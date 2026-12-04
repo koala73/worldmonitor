@@ -20,8 +20,16 @@ import {
   requestProAnnualSwitch,
   requestProBusinessUpgrade,
 } from './billing';
-import { getCurrentClerkUser, getClerkToken, openSignIn } from './clerk';
-import { subscribeAuthState } from './auth-state';
+import {
+  getClerkHydrationError,
+  getClerkToken,
+  getCurrentClerkUser,
+  initClerk,
+  isClerkAuthEnabled,
+  isClerkReady,
+  openSignIn,
+} from './clerk';
+import { getAuthState, subscribeAuthState } from './auth-state';
 import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
 import { safeHostedCheckoutUrl } from './hosted-checkout-url';
 import {
@@ -48,16 +56,27 @@ import {
   buildCheckoutReportTags,
   shouldSkipSentryForAction,
 } from './checkout-sentry-policy';
-import { isEntitled, onEntitlementChange } from './entitlements';
+import {
+  getEntitlementState,
+  getEntitlementVerificationStatus,
+  isEntitled,
+  onEntitlementChange,
+} from './entitlements';
 import {
   CLASSIC_AUTO_DISMISS_MS,
+  CLERK_HYDRATION_RETRY_DELAYS_MS,
   ENTITLEMENT_POLL_MS,
   EXTENDED_UNLOCK_TIMEOUT_MS,
   LATE_ACTIVATION_GRACE_MS,
+  SIGN_IN_REQUIRED_SETTLE_MS,
   maskEmail,
+  setCheckoutActivationPending,
   type CheckoutSuccessBannerState,
 } from './checkout-banner-state';
-import { startEntitlementWait } from './checkout-entitlement-wait';
+import {
+  startEntitlementWait,
+  type EntitlementWaitTimeoutReason,
+} from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
   trackCheckoutEntitlementTimeout,
@@ -1274,9 +1293,10 @@ export function showCheckoutSuccess(
     transform: 'translateY(-100%)',
     opacity: '0',
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '12px',
+    gap: '8px 12px',
   });
 
   // Resolve email lazily. Clerk/auth-state is hydrated asynchronously
@@ -1368,37 +1388,78 @@ export function showCheckoutSuccess(
   }
 
   // The wait settles on a change event, a poll, or a re-check at the deadline,
-  // and keeps watching for a bounded grace period afterwards — see
-  // `checkout-entitlement-wait.ts` for why one signal was not enough
-  // (WORLDMONITOR-PZ / #6760).
+  // drives eager Clerk hydration with bounded retries, surfaces a direct
+  // sign-in CTA if Clerk confirms no session in this browser, and keeps
+  // watching for a bounded grace period afterwards (WORLDMONITOR-PZ, WORLDMONITOR-1HT).
+  setCheckoutActivationPending(true);
+  let settledActive = false;
   const stopWait = startEntitlementWait(
     {
       timeoutMs: EXTENDED_UNLOCK_TIMEOUT_MS,
       pollMs: ENTITLEMENT_POLL_MS,
       lateGraceMs: LATE_ACTIVATION_GRACE_MS,
+      clerkRetryDelaysMs: CLERK_HYDRATION_RETRY_DELAYS_MS,
+      signInRequiredSettleMs: SIGN_IN_REQUIRED_SETTLE_MS,
     },
     {
       isEntitled,
       onEntitlementChange,
+      ensureAuth: isClerkAuthEnabled() ? () => initClerk() : undefined,
+      getAuthDiagnostic: () => {
+        const auth = getAuthState();
+        const entitlement = getEntitlementState();
+        return {
+          clerkConfigured: isClerkAuthEnabled(),
+          clerkReady: isClerkReady(),
+          authPending: auth.isPending,
+          signedIn: Boolean(auth.user || getCurrentClerkUser()),
+          clerkHydrationError: getClerkHydrationError(),
+          entitlementLoaded: entitlement !== null,
+          entitlementPlanKey: entitlement?.planKey ?? null,
+          entitlementVerificationStatus: getEntitlementVerificationStatus(),
+        };
+      },
+      onAuthChange: (listener) => subscribeAuthState(() => listener()),
       setTimeout: (handler, ms) => window.setTimeout(handler, ms),
       clearTimeout: (id) => window.clearTimeout(id),
       setInterval: (handler, ms) => window.setInterval(handler, ms),
       clearInterval: (id) => window.clearInterval(id),
-      onState: (state) => {
+      onState: (state, diagnostic) => {
         stopEmailWatchers();
         currentState = state;
-        setBannerText(banner, state, currentMaskedEmail);
-        // Only an `active` verdict is final. After a `timeout` the wait is
-        // still watching for a late activation, so the cleanup must stay
-        // registered or a re-entrant banner would orphan those watchers.
-        if (state === 'active') _currentBannerCleanup = null;
+        setBannerText(banner, state, currentMaskedEmail, false, diagnostic?.reason);
+        // Only an `active` verdict is final. After `timeout` or
+        // `sign-in-required`, the wait is still watching for a late activation,
+        // so the cleanup must stay registered or a re-entrant banner would
+        // orphan those watchers.
+        if (state === 'active') {
+          settledActive = true;
+          setCheckoutActivationPending(false);
+          _currentBannerCleanup = null;
+        }
       },
-      onTimeoutReport: () => {
+      onTimeoutReport: (diagnostic) => {
         trackCheckoutEntitlementTimeout();
         enqueueSentryCall((s) => s.captureMessage('Checkout entitlement-activation timeout', {
           level: 'warning',
-          tags: { component: 'dodo-checkout', action: 'entitlement-timeout' },
-          fingerprint: ['dodo-checkout', 'entitlement-timeout'],
+          tags: {
+            component: 'dodo-checkout',
+            action: 'entitlement-timeout',
+            timeout_reason: diagnostic.reason,
+          },
+          extra: {
+            reason: diagnostic.reason,
+            clerkConfigured: diagnostic.clerkConfigured,
+            clerkReady: diagnostic.clerkReady,
+            clerkLoadAttempts: diagnostic.clerkLoadAttempts,
+            clerkHydrationError: diagnostic.clerkHydrationError,
+            authPending: diagnostic.authPending,
+            signedIn: diagnostic.signedIn,
+            entitlementLoaded: diagnostic.entitlementLoaded,
+            entitlementPlanKey: diagnostic.entitlementPlanKey,
+            entitlementVerificationStatus: diagnostic.entitlementVerificationStatus,
+          },
+          fingerprint: ['dodo-checkout', 'entitlement-timeout', diagnostic.reason],
         }));
       },
     },
@@ -1407,7 +1468,47 @@ export function showCheckoutSuccess(
   // Register cleanup so a re-entrant showCheckoutSuccess call (e.g. a
   // double-fire of `checkout.status=succeeded`) tears down this
   // banner's watchers before mounting a replacement.
-  _currentBannerCleanup = stopWait;
+  if (!settledActive) {
+    _currentBannerCleanup = () => {
+      setCheckoutActivationPending(false);
+      stopWait();
+    };
+  }
+}
+
+function makeBannerButton(
+  label: string,
+  variant: 'primary' | 'secondary',
+  onClick: () => void,
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = label;
+  Object.assign(btn.style, variant === 'primary'
+    ? {
+        background: '#fff',
+        color: '#16a34a',
+        border: 'none',
+        borderRadius: '4px',
+        padding: '4px 12px',
+        fontWeight: '600',
+        fontSize: '12px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }
+    : {
+        background: 'transparent',
+        color: '#fff',
+        border: '1px solid rgba(255,255,255,0.7)',
+        borderRadius: '4px',
+        padding: '4px 12px',
+        fontWeight: '600',
+        fontSize: '12px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      });
+  btn.addEventListener('click', onClick);
+  return btn;
 }
 
 function setBannerText(
@@ -1415,6 +1516,7 @@ function setBannerText(
   state: CheckoutSuccessBannerState,
   maskedEmail: string | null,
   accountAgnostic = false,
+  timeoutReason?: EntitlementWaitTimeoutReason,
 ): void {
   banner.setAttribute('data-entitlement-state', state);
   if (state === 'pending') {
@@ -1431,25 +1533,24 @@ function setBannerText(
     banner.textContent = 'Premium activated — reloading…';
     return;
   }
+  if (state === 'sign-in-required') {
+    banner.innerHTML = '';
+    const text = document.createElement('span');
+    text.textContent = 'Payment received! Sign in to unlock your premium features.';
+    const signInBtn = makeBannerButton('Sign in', 'primary', () => openSignIn());
+    const refreshBtn = makeBannerButton('Refresh', 'secondary', () => window.location.reload());
+    banner.appendChild(text);
+    banner.appendChild(signInBtn);
+    banner.appendChild(refreshBtn);
+    return;
+  }
   // timeout
   banner.innerHTML = '';
   const text = document.createElement('span');
-  text.textContent = "Payment received. If features haven't unlocked, refresh the page.";
-  const refreshBtn = document.createElement('button');
-  refreshBtn.type = 'button';
-  refreshBtn.textContent = 'Refresh';
-  Object.assign(refreshBtn.style, {
-    background: '#fff',
-    color: '#16a34a',
-    border: 'none',
-    borderRadius: '4px',
-    padding: '4px 12px',
-    fontWeight: '600',
-    fontSize: '12px',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  });
-  refreshBtn.addEventListener('click', () => window.location.reload());
+  text.textContent = timeoutReason === 'clerk_load_failed'
+    ? "Payment received. We couldn't verify your sign-in — refresh the page to unlock."
+    : "Payment received. If features haven't unlocked, refresh the page.";
+  const refreshBtn = makeBannerButton('Refresh', 'primary', () => window.location.reload());
   banner.appendChild(text);
   banner.appendChild(refreshBtn);
 }

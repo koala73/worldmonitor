@@ -9,6 +9,7 @@ import {
 import { getSubscription, onSubscriptionChange } from '@/services/billing';
 import { deriveBillingUxState, getProBannerVariant, getReactivationHref } from '@/services/billing-state';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
+import { isCheckoutActivationPending } from '@/services/checkout-banner-state';
 import { getCurrentClerkUser, isClerkAuthEnabled } from '@/services/clerk';
 import { getSecretState } from '@/services/runtime-config';
 import { isProWidgetEnabled, isWidgetFeatureEnabled } from '@/services/widget-store';
@@ -344,6 +345,7 @@ export function showProBanner(container: HTMLElement): void {
   if (bannerEl) return;
 
   const auth = getAuthState();
+  const checkoutActivationActive = isCheckoutActivationPending();
   const {
     premium,
     accountBacked,
@@ -353,7 +355,7 @@ export function showProBanner(container: HTMLElement): void {
   // banner this session via `premium` without poisoning pre-paint for free web.
   if (accountBacked) {
     writePremiumHint(true);
-  } else if (!auth.isPending && !premium) {
+  } else if (!auth.isPending && !premium && !checkoutActivationActive) {
     // Settled free (incl. sign-out): drop a stale pro hint immediately so
     // the next cold load re-reserves the free strip.
     writePremiumHint(false);
@@ -372,6 +374,7 @@ export function showProBanner(container: HTMLElement): void {
     signedIn: getCurrentClerkUser() !== null || auth.user !== null,
     entitlementLoaded: acceptedEntitlementLoaded,
     entitlementUnavailable: getEntitlementVerificationStatus() === 'unavailable',
+    checkoutActivationActive,
   });
 
   if (decision === 'suppress') {
@@ -501,6 +504,15 @@ function syncProBanner(): void {
     }
     bannerEl.classList.add('pro-banner-out');
     scheduleBannerRemoval();
+    return;
+  }
+  if (isCheckoutActivationPending()) {
+    if (bannerEl) {
+      cancelPendingBannerRemoval();
+      bannerEl.remove();
+      bannerEl = null;
+    }
+    setReservation(false);
     return;
   }
   const auth = getAuthState();

@@ -40,6 +40,11 @@ interface HarnessState {
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
   entitlementTimeoutCount: number;
+  openSignInCalls: number;
+  sentryMessages: Array<{ message: string; options: Record<string, unknown> }>;
+  signedIn: boolean;
+  clerkReady: boolean;
+  clerkHydrationError: { name: string; message: string } | null;
 }
 
 declare global {
@@ -142,6 +147,11 @@ function resetHarness(): void {
     dialogCalls: [],
     clearAttemptReasons: [],
     entitlementTimeoutCount: 0,
+    openSignInCalls: 0,
+    sentryMessages: [],
+    signedIn: true,
+    clerkReady: true,
+    clerkHydrationError: null,
   };
   installBrowserGlobals();
 }
@@ -149,7 +159,13 @@ function resetHarness(): void {
 const stubSources: Record<string, string> = {
   '@/bootstrap/sentry-defer': `
     export function enqueueSentryCall(fn) {
-      fn({ addBreadcrumb: () => {}, captureMessage: () => {}, captureException: () => {} });
+      fn({
+        addBreadcrumb: () => {},
+        captureMessage: (message, options) => {
+          globalThis.__pendingDialogHarness.sentryMessages.push({ message, options });
+        },
+        captureException: () => {},
+      });
     }
   `,
   './billing': `
@@ -160,9 +176,23 @@ const stubSources: Record<string, string> = {
     export const requestApiStarterSwitch = async () => { throw new Error('stub'); };
   `,
   './clerk': `
-    export const getCurrentClerkUser = () => ({ id: 'user_1', email: 'pro@example.com' });
+    export const getCurrentClerkUser = () => (
+      globalThis.__pendingDialogHarness.signedIn
+        ? { id: 'user_1', email: 'pro@example.com' }
+        : null
+    );
     export const getClerkToken = async () => 'tok_test';
-    export const openSignIn = () => {};
+    export const openSignIn = () => {
+      globalThis.__pendingDialogHarness.openSignInCalls += 1;
+    };
+    export const initClerk = async () => {
+      if (!globalThis.__pendingDialogHarness.clerkReady) {
+        throw new Error(globalThis.__pendingDialogHarness.clerkHydrationError?.message ?? 'clerk failed');
+      }
+    };
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => globalThis.__pendingDialogHarness.clerkReady;
+    export const getClerkHydrationError = () => globalThis.__pendingDialogHarness.clerkHydrationError;
   `,
   // Funnel analytics (#4931): checkout.ts fires trackCheckoutStart on entry.
   // Stubbed so the real analytics module (which imports billing/clerk exports
@@ -183,6 +213,12 @@ const stubSources: Record<string, string> = {
     export const isDesktopRuntime = () => false;
   `,
   './auth-state': `
+    export const getAuthState = () => ({
+      user: globalThis.__pendingDialogHarness.signedIn
+        ? { id: 'user_1', email: 'pro@example.com', name: 'Pro', role: 'free' }
+        : null,
+      isPending: false,
+    });
     export const subscribeAuthState = () => () => {};
   `,
   './checkout-attempt': `
@@ -219,13 +255,18 @@ const stubSources: Record<string, string> = {
   './entitlements': `
     export const isEntitled = () => false;
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = () => {};
   `,
   './referral-capture': `
     export const loadActiveReferral = () => null;
@@ -390,6 +431,104 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
       assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
       timeoutTimer.fn();
       assert.equal(globalThis.__pendingDialogHarness.entitlementTimeoutCount, 1);
+      const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
+      assert.equal(report?.message, 'Checkout entitlement-activation timeout');
+      assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'entitlement_pending');
+    } finally {
+      win.setTimeout = prevSetTimeout;
+      win.clearTimeout = prevClearTimeout;
+      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+      else Reflect.deleteProperty(globalThis, 'document');
+      if (prevRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevRaf);
+      else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    }
+  });
+
+  it('1HT: renders sign-in-required CTA and diagnostic Sentry payload when Clerk confirms signed out', async () => {
+    resetHarness();
+    globalThis.__pendingDialogHarness.signedIn = false;
+    globalThis.__pendingDialogHarness.clerkReady = true;
+    const checkout = await loadCheckoutModule();
+
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const timers: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    const prevSetTimeout = win.setTimeout;
+    const prevClearTimeout = win.clearTimeout;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      const id = timers.length + 1;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    };
+    win.clearTimeout = (id: number) => {
+      const t = timers.find((item) => item.id === id);
+      if (t) t.cleared = true;
+    };
+    type MockEl = {
+      tag: string;
+      id: string;
+      textContent: string;
+      innerHTML: string;
+      type: string;
+      style: Record<string, string>;
+      attrs: Record<string, string>;
+      children: MockEl[];
+      listeners: Record<string, () => void>;
+      setAttribute: (k: string, v: string) => void;
+      addEventListener: (ev: string, fn: () => void) => void;
+      appendChild: (child: MockEl) => void;
+      remove: () => void;
+    };
+    let banner: MockEl | null = null;
+    const makeEl = (tag: string): MockEl => {
+      const el: MockEl = {
+        tag,
+        id: '',
+        textContent: '',
+        innerHTML: '',
+        type: '',
+        style: {},
+        attrs: {},
+        children: [],
+        listeners: {},
+        setAttribute: (k, v) => { el.attrs[k] = v; },
+        addEventListener: (ev, fn) => { el.listeners[ev] = fn; },
+        appendChild: (child) => { el.children.push(child); },
+        remove: () => {},
+      };
+      return el;
+    };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        getElementById: () => null,
+        createElement: (tag: string) => makeEl(tag),
+        body: { appendChild: (el: MockEl) => { banner = el; } },
+      },
+    });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (cb: () => void) => { cb(); return 1; },
+    });
+
+    try {
+      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      const settleTimer = timers.find((t) => t.ms === 2_000 && !t.cleared);
+      assert.ok(settleTimer, '2s sign-in-required settle timer must be scheduled');
+      settleTimer.fn();
+
+      assert.equal(banner?.attrs['data-entitlement-state'], 'sign-in-required');
+      const signInBtn = banner?.children.find((c) => c.tag === 'button' && c.textContent === 'Sign in');
+      assert.ok(signInBtn, 'Sign in CTA button must be rendered');
+      signInBtn.listeners.click?.();
+      assert.equal(globalThis.__pendingDialogHarness.openSignInCalls, 1);
+
+      const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
+      assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'signed_out_after_checkout');
+      assert.deepEqual(report?.options.fingerprint, ['dodo-checkout', 'entitlement-timeout', 'signed_out_after_checkout']);
     } finally {
       win.setTimeout = prevSetTimeout;
       win.clearTimeout = prevClearTimeout;

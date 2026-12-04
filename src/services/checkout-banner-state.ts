@@ -5,7 +5,31 @@
  * checkout` through `checkout.ts`.
  */
 
-export type CheckoutSuccessBannerState = 'pending' | 'active' | 'timeout';
+export type CheckoutSuccessBannerState = 'pending' | 'active' | 'sign-in-required' | 'timeout';
+
+/**
+ * Bounded retry backoff (ms) when eager post-checkout Clerk hydration fails
+ * transiently. Total of 3 attempts (initial + 2 retries) inside the 30s window.
+ */
+export const CLERK_HYDRATION_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000];
+
+/**
+ * Brief settle window after Clerk loads cleanly with no active user before
+ * switching the banner from `pending` to `sign-in-required`. Absorbs any late
+ * cross-tab session sync without stalling a signed-out buyer for the full 30s.
+ */
+export const SIGN_IN_REQUIRED_SETTLE_MS = 2_000;
+
+let checkoutActivationPending = false;
+
+/** True while a post-checkout entitlement-activation banner is actively waiting. */
+export function isCheckoutActivationPending(): boolean {
+  return checkoutActivationPending;
+}
+
+export function setCheckoutActivationPending(active: boolean): void {
+  checkoutActivationPending = active;
+}
 
 /**
  * How long to wait for the post-checkout entitlement transition before
