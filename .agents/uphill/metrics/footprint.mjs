@@ -5,12 +5,11 @@
 // does, then measures dist/ with the same functions `npm run bundle:check` uses,
 // so the scoreboard and the gate cannot disagree on what a chunk is.
 //
-// The build must not see .env or .env.local: vite.config.ts loads them from the
-// working directory and VITE_* values change dead-code elimination, so a build
-// with them present measures a different product than CI ships
+// The build must not see an env file: both Vite configs load them and VITE_*
+// values change dead-code elimination, so a build with one present measures a
+// different product than CI ships
 // (docs/solutions/workflow-issues/vite-bundle-budget-seed-requires-env-clean-build.md).
-// `uphill --compare` checkouts never have them; in a linked worktree this script
-// refuses instead of reporting wrong numbers.
+// In a linked worktree this script refuses instead of reporting wrong numbers.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
@@ -30,11 +29,21 @@ if (!out) {
   process.exit(2);
 }
 
-const envFiles = ['.env', '.env.local'].filter((name) => existsSync(name));
+// Every file Vite loads in production mode, for the root build and pro-test's.
+// A committed one (pro-test/.env.production) is part of what CI builds.
+const candidates = ['.', 'pro-test']
+  .flatMap((dir) => ['.env', '.env.local', '.env.production', '.env.production.local'].map((name) => join(dir, name)))
+  .filter((path) => existsSync(path));
+const tracked = new Set(
+  candidates.length === 0
+    ? []
+    : execFileSync('git', ['ls-files', '--', ...candidates], { encoding: 'utf8' }).split('\n').filter(Boolean),
+);
+const envFiles = candidates.filter((path) => !tracked.has(path));
 if (envFiles.length > 0) {
   console.error(
-    `footprint: ${envFiles.join(' and ')} present. The build would not match CI. ` +
-      'Run from a checkout without env files, or use `npx uphill --compare main`, whose checkouts have none.',
+    `footprint: ${envFiles.join(', ')} present. The build would not match CI. ` +
+      'Run from a checkout without env files; `--compare` measures the current checkout too.',
   );
   process.exit(2);
 }

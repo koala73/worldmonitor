@@ -33,10 +33,13 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 
 ## Caveats
 
-- **footprint refuses to build when `.env` or `.env.local` exists.** `vite.config.ts` loads
-  them from the working directory, and `VITE_*` values change what ships
+- **footprint refuses to build when an untracked env file exists** (`.env`, `.env.local`,
+  `.env.production` or `.env.production.local`, at the root or in `pro-test/`; the committed
+  `pro-test/.env.production` is part of CI's build). Both Vite
+  configs load them, and `VITE_*` values change what ships
   ([env-clean builds](../solutions/workflow-issues/vite-bundle-budget-seed-requires-env-clean-build.md)).
-  Run it from a worktree without linked env files, or use `--compare`, whose checkouts have none.
+  Run it from a worktree without linked env files. `--compare` also measures the current
+  checkout, so it needs the same.
 - **field needs `GOOGLE_API_KEY`.** It loads it through `loadEnvFile()`, so in an unlinked
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
 - **field is production, not the checkout.** `--compare` shows the same values on both sides
