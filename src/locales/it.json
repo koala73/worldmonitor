@@ -4658,7 +4658,8 @@
       },
       "founded": "FONDATO",
       "parent": "ENTE GENITORE",
-      "focusAreas": "AREE DI FOCUS"
+      "focusAreas": "AREE DI FOCUS",
+      "labsCount": "{{count}} LABORATORI"
     }
   },
   "signals": {

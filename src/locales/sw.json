@@ -4697,7 +4697,8 @@
       },
       "founded": "KUANZISHWA",
       "parent": "MZAZI",
-      "focusAreas": "MAENEO YA MTAZAMO"
+      "focusAreas": "MAENEO YA MTAZAMO",
+      "labsCount": "MAABARA {{count}}"
     }
   },
   "signals": {

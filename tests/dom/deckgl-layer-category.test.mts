@@ -70,12 +70,20 @@ describe('categorized tooltip', () => {
   });
 
   it('names AI research lab pins and their city', () => {
-    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { name: 'Sunbird AI', city: 'Kampala' } });
+    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Kampala', labs: [{ name: 'Sunbird AI' }] } });
     const el = document.createElement('div');
     el.innerHTML = tip!.html;
     expect(el.querySelector('.deckgl-tooltip-category')?.textContent).toContain('AI Research Labs');
     expect(el.querySelector('strong')?.textContent).toBe('Sunbird AI');
     expect(el.textContent).toContain('Kampala');
+  });
+
+  it('names every lab that shares one pin', () => {
+    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Berkeley', labs: [{ name: 'BAIR' }, { name: 'CHAI' }] } });
+    const el = document.createElement('div');
+    el.innerHTML = tip!.html;
+    expect(el.querySelector('strong')?.textContent).toBe('BAIR · CHAI');
+    expect(el.textContent).toContain('Berkeley');
   });
 
   it('shows the cloud region name and city', () => {

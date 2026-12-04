@@ -14,7 +14,7 @@ import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -47,7 +47,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
-import { AI_RESEARCH_LABS } from '@/config/ai-research-labs';
+import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
@@ -2311,7 +2311,7 @@ export class MapComponent {
     if (layers.cloudRegions) add('cloudRegions', CLOUD_REGIONS);
     if (layers.techHQs) add('techHQs', TECH_HQS);
     if (layers.accelerators) add('accelerators', ACCELERATORS);
-    if (layers.aiLabs) add('aiLabs', AI_RESEARCH_LABS);
+    if (layers.aiLabs) add('aiLabs', AI_RESEARCH_LAB_SITES);
     if (layers.techEvents) add('techEvents', this.techEvents);
     if (layers.displacement) {
       add('displacement', this.crossBorderPoints);
@@ -2436,6 +2436,40 @@ export class MapComponent {
       });
     }
     return dot;
+  }
+
+  private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
+    const names = site.labs.map(lab => lab.name);
+    const marker = document.createElement('button');
+    marker.type = 'button';
+    marker.className = 'ai-lab-marker';
+    marker.style.left = `${pos[0]}px`;
+    marker.style.top = `${pos[1]}px`;
+    marker.setAttribute('aria-label', [names.join(', '), site.city].filter(Boolean).join(' — '));
+
+    const icon = document.createElement('span');
+    icon.className = 'ai-lab-icon';
+    icon.textContent = '🤖';
+    marker.appendChild(icon);
+
+    if (this.state.zoom >= 3) {
+      const label = document.createElement('span');
+      label.className = 'ai-lab-label';
+      label.textContent = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? '';
+      marker.appendChild(label);
+    }
+
+    marker.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      // Enter and Space click with no pointer position, so anchor on the marker itself.
+      const at = e.detail === 0 ? marker.getBoundingClientRect() : null;
+      this.popup.show({
+        type: 'aiLab', data: site,
+        x: (at ? at.left + at.width / 2 : e.clientX) - rect.left, y: (at ? at.top + at.height / 2 : e.clientY) - rect.top,
+      });
+    });
+    return marker;
   }
 
   /** True when this render pass withheld `marker` under the overlay budget (#7112). */
@@ -3447,42 +3481,13 @@ export class MapComponent {
       });
     }
 
-    // AI research labs (🤖 icons)
+    // AI research labs (🤖 icons), one per site
     if (this.state.layers.aiLabs) {
-      AI_RESEARCH_LABS.forEach((lab) => {
-        if (this.isOverlayMarkerCut(lab)) return;
-        const pos = projection([lab.lon, lab.lat]);
+      AI_RESEARCH_LAB_SITES.forEach((site) => {
+        if (this.isOverlayMarkerCut(site)) return;
+        const pos = projection([site.lon, site.lat]);
         if (!pos) return;
-
-        const div = document.createElement('div');
-        div.className = 'ai-lab-marker';
-        div.style.left = `${pos[0]}px`;
-        div.style.top = `${pos[1]}px`;
-
-        const icon = document.createElement('div');
-        icon.className = 'ai-lab-icon';
-        icon.textContent = '🤖';
-        div.appendChild(icon);
-
-        if (this.state.zoom >= 3) {
-          const label = document.createElement('div');
-          label.className = 'ai-lab-label';
-          label.textContent = lab.name;
-          div.appendChild(label);
-        }
-
-        div.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const rect = this.container.getBoundingClientRect();
-          this.popup.show({
-            type: 'aiLab',
-            data: lab,
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top,
-          });
-        });
-
-        this.appendOverlay(div);
+        this.appendOverlay(this.createAILabMarker(site, pos));
       });
     }
 

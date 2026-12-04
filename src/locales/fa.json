@@ -4697,7 +4697,8 @@
       },
       "founded": "تأسیس‌شده",
       "parent": "نهاد مادری",
-      "focusAreas": "حوزه‌های تمرکز"
+      "focusAreas": "حوزه‌های تمرکز",
+      "labsCount": "{{count}} آزمایشگاه"
     }
   },
   "signals": {

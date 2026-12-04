@@ -4697,7 +4697,8 @@
       },
       "founded": "स्थापित",
       "parent": "मूल संगठन",
-      "focusAreas": "फोकस क्षेत्र"
+      "focusAreas": "फोकस क्षेत्र",
+      "labsCount": "{{count}} प्रयोगशालाएं"
     }
   },
   "signals": {

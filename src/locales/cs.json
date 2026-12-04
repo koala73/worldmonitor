@@ -4688,7 +4688,8 @@
       },
       "founded": "ZALOŽENO",
       "parent": "MATEŘSKÁ ORGANIZACE",
-      "focusAreas": "OBLASTI ZAMĚŘENÍ"
+      "focusAreas": "OBLASTI ZAMĚŘENÍ",
+      "labsCount": "{{count}} LABORATOŘE"
     }
   },
   "signals": {

@@ -4688,7 +4688,8 @@
       },
       "founded": "ZAŁOŻONE",
       "parent": "PODMIOT NADRZĘDNY",
-      "focusAreas": "OBSZARY ZAINTERESOWANIA"
+      "focusAreas": "OBSZARY ZAINTERESOWANIA",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {

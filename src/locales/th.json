@@ -4598,7 +4598,8 @@
       },
       "founded": "ก่อตั้ง",
       "parent": "หน่วยงานแม่",
-      "focusAreas": "สาขาที่เน้น"
+      "focusAreas": "สาขาที่เน้น",
+      "labsCount": "{{count}} แล็บ"
     }
   },
   "signals": {

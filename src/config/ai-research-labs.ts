@@ -1,4 +1,4 @@
-import type { AIResearchLab } from '@/types';
+import type { AIResearchLab, AIResearchLabSite } from '@/types';
 
 // Academic AI research institutions, AI safety organizations, and major research labs
 // Focused on frontier AI research, safety, and academic contributions
@@ -1355,3 +1355,19 @@ export const AI_RESEARCH_LABS: AIResearchLab[] = [
     notableWork: ['WEKA', 'MOA'],
   },
 ];
+
+/**
+ * One site per distinct location. Some labs share a building (BAIR and CHAI) or
+ * have only a city-level address, and separate pins at identical coordinates
+ * would hide all but the top one at every zoom.
+ */
+export const AI_RESEARCH_LAB_SITES: AIResearchLabSite[] = (() => {
+  const sites = new Map<string, AIResearchLabSite>();
+  for (const lab of AI_RESEARCH_LABS) {
+    const key = `${lab.lat},${lab.lon}`;
+    const site = sites.get(key);
+    if (site) site.labs.push(lab);
+    else sites.set(key, { id: lab.id, lat: lab.lat, lon: lab.lon, city: lab.city, country: lab.country, labs: [lab] });
+  }
+  return [...sites.values()];
+})();

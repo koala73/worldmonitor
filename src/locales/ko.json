@@ -4598,7 +4598,8 @@
       },
       "founded": "설립",
       "parent": "모회사",
-      "focusAreas": "주요 분야"
+      "focusAreas": "주요 분야",
+      "labsCount": "{{count}}개 랩"
     }
   },
   "signals": {

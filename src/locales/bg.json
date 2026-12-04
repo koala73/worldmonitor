@@ -1389,7 +1389,7 @@
         "fuelShortages": "Липса на гориво",
         "liveTankers": "Позиции на танкери на живо",
         "hormuzBypass": "Обход на Ормуз (STS)",
-        "aiLabs": "AI Research Labs"
+        "aiLabs": "AI изследователски лаборатории"
       },
       "tooltip": {
         "earthquake": "Земетресение",
@@ -4628,7 +4628,8 @@
       },
       "founded": "ОСНОВАНА",
       "parent": "МАТЕРИНСКА ОРГАНИЗАЦИЯ",
-      "focusAreas": "ОБЛАСТИ НА ФОКУС"
+      "focusAreas": "ОБЛАСТИ НА ФОКУС",
+      "labsCount": "{{count}} ЛАБОРАТОРИИ"
     }
   },
   "signals": {

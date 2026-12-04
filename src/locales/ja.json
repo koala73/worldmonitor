@@ -4598,7 +4598,8 @@
       },
       "founded": "設立年",
       "parent": "親組織",
-      "focusAreas": "重点分野"
+      "focusAreas": "重点分野",
+      "labsCount": "{{count}} ラボ"
     }
   },
   "signals": {

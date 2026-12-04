@@ -4697,7 +4697,8 @@
       },
       "founded": "ALAPÍTVA",
       "parent": "ANYAVÁLLALAT",
-      "focusAreas": "FÓKUSZTERÜLETEK"
+      "focusAreas": "FÓKUSZTERÜLETEK",
+      "labsCount": "{{count}} LABOR"
     }
   },
   "signals": {

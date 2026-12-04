@@ -4598,7 +4598,8 @@
       },
       "founded": "成立於",
       "parent": "母公司",
-      "focusAreas": "關注領域"
+      "focusAreas": "關注領域",
+      "labsCount": "{{count}} 個實驗室"
     }
   },
   "signals": {

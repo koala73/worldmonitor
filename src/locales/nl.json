@@ -4208,7 +4208,8 @@
       },
       "founded": "OPGERICHT",
       "parent": "MOEDERORGANISATIE",
-      "focusAreas": "ONDERZOEKSGEBIEDEN"
+      "focusAreas": "ONDERZOEKSGEBIEDEN",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {

@@ -1459,6 +1459,16 @@ export interface AIResearchLab {
   faculty?: number;
 }
 
+/** One map pin: every AI research lab at the same coordinates. */
+export interface AIResearchLabSite {
+  id: string;
+  lat: number;
+  lon: number;
+  city?: string;
+  country: string;
+  labs: AIResearchLab[];
+}
+
 export interface StartupEcosystem {
   id: string;
   name: string;

@@ -4658,7 +4658,8 @@
       },
       "founded": "FUNDADO",
       "parent": "ENTIDAD MATRIZ",
-      "focusAreas": "ÁREAS DE ENFOQUE"
+      "focusAreas": "ÁREAS DE ENFOQUE",
+      "labsCount": "{{count}} LABORATORIOS"
     }
   },
   "signals": {

@@ -4658,7 +4658,8 @@
       },
       "founded": "FONDAT",
       "parent": "ENTITATE MAMĂ",
-      "focusAreas": "DOMENII DE FOCALIZARE"
+      "focusAreas": "DOMENII DE FOCALIZARE",
+      "labsCount": "{{count}} LABORATOARE"
     }
   },
   "signals": {

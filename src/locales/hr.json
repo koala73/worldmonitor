@@ -4737,7 +4737,8 @@
       },
       "founded": "OSNOVANO",
       "parent": "MATIČNA ORGANIZACIJA",
-      "focusAreas": "PODRUČJA FOKUSA"
+      "focusAreas": "PODRUČJA FOKUSA",
+      "labsCount": "{{count}} LABORATORIJA"
     }
   },
   "signals": {

@@ -12745,6 +12745,17 @@ button.popup-link {
   z-index: 53;
   cursor: pointer;
   transition: transform 0.2s ease;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+}
+
+.ai-lab-marker:focus-visible {
+  outline: 2px solid var(--text, #fff);
+  outline-offset: 3px;
 }
 
 .ai-lab-marker:hover {
@@ -12775,8 +12786,20 @@ button.popup-link {
   pointer-events: none;
 }
 
-.ai-lab-marker:hover .ai-lab-label {
+.ai-lab-marker:hover .ai-lab-label,
+.ai-lab-marker:focus-visible .ai-lab-label {
   opacity: 1;
+}
+
+/* AI lab site popup: one entry per lab sharing a location */
+.ai-lab-site-entry + .ai-lab-site-entry {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-lab-site-name {
+  margin-bottom: 6px;
 }
 
 /* Accelerator popup header */

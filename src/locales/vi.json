@@ -4598,7 +4598,8 @@
       },
       "founded": "THÀNH LẬP",
       "parent": "TỔ CHỨC MẸ",
-      "focusAreas": "LĨNH VỰC TẬP TRUNG"
+      "focusAreas": "LĨNH VỰC TẬP TRUNG",
+      "labsCount": "{{count}} PHÒNG LAB"
     }
   },
   "signals": {

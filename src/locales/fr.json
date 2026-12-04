@@ -4658,7 +4658,8 @@
       },
       "founded": "FONDÉ",
       "parent": "PARENT",
-      "focusAreas": "DOMAINES DE FOCUS"
+      "focusAreas": "DOMAINES DE FOCUS",
+      "labsCount": "{{count}} LABORATOIRES"
     }
   },
   "signals": {

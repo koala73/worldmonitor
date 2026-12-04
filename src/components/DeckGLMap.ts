@@ -133,7 +133,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
-import { AI_RESEARCH_LABS } from '@/config/ai-research-labs';
+import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
 import { resolveTradeRouteSegments, TRADE_ROUTES as TRADE_ROUTES_LIST, type TradeRouteSegment, type TradeRouteStatus } from '@/config/trade-routes';
@@ -4714,7 +4714,7 @@ export class DeckGLMap {
   private createAILabsLayer(): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'ai-labs-layer',
-      data: AI_RESEARCH_LABS,
+      data: AI_RESEARCH_LAB_SITES,
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 6000,
       getFillColor: COLORS.aiLab,
@@ -5643,7 +5643,7 @@ export class DeckGLMap {
       case 'cloud-regions-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(String(obj.provider ?? '').toUpperCase())} · ${text(obj.city)}</div>` };
       case 'ai-labs-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.city)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text((obj.labs ?? []).map((lab: { name: string }) => lab.name).join(' · '))}</strong><br/>${text(obj.city)}</div>` };
       case 'tech-events-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${text(obj.location)}</div>` };
       case 'irradiators-layer':

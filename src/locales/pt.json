@@ -4236,7 +4236,8 @@
       },
       "founded": "FUNDADO",
       "parent": "ENTIDADE-MÃE",
-      "focusAreas": "ÁREAS DE FOCO"
+      "focusAreas": "ÁREAS DE FOCO",
+      "labsCount": "{{count}} LABORATÓRIOS"
     }
   },
   "signals": {

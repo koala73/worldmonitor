@@ -4208,7 +4208,8 @@
       },
       "founded": "GRUNDAD",
       "parent": "MODERORGANISATION",
-      "focusAreas": "FOKUSOMRÅDEN"
+      "focusAreas": "FOKUSOMRÅDEN",
+      "labsCount": "{{count}} LABB"
     }
   },
   "signals": {

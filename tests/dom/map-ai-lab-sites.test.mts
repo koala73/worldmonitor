@@ -1,0 +1,103 @@
+/**
+ * Labs that share a location (BAIR and CHAI in one Berkeley building, labs whose
+ * source gives only a city) used to draw one pin per lab at identical
+ * coordinates, so the top pin hid the others at every zoom. Both renderers now
+ * draw one pin per site, and the popup lists every lab there. The 2D SVG pin is
+ * a labelled button, so keyboard users can open it too.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.mock('globe.gl', () => ({ default: vi.fn() }));
+
+import { AI_RESEARCH_LABS, AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
+import { MapComponent } from '@/components/Map';
+import { MapPopup } from '@/components/MapPopup';
+import type { AIResearchLabSite } from '@/types';
+import { initTestI18n } from './helpers/i18n.mts';
+
+beforeAll(initTestI18n);
+afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; });
+
+const siteOf = (labId: string): AIResearchLabSite =>
+  AI_RESEARCH_LAB_SITES.find(site => site.labs.some(lab => lab.id === labId))!;
+
+describe('AI research lab sites', () => {
+  it('gives each location one site and keeps every lab exactly once', () => {
+    const keys = AI_RESEARCH_LAB_SITES.map(site => `${site.lat},${site.lon}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    const labIds = AI_RESEARCH_LAB_SITES.flatMap(site => site.labs.map(lab => lab.id));
+    expect(labIds.sort()).toEqual(AI_RESEARCH_LABS.map(lab => lab.id).sort());
+    for (const site of AI_RESEARCH_LAB_SITES) {
+      for (const lab of site.labs) expect([lab.lat, lab.lon]).toEqual([site.lat, site.lon]);
+    }
+  });
+
+  it('puts labs that share a building on one site', () => {
+    const berkeley = siteOf('berkeley-ai');
+    expect(berkeley.labs.map(lab => lab.id)).toEqual(expect.arrayContaining(['berkeley-ai', 'chai-berkeley']));
+  });
+});
+
+type LabMarkerMap = { createAILabMarker: (site: AIResearchLabSite, pos: [number, number]) => HTMLElement };
+
+function buildMarker(site: AIResearchLabSite) {
+  const show = vi.fn();
+  const container = document.createElement('div');
+  vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({ left: 40, top: 60, right: 440, bottom: 460, width: 400, height: 400, x: 40, y: 60, toJSON: () => ({}) } as DOMRect);
+  const map = Object.assign(Object.create(MapComponent.prototype), { container, popup: { show }, state: { zoom: 4 } }) as LabMarkerMap;
+  const marker = map.createAILabMarker(site, [100, 120]);
+  vi.spyOn(marker, 'getBoundingClientRect').mockReturnValue({ left: 200, top: 300, right: 220, bottom: 320, width: 20, height: 20, x: 200, y: 300, toJSON: () => ({}) } as DOMRect);
+  document.body.append(container);
+  container.append(marker);
+  return { marker, show };
+}
+
+describe('SVG map AI lab marker', () => {
+  it('is a button named after every lab at the site', () => {
+    const { marker } = buildMarker(siteOf('berkeley-ai'));
+    expect(marker.tagName).toBe('BUTTON');
+    expect((marker as HTMLButtonElement).type).toBe('button');
+    const name = marker.getAttribute('aria-label') ?? '';
+    for (const lab of siteOf('berkeley-ai').labs) expect(name).toContain(lab.name);
+  });
+
+  it('opens the site popup at the marker when the keyboard activates it', () => {
+    const site = siteOf('berkeley-ai');
+    const { marker, show } = buildMarker(site);
+    marker.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0, clientX: 0, clientY: 0 }));
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0]![0]).toMatchObject({ type: 'aiLab', data: site, x: 200 + 10 - 40, y: 300 + 10 - 60 });
+  });
+
+  it('opens the popup at the pointer for a mouse or touch click', () => {
+    const { marker, show } = buildMarker(siteOf('berkeley-ai'));
+    marker.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 150, clientY: 170 }));
+    expect(show.mock.calls[0]![0]).toMatchObject({ x: 150 - 40, y: 170 - 60 });
+  });
+});
+
+function showPopup(site: AIResearchLabSite): string {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const popup = new MapPopup(container);
+  popup.show({ type: 'aiLab', x: 100, y: 100, data: site });
+  const text = document.querySelector('.map-popup')!.textContent ?? '';
+  popup.hide();
+  return text;
+}
+
+describe('AI lab popup', () => {
+  it('lists every lab at a shared site', () => {
+    const site = siteOf('berkeley-ai');
+    const text = showPopup(site);
+    for (const lab of site.labs) expect(text).toContain(lab.name);
+    expect(text).toContain(`${site.labs.length} LABS`);
+  });
+
+  it('shows a single lab under its own name', () => {
+    const text = showPopup(siteOf('sunbird-ai'));
+    expect(text).toContain('Sunbird AI');
+    expect(text).toContain('Kampala, Uganda');
+    expect(text).not.toContain('LABS');
+  });
+});

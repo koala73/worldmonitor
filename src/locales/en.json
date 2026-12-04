@@ -4113,7 +4113,8 @@
       },
       "founded": "FOUNDED",
       "parent": "PARENT",
-      "focusAreas": "FOCUS AREAS"
+      "focusAreas": "FOCUS AREAS",
+      "labsCount": "{{count}} LABS"
     },
     "techEvent": {
       "days": {

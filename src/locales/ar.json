@@ -4748,7 +4748,8 @@
       },
       "founded": "تأسس",
       "parent": "الجهة الأم",
-      "focusAreas": "مجالات التركيز"
+      "focusAreas": "مجالات التركيز",
+      "labsCount": "{{count}} مختبر"
     }
   },
   "signals": {

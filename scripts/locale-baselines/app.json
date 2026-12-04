@@ -3675,6 +3675,7 @@
   "popups.actors": "ACTORS",
   "popups.aiLab.focusAreas": "FOCUS AREAS",
   "popups.aiLab.founded": "FOUNDED",
+  "popups.aiLab.labsCount": "{{count}} LABS",
   "popups.aiLab.parent": "PARENT",
   "popups.aiLab.types.academic": "ACADEMIC",
   "popups.aiLab.types.corporate": "CORPORATE",
