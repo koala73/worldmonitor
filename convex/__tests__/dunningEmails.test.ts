@@ -1557,6 +1557,38 @@ describe("bounced billing email → login email fallback", () => {
     },
   );
 
+  test.each(["complaint", "manual"] as const)(
+    "later %s block after a bounce upgrades suppression and stops login-email fallback",
+    async (laterReason) => {
+      vi.useFakeTimers();
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = mockResend();
+      const t = convexTest(schema, modules);
+      const anchor = Date.now() - 2 * DAY_MS;
+      await seedSub(t, { onHoldAt: anchor, email: TYPO_EMAIL });
+      await seedUser(t, LOGIN_EMAIL);
+
+      await t.mutation(internal.emailSuppressions.suppress, {
+        email: TYPO_EMAIL,
+        reason: "bounce",
+        source: "resend-webhook:email_bounced",
+      });
+      await t.mutation(internal.emailSuppressions.suppress, {
+        email: TYPO_EMAIL,
+        reason: laterReason,
+        source: `later-${laterReason}`,
+      });
+
+      const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+        dodoSubscriptionId: SUB_ID,
+        step: "dunning_day0",
+        episodeAt: anchor,
+      });
+      expect(result).toEqual({ sent: false, reason: "suppressed" });
+      expect(resendSends(fetchMock)).toHaveLength(0);
+    },
+  );
+
   test("marketing winback_day30 never falls back to login email when billing email is suppressed", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";

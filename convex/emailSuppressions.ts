@@ -15,6 +15,26 @@ export async function findEmailSuppression(
     .first();
 }
 
+// Severity order for suppression upgrades. Stronger blocks are never
+// downgraded by weaker events:
+//   unsubscribe (broadcast-only)
+//     < bounce (delivery failure; eligible for bounce-repair UI and dunning login-email fallback)
+//     < complaint (recipient spam report; never bypassed)
+//     < manual (explicit operator block; never bypassed)
+const SUPPRESSION_SEVERITY: Record<Doc<"emailSuppressions">["reason"], number> = {
+  unsubscribe: 0,
+  bounce: 1,
+  complaint: 2,
+  manual: 3,
+};
+
+function shouldUpgradeSuppressionReason(
+  existing: Doc<"emailSuppressions">["reason"],
+  incoming: Doc<"emailSuppressions">["reason"],
+): boolean {
+  return SUPPRESSION_SEVERITY[incoming] > SUPPRESSION_SEVERITY[existing];
+}
+
 export const suppress = internalMutation({
   args: {
     email: v.string(),
@@ -35,10 +55,7 @@ export const suppress = internalMutation({
       .first();
 
     if (existing) {
-      // A Resend unsubscribe applies to broadcasts only. Do not let it erase
-      // a hard delivery suppression that also protects transactional mail.
-      // Conversely, a later delivery failure upgrades a broadcast-only row.
-      if (existing.reason === "unsubscribe" && args.reason !== "unsubscribe") {
+      if (shouldUpgradeSuppressionReason(existing.reason, args.reason)) {
         await ctx.db.patch(existing._id, {
           reason: args.reason,
           suppressedAt: Date.now(),
@@ -99,9 +116,10 @@ export const bulkSuppress = internalMutation({
         .first();
 
       if (existing) {
-        // Keep bulk imports consistent with suppress: a later delivery block
-        // upgrades a broadcast-only unsubscribe, so transactional sends stop.
-        if (existing.reason === "unsubscribe") {
+        // Keep bulk imports consistent with suppress: stronger blocks upgrade
+        // weaker rows (unsubscribe → bounce → complaint → manual) and weaker
+        // imports never downgrade stronger blocks.
+        if (shouldUpgradeSuppressionReason(existing.reason, entry.reason)) {
           await ctx.db.patch(existing._id, {
             reason: entry.reason,
             suppressedAt: Date.now(),
