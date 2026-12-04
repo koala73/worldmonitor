@@ -21,11 +21,7 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
-import {
-  getClerkUserCreatedAt,
-  registerAuthFailureTracker,
-  registerSignInEscapeFunnel,
-} from './clerk';
+import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
 import { createSignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { DODO_PRODUCT_IDS } from '@/config/product-ids.generated';
 import type { McpAgentClientId } from '@/config/mcp-agent-clients';
@@ -1723,7 +1719,18 @@ export function trackAuthUnavailable(
   });
 }
 
-registerAuthFailureTracker(trackAuthUnavailable);
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('wm:auth-unavailable', (event: Event) => {
+    const detail = (event as CustomEvent<{ reason?: unknown; action?: unknown }>).detail;
+    if (
+      detail
+      && isAuthUnavailableReason(detail.reason)
+      && (detail.action === 'open-sign-in' || detail.action === 'open-sign-up')
+    ) {
+      trackAuthUnavailable(detail.reason, detail.action);
+    }
+  });
+}
 
 /**
  * Fired when a paid buyer returns from Dodo and Pro entitlement does not

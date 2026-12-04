@@ -1197,6 +1197,19 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(declineSpike.needsAction).toBe(true);
     expect(declineSpike.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(true);
 
+    // Voluntary cancellations alone must NOT trigger the payment-decline spike guardrail
+    const cancellationsOnly = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { cancelled: 10, canceled: 2 } } },
+      ),
+      makeSessions({ sessions: 20 }),
+      { period: "2026-12-08", now },
+    );
+    expect(cancellationsOnly.verdict).toBe("PASS");
+    expect(cancellationsOnly.needsAction).toBe(false);
+    expect(cancellationsOnly.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(false);
+
     // 6. Adapter failure -> BROKEN
     const broken = evaluateCheckoutAvailability(
       errorAdapterResult("umami", { code: "http_500", status: 500, message: "umami down", retryable: true }),

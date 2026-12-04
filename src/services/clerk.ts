@@ -502,21 +502,6 @@ type DashboardAuthUnavailableReason =
   | 'auth_open_failed'
   | 'desktop_sign_in_failed';
 
-type AuthFailureTracker = (
-  reason: DashboardAuthUnavailableReason,
-  action: 'open-sign-in' | 'open-sign-up',
-) => void;
-
-let authFailureTracker: AuthFailureTracker | null = null;
-
-/**
- * Registered by analytics.ts so clerk.ts never imports analytics.ts directly
- * (avoids circular imports and keeps analytics out of clerk-only test bundles).
- */
-export function registerAuthFailureTracker(tracker: AuthFailureTracker | null): void {
-  authFailureTracker = tracker;
-}
-
 function toDashboardAuthUnavailableReason(
   reason: string,
   err: unknown,
@@ -531,9 +516,16 @@ function toDashboardAuthUnavailableReason(
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
-  if (action === 'open-sign-in' || action === 'open-sign-up') {
+  if (
+    (action === 'open-sign-in' || action === 'open-sign-up')
+    && typeof window !== 'undefined'
+    && typeof window.dispatchEvent === 'function'
+    && typeof CustomEvent === 'function'
+  ) {
     try {
-      authFailureTracker?.(toDashboardAuthUnavailableReason(reason, err), action);
+      window.dispatchEvent(new CustomEvent('wm:auth-unavailable', {
+        detail: { reason: toDashboardAuthUnavailableReason(reason, err), action },
+      }));
     } catch {
       /* best-effort telemetry */
     }

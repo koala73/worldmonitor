@@ -179,6 +179,10 @@ export function evaluateCheckoutAvailability(
 
   const checkoutFailedTotal = totals["checkout-failed"] ?? 0;
   const checkoutFailedStatuses = props["checkout-failed"]?.status ?? {};
+  const checkoutDeclinedTotal =
+    (checkoutFailedStatuses.failed ?? 0) + (checkoutFailedStatuses.declined ?? 0);
+  const checkoutCancelledTotal =
+    (checkoutFailedStatuses.cancelled ?? 0) + (checkoutFailedStatuses.canceled ?? 0);
   const checkoutFailedBreakdown = formatBreakdown(checkoutFailedStatuses, [
     "failed",
     "declined",
@@ -202,13 +206,15 @@ export function evaluateCheckoutAvailability(
   const anyEntitlementTimeout = entitlementTimeoutTotal > 0;
   const elevatedEntitlementTimeout =
     entitlementTimeoutTotal >= CHECKOUT_ENTITLEMENT_TIMEOUT_RED_COUNT;
-  const checkoutFailedRatePct =
-    sessions.sessions > 0 ? (checkoutFailedTotal / sessions.sessions) * 100 : null;
+  // Exclude voluntary buyer cancellations (`cancelled` / `canceled`) from the
+  // payment-decline spike guardrail so cancellations never page as issuer/fraud failures.
+  const checkoutDeclinedRatePct =
+    sessions.sessions > 0 ? (checkoutDeclinedTotal / sessions.sessions) * 100 : null;
   const elevatedCheckoutFailed =
-    checkoutFailedTotal >= CHECKOUT_FAILED_SPIKE_MIN_COUNT &&
+    checkoutDeclinedTotal >= CHECKOUT_FAILED_SPIKE_MIN_COUNT &&
     sessions.sessions >= CHECKOUT_FAILED_SPIKE_MIN_SESSIONS &&
-    checkoutFailedRatePct !== null &&
-    checkoutFailedRatePct >= CHECKOUT_FAILED_SPIKE_RATE_PCT;
+    checkoutDeclinedRatePct !== null &&
+    checkoutDeclinedRatePct >= CHECKOUT_FAILED_SPIKE_RATE_PCT;
 
   const guardrails: GuardrailResult[] = [
     {
@@ -284,9 +290,11 @@ export function evaluateCheckoutAvailability(
       severity: "amber",
       triggered: elevatedCheckoutFailed,
       summary:
-        checkoutFailedTotal === 0
-          ? "0 Dodo payment failures returned in last 24h"
-          : `${checkoutFailedTotal} failed returns (${fmtPct(checkoutFailedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`,
+        checkoutDeclinedTotal === 0
+          ? checkoutCancelledTotal > 0
+            ? `0 payment declines/failures (${checkoutCancelledTotal} cancelled)`
+            : "0 Dodo payment declines/failures returned in last 24h"
+          : `${checkoutDeclinedTotal} payment declines/failures (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`,
     },
   ];
 
@@ -345,7 +353,7 @@ export function evaluateCheckoutAvailability(
   } else if (elevatedCheckoutFailed) {
     verdict = "INCONCLUSIVE";
     needsAction = true;
-    cause = `${checkoutFailedTotal} Dodo payment declines/failures in 24h (${fmtPct(checkoutFailedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`;
+    cause = `${checkoutDeclinedTotal} Dodo payment declines/failures in 24h (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`;
     nextAction =
       "Inspect Dodo payment decline codes (3DS, issuer, fraud filter) in Dodo dashboard";
   } else {
@@ -390,7 +398,7 @@ export function evaluateCheckoutAvailability(
           value:
             checkoutFailedTotal === 0
               ? "0"
-              : `${checkoutFailedTotal} (${fmtPct(checkoutFailedTotal, sessions.sessions)} of sessions · ${checkoutFailedBreakdown})`,
+              : `declined/failed=${checkoutDeclinedTotal} (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of sessions) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`,
         },
         {
           label: "entitlement-timeout",
@@ -435,6 +443,8 @@ export function evaluateCheckoutAvailability(
       authUnavailableTotal,
       authReasons,
       checkoutFailedTotal,
+      checkoutDeclinedTotal,
+      checkoutCancelledTotal,
       entitlementTimeoutTotal,
       totalStarts,
       sessions: sessions.sessions,

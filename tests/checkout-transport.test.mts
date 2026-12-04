@@ -451,6 +451,118 @@ describe('shared /pro endpoint failover & auth-unavailable telemetry helpers', (
   });
 });
 
+describe('pro-business-upgrade request-level cross-host failover', () => {
+  async function loadCallUpgrade() {
+    const { build } = await import('esbuild');
+    const built = await build({
+      entryPoints: ['pro-test/src/services/pro-business-upgrade.ts'],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      plugins: [{
+        name: 'stub-sentry',
+        setup(b) {
+          b.onResolve({ filter: /^@sentry\/react$/ }, (args) => ({ path: args.path, namespace: 'stub' }));
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+            contents: 'export const captureMessage = () => {}; export const captureException = () => {};',
+          }));
+        },
+      }],
+    });
+    const url = `data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString('base64')}`;
+    const mod = await import(`${url}#${Math.random()}`);
+    return mod.callUpgrade as (
+      apiBase: string,
+      token: string,
+      confirm: boolean,
+      extra?: Record<string, unknown>,
+      route?: 'pro-business-upgrade' | 'pro-annual-switch' | 'api-starter-switch',
+    ) => Promise<{ ok: boolean; data: Record<string, unknown>; error: string }>;
+  }
+
+  it('fails over a confirmed plan change once with the exact same Idempotency-Key and body', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const seen: Array<{ url: string; key: string | undefined; body: string }> = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seen.push({
+        url: String(input),
+        key: headers['Idempotency-Key'],
+        body: String(init?.body ?? ''),
+      });
+      if (seen.length === 1) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ kind: 'upgraded', toPlanKey: 'pro_annual' }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const result = await callUpgrade(
+        'https://www.worldmonitor.app/api',
+        'tok-123',
+        true,
+        { discounted: true, acceptedChargeAmount: 14400, acceptedChargeCurrency: 'USD' },
+        'pro-annual-switch',
+      );
+      assert.equal(result.ok, true);
+      assert.equal(seen.length, 2);
+      assert.equal(seen[0]!.url, 'https://www.worldmonitor.app/api/pro-annual-switch');
+      assert.equal(seen[1]!.url, 'https://api.worldmonitor.app/api/pro-annual-switch');
+      assert.ok(seen[0]!.key && seen[0]!.key.length > 0);
+      assert.equal(seen[1]!.key, seen[0]!.key);
+      assert.equal(seen[1]!.body, seen[0]!.body);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('attempts fallback at most once when primary returns 502 and fallback throws', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const urls: string[] = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      if (urls.length === 1) return new Response('{}', { status: 502 });
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    try {
+      const result = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', true, {}, 'pro-business-upgrade');
+      assert.equal(result.ok, false);
+      assert.deepEqual(urls, [
+        'https://www.worldmonitor.app/api/pro-business-upgrade',
+        'https://api.worldmonitor.app/api/pro-business-upgrade',
+      ]);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('keeps TimeoutError and speculative api-starter-switch previews single-shot', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const prevFetch = globalThis.fetch;
+    try {
+      const timeoutUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        timeoutUrls.push(String(input));
+        throw new DOMException('timed out', 'TimeoutError');
+      }) as typeof fetch;
+      const timeoutRes = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', true, {}, 'pro-business-upgrade');
+      assert.equal(timeoutRes.ok, false);
+      assert.equal(timeoutUrls.length, 1);
+
+      const previewUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        previewUrls.push(String(input));
+        return new Response('{}', { status: 502 });
+      }) as typeof fetch;
+      const previewRes = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', false, {}, 'api-starter-switch');
+      assert.equal(previewRes.ok, false);
+      assert.equal(previewUrls.length, 1);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+});
+
 /**
  * WORLDMONITOR-109: Chrome Mobile 101 (and the other Baseline-2024 gaps) has
  * AbortSignal but not AbortSignal.timeout, and calling timeout() throws

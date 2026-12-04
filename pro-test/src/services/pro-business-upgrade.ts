@@ -153,7 +153,7 @@ interface UpgradeCallResult {
 // switch call is never retried on the other route.
 type PlanChangeRoute = 'pro-business-upgrade' | 'pro-annual-switch' | 'api-starter-switch';
 
-async function callUpgrade(
+export async function callUpgrade(
   apiBase: string,
   token: string,
   confirm: boolean,
