@@ -401,6 +401,17 @@ function parseVerdictTraceView(raw: unknown): PhysicalVerdictTraceView | null {
   };
 }
 
+export const PHYSICAL_CLAIM_TIME_ERROR =
+  'Claimed event time must be between 2000-01-01 UTC and 24 hours ahead. Physical sensor check was skipped instead of defaulting to the present.';
+
+export function isSupportedClaimedAtMs(claimedAtMs: number, nowMs = Date.now()): boolean {
+  return (
+    Number.isFinite(claimedAtMs) &&
+    claimedAtMs >= MIN_PHYSICAL_CLAIMED_AT_MS &&
+    claimedAtMs <= nowMs + MAX_PHYSICAL_FUTURE_CLAIM_MS
+  );
+}
+
 /** Validates user-supplied optional physical verification parameters before POSTing. */
 export function sanitizePhysicalOptions(
   options?: PhysicalVerificationOptions,
@@ -419,10 +430,7 @@ export function sanitizePhysicalOptions(
     Math.abs(options.lat) <= 90 &&
     Math.abs(options.lon) <= 180;
   const claimedAtMs =
-    options?.claimedAtMs !== undefined &&
-    Number.isFinite(options.claimedAtMs) &&
-    options.claimedAtMs >= MIN_PHYSICAL_CLAIMED_AT_MS &&
-    options.claimedAtMs <= nowMs + MAX_PHYSICAL_FUTURE_CLAIM_MS
+    options?.claimedAtMs !== undefined && isSupportedClaimedAtMs(options.claimedAtMs, nowMs)
       ? Math.trunc(options.claimedAtMs)
       : undefined;
   const seenUrls = new Set<string>();
@@ -470,7 +478,7 @@ export function parsePhysicalVerificationBody(raw: unknown): PhysicalVerificatio
   };
 }
 
-function unavailablePhysicalResult(errorMessage: string): PhysicalVerificationResult {
+export function unavailablePhysicalResult(errorMessage: string): PhysicalVerificationResult {
   return {
     physicalState: 'unavailable',
     observations: [],
@@ -496,6 +504,9 @@ export async function fetchPhysicalVerification(
   const normalizedClaim = normalizeClaim(claim);
   if (!normalizedClaim) {
     return unavailablePhysicalResult('Enter a claim to run physical sensor checks.');
+  }
+  if (options?.claimedAtMs !== undefined && !isSupportedClaimedAtMs(options.claimedAtMs)) {
+    return unavailablePhysicalResult(PHYSICAL_CLAIM_TIME_ERROR);
   }
   const cleanOptions = sanitizePhysicalOptions(options);
   const body = {

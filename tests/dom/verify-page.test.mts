@@ -22,6 +22,7 @@ import {
   fetchPhysicalVerification,
   MIN_UNSEEN_LOCATION_CONFIDENCE,
   parsePhysicalVerificationBody,
+  PHYSICAL_CLAIM_TIME_ERROR,
   PHYSICAL_VERDICT_CAVEAT,
   PHYSICAL_VERIFY_URL,
   sanitizePhysicalOptions,
@@ -327,6 +328,14 @@ describe('physical verification client and glass-box renderer (#11764)', () => {
     const errRes = await fetchPhysicalVerification('Refinery fire');
     expect(errRes.physicalState).toBe('unavailable');
     expect(errRes.degraded).toBe(true);
+
+    const fetchSpy = vi.fn(async () => json(PHYSICAL_FIXTURE));
+    vi.stubGlobal('fetch', fetchSpy);
+    const badDateRes = await fetchPhysicalVerification('Refinery fire', { claimedAtMs: Date.UTC(1999, 0, 1) });
+    expect(badDateRes.physicalState).toBe('unavailable');
+    expect(badDateRes.degraded).toBe(true);
+    expect(badDateRes.errorMessage).toBe(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('drops out-of-range date milliseconds so rendering never throws RangeError', () => {
@@ -681,5 +690,72 @@ describe('/verify page bootstrap', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     await vi.waitFor(() => expect(physicalCalls()).toHaveLength(2));
     expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it('preserves seconds and milliseconds from shared ?claimed_at= on initial load and unedited resubmit', async () => {
+    const preciseMs = NOW - 3_600_000 + 45_678;
+    const preciseIso = new Date(preciseMs).toISOString();
+    history.replaceState(
+      null,
+      '',
+      `/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=${encodeURIComponent(preciseIso)}`,
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    expect(JSON.parse(String(physicalCalls()[0]![1]?.body)).claimedAtMs).toBe(preciseMs);
+
+    // Resubmitting after changing only the claim keeps exact sub-minute precision until #claimTime is edited.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(2));
+    expect(JSON.parse(String(physicalCalls()[1]![1]?.body)).claimedAtMs).toBe(preciseMs);
+
+    const timeEl = document.getElementById('claimTime') as HTMLInputElement;
+    const editedIso = new Date(NOW - 120_000);
+    const pad = (v: number) => String(v).padStart(2, '0');
+    timeEl.value = `${editedIso.getFullYear()}-${pad(editedIso.getMonth() + 1)}-${pad(editedIso.getDate())}T${pad(editedIso.getHours())}:${pad(editedIso.getMinutes())}`;
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(3));
+    const editedSentMs = JSON.parse(String(physicalCalls()[2]![1]?.body)).claimedAtMs as number;
+    expect(editedSentMs).not.toBe(preciseMs);
+    expect(editedSentMs % 60_000).toBe(0);
+  });
+
+  it('shows a visible error for unsupported event times instead of silently querying the present', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=1999-05-01T12%3A00%3A00Z',
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('unavailable'),
+    );
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(true);
+
+    const timeEl = document.getElementById('claimTime') as HTMLInputElement;
+    timeEl.value = '1995-01-01T12:00';
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+  });
+
+  it('renders physical corroboration independently even when headline search fails with 503', async () => {
+    fetchMock.mockImplementation((input: unknown) =>
+      isSearch(input) ? Promise.resolve(json({}, 503)) : defaultFetch(input),
+    );
+    history.replaceState(null, '', '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin');
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(document.querySelector('.vc-error')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('sensor-corroborated'),
+    );
+    expect(document.querySelector('.vc-card')).toBeNull();
+    expect(document.querySelectorAll('.fc-list li')).toHaveLength(2);
   });
 });
