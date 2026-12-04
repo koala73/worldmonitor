@@ -7,13 +7,31 @@ import { assessFunnelDiversity, buildFunnelHealthMeta } from '../scripts/_foreca
 describe('forecast resolution health registration', () => {
   it('pairs probability trail and archive keys with their producer clocks', () => {
     for (const [name, key, meta, minutes] of [
-      ['forecastProbabilityTrail', 'forecast:probability-trail:v1', 'seed-meta:forecast:probability-trail', 90],
+      ['forecastProbabilityTrail', 'forecast:probability-trail:v1', 'seed-meta:forecast:probability-trail', 150],
       ['forecastArchive', 'forecast:archive:v1', 'seed-meta:forecast:archive', 2160],
     ]) {
       assert.equal(__testing__.STANDALONE_KEYS[name], key);
       const activationKey = `seed-activated:${key.replace(/:v1$/, '')}`;
       assert.deepEqual(__testing__.SEED_META[name], { key: meta, maxStaleMin: minutes, activationKey,
         cutover: { mode: 'activation-marker', fromKey: null, issue: 9353, activationKey } });
+    }
+  });
+  it('absorbs one hourly run killed by a deploy, and alarms after two', () => {
+    // seed-forecasts runs at minute 0 every hour. A deploy that replaces the
+    // service mid-run (SIGTERM 30 s in, on 2026-12-02 and 12-03) leaves about
+    // two hours between successful writes, which a 90 min budget always paged.
+    const now = Date.parse('2026-12-03T04:00:00Z');
+    for (const name of ['forecasts', 'forecastsBootstrap', 'forecastProbabilityTrail']) {
+      const key = __testing__.STANDALONE_KEYS[name] ?? __testing__.BOOTSTRAP_KEYS[name];
+      const classify = ageMinutes => __testing__.classifyKey(name, key, { allowOnDemand: true }, {
+        keyStrens: new Map([[key, 100]]), keyErrors: new Map(), keyMetaErrors: new Map(), now,
+        activationStates: new Map([[name, true]]),
+        keyMetaValues: new Map([[__testing__.SEED_META[name].key, JSON.stringify({
+          fetchedAt: now - ageMinutes * 60_000, recordCount: 10, status: 'ok',
+        })]]),
+      }).status;
+      assert.equal(classify(125), 'OK', `${name} after one killed run`);
+      assert.equal(classify(151), 'STALE_SEED', `${name} after two missed runs`);
     }
   });
   it('activates the new probes once and distinguishes an empty archive from missing data', () => {
