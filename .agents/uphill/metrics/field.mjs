@@ -52,11 +52,15 @@ const lines = [];
 for (const [subject, formFactor] of Object.entries(FORM_FACTORS)) {
   for (const page of PAGES) {
     const record = await queryRecord(`${ORIGIN}${page}`, formFactor);
+    // A metric cannot mix times with `skip`, so a page CrUX has no value for
+    // writes no timing line. The coverage check keeps that gap visible and scored.
+    const missing = Object.keys(METRICS).filter((cruxName) => record?.[cruxName]?.percentiles?.p75 == null);
+    lines.push(missing.length === 0
+      ? `${subject}: coverage ${page} pass`
+      : `${subject}: coverage ${page} fail note "no CrUX p75 in the 28-day window for ${missing.join(', ')}"`);
     for (const [cruxName, { name, unit }] of Object.entries(METRICS)) {
       const p75 = record?.[cruxName]?.percentiles?.p75;
-      lines.push(p75 == null
-        ? `${subject}: ${name} ${page} skip note "no CrUX data for this page in the 28-day window"`
-        : `${subject}: ${name} ${page} ${Number(p75)}${unit}`);
+      if (p75 != null) lines.push(`${subject}: ${name} ${page} ${Number(p75)}${unit}`);
     }
   }
 }

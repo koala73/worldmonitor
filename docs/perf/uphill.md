@@ -41,11 +41,12 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
 - **field is production, not the checkout.** `--compare` shows the same values on both sides
   and `uphill blame` cannot attribute them. A fix takes up to 28 days to show fully.
-- **Footprint baselines were seeded on macOS.** That build reads up to about 1.6% above the
-  Linux CI build (startup 436 kB vs 429 kB, App graph 1.64 MB vs 1.63 MB). `--compare` reads
-  size changes against the baselines the other revision committed, not a fresh build of it,
-  so re-seed with `--update` on the platform that will run comparisons before trusting a
-  small delta.
+- **footprint builds without `SENTRY_AUTH_TOKEN` and `WM_EMIT_SOURCEMAPS`**, as CI does. With
+  the token set, the Sentry plugin uploads source maps and adds about 350 bytes to every chunk
+  ([local Sentry uploads](../solutions/workflow-issues/local-builds-upload-sentry-source-maps.md)).
+  The script's build then matches `bundle:check` byte for byte.
+- **`--compare` reads size changes against the baselines the other revision committed**, not a
+  fresh build of it.
 - **Field sources disagree.** DebugBear RUM for `/dashboard` (2026-11-06 to 2026-12-04) read
   mobile LCP 884 ms and INP 248 ms; CrUX PHONE read 1211 ms and 404 ms. CrUX counts only
   Chrome users with usage statistics on and pools a different population, so the scoreboard

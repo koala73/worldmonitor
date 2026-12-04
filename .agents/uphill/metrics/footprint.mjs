@@ -39,8 +39,15 @@ if (envFiles.length > 0) {
   process.exit(2);
 }
 
+// CI builds without these. SENTRY_AUTH_TOKEN turns on the Sentry plugin, which
+// uploads source maps and adds a ~350 B debug-ID snippet to every chunk;
+// WM_EMIT_SOURCEMAPS adds map comments
+// (docs/solutions/workflow-issues/local-builds-upload-sentry-source-maps.md).
+const buildEnv = { ...process.env };
+delete buildEnv.SENTRY_AUTH_TOKEN;
+delete buildEnv.WM_EMIT_SOURCEMAPS;
 const run = (cmd, args, env = {}) =>
-  execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } });
+  execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...buildEnv, ...env } });
 run('npm', ['run', 'build:pro']);
 run('./node_modules/.bin/vite', ['build'], { VITE_VARIANT: 'full' });
 

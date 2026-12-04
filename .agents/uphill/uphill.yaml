@@ -17,24 +17,24 @@ footprint:
   description: JS each surface ships, from the build test.yml runs (env-clean, VITE_VARIANT=full).
   # Raw bytes of the JS dist/dashboard.html loads before the app starts: parse and compile
   # cost on the low-memory Android phones that dominate mobile INP. Target is about a
-  # third of today's 429 kB (CI, 2026-12-04; a macOS build reads about 436 kB): only the
-  # shell the first paint needs. The initial-chunk tripwire below names the largest chunks.
+  # third of today's 429 kB (2026-12-04, identical to CI's bundle:check): only the shell
+  # the first paint needs. The initial-chunk tripwire below names the largest chunks.
   initial-js:
-    poor: 440kB
+    poor: 430kB
     description: Keep the startup payload to the shell the first paint needs. Load everything else after it.
   # Gzip of the same files: bytes on the wire on a slow mobile link. Same third-of-today
   # target as initial-js.
   initial-js-gzip:
-    poor: 145kB
+    poor: 142kB
     description: Keep the compressed startup payload small; it gates first paint on slow links.
   # Raw bytes of the App graph the entry imports on every visit, minus what the initial
-  # payload already loaded. Target is a third of today's 1.63 MB (CI, 2026-12-04):
+  # payload already loaded. Target is a third of today's 1.63 MB (2026-12-04):
   # the panels a default layout shows, with the rest behind their own imports.
   app-js:
-    poor: 1650kB
+    poor: 1630kB
     description: Ship only the panels and services the default layout renders in the App graph; lazy-load the rest.
   app-js-gzip:
-    poor: 470kB
+    poor: 457kB
     description: Keep the compressed App graph small; every visit downloads it.
   # Tripwires without targets: the baseline records each value so growth shows in review.
   initial-chunk:
@@ -65,6 +65,11 @@ field:
     poor: 0.1
     varies: true
     description: Reserve space for every late panel, banner and image so nothing shifts.
+  # One check per page: CrUX has a p75 for every metric. A page that drops out of CrUX
+  # writes no timing lines, so this check is where the gap shows. It varies with traffic.
+  coverage:
+    varies: true
+    description: Keep enough Chrome traffic on each page for CrUX to report it; a failing page is unmeasured.
   # TTFB target 200 ms: an edge-cached HTML document. 800 ms is web.dev's "good" boundary.
   ttfb:
     poor: 800ms
