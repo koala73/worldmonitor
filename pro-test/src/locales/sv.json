@@ -669,14 +669,14 @@
     "title": "Vad är nytt i World Monitor",
     "subtitle": "Nya funktioner från de senaste 30 dagarna — felrättningar och inte inkluderad.",
     "proTag": "Pro",
-    "m1": "Medieperspektiv — hur medier från varje land bevakar vilket land som helst, för AI-agenter och API:t",
-    "m2": "Strategiska vattennivåer — nivåer från satellitlidar för 50 vattenmagasin och sjöar, på kartan och för AI-agenter",
-    "m3": "Antal bekräftande källor i aviseringar, sammanfattningar och kartans popup-fönster, plus en offentlig /trust-sida",
-    "m4": "Automatisk spårning av attacker — ett lands risk stiger under angrepp och återhämtar sig när attackerna upphör",
-    "m5": "Luftrumsstängningar från FAA:s NOTAM och ett kartlager med rapporterade nödlägen för flygplan",
-    "m6": "Karta över industriell aktivitet från NO2-satellitdata från Sentinel-5P",
-    "m7": "Kapitalflöden för 230 ekonomier och alla landspar, för AI-agenter och API:t",
-    "m8": "Terminalpanel och zoombar CLI-karta — brew install worldmonitor"
+    "m1": "ChatGPT-app — World Monitor i ChatGPT med helskärmsvyer för nyheter och länder, plus sidopanelvyer i Claude och Antigravity-tillägget",
+    "m2": "Orbital Watch — när bildsatelliter passerar över valfri punkt, med arkivbilder, före/efter-jämförelse och överflygningsspår på kartan",
+    "m3": "AIS-övervakning i realtid för Hormuzsundet och Bab el-Mandeb — tankfartygspassager, kringgående flöden via Fujairah och ett kartlager för omlastning fartyg till fartyg i Omanbukten",
+    "m4": "Flytande AI-analytiker — alltid intill kartan, öppnar paneler, växlar lager och zoomar in på länder med direkt ångrafunktion, plus en kostnadsfri förhandsvisning",
+    "m5": "Varningar om underrättelsefynd — automatiska varningar för signalkonvergens, hastighetstoppar och militära upptrappningar i alla varningskanaler",
+    "m6": "Panelen Medieperspektiv — hur medier i varje land vinklar en nyhet, och hur ett land bevakas utomlands",
+    "m7": "Historiskt underrättelseminne — landfördjupningar och AI-analytikern tar fram liknande tidigare händelser",
+    "m8": "Varningar vid nationell flygtrafikkollaps — realtidsvarningar när flygbolagens avgångar kollapsar i USA, Storbritannien, Frankrike, Tyskland, Spanien eller Italien"
   },
   "sourceMarquee": {
     "label": "Källor vi övervakar"
