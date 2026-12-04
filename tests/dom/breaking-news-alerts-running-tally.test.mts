@@ -75,6 +75,14 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
     expect(await alertLevelFor('Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire - TASS')).toEqual(['high']);
   });
 
+  it('a multi-day cumulative recap', async () => {
+    expect(await alertLevelFor('Russian attacks on Kyiv kill 19, injure about 160 over past three days')).toEqual(['high']);
+  });
+
+  it('a leading multi-day campaign recap', async () => {
+    expect(await alertLevelFor('Two days of Russian attacks on Kyiv leave 14 dead and 96 injured')).toEqual(['high']);
+  });
+
   it('a new attack stays critical', async () => {
     expect(await alertLevelFor('Israeli strike on Gaza school shelter kills 14, civil defence says')).toEqual(['critical']);
   });
