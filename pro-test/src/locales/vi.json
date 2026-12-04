@@ -290,10 +290,10 @@
           "Dashboard Pro đầy đủ (1 người dùng được đặt tên)",
           "REST API + SDK chính thức (npm, PyPI, RubyGems, Go)",
           "Bao gồm License / API key",
-          "Luồng dữ liệu thời gian thực",
+          "Webhook sự kiện & cảnh báo theo lịch",
           "60 yêu cầu/phút",
           "Bao gồm 1.000 yêu cầu/ngày (REST + MCP kết hợp; một lệnh gọi MCP trực tiếp tính là 2-3)",
-          "Thông báo Webhook"
+          "5 đăng ký webhook · 500 lần gửi/ngày"
         ],
         "highlightFeatures": [
           "Sử dụng thương mại — chỉ nội bộ, không dành cho khách hàng"
@@ -304,7 +304,7 @@
         "features": [
           "Tất cả trong Pro + API",
           "Bảng điều khiển dùng chung của nhóm",
-          "10,000 yêu cầu API mỗi ngày, có thể tăng thêm theo hợp đồng",
+          "10.000 yêu cầu API/ngày & giới hạn webhook/feed tùy chỉnh (tăng thêm theo hợp đồng)",
           "Hỗ trợ chuyên dụng",
           "Tích hợp tùy chỉnh",
           "Bảo đảm SLA (theo hợp đồng)",
@@ -323,7 +323,7 @@
         "features": [
           "Tất cả trong API Starter",
           "Quyền phân phối lại R1–R3 cho các sản phẩm hướng tới khách hàng",
-          "300 yêu cầu/phút",
+          "300 yêu cầu/phút · 25 đăng ký webhook (5.000 lần gửi/ngày)",
           "10.000 yêu cầu/ngày (REST + MCP kết hợp; một cuộc gọi MCP trực tiếp tính là 2-3)",
           "5 giấy phép Pro — mời người dùng bằng bất kỳ tên miền email doanh nghiệp nào",
           "Bảng điều khiển dùng chung của nhóm",

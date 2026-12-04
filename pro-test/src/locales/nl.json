@@ -290,10 +290,10 @@
           "Volledige Pro-dashboard inbegrepen (1 benoemde gebruiker)",
           "REST API + officiële SDK's (npm, PyPI, RubyGems, Go)",
           "Licentie / API-sleutel inbegrepen",
-          "Gegevensstromen in realtime",
+          "Event webhooks en geplande waarschuwingen",
           "60 aanvragen/minuut",
           "1.000 aanvragen/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
-          "Webhookberichten"
+          "5 webhook abonnementen · 500 afleveringen/dag"
         ],
         "highlightFeatures": [
           "Commercieel gebruik — alleen intern, niet naar klanten toe"
@@ -304,7 +304,7 @@
         "features": [
           "Alles in Pro + API",
           "Gedeelde teamdashboards",
-          "10.000 API-verzoeken per dag, meer via contract",
+          "10.000 API-aanvragen per dag en aangepaste webhook-/feed-limieten (meer volgens contract)",
           "Speciale ondersteuning",
           "Aangepaste integraties",
           "SLA-garantie (op contractbasis)",
@@ -323,7 +323,7 @@
         "features": [
           "Alles in API Starter",
           "R1–R3 herverdelingsrechten voor klantgerichte producten",
-          "300 verzoeken/minuut",
+          "300 aanvragen/minuut · 25 webhook abonnementen (5.000 afleveringen/dag)",
           "10.000 verzoeken/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
           "5 Pro-licenties — nodig gebruikers uit met elk zakelijk e-maildomein",
           "Gedeelde teamdashboards",

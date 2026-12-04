@@ -290,10 +290,10 @@
           "Pełny dashboard Pro w pakiecie (1 użytkownik nazwany)",
           "REST API + oficjalne SDK (npm, PyPI, RubyGems, Go)",
           "Licencja / klucz API w pakiecie",
-          "Strumienie danych w czasie rzeczywistym",
+          "Webhooki zdarzeń i alerty zaplanowane",
           "60 żądań/minutę",
           "1000 żądań/dzień w pakiecie (REST + MCP łącznie; jedno aktywne wywołanie MCP liczy się jako 2-3)",
-          "Powiadomienia webhook"
+          "5 subskrypcji webhooka · 500 dostaw/dzień"
         ],
         "highlightFeatures": [
           "Użycie komercyjne — tylko wewnętrznie, bez dostępu klientów"
@@ -304,7 +304,7 @@
         "features": [
           "Wszystko z planu Pro + API",
           "Współdzielone pulpity zespołu",
-          "10 000 żądań API dziennie, więcej na podstawie umowy",
+          "10 000 żądań API dziennie i niestandardowe limity webhooka/kanału (więcej na podstawie umowy)",
           "Wsparcie dedykowane",
           "Niestandardowe integracje",
           "Gwarancja SLA (w ramach umowy)",
@@ -323,7 +323,7 @@
         "features": [
           "Wszystko z planu API Starter",
           "Prawa do redystrybucji R1–R3 dla produktów skierowanych do klientów",
-          "300 żądań/minutę",
+          "300 żądań/minutę · 25 subskrypcji webhooka (5000 dostaw/dzień)",
           "10 000 żądań/dzień w pakiecie (REST + MCP razem; jedno aktywne połączenie MCP liczy się jako 2-3)",
           "5 licencji Pro — zapraszaj użytkowników z dowolnej firmowej domeny e-mail",
           "Współdzielone pulpity zespołu",

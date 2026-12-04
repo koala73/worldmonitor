@@ -76,10 +76,10 @@
           "Termasuk dasbor Pro lengkap (1 pengguna terdaftar)",
           "REST API + SDK resmi (npm, PyPI, RubyGems, Go)",
           "Termasuk lisensi / kunci API",
-          "Aliran data real-time",
+          "Webhook peristiwa & pemberitahuan terjadwal",
           "60 permintaan/menit",
           "Termasuk 1.000 permintaan/hari (gabungan REST + MCP; satu panggilan MCP langsung dihitung 2-3)",
-          "Notifikasi webhook"
+          "5 langganan webhook · 500 pengiriman/hari"
         ],
         "highlightFeatures": [
           "Penggunaan komersial — hanya internal, bukan untuk pelanggan"
@@ -90,7 +90,7 @@
         "features": [
           "Semua fitur API Starter",
           "Hak redistribusi R1–R3 untuk produk yang ditujukan bagi pelanggan",
-          "300 permintaan/menit",
+          "300 permintaan/menit · 25 langganan webhook (5.000 pengiriman/hari)",
           "Termasuk 10.000 permintaan/hari (gabungan REST + MCP; satu panggilan MCP langsung dihitung 2-3)",
           "5 lisensi Pro — undang pengguna dari domain email perusahaan mana pun",
           "Dasbor tim bersama",
@@ -106,7 +106,7 @@
         "features": [
           "Semua fitur Pro + API",
           "Dasbor tim bersama",
-          "10.000 permintaan API per hari, lebih banyak sesuai kontrak",
+          "10.000 permintaan API per hari & batas webhook/feed khusus (lebih banyak sesuai kontrak)",
           "Dukungan khusus",
           "Integrasi kustom",
           "Jaminan SLA (sesuai kontrak)",
