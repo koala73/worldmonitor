@@ -1236,6 +1236,22 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(cancellationsOnly.needsAction).toBe(false);
     expect(cancellationsOnly.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(false);
 
+    // Truncated session scans must NOT treat the capped denominator as complete
+    const truncatedSessions = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { declined: 9, failed: 3 } } },
+      ),
+      makeSessions({ sessions: 20, truncated: true }),
+      { period: "2026-12-08", now },
+    );
+    expect(truncatedSessions.verdict).toBe("PASS");
+    expect(truncatedSessions.needsAction).toBe(false);
+    expect(truncatedSessions.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(false);
+    expect(truncatedSessions.guardrails.find((g) => g.id === "checkout_failed_elevated")?.summary).toContain(
+      "rate incomplete: session scan truncated",
+    );
+
     // 6. Adapter failure -> BROKEN
     const broken = evaluateCheckoutAvailability(
       errorAdapterResult("umami", { code: "http_500", status: 500, message: "umami down", retryable: true }),

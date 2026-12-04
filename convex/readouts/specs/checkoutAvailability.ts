@@ -213,8 +213,12 @@ export function evaluateCheckoutAvailability(
     entitlementTimeoutTotal >= CHECKOUT_ENTITLEMENT_TIMEOUT_RED_COUNT;
   // Exclude voluntary buyer cancellations (`cancelled` / `canceled`) from the
   // payment-decline spike guardrail so cancellations never page as issuer/fraud failures.
+  // Also treat the rate as incomplete when the session scan hit its bounded cap
+  // (`sessions.truncated`), since a truncated denominator would overstate the rate.
   const checkoutDeclinedRatePct =
-    sessions.sessions > 0 ? (checkoutDeclinedTotal / sessions.sessions) * 100 : null;
+    !sessions.truncated && sessions.sessions > 0
+      ? (checkoutDeclinedTotal / sessions.sessions) * 100
+      : null;
   const elevatedCheckoutFailed =
     checkoutDeclinedTotal >= CHECKOUT_FAILED_SPIKE_MIN_COUNT &&
     sessions.sessions >= CHECKOUT_FAILED_SPIKE_MIN_SESSIONS &&
@@ -303,7 +307,9 @@ export function evaluateCheckoutAvailability(
           ? checkoutCancelledTotal > 0
             ? `0 payment declines/failures (${checkoutCancelledTotal} cancelled)`
             : "0 Dodo payment declines/failures returned in last 24h"
-          : `${checkoutDeclinedTotal} payment declines/failures (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`,
+          : sessions.truncated
+            ? `${checkoutDeclinedTotal} payment declines/failures (rate incomplete: session scan truncated at ${sessions.sessions} · ${checkoutFailedBreakdown})`
+            : `${checkoutDeclinedTotal} payment declines/failures (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`,
     },
   ];
 
@@ -408,7 +414,9 @@ export function evaluateCheckoutAvailability(
           value:
             checkoutFailedTotal === 0
               ? "0"
-              : `declined/failed=${checkoutDeclinedTotal} (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of sessions) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`,
+              : sessions.truncated
+                ? `declined/failed=${checkoutDeclinedTotal} (rate incomplete: session scan truncated) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`
+                : `declined/failed=${checkoutDeclinedTotal} (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of sessions) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`,
         },
         {
           label: "entitlement-timeout",
