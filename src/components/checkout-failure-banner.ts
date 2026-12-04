@@ -36,6 +36,7 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
   enqueueSentryCall((s) => s.captureMessage('Dodo checkout declined', {
     level: 'warning',
     tags: { component: 'dodo-checkout', status: rawStatus },
+    fingerprint: ['dodo-checkout', 'declined'],
   }));
 
   const banner = document.createElement('div');

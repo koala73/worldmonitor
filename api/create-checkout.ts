@@ -279,6 +279,11 @@ export default async function handler(
         return completeStandaloneIdempotency(idempotency, json(blockedBody, 409, cors));
       }
       console.error('[create-checkout] Relay error:', resp.status, data);
+      captureSilentError(new Error(`Checkout relay returned HTTP ${resp.status}`), {
+        tags: { route: 'api/create-checkout', step: 'relay-http', httpStatus: String(resp.status) },
+        fingerprint: ['api/create-checkout', 'relay-http', 'error'],
+        ctx,
+      });
       // A reached relay returning 500 is an application/provider failure. Keep
       // it distinct from an edge-to-relay fetch failure (the catch below),
       // which remains 502 and is eligible for the browser's single retry.

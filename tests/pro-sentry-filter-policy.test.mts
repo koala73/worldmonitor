@@ -1818,28 +1818,58 @@ describe('MARKETING_IGNORE_ERRORS — Clerk SDK network failure (WORLDMONITOR-12
   });
 });
 
-describe('MARKETING_IGNORE_ERRORS — Clerk UMD script blocked (#11671)', () => {
+describe('marketingBeforeSend — Clerk UMD script blocked (#11671 + ownership tag)', () => {
   const UI = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js';
   const JS = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js';
 
-  it('drops a blocked Clerk UMD script, as the dashboard does', () => {
-    for (const value of [UI, JS, `Error: ${UI}`]) assert.equal(isIgnored('Error', value), true, value);
+  it('keeps Clerk UMD load failure out of MARKETING_IGNORE_ERRORS so tags.kind can rescue interactive clicks', () => {
+    for (const value of [UI, JS, `Error: ${UI}`]) assert.equal(isIgnored('Error', value), false, value);
   });
 
-  it('is not reachable through marketingBeforeSend, which is why it needs an entry', () => {
-    // injectScript rejects from the first-party /pro bundle, so the frame
-    // counts as first-party and the module-load rule does not apply.
-    const kept = event(UI, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
-    assert.equal(marketingBeforeSend(kept), kept);
+  it('drops unowned/passive blocked Clerk UMD scripts in marketingBeforeSend', () => {
+    for (const value of [UI, JS, `Error: ${UI}`]) {
+      const passive = event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
+      assert.equal(marketingBeforeSend(passive), null, value);
+    }
   });
 
-  it('keeps the loader misconfiguration errors so a bad key or SDK pairing still reports', () => {
+  it('keeps interactive auth failures tagged with kind=auth_surface_failed', () => {
+    for (const value of [UI, JS]) {
+      const owned = {
+        ...event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']),
+        tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+      };
+      assert.equal(marketingBeforeSend(owned), owned, value);
+    }
+  });
+
+  it('keeps the loader misconfiguration errors even without tags.kind', () => {
     for (const value of [
       '[clerk] cannot derive Frontend API host from publishable key',
       '[clerk] clerk.browser.js loaded but window.Clerk instance missing',
       '[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing',
       '[clerk] failed to load https://example.com/not-clerk.js',
-    ]) assert.equal(isIgnored('Error', value), false, value);
+    ]) {
+      assert.equal(isIgnored('Error', value), false, value);
+      const ev = event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
+      assert.equal(marketingBeforeSend(ev), ev, value);
+    }
+  });
+
+  it('drops passive check-entitlement network TypeErrors that carry no kind tag', () => {
+    for (const value of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+      const ev: PolicyEvent = {
+        exception: {
+          values: [{
+            type: 'TypeError',
+            value,
+            stacktrace: { frames: [{ filename: 'https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js' }] },
+          }],
+        },
+        tags: { surface: 'pro-marketing', action: 'check-entitlement' },
+      };
+      assert.equal(marketingBeforeSend(ev), null, value);
+    }
   });
 
   it('pins the message to the one loader that mints it', () => {

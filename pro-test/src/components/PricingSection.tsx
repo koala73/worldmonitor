@@ -31,21 +31,36 @@ interface Tier {
   annualProductId?: string;
 }
 
-import { resolveProApiBase } from '../../../shared/checkout-api-origin';
+import {
+  fetchWithProFailover,
+  resolveProApiBase,
+  resolveProEndpointFallbackUrl,
+} from '../../../shared/checkout-api-origin';
 
 function usePricingData(): Tier[] {
   const [tiers, setTiers] = useState<Tier[]>(fallbackTiers as Tier[]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${resolveProApiBase()}/product-catalog`, { signal: createTimeoutSignal(5000) })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
+    const apiBase = resolveProApiBase();
+    const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/product-catalog');
+    const loadCatalog = async (): Promise<void> => {
+      try {
+        const res = await fetchWithProFailover(
+          `${apiBase}/product-catalog`,
+          fallbackUrl,
+          (url) => fetch(url, { signal: createTimeoutSignal(5000) }),
+        );
+        if (!res.ok) return;
+        const data = await res.json();
         if (!cancelled && data?.tiers?.length) {
           setTiers(data.tiers as Tier[]);
         }
-      })
-      .catch(() => { /* keep fallback */ });
+      } catch {
+        /* keep fallback */
+      }
+    };
+    void loadCatalog();
     return () => { cancelled = true; };
   }, []);
 

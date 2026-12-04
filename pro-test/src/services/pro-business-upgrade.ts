@@ -12,6 +12,10 @@
 
 import * as Sentry from '@sentry/react';
 import { createTimeoutSignal } from './timeout-signal';
+import {
+  fetchWithProFailover,
+  resolveProEndpointFallbackUrl,
+} from '../../../shared/checkout-api-origin';
 
 export const IN_PLACE_UPGRADE_SOURCE_PLANS: ReadonlySet<string> = new Set(['pro_monthly', 'pro_monthly_mcp', 'pro_annual']);
 
@@ -149,7 +153,7 @@ interface UpgradeCallResult {
 // switch call is never retried on the other route.
 type PlanChangeRoute = 'pro-business-upgrade' | 'pro-annual-switch' | 'api-starter-switch';
 
-async function callUpgrade(
+export async function callUpgrade(
   apiBase: string,
   token: string,
   confirm: boolean,
@@ -161,18 +165,31 @@ async function callUpgrade(
   } = {},
   route: PlanChangeRoute = 'pro-business-upgrade',
 ): Promise<UpgradeCallResult> {
+  const primaryUrl = `${apiBase}/${route}`;
+  // Speculative api-starter-switch previews (`confirm: false`) run ahead of
+  // every API Starter checkout; keep them single-shot so a pre-relay Convex or
+  // blocked host falls straight through to create-checkout (which has its own
+  // cross-host failover). Confirmed plan changes and 409-triggered quotes fail
+  // over once while preserving Idempotency-Key.
+  const fallbackUrl = confirm || route !== 'api-starter-switch'
+    ? resolveProEndpointFallbackUrl(apiBase, `/${route}`)
+    : undefined;
+  const idempotencyKey = confirm ? crypto.randomUUID() : undefined;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+  };
+  const body = JSON.stringify({ confirm, ...extra });
+  const send = (url: string): Promise<Response> => fetch(url, {
+    method: 'POST',
+    headers,
+    body,
+    // Past the edge route's 25 s cap, so the route's answer arrives first.
+    signal: createTimeoutSignal(30_000),
+  });
   try {
-    const resp = await fetch(`${apiBase}/${route}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...(confirm ? { 'Idempotency-Key': crypto.randomUUID() } : {}),
-      },
-      body: JSON.stringify({ confirm, ...extra }),
-      // Past the edge route's 25 s cap, so the route's answer arrives first.
-      signal: createTimeoutSignal(30_000),
-    });
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, send);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return { ok: false, data: {}, error: typeof data?.error === 'string' ? data.error : `http_${resp.status}` };

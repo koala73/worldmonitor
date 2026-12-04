@@ -1,8 +1,16 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
+  AUTH_UNAVAILABLE_DOM_EVENT,
+  AUTH_UNAVAILABLE_EVENT,
+  CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
+  isAuthUnavailableAction,
+  isAuthUnavailableReason,
   isCheckoutUnavailableReason,
+  type AuthUnavailableAction,
+  type AuthUnavailableDomDetail,
+  type AuthUnavailableReason,
   type CheckoutUnavailableReason,
 } from '../../shared/checkout-unavailable-telemetry';
 export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
@@ -308,6 +316,8 @@ const EVENTS = {
   'checkout-success': true,
   'checkout-failed': true,
   'checkout-unavailable': true,
+  'checkout-entitlement-timeout': true,
+  'auth-unavailable': true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
@@ -1693,6 +1703,59 @@ export function trackCheckoutUnavailable(
     reason,
     ...(productId ? { productId: bucketProductIdForAnalytics(productId) } : {}),
   });
+}
+
+const emittedDashboardAuthUnavailableReasons = new Set<AuthUnavailableReason>();
+
+/** Test-only reset for per-session auth-unavailable deduplication. */
+export function resetAuthUnavailableDedupeForTesting(): void {
+  emittedDashboardAuthUnavailableReasons.clear();
+}
+
+/**
+ * Fired when an interactive Sign in / Create account click fails on the
+ * dashboard (Clerk UMD load timeout/failure, UI components not ready, or
+ * desktop sign-in failure). Closed vocabulary only so daily readouts catch
+ * auth bottlenecks even when client Sentry ingest is blocked. Deduplicated
+ * per page session by reason so repeated clicks by one user do not inflate
+ * the daily readout threshold.
+ */
+export function trackAuthUnavailable(
+  reason: AuthUnavailableReason,
+  action: AuthUnavailableAction,
+): void {
+  if (!isAuthUnavailableReason(reason)) return;
+  if (emittedDashboardAuthUnavailableReasons.has(reason)) return;
+  emittedDashboardAuthUnavailableReasons.add(reason);
+  track(AUTH_UNAVAILABLE_EVENT, {
+    surface: 'dashboard',
+    reason,
+    action,
+  });
+}
+
+/** Handle a typed `wm:auth-unavailable` DOM event dispatched by `clerk.ts`. */
+export function handleAuthUnavailableDomEvent(event: Event): void {
+  const detail = (event as CustomEvent<Partial<AuthUnavailableDomDetail> | undefined>).detail;
+  if (
+    detail
+    && isAuthUnavailableReason(detail.reason)
+    && isAuthUnavailableAction(detail.action)
+  ) {
+    trackAuthUnavailable(detail.reason, detail.action);
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener(AUTH_UNAVAILABLE_DOM_EVENT, handleAuthUnavailableDomEvent);
+}
+
+/**
+ * Fired when a paid buyer returns from Dodo and Pro entitlement does not
+ * unlock within the 30s post-checkout wait window.
+ */
+export function trackCheckoutEntitlementTimeout(): void {
+  track(CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT, { surface: 'dashboard' });
 }
 
 const API_ACTIONS = ['key-created', 'key-revoked'] as const;

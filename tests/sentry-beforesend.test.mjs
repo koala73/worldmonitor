@@ -167,10 +167,24 @@ describe('ignoreErrors filters', () => {
     assert.ok(!isIgnored('Message handler is unavailable', 'Error'));
   });
 
-  it('suppresses Clerk SDK UI chunk load failure', () => {
-    assert.ok(
-      isIgnored('[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js'),
-      'Clerk SDK load-failure message must be ignored',
+  it('relocates Clerk SDK UMD load failure out of ignoreErrors so owned interactive clicks survive while passive loads stay dropped', () => {
+    const clerkLoadMsg = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js';
+    assert.equal(
+      isIgnored(clerkLoadMsg, 'Error'),
+      false,
+      'must live in beforeSend rather than ignoreErrors so tags.kind can rescue interactive Sign In failures',
+    );
+    assert.equal(
+      beforeSend(makeEvent(clerkLoadMsg, 'Error', [firstPartyFrame()])),
+      null,
+      'unowned/passive Clerk UMD load failure must still be suppressed',
+    );
+    const owned = makeEvent(clerkLoadMsg, 'Error', [firstPartyFrame()]);
+    owned.tags = { surface: 'clerk', action: 'open-sign-in', reason: 'clerk-load-failed', kind: 'auth_surface_failed' };
+    assert.equal(
+      beforeSend(owned),
+      owned,
+      'interactive Sign In failure with kind=auth_surface_failed must survive beforeSend',
     );
   });
 
