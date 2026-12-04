@@ -140,17 +140,14 @@ release-candidate checklist:
    `tests/desktop-one-binary-model.test.mjs` fails if any surface drifts back.
 2. **#5909 addressed:** the `sidecar` CI job runs `test:sidecar` on repository Node 24,
    including the Railway relay tests. It repeats the desktop and API suites
-   (`test:sidecar:desktop`) on the exact runtime from
-   `scripts/download-node.sh`. The bundle stays on 22.x because the Node 24
+   (`test:sidecar:desktop`) on the exact runtime named by
+   `scripts/bundled-node-version`. The bundle stays on 22.x because the Node 24
    macOS binaries require macOS 13.5, while 22.x runs on macOS 11.
-   The downloader requires GnuPG and verifies `SHASUMS256.txt.sig` before
-   checking or extracting the archive. It trusts only the active release
-   keyring from a pinned commit of [Node's release-key repository](https://github.com/nodejs/release-keys),
-   with a separate pinned SHA256 digest. It uses a temporary GPG home and
-   never retrieves missing keys. To update the keyring, review the upstream
-   key changes and update both `NODE_RELEASE_KEYS_COMMIT` and
-   `NODE_RELEASE_KEYS_SHA256` in the downloader. Verify the intended Node
-   release against the updated keyring before committing the change.
+   CI installs that runtime through `actions/setup-node`; local packaging uses
+   `WM_BUNDLED_NODE` (or an active matching nvm runtime). `scripts/bundle-node-runtime.mjs`
+   only probes the installed runtime, copies its binary and LICENSE, and refuses
+   a version, platform, or architecture mismatch. The repository intentionally
+   has no executable-downloading shell script.
 3. README/docs drift → #5910. Corrected: Linux ARM64 in the README binaries
    row, updater host/TTL and Linux Secret Service in `docs/desktop-app.mdx`
    (+ zh), the phantom 50 MB cap in `docs/usage-rate-limits.mdx` (+ zh), a
