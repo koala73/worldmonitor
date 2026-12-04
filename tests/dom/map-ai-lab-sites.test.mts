@@ -93,6 +93,39 @@ describe('SVG map AI lab marker', () => {
   });
 });
 
+describe('SVG overlay rebuild', () => {
+  it('keeps keyboard focus on the same lab site when the markers are rebuilt', () => {
+    const overlays = document.createElement('div');
+    document.body.append(overlays);
+    type Rebuild = LabMarkerMap & { captureOverlayFocus: () => string | null; restoreOverlayFocus: (key: string | null) => void };
+    const map = Object.assign(Object.create(MapComponent.prototype), { overlays, container: overlays, popup: { show: vi.fn() }, state: { zoom: 4 } }) as Rebuild;
+    const site = siteOf('berkeley-ai');
+    const other = siteOf('sunbird-ai');
+    overlays.append(map.createAILabMarker(other, [0, 0]), map.createAILabMarker(site, [10, 10]));
+    (overlays.lastElementChild as HTMLElement).focus();
+
+    const key = map.captureOverlayFocus();
+    overlays.replaceChildren(map.createAILabMarker(other, [0, 0]), map.createAILabMarker(site, [10, 10]));
+    expect(document.activeElement).toBe(document.body);
+    map.restoreOverlayFocus(key);
+
+    expect(document.activeElement).toBe(overlays.lastElementChild);
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('CHAI');
+  });
+
+  it('leaves focus alone when no overlay marker had it', () => {
+    const overlays = document.createElement('div');
+    const outside = document.createElement('button');
+    document.body.append(overlays, outside);
+    outside.focus();
+    const map = Object.assign(Object.create(MapComponent.prototype), { overlays }) as { captureOverlayFocus: () => string | null; restoreOverlayFocus: (key: string | null) => void };
+    const key = map.captureOverlayFocus();
+    expect(key).toBeNull();
+    map.restoreOverlayFocus(key);
+    expect(document.activeElement).toBe(outside);
+  });
+});
+
 function showPopup(site: AIResearchLabSite): string {
   const container = document.createElement('div');
   document.body.append(container);

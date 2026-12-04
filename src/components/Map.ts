@@ -2444,6 +2444,7 @@ export class MapComponent {
     const marker = document.createElement('button');
     marker.type = 'button';
     marker.className = 'ai-lab-marker';
+    marker.dataset.overlayFocusKey = `ai-lab:${site.id}`;
     marker.style.left = `${pos[0]}px`;
     marker.style.top = `${pos[1]}px`;
     marker.setAttribute('aria-label', [names.join(', '), site.city].filter(Boolean).join(' — '));
@@ -2603,6 +2604,7 @@ export class MapComponent {
 
   private renderOverlays(projection: d3.GeoProjection): void {
     this.overlayRenderCount += 1;
+    const focusKey = this.captureOverlayFocus();
     setTrustedHtml(this.overlays, trustedHtml('', "legacy direct innerHTML migration"));
     this.labelVisibilityScheduled = false;
     const slices = this.overlayFeedSlices();
@@ -4191,7 +4193,29 @@ export class MapComponent {
     } finally {
       this.overlayAppendTarget = previousTarget;
       this.overlays.appendChild(fragment);
+      this.restoreOverlayFocus(focusKey);
       this.armMarkerSettle();
+    }
+  }
+
+  /**
+   * A rebuild replaces every overlay node, which would drop a keyboard user's
+   * focus to the page. Markers that carry `data-overlay-focus-key` get focus
+   * back on their replacement.
+   */
+  private captureOverlayFocus(): string | null {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !this.overlays.contains(active)) return null;
+    return active.closest<HTMLElement>('[data-overlay-focus-key]')?.dataset.overlayFocusKey ?? null;
+  }
+
+  private restoreOverlayFocus(key: string | null): void {
+    if (!key) return;
+    for (const el of this.overlays.querySelectorAll<HTMLElement>('[data-overlay-focus-key]')) {
+      if (el.dataset.overlayFocusKey === key) {
+        el.focus({ preventScroll: true });
+        return;
+      }
     }
   }
 
