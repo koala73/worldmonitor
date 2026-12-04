@@ -219,6 +219,7 @@ async function inspectMediaProvenance(
   for (const read of reads) {
     if (read.status === 'error') {
       degraded = true;
+      uncheckedUrlCount++;
       continue;
     }
     const rows = read.status === 'hit' ? parseHistoricalSightingRows(read.value) : [];

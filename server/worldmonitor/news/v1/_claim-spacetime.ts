@@ -35,7 +35,7 @@ import {
   placeSearchCallerKey,
 } from '../../infrastructure/v1/search-place';
 
-const EARTH_RADIUS_KM = 6371;
+export const EARTH_RADIUS_KM = 6371;
 const HOUR_MS = 3_600_000;
 export const CLAIM_LOOKBACK_MS = 24 * HOUR_MS;
 export const CLAIM_LOOKAHEAD_MS = 6 * HOUR_MS;
@@ -302,10 +302,33 @@ interface CatalogMatch {
   readonly matchedLength: number;
 }
 
+const AMBIGUOUS_LOWERCASE_IATA = new Set([
+  'add', 'ade', 'alp', 'amm', 'bah', 'ben', 'bog', 'bom', 'bos', 'can', 'dam', 'dar',
+  'del', 'den', 'doh', 'dub', 'fra', 'hel', 'ist', 'las', 'lax', 'lim', 'lis', 'los',
+  'mad', 'med', 'mel', 'mex', 'mia', 'ord', 'sah', 'saw', 'sea', 'sin', 'syd', 'tun', 'vie',
+]);
+
 function hasAviationContext(claim: string, category: ClaimCategory): boolean {
   return (
     category === 'airspace_closure' ||
     /\b(airport|airspace|notam|flight|flights|runway|tarmac)\b/i.test(claim)
+  );
+}
+
+function matchesAirportIata(claim: string, iata: string, aviationContext: boolean): boolean {
+  if (!aviationContext) return false;
+  const escaped = escapeRegExp(iata);
+  if (new RegExp(`\\b${escaped}\\b`).test(claim)) return true;
+  if (AMBIGUOUS_LOWERCASE_IATA.has(iata.toLowerCase())) return false;
+  return (
+    new RegExp(
+      `\\b${escaped}\\s+(?:airport|runway|runways|airspace|airfield|tarmac|terminal|notam|notams|hub|ground\\s+stop)\\b`,
+      'i',
+    ).test(claim) ||
+    new RegExp(
+      `\\b(?:airport|airfield|terminal|runway|runways|notam\\s+(?:at|for|closes|closed|closing)|ground\\s+stop\\s+(?:at|for))\\s+${escaped}\\b`,
+      'i',
+    ).test(claim)
   );
 }
 
@@ -316,7 +339,7 @@ function matchNamedAirports(claim: string, category: ClaimCategory): readonly (t
   for (const airport of MONITORED_AIRPORTS) {
     const explicitAliases = [normalizeMatchText(airport.name), normalizeMatchText(`${airport.city} airport`)];
     const matchedName = explicitAliases.some((alias) => alias.length >= 4 && containsWholePhrase(normalizedClaim, alias));
-    const matchedIata = aviationContext && new RegExp(`\\b${escapeRegExp(airport.iata)}\\b`).test(claim);
+    const matchedIata = matchesAirportIata(claim, airport.iata, aviationContext);
     const matchedIcao = new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i').test(claim);
     if (matchedName || matchedIata || matchedIcao) {
       matches.push(airport);
@@ -337,9 +360,8 @@ function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: re
         bestLen = alias.length;
       }
     }
-    if (entry.iata && aviationContext) {
-      const codeMatch = new RegExp(`\\b${escapeRegExp(entry.iata)}\\b`).test(claim);
-      if (codeMatch && bestLen < entry.iata.length) {
+    if (entry.iata && matchesAirportIata(claim, entry.iata, aviationContext)) {
+      if (bestLen < entry.iata.length) {
         bestLen = entry.iata.length;
       }
     }

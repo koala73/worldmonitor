@@ -33,7 +33,7 @@ import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import { readCachedJson, setCachedJson } from '../../../_shared/redis';
 import { isValidAirportDelayAlert, isValidIntlCoverage, loadNotamClosures } from '../../aviation/v1/_shared';
 import { computePointPasses, createArchiveFetch, pointPassesCacheKey, roundToCell } from '../../orbital/v1/get-point-passes';
-import { haversineKm, type SpacetimeResolution } from './_claim-spacetime';
+import { EARTH_RADIUS_KM, haversineKm, type SpacetimeResolution } from './_claim-spacetime';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -89,14 +89,18 @@ function classifyFirmsRegionCoverage(lat: number, lon: number, radiusKm: number)
   if (effectiveRadiusKm === 0) {
     return isPointInFirmsMonitoredRegion(lat, lon) ? 'full' : 'outside';
   }
-  const dLat = effectiveRadiusKm / 111.32;
+  const angularRadius = effectiveRadiusKm / EARTH_RADIUS_KM;
+  const dLat = (angularRadius * 180) / Math.PI + 1e-6;
   if (Math.abs(lat) + dLat >= 89.9) {
     return isPointInFirmsMonitoredRegion(lat, lon) ? 'partial' : 'outside';
   }
   const qSouth = Math.max(-90, lat - dLat);
   const qNorth = Math.min(90, lat + dLat);
-  const cosLat = Math.cos((Math.max(Math.abs(qSouth), Math.abs(qNorth)) * Math.PI) / 180);
-  const dLon = effectiveRadiusKm / (111.32 * cosLat);
+  const sinDLon = Math.sin(angularRadius) / Math.cos((lat * Math.PI) / 180);
+  if (!Number.isFinite(sinDLon) || sinDLon >= 1) {
+    return isPointInFirmsMonitoredRegion(lat, lon) ? 'partial' : 'outside';
+  }
+  const dLon = (Math.asin(sinDLon) * 180) / Math.PI + 1e-6;
   const qWest = lon - dLon;
   const qEast = lon + dLon;
 
@@ -455,6 +459,16 @@ async function queryThermalAdapter(
   }
   matchedClusters.sort((a, b) => a.distanceKm - b.distanceKm || b.observedAtMs - a.observedAtMs);
 
+  const metaValue = metaRead.status === 'hit' ? (metaRead.value as { fetchedAt?: unknown; sourceState?: unknown } | null) : null;
+  const metaSourceState = typeof metaValue?.sourceState === 'string' ? metaValue.sourceState : undefined;
+  const partialFirms =
+    firesData?._firmsPartial === true ||
+    (firesData?._firmsState !== undefined && firesData._firmsState !== 'ok') ||
+    (typeof firesData?._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
+    (metaSourceState !== undefined && metaSourceState !== 'ok');
+  const thermalSourceDegraded =
+    partialFirms || firesRead.status === 'error' || thermalRead.status === 'error';
+
   if (matchedFires.length > 0 || matchedClusters.length > 0) {
     const evidenceIds = [
       ...matchedFires.slice(0, 3).map((m) => `firms:${m.id}`),
@@ -470,6 +484,7 @@ async function queryThermalAdapter(
       sourceKey: matchedFires.length > 0 ? WILDFIRE_CANONICAL_KEY : THERMAL_ESCALATION_KEY,
       evidenceIds,
       reasonCode: 'thermal_anomaly_matched',
+      ...(thermalSourceDegraded ? { sourceDegraded: true } : {}),
     };
   }
 
@@ -499,7 +514,6 @@ async function queryThermalAdapter(
     };
   }
 
-  const metaValue = metaRead.status === 'hit' ? (metaRead.value as { fetchedAt?: unknown; sourceState?: unknown } | null) : null;
   const fetchedAt =
     (typeof firesData.fetchedAt === 'number' && Number.isFinite(firesData.fetchedAt) && firesData.fetchedAt > 0
       ? firesData.fetchedAt
@@ -513,6 +527,17 @@ async function queryThermalAdapter(
       sourceKey: WILDFIRE_CANONICAL_KEY,
       evidenceIds: [],
       reasonCode: 'thermal_feed_stale',
+    };
+  }
+
+  if (partialFirms) {
+    return {
+      modality: 'thermal',
+      state: 'unavailable',
+      summary: 'NASA FIRMS snapshot reported partial or degraded region coverage.',
+      sourceKey: WILDFIRE_CANONICAL_KEY,
+      evidenceIds: [],
+      reasonCode: 'thermal_partial_firms_coverage',
     };
   }
 
@@ -531,23 +556,6 @@ async function queryThermalAdapter(
         regionCoverage === 'outside'
           ? 'thermal_outside_monitored_regions'
           : 'thermal_partial_monitored_region_coverage',
-    };
-  }
-
-  const metaSourceState = typeof metaValue?.sourceState === 'string' ? metaValue.sourceState : undefined;
-  const partialFirms =
-    firesData._firmsPartial === true ||
-    (firesData._firmsState !== undefined && firesData._firmsState !== 'ok') ||
-    (typeof firesData._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
-    (metaSourceState !== undefined && metaSourceState !== 'ok');
-  if (partialFirms) {
-    return {
-      modality: 'thermal',
-      state: 'unavailable',
-      summary: 'NASA FIRMS snapshot reported partial or degraded region coverage.',
-      sourceKey: WILDFIRE_CANONICAL_KEY,
-      evidenceIds: [],
-      reasonCode: 'thermal_partial_firms_coverage',
     };
   }
 
@@ -880,6 +888,8 @@ async function queryAviationAdapter(
   }
 
   if (disruptionEvidence.length > 0) {
+    const aviationSourceDegraded =
+      notamResult.unavailable || faaRead.status === 'error' || intlRead.status === 'error';
     return {
       modality: 'aviation',
       state: 'corroborated',
@@ -889,6 +899,7 @@ async function queryAviationAdapter(
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: disruptionEvidence.slice(0, 5),
       reasonCode: 'aviation_notam_or_disruption_matched',
+      ...(aviationSourceDegraded ? { sourceDegraded: true } : {}),
     };
   }
 

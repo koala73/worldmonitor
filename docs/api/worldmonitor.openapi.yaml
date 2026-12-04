@@ -61356,7 +61356,7 @@ components:
                         - 1775000000000
                     minimum: 946684800000
                     format: int64
-                    description: 'Optional claimed event timestamp in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+                    description: 'Optional claimed event timestamp in Unix epoch milliseconds (accepted range: 2000-01-01T00:00:00Z through now + 24h).. Warning: Values > 2^53 may lose precision in JavaScript'
                     example: 1775000000000
                 mediaUrls:
                     type: array

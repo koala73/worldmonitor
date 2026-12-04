@@ -96,6 +96,7 @@ export interface SensorObservation {
   readonly sourceKey: string;
   readonly evidenceIds: readonly string[];
   readonly reasonCode: string;
+  readonly sourceDegraded?: boolean;
 }
 
 export interface MediaProvenanceInput {
@@ -318,7 +319,7 @@ export function assessPhysicalCorroboration(
   const quietModalities = collectModalitiesInState(normalized, 'quiet');
   const blindModalities = collectModalitiesInState(normalized, 'blind');
   const unavailableModalities = collectModalitiesInState(normalized, 'unavailable');
-  const degraded = unavailableModalities.length > 0;
+  const degraded = unavailableModalities.length > 0 || normalized.some((obs) => obs.sourceDegraded === true);
 
   const primarySet = new Set<SensorModality>(PRIMARY_MODALITIES_BY_CATEGORY[claimCategory]);
   const primaryObs = normalized.filter((obs) => primarySet.has(obs.modality));

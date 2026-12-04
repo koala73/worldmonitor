@@ -17,7 +17,7 @@ message VerifyClaimPhysicalRequest {
   optional double lat = 2 [(buf.validate.field).double.gte = -90, (buf.validate.field).double.lte = 90];
   // Optional explicit target longitude in decimal degrees [-180, 180].
   optional double lon = 3 [(buf.validate.field).double.gte = -180, (buf.validate.field).double.lte = 180];
-  // Optional claimed event timestamp in Unix epoch milliseconds.
+  // Optional claimed event timestamp in Unix epoch milliseconds (accepted range: 2000-01-01T00:00:00Z through now + 24h).
   optional int64 claimed_at_ms = 4 [
     (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER,
     (buf.validate.field).int64.gte = 946684800000,
