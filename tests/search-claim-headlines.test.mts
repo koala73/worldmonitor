@@ -6,6 +6,8 @@ import { newsHandler } from '../server/worldmonitor/news/v1/handler';
 import { __testing__ as digest } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { __testing__ as claimPool } from '../server/worldmonitor/news/v1/search-claim-headlines';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
+import { INTEL_SOURCES, isServerFeedReachableForLanguage, VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
+import { CLAIM_SEARCH_FEEDS } from '../shared/news-catalog.claim-search.generated';
 import { REVOKED_URLS_KEY, __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 import { drainResponseHeaders } from '../server/_shared/response-headers';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
@@ -161,5 +163,16 @@ describe('claim headline search over the RSS caches', () => {
     // A failed read is not reused.
     failRevocations = false;
     assert.equal((await request('Storm hits Manila')).payload.state, 'complete');
+  });
+});
+
+describe('claim search feed slice', () => {
+  it('lists the English-reachable full and intel feeds the server registry holds, one per URL', () => {
+    const registry = [...Object.values(VARIANT_FEEDS.full ?? {}).flat(), ...INTEL_SOURCES]
+      .filter(entry => isServerFeedReachableForLanguage(entry, 'en'));
+    const expected = [...new Map(registry.map(entry => [entry.url, entry])).values()]
+      .map(({ name, url, depthUrl }) => (depthUrl === undefined ? { name, url } : { name, url, depthUrl }));
+    assert.ok(expected.length > 100, 'the registry has a full English feed list to compare');
+    assert.deepEqual(CLAIM_SEARCH_FEEDS, expected);
   });
 });
