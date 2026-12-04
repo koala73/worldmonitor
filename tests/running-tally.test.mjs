@@ -1,6 +1,7 @@
 // Headlines from the relay score log, 2026-11-20 to 2026-11-27. The running
 // totals were labelled critical and one reached 26 realtime subscribers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { isRunningTally } from '../shared/running-tally.js';
 
@@ -149,6 +150,27 @@ describe('isRunningTally', () => {
     const started = performance.now();
     isRunningTally(`Death toll rises to ${'1,'.repeat(32_000)}1`);
     assert.ok(performance.now() - started < 50, 'a crafted headline must not stall the relay');
+  });
+  // Safari before 16.4 (iOS 15) has no lookbehind and throws when the module
+  // builds such a pattern, so the dashboard's breaking-news alerts never load
+  // (WORLDMONITOR-1HP).
+  it('builds no lookbehind pattern, which Safari before 16.4 rejects', async () => {
+    const source = readFileSync(new URL('../shared/running-tally.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /\(\?<[=!]/);
+    const NativeRegExp = globalThis.RegExp;
+    globalThis.RegExp = new Proxy(NativeRegExp, {
+      construct(target, args) {
+        const pattern = args[0] instanceof NativeRegExp ? args[0].source : String(args[0]);
+        if (/\(\?<[=!]/.test(pattern)) throw new SyntaxError('Invalid regular expression: invalid group specifier name');
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      const fresh = await import(`../shared/running-tally.js?safari15=${Date.now()}`);
+      assert.equal(fresh.isRunningTally('Russian attacks on Kyiv kill 19, injure about 160 over past three days'), true);
+    } finally {
+      globalThis.RegExp = NativeRegExp;
+    }
   });
   it('is false for a value that is not a string', () => {
     assert.equal(isRunningTally(undefined), false);

@@ -19,11 +19,19 @@
  */
 // A headline is short. The clip and the bounded numbers keep every pattern
 // linear on a crafted publisher title.
+//
+// No pattern may use lookbehind: Safari before 16.4 rejects it, and the
+// browser builds these patterns when the module loads (WORLDMONITOR-1HP).
 const MAX_TITLE_CHARS = 300;
-const NUMBER = String.raw`(?<!\d,)(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
-const THOUSANDS = String.raw`(?<!\d,)(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
+// isRunningTally first turns each comma between two digits ("1,200") into this
+// private-use character, so a thousands separator is never a clause boundary
+// and the patterns need no lookbehind to tell the two apart.
+const GROUP_SEP = '\uE000';
+const GROUP_COMMA_RE = /(\d),(?=\d)/g;
+const NUMBER = String.raw`(?:\d{1,3}(?:\uE000\d{3}){1,3}|\d{1,9})`;
+const THOUSANDS = String.raw`(?:\d{1,3}(?:\uE000\d{3}){1,3}|\d{4,9})`;
 const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several)`;
-const PLURAL_NUMBER = String.raw`(?<!\d,)(?:[2-9]|[1-9]\d{1,3})`;
+const PLURAL_NUMBER = String.raw`(?:[2-9]|[1-9]\d{1,3})`;
 const MULTI_DAY = String.raw`(?:${PLURAL_NUMBER}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple(?: of)?|multiple)`;
 const MULTI_DAY_SPAN = String.raw`(?:${MULTI_DAY} days|(?:7[2-9]|[89]\d|[1-9]\d{2}) hours)`;
 // Plural and uncountable mass-action campaign nouns only — singular "attack" or
@@ -34,9 +42,8 @@ const CASUALTY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|died|wound
 const CASUALTY_VERB = String.raw`(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing))`;
 const TALLY_NOUN = String.raw`(?:${CASUALTY_NOUN}|missiles|drones|attacks|attacked|strikes|struck|airstrikes|bombs|blasts|shells|rockets|tankers|ships|vessels)`;
 const TALLY_VERB = String.raw`(?:${CASUALTY_VERB}|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck)`;
-// Treat thousands-separator commas inside numbers ("1,200") as intra-clause,
-// not clause boundaries.
-const CLAUSE_CHAR = String.raw`(?:[^,.;:]|(?<=\d),(?=\d))`;
+// Thousands separators are GROUP_SEP by now, so they stay inside the clause.
+const CLAUSE_CHAR = String.raw`[^,.;:]`;
 // Stay inside the tally's own clause so neither a semicolon/comma boundary
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // clause ("as NATO summit begins in three days", "warned it will launch ...")
@@ -44,11 +51,13 @@ const CLAUSE_CHAR = String.raw`(?:[^,.;:]|(?<=\d),(?=\d))`;
 const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
-// Reject multi-day counts preceded by a separate semicolon clause ("Israel
-// launches ground operation; 200 drones fired over past three days") or inside
-// a same-clause background/future phrase ("after at least 10 strikes",
-// "after firing 200 drones", "will launch 200 missiles in three days").
-const NOT_AFTER_BACKGROUND = String.raw`(?<!;[^;]{0,300})(?<!\b(?:after|following|despite|amid|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b${CLAUSE_CHAR}{0,80})`;
+// A multi-day count only counts before the first semicolon ("Israel launches
+// ground operation; 200 drones fired over past three days") and outside a
+// same-clause background/future phrase ("after at least 10 strikes", "after
+// firing 200 drones", "will launch 200 missiles in three days"):
+// isMultiDayTally checks that at each possible start.
+const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b/gi;
+const BACKGROUND_REACH = 80;
 const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
 const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
 const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
@@ -85,29 +94,78 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
   /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
   /\bin (?:one|a single) (?:week|month|year)\b/i,
-  // Multi-day cumulative windows ("over past three days", "in the last 3 days",
-  // "over the past few days", "over past 72 hours", "in three days of strikes",
-  // "Three Tankers Attacked in Two Days"). Require a same-clause cumulative
-  // count or leading recap subject so background windows ("Russian drones hit
-  // Kyiv after lull in attacks over past three days") and cross-clause future
-  // counts ("Russia strikes Kyiv; NATO to deploy 200 troops in three days")
-  // stay critical.
-  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  // A leading recap subject ("Two days of Russian attacks on Kyiv leave 14
+  // dead", "Over the past three days, ..."); same-clause counts are in
+  // MULTI_DAY_TALLY.
   new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
   new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
-  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
+];
+
+// Running totals that open with the count. Sticky: matchesAtTokenStart tests
+// each one only where a number can start.
+const COUNT_FIRST = [
+  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'iy'),
   // Four-digit-plus cumulative casualty/displacement tolls over a whole war or
   // ceasefire window ("Almost 1,700 Palestinians, including 360 children,
   // killed during Gaza ceasefire"). Deliberately omits taken/abducted/missing
   // so mass prisoner or hostage releases ("Hamas releases 1,000 prisoners taken
   // during war") are never matched as running totals.
-  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
+  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'iy'),
 ];
+
+// Multi-day cumulative windows with a same-clause count ("over past three
+// days", "in the last 3 days", "over the past few days", "over past 72 hours",
+// "in three days of strikes", "Three Tankers Attacked in Two Days"). The count
+// must sit in the window's own clause, so background windows ("Russian drones
+// hit Kyiv after lull in attacks over past three days") and cross-clause
+// future counts ("Russia strikes Kyiv; NATO to deploy 200 troops in three
+// days") stay critical. Sticky: matchesAtTokenStart tests each one only at the
+// starts isMultiDayTally allows.
+const MULTI_DAY_TALLY = [
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
+];
+const WORD_START_RE = /\b\w/g;
+
+// True when a background or future word ("after", "will", "set to") ends
+// within BACKGROUND_REACH characters before `start`, in the same clause.
+function followsBackgroundWord(text, backgroundEnds, start) {
+  for (const end of backgroundEnds) {
+    if (end > start || start - end > BACKGROUND_REACH) continue;
+    let sameClause = true;
+    for (let i = end; i < start; i += 1) {
+      if (',.;:'.includes(text[i])) { sameClause = false; break; }
+    }
+    if (sameClause) return true;
+  }
+  return false;
+}
+
+// Tests sticky patterns at each word start, skipping the inside of a grouped
+// number ("200" in "1,200") and any start `skip` rejects.
+function matchesAtTokenStart(patterns, text, skip) {
+  for (const word of text.matchAll(WORD_START_RE)) {
+    const start = word.index;
+    if (text[start - 1] === GROUP_SEP) continue;
+    if (skip?.(start)) continue;
+    for (const re of patterns) {
+      re.lastIndex = start;
+      if (re.test(text)) return true;
+    }
+  }
+  return false;
+}
+
+function isMultiDayTally(text) {
+  const semicolon = text.indexOf(';');
+  const head = semicolon === -1 ? text : text.slice(0, semicolon);
+  const backgroundEnds = Array.from(head.matchAll(BACKGROUND_WORD_RE), (m) => m.index + m[0].length);
+  return matchesAtTokenStart(MULTI_DAY_TALLY, head, (start) => followsBackgroundWord(head, backgroundEnds, start));
+}
 
 // Stop at the first ceasefire/truce token or clause/conflict boundary so a
 // later ceasefire event ("1,700 killed during truce as ceasefire collapses",
@@ -118,7 +176,7 @@ const CEASEFIRE_MENTION_RE = /\b(?:ceasefire|truce)\b/i;
 const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
   /\b(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)|most|best|worst|deadliest|biggest|largest|heaviest|highest|record)\b/i,
-  /\bas\b[^,.;]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
+  /\bas\b[^,.;\uE000]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
   // A single-event strike/attack subject (with optional locative before the verb:
   // "Israeli strike on Gaza school kills 17 at shelter rebuilt this year",
   // "Israeli shelling kills 17 at Gaza school rebuilt this year") or victims
@@ -143,8 +201,11 @@ const NEW_EVENT = [
 
 export function isRunningTally(title) {
   if (typeof title !== 'string') return false;
-  const text = title.slice(0, MAX_TITLE_CHARS);
-  if (!RUNNING_TOTAL.some((re) => re.test(text))) return false;
+  const text = title.slice(0, MAX_TITLE_CHARS).replace(GROUP_COMMA_RE, `$1${GROUP_SEP}`);
+  const total = RUNNING_TOTAL.some((re) => re.test(text))
+    || matchesAtTokenStart(COUNT_FIRST, text)
+    || isMultiDayTally(text);
+  if (!total) return false;
   if (NEW_EVENT.some((re) => re.test(text))) return false;
   // Blank only the cumulative time-window phrase ("during Gaza ceasefire",
   // "during truce") so a separate ceasefire event in the same headline
