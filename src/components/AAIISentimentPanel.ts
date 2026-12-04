@@ -260,6 +260,9 @@ export class AAIISentimentPanel extends Panel {
       : '';
     const dateStr = latest.date ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:4px">Survey: ${escapeHtml(latest.date)}${fallbackBadge}</div>` : '';
 
+    const sparkWidth = this.measureSparkWidth();
+    this.lastSparkWidth = weeks.length >= 2 ? sparkWidth : 0;
+
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:8px">
@@ -293,17 +296,17 @@ export class AAIISentimentPanel extends Panel {
 
         ${renderSpreadBar(latest.spread)}
 
-        ${(() => {
-          const sparkWidth = this.measureSparkWidth();
-          this.lastSparkWidth = weeks.length >= 2 ? sparkWidth : 0;
-          return renderSparkChart(weeks, sparkWidth);
-        })()}
+        ${renderSparkChart(weeks, sparkWidth)}
 
         ${avgSection}
         ${extremeSection}
         ${dateStr}
       </div>`;
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => this.refitChart());
+    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      // Restore the width baked into this committed HTML before refitting to the live host.
+      this.lastSparkWidth = weeks.length >= 2 ? sparkWidth : 0;
+      this.refitChart();
+    });
   }
 }

@@ -322,7 +322,8 @@ export class SupplyChainPanel extends Panel {
       : '';
 
     this.sparklineSpecs = [];
-    this.lastSparklineWidth = this.measureSparklineWidth();
+    const renderedSparklineWidth = this.measureSparklineWidth();
+    this.lastSparklineWidth = renderedSparklineWidth;
 
     let contentHtml = '';
     switch (this.activeTab) {
@@ -356,6 +357,7 @@ export class SupplyChainPanel extends Panel {
       // activeScenarioState. Running it inside the setContent callback (rather than
       // after) guarantees it lands on the freshly committed DOM.
       if (this.activeScenarioState) this.renderScenarioBanner();
+      this.lastSparklineWidth = renderedSparklineWidth;
       this.refitSparklines();
     };
     if (immediate) {

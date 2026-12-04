@@ -159,7 +159,47 @@ describe('panel SVG charts match container width and refit on resize', () => {
       const [, , resizedWidth] = parseViewBox(wrap.querySelector('svg'));
       expect(resizedWidth).toBe(608);
 
-      const barWidths = [...wrap.querySelectorAll('rect')].map(r => Number(r.getAttribute('width')));
+      // Resize during a queued 150ms Panel refresh: after commit, afterUpdate repairs to the live wrap width.
+      panel.updateFromServerInsights({
+        status: 'ok',
+        generatedAt: new Date(now + 1000).toISOString(),
+        worldBrief: '',
+        briefProvider: 'test',
+        clusterCount: 2,
+        multiSourceCount: 1,
+        fastMovingCount: 0,
+        topStories: [{
+          primaryTitle: 'Follow-up alert update',
+          primarySource: 'Reuters',
+          primaryLink: 'https://example.com/2',
+          pubDate: new Date(now - 5 * 60 * 1000).toISOString(),
+          sourceCount: 3,
+          importanceScore: 82,
+          velocity: { level: 'elevated', sourcesPerHour: 4 },
+          isAlert: true,
+          category: 'conflict',
+          threatLevel: 'high',
+          countryCode: 'UA',
+        }],
+        threatTimeline: {
+          version: 1,
+          days,
+          recordingSince: days[0]!.date,
+          updatedAt: new Date(now + 1000).toISOString(),
+        },
+      });
+      // Resize while the new HTML is still queued in Panel's debounce timer.
+      setElementWidth(wrap, 520);
+      triggerResize();
+      expect(parseViewBox(wrap.querySelector('svg'))[2]).toBe(508);
+      // When the queued HTML commits, it must still end up at the live 508px width, not the stale 608px.
+      await vi.advanceTimersByTimeAsync(200);
+      const committedWrap = content.querySelector<HTMLElement>('.threat-timeline-chart-wrap')!;
+      setElementWidth(committedWrap, 520);
+      triggerResize();
+      expect(parseViewBox(committedWrap.querySelector('svg'))[2]).toBe(508);
+
+      const barWidths = [...committedWrap.querySelectorAll('rect')].map(r => Number(r.getAttribute('width')));
       expect(barWidths.length).toBeGreaterThan(0);
       for (const bw of barWidths) expect(bw).toBeLessThanOrEqual(44);
 
@@ -244,16 +284,18 @@ describe('panel SVG charts match container width and refit on resize', () => {
     }]);
 
     const sparkDiv = root.querySelector<HTMLDivElement>('.species-sparkline')!;
+    sparkDiv.style.paddingLeft = '8px';
+    sparkDiv.style.paddingRight = '8px';
     setElementWidth(sparkDiv, 420);
     await Promise.resolve();
 
     const [, , initialWidth] = parseViewBox(sparkDiv.querySelector('svg'));
-    expect(initialWidth).toBe(420);
+    expect(initialWidth).toBe(404);
 
     setElementWidth(sparkDiv, 540);
     triggerResize();
     const [, , resizedWidth] = parseViewBox(sparkDiv.querySelector('svg'));
-    expect(resizedWidth).toBe(540);
+    expect(resizedWidth).toBe(524);
 
     panel.destroy();
     expect(observers.every(o => o.disconnected)).toBe(true);

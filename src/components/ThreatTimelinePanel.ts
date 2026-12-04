@@ -168,7 +168,12 @@ export class ThreatTimelinePanel extends Panel {
         ${degradation}
       </div>
       ${this.renderStyles()}
-    `, 'legacy Panel.setContent() migration'), () => this.refitChart());
+    `, 'legacy Panel.setContent() migration'), () => {
+      // A resize during Panel's 150ms commit debounce can update lastChartWidth ahead of
+      // the queued HTML; restore the committed width before refitting to the live wrap.
+      this.lastChartWidth = chartWidth;
+      this.refitChart();
+    });
   }
 
   private footerCopy(state: ThreatTimelineState, total: number, sourceLabel: string): string {

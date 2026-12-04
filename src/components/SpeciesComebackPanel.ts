@@ -201,8 +201,21 @@ export class SpeciesComebackPanel extends Panel {
     return summaryDiv;
   }
 
+  private measureInnerWidth(container: HTMLDivElement): number {
+    const rectWidth = container.getBoundingClientRect().width;
+    if (rectWidth <= 0) return 0;
+    const style = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
+    const horizontalInset = style
+      ? (parseFloat(style.paddingLeft) || 0)
+        + (parseFloat(style.paddingRight) || 0)
+        + (parseFloat(style.borderLeftWidth) || 0)
+        + (parseFloat(style.borderRightWidth) || 0)
+      : 0;
+    return Math.floor(rectWidth - horizontalInset);
+  }
+
   private measureSparklineWidth(container: HTMLDivElement): number {
-    const measured = Math.floor(container.getBoundingClientRect().width);
+    const measured = this.measureInnerWidth(container);
     if (measured > 0) return Math.max(SPARKLINE_MIN_WIDTH, measured);
     return SPARKLINE_DEFAULT_WIDTH;
   }
@@ -212,7 +225,7 @@ export class SpeciesComebackPanel extends Panel {
     const color = getCSSColor('--green') || '#6B8F5E';
     for (const target of this.sparklines) {
       if (!target.container.isConnected) continue;
-      const measured = Math.floor(target.container.getBoundingClientRect().width);
+      const measured = this.measureInnerWidth(target.container);
       if (measured <= 0) continue;
       const nextWidth = Math.max(SPARKLINE_MIN_WIDTH, measured);
       if (Math.abs(nextWidth - target.width) < 2) continue;
