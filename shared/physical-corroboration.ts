@@ -225,10 +225,59 @@ export function normalizeObservation(obs: SensorObservation): SensorObservation 
     };
   }
 
+  if (obs.observedAtMs !== undefined && !Number.isFinite(obs.observedAtMs)) {
+    return {
+      ...obs,
+      evidenceIds,
+      state: 'unavailable',
+      reasonCode: 'invalid_observed_at',
+    };
+  }
+
   return {
     ...obs,
     evidenceIds,
   };
+}
+
+function normalizeObservationsForSpacetime(
+  observations: readonly SensorObservation[],
+  spacetime: ResolvedSpacetime | null,
+): SensorObservation[] {
+  return observations.map((rawObs) => {
+    const obs = normalizeObservation(rawObs);
+    if (obs.state === 'quiet') {
+      if (obs.observedAtMs === undefined) {
+        return {
+          ...obs,
+          state: 'blind',
+          reasonCode: 'missing_observation_timestamp',
+        };
+      }
+      if (
+        spacetime !== null &&
+        (obs.observedAtMs < spacetime.windowStartMs || obs.observedAtMs > spacetime.windowEndMs)
+      ) {
+        return {
+          ...obs,
+          state: 'blind',
+          reasonCode: 'outside_claim_window',
+        };
+      }
+    } else if (
+      obs.state === 'corroborated' &&
+      obs.observedAtMs !== undefined &&
+      spacetime !== null &&
+      (obs.observedAtMs < spacetime.windowStartMs || obs.observedAtMs > spacetime.windowEndMs)
+    ) {
+      return {
+        ...obs,
+        state: 'blind',
+        reasonCode: 'outside_claim_window',
+      };
+    }
+    return obs;
+  });
 }
 
 function collectModalitiesInState(
@@ -258,7 +307,13 @@ export function assessPhysicalCorroboration(
   mediaProvenance: MediaProvenanceInput | null | undefined,
   options: PhysicalCorroborationOptions,
 ): PhysicalCorroborationResult {
-  const normalized = observations.map(normalizeObservation);
+  const claimCategory = resolveCategory(options.claimCategory);
+  const minConfidence = resolveConfidenceFloor(options.minLocationConfidence);
+  const spacetime = isValidSpacetime(options.resolvedSpacetime) ? options.resolvedSpacetime : null;
+  const locationAbstained =
+    !spacetime || spacetime.source === 'abstained' || spacetime.locationConfidence < minConfidence;
+
+  const normalized = normalizeObservationsForSpacetime(observations, spacetime);
 
   const queriedSet = new Set<SensorModality>();
   const evidenceSet = new Set<string>();
@@ -275,12 +330,6 @@ export function assessPhysicalCorroboration(
   const blindModalities = collectModalitiesInState(normalized, 'blind');
   const unavailableModalities = collectModalitiesInState(normalized, 'unavailable');
   const degraded = unavailableModalities.length > 0;
-
-  const claimCategory = resolveCategory(options.claimCategory);
-  const minConfidence = resolveConfidenceFloor(options.minLocationConfidence);
-  const spacetime = isValidSpacetime(options.resolvedSpacetime) ? options.resolvedSpacetime : null;
-  const locationAbstained =
-    !spacetime || spacetime.source === 'abstained' || spacetime.locationConfidence < minConfidence;
 
   const primarySet = new Set<SensorModality>(PRIMARY_MODALITIES_BY_CATEGORY[claimCategory]);
   const primaryObs = normalized.filter((obs) => primarySet.has(obs.modality));
@@ -452,8 +501,9 @@ export function replayPhysicalIncidents(
       }
     }
 
-    // Hard Read Outcome invariant: blind, unavailable, or missing primary coverage can never yield observed-quiet.
-    const normalizedObs = item.observations.map(normalizeObservation);
+    // Hard Read Outcome invariant: blind, unavailable, out-of-window/untimely, or missing primary coverage can never yield observed-quiet.
+    const itemSpacetime = isValidSpacetime(item.resolvedSpacetime) ? item.resolvedSpacetime : null;
+    const normalizedObs = normalizeObservationsForSpacetime(item.observations, itemSpacetime);
     const primarySet = new Set<SensorModality>(
       PRIMARY_MODALITIES_BY_CATEGORY[resolveCategory(item.claimCategory)],
     );

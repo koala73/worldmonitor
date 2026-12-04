@@ -371,6 +371,47 @@
       "expectedOverrideRuleIds": []
     },
     {
+      "id": "out-of-window-quiet-blind",
+      "description": "A quiet thermal observation recorded before the claim windowStartMs cannot contribute to observed-quiet and degrades to sensors-blind.",
+      "claim": "Pipeline pumping station blaze reported at dawn",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 29.1,
+        "lon": 48.05,
+        "radiusKm": 15,
+        "windowStartMs": 1789880000000,
+        "windowEndMs": 1789966400000,
+        "source": "explicit",
+        "locationConfidence": 0.92
+      },
+      "hasTextOrMediaEvidence": false,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS pass prior to claim window",
+          "observedAtMs": 1789879999999,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:stale:20260919"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Sentinel-2 L2A clear overpass inside claim window",
+          "observedAtMs": 1789900000000,
+          "cloudCoverPct": 3,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:station:20260919"],
+          "reasonCode": "clear_pass_no_anomaly"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
       "id": "low-confidence-location-abstains",
       "description": "Low spatial confidence below unseen-uploader floor overrides corroborated sensor hit and abstains.",
       "claim": "Explosion strikes depot outside unnamed northern border town",

@@ -40,6 +40,7 @@ function makeObs(modality, state, overrides = {}) {
   return {
     modality,
     state,
+    observedAtMs: 1_789_040_000_000,
     summary: `${modality} is ${state}`,
     sourceKey: `test:${modality}:v1`,
     evidenceIds: [`ev:${modality}:${state}`],
@@ -220,6 +221,88 @@ describe('Three-way Read Outcome safety invariant', () => {
     assert.equal(resUnavailable.degraded, true);
     assert.ok(resUnavailable.trace.rulesEvaluated.includes('rule:sensor_blind_or_unavailable'));
   });
+
+  it('treats out-of-window and untimestamped quiet observations as blind and disqualifies out-of-window corroborated reads', () => {
+    const windowSpacetime = makeSpacetime({ windowStartMs: 1000, windowEndMs: 2000 });
+
+    const beforeWindow = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'quiet', { observedAtMs: 999 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      {
+        claim: 'Refinery fire outside claim start',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(beforeWindow.state, 'sensors-blind');
+    assert.equal(beforeWindow.degraded, false);
+    assert.deepEqual(beforeWindow.quietModalities, ['orbital']);
+    assert.deepEqual(beforeWindow.blindModalities, ['thermal']);
+
+    const afterWindow = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'quiet', { observedAtMs: 1500 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 2001 }),
+      ],
+      null,
+      {
+        claim: 'Refinery fire outside claim end',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(afterWindow.state, 'sensors-blind');
+    assert.deepEqual(afterWindow.blindModalities, ['orbital']);
+
+    const missingTimestamp = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'quiet', { observedAtMs: undefined }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      {
+        claim: 'Missing timestamp cannot prove quiet',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(missingTimestamp.state, 'sensors-blind');
+    assert.deepEqual(missingTimestamp.blindModalities, ['thermal']);
+
+    const staleCorroborated = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'corroborated', { observedAtMs: 999 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      {
+        claim: 'Prior-window thermal detection cannot corroborate current claim',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(staleCorroborated.state, 'sensors-blind');
+    assert.deepEqual(staleCorroborated.corroboratedModalities, []);
+    assert.deepEqual(staleCorroborated.blindModalities, ['thermal']);
+
+    const atBoundaries = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'quiet', { observedAtMs: 1000 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 2000 }),
+      ],
+      null,
+      {
+        claim: 'Timely observations right on inclusive window bounds',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(atBoundaries.state, 'observed-quiet');
+    assert.deepEqual(atBoundaries.quietModalities, ['orbital', 'thermal']);
+  });
 });
 
 describe('Fail-closed malformed input and spacetime gating', () => {
@@ -243,6 +326,10 @@ describe('Fail-closed malformed input and spacetime gating', () => {
     const badCloudNaN = normalizeObservation(makeObs('orbital', 'quiet', { cloudCoverPct: Number.NaN }));
     assert.equal(badCloudNaN.state, 'unavailable');
     assert.equal(badCloudNaN.reasonCode, 'invalid_cloud_cover');
+
+    const badObservedAt = normalizeObservation(makeObs('orbital', 'quiet', { observedAtMs: Number.NaN }));
+    assert.equal(badObservedAt.state, 'unavailable');
+    assert.equal(badObservedAt.reasonCode, 'invalid_observed_at');
   });
 
   it('rejects invalid coordinates and inverted time windows in isValidSpacetime', () => {
@@ -409,6 +496,57 @@ describe('Frozen incident replay integration and invariant enforcement', () => {
           claimCategory: 'airspace_closure',
           resolvedSpacetime: makeSpacetime(),
           observations: [makeObs('aviation', 'quiet'), makeObs('orbital', 'unavailable')],
+          expectedState: 'observed-quiet',
+        },
+      ],
+      {
+        assess: () => ({
+          ...baseResult,
+          state: 'observed-quiet',
+          trace: { ...baseResult.trace, finalState: 'observed-quiet' },
+        }),
+      },
+    );
+    assert.equal(summary.failed, 2);
+    assert.equal(summary.invariantViolations.length, 2);
+    for (const c of summary.cases) {
+      assert.equal(c.passed, false);
+      assert.equal(c.invariantViolation, 'blind/unavailable sensor collapsed into observed-quiet');
+    }
+  });
+
+  it('triggers the invariant violation guard when a buggy evaluator collapses out-of-window or untimestamped quiet reads into observed-quiet', () => {
+    const windowSpacetime = makeSpacetime({ windowStartMs: 1000, windowEndMs: 2000 });
+    const baseResult = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'quiet', { observedAtMs: 1500 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      { claim: 'Timeliness invariant test', claimCategory: 'fire_industrial', resolvedSpacetime: windowSpacetime },
+    );
+    const summary = replayPhysicalIncidents(
+      [
+        {
+          id: 'buggy-out-of-window-quiet',
+          claim: 'Out of window quiet bug',
+          claimCategory: 'fire_industrial',
+          resolvedSpacetime: windowSpacetime,
+          observations: [
+            makeObs('thermal', 'quiet', { observedAtMs: 999 }),
+            makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+          ],
+          expectedState: 'observed-quiet',
+        },
+        {
+          id: 'buggy-missing-timestamp-quiet',
+          claim: 'Missing timestamp quiet bug',
+          claimCategory: 'fire_industrial',
+          resolvedSpacetime: windowSpacetime,
+          observations: [
+            makeObs('thermal', 'quiet', { observedAtMs: undefined }),
+            makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+          ],
           expectedState: 'observed-quiet',
         },
       ],
