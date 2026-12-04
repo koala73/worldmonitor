@@ -53,12 +53,6 @@ for (const { page, metrics } of results) {
   }
   seen.add(id);
 
-  const analyzedAt = Date.parse(metrics['analysis.date']);
-  const ageHours = Math.round((Date.now() - analyzedAt) / 3_600_000);
-  lines.push(Number.isFinite(analyzedAt) && Date.now() - analyzedAt <= STALE_AFTER_MS
-    ? `${subject}: fresh ${item} pass`
-    : `${subject}: fresh ${item} fail note "latest test is ${Number.isFinite(analyzedAt) ? `${ageHours} h old` : 'missing'}"`);
-
   // The baseline's default targets are Lighthouse's mobile control points. A
   // desktop line carries Lighthouse's desktop target, and Uphill scales `poor`
   // by the same ratio.
@@ -69,9 +63,22 @@ for (const { page, metrics } of results) {
     cls: [metrics['performance.cumulativeLayoutShift'], '', null],
     'script-bytes': [metrics['pageWeight.script'], 'B', null],
   };
+  // A metric cannot mix `skip` with values, so a missing value writes no line.
+  // The coverage check is where a stale or incomplete test shows: without it a
+  // dropped worst item would raise the score.
+  const problems = [];
+  const analyzedAt = Date.parse(metrics['analysis.date']);
+  if (!Number.isFinite(analyzedAt)) problems.push('no test date');
+  else if (Date.now() - analyzedAt > STALE_AFTER_MS) {
+    problems.push(`latest test is ${Math.round((Date.now() - analyzedAt) / 3_600_000)} h old`);
+  }
+  const missing = Object.keys(values).filter((name) => typeof values[name][0] !== 'number');
+  if (missing.length > 0) problems.push(`no ${missing.join(', ')} in the latest test`);
+  lines.push(problems.length === 0
+    ? `${subject}: coverage ${item} pass`
+    : `${subject}: coverage ${item} fail note "${problems.join('; ')}"`);
+
   for (const [name, [value, unit, target]] of Object.entries(values)) {
-    // A metric cannot mix `skip` with values, so a missing value writes no line
-    // and Uphill fails the category if a whole metric goes missing.
     if (typeof value !== 'number') continue;
     lines.push(`${subject}: ${name} ${item} ${value}${unit}${target ? ` target ${target}` : ''}`);
   }

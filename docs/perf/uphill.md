@@ -30,7 +30,7 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 | --- | --- | --- |
 | `footprint` | `scripts/bundle-budgets.mjs` over a fresh `npm run build:pro` + `VITE_VARIANT=full vite build` | Startup JS and the deferred App graph, raw and gzip, plus tripwires for each startup chunk, `/pro` and the embed loader. |
 | `field` | CrUX API, p75 over the trailing 28 days, `phone:` and `desktop:` | LCP, INP, CLS and TTFB for `/dashboard`, `/` and `/pro`. |
-| `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, plus a `fresh` check that fails when a page's latest test is over 48 h old. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
+| `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, plus a `coverage` check that fails when a page's latest test is over 48 h old or lacks one of those values. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
 
 ## Caveats
 

@@ -99,7 +99,9 @@ synthetic:
     poor: 2200kB
     varies: true
     description: Load only the scripts the first view needs during page load.
-  # One check per page: its latest test is under 48 h old, so a stopped schedule shows.
-  fresh:
+  # One check per page: its latest test is under 48 h old and has every metric above. A
+  # missing value writes no line, so this check is where a stopped schedule or an
+  # incomplete test shows.
+  coverage:
     varies: true
-    description: Keep each monitored page's daily DebugBear test running.
+    description: Keep each monitored page's daily DebugBear test running and complete.
