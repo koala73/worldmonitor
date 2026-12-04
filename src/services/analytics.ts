@@ -767,10 +767,8 @@ function flushPendingUmamiCalls(): void {
 function loadUmamiScript(): void {
   if (umamiLoadStarted || typeof document === 'undefined') return;
   if (accountRestoreGateEnabled && !accountRestoreGateOpen) {
-    if (!umamiLoadDeferred) {
-      umamiLoadDeferred = true;
-      accountRestoreTimer = setTimeout(openAccountRestoreGate, ACCOUNT_RESTORE_MAX_WAIT_MS);
-    }
+    umamiLoadDeferred = true;
+    startAccountRestoreCap();
     return;
   }
   if (isAnalyticsOptedOut()) {
@@ -879,12 +877,30 @@ let accountRestoreGateOpen = false;
 let accountRestoreUserId: string | null = null;
 let umamiLoadDeferred = false;
 let accountRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+const accountRestoreWaiters: Array<() => void> = [];
+
+function startAccountRestoreCap(): void {
+  if (accountRestoreTimer === null) {
+    accountRestoreTimer = setTimeout(openAccountRestoreGate, ACCOUNT_RESTORE_MAX_WAIT_MS);
+  }
+}
+
+/**
+ * Resolves once the account-restore gate opens (at once when no gate is set),
+ * so other analytics vendors start no earlier than Umami does.
+ */
+export function whenAccountRestoreSettled(): Promise<void> {
+  if (!accountRestoreGateEnabled || accountRestoreGateOpen) return Promise.resolve();
+  startAccountRestoreCap();
+  return new Promise((resolve) => { accountRestoreWaiters.push(resolve); });
+}
 
 function openAccountRestoreGate(): void {
   if (accountRestoreGateOpen) return;
   accountRestoreGateOpen = true;
   if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
   accountRestoreTimer = null;
+  for (const resolve of accountRestoreWaiters.splice(0)) resolve();
   if (umamiLoadDeferred) {
     umamiLoadDeferred = false;
     // Same path as initAnalytics: never reach the collector fetch gate inline.
@@ -1362,6 +1378,7 @@ export function resetAnalyticsForTesting(): void {
   umamiLoadDeferred = false;
   if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
   accountRestoreTimer = null;
+  accountRestoreWaiters.length = 0;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
   layoutCustomizationsSent.clear();

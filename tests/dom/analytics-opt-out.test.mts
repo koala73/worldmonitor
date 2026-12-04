@@ -21,6 +21,9 @@ vi.mock('@/services/auth-state', () => ({
   },
   getAuthState: () => currentSession,
 }));
+const { vercelInject } = vi.hoisted(() => ({ vercelInject: vi.fn() }));
+vi.mock('@vercel/analytics', () => ({ inject: vercelInject }));
+
 function emitAuth(state: TestSession): void {
   currentSession = state;
   for (const cb of authListeners) cb(state);
@@ -37,6 +40,7 @@ import {
   setAnalyticsOptOut,
   track,
 } from '@/services/analytics';
+import { initVercelAnalytics } from '@/bootstrap/secondary-startup';
 import { renderPreferenceSection } from '@/services/preferences-content';
 import { CLOUD_SYNC_KEYS } from '@/utils/sync-keys';
 
@@ -214,6 +218,23 @@ describe('product analytics opt-out', () => {
       expect(trackerScriptsAppended(appendSpy)).toBe(0);
       emitAuth({ user: null, isPending: false });
       expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('holds Vercel Analytics for the same restore, so a restored opt-out drops its first pageview', async () => {
+      // A real macrotask: the dynamic import of the mocked module needs more than a few microtasks.
+      const flush = () => new Promise((resolve) => setTimeout(resolve, 50));
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      initVercelAnalytics();
+      await flush();
+      expect(vercelInject).not.toHaveBeenCalled();
+
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      restoreFinished('user_1');
+      await vi.waitFor(() => expect(vercelInject).toHaveBeenCalledTimes(1));
+      const { beforeSend } = vercelInject.mock.calls[0]![0] as { beforeSend: (event: { type: string; url: string }) => unknown };
+      expect(beforeSend({ type: 'pageview', url: 'https://www.worldmonitor.app/dashboard' })).toBeNull();
     });
 
     it('stops waiting after the cap so a stuck restore does not turn analytics off', () => {
