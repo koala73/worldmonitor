@@ -324,6 +324,36 @@ describe('product analytics opt-out', () => {
       expect(umami.track).not.toHaveBeenCalledWith('search-open', expect.anything());
     });
 
+    const sentFor = (umami: Umami, userId: string) => umami.identify.mock.calls.some((call) => JSON.stringify(call).includes(userId));
+
+    it('never sends an unrestored account\'s identity when it signs out after switching from a restored one', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      restoreFinished('user_1');
+      const umami = installTracker();
+
+      // A direct account switch; the new account's choice never arrives.
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      restoreFinished('user_2', 'error');
+      emitAuth({ user: null, isPending: false });
+      expect(sentFor(umami, 'user_2')).toBe(false);
+    });
+
+    it('tracks the signed-out visitor again after an unrestored account signs out', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      const umami = installTracker();
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      restoreFinished('user_2', 'error');
+
+      emitAuth({ user: null, isPending: false });
+      track('search-open');
+      expect(umami.track.mock.calls.map(([event]) => event)).toContain('search-open');
+      expect(sentFor(umami, 'user_2')).toBe(false);
+    });
+
     it('keeps the tracker off when the signed-in account\'s restore fails at page load', () => {
       initAnalytics({ waitForAccountRestore: true });
       initAuthAnalytics();

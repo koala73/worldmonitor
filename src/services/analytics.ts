@@ -973,21 +973,24 @@ function openAccountRestoreGate(): void {
 
 function onAccountRestoreAuth(state: AuthSession): void {
   if (!accountRestoreGateEnabled || state.isPending) return;
+  const userId = state.user?.id ?? null;
+  if (accountRestoreGateOpen && userId === accountRestoreUserId) return;
+  // Leaving an account whose choice never reached this device: what it queued
+  // (its identity included) must not go out under the next state.
+  if (
+    userId !== accountRestoreUserId
+    && accountRestoreUserId !== null
+    && accountRestoreUserId !== accountRestoreSettledUserId
+  ) {
+    pendingUmamiCalls.length = 0;
+  }
+  accountRestoreUserId = userId;
   if (!accountRestoreGateOpen) {
-    if (!state.user) {
-      // An account that signed out before its restore settled has not settled.
-      accountRestoreUserId = null;
-      openAccountRestoreGate();
-      return;
-    }
-    accountRestoreUserId = state.user.id;
+    if (userId === null) openAccountRestoreGate();
     return;
   }
-  const userId = state.user?.id ?? null;
-  if (userId === accountRestoreSettledUserId) return;
-  accountRestoreUserId = userId;
-  if (userId === null) {
-    // Signed out before the restore settled: nothing account-linked to wait for.
+  if (userId === null || userId === accountRestoreSettledUserId) {
+    // Signed out, or back to an account whose choice is already here.
     releaseAccountRestoreHold();
     return;
   }
