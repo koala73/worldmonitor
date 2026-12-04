@@ -1,9 +1,16 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
+import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getHydratedData } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
 import { semanticText } from '@/utils/theme-colors';
+
+const SPARK_MIN_WIDTH = 280;
+const SPARK_DEFAULT_WIDTH = 320;
+const SPARK_HEIGHT = 60;
+const SPARK_PAD = 4;
+const CONTENT_HORIZONTAL_PADDING = 16;
 
 interface WeekData {
   date: string;
@@ -79,13 +86,16 @@ function renderSpreadBar(spread: number): string {
   </div>`;
 }
 
-function renderSparkChart(weeks: WeekData[]): string {
+function renderSparkChartSvg(weeks: WeekData[], drawnWidth = SPARK_DEFAULT_WIDTH): string {
   if (weeks.length < 2) return '';
   const data = [...weeks].reverse();
-  const W = 280, H = 60, PAD = 4;
+  const W = Math.max(SPARK_MIN_WIDTH, Math.round(drawnWidth || SPARK_DEFAULT_WIDTH));
+  const H = SPARK_HEIGHT;
+  const PAD = SPARK_PAD;
   const spreads = data.map(w => w.spread);
   const maxAbs = Math.max(Math.abs(Math.min(...spreads)), Math.abs(Math.max(...spreads)), 20);
   const stepX = (W - PAD * 2) / (data.length - 1);
+  const barW = Math.min(5, Math.max(2, stepX * 0.45));
   const midY = H / 2;
   const scaleY = (midY - PAD) / maxAbs;
 
@@ -97,11 +107,11 @@ function renderSparkChart(weeks: WeekData[]): string {
   const polyline = points.join(' ');
 
   const bars = data.map((w, i) => {
-    const x = PAD + i * stepX - 1;
+    const x = PAD + i * stepX - barW / 2;
     const barH = Math.abs(w.spread) * scaleY;
     const y = w.spread >= 0 ? midY - barH : midY;
     const fill = w.spread >= 0 ? 'color-mix(in srgb, var(--semantic-positive) var(--tint), transparent)' : 'color-mix(in srgb, var(--semantic-critical) var(--tint), transparent)';
-    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="2" height="${barH.toFixed(1)}" style="fill:${fill}"/>`;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" style="fill:${fill}"/>`;
   }).join('');
 
   const zeroLine = `<line x1="${PAD}" y1="${midY}" x2="${W - PAD}" y2="${midY}" style="stroke:var(--overlay-heavy)" stroke-width="0.5" stroke-dasharray="3,3"/>`;
@@ -109,20 +119,27 @@ function renderSparkChart(weeks: WeekData[]): string {
   const contrarianLine = `<line x1="${PAD}" y1="${contrarian.toFixed(1)}" x2="${W - PAD}" y2="${contrarian.toFixed(1)}" style="stroke:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" stroke-width="0.5" stroke-dasharray="2,4"/>`;
   const contrarianLabel = `<text x="${W - PAD}" y="${(contrarian - 2).toFixed(1)}" text-anchor="end" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));fill:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" font-family="system-ui,sans-serif">-20 buy signal</text>`;
 
-  return `<div style="margin:8px 0">
-    <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">52-Week Spread History</div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="AAII 52-week bull-bear spread history" style="display:block">
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="AAII 52-week bull-bear spread history" style="display:block">
       ${bars}
       ${zeroLine}
       ${contrarianLine}
       ${contrarianLabel}
       <polyline points="${polyline}" fill="none" style="stroke:var(--text-dim)" stroke-width="1.2" stroke-linejoin="round"/>
-    </svg>
+    </svg>`;
+}
+
+function renderSparkChart(weeks: WeekData[], drawnWidth = SPARK_DEFAULT_WIDTH): string {
+  if (weeks.length < 2) return '';
+  return `<div style="margin:8px 0">
+    <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">52-Week Spread History</div>
+    <div class="aaii-spark-host">${renderSparkChartSvg(weeks, drawnWidth)}</div>
   </div>`;
 }
 
 export class AAIISentimentPanel extends Panel {
   private data: AAIIData | null = null;
+  private lastSparkWidth = 0;
+  private chartResize: ResizeObserver | null = null;
 
   constructor() {
     super({
@@ -131,6 +148,38 @@ export class AAIISentimentPanel extends Panel {
       showCount: false,
       infoTooltip: 'Weekly AAII survey: individual investors report 6-month market outlook as bullish, neutral, or bearish. Spread below -20 is a historical contrarian buy signal.',
     });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitChart());
+      this.chartResize.observe(this.content);
+    }
+  }
+
+  public override destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    super.destroy();
+  }
+
+  private measureSparkWidth(): number {
+    const host = this.content.querySelector<HTMLElement>('.aaii-spark-host');
+    if (host && host.clientWidth > 0) return Math.max(SPARK_MIN_WIDTH, Math.round(host.clientWidth));
+    const contentWidth = this.content.clientWidth - CONTENT_HORIZONTAL_PADDING;
+    if (contentWidth > 0) return Math.max(SPARK_MIN_WIDTH, Math.round(contentWidth));
+    return SPARK_DEFAULT_WIDTH;
+  }
+
+  private refitChart(): void {
+    const weeks = this.data?.weeks;
+    if (!weeks || weeks.length < 2) return;
+    const host = this.content.querySelector<HTMLElement>('.aaii-spark-host');
+    if (!host || host.clientWidth <= 0) return;
+    const nextWidth = Math.max(SPARK_MIN_WIDTH, Math.round(host.clientWidth));
+    if (Math.abs(nextWidth - this.lastSparkWidth) < 2) return;
+    this.lastSparkWidth = nextWidth;
+    setTrustedHtml(
+      host,
+      trustedHtml(renderSparkChartSvg(weeks, nextWidth), 'AAII spread sparkline SVG (escaped static labels)'),
+    );
   }
 
   public async fetchData(): Promise<boolean> {
@@ -211,6 +260,9 @@ export class AAIISentimentPanel extends Panel {
       : '';
     const dateStr = latest.date ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:4px">Survey: ${escapeHtml(latest.date)}${fallbackBadge}</div>` : '';
 
+    const sparkWidth = this.measureSparkWidth();
+    this.lastSparkWidth = weeks.length >= 2 ? sparkWidth : 0;
+
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:8px">
@@ -244,13 +296,17 @@ export class AAIISentimentPanel extends Panel {
 
         ${renderSpreadBar(latest.spread)}
 
-        ${renderSparkChart(weeks)}
+        ${renderSparkChart(weeks, sparkWidth)}
 
         ${avgSection}
         ${extremeSection}
         ${dateStr}
       </div>`;
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));
+    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      // Restore the width baked into this committed HTML before refitting to the live host.
+      this.lastSparkWidth = weeks.length >= 2 ? sparkWidth : 0;
+      this.refitChart();
+    });
   }
 }
