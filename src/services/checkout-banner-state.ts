@@ -21,6 +21,7 @@ export const CLERK_HYDRATION_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000]
 export const SIGN_IN_REQUIRED_SETTLE_MS = 2_000;
 
 let checkoutActivationPending = false;
+const checkoutActivationListeners = new Set<() => void>();
 
 /** True while a post-checkout entitlement-activation banner is actively waiting. */
 export function isCheckoutActivationPending(): boolean {
@@ -28,7 +29,22 @@ export function isCheckoutActivationPending(): boolean {
 }
 
 export function setCheckoutActivationPending(active: boolean): void {
+  if (checkoutActivationPending === active) return;
   checkoutActivationPending = active;
+  for (const listener of [...checkoutActivationListeners]) {
+    try {
+      listener();
+    } catch {
+      /* banner sync is best-effort */
+    }
+  }
+}
+
+export function onCheckoutActivationPendingChange(listener: () => void): () => void {
+  checkoutActivationListeners.add(listener);
+  return () => {
+    checkoutActivationListeners.delete(listener);
+  };
 }
 
 /**

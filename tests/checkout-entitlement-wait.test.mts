@@ -470,6 +470,45 @@ describe('checkout entitlement wait', () => {
     assert.equal(timeoutReports, 0);
   });
 
+  it('1HT: upgrades timeout to sign-in-required when Clerk loads signed-out during late grace without double-reporting', () => {
+    let authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: false,
+      authPending: true,
+      signedIn: false,
+      clerkHydrationError: null,
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        signInRequiredSettleMs: 2_000,
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+      },
+    );
+
+    clock.advance(TIMEOUT_MS);
+    assert.deepEqual(states, ['timeout']);
+    assert.equal(timeoutReports, 1);
+
+    // Clerk finishes loading cleanly after the deadline, with no active session.
+    authSnap = { ...authSnap, clerkReady: true, authPending: false, signedIn: false };
+    clock.advance(POLL_MS + 2_000);
+    assert.deepEqual(states, ['timeout', 'sign-in-required']);
+    assert.equal(timeoutReports, 1, 'upgrading timeout to sign-in-required must not emit a second report');
+
+    // Buyer signs in during grace -> unlocks immediately.
+    authSnap = { ...authSnap, signedIn: true };
+    grantWithEvent();
+    assert.deepEqual(states, ['timeout', 'sign-in-required', 'active']);
+    assert.equal(timeoutReports, 1);
+  });
+
   it('classifies every timeout reason accurately', () => {
     assert.equal(classifyEntitlementTimeoutReason(null), 'entitlement_pending');
     assert.equal(

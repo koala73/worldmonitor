@@ -237,7 +237,7 @@ export function startEntitlementWait(
     Boolean(snap && snap.clerkConfigured && snap.clerkReady && !snap.authPending && !snap.signedIn);
 
   const transitionToSignInRequired = (): void => {
-    if (done || phase !== 'pending') return;
+    if (done || (phase !== 'pending' && phase !== 'timeout')) return;
     if (settleIfEntitled()) return;
     clearSignInSettle();
     if (deadlineHandle !== null) {
@@ -254,7 +254,7 @@ export function startEntitlementWait(
   const signInSettleMs = config.signInRequiredSettleMs ?? DEFAULT_SIGN_IN_REQUIRED_SETTLE_MS;
 
   const evaluateAuthState = (): void => {
-    if (done || phase !== 'pending') return;
+    if (done || (phase !== 'pending' && phase !== 'timeout')) return;
     if (settleIfEntitled()) return;
     const snap = deps.getAuthDiagnostic?.() ?? null;
     if (!isCleanlySignedOut(snap)) {
@@ -268,7 +268,7 @@ export function startEntitlementWait(
     }
     signInSettleHandle = deps.setTimeout(() => {
       signInSettleHandle = null;
-      if (done || phase !== 'pending') return;
+      if (done || (phase !== 'pending' && phase !== 'timeout')) return;
       if (settleIfEntitled()) return;
       if (!isCleanlySignedOut(deps.getAuthDiagnostic?.() ?? null)) return;
       transitionToSignInRequired();

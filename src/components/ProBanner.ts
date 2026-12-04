@@ -9,7 +9,10 @@ import {
 import { getSubscription, onSubscriptionChange } from '@/services/billing';
 import { deriveBillingUxState, getProBannerVariant, getReactivationHref } from '@/services/billing-state';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { isCheckoutActivationPending } from '@/services/checkout-banner-state';
+import {
+  isCheckoutActivationPending,
+  onCheckoutActivationPendingChange,
+} from '@/services/checkout-banner-state';
 import { getCurrentClerkUser, isClerkAuthEnabled } from '@/services/clerk';
 import { getSecretState } from '@/services/runtime-config';
 import { isProWidgetEnabled, isWidgetFeatureEnabled } from '@/services/widget-store';
@@ -562,6 +565,7 @@ function syncProBanner(): void {
 onEntitlementChange(syncProBanner);
 onEntitlementVerificationChange(syncProBanner);
 onSubscriptionChange(syncProBanner);
+onCheckoutActivationPendingChange(syncProBanner);
 // Clerk hydrates after first paint via requestIdleCallback. The init-time
 // showProBanner() call often runs while auth is still pending; without this
 // subscription the deferred mount would never retry once the session settles.
