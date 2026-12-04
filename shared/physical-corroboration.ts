@@ -284,11 +284,15 @@ export function assessPhysicalCorroboration(
 
   const primarySet = new Set<SensorModality>(PRIMARY_MODALITIES_BY_CATEGORY[claimCategory]);
   const primaryObs = normalized.filter((obs) => primarySet.has(obs.modality));
+  const observedPrimarySet = new Set<SensorModality>(primaryObs.map((obs) => obs.modality));
+  const allPrimaryModalitiesObserved = [...primarySet].every((modality) =>
+    observedPrimarySet.has(modality),
+  );
 
   const rulesEvaluated: string[] = [];
   const overrides: VerdictRuleOverride[] = [];
 
-  // Rule 1: aggregate physical sensor observations without collapsing blind/unavailable to quiet.
+  // Rule 1: aggregate physical sensor observations without collapsing blind/unavailable/missing to quiet.
   rulesEvaluated.push('rule:sensor_aggregation');
   let state: PhysicalClaimState;
   if (corroboratedModalities.length > 0) {
@@ -298,11 +302,23 @@ export function assessPhysicalCorroboration(
   } else if (primaryObs.length === 0) {
     rulesEvaluated.push('rule:missing_primary_modality');
     state = 'sensors-blind';
-  } else if (primaryObs.every((obs) => obs.state === 'quiet')) {
+  } else if (
+    allPrimaryModalitiesObserved &&
+    blindModalities.length === 0 &&
+    unavailableModalities.length === 0
+  ) {
     state = 'observed-quiet';
-  } else if (primaryObs.every((obs) => obs.state === 'unavailable')) {
+  } else if (
+    allPrimaryModalitiesObserved &&
+    normalized.every((obs) => obs.state === 'unavailable')
+  ) {
     state = 'unavailable';
   } else {
+    if (!allPrimaryModalitiesObserved) {
+      rulesEvaluated.push('rule:partial_primary_coverage');
+    } else if (blindModalities.length > 0 || unavailableModalities.length > 0) {
+      rulesEvaluated.push('rule:sensor_blind_or_unavailable');
+    }
     state = 'sensors-blind';
   }
 
@@ -362,7 +378,7 @@ export function assessPhysicalCorroboration(
   const trace: VerdictTrace = {
     claim: options.claim,
     claimCategory,
-    resolvedSpacetime: spacetime,
+    resolvedSpacetime: spacetime === null ? null : { ...spacetime },
     locationAbstained,
     sensorsQueried,
     evidenceIds,
@@ -384,8 +400,16 @@ export function assessPhysicalCorroboration(
   };
 }
 
+export interface ReplayPhysicalIncidentsOptions {
+  readonly assess?: typeof assessPhysicalCorroboration;
+}
+
 /** Replays frozen incident fixtures and enforces the Read Outcome safety invariant across every case. */
-export function replayPhysicalIncidents(cases: readonly PhysicalIncidentFixtureCase[]): PhysicalReplaySummary {
+export function replayPhysicalIncidents(
+  cases: readonly PhysicalIncidentFixtureCase[],
+  options: ReplayPhysicalIncidentsOptions = {},
+): PhysicalReplaySummary {
+  const evaluate = options.assess ?? assessPhysicalCorroboration;
   const results: PhysicalReplayCaseResult[] = [];
   const failures: PhysicalReplayCaseResult[] = [];
   const invariantViolations: { readonly id: string; readonly message: string }[] = [];
@@ -393,7 +417,7 @@ export function replayPhysicalIncidents(cases: readonly PhysicalIncidentFixtureC
   let overrideCount = 0;
 
   for (const item of cases) {
-    const result = assessPhysicalCorroboration(item.observations, item.mediaProvenance, {
+    const result = evaluate(item.observations, item.mediaProvenance, {
       claim: item.claim,
       claimCategory: item.claimCategory,
       resolvedSpacetime: item.resolvedSpacetime,
@@ -428,18 +452,24 @@ export function replayPhysicalIncidents(cases: readonly PhysicalIncidentFixtureC
       }
     }
 
-    // Hard Read Outcome invariant: a blind or unavailable primary modality can never yield observed-quiet.
+    // Hard Read Outcome invariant: blind, unavailable, or missing primary coverage can never yield observed-quiet.
     const normalizedObs = item.observations.map(normalizeObservation);
     const primarySet = new Set<SensorModality>(
       PRIMARY_MODALITIES_BY_CATEGORY[resolveCategory(item.claimCategory)],
     );
-    const hasBlindOrUnavailablePrimary = normalizedObs.some(
-      (obs) => primarySet.has(obs.modality) && (obs.state === 'blind' || obs.state === 'unavailable'),
+    const observedPrimary = new Set<SensorModality>(
+      normalizedObs.filter((obs) => primarySet.has(obs.modality)).map((obs) => obs.modality),
     );
+    const hasAnyBlindOrUnavailable = normalizedObs.some(
+      (obs) => obs.state === 'blind' || obs.state === 'unavailable',
+    );
+    const hasMissingPrimary = [...primarySet].some((modality) => !observedPrimary.has(modality));
 
     let invariantViolation: string | null = null;
-    if (hasBlindOrUnavailablePrimary && result.state === 'observed-quiet') {
-      invariantViolation = 'primary blind/unavailable sensor collapsed into observed-quiet';
+    if ((hasAnyBlindOrUnavailable || hasMissingPrimary) && result.state === 'observed-quiet') {
+      invariantViolation = hasAnyBlindOrUnavailable
+        ? 'blind/unavailable sensor collapsed into observed-quiet'
+        : 'incomplete primary coverage collapsed into observed-quiet';
       invariantViolations.push({ id: item.id, message: invariantViolation });
     } else if (result.trace.finalState !== result.state) {
       invariantViolation = `trace.finalState (${result.trace.finalState}) diverged from state (${result.state})`;

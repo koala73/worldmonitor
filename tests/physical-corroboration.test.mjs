@@ -1,8 +1,9 @@
 // Pure contract, three-way Read Outcome, and VerdictTrace replay tests (#11761).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -14,7 +15,11 @@ import {
   normalizeObservation,
   replayPhysicalIncidents,
 } from '../shared/physical-corroboration.ts';
-import { runPhysicalVerificationEval } from '../scripts/eval-physical-verification.mjs';
+import {
+  SUPPORTED_SCHEMA_VERSION,
+  loadIncidentFixtures,
+  runPhysicalVerificationEval,
+} from '../scripts/eval-physical-verification.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -91,6 +96,20 @@ describe('PhysicalCorroboration state transitions and rule precedence', () => {
     );
     assert.equal(res.state, 'sensors-blind');
     assert.ok(res.trace.rulesEvaluated.includes('rule:missing_primary_modality'));
+  });
+
+  it('emits sensors-blind when only a subset of primary modalities is quiet (partial primary coverage)', () => {
+    const res = assessPhysicalCorroboration(
+      [makeObs('thermal', 'quiet')],
+      null,
+      {
+        claim: 'Industrial storage fire reported',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: makeSpacetime(),
+      },
+    );
+    assert.equal(res.state, 'sensors-blind');
+    assert.ok(res.trace.rulesEvaluated.includes('rule:partial_primary_coverage'));
   });
 
   it('emits unavailable when all primary modalities are unavailable and marks degraded', () => {
@@ -170,6 +189,36 @@ describe('Three-way Read Outcome safety invariant', () => {
         }
       }
     }
+  });
+
+  it('never collapses into observed-quiet when all primary modalities are quiet but a non-primary modality is blind or unavailable', () => {
+    const resBlind = assessPhysicalCorroboration(
+      [makeObs('aviation', 'quiet'), makeObs('orbital', 'blind')],
+      null,
+      {
+        claim: 'NOTAM airspace restriction reported',
+        claimCategory: 'airspace_closure',
+        resolvedSpacetime: makeSpacetime(),
+        hasTextOrMediaEvidence: false,
+      },
+    );
+    assert.equal(resBlind.state, 'sensors-blind');
+    assert.equal(resBlind.degraded, false);
+    assert.ok(resBlind.trace.rulesEvaluated.includes('rule:sensor_blind_or_unavailable'));
+
+    const resUnavailable = assessPhysicalCorroboration(
+      [makeObs('aviation', 'quiet'), makeObs('orbital', 'unavailable')],
+      null,
+      {
+        claim: 'NOTAM airspace restriction reported',
+        claimCategory: 'airspace_closure',
+        resolvedSpacetime: makeSpacetime(),
+        hasTextOrMediaEvidence: false,
+      },
+    );
+    assert.equal(resUnavailable.state, 'sensors-blind');
+    assert.equal(resUnavailable.degraded, true);
+    assert.ok(resUnavailable.trace.rulesEvaluated.includes('rule:sensor_blind_or_unavailable'));
   });
 });
 
@@ -264,17 +313,29 @@ describe('Trace determinism and order invariance', () => {
     const reversed = assessPhysicalCorroboration([obsC, obsB, obsA], null, opts);
     assert.deepEqual(reversed, forward);
   });
+
+  it('snapshots resolvedSpacetime in VerdictTrace so later caller mutations do not alter the trace', () => {
+    const spacetime = makeSpacetime({ locationConfidence: 0.92 });
+    const res = assessPhysicalCorroboration([makeObs('thermal', 'corroborated')], null, {
+      claim: 'Port tank fire',
+      claimCategory: 'fire_industrial',
+      resolvedSpacetime: spacetime,
+    });
+    spacetime.locationConfidence = 0.1;
+    assert.equal(res.trace.resolvedSpacetime?.locationConfidence, 0.92);
+  });
 });
 
 describe('Frozen incident replay integration and invariant enforcement', () => {
   it('passes all frozen incident cases via scripts/eval-physical-verification.mjs', () => {
     const report = runPhysicalVerificationEval();
-    assert.ok(report.total >= 12, `expected at least 12 fixture cases, got ${report.total}`);
+    assert.equal(report.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+    assert.ok(report.total >= 13, `expected at least 13 fixture cases, got ${report.total}`);
     assert.equal(report.failed, 0, `unexpected failures: ${JSON.stringify(report.failures)}`);
     assert.deepEqual(report.invariantViolations, []);
   });
 
-  it('flags invariant violations if an implementation ever collapses blind/unavailable into observed-quiet', () => {
+  it('reports expected-state mismatches without spuriously flagging invariant violations when the verdict is valid', () => {
     const summary = replayPhysicalIncidents([
       {
         id: 'synthetic-mismatch',
@@ -287,6 +348,168 @@ describe('Frozen incident replay integration and invariant enforcement', () => {
     ]);
     assert.equal(summary.failed, 1);
     assert.equal(summary.cases[0]?.actualState, 'sensors-blind');
+    assert.equal(summary.cases[0]?.invariantViolation, null);
+    assert.deepEqual(summary.invariantViolations, []);
+  });
+
+  it('triggers the invariant violation guard when a buggy evaluator collapses blind/unavailable primary reads into observed-quiet', () => {
+    const baseResult = assessPhysicalCorroboration(
+      [makeObs('thermal', 'quiet'), makeObs('orbital', 'quiet')],
+      null,
+      { claim: 'Buggy evaluator test', claimCategory: 'fire_industrial', resolvedSpacetime: makeSpacetime() },
+    );
+    const summary = replayPhysicalIncidents(
+      [
+        {
+          id: 'buggy-blind-to-quiet',
+          claim: 'Buggy evaluator test',
+          claimCategory: 'fire_industrial',
+          resolvedSpacetime: makeSpacetime(),
+          observations: [makeObs('thermal', 'quiet'), makeObs('orbital', 'blind')],
+          expectedState: 'observed-quiet',
+        },
+      ],
+      {
+        assess: () => ({
+          ...baseResult,
+          state: 'observed-quiet',
+          trace: { ...baseResult.trace, finalState: 'observed-quiet' },
+        }),
+      },
+    );
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.cases[0]?.passed, false);
+    assert.equal(
+      summary.cases[0]?.invariantViolation,
+      'blind/unavailable sensor collapsed into observed-quiet',
+    );
+    assert.equal(summary.invariantViolations.length, 1);
+    assert.equal(summary.invariantViolations[0]?.id, 'buggy-blind-to-quiet');
+  });
+
+  it('triggers the invariant violation guard when a buggy evaluator collapses a non-primary blind or unavailable read into observed-quiet', () => {
+    const baseResult = assessPhysicalCorroboration(
+      [makeObs('aviation', 'quiet'), makeObs('orbital', 'quiet')],
+      null,
+      { claim: 'Non-primary blind bug', claimCategory: 'airspace_closure', resolvedSpacetime: makeSpacetime() },
+    );
+    const summary = replayPhysicalIncidents(
+      [
+        {
+          id: 'buggy-nonprimary-blind-to-quiet',
+          claim: 'Non-primary blind bug',
+          claimCategory: 'airspace_closure',
+          resolvedSpacetime: makeSpacetime(),
+          observations: [makeObs('aviation', 'quiet'), makeObs('orbital', 'blind')],
+          expectedState: 'observed-quiet',
+        },
+        {
+          id: 'buggy-nonprimary-unavailable-to-quiet',
+          claim: 'Non-primary unavailable bug',
+          claimCategory: 'airspace_closure',
+          resolvedSpacetime: makeSpacetime(),
+          observations: [makeObs('aviation', 'quiet'), makeObs('orbital', 'unavailable')],
+          expectedState: 'observed-quiet',
+        },
+      ],
+      {
+        assess: () => ({
+          ...baseResult,
+          state: 'observed-quiet',
+          trace: { ...baseResult.trace, finalState: 'observed-quiet' },
+        }),
+      },
+    );
+    assert.equal(summary.failed, 2);
+    assert.equal(summary.invariantViolations.length, 2);
+    for (const c of summary.cases) {
+      assert.equal(c.passed, false);
+      assert.equal(c.invariantViolation, 'blind/unavailable sensor collapsed into observed-quiet');
+    }
+  });
+
+  it('triggers the invariant violation guard when a buggy evaluator returns observed-quiet with incomplete primary coverage', () => {
+    const baseResult = assessPhysicalCorroboration(
+      [makeObs('thermal', 'quiet'), makeObs('orbital', 'quiet')],
+      null,
+      { claim: 'Incomplete coverage bug', claimCategory: 'fire_industrial', resolvedSpacetime: makeSpacetime() },
+    );
+    const summary = replayPhysicalIncidents(
+      [
+        {
+          id: 'buggy-partial-to-quiet',
+          claim: 'Incomplete coverage bug',
+          claimCategory: 'fire_industrial',
+          resolvedSpacetime: makeSpacetime(),
+          observations: [makeObs('thermal', 'quiet')],
+          expectedState: 'observed-quiet',
+        },
+      ],
+      {
+        assess: () => ({
+          ...baseResult,
+          state: 'observed-quiet',
+          trace: { ...baseResult.trace, finalState: 'observed-quiet' },
+        }),
+      },
+    );
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.cases[0]?.passed, false);
+    assert.equal(
+      summary.cases[0]?.invariantViolation,
+      'incomplete primary coverage collapsed into observed-quiet',
+    );
+    assert.equal(summary.invariantViolations.length, 1);
+  });
+
+  it('triggers the invariant violation guard when trace.finalState diverges from result.state', () => {
+    const baseResult = assessPhysicalCorroboration(
+      [makeObs('aviation', 'corroborated')],
+      null,
+      { claim: 'Divergent trace test', claimCategory: 'airspace_closure', resolvedSpacetime: makeSpacetime() },
+    );
+    const summary = replayPhysicalIncidents(
+      [
+        {
+          id: 'buggy-trace-divergence',
+          claim: 'Divergent trace test',
+          claimCategory: 'airspace_closure',
+          resolvedSpacetime: makeSpacetime(),
+          observations: [makeObs('aviation', 'corroborated')],
+          expectedState: 'sensor-corroborated',
+        },
+      ],
+      {
+        assess: () => ({
+          ...baseResult,
+          state: 'sensor-corroborated',
+          trace: { ...baseResult.trace, finalState: 'sensors-blind' },
+        }),
+      },
+    );
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.cases[0]?.passed, false);
+    assert.match(summary.cases[0]?.invariantViolation ?? '', /trace\.finalState/);
+    assert.equal(summary.invariantViolations.length, 1);
+  });
+
+  it('rejects missing, non-integer, or unsupported fixture schemaVersion values in loadIncidentFixtures', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'wm-phys-'));
+    try {
+      const missingPath = join(tempDir, 'missing-version.json');
+      writeFileSync(missingPath, JSON.stringify({ cases: [] }));
+      assert.throws(() => loadIncidentFixtures(missingPath), /Unsupported fixture schemaVersion/);
+
+      const stringPath = join(tempDir, 'string-version.json');
+      writeFileSync(stringPath, JSON.stringify({ schemaVersion: '1', cases: [] }));
+      assert.throws(() => loadIncidentFixtures(stringPath), /Unsupported fixture schemaVersion/);
+
+      const newerPath = join(tempDir, 'v2.json');
+      writeFileSync(newerPath, JSON.stringify({ schemaVersion: 2, cases: [] }));
+      assert.throws(() => loadIncidentFixtures(newerPath), /Unsupported fixture schemaVersion/);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
 

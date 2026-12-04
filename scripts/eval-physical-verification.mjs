@@ -10,14 +10,21 @@ export const DEFAULT_FIXTURES_PATH = new URL(
   import.meta.url,
 );
 
+export const SUPPORTED_SCHEMA_VERSION = 1;
+
 /** Loads and validates frozen physical verification fixture envelopes. */
 export function loadIncidentFixtures(fixturesPath = DEFAULT_FIXTURES_PATH) {
   const raw = JSON.parse(readFileSync(fixturesPath, 'utf8'));
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.cases)) {
     throw new Error(`Invalid fixture bundle at ${String(fixturesPath)}: expected { schemaVersion, cases[] }`);
   }
+  if (raw.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
+    throw new Error(
+      `Unsupported fixture schemaVersion at ${String(fixturesPath)}: expected ${SUPPORTED_SCHEMA_VERSION}, got ${String(raw.schemaVersion)}`,
+    );
+  }
   return {
-    schemaVersion: Number.isInteger(raw.schemaVersion) ? raw.schemaVersion : 1,
+    schemaVersion: SUPPORTED_SCHEMA_VERSION,
     cases: raw.cases,
   };
 }

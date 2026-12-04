@@ -340,6 +340,37 @@
       "expectedOverrideRuleIds": []
     },
     {
+      "id": "partial-primary-coverage-blind",
+      "description": "Fire claim with only FIRMS quiet and no orbital observation must stay sensors-blind rather than observed-quiet.",
+      "claim": "Fuel tank fire reported at Banias refinery",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 35.18,
+        "lon": 35.94,
+        "radiusKm": 15,
+        "windowStartMs": 1789850000000,
+        "windowEndMs": 1789936400000,
+        "source": "explicit",
+        "locationConfidence": 0.91
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS fresh; zero hotspots in radius (no orbital pass queried)",
+          "observedAtMs": 1789880000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:banias:20260919"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
       "id": "low-confidence-location-abstains",
       "description": "Low spatial confidence below unseen-uploader floor overrides corroborated sensor hit and abstains.",
       "claim": "Explosion strikes depot outside unnamed northern border town",
