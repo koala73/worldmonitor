@@ -52,11 +52,11 @@ let latestRun = 0;
 let latestStatus = 0;
 let activeController: AbortController | null = null;
 let preservedClaimedAt: { formattedValue: string; exactMs: number } | null = null;
-let preservedTimeError: string | null = null;
+let preservedRejectedTime: { error: string; rawParam: string } | null = null;
 
 const clearPreservedTimeState = (): void => {
   preservedClaimedAt = null;
-  preservedTimeError = null;
+  preservedRejectedTime = null;
 };
 
 timeInput?.addEventListener('input', clearPreservedTimeState);
@@ -81,6 +81,7 @@ function hasValidIsoCalendarDate(value: string): boolean {
 type ResolvedPhysicalOptions = {
   readonly options: PhysicalVerificationOptions;
   readonly timeError: string | null;
+  readonly rawRejectedTime?: string;
 };
 
 function parseFiniteInput(el: HTMLInputElement | null): number | undefined {
@@ -121,11 +122,17 @@ function readPhysicalOptionsFromForm(): ResolvedPhysicalOptions {
   const lat = parseFiniteInput(latInput);
   const lon = parseFiniteInput(lonInput);
   const rawTime = timeInput?.value.trim() ?? '';
-  const timeResolution = rawTime
-    ? preservedClaimedAt && rawTime === preservedClaimedAt.formattedValue && isSupportedClaimedAtMs(preservedClaimedAt.exactMs)
-      ? { ms: preservedClaimedAt.exactMs, timeError: null }
-      : resolveClaimedAtValue(rawTime, false)
-    : { timeError: preservedTimeError };
+  const timeResolution: { ms?: number; timeError: string | null; rawRejectedTime?: string } =
+    preservedRejectedTime !== null
+      ? { timeError: preservedRejectedTime.error, rawRejectedTime: preservedRejectedTime.rawParam }
+      : rawTime
+        ? preservedClaimedAt && rawTime === preservedClaimedAt.formattedValue && isSupportedClaimedAtMs(preservedClaimedAt.exactMs)
+          ? { ms: preservedClaimedAt.exactMs, timeError: null }
+          : (() => {
+              const r = resolveClaimedAtValue(rawTime, false);
+              return r.timeError ? { timeError: r.timeError, rawRejectedTime: rawTime } : { ms: r.ms, timeError: null };
+            })()
+        : { timeError: null };
   const mediaUrls = (mediaInput?.value ?? '')
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -138,10 +145,12 @@ function readPhysicalOptionsFromForm(): ResolvedPhysicalOptions {
       mediaUrls,
     }),
     timeError: timeResolution.timeError,
+    ...(timeResolution.rawRejectedTime !== undefined ? { rawRejectedTime: timeResolution.rawRejectedTime } : {}),
   };
 }
 
-function syncUrlWithRun(text: string, options: PhysicalVerificationOptions): void {
+function syncUrlWithRun(text: string, resolved: ResolvedPhysicalOptions): void {
+  const { options } = resolved;
   const url = new URL(location.href);
   url.searchParams.set('claim', text);
   url.searchParams.delete('lat');
@@ -154,6 +163,8 @@ function syncUrlWithRun(text: string, options: PhysicalVerificationOptions): voi
   }
   if (options.claimedAtMs !== undefined) {
     url.searchParams.set('claimed_at', String(options.claimedAtMs));
+  } else if (resolved.rawRejectedTime) {
+    url.searchParams.set('claimed_at', resolved.rawRejectedTime);
   }
   for (const mediaUrl of options.mediaUrls ?? []) {
     url.searchParams.append('media', mediaUrl);
@@ -201,7 +212,7 @@ async function run(
   }
   const resolved = resolvedOptions ?? readPhysicalOptionsFromForm();
   if (push) {
-    syncUrlWithRun(text, resolved.options);
+    syncUrlWithRun(text, resolved);
   }
   submit.disabled = true;
   submit.textContent = 'Checking…';
@@ -308,18 +319,18 @@ function runFromLocation(): void {
     const formatted = formatDatetimeLocalValue(cleanOpts.claimedAtMs);
     if (timeInput) timeInput.value = formatted;
     preservedClaimedAt = { formattedValue: timeInput?.value ?? formatted, exactMs: cleanOpts.claimedAtMs };
-    preservedTimeError = null;
+    preservedRejectedTime = null;
   } else if (timeResolution.timeError !== null) {
     if (timeInput) {
       timeInput.value =
         timeResolution.displayMs !== undefined ? formatDatetimeLocalValue(timeResolution.displayMs) : '';
     }
     preservedClaimedAt = null;
-    preservedTimeError = timeResolution.timeError;
+    preservedRejectedTime = { error: timeResolution.timeError, rawParam: (claimedAtParam ?? '').trim() };
   } else {
     if (timeInput) timeInput.value = '';
     preservedClaimedAt = null;
-    preservedTimeError = null;
+    preservedRejectedTime = null;
   }
   if (mediaInput) mediaInput.value = cleanOpts.mediaUrls.join('\n');
   if (physicalOptionsDetails) {

@@ -736,12 +736,13 @@ describe('/verify page bootstrap', () => {
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
     expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(true);
 
-    // Changing only the claim keeps the rejected URL date error active until #claimTime is cleared or corrected.
+    // Changing only the claim keeps both the rejected error and the shareable claimed_at URL param active.
     (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
     (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
     await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
     expect(physicalCalls()).toHaveLength(0);
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('1999-05-01T12:00:00Z');
 
     const timeEl = document.getElementById('claimTime') as HTMLInputElement;
     timeEl.value = '1995-01-01T12:00';
@@ -750,12 +751,14 @@ describe('/verify page bootstrap', () => {
     await vi.waitFor(() => expect(searchCalls()).toHaveLength(3));
     expect(physicalCalls()).toHaveLength(0);
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('1995-01-01T12:00');
 
-    // Explicitly clearing #claimTime makes event time optional again.
+    // Explicitly clearing #claimTime removes claimed_at from the URL and makes event time optional again.
     timeEl.value = '';
     timeEl.dispatchEvent(new Event('input', { bubbles: true }));
     (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
     await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    expect(new URLSearchParams(location.search).has('claimed_at')).toBe(false);
   });
 
   it('rejects impossible calendar ISO dates like Feb 30 instead of rolling into March', async () => {
@@ -771,12 +774,13 @@ describe('/verify page bootstrap', () => {
     expect(physicalCalls()).toHaveLength(0);
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
 
-    // Unrepresentable impossible URL date also stays rejected across claim-only resubmits until cleared.
+    // Unrepresentable impossible URL date also stays rejected and preserved in URL across claim-only resubmits until cleared.
     (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
     (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
     await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
     expect(physicalCalls()).toHaveLength(0);
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('2026-02-30T12:00:00Z');
   });
 
   it('renders physical corroboration independently even when headline search fails with 503', async () => {
