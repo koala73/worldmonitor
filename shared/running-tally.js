@@ -52,9 +52,14 @@ const NOT_AFTER_BACKGROUND = String.raw`(?<!;[^;]{0,300})(?<!\b(?:after|followin
 const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
 const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
 const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
+// Modifiers directly describing a conflict campaign ("Russian strikes",
+// "heavy Israeli drone strikes"), stopping at prepositions/subordinators and
+// non-campaign duration nouns so "in three days of national mourning after
+// attacks" does not cross "after" to match a trailing campaign noun.
+const CAMPAIGN_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid|over|in|on|at|to|from|by|for|with|without|of|as|while|when|despite|until|since|against|under|through|between|into|towards?|around|about|but|mourning|talks|negotiations|protests|summit|truce|ceasefire|elections?|festivals?|holidays?)\b)[A-Za-z'\u2019-]+\s+){0,3}`;
 // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
 // "bombs Beirut during/in three days of mourning" stays critical.
-const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN}(?!\s+of\b))`;
+const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of ${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN}(?!\s+of\b))`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not
@@ -90,7 +95,7 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
   new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
   new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+(?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
+  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
   new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
   new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),

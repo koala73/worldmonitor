@@ -133,6 +133,8 @@ const NEW_EVENTS = [
   'Over the past three days, Iran threatened to launch 200 missiles',
   'Israel bombs Beirut during three days of national mourning',
   'Israel bombs Beirut in three days of national mourning',
+  'Israel fires 20 missiles in three days of national mourning after attacks',
+  'Two days of national mourning after attacks leave 10 dead in stampede',
   'IRGC reports three oil tanker explosions in Strait of Hormuz in one day',
 ];
 
