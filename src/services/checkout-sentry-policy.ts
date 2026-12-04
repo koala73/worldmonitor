@@ -92,15 +92,17 @@ export function buildCheckoutReportFingerprint(
     return ['checkout-request-failed', input.surface, input.action, input.code, input.errorName];
   }
   if (typeof input.httpStatus === 'number') {
-    const bucket = input.httpStatus === 403
-      ? '403'
-      : input.httpStatus >= 500
-        ? '5xx'
-        : input.httpStatus === 429
-          ? '429'
-          : input.httpStatus === 409
-            ? '409'
-            : '4xx';
+    const bucket = input.httpStatus >= 200 && input.httpStatus < 300
+      ? '2xx'
+      : input.httpStatus === 403
+        ? '403'
+        : input.httpStatus >= 500
+          ? '5xx'
+          : input.httpStatus === 429
+            ? '429'
+            : input.httpStatus === 409
+              ? '409'
+              : '4xx';
     return ['checkout-error', input.surface, input.action, input.code, bucket];
   }
   return ['checkout-error', input.surface, input.action, input.code];

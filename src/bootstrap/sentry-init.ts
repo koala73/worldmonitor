@@ -445,7 +445,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /Response cannot have a body with the given status/, // Safari: Response constructor with 204/304 + body
       /ClerkJS: Network error/, // Clerk SDK transient network failures on user devices
       /^ClerkJS: Response: needs_(?:first|second)_factor\b/, // Clerk SDK auth-flow branch not yet supported; SDK-internal limitation, not our code — WORLDMONITOR-Q1. Narrow to the observed `needs_*_factor` family so future actionable `ClerkJS: Response: <something>` errors (e.g. misconfigured redirect URI) still surface.
-      /\[clerk\] failed to load/, // Clerk SDK failed to load its own UI chunk from clerk.worldmonitor.app — SDK-internal load failure, not our code (WORLDMONITOR-??: Yandex Browser 26.4).
       /doesn't provide an export named/, // stale cached chunk after deploy references removed export
       /Possible side-effect in debug-evaluate/, // Chrome DevTools internal EvalError
       /ConvexError: CONFLICT/, // Expected OCC rejection on concurrent preference saves
@@ -515,6 +514,15 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
         event.tags?.kind === undefined
         && (event.exception?.values?.[0]?.type === 'TypeError' || msg.startsWith('TypeError: '))
         && /^(?:TypeError: )?Load failed( \(.*\))?$/.test(msg)
+      ) return null;
+      // Clerk UMD script load failure, relocated verbatim from `ignoreErrors`.
+      // Reach is unchanged for passive/unowned loads (`tags.kind === undefined`),
+      // while interactive Sign In / Create Account clicks claimed with
+      // `tags.kind = 'auth_surface_failed'` now survive (see
+      // docs/solutions/logic-errors/a-suppression-layer-above-beforesend-cannot-see-your-ownership-tag.md).
+      if (
+        event.tags?.kind === undefined
+        && /\[clerk\] failed to load/.test(msg)
       ) return null;
       const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
       // Chunks whose code is entirely third-party. `beforeSend` runs in the

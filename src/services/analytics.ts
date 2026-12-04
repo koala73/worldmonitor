@@ -1,11 +1,15 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
+  AUTH_UNAVAILABLE_DOM_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
+  isAuthUnavailableAction,
   isAuthUnavailableReason,
   isCheckoutUnavailableReason,
+  type AuthUnavailableAction,
+  type AuthUnavailableDomDetail,
   type AuthUnavailableReason,
   type CheckoutUnavailableReason,
 } from '../../shared/checkout-unavailable-telemetry';
@@ -1701,17 +1705,28 @@ export function trackCheckoutUnavailable(
   });
 }
 
+const emittedDashboardAuthUnavailableReasons = new Set<AuthUnavailableReason>();
+
+/** Test-only reset for per-session auth-unavailable deduplication. */
+export function resetAuthUnavailableDedupeForTesting(): void {
+  emittedDashboardAuthUnavailableReasons.clear();
+}
+
 /**
  * Fired when an interactive Sign in / Create account click fails on the
  * dashboard (Clerk UMD load timeout/failure, UI components not ready, or
  * desktop sign-in failure). Closed vocabulary only so daily readouts catch
- * auth bottlenecks even when client Sentry ingest is blocked.
+ * auth bottlenecks even when client Sentry ingest is blocked. Deduplicated
+ * per page session by reason so repeated clicks by one user do not inflate
+ * the daily readout threshold.
  */
 export function trackAuthUnavailable(
   reason: AuthUnavailableReason,
-  action: 'open-sign-in' | 'open-sign-up',
+  action: AuthUnavailableAction,
 ): void {
   if (!isAuthUnavailableReason(reason)) return;
+  if (emittedDashboardAuthUnavailableReasons.has(reason)) return;
+  emittedDashboardAuthUnavailableReasons.add(reason);
   track(AUTH_UNAVAILABLE_EVENT, {
     surface: 'dashboard',
     reason,
@@ -1719,17 +1734,20 @@ export function trackAuthUnavailable(
   });
 }
 
+/** Handle a typed `wm:auth-unavailable` DOM event dispatched by `clerk.ts`. */
+export function handleAuthUnavailableDomEvent(event: Event): void {
+  const detail = (event as CustomEvent<Partial<AuthUnavailableDomDetail> | undefined>).detail;
+  if (
+    detail
+    && isAuthUnavailableReason(detail.reason)
+    && isAuthUnavailableAction(detail.action)
+  ) {
+    trackAuthUnavailable(detail.reason, detail.action);
+  }
+}
+
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('wm:auth-unavailable', (event: Event) => {
-    const detail = (event as CustomEvent<{ reason?: unknown; action?: unknown }>).detail;
-    if (
-      detail
-      && isAuthUnavailableReason(detail.reason)
-      && (detail.action === 'open-sign-in' || detail.action === 'open-sign-up')
-    ) {
-      trackAuthUnavailable(detail.reason, detail.action);
-    }
-  });
+  window.addEventListener(AUTH_UNAVAILABLE_DOM_EVENT, handleAuthUnavailableDomEvent);
 }
 
 /**

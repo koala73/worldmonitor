@@ -55,6 +55,38 @@ export function classifyCheckoutUnavailableThrown(err: unknown): CheckoutUnavail
  */
 export const AUTH_UNAVAILABLE_EVENT = 'auth-unavailable' as const;
 
+export const AUTH_UNAVAILABLE_DOM_EVENT = 'wm:auth-unavailable' as const;
+
+export const AUTH_UNAVAILABLE_ACTIONS = ['open-sign-in', 'open-sign-up'] as const;
+
+export type AuthUnavailableAction = (typeof AUTH_UNAVAILABLE_ACTIONS)[number];
+
+export interface AuthUnavailableDomDetail {
+  reason: AuthUnavailableReason;
+  action: AuthUnavailableAction;
+}
+
+export function isAuthUnavailableAction(value: unknown): value is AuthUnavailableAction {
+  return value === 'open-sign-in' || value === 'open-sign-up';
+}
+
+/**
+ * Chinese in-app WebViews (WeChat, Weibo, QQ, UC, Baidu) block clerk.worldmonitor.app
+ * environmentally (WORLDMONITOR-T7). Suppressing load/timeout failures for these
+ * UAs keeps both Sentry and the daily auth-unavailable readout free of unactionable
+ * environmental noise while a real Clerk CDN outage still alarms via every other browser.
+ */
+export const CN_INAPP_BROWSER_UA_RE = /MicroMessenger|Weibo|QQBrowser|UCBrowser|baiduboxapp/i;
+
+export function isChineseInAppBrowserUserAgent(userAgent?: string | null): boolean {
+  const ua = typeof userAgent === 'string'
+    ? userAgent
+    : typeof navigator !== 'undefined'
+      ? navigator.userAgent
+      : '';
+  return ua.length > 0 && CN_INAPP_BROWSER_UA_RE.test(ua);
+}
+
 export const AUTH_UNAVAILABLE_REASONS = [
   'clerk_load_failed',
   'clerk_load_timeout',

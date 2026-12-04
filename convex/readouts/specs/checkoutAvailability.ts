@@ -175,6 +175,11 @@ export function evaluateCheckoutAvailability(
   const authProNav = authSurface["pro-nav"] ?? 0;
   const authDashboard = authSurface.dashboard ?? 0;
   const authReasons = props[AUTH_UNAVAILABLE_EVENT]?.reason ?? {};
+  const authSiteDataBlocked = authReasons.site_data_blocked ?? 0;
+  // User-browser cookie/storage blocks (`site_data_blocked`) are environmental
+  // browser settings rather than a Clerk/site outage — keep them visible in the
+  // facts row and snapshot without tripping the amber/red auth-outage guardrails.
+  const actionableAuthUnavailable = Math.max(0, authUnavailableTotal - authSiteDataBlocked);
   const authReasonBreakdown = formatBreakdown(authReasons, AUTH_UNAVAILABLE_REASONS);
 
   const checkoutFailedTotal = totals["checkout-failed"] ?? 0;
@@ -201,8 +206,8 @@ export function evaluateCheckoutAvailability(
       unavailableRatePct >= CHECKOUT_UNAVAILABLE_RED_RATE_PCT);
   const zeroSessionsWithStarts =
     totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
-  const anyAuthUnavailable = authUnavailableTotal > 0;
-  const elevatedAuthUnavailable = authUnavailableTotal >= AUTH_UNAVAILABLE_RED_COUNT;
+  const anyAuthUnavailable = actionableAuthUnavailable > 0;
+  const elevatedAuthUnavailable = actionableAuthUnavailable >= AUTH_UNAVAILABLE_RED_COUNT;
   const anyEntitlementTimeout = entitlementTimeoutTotal > 0;
   const elevatedEntitlementTimeout =
     entitlementTimeoutTotal >= CHECKOUT_ENTITLEMENT_TIMEOUT_RED_COUNT;
@@ -250,9 +255,11 @@ export function evaluateCheckoutAvailability(
       severity: "red",
       triggered: elevatedAuthUnavailable,
       summary:
-        authUnavailableTotal === 0
-          ? "0 auth-unavailable failures in last 24h"
-          : `${authUnavailableTotal} auth failures (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`,
+        actionableAuthUnavailable === 0
+          ? authSiteDataBlocked > 0
+            ? `0 actionable auth failures (${authSiteDataBlocked} site_data_blocked)`
+            : "0 auth-unavailable failures in last 24h"
+          : `${actionableAuthUnavailable} actionable auth failures (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`,
     },
     {
       id: "auth_unavailable_any",
@@ -260,9 +267,11 @@ export function evaluateCheckoutAvailability(
       severity: "amber",
       triggered: anyAuthUnavailable && !elevatedAuthUnavailable,
       summary:
-        authUnavailableTotal === 0
-          ? "0 auth-unavailable failures in last 24h"
-          : `${authUnavailableTotal} auth failure${authUnavailableTotal === 1 ? "" : "s"} (${authReasonBreakdown}) — check Sentry kind=auth_surface_failed`,
+        actionableAuthUnavailable === 0
+          ? authSiteDataBlocked > 0
+            ? `0 actionable auth failures (${authSiteDataBlocked} site_data_blocked)`
+            : "0 auth-unavailable failures in last 24h"
+          : `${actionableAuthUnavailable} actionable auth failure${actionableAuthUnavailable === 1 ? "" : "s"} (${authReasonBreakdown}) — check Sentry kind=auth_surface_failed`,
     },
     {
       id: "entitlement_timeout_elevated",
@@ -323,7 +332,7 @@ export function evaluateCheckoutAvailability(
   } else if (elevatedAuthUnavailable) {
     verdict = "KILL";
     needsAction = true;
-    cause = `${authUnavailableTotal} interactive sign-in/sign-up failures in 24h (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`;
+    cause = `${actionableAuthUnavailable} actionable sign-in/sign-up failures in 24h (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`;
     nextAction =
       "Check clerk.worldmonitor.app UMD reachability and Sentry (kind=auth_surface_failed) immediately";
   } else if (elevatedEntitlementTimeout) {
@@ -341,7 +350,7 @@ export function evaluateCheckoutAvailability(
   } else if (anyAuthUnavailable) {
     verdict = "INCONCLUSIVE";
     needsAction = true;
-    cause = `${authUnavailableTotal} interactive sign-in/sign-up failure${authUnavailableTotal === 1 ? "" : "s"} in 24h (${authReasonBreakdown})`;
+    cause = `${actionableAuthUnavailable} actionable sign-in/sign-up failure${actionableAuthUnavailable === 1 ? "" : "s"} in 24h (${authReasonBreakdown})`;
     nextAction =
       "Corroborate auth-unavailable event in Sentry (kind=auth_surface_failed) and Clerk status";
   } else if (anyEntitlementTimeout) {
@@ -441,6 +450,8 @@ export function evaluateCheckoutAvailability(
       unavailDashboard,
       unavailReasons,
       authUnavailableTotal,
+      actionableAuthUnavailable,
+      authSiteDataBlocked,
       authReasons,
       checkoutFailedTotal,
       checkoutDeclinedTotal,

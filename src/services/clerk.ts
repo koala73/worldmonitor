@@ -34,6 +34,14 @@ import {
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
 import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
+import {
+  AUTH_UNAVAILABLE_DOM_EVENT,
+  classifyAuthUnavailableThrown,
+  isAuthUnavailableAction,
+  isChineseInAppBrowserUserAgent,
+  type AuthUnavailableDomDetail,
+  type AuthUnavailableReason,
+} from '../../shared/checkout-unavailable-telemetry';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { showToast } from '@/utils/toast';
@@ -492,45 +500,54 @@ export function getClerk(): ClerkInstance | null {
 // time out script loads from Cloudflare-fronted third-party hosts like
 // clerk.worldmonitor.app — a `clerk-load-failed` there is environmental
 // (Great-Firewall-class), not actionable, and not a Clerk-CDN-outage
-// signal (WORLDMONITOR-T7). A real CDN outage still alarms via every
-// other browser, so the load-failure capture keeps its value.
-const CN_INAPP_BROWSER_RE = /MicroMessenger|Weibo|QQBrowser|UCBrowser|baiduboxapp/i;
+// Chinese in-app WebViews (WeChat, Weibo, QQ, UC, Baidu) routinely fail to
+// reach Clerk's CDN due to local network/WebView policies rather than an
+// outage on our side; dropping their `clerk-load-failed` events keeps both
+// Sentry and the daily auth-unavailable readout focused on actionable signal
+// (WORLDMONITOR-T7). A real CDN outage still alarms via every other browser,
+// so the load-failure capture keeps its value.
 
-type DashboardAuthUnavailableReason =
-  | 'clerk_load_failed'
-  | 'clerk_load_timeout'
-  | 'auth_open_failed'
-  | 'desktop_sign_in_failed';
-
-function toDashboardAuthUnavailableReason(
+/**
+ * Map a dashboard Clerk surface failure reason + thrown error to the closed
+ * `auth-unavailable` telemetry vocabulary shared with `/pro` and the daily
+ * readout evaluator. Exported for testing.
+ */
+export function toDashboardAuthUnavailableReason(
   reason: string,
   err: unknown,
-): DashboardAuthUnavailableReason {
+): AuthUnavailableReason {
   if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
-  if (reason === 'ui-components-not-ready') return 'auth_open_failed';
-  const name = (err as { name?: unknown } | null)?.name;
-  return name === 'TimeoutError' || name === 'AbortError' ? 'clerk_load_timeout' : 'clerk_load_failed';
+  if (
+    reason === 'ui-components-not-ready'
+    || reason === 'sign-up-escape'
+    || reason === 'sign-in-escape'
+  ) {
+    return 'auth_open_failed';
+  }
+  return classifyAuthUnavailableThrown(err);
 }
 
 // Report a Clerk UI-open failure as a single handled Sentry event. The deferred
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
+  if (reason === 'clerk-load-failed' && isChineseInAppBrowserUserAgent()) return;
   if (
-    (action === 'open-sign-in' || action === 'open-sign-up')
+    isAuthUnavailableAction(action)
     && typeof window !== 'undefined'
     && typeof window.dispatchEvent === 'function'
     && typeof CustomEvent === 'function'
   ) {
     try {
-      window.dispatchEvent(new CustomEvent('wm:auth-unavailable', {
-        detail: { reason: toDashboardAuthUnavailableReason(reason, err), action },
-      }));
+      const detail: AuthUnavailableDomDetail = {
+        reason: toDashboardAuthUnavailableReason(reason, err),
+        action,
+      };
+      window.dispatchEvent(new CustomEvent<AuthUnavailableDomDetail>(AUTH_UNAVAILABLE_DOM_EVENT, { detail }));
     } catch {
       /* best-effort telemetry */
     }
   }
-  if (reason === 'clerk-load-failed' && typeof navigator !== 'undefined' && CN_INAPP_BROWSER_RE.test(navigator.userAgent)) return;
   const normalized = err instanceof Error ? err : new Error(String(err));
   const errorName = normalized.name || 'Error';
   enqueueSentryCall((Sentry) => {

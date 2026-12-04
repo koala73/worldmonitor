@@ -33,6 +33,7 @@ import {
 import {
   createDefaultCheckoutTransportDeps as createProCheckoutTransportDeps,
 } from '../pro-test/src/services/checkout-transport.ts';
+import { fetchWithProFailover } from '../shared/checkout-api-origin.ts';
 
 type FetchOutcome = { response: Response } | { throws: Error };
 
@@ -560,6 +561,80 @@ describe('pro-business-upgrade request-level cross-host failover', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+});
+
+describe('fetchWithProFailover shared single-hop helper', () => {
+  const PRIMARY = 'https://www.worldmonitor.app/api/customer-portal';
+  const FALLBACK = 'https://api.worldmonitor.app/api/customer-portal';
+
+  it('returns the primary 200 response without touching fallback', async () => {
+    const urls: string[] = [];
+    const res = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+      urls.push(url);
+      return new Response('{"ok":true}', { status: 200 });
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(urls, [PRIMARY]);
+  });
+
+  it('fails over once on retryable statuses (403, 502, 522) and non-abort network errors', async () => {
+    for (const trigger of ['status:403', 'status:502', 'status:522', 'throw:TypeError'] as const) {
+      const urls: string[] = [];
+      const res = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+        urls.push(url);
+        if (urls.length === 1) {
+          if (trigger === 'throw:TypeError') throw new TypeError('Failed to fetch');
+          return new Response('{}', { status: Number(trigger.split(':')[1]) });
+        }
+        return new Response('{"ok":true}', { status: 200 });
+      });
+      assert.equal(res.status, 200, trigger);
+      assert.deepEqual(urls, [PRIMARY, FALLBACK], trigger);
+    }
+  });
+
+  it('attempts fallback at most once when primary returns 502 and fallback throws', async () => {
+    const urls: string[] = [];
+    await assert.rejects(
+      () => fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+        urls.push(url);
+        if (urls.length === 1) return new Response('{}', { status: 502 });
+        throw new TypeError('Failed to fetch');
+      }),
+      /Failed to fetch/,
+    );
+    assert.deepEqual(urls, [PRIMARY, FALLBACK]);
+  });
+
+  it('stays single-shot on TimeoutError, AbortError, non-retryable 4xx, and undefined fallbackUrl', async () => {
+    for (const errName of ['TimeoutError', 'AbortError'] as const) {
+      const urls: string[] = [];
+      await assert.rejects(
+        () => fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+          urls.push(url);
+          throw new DOMException('aborted', errName);
+        }),
+        (err: unknown) => err instanceof Error && err.name === errName,
+      );
+      assert.deepEqual(urls, [PRIMARY], errName);
+    }
+
+    const urls404: string[] = [];
+    const res404 = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+      urls404.push(url);
+      return new Response('{}', { status: 404 });
+    });
+    assert.equal(res404.status, 404);
+    assert.deepEqual(urls404, [PRIMARY]);
+
+    const urlsNoFallback: string[] = [];
+    const resNoFallback = await fetchWithProFailover(PRIMARY, undefined, async (url) => {
+      urlsNoFallback.push(url);
+      return new Response('{}', { status: 502 });
+    });
+    assert.equal(resNoFallback.status, 502);
+    assert.deepEqual(urlsNoFallback, [PRIMARY]);
   });
 });
 

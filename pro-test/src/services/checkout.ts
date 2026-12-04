@@ -25,7 +25,7 @@ import {
 export { ensureClerk } from './clerk';
 
 import {
-  isRetryableProFailoverStatus,
+  fetchWithProFailover,
   resolveProApiBase,
   resolveProCheckoutFallbackUrl,
   resolveProEndpointFallbackUrl,
@@ -36,6 +36,7 @@ import {
   classifyAuthUnavailableThrown,
   classifyCheckoutUnavailableHttpStatus,
   classifyCheckoutUnavailableThrown,
+  isChineseInAppBrowserUserAgent,
   type AuthUnavailableReason,
 } from '../../../shared/checkout-unavailable-telemetry';
 
@@ -368,11 +369,27 @@ function errorNameForFingerprint(err: unknown): string {
   return err instanceof Error && err.name ? err.name : 'Error';
 }
 
+const emittedProAuthUnavailableKeys = new Set<string>();
+
+/** Test-only reset for per-session `/pro` auth-unavailable deduplication. */
+export function resetProAuthUnavailableDedupeForTesting(): void {
+  emittedProAuthUnavailableKeys.clear();
+}
+
 export function trackProAuthUnavailable(
   surface: 'pro-page' | 'pro-nav',
   reason: AuthUnavailableReason,
   action?: string,
 ): void {
+  if (
+    (reason === 'clerk_load_failed' || reason === 'clerk_load_timeout')
+    && isChineseInAppBrowserUserAgent()
+  ) {
+    return;
+  }
+  const dedupeKey = `${surface}:${reason}`;
+  if (emittedProAuthUnavailableKeys.has(dedupeKey)) return;
+  emittedProAuthUnavailableKeys.add(dedupeKey);
   trackFunnelEvent(AUTH_UNAVAILABLE_EVENT, {
     surface,
     reason,
@@ -403,10 +420,12 @@ async function startCheckoutInner(
     }
     console.error('[checkout] Failed to load Clerk:', err);
     trackProAuthUnavailable('pro-page', classifyAuthUnavailableThrown(err), 'load-clerk');
-    Sentry.captureException(err, {
-      tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
-      fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk', errorNameForFingerprint(err)],
-    });
+    if (!isChineseInAppBrowserUserAgent()) {
+      Sentry.captureException(err, {
+        tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+        fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk', errorNameForFingerprint(err)],
+      });
+    }
     showCheckoutErrorToast('Sign-in could not load. Please try again.');
     return false;
   }
@@ -1217,24 +1236,7 @@ async function openBillingPortal(
   });
 
   try {
-    let resp: Response | undefined;
-    let primaryErr: unknown;
-    try {
-      resp = await requestPortal(primaryUrl);
-    } catch (err) {
-      primaryErr = err;
-    }
-    const primaryErrName = (primaryErr as { name?: unknown } | null)?.name;
-    if (
-      fallbackUrl
-      && ((resp && isRetryableProFailoverStatus(resp.status))
-        || (primaryErr !== undefined && primaryErrName !== 'TimeoutError' && primaryErrName !== 'AbortError'))
-    ) {
-      resp = await requestPortal(fallbackUrl);
-    } else if (primaryErr !== undefined) {
-      throw primaryErr;
-    }
-    if (!resp) throw new Error('Customer portal response missing');
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, requestPortal);
 
     const result = await resp.json().catch(() => ({}));
     const url = typeof result?.portal_url === 'string'

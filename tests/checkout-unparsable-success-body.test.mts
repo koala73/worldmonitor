@@ -177,6 +177,7 @@ const stubSources: Record<string, string> = {
       context ?? { eventSurface: surface, origin: { kind: 'dashboard' } }
     );
     export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {};
   `,
   // #5911 pulled the desktop detector into checkout.ts (desktop routes
   // checkout to the OS browser). Stubbed so these web-path suites STATE their

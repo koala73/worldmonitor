@@ -200,6 +200,51 @@ describe('reportCheckoutError call sites in src/services/checkout.ts', () => {
       }),
       ['checkout-error', 'dashboard', 'no-token', 'session_expired'],
     );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'unparsable-success-body',
+        code: 'service_unavailable',
+        httpStatus: 200,
+      }),
+      ['checkout-error', 'dashboard', 'unparsable-success-body', 'service_unavailable', '2xx'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'missing-checkout-url',
+        code: 'service_unavailable',
+        httpStatus: 200,
+      }),
+      ['checkout-error', 'dashboard', 'missing-checkout-url', 'service_unavailable', '2xx'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'http-error',
+        code: 'service_unavailable',
+        httpStatus: 400,
+      }),
+      ['checkout-error', 'dashboard', 'http-error', 'service_unavailable', '4xx'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'http-error',
+        code: 'service_unavailable',
+        httpStatus: 403,
+      }),
+      ['checkout-error', 'dashboard', 'http-error', 'service_unavailable', '403'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'http-error',
+        code: 'service_unavailable',
+        httpStatus: 502,
+      }),
+      ['checkout-error', 'dashboard', 'http-error', 'service_unavailable', '5xx'],
+    );
   });
 
   it('actually hands the tagged payload to the Sentry capture calls', () => {

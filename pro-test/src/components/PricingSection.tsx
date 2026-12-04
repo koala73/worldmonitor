@@ -32,7 +32,7 @@ interface Tier {
 }
 
 import {
-  isRetryableProFailoverStatus,
+  fetchWithProFailover,
   resolveProApiBase,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
@@ -46,24 +46,12 @@ function usePricingData(): Tier[] {
     const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/product-catalog');
     const loadCatalog = async (): Promise<void> => {
       try {
-        let res: Response | undefined;
-        let primaryErr: unknown;
-        try {
-          res = await fetch(`${apiBase}/product-catalog`, { signal: createTimeoutSignal(5000) });
-        } catch (err) {
-          primaryErr = err;
-        }
-        const primaryErrName = (primaryErr as { name?: unknown } | null)?.name;
-        if (
-          fallbackUrl
-          && ((res && isRetryableProFailoverStatus(res.status))
-            || (primaryErr !== undefined && primaryErrName !== 'TimeoutError' && primaryErrName !== 'AbortError'))
-        ) {
-          res = await fetch(fallbackUrl, { signal: createTimeoutSignal(5000) });
-        } else if (primaryErr !== undefined) {
-          throw primaryErr;
-        }
-        if (!res || !res.ok) return;
+        const res = await fetchWithProFailover(
+          `${apiBase}/product-catalog`,
+          fallbackUrl,
+          (url) => fetch(url, { signal: createTimeoutSignal(5000) }),
+        );
+        if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data?.tiers?.length) {
           setTiers(data.tiers as Tier[]);

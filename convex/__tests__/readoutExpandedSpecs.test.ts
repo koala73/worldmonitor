@@ -1162,8 +1162,13 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
 
     const authRed = evaluateCheckoutAvailability(
       makeUmamiResult(
-        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 6 },
-        { "auth-unavailable": { surface: { "pro-nav": 4, dashboard: 2 }, reason: { clerk_load_failed: 6 } } },
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 8 },
+        {
+          "auth-unavailable": {
+            surface: { "pro-nav": 6, dashboard: 2 },
+            reason: { clerk_load_failed: 6, site_data_blocked: 2 },
+          },
+        },
       ),
       makeSessions(),
       { period: "2026-12-08", now },
@@ -1171,6 +1176,25 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(authRed.verdict).toBe("KILL");
     expect(authRed.needsAction).toBe(true);
     expect(authRed.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(true);
+    expect(authRed.snapshot?.actionableAuthUnavailable).toBe(6);
+    expect(authRed.snapshot?.authSiteDataBlocked).toBe(2);
+
+    // User-browser cookie/storage blocks (`site_data_blocked`) alone must NOT trigger
+    // amber or red auth-outage guardrails, while remaining visible in the snapshot.
+    const authSiteDataOnly = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 6 },
+        { "auth-unavailable": { surface: { "pro-page": 4, "pro-nav": 2 }, reason: { site_data_blocked: 6 } } },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authSiteDataOnly.verdict).toBe("PASS");
+    expect(authSiteDataOnly.needsAction).toBe(false);
+    expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(false);
+    expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(false);
+    expect(authSiteDataOnly.snapshot?.actionableAuthUnavailable).toBe(0);
+    expect(authSiteDataOnly.snapshot?.authSiteDataBlocked).toBe(6);
 
     const entitlementRed = evaluateCheckoutAvailability(
       makeUmamiResult({

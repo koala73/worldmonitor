@@ -102,6 +102,45 @@ export function isRetryableProFailoverStatus(status: number): boolean {
     || status === 525;
 }
 
+function isAbortOrTimeoutError(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/**
+ * Execute a `/pro` API request against `primaryUrl`, failing over at most once
+ * to `fallbackUrl` when the primary host returns a retryable edge/WAF/origin
+ * status or throws a fast non-abort network error.
+ *
+ * Timeout/AbortError rejections stay single-shot so a slow backend never doubles
+ * latency or duplicates an in-flight request. When `fallbackUrl` is undefined,
+ * this runs `send(primaryUrl)` once and preserves its response or error.
+ */
+export async function fetchWithProFailover(
+  primaryUrl: string,
+  fallbackUrl: string | undefined,
+  send: (url: string) => Promise<Response>,
+): Promise<Response> {
+  let resp: Response | undefined;
+  let primaryErr: unknown;
+  try {
+    resp = await send(primaryUrl);
+  } catch (err) {
+    primaryErr = err;
+  }
+  if (
+    fallbackUrl
+    && ((resp && isRetryableProFailoverStatus(resp.status))
+      || (primaryErr !== undefined && !isAbortOrTimeoutError(primaryErr)))
+  ) {
+    return send(fallbackUrl);
+  }
+  if (primaryErr !== undefined) {
+    throw primaryErr;
+  }
+  return resp!;
+}
+
 /**
  * Alternate host URL for `/pro`'s create-checkout POST.
  */

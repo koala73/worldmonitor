@@ -13,7 +13,7 @@
 import * as Sentry from '@sentry/react';
 import { createTimeoutSignal } from './timeout-signal';
 import {
-  isRetryableProFailoverStatus,
+  fetchWithProFailover,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 
@@ -189,24 +189,7 @@ export async function callUpgrade(
     signal: createTimeoutSignal(30_000),
   });
   try {
-    let resp: Response | undefined;
-    let primaryErr: unknown;
-    try {
-      resp = await send(primaryUrl);
-    } catch (err) {
-      primaryErr = err;
-    }
-    const primaryErrName = (primaryErr as { name?: unknown } | null)?.name;
-    if (
-      fallbackUrl
-      && ((resp && isRetryableProFailoverStatus(resp.status))
-        || (primaryErr !== undefined && primaryErrName !== 'TimeoutError' && primaryErrName !== 'AbortError'))
-    ) {
-      resp = await send(fallbackUrl);
-    } else if (primaryErr !== undefined) {
-      throw primaryErr;
-    }
-    if (!resp) return { ok: false, data: {}, error: 'network' };
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, send);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return { ok: false, data: {}, error: typeof data?.error === 'string' ? data.error : `http_${resp.status}` };

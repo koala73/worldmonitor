@@ -60,6 +60,7 @@ import {
 import { startEntitlementWait } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
   trackCheckoutUnavailable,
   type CheckoutAttribution,
@@ -1393,9 +1394,7 @@ export function showCheckoutSuccess(
         if (state === 'active') _currentBannerCleanup = null;
       },
       onTimeoutReport: () => {
-        void import('./analytics')
-          .then((m) => (m as { trackCheckoutEntitlementTimeout?: () => void }).trackCheckoutEntitlementTimeout?.())
-          .catch(() => { /* best-effort telemetry */ });
+        trackCheckoutEntitlementTimeout();
         enqueueSentryCall((s) => s.captureMessage('Checkout entitlement-activation timeout', {
           level: 'warning',
           tags: { component: 'dodo-checkout', action: 'entitlement-timeout' },

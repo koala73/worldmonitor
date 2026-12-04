@@ -62,11 +62,14 @@ import { ABOUT_DOCS_PATH, SILICON_CANALS_2M_URL } from '../../shared/press';
 import { parseMissionPreviewAttributionFromSearch } from '../../shared/checkout-attribution';
 import { parseDesktopCheckoutHandoff } from '../../shared/desktop-checkout-handoff';
 import {
-  isRetryableProFailoverStatus,
+  fetchWithProFailover,
   resolveProApiBase,
   resolveProEndpointFallbackUrl,
 } from '../../shared/checkout-api-origin';
-import { classifyAuthUnavailableThrown } from '../../shared/checkout-unavailable-telemetry';
+import {
+  classifyAuthUnavailableThrown,
+  isChineseInAppBrowserUserAgent,
+} from '../../shared/checkout-unavailable-telemetry';
 
 const TURNSTILE_SITE_KEY = '0x4AAAAAACnaYgHIyxclu8Tj';
 
@@ -178,11 +181,13 @@ function openSignIn(): void {
     console.error('[auth] Failed to open sign in:', err);
     const reason = clerkLoaded ? 'auth_open_failed' : classifyAuthUnavailableThrown(err);
     trackProAuthUnavailable('pro-nav', reason, 'open-sign-in');
-    const errorName = err instanceof Error && err.name ? err.name : 'Error';
-    Sentry.captureException(err, {
-      tags: { surface: 'pro-marketing', action: 'open-sign-in', kind: 'auth_surface_failed' },
-      fingerprint: ['pro-auth-failed', 'pro-marketing', 'open-sign-in', errorName],
-    });
+    if (clerkLoaded || !isChineseInAppBrowserUserAgent()) {
+      const errorName = err instanceof Error && err.name ? err.name : 'Error';
+      Sentry.captureException(err, {
+        tags: { surface: 'pro-marketing', action: 'open-sign-in', kind: 'auth_surface_failed' },
+        fingerprint: ['pro-auth-failed', 'pro-marketing', 'open-sign-in', errorName],
+      });
+    }
     showCheckoutErrorToast(
       clerkLoaded
         ? 'Sign-in could not open. Please try again.'
@@ -292,23 +297,12 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           headers: { Authorization: `Bearer ${token}` },
           signal: createTimeoutSignal(8_000),
         });
-        let resp: Response | undefined;
-        let primaryErr: unknown;
-        try {
-          resp = await fetchEntitlement(`${apiBase}/me/entitlement`);
-        } catch (err) {
-          primaryErr = err;
-        }
-        if (
-          fallbackUrl
-          && ((resp && isRetryableProFailoverStatus(resp.status))
-            || (primaryErr !== undefined && !isTimeoutOrAbortError(primaryErr)))
-        ) {
-          resp = await fetchEntitlement(fallbackUrl);
-        } else if (primaryErr !== undefined) {
-          throw primaryErr;
-        }
-        if (!resp || !resp.ok) {
+        const resp = await fetchWithProFailover(
+          `${apiBase}/me/entitlement`,
+          fallbackUrl,
+          fetchEntitlement,
+        );
+        if (!resp.ok) {
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
@@ -318,9 +312,12 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
         console.error('[auth] Failed to check pro entitlement:', err);
         // WORLDMONITOR-10F: 8s createTimeoutSignal / page teardown aborts are
         // expected (Safari: AbortError "Fetch is aborted"). Do not page Sentry.
+        // Deliberately omit `tags.kind` on this passive background pageview fetch
+        // so `marketingBeforeSend` still drops ordinary offline/adblock network
+        // TypeErrors while keeping genuine non-network failures isolated by fingerprint.
         if (!isTimeoutOrAbortError(err)) {
           Sentry.captureException(err, {
-            tags: { surface: 'pro-marketing', action: 'check-entitlement', kind: 'pro_entitlement_check_failed' },
+            tags: { surface: 'pro-marketing', action: 'check-entitlement' },
             fingerprint: ['pro-entitlement-failed', 'pro-marketing', err instanceof Error && err.name ? err.name : 'Error'],
           });
         }
