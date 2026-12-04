@@ -2881,7 +2881,10 @@ export class DataLoaderManager implements AppModule {
         }));
         if (isCurrent()) {
           this.ctx.latestMarkets = data;
-          if (data.some(d => d.price !== null)) this.ctx.latestMarketsUpdatedAt = Date.now();
+          if (data.some(d => d.price !== null)) {
+            const parsedAsOf = hydratedMarkets?.asOf ? Date.parse(hydratedMarkets.asOf) : NaN;
+            this.ctx.latestMarketsUpdatedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0 ? parsedAsOf : Date.now();
+          }
           marketsPanel?.renderMarkets(data);
         }
         stocksResult = {
@@ -2899,7 +2902,9 @@ export class DataLoaderManager implements AppModule {
         });
         if (isCurrent()) {
           this.ctx.latestMarkets = stocksResult.data;
-          if (stocksResult.data.some(d => d.price !== null)) this.ctx.latestMarketsUpdatedAt = Date.now();
+          if (stocksResult.data.some(d => d.price !== null) && stocksResult.observedAt != null) {
+            this.ctx.latestMarketsUpdatedAt = stocksResult.observedAt;
+          }
           marketsPanel?.renderMarkets(stocksResult.data, stocksResult.rateLimited, stocksResult.unavailableSymbols);
         }
       }
@@ -3055,7 +3060,9 @@ export class DataLoaderManager implements AppModule {
           const energyMapped = filterEnergyTape(commoditiesResult.data);
           if (isCurrent() && commoditiesResult.data.some(d => d.price !== null)) {
             this.ctx.latestCommodities = commoditiesResult.data;
-            this.ctx.latestCommoditiesUpdatedAt = Date.now();
+            if (commoditiesResult.observedAt != null) {
+              this.ctx.latestCommoditiesUpdatedAt = commoditiesResult.observedAt;
+            }
             correlationCommoditiesLoaded = true;
           }
           if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {

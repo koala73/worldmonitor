@@ -115,8 +115,12 @@ export const economicAdapter: DomainAdapter = {
       const observedAt = bucket.updatedAt ?? now;
       for (const m of bucket.quotes ?? []) {
         if (!m?.symbol || seenSymbols.has(m.symbol)) continue;
-        seenSymbols.add(m.symbol);
         if (m.change == null || m.price == null) continue;
+        const quoteObservedAt = typeof m.priceAt === 'number' && Number.isFinite(m.priceAt) && m.priceAt > 0
+          ? m.priceAt
+          : observedAt;
+        if (now - quoteObservedAt > windowMs) continue;
+        seenSymbols.add(m.symbol);
         const absPct = Math.abs(m.change);
         if (absPct < SIGNIFICANT_CHANGE_PCT) continue;
 
@@ -139,7 +143,7 @@ export const economicAdapter: DomainAdapter = {
           source: 'markets',
           severity,
           entityKey,
-          timestamp: observedAt,
+          timestamp: quoteObservedAt,
           label: `${display} ${m.change > 0 ? '+' : ''}${m.change.toFixed(1)}%`,
           rawData: { ...m, display },
         });

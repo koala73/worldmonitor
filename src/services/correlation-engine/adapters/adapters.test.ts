@@ -110,6 +110,22 @@ describe('local correlation card text', () => {
     expect(signals).toEqual([]);
   });
 
+  it('does not let a null-price stock row hide a valid commodity quote, and respects per-quote priceAt', () => {
+    const staleAt = NOW - 25 * 60 * 60 * 1000;
+    const signals = economicAdapter.collectSignals({
+      latestMarkets: [
+        { symbol: 'CL=F', name: 'WTI Crude', display: 'CL=F', price: null, change: null },
+      ],
+      latestMarketsUpdatedAt: NOW - 60_000,
+      latestCommodities: [
+        { symbol: 'CL=F', name: 'WTI Crude', display: 'OIL', price: 78.5, change: 3.4, priceAt: NOW - 60_000 },
+        { symbol: 'BZ=F', name: 'Brent Crude', display: 'BRENT', price: 82.0, change: 4.0, priceAt: staleAt },
+      ],
+      latestCommoditiesUpdatedAt: NOW - 60_000,
+    } as unknown as AppContext);
+    expect(signals.map(s => s.label)).toEqual(['OIL +3.4%']);
+  });
+
   it('labels unrest events with readable event types', () => {
     const [signal] = escalationAdapter.collectSignals(escalationContext([unrest({})]));
     expect(signal?.label).toBe('Protest: Dockworkers march on parliament');

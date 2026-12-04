@@ -82,6 +82,8 @@ export interface MarketFetchResult {
   unavailableSymbols?: MarketQuoteUnavailable[];
   /** ISO-8601 seed-batch timestamp when the RPC supplied one. */
   asOf?: string;
+  /** Epoch ms when these quotes were last freshly observed from the server or bootstrap. */
+  observedAt?: number;
 }
 
 // ========================================================================
@@ -119,11 +121,14 @@ export async function fetchMultipleStocks(
   const allSymbolStrings = [...symbolMetaMap.keys()];
   const setKey = symbolSetKey(allSymbolStrings);
 
+  let liveFetchedAt: number | undefined;
   const resp = await stockBreaker.execute(async () => {
-    return client.listMarketQuotes(
+    const live = await client.listMarketQuotes(
       { symbols: allSymbolStrings },
       options.signal ? { signal: options.signal } : undefined,
     );
+    if (live.quotes.length > 0) liveFetchedAt = Date.now();
+    return live;
   }, emptyStockFallback, {
     cacheKey: setKey,
     shouldCache: (r) => r.quotes.length > 0,
@@ -141,6 +146,13 @@ export async function fetchMultipleStocks(
     options.onBatch?.(results);
   }
 
+  const cached = lastSuccessfulByKey.get(setKey);
+  const parsedAsOf = resp.asOf ? Date.parse(resp.asOf) : NaN;
+  const liveObservedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0 ? parsedAsOf : liveFetchedAt;
+  const observedAt = results.length > 0
+    ? (liveObservedAt ?? cached?.observedAt)
+    : cached?.observedAt;
+
   if (results.length > 0) {
     lastSuccessfulByKey.set(setKey, {
       data: results,
@@ -149,10 +161,10 @@ export async function fetchMultipleStocks(
       rateLimited: resp.rateLimited || undefined,
       unavailableSymbols: resp.unavailableSymbols?.length ? resp.unavailableSymbols : undefined,
       asOf: resp.asOf || undefined,
+      observedAt,
     });
   }
 
-  const cached = lastSuccessfulByKey.get(setKey);
   const data = results.length > 0 ? results : (cached?.data || []);
   return {
     data,
@@ -163,6 +175,7 @@ export async function fetchMultipleStocks(
       ? (resp.unavailableSymbols?.length ? resp.unavailableSymbols : undefined)
       : cached?.unavailableSymbols,
     asOf: results.length > 0 ? (resp.asOf || undefined) : cached?.asOf,
+    observedAt,
   };
 }
 
@@ -179,6 +192,8 @@ export async function fetchStockQuote(
 // Commodities -- uses listCommodityQuotes (reads market:commodities-bootstrap:v1)
 // ========================================================================
 
+const lastLiveCommodityFetchedAt = new Map<string, number>();
+
 /** Pre-warm the commodity circuit-breaker cache from bootstrap hydration data.
  *  Called from data-loader when bootstrap quotes are consumed so the SWR path
  *  has stale data to serve if the first live RPC call fails. */
@@ -186,6 +201,7 @@ export function warmCommodityCache(quotes: ListCommodityQuotesResponse): void {
   const symbols = quotes.quotes.map((q) => q.symbol);
   const cacheKey = [...symbols].sort().join(',');
   commodityBreaker.recordSuccess(quotes, cacheKey);
+  lastLiveCommodityFetchedAt.set(cacheKey, Date.now());
 }
 
 /**
@@ -205,8 +221,14 @@ export async function fetchCommodityQuotes(
   const meta = new Map(commodities.map((c) => [c.symbol, c]));
   const cacheKey = [...symbols].sort().join(',');
 
+  let liveFetchedAt: number | undefined;
   const resp = await commodityBreaker.execute(async () => {
-    return client.listCommodityQuotes({ symbols });
+    const live = await client.listCommodityQuotes({ symbols });
+    if (live.quotes.length > 0) {
+      liveFetchedAt = Date.now();
+      lastLiveCommodityFetchedAt.set(cacheKey, liveFetchedAt);
+    }
+    return live;
   }, emptyCommodityFallback, {
     cacheKey,
     shouldCache: (r: ListCommodityQuotesResponse) => r.quotes.length > 0,
@@ -230,7 +252,10 @@ export async function fetchCommodityQuotes(
   });
 
   if (results.length > 0) options.onBatch?.(results);
-  return { data: results };
+  const observedAt = results.length > 0
+    ? (liveFetchedAt ?? lastLiveCommodityFetchedAt.get(cacheKey))
+    : undefined;
+  return { data: results, observedAt };
 }
 
 // Deliberately NOT the breaker's own cache: the premium and divergence responses have to
@@ -305,8 +330,11 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
     }
   }
 
+  let liveFetchedAt: number | undefined;
   const resp = await cryptoBreaker.execute(async () => {
-    return client.listCryptoQuotes({ ids: [] }); // empty = all defaults
+    const live = await client.listCryptoQuotes({ ids: [] }); // empty = all defaults
+    if (live.quotes.some(q => q.price > 0)) liveFetchedAt = Date.now();
+    return live;
   }, EMPTY_CRYPTO_FALLBACK);
 
   const results = resp.quotes
@@ -315,7 +343,9 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
 
   if (results.length > 0) {
     lastSuccessfulCrypto = results;
-    lastSuccessfulCryptoUpdatedAt = Date.now();
+    if (liveFetchedAt !== undefined) {
+      lastSuccessfulCryptoUpdatedAt = liveFetchedAt;
+    }
     return results;
   }
 
