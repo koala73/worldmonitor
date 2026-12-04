@@ -46,8 +46,10 @@ const { ORBITAL_SITE_EVENT_TYPES } = require('./lib/orbital-site-alerts.cjs');
 const {
   DAILY_COUNTER_TTL_SECONDS,
   RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
+  SHARED_WEBHOOK_DAILY_COUNTER_PREFIX,
   isValidDailyCap,
   resolveDailyDeliveryLimitByTier,
+  userWebhookQuotaTag,
   utcDayKey,
   webhookDailyCounterKey,
 } = require('./lib/webhook-delivery-quota.cjs');
@@ -455,7 +457,6 @@ async function getUserTier(userId) {
 }
 
 const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
-const RELAY_WEBHOOK_DAILY_COUNTER_PREFIX = 'wm:notif:webhook-daily';
 
 /**
  * Resolves the user's UTC-day custom webhook delivery limit (Pro: 25,
@@ -506,15 +507,25 @@ async function getUserWebhookDailyLimit(userId, userTier) {
 }
 
 /**
- * Atomically reserves one UTC-day custom-webhook delivery slot for `userId`.
- * Returns `{ allowed: true, limit, count }` or `{ allowed: false, limit }`.
- * Hitting the plan cap must never count as a channel delivery failure.
+ * Atomically reserves one UTC-day custom-webhook delivery slot for `userId`,
+ * sharing the exact same per-account Redis key (`webhook:daily:<quotaTag>:<day>`)
+ * as `shipping-webhook-worker.mjs`.
+ *
+ * Returns `{ allowed: true, unavailable: false, limit, count }` when admitted,
+ * `{ allowed: false, unavailable: false, limit, count }` when the daily cap is
+ * genuinely exhausted, or `{ allowed: false, unavailable: true, limit, count: null }`
+ * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
+ * instead of silently dropping the alert.
  */
 async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) {
   const limit = await getUserWebhookDailyLimit(userId, userTier);
-  if (limit === null) return { allowed: true, limit: null, count: null };
-  if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, limit: 0, count: 0 };
-  const counterKey = webhookDailyCounterKey(RELAY_WEBHOOK_DAILY_COUNTER_PREFIX, userId, utcDayKey(nowMs));
+  if (limit === null) return { allowed: true, unavailable: false, limit: null, count: null };
+  if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, unavailable: false, limit: 0, count: 0 };
+  const counterKey = webhookDailyCounterKey(
+    SHARED_WEBHOOK_DAILY_COUNTER_PREFIX,
+    userWebhookQuotaTag(userId),
+    utcDayKey(nowMs),
+  );
   try {
     const res = await fetch(UPSTASH_URL, {
       method: 'POST',
@@ -536,11 +547,11 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
     if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
     const data = await res.json();
     const count = Number(data?.result);
-    if (Number.isFinite(count) && count > 0) return { allowed: true, limit, count };
-    return { allowed: false, limit, count: limit };
+    if (Number.isFinite(count) && count > 0) return { allowed: true, unavailable: false, limit, count };
+    return { allowed: false, unavailable: false, limit, count: limit };
   } catch (err) {
     console.warn(`[relay] Webhook daily cap check unavailable for ${userId}; suppressing send:`, err instanceof Error ? err.message : String(err));
-    return { allowed: false, limit, count: null };
+    return { allowed: false, unavailable: true, limit, count: null };
   }
 }
 
@@ -2626,6 +2637,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
     const channels = Array.isArray(sub.channels) ? sub.channels : [];
     const deliveredChannels = [];
     let webhookCapReached = false;
+    let webhookCapUnavailable = false;
     let nonCappedChannelAttempted = false;
     for (const ch of channels) {
       if (!ch || !ch.verified) continue;
@@ -2659,8 +2671,12 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
           const slot = await reserveWebhookSlotFn(userId, tier);
           if (!slot.allowed) {
-            webhookCapReached = true;
-            console.log(`[relay] Webhook daily cap reached for ${userId} on tripwire alert (limit=${slot.limit})`);
+            if (slot.unavailable) {
+              webhookCapUnavailable = true;
+            } else {
+              webhookCapReached = true;
+              console.log(`[relay] Webhook daily cap reached for ${userId} on tripwire alert (limit=${slot.limit})`);
+            }
           } else {
             nonCappedChannelAttempted = true;
             ok = await sendWebhookFn(userId, ch.webhookEnvelope, {
@@ -2701,7 +2717,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
 
     if (deliveredChannels.length > 0) {
       sent += 1;
-    } else if (webhookCapReached && !nonCappedChannelAttempted) {
+    } else if (webhookCapReached && !webhookCapUnavailable && !nonCappedChannelAttempted) {
       // Plan cap reached on the only channel: keep dedup claim and do not requeue.
     } else {
       failed += 1;

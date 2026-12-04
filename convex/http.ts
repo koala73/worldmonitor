@@ -1901,6 +1901,8 @@ http.route({
       ),
     ]);
     const tier = ent?.features?.tier ?? 0;
+    const webhookSubscriptionsMax =
+      ent?.features?.planLimits?.webhookSubscriptionsMax ?? 0;
     const webhookDeliveriesPerDay =
       ent?.features?.planLimits?.webhookDeliveriesPerDay !== undefined
         ? ent.features.planLimits.webhookDeliveriesPerDay
@@ -1909,6 +1911,7 @@ http.route({
       JSON.stringify({
         tier,
         planKey: ent?.planKey ?? "free",
+        webhookSubscriptionsMax,
         webhookDeliveriesPerDay,
         digestTrialStartedAt: trial?.startedAt ?? null,
         digestTrialEndsAt: trial?.endsAt ?? null,

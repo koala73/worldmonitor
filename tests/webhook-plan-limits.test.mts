@@ -27,6 +27,7 @@ const {
   WEBHOOK_PLAN_DAILY_CAPS,
   resolveDailyDeliveryLimitByTier,
   resolveOwnerDailyLimitFromRecord,
+  userWebhookQuotaTag,
   utcDayKey,
 } = require('../scripts/lib/webhook-delivery-quota.cjs');
 
@@ -84,8 +85,9 @@ describe('webhook plan limits — catalog, shared, and worker parity', () => {
     assert.equal(resolveDailyDeliveryLimitByTier(2), 500);
     assert.equal(resolveDailyDeliveryLimitByTier(3), 5_000);
     assert.equal(resolveOwnerDailyLimitFromRecord({ dailyDeliveryLimit: 500 }), 500);
-    assert.equal(resolveOwnerDailyLimitFromRecord({ ownerUserId: 'u1' }), 500);
+    assert.equal(resolveOwnerDailyLimitFromRecord({ planKey: 'api_starter' }), 500);
     assert.equal(resolveOwnerDailyLimitFromRecord({ ownerTag: 'op-hash', quotaTag: 'op-hash' }), 5_000);
+    assert.equal(resolveOwnerDailyLimitFromRecord({ ownerTag: 'legacy-key', quotaTag: 'legacy-acct' }), 5_000);
   });
 });
 
@@ -327,8 +329,54 @@ describe('shipping-webhook-worker — per-account UTC-day delivery cap', () => {
       },
       fetchImpl: async (url: string) => {
         assert.ok(String(url).endsWith('/relay/entitlement'));
-        return Response.json({ tier: 0, planKey: 'free', webhookDeliveriesPerDay: 0 });
+        return Response.json({ tier: 0, planKey: 'free', webhookSubscriptionsMax: 0, webhookDeliveriesPerDay: 0 });
       },
+      env: { CONVEX_SITE_URL: 'https://convex.test', RELAY_SHARED_SECRET: 'secret' },
+      now: () => NOW,
+    });
+
+    assert.equal(sentCount, 0);
+    assert.equal(summary.deliveries, 0);
+    assert.equal(summary.ownerDailyCapDeferred, 1);
+    assert.equal(summary.failures, 0);
+  });
+
+  it('stops v2 API webhook deliveries when an account downgrades from API plan to Pro', async () => {
+    const rec = {
+      subscriberId: 'wh_downgraded_pro',
+      ownerTag: 'owner-pro',
+      quotaTag: userWebhookQuotaTag('user-downgraded-pro'),
+      ownerUserId: 'user-downgraded-pro',
+      planKey: 'api_starter',
+      dailyDeliveryLimit: 500,
+      callbackUrl: 'https://hooks.example.com/downgraded',
+      chokepointIds: ['suez'],
+      alertThreshold: 60,
+      createdAt: '2026-10-17T00:00:00.000Z',
+      active: true,
+      secret: 'c'.repeat(64),
+    };
+
+    const fake = fakeRedis({
+      [CHOKEPOINT_STATUS_KEY]: JSON.stringify(CHOKES),
+      [ALL_INDEX_KEY]: new Set([rec.subscriberId]),
+      [webhookKey(rec.subscriberId)]: JSON.stringify(rec),
+    });
+
+    let sentCount = 0;
+    const summary = await runTick({
+      redis: fake.redis,
+      lock: makeLock(fake),
+      deliver: async () => {
+        sentCount += 1;
+        return { ok: true, status: 200 };
+      },
+      fetchImpl: async () => Response.json({
+        tier: 1,
+        planKey: 'pro_monthly',
+        webhookSubscriptionsMax: 0,
+        webhookDeliveriesPerDay: 25,
+      }),
       env: { CONVEX_SITE_URL: 'https://convex.test', RELAY_SHARED_SECRET: 'secret' },
       now: () => NOW,
     });
@@ -341,6 +389,89 @@ describe('shipping-webhook-worker — per-account UTC-day delivery cap', () => {
 });
 
 describe('notification-relay — per-plan custom webhook daily cap', () => {
+  it('shares the exact same daily Redis counter key as shipping-webhook-worker and flags transient Redis errors as unavailable', async () => {
+    const originalEnv = { ...process.env };
+    const originalFetch = globalThis.fetch;
+    const originalLoad = (Module as unknown as { _load: (...args: unknown[]) => unknown })._load;
+    const redisStore = new Map<string, string>();
+    const relayModulePath = require.resolve('../scripts/notification-relay.cjs');
+    delete require.cache[relayModulePath];
+
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'tok';
+    process.env.CONVEX_SITE_URL = 'https://convex.test';
+    process.env.RELAY_SHARED_SECRET = 'sec';
+    process.env.CONVEX_URL ??= 'https://stub.convex.cloud';
+    process.env.CONVEX_NOTIFICATION_RELAY_SECRET ??= 'stub-secret';
+
+    (Module as unknown as { _load: (...args: unknown[]) => unknown })._load = function patchedLoad(
+      request: unknown,
+      parent: unknown,
+      ...rest: unknown[]
+    ) {
+      if (request === 'resend') return { Resend: class {} };
+      if (request === 'convex/browser') return { ConvexHttpClient: class { async query() {} } };
+      return originalLoad.call(this, request, parent, ...rest);
+    };
+
+    let failEval = false;
+    try {
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'https://convex.test/relay/entitlement') {
+          return Response.json({ tier: 2, planKey: 'api_starter', webhookSubscriptionsMax: 5, webhookDeliveriesPerDay: 500 });
+        }
+        if (url.startsWith('https://upstash.test/')) {
+          const parts = url.slice('https://upstash.test/'.length).split('/').map(decodeURIComponent);
+          const [verb, key, value] = parts;
+          if (verb === 'GET') return Response.json({ result: redisStore.get(key!) ?? null });
+          if (verb === 'SET') {
+            redisStore.set(key!, value!);
+            return Response.json({ result: 'OK' });
+          }
+        }
+        if (url === 'https://upstash.test') {
+          if (failEval) return new Response('unavailable', { status: 503 });
+          const [verb, ...args] = JSON.parse(String(init?.body));
+          if (verb === 'EVAL') {
+            const key = String(args[2]);
+            const limit = Number(args[3]);
+            const current = Number(redisStore.get(key) ?? '0');
+            if (current >= limit) return Response.json({ result: 0 });
+            const nextVal = current + 1;
+            redisStore.set(key, String(nextVal));
+            return Response.json({ result: nextVal });
+          }
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }) as typeof fetch;
+
+      const relay = require('../scripts/notification-relay.cjs');
+      const nowMs = Date.parse('2026-10-17T12:00:00Z');
+      const sharedKey = dailyCounterKey(userWebhookQuotaTag('starter-user-shared'), utcDayKey(nowMs));
+      // Simulate 499 deliveries already consumed by shipping-webhook-worker.
+      redisStore.set(sharedKey, '499');
+
+      const lastAllowed = await relay.tryReserveRelayWebhookSlot('starter-user-shared', 2, nowMs);
+      assert.equal(lastAllowed.allowed, true);
+      assert.equal(lastAllowed.unavailable, false);
+      assert.equal(lastAllowed.count, 500);
+
+      const exhausted = await relay.tryReserveRelayWebhookSlot('starter-user-shared', 2, nowMs);
+      assert.equal(exhausted.allowed, false);
+      assert.equal(exhausted.unavailable, false);
+
+      failEval = true;
+      const transient = await relay.tryReserveRelayWebhookSlot('starter-user-shared', 2, nowMs);
+      assert.equal(transient.allowed, false);
+      assert.equal(transient.unavailable, true);
+    } finally {
+      (Module as unknown as { _load: (...args: unknown[]) => unknown })._load = originalLoad;
+      delete require.cache[relayModulePath];
+      globalThis.fetch = originalFetch;
+      process.env = originalEnv;
+    }
+  });
   it('caps Pro custom webhook deliveries at 25/UTC day using live entitlement response', async () => {
     const originalEnv = { ...process.env };
     const originalFetch = globalThis.fetch;

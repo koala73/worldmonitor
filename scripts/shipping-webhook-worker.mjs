@@ -214,7 +214,9 @@ export const HAZARD_SEEN_SCRIPT = `${FENCE}redis.call('ZREMRANGEBYSCORE', KEYS[2
 export const DAILY_CAP_RESERVE_SCRIPT = `${FENCE}local limit = tonumber(ARGV[2]) if not limit or limit <= 0 then return 0 end local current = tonumber(redis.call('GET', KEYS[2]) or '0') if current >= limit then return 0 end local nextVal = redis.call('INCR', KEYS[2]) if nextVal == 1 or redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3])) end return nextVal`;
 
 export const DAILY_COUNTER_PREFIX = 'webhook:daily';
-const ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
+// Separate cache prefix from notification-relay: Pro (tier 1) gets 25/day for
+// notification-relay custom webhooks, but 0 for programmatic v2 API webhooks.
+const ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-v2-webhook-cap';
 const ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS = 900;
 
 export function dailyCounterKey(owner, utcDay) {
@@ -1517,21 +1519,31 @@ async function resolveOwnerDailyLimit(record, { redis, fetchImpl, env, cache }) 
         });
         if (res.ok) {
           const data = await res.json();
-          if (data?.webhookDeliveriesPerDay === null) {
+          // Programmatic v2 webhooks require an API plan (`webhookSubscriptionsMax > 0`).
+          // A downgrade from API Starter/Business to Pro (tier 1) or Free (tier 0)
+          // must stop v2 API deliveries even though Pro retains a 25/day cap for
+          // notification-relay webhooks.
+          const hasV2SubscriptionEntitlement =
+            typeof data?.webhookSubscriptionsMax === 'number'
+              ? data.webhookSubscriptionsMax > 0
+              : typeof data?.tier === 'number'
+                ? data.tier >= 2
+                : true;
+          if (!hasV2SubscriptionEntitlement) {
+            limit = 0;
+            await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
+          } else if (data?.webhookDeliveriesPerDay === null) {
             limit = null;
             await redis([['SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
           } else if (isValidDailyCap(data?.webhookDeliveriesPerDay)) {
             limit = data.webhookDeliveriesPerDay;
             await redis([['SET', cacheKey, String(limit), 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
           } else if (typeof data?.tier === 'number') {
-            // Pre-deploy Convex without webhookDeliveriesPerDay: still enforce
-            // downgrade/lapse to tier 0 immediately, and preserve a tier>=2
-            // record's snapshot (Starter 500 vs Business 5,000) during rollout.
-            limit = data.tier < 1
-              ? 0
-              : data.tier >= 2 && isValidDailyCap(record.dailyDeliveryLimit)
-                ? record.dailyDeliveryLimit
-                : resolveDailyDeliveryLimitByTier(data.tier);
+            // Pre-deploy Convex without webhookDeliveriesPerDay: preserve a
+            // tier>=2 record's snapshot (Starter 500 vs Business 5,000) during rollout.
+            limit = isValidDailyCap(record.dailyDeliveryLimit)
+              ? record.dailyDeliveryLimit
+              : resolveDailyDeliveryLimitByTier(data.tier);
             await redis([['SET', cacheKey, String(limit), 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
           }
         }

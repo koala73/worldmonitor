@@ -9,6 +9,8 @@
  * and `convex/config/productCatalog.ts` by `tests/webhook-plan-limits.test.mts`.
  */
 
+const { createHash } = require('node:crypto');
+
 const WEBHOOK_PLAN_DAILY_CAPS = Object.freeze({
   free: 0,
   pro_monthly: 25,
@@ -24,7 +26,13 @@ const WEBHOOK_PLAN_DAILY_CAPS = Object.freeze({
 });
 
 const DEFAULT_OPERATOR_DAILY_CAP = 5_000;
-const DEFAULT_LEGACY_USER_API_DAILY_CAP = 500;
+// Pre-PR legacy records (missing ownerUserId/planKey/dailyDeliveryLimit; max
+// 30-day TTL) cannot distinguish API Starter from API Business without a live
+// userId lookup. Using 5,000 prevents shrinking existing API Business accounts
+// during the 30-day rollout window; every new, rotated, or reactivated record
+// carries ownerUserId + exact dailyDeliveryLimit.
+const DEFAULT_LEGACY_UNSTAMPED_DAILY_CAP = 5_000;
+const SHARED_WEBHOOK_DAILY_COUNTER_PREFIX = 'webhook:daily';
 const DAILY_COUNTER_TTL_SECONDS = 172_800; // 48 hours
 
 /**
@@ -55,6 +63,16 @@ function webhookDailyCounterKey(prefix, ownerId, utcDay) {
   return `${prefix}:${ownerId}:${utcDay}`;
 }
 
+/**
+ * Computes the same per-account quota tag that `registerWebhook` stores in
+ * `record.quotaTag` (`sha256("webhook-user:" + userId)`), so both
+ * `shipping-webhook-worker.mjs` and `notification-relay.cjs` share one Redis
+ * daily counter per user account.
+ */
+function userWebhookQuotaTag(userId) {
+  return createHash('sha256').update(`webhook-user:${userId}`).digest('hex');
+}
+
 function isValidDailyCap(value) {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
@@ -76,29 +94,25 @@ function resolveDailyDeliveryLimitByTier(tier) {
  * Convex entitlement lookup is unavailable or not applicable (operator keys).
  */
 function resolveOwnerDailyLimitFromRecord(record) {
-  if (!record || typeof record !== 'object') return DEFAULT_LEGACY_USER_API_DAILY_CAP;
+  if (!record || typeof record !== 'object') return DEFAULT_LEGACY_UNSTAMPED_DAILY_CAP;
   if (record.dailyDeliveryLimit === null) return null;
   if (isValidDailyCap(record.dailyDeliveryLimit)) return record.dailyDeliveryLimit;
   if (typeof record.planKey === 'string' && Object.prototype.hasOwnProperty.call(WEBHOOK_PLAN_DAILY_CAPS, record.planKey)) {
     return WEBHOOK_PLAN_DAILY_CAPS[record.planKey];
   }
-  // Legacy records written before plan caps: records with a distinct account
-  // quotaTag came from a user API key (cap at Starter's 500/day); records where
-  // quotaTag is absent or equals ownerTag may be operator keys (5,000/day).
-  if (record.ownerUserId || (record.quotaTag && record.quotaTag !== record.ownerTag)) {
-    return DEFAULT_LEGACY_USER_API_DAILY_CAP;
-  }
-  return DEFAULT_OPERATOR_DAILY_CAP;
+  return DEFAULT_LEGACY_UNSTAMPED_DAILY_CAP;
 }
 
 module.exports = {
   WEBHOOK_PLAN_DAILY_CAPS,
   DEFAULT_OPERATOR_DAILY_CAP,
-  DEFAULT_LEGACY_USER_API_DAILY_CAP,
+  DEFAULT_LEGACY_UNSTAMPED_DAILY_CAP,
+  SHARED_WEBHOOK_DAILY_COUNTER_PREFIX,
   DAILY_COUNTER_TTL_SECONDS,
   RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
   utcDayKey,
   webhookDailyCounterKey,
+  userWebhookQuotaTag,
   isValidDailyCap,
   resolveDailyDeliveryLimitByTier,
   resolveOwnerDailyLimitFromRecord,
