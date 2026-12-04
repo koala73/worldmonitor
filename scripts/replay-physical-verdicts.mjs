@@ -302,12 +302,8 @@ export function runCounterfactualReplay(options = {}) {
 
     const candidateSnapshot = evaluateReplayPacket(packet, candidatePolicy);
     candidateSnapshots.push(candidateSnapshot);
-    if (candidateSnapshot.state === 'observed-quiet' && packet.observations?.some((o) => o.state === 'blind' || o.state === 'unavailable')) {
-      invariantViolations.push({
-        phase: 'candidate',
-        id: packet.id,
-        message: `Candidate policy collapsed blind/unavailable read into observed-quiet on "${packet.id}"`,
-      });
+    for (const violation of candidateSnapshot.invariantViolations) {
+      invariantViolations.push({ phase: 'candidate', id: packet.id, message: violation });
     }
   }
 

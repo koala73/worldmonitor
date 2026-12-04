@@ -101,7 +101,7 @@ test('counterfactual policy shifts measure abstention, holdout calibration, and 
   assert.equal(looser.holdout.ok, false);
   assert.equal(looser.ok, false);
 
-  // Tightening dHash Hamming distance to 0 prevents near-duplicate historical match and drops override.
+  // Tightening dHash Hamming distance to 0 prevents near-duplicate historical match, drops override, and fails gate invariants.
   const exactOnly = runCounterfactualReplay({ maxHammingDistance: 0 });
   const recycledChange = exactOnly.diff.changes.find(
     (entry) => entry.id === 'archive-recycled-dhash-override',
@@ -113,6 +113,12 @@ test('counterfactual policy shifts measure abstention, holdout calibration, and 
   assert.equal(recycledChange.candidateRecycled, false);
   assert.ok(recycledChange.baselineOverrides.includes('rule:recycled_media_override'));
   assert.ok(!recycledChange.candidateOverrides.includes('rule:recycled_media_override'));
+  assert.equal(exactOnly.ok, false);
+  assert.ok(
+    exactOnly.invariantViolations.some(
+      (entry) => entry.phase === 'candidate' && entry.id === 'archive-recycled-dhash-override',
+    ),
+  );
 });
 
 test('bootstrap endpoints do not invoke or pre-warm physical verdict verification keys', () => {

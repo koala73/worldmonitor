@@ -325,8 +325,8 @@ export async function fetchBreakingPhysicalVerdict(
 
   const cacheKey = JSON.stringify({
     claim,
-    lat: lat !== undefined ? (lat === 0 ? 0 : lat).toFixed(4) : null,
-    lon: lon !== undefined ? (lon === 0 ? 0 : lon).toFixed(4) : null,
+    lat: lat !== undefined ? (lat === 0 ? 0 : lat) : null,
+    lon: lon !== undefined ? (lon === 0 ? 0 : lon) : null,
     claimedAtMs: claimedAtMs ?? null,
   });
 

@@ -2273,7 +2273,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(example?.caveat).toBe(PHYSICAL_VERDICT_CAVEAT);
   });
 
-  it('builds physical:verdict:v1 cache keys distinguishing claim casing, media multiplicity, zero coords, and timestamps (#11766)', async () => {
+  it('builds physical:verdict:v1 cache keys distinguishing claim casing, internal whitespace, media multiplicity, fine coords, and timestamps (#11766)', async () => {
     const k1 = await buildPhysicalVerdictCacheKey({
       claim: '  Tanker fire near Equator ',
       lat: 0,
@@ -2302,6 +2302,20 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       claimedAtMs: T0,
       mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
     });
+    const kExtraWhitespace = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker  fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kFineCoordDiff = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0.00001,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
     const kOmittedCoords = await buildPhysicalVerdictCacheKey({
       claim: 'Tanker fire near Equator',
       claimedAtMs: T0,
@@ -2319,6 +2333,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(k1).toBe(kReorderedMedia);
     expect(kDuplicateMedia).not.toBe(k1);
     expect(kDifferentCase).not.toBe(k1);
+    expect(kExtraWhitespace).not.toBe(k1);
+    expect(kFineCoordDiff).not.toBe(k1);
     expect(kOmittedCoords).not.toBe(k1);
     expect(kDifferentTime).not.toBe(k1);
   });
@@ -2407,22 +2423,74 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(drainResponseHeaders(req)?.['X-No-Cache']).toBeUndefined();
 
     // Subsequent warm cache hit short-circuits both spacetime resolution and sensor queries
+    const geocodeClaim = 'Refinery fire in Testport';
+    const geocodeExpectedKey = await buildPhysicalVerdictCacheKey({
+      claim: geocodeClaim,
+      claimedAtMs: T0,
+      mediaUrls: [],
+    });
+    const missSpacetimeRead = vi.fn(async () => ({ status: 'miss' as const }));
+    const missCachedFetch = vi.fn(async () => ({
+      data: [
+        {
+          name: 'Testport',
+          lat: 26.56,
+          lon: 56.25,
+          kind: 'city',
+          countryCode: 'IR',
+          source: 'nominatim',
+        },
+      ] as never,
+      source: 'fresh' as const,
+      leader: true,
+    }));
+    const geocodeMissReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const geocodeMissRes = await verifyClaimPhysicalWithDeps(
+      { request: geocodeMissReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: geocodeClaim, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: async () => ({ status: 'miss' as const }),
+        writeCache: vi.fn(async () => true),
+        spacetimeDeps: {
+          readCache: missSpacetimeRead,
+          cachedFetch: missCachedFetch,
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1_000 }),
+          watchedSites: [],
+        },
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(geocodeMissRes.physicalState).toBe('sensor-corroborated');
+    expect(missSpacetimeRead).toHaveBeenCalledTimes(1);
+    expect(missCachedFetch).toHaveBeenCalledTimes(1);
+
     const hitOrbitalSpy = vi.fn(orbitalCleanAdapter);
-    const hitSpacetimeSpy = vi.fn(async () => []);
+    const hitSpacetimeRead = vi.fn(async () => ({ status: 'miss' as const }));
+    const hitCachedFetch = vi.fn(async () => ({ data: [] as never, source: 'fresh' as const, leader: true }));
     const hitReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
     const hitRes = await verifyClaimPhysicalWithDeps(
       { request: hitReq, pathParams: {}, headers: {} } as ServerContext,
-      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      { claim: geocodeClaim, claimedAtMs: T0, mediaUrls: [] },
       {
         nowMs: T0,
-        readCache: async (key, raw) => (key === expectedKey && raw === false ? hit(cleanRes) : { status: 'miss' as const }),
+        readCache: async (key, raw) =>
+          key === geocodeExpectedKey && raw === false ? hit(geocodeMissRes) : { status: 'miss' as const },
         writeCache: vi.fn(async () => true),
-        spacetimeDeps: { searchPlaces: hitSpacetimeSpy },
+        spacetimeDeps: {
+          readCache: hitSpacetimeRead,
+          cachedFetch: hitCachedFetch,
+          watchedSites: [],
+        },
         sensorDeps: { adapters: { orbital: hitOrbitalSpy } },
       },
     );
-    expect(hitRes).toEqual(cleanRes);
-    expect(hitSpacetimeSpy).not.toHaveBeenCalled();
+    expect(hitRes).toEqual(geocodeMissRes);
+    expect(hitSpacetimeRead).not.toHaveBeenCalled();
+    expect(hitCachedFetch).not.toHaveBeenCalled();
     expect(hitOrbitalSpy).not.toHaveBeenCalled();
 
     // Corrupted, degraded, or claim-mismatched cached entries are ignored and recomputed; degraded fresh results are never written
@@ -2435,7 +2503,6 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       ...cleanRes,
       verdictTrace: { ...cleanRes.verdictTrace, claim: 'refinery fire at storage depot' },
     };
-    const mismatchSpacetimeSpy = vi.fn(async () => []);
     const mismatchReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
     const recomputed = await verifyClaimPhysicalWithDeps(
       { request: mismatchReq, pathParams: {}, headers: {} } as ServerContext,
@@ -2447,7 +2514,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
           return cleanReadCache(key, raw);
         },
         writeCache: vi.fn(async () => true),
-        spacetimeDeps: { searchPlaces: mismatchSpacetimeSpy },
+        spacetimeDeps: { watchedSites: [] },
         sensorDeps: {
           readCache: cleanReadCache,
           adapters: { orbital: orbitalCleanAdapter },

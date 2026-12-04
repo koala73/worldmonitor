@@ -99,13 +99,13 @@ export interface RunVerifyClaimPhysicalDeps {
   readonly sensorDeps?: PhysicalSensorsDeps;
 }
 
-/** Builds a request-varying Redis key for clean VerifyClaimPhysical verdicts. */
+/** Builds a request-varying Redis key preserving exact validated claim text and coordinate precision. */
 export async function buildPhysicalVerdictCacheKey(input: ValidatedVerifyClaimPhysicalInput): Promise<string> {
-  const formatCoord = (coord: number): string => (coord === 0 ? 0 : coord).toFixed(4);
+  const normalizeCoord = (coord: number): number => (coord === 0 ? 0 : coord);
   const payload = JSON.stringify({
     claim: input.claim.trim(),
-    lat: input.lat !== undefined ? formatCoord(input.lat) : '',
-    lon: input.lon !== undefined ? formatCoord(input.lon) : '',
+    lat: input.lat !== undefined ? normalizeCoord(input.lat) : '',
+    lon: input.lon !== undefined ? normalizeCoord(input.lon) : '',
     claimedAtMs: input.claimedAtMs !== undefined ? Math.trunc(input.claimedAtMs) : null,
     mediaUrls: [...input.mediaUrls].sort(),
   });

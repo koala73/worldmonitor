@@ -254,8 +254,7 @@ test.describe('breaking-news physical corroboration badges (#11766)', () => {
 
     await maybeSaveScreenshot(page, 'breaking-physical-desktop-dark.png');
 
-    // Unavailable responses must not render any physical badge.
-    const requestCountBeforeUnavailable = requests.length;
+    // Unavailable responses must finish enrichment without rendering any physical badge.
     await page.locator('.breaking-news-container .breaking-alert-dismiss').first().click();
     await dispatchBreakingAlert(page, {
       id: 'e2e-unavailable',
@@ -264,7 +263,10 @@ test.describe('breaking-news physical corroboration badges (#11766)', () => {
       threatLevel: 'critical',
       physicalLookup: true,
     });
-    await expect.poll(() => requests.length).toBeGreaterThan(requestCountBeforeUnavailable);
+    await expect(banner.locator('[data-alert-id="e2e-unavailable"]')).toHaveAttribute(
+      'data-physical-enriched',
+      'unavailable',
+    );
     await expect(
       banner.locator('[data-alert-id="e2e-unavailable"] .physical-corroboration-badge'),
     ).toHaveCount(0);

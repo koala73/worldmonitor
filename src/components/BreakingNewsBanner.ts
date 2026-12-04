@@ -371,7 +371,9 @@ export class BreakingNewsBanner {
     active.physicalController = controller;
     try {
       const verdict = await fetchBreakingPhysicalVerdict(active.alert, controller.signal);
-      if (!verdict || controller.signal.aborted || !this.activeAlerts.includes(active)) return;
+      if (controller.signal.aborted || !this.activeAlerts.includes(active)) return;
+      active.element.dataset.physicalEnriched = verdict ? verdict.state : 'error';
+      if (!verdict) return;
       const provenance = active.element.querySelector('.breaking-alert-provenance') as HTMLElement | null;
       if (!provenance) return;
       if (this.appendPhysicalBadge(provenance, active.alert, verdict)) {
