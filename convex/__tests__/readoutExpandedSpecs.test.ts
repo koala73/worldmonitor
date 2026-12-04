@@ -433,7 +433,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { asOfMs: CHECKOUT_READOUT_END_MS, ageMs: 0, stale: false },
     );
 
-    // Pre-window (Dec 2) -> INCONCLUSIVE running
+    // Pre-window (Dec 6, while extended Black Friday runs) -> INCONCLUSIVE running
     const preEv = evaluateProCheckoutChooser(
       makeUmamiResult(
         { "checkout-chooser-shown": 10, "checkout-auth-choice": 8 },
@@ -445,11 +445,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-02", now: Date.parse("2026-12-02T14:35:00Z") },
+      { period: "2026-12-06", now: Date.parse("2026-12-06T14:35:00Z") },
     );
     expect(preEv.verdict).toBe("INCONCLUSIVE");
     expect(preEv.phase).toBe("running");
-    expect(preEv.windowProgress).toContain("pre-window");
+    expect(preEv.windowProgress).toContain("pre-window (starts 2026-12-07)");
 
     // Clerk open failures >= 5% -> digest guardrail triggered with needsAction=true,
     // NO immediate out-of-band email, and NO KILL override from client-forgeable Umami events.
@@ -492,16 +492,16 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(partialBrokenEv.verdict).toBe("BROKEN");
     expect(partialBrokenEv.guardrails.find((g) => g.id === "clerk_open_failures")?.triggered).toBe(true);
 
-    // Final read on Dec 19 with elevated Clerk open failures preserves phase="final"
+    // Final read on Dec 21 with elevated Clerk open failures preserves phase="final"
     const finalElevatedEv = evaluateProCheckoutChooser(
       failUmami,
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(finalElevatedEv.phase).toBe("final");
     expect(finalElevatedEv.verdict).toBe("INCONCLUSIVE");
 
-    // Final read on Dec 19 with <10 proceeded choices and 11.1% open-failure rate MUST NOT pass
+    // Final read on Dec 21 with <10 proceeded choices and 11.1% open-failure rate MUST NOT pass
     const smallSampleFailFinal = evaluateProCheckoutChooser(
       makeUmamiResult(
         { "checkout-chooser-shown": 9, "checkout-auth-choice": 9, "checkout-auth-open-failed": 1 },
@@ -514,12 +514,12 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(smallSampleFailFinal.verdict).toBe("INCONCLUSIVE");
     expect(smallSampleFailFinal.phase).toBe("final");
 
-    // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate,
+    // Final read on Dec 21 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate,
     // and return-URL checkout-success / checkout-failed (which emit without surface="pro-page") MUST NOT read as 0.
     const finalEv = evaluateProCheckoutChooser(
       makeUmamiResult(
@@ -539,7 +539,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(finalEv.verdict).toBe("PASS");
     expect(finalEv.phase).toBe("final");
