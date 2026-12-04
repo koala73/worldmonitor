@@ -17,7 +17,7 @@ import { isMainModule } from '../../scripts/lib/main-module.mjs';
 // hashFiles() input in test.yml and its actions). Skipping such a push would
 // leave the new entry unsaved and every later PR missing it. Workflow edits
 // change what the jobs do.
-export const REUSE_BLOCKER = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/|^scripts\/download-node\.sh$|^e2e\/fetch-embeddings-model\.ts$/;
+export const REUSE_BLOCKER = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/|^scripts\/(bundle-node-runtime\.mjs|bundled-node-version)$|^e2e\/fetch-embeddings-model\.ts$/;
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // The jobs each `changes` output gates. A group is reusable only when every
