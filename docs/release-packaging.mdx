@@ -58,7 +58,7 @@ See `docs/TAURI_VALIDATION_REPORT.md` for failure classification labels and trou
 
 ## Packaging commands
 
-Before packaging, install the pinned runtime once with `nvm install "$(cat scripts/bundled-node-version)"`. Keep the repository build itself on Node.js 24 and point only the bundled-runtime copy at that installation, for example `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`. The packager copies that already-installed runtime; it does not download Node.
+Before packaging, install the pinned runtime once and switch your shell back to Node.js 24 (`nvm install "$(cat scripts/bundled-node-version)" && nvm use 24`). Keep the repository build itself on Node.js 24 and set `WM_BUNDLED_NODE` for every packaging command below (unless passing `--skip-node-runtime`), for example `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`. The packager copies that already-installed runtime; it does not download Node.
 
 To view script usage/help:
 
