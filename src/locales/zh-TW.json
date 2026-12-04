@@ -4834,7 +4834,9 @@
         "lapsed": "帳戶的 Pro 計劃未啟用。",
         "unavailable": "無法連線到 World Monitor 來檢查此金鑰。請稍後重試。"
       }
-    }
+    },
+    "productAnalytics": "產品分析",
+    "productAnalyticsDesc": "記錄頁面瀏覽和功能使用情況，以便我們瞭解什麼有效。登入後，事件會包含您的帳戶 ID 和套餐資訊。關閉此選項可停止所有產品分析；已登入的帳戶會在每臺裝置上保留此選擇。"
   },
   "contextMenu": {
     "openCountryBrief": "開啟國家簡報",
@@ -6107,6 +6109,13 @@
         "accountChangedTitle": "帳戶已更改",
         "accountChangedBody": "您在獲取此報價後切換了帳戶。請在要切換到 Pro 年度版的帳戶中重新開始切換。",
         "unavailable": "我們目前無法計算此次切換的價格。請幾分鐘後重試，或傳送郵件至 support@worldmonitor.app。"
+      },
+      "dataExport": {
+        "heading": "您的資料",
+        "desc": "下載此帳戶儲存的資料的 JSON 副本：個人資料、偏好設定、提醒、金鑰（不含密碼）、賬單記錄和電子郵件歷史記錄。",
+        "button": "下載我的資料",
+        "preparing": "準備下載中…",
+        "failed": "下載失敗。請重試，或從您的帳戶郵箱與支援團隊聯絡。"
       }
     },
     "keywords": {

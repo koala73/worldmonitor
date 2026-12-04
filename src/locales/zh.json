@@ -4834,7 +4834,9 @@
         "lapsed": "账户的 Pro 计划未激活。",
         "unavailable": "无法连接到 World Monitor 来检查此密钥。请稍后重试。"
       }
-    }
+    },
+    "productAnalytics": "产品分析",
+    "productAnalyticsDesc": "记录页面浏览和功能使用情况，以便我们了解什么有效。登录后，事件会包含您的账户 ID 和套餐信息。关闭此选项可停止所有产品分析；已登录的账户会在每台设备上保留此选择。"
   },
   "contextMenu": {
     "openCountryBrief": "打开国家简报",
@@ -6107,6 +6109,13 @@
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
         "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+      },
+      "dataExport": {
+        "heading": "您的数据",
+        "desc": "下载此账户存储的数据的 JSON 副本：个人资料、偏好设置、提醒、密钥（不含密码）、账单记录和电子邮件历史记录。",
+        "button": "下载我的数据",
+        "preparing": "准备下载中…",
+        "failed": "下载失败。请重试，或从您的账户邮箱与支持团队联系。"
       }
     },
     "keywords": {

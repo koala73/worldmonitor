@@ -4978,7 +4978,9 @@
         "lapsed": "Plan Pro za ovaj račun nije aktivan.",
         "unavailable": "Nije moguće dosegnuti World Monitor kako bi se provjerio ovaj ključ. Pokušajte ponovno kasnije."
       }
-    }
+    },
+    "productAnalytics": "Analitika proizvoda",
+    "productAnalyticsDesc": "Bilježimo prikaze stranica i korištenje funkcija kako bismo vidjeli što funkcionira. Kada ste prijavljeni, događaji sadrže vašu ID računala i plan. Isključite ovo da zaustavite sve analitike proizvoda; prijavljeni račun čuva izbor na svakoj napravi."
   },
   "premium": {
     "pro": "PRO",
@@ -6205,6 +6207,13 @@
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
         "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Vaši podaci",
+        "desc": "Preuzmite JSON kopiju podataka koje ovaj račun sprema: profil, postavke, upozorenja, ključevi (bez tajni), zapisi o naplatama i povijest e-pošte.",
+        "button": "Preuzmi moje podatke",
+        "preparing": "Pripremam preuzimanje…",
+        "failed": "Preuzimanje nije uspjelo. Pokušajte ponovno ili napišite podršci s adrese e-pošte vašeg računa."
       }
     },
     "keywords": {

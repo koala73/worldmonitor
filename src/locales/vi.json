@@ -4834,7 +4834,9 @@
         "lapsed": "Gói Pro của tài khoản không hoạt động.",
         "unavailable": "Không thể kết nối đến World Monitor để kiểm tra khóa này. Vui lòng thử lại sau."
       }
-    }
+    },
+    "productAnalytics": "Phân tích sản phẩm",
+    "productAnalyticsDesc": "Ghi lại lượt xem trang và cách sử dụng tính năng để chúng tôi có thể thấy những gì hiệu quả. Khi đã đăng nhập, các sự kiện sẽ chứa ID tài khoản và gói dịch vụ của bạn. Tắt tính năng này để dừng tất cả phân tích sản phẩm; một tài khoản đã đăng nhập sẽ giữ lựa chọn trên mọi thiết bị."
   },
   "contextMenu": {
     "openCountryBrief": "Mở tổng quan quốc gia",
@@ -6107,6 +6109,13 @@
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
         "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Dữ liệu của bạn",
+        "desc": "Tải xuống bản sao JSON của dữ liệu mà tài khoản này lưu trữ: hồ sơ, tùy chọn, cảnh báo, khóa (không bao gồm bí mật), hồ sơ thanh toán và lịch sử email.",
+        "button": "Tải xuống dữ liệu của tôi",
+        "preparing": "Đang chuẩn bị tải xuống…",
+        "failed": "Tải xuống không thành công. Hãy thử lại hoặc liên hệ bộ phận hỗ trợ từ email tài khoản của bạn."
       }
     },
     "keywords": {

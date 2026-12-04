@@ -4924,7 +4924,9 @@
         "lapsed": "Plán Pro pro tento účet není aktivní.",
         "unavailable": "Nepodařilo se připojit k World Monitor pro ověření tohoto klíče. Zkuste později."
       }
-    }
+    },
+    "productAnalytics": "Analytika produktu",
+    "productAnalyticsDesc": "Zaznamenávání zobrazení stránek a používání funkcí nám pomáhá vidět, co funguje. Když jste přihlášeni, události obsahují ID vašeho účtu a plán. Vypnutím zastavíte veškerou analytiku produktu; přihlášený účet si tuto volbu zachovává na všech zařízeních."
   },
   "contextMenu": {
     "openCountryBrief": "Otevřít přehled země",
@@ -6239,6 +6241,13 @@
         "accountChangedTitle": "Účet se změnil",
         "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
         "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Vaše data",
+        "desc": "Stáhněte si JSON kopii dat, která tento účet ukládá: profil, předvolby, výstrahy, klíče (bez tajemství), faktury a historii e-mailů.",
+        "button": "Stáhnout moje data",
+        "preparing": "Příprava stahování…",
+        "failed": "Stahování selhalo. Zkuste znovu nebo se obraťte na podporu z e-mailu vašeho účtu."
       }
     },
     "keywords": {

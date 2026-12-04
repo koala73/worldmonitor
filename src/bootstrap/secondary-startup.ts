@@ -1,4 +1,5 @@
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import type { BeforeSendEvent } from '@vercel/analytics';
 import {
   STRIPPABLE_AT_BOOT_RE,
@@ -82,6 +83,7 @@ export function initVercelAnalytics(): void {
       .then(({ inject }) => {
         inject({
           beforeSend: (event) => {
+            if (isAnalyticsOptedOut()) return null;
             const redacted = redactAnalyticsUrl(event);
             // Sampling is a cost control, not a privacy control: redaction
             // must hold for every event that is kept.

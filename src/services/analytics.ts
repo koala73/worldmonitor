@@ -1,4 +1,5 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
+import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
   AUTH_UNAVAILABLE_DOM_EVENT,
@@ -109,6 +110,36 @@ const LANDING_UTM_MAX_LENGTH = 100;
 let landingUtm: Array<[string, string]> = [];
 let landingUtmPageviewConsumed = false;
 
+// ---------------------------------------------------------------------------
+// Opt-out. One localStorage flag (src/utils/analytics-opt-out.ts), cloud-synced
+// for signed-in accounts (see CLOUD_SYNC_KEYS), checked at every send. `umami.disabled` is the tracker's
+// own per-send kill switch; the before-send hook covers the window where the
+// synced flag arrived but `umami.disabled` was not written yet.
+// ---------------------------------------------------------------------------
+
+export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+const UMAMI_DISABLED_KEY = 'umami.disabled';
+
+export function setAnalyticsOptOut(optOut: boolean): void {
+  try {
+    if (optOut) {
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      localStorage.setItem(UMAMI_DISABLED_KEY, '1');
+    } else {
+      localStorage.removeItem(ANALYTICS_OPT_OUT_KEY);
+      localStorage.removeItem(UMAMI_DISABLED_KEY);
+    }
+  } catch {
+    // Storage blocked: the in-memory queue below still stops this page's sends.
+  }
+  if (optOut) {
+    pendingUmamiCalls.length = 0;
+    return;
+  }
+  initAnalytics();
+  _syncIdentity();
+}
+
 /** Remember the inbound utm_* values before the map URL sync rewrites the
  * address bar. The Umami tracker loads after first paint, so its first
  * pageview can see a URL with no campaign tags; the before-send hook
@@ -153,6 +184,8 @@ function urlHasUtmSource(raw: string): boolean {
  * in-app navigations do not keep claiming the campaign. Returns the payload
  * itself when clean. */
 function redactUmamiPayload(type: string, payload: unknown): unknown {
+  // Returning nothing makes the tracker drop the send (pageviews included).
+  if (isAnalyticsOptedOut()) return null;
   if (!payload || typeof payload !== 'object') return payload;
   const record = payload as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
@@ -505,6 +538,7 @@ function isReplayedCheckoutStart(requestBody: string | undefined): boolean {
 }
 
 function queueUmamiCall(call: QueuedUmamiCall): void {
+  if (isAnalyticsOptedOut()) return;
   // Identity is a latest-snapshot write, not an append-only event. Auth and
   // billing can both publish before the deferred tracker loads; replaying every
   // intermediate snapshot concurrently is both wasteful and the trigger for
@@ -667,6 +701,8 @@ function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 
 }
 
 function sendUmamiCall(call: QueuedUmamiCall): boolean {
+  // Report it handled so callers do not queue it for later.
+  if (isAnalyticsOptedOut()) return true;
   if (typeof window === 'undefined') return false;
   const umami = window.umami;
   if (!umami) return false;
@@ -805,6 +841,11 @@ function isAnalyticsBuildEnabled(): boolean {
 
 export function initAnalytics(): void {
   if (!isAnalyticsBuildEnabled()) return;
+  if (isAnalyticsOptedOut()) {
+    // Keep a flag synced from another device effective for Umami's own check.
+    try { localStorage.setItem(UMAMI_DISABLED_KEY, '1'); } catch { /* blocked storage */ }
+    return;
+  }
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;
   umamiLoadScheduled = true;
   scheduleAfterFirstPaint(loadUmamiScript, 3000);

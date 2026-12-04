@@ -12,7 +12,12 @@ import {
 } from "../_generated/server";
 import { applyOwnerDeletedFence } from "../companyMonitoring/accounts";
 import { requireUserId, resolveUserId } from "../lib/auth";
-import { runEraseBatch, scheduleEraseContinuation } from "./batches";
+import {
+  PERSONAL_DELETE_TABLES,
+  runEraseBatch,
+  scheduleEraseContinuation,
+  takePersonalRows,
+} from "./batches";
 import {
   BRIEF_SWEEP_DELAY_MS,
   PENDING_STALE_AFTER_MS,
@@ -350,6 +355,133 @@ const deletionStatusValidator = v.union(
     lastError: v.optional(v.string()),
   }),
 );
+
+/**
+ * Rows per table in a self-serve export. A table that reaches the cap is
+ * listed in `truncatedTables`, and the export tells the user to write to
+ * support for the rest, so a cap never reads as "this is everything".
+ */
+export const ACCOUNT_EXPORT_ROWS_PER_TABLE = 500;
+
+/**
+ * Credential material stays out of the file: key hashes, pairing tokens,
+ * encrypted webhook URLs and web-push keys. A downloaded JSON is easy to
+ * leak, and none of these tell the user anything about their data.
+ */
+const EXPORT_REDACTED_FIELDS = new Set([
+  "keyHash",
+  "token",
+  "webhookEnvelope",
+  "webhookSecret",
+  "auth",
+  "endpoint",
+]);
+/** Raw payment-provider payloads duplicate the summary fields beside them. */
+const EXPORT_OMITTED_FIELDS = new Set(["rawPayload"]);
+
+export function redactExportRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(row)) {
+    if (EXPORT_OMITTED_FIELDS.has(field)) continue;
+    out[field] = EXPORT_REDACTED_FIELDS.has(field) && value != null ? "[redacted credential]" : value;
+  }
+  return out;
+}
+
+type AccountExportTables = {
+  tables: Record<string, Array<Record<string, unknown>>>;
+  truncatedTables: string[];
+};
+
+type AccountExport = AccountExportTables & {
+  exportedAt: string;
+  userId: string;
+  verifiedEmail: string | null;
+  notes: string[];
+};
+
+const accountExportValidator = v.object({
+  tables: v.record(v.string(), v.array(v.any())),
+  truncatedTables: v.array(v.string()),
+});
+
+export const collectAccountExport = internalQuery({
+  args: { userId: v.string(), verifiedEmail: v.optional(v.string()) },
+  returns: accountExportValidator,
+  handler: async (ctx, args): Promise<AccountExportTables> => {
+    const limit = ACCOUNT_EXPORT_ROWS_PER_TABLE;
+    const tables: Record<string, Array<Record<string, unknown>>> = {};
+    const truncatedTables: string[] = [];
+    const add = (table: string, rows: Array<Record<string, unknown>>) => {
+      if (rows.length === 0) return;
+      tables[table] = rows.map(redactExportRow);
+      if (rows.length >= limit) truncatedTables.push(table);
+    };
+
+    for (const table of PERSONAL_DELETE_TABLES) {
+      add(table, await takePersonalRows(ctx, table, args.userId, limit));
+    }
+    // Tables the deletion engine handles in their own phases.
+    add("followedCountries", await ctx.db.query("followedCountries")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId)).take(limit));
+    add("customers", await ctx.db.query("customers")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
+    add("subscriptions", await ctx.db.query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
+    add("paymentEvents", await ctx.db.query("paymentEvents")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
+
+    // Email-keyed rows only on a verified address, the same rule erasure uses:
+    // a profile address alone could match a third party's waitlist row.
+    const email = args.verifiedEmail ? normalizeVerifiedEmail(args.verifiedEmail) : undefined;
+    if (email) {
+      add("registrations", await ctx.db.query("registrations")
+        .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+      add("contactMessages", await ctx.db.query("contactMessages")
+        .withIndex("by_normalized_email_received", (q) => q.eq("normalizedEmail", email)).take(limit));
+    }
+    return { tables, truncatedTables };
+  },
+});
+
+/**
+ * Self-serve copy of the account's stored data (GDPR Article 15/20). Server
+ * logs, error reports and analytics live with the subprocessors listed in the
+ * privacy policy and are not in this file; the file says so.
+ */
+export const exportOwnAccountData = action({
+  args: {},
+  returns: v.object({
+    exportedAt: v.string(),
+    userId: v.string(),
+    verifiedEmail: v.union(v.string(), v.null()),
+    tables: v.record(v.string(), v.array(v.any())),
+    truncatedTables: v.array(v.string()),
+    notes: v.array(v.string()),
+  }),
+  handler: async (ctx): Promise<AccountExport> => {
+    const userId = await requireUserId(ctx);
+    const verifiedEmail = await lookupVerifiedAccountEmail(userId);
+    const data: AccountExportTables = await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
+      userId, verifiedEmail,
+    });
+    const notes = [
+      "This file holds the account data World Monitor stores in its database. Credential values (key hashes, tokens, webhook secrets, push keys) are replaced with [redacted credential].",
+      "Server logs, error reports and product analytics are kept by the subprocessors listed in the World Monitor Privacy Policy for limited periods and are not included. Write to support@worldmonitor.app from your account email to request them.",
+    ];
+    if (data.truncatedTables.length > 0) {
+      notes.push(`These tables hold more than ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and are cut at that number: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);
+    }
+    return {
+      exportedAt: new Date().toISOString(),
+      userId,
+      verifiedEmail: verifiedEmail ?? null,
+      tables: data.tables,
+      truncatedTables: data.truncatedTables,
+      notes,
+    };
+  },
+});
 
 export const getOwnDeletionStatus = query({
   args: {},

@@ -4864,7 +4864,9 @@
         "lapsed": "Hesabın Pro planı etkin değildir.",
         "unavailable": "Bu anahtarı kontrol etmek için World Monitor'a ulaşılamadı. Daha sonra yeniden deneyin."
       }
-    }
+    },
+    "productAnalytics": "Ürün analitikleri",
+    "productAnalyticsDesc": "Sayfa görüntülemelerini ve özellik kullanımını kaydettiğimizde nelerin işe yaradığını görebiliriz. Oturum açtığında, etkinlikler hesap kimliğinizi ve planınızı içerir. Tüm ürün analitiğini durdurmak için bunu kapatın; oturum açmış bir hesap seçimi her cihazda tutar."
   },
   "contextMenu": {
     "openCountryBrief": "Ülke özetini aç",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "Hesap Değişti",
         "accountChangedBody": "Bu fiyat teklifinden sonra hesap değiştirdiniz. Geçişi, Pro Yıllık'a geçirmek istediğiniz hesaptan yeniden başlatın.",
         "unavailable": "Geçişin fiyatını şu anda hesaplayamadık. Birkaç dakika sonra tekrar deneyin veya support@worldmonitor.app adresine e-posta gönderin."
+      },
+      "dataExport": {
+        "heading": "Verileriniz",
+        "desc": "Bu hesabın depoladığı verilerin bir JSON kopyasını indirin: profil, tercihler, uyarılar, anahtarlar (sırlar hariç), faturalandırma kayıtları ve e-posta geçmişi.",
+        "button": "Verilerimi indir",
+        "preparing": "İndirme hazırlanıyor…",
+        "failed": "İndirme başarısız oldu. Yeniden deneyin veya hesap e-postanızdan desteğe yazın."
       }
     },
     "keywords": {

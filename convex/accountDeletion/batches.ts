@@ -6,6 +6,7 @@ import {
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
 import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
@@ -63,7 +64,7 @@ export const PERSONAL_DELETE_TABLES = [
   "lifecycleEmails",
 ] as const;
 
-type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
+export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
 
 /** Bounded retries for a thrown batch before the deletion goes terminal. */
 const MAX_BATCH_ATTEMPTS = 5;
@@ -79,8 +80,9 @@ function batchRetryDelayMs(attempts: number): number {
 
 type DeletionDoc = Doc<"accountDeletions">;
 
-async function takePersonalRows(
-  ctx: MutationCtx,
+/** Read-only, so the self-serve export in erase.ts reads the same inventory. */
+export async function takePersonalRows(
+  ctx: Pick<QueryCtx, "db">,
   table: PersonalDeleteTable,
   userId: string,
   limit: number,

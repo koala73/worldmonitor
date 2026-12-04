@@ -26,7 +26,7 @@ import {
   type FontScaleChangedDetail,
 } from '@/services/font-scale-settings';
 import { escapeHtml } from '@/utils/sanitize';
-import { trackLanguageChange } from '@/services/analytics';
+import { isAnalyticsOptedOut, setAnalyticsOptOut, trackLanguageChange } from '@/services/analytics';
 import { exportSettings, importSettings, type ImportResult } from '@/utils/settings-persistence';
 import { getSyncState, getLastSyncAt, syncNow, isCloudSyncEnabled } from '@/utils/cloud-prefs-sync';
 import { declareOverlay } from '@/utils/open-modal';
@@ -226,6 +226,7 @@ const displaySection: PreferenceSectionSpec = {
     }
     html += `</select>`;
     html += toggleRowHtml('us-badge-anim', t('components.insights.badgeAnimLabel'), t('components.insights.badgeAnimDesc'), getAiFlowSettings().badgeAnimation);
+    html += toggleRowHtml('us-product-analytics', t('preferences.productAnalytics'), t('preferences.productAnalyticsDesc'), !isAnalyticsOptedOut());
     return html;
   },
   onChange: {
@@ -249,6 +250,10 @@ const displaySection: PreferenceSectionSpec = {
     },
     'us-badge-anim': (target) => {
       setAiFlowSetting('badgeAnimation', target.checked);
+      return true;
+    },
+    'us-product-analytics': (target) => {
+      setAnalyticsOptOut(!target.checked);
       return true;
     },
   },

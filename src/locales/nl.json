@@ -4864,7 +4864,9 @@
         "lapsed": "Het Pro-abonnement van het account is niet actief.",
         "unavailable": "Kon World Monitor niet bereiken om deze sleutel te controleren. Probeer het later opnieuw."
       }
-    }
+    },
+    "productAnalytics": "Productanalytics",
+    "productAnalyticsDesc": "Registreer paginaweergaven en functigebruik zodat we kunnen zien wat werkt. Als je bent ingelogd, bevatten gebeurtenissen je account-ID en plan. Zet dit uit om alle productanalytics te stoppen; een ingelogd account behoudt de keuze op elk apparaat."
   },
   "contextMenu": {
     "openCountryBrief": "Landenoverzicht openen",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "Account gewijzigd",
         "accountChangedBody": "U bent na deze offerte van account gewisseld. Start de overstap opnieuw vanuit het account dat u naar Pro Jaarlijks wilt overzetten.",
         "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Jouw gegevens",
+        "desc": "Download een JSON-kopie van de gegevens die dit account opslaat: profiel, voorkeuren, waarschuwingen, sleutels (zonder geheimen), factureringsgegevens en e-mailgeschiedenis.",
+        "button": "Mijn gegevens downloaden",
+        "preparing": "Download voorbereiden…",
+        "failed": "Download mislukt. Probeer opnieuw of neem contact op met ondersteuning vanaf je accounte-mailadres."
       }
     },
     "keywords": {

@@ -28358,6 +28358,52 @@ body.map-width-resizing {
   margin-top: 24px;
 }
 
+.us-signout + .account-data-zone {
+  margin-top: 16px;
+}
+
+.account-data-zone {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.account-data-title {
+  font-weight: 600;
+  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  color: var(--text);
+  margin: 0 0 8px;
+}
+
+.account-data-desc {
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+
+.account-data-btn {
+  padding: 8px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+}
+
+.account-data-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.account-data-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .us-signout + .account-deletion-zone {
   margin-top: 16px;
 }

@@ -4864,7 +4864,9 @@
         "lapsed": "Kontots Pro-plan är inte aktiv.",
         "unavailable": "Kunde inte nå World Monitor för att verifiera denna nyckel. Försök igen senare."
       }
-    }
+    },
+    "productAnalytics": "Produktanalys",
+    "productAnalyticsDesc": "Registrera sidvisningar och funktionsanvändning så att vi kan se vad som fungerar. När du är inloggad innehåller händelser ditt konto-ID och plan. Stäng av detta för att stoppa all produktanalys; ett inloggat konto behåller valet på varje enhet."
   },
   "contextMenu": {
     "openCountryBrief": "Öppna landsöversikt",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
         "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Dina data",
+        "desc": "Ladda ned en JSON-kopia av de data som det här kontot lagrar: profil, inställningar, aviseringar, nycklar (utan hemligheter), fakturahistorik och e-posthistorik.",
+        "button": "Ladda ned mina data",
+        "preparing": "Förbereder nedladdning…",
+        "failed": "Nedladdningen misslyckades. Försök igen eller kontakta support från ditt kontos e-postadress."
       }
     },
     "keywords": {
