@@ -3110,15 +3110,21 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
   return headlineLanguages;
 }
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+// Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
+// 15-minute recency gate always rank ahead of older items so an older high-tier
+// copy never blocks a fresh copy under RELAY_GATES_READY=1.
+const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
 
 /**
- * Pool slot priority (lower wins): effective Tier 1 wires (including wire
- * country desks such as `Reuters — Myanmar (Burma)`) come first, then global
- * Tier 2 / corroborated stories, then Tier 3 and uncorroborated local opt-in
- * papers, then unlisted sources, and finally explicit Tier 4 sources (which the
- * relay drops under RELAY_GATES_READY). Keeps a 3-hour-old Tier-1 wire story
- * inside the 6 h window from being evicted past ALERT_POOL_MAX_ITEMS by fresher
- * low-tier or local-opt-in noise (#11492).
+ * Pool slot priority (lower wins) within each freshness band: effective Tier 1
+ * wires (including wire country desks such as `Reuters — Myanmar (Burma)`) come
+ * first, then global Tier 2 / corroborated stories, then Tier 3 and
+ * uncorroborated local opt-in papers, then unlisted sources, and finally
+ * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
+ * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
+ * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
+ * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * copies.
  */
 function alertPoolPriority(scoringSource: string, corroborationCount: number): number {
   const declared = declaredSourceTier(scoringSource);
@@ -3144,6 +3150,7 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
   const inLanguage = (item: ParsedItem) => headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
+  const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
   return [...servable]
     .filter(item => inLanguage(item)
       && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
@@ -3154,9 +3161,10 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
     .map(item => {
       const { originPublisher, publisherName } = toProtoItem(item);
       const priority = alertPoolPriority(originPublisher || item.source, item.corroborationCount);
-      return { item, originPublisher, publisherName, priority };
+      const freshBand = item.publishedAt >= freshCutoff ? 0 : 1;
+      return { item, originPublisher, publisherName, priority, freshBand };
     })
-    .sort((a, b) => a.priority - b.priority || b.item.publishedAt - a.item.publishedAt)
+    .sort((a, b) => a.freshBand - b.freshBand || a.priority - b.priority || b.item.publishedAt - a.item.publishedAt)
     .filter(({ item }) => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)
     .map(({ item, originPublisher, publisherName }) => ({
