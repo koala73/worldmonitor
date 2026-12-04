@@ -40,12 +40,18 @@ if (envFiles.length > 0) {
 }
 
 // CI builds without these. SENTRY_AUTH_TOKEN turns on the Sentry plugin, which
-// uploads source maps and adds a ~350 B debug-ID snippet to every chunk;
-// WM_EMIT_SOURCEMAPS adds map comments
-// (docs/solutions/workflow-issues/local-builds-upload-sentry-source-maps.md).
+// uploads source maps and adds a ~350 B debug-ID snippet to every chunk
+// (docs/solutions/workflow-issues/local-builds-upload-sentry-source-maps.md);
+// WM_EMIT_SOURCEMAPS and VERCEL_ENV change source-map output. Shell-exported
+// VITE_* flags change dead-code elimination like an .env file would, and the
+// unit-built-output job sets only VITE_VARIANT, which the build below passes.
 const buildEnv = { ...process.env };
+for (const name of Object.keys(buildEnv)) {
+  if (name.startsWith('VITE_')) delete buildEnv[name];
+}
 delete buildEnv.SENTRY_AUTH_TOKEN;
 delete buildEnv.WM_EMIT_SOURCEMAPS;
+delete buildEnv.VERCEL_ENV;
 const run = (cmd, args, env = {}) =>
   execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...buildEnv, ...env } });
 run('npm', ['run', 'build:pro']);
