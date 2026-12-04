@@ -3046,3 +3046,67 @@ test('calibration activation does not hide missing data, stale publications, err
   }));
   assert.equal(fresh.status, 'OK');
 });
+
+test('tpsMci and gdeltIntel absorb one degraded tick and warn on two consecutive failures', () => {
+  for (const [name, key, code] of [
+    ['tpsMci', STANDALONE_KEYS.tpsMci, 'TPS_SOURCE_FAILED'],
+    ['gdeltIntel', BOOTSTRAP_KEYS.gdeltIntel, 'GDELT_BULK_CURSOR_WRITE_FAILED'],
+  ]) {
+    const first = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 1,
+        }),
+      },
+    }));
+    assert.equal(first.status, 'OK', `${name} single degraded tick stays pending`);
+    assert.equal(first.lastSourceFailureCode, code);
+    assert.equal(first.consecutiveSourceFailures, 1);
+
+    const second = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 2,
+        }),
+      },
+    }));
+    assert.equal(second.status, 'SEED_ERROR', `${name} warns on two consecutive failures`);
+    assert.equal(second.lastSourceFailureCode, code);
+    assert.equal(second.consecutiveSourceFailures, 2);
+  }
+});
+
+test('demographicsCapability projects coverage.failedStages on partial coverage', () => {
+  const key = STANDALONE_KEYS.demographicsCapability;
+  const entry = classifyKey('demographicsCapability', key, { allowOnDemand: false }, makeCtx({
+    strens: { [key]: 512 },
+    metaValues: {
+      [SEED_META.demographicsCapability.key]: JSON.stringify({
+        fetchedAt: NOW - ONE_MIN_MS,
+        recordCount: 229,
+        coverage: {
+          status: 'partial',
+          completedPages: 2,
+          failedPages: 1,
+          completionRatio: 2 / 3,
+          rejectedCount: 0,
+          failedStages: ['ilostat', 'bad stage!'],
+        },
+      }),
+    },
+  }));
+  assert.equal(entry.status, 'COVERAGE_PARTIAL');
+  assert.deepEqual(entry.coverage?.failedStages, ['ilostat']);
+});

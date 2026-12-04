@@ -1529,8 +1529,18 @@ const SEED_META = {
   // age stays governed separately by the adapter's maxContentAgeMin, so this
   // bound is about the seeder running, not about upstream refreshing. GTA
   // Update is intentionally absent: its writer is disabled pending the rights gate.
-  tpsMci:           { key: 'seed-meta:safety:tps-mci',             maxStaleMin: 1080, cutover: { mode: 'expiring-ack', fromKey: null, issue: 7035, status: 'EMPTY' } },
-  tpsCallsAttended: { key: 'seed-meta:safety:tps-calls-attended',  maxStaleMin: 1080, cutover: { mode: 'expiring-ack', fromKey: null, issue: 7036, status: 'EMPTY' } },
+  tpsMci:           {
+    key: 'seed-meta:safety:tps-mci',
+    maxStaleMin: 1080,
+    sourceFailure: { warnAfterConsecutive: 2, failureCodePattern: /^TPS_SOURCE_FAILED$/ },
+    cutover: { mode: 'expiring-ack', fromKey: null, issue: 7035, status: 'EMPTY' },
+  },
+  tpsCallsAttended: {
+    key: 'seed-meta:safety:tps-calls-attended',
+    maxStaleMin: 1080,
+    sourceFailure: { warnAfterConsecutive: 2, failureCodePattern: /^TPS_SOURCE_FAILED$/ },
+    cutover: { mode: 'expiring-ack', fromKey: null, issue: 7036, status: 'EMPTY' },
+  },
   torontoTfs: {
     key: 'seed-meta:safety:toronto-tfs',
     maxStaleMin: 15, // TFS live CAD refreshes every ~5min; 15 = 3× interval
@@ -1671,7 +1681,11 @@ const SEED_META = {
     },
   },
   researchArxivHnTrending: { key: 'seed-meta:research:arxiv-hn-trending', maxStaleMin: 150 },
-  gdeltIntel:       { key: 'seed-meta:intelligence:gdelt-intel',   maxStaleMin: 45 }, // 15min bulk materializer; 45min = 3× cadence and expires before the 24h canonical key.
+  gdeltIntel:       {
+    key: 'seed-meta:intelligence:gdelt-intel',
+    maxStaleMin: 45, // 15min bulk materializer; 45min = 3× cadence and expires before the 24h canonical key.
+    sourceFailure: { warnAfterConsecutive: 2, failureCodePattern: /^GDELT_BULK_(OUTPUTS_INCOMPLETE|CURSOR_WRITE_FAILED)$/ },
+  },
   gdeltDyadTension: {
     key: 'seed-meta:gdelt:bulk:dyad-tension', maxStaleMin: 45,
     activationKey: 'seed-activated:gdelt:bulk:dyad-tension',
@@ -4494,6 +4508,12 @@ function readSeedMeta(seedCfg, keyMetaValues, keyMetaErrors, now) {
       : [];
     return codes.length > 0 ? { sourceAbsentCountries: codes } : {};
   };
+  const failedStagesCoverageField = (value) => {
+    const stages = Array.isArray(value)
+      ? value.filter((stage) => typeof stage === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(stage)).slice(0, 20)
+      : [];
+    return stages.length > 0 ? { failedStages: stages } : {};
+  };
   const coverage = meta?.coverage && typeof meta.coverage === 'object'
     ? {
         status: typeof meta.coverage.status === 'string' ? meta.coverage.status : null,
@@ -4516,6 +4536,7 @@ function readSeedMeta(seedCfg, keyMetaValues, keyMetaErrors, now) {
         failureReasons: sanitizeCoverageFailureReasons(meta.coverage.failureReasons),
         retailers: coverageRetailers,
         ...sourceAbsentCoverageField(meta.coverage.sourceAbsentCountries),
+        ...failedStagesCoverageField(meta.coverage.failedStages),
       }
     : null;
   const coverageCompletionRatioUsable = Number.isFinite(meta?.coverage?.completionRatio)
@@ -5474,7 +5495,20 @@ function projectChinaCoverageStatus(raw, readError = false, now = Date.now()) {
   const problems = Array.isArray(candidate.entries)
     ? candidate.entries
       .filter((entry) => entry?.launchStatus === 'launched' && entry?.status !== 'healthy')
-      .map((entry) => ({ id: entry.id, status: entry.status, reasonCodes: entry.reasonCodes ?? [] }))
+      .map((entry) => {
+        const missingValues = Array.isArray(entry.content?.missingValues)
+          ? entry.content.missingValues
+            .filter((value) => typeof value === 'string' && value.length > 0)
+            .map((value) => value.slice(0, 80))
+            .slice(0, 20)
+          : [];
+        return {
+          id: entry.id,
+          status: entry.status,
+          reasonCodes: entry.reasonCodes ?? [],
+          ...(missingValues.length > 0 ? { missingValues } : {}),
+        };
+      })
     : [];
   const transientCoverageOnly = problems.length > 0 && problems.every((problem) => (
     problem.status === 'degraded'
