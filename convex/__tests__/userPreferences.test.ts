@@ -666,6 +666,17 @@ describe("account-wide preference keys", () => {
     expect((await rowFor(t, "tech"))?.data).toEqual({ theme: "dark", [optOut]: "1" });
   });
 
+  test("a new variant row keeps the account's choice over a value the browser carried from another account", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark", [optOut]: "1" }, expectedSyncVersion: 0 });
+
+    // A shared browser still holds the previous user's explicit opt-in.
+    await client.mutation(api.userPreferences.setPreferences, { variant: "tech", data: { theme: "light", [optOut]: "0" }, expectedSyncVersion: 0 });
+    expect((await rowFor(t, "tech"))?.data).toEqual({ theme: "light", [optOut]: "1" });
+    expect((await rowFor(t, "full"))?.data).toEqual({ theme: "dark", [optOut]: "1" });
+  });
+
   test("an older client's blob without the key keeps the saved choice", async () => {
     const t = convexTest(schema, modules);
     const client = t.withIdentity(USER_A);

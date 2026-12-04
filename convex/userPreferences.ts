@@ -149,9 +149,12 @@ function isAccountWideValue(value: unknown): value is "0" | "1" {
 
 /**
  * Keep ACCOUNT_WIDE_PREFERENCE_KEYS the same on every variant row of the
- * account. Sibling rows are read only when a value changes or a variant's
- * first row is created, so ordinary writes keep their one-row read set.
- * Plans without writing, so the caller can size-check every final blob first.
+ * account. A change to an existing row is copied to the others. A variant's
+ * first row takes the account's value instead of the upload's: that upload is
+ * this browser's local storage, which can still hold the previous user's
+ * choice. Sibling rows are read only for those two cases, so ordinary writes
+ * keep their one-row read set. Plans without writing, so the caller can
+ * size-check every final blob first.
  */
 async function planAccountWidePreferences(
   ctx: MutationCtx,
@@ -162,13 +165,11 @@ async function planAccountWidePreferences(
 ): Promise<AccountWidePlan> {
   if (!isRecord(data)) return { data, siblingPatches: [] };
   const previous = isRecord(existingData) ? existingData : null;
-  const changed = ACCOUNT_WIDE_PREFERENCE_KEYS.filter(
-    (key) => isAccountWideValue(data[key]) && previous?.[key] !== data[key],
-  );
-  const missingOnFirstRow = previous === null
-    ? ACCOUNT_WIDE_PREFERENCE_KEYS.filter((key) => typeof data[key] !== "string")
-    : [];
-  if (changed.length === 0 && missingOnFirstRow.length === 0) return { data, siblingPatches: [] };
+  const changed = previous === null
+    ? []
+    : ACCOUNT_WIDE_PREFERENCE_KEYS.filter((key) => isAccountWideValue(data[key]) && previous[key] !== data[key]);
+  const takenFromAccount = previous === null ? ACCOUNT_WIDE_PREFERENCE_KEYS : [];
+  if (changed.length === 0 && takenFromAccount.length === 0) return { data, siblingPatches: [] };
 
   const siblings = (await ctx.db
     .query("userPreferences")
@@ -177,7 +178,7 @@ async function planAccountWidePreferences(
     .filter((row) => row.variant !== variant);
 
   let next = data;
-  for (const key of missingOnFirstRow) {
+  for (const key of takenFromAccount) {
     const inherited = siblings
       .filter((row) => isRecord(row.data) && isAccountWideValue(row.data[key]))
       .sort((a, b) => b.updatedAt - a.updatedAt)[0];

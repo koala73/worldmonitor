@@ -85,7 +85,7 @@ interface HarnessControls {
   /** Pause the next Clerk token fetch; the token is minted on release. */
   holdNextToken: () => HeldRequest;
   holdNextPost: () => HeldRequest;
-  /** Fill these keys into a variant's first row when the upload omits them, as the server does for account-wide choices. */
+  /** Set these account-wide values on a variant's first row over whatever the upload carried, as the server does. */
   inheritOnFirstRow: (data: Record<string, string>) => void;
   /** Make the backing store REJECT writes to `key`, as a full disk does. */
   rejectWritesTo: (key: string) => void;
@@ -376,9 +376,7 @@ async function runHarness(
 
     const accepted = { ...(body.data as Record<string, string>) };
     if (row.syncVersion === 0) {
-      for (const [key, value] of Object.entries(inheritedOnFirstRow)) {
-        if (typeof accepted[key] !== 'string') accepted[key] = value;
-      }
+      Object.assign(accepted, inheritedOnFirstRow);
     }
     const nextRow = {
       data: accepted,
@@ -822,6 +820,16 @@ describe('cloud preference write serialization', () => {
       const terminal = controls.events.findIndex((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT);
       assert.ok(applied >= 0, 'the adopted key is announced');
       assert.ok(applied < terminal, 'the choice lands before the sign-in terminal event');
+    });
+  });
+
+  it('replaces a leftover local choice from another account with the account\'s own on a new variant row', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      // The previous user of this browser opted back in; this account opted out.
+      localStorage.setItem('wm-analytics-opt-out', '0');
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 8 });
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
     });
   });
 
