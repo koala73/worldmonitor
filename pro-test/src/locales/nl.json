@@ -669,14 +669,14 @@
     "title": "Wat is er nieuw in World Monitor",
     "subtitle": "Nieuwe functies van de afgelopen 30 dagen — correcties en onderhoud niet inbegrepen.",
     "proTag": "Pro",
-    "m1": "Mediaperspectief — hoe media uit elk land over elk land berichten, voor AI-agents en de API",
-    "m2": "Strategische waterstanden — satelliet-lidarmetingen voor 50 stuwmeren en meren, op de kaart en voor AI-agents",
-    "m3": "Aantal bevestigende bronnen bij meldingen, digests en kaartpop-ups, plus een openbare /trust-pagina",
-    "m4": "Automatische aanvalsregistratie — het landrisico stijgt onder aanval en herstelt zodra de aanvallen stoppen",
-    "m5": "Luchtruimsluitingen uit FAA-NOTAM's en een kaartlaag met gemelde noodsituaties van vliegtuigen",
-    "m6": "Kaart van industriële activiteit uit NO2-satellietdata van Sentinel-5P",
-    "m7": "Kapitaalstromen voor 230 economieën en elk landenpaar, voor AI-agents en de API",
-    "m8": "Terminaldashboard en zoombare CLI-kaart — brew install worldmonitor"
+    "m1": "ChatGPT-app — World Monitor in ChatGPT met schermvullende nieuws- en landenweergaven, plus zijpaneelweergaven in Claude en de Antigravity-extensie",
+    "m2": "Orbital Watch — wanneer aardobservatiesatellieten over een willekeurig punt komen, met archiefbeelden, voor-en-navergelijking en overkomstbanen op de kaart",
+    "m3": "Live AIS-monitor voor de Straat van Hormuz en Bab el-Mandeb — tankerpassages, omleidingsstromen via Fujairah en een kaartlaag voor schip-tot-schipoverslag in de Golf van Oman",
+    "m4": "Zwevende AI-analist — altijd naast de kaart, opent panelen, wisselt lagen en zoomt in op landen met direct ongedaan maken, plus een gratis voorvertoning",
+    "m5": "Waarschuwingen bij inlichtingenbevindingen — automatische meldingen bij signaalconvergentie, tempopieken en militaire toenames via elk meldingskanaal",
+    "m6": "Mediaperspectief-paneel — hoe media in elk land een verhaal framen, en hoe elk land in het buitenland wordt belicht",
+    "m7": "Historisch inlichtingengeheugen — landenanalyses en de AI-analist halen vergelijkbare gebeurtenissen uit het verleden terug",
+    "m8": "Waarschuwingen bij instorting van het nationale luchtverkeer — realtime meldingen wanneer het aantal vertrekkende vluchten instort in de VS, het VK, Frankrijk, Duitsland, Spanje of Italië"
   },
   "sourceMarquee": {
     "label": "Bronnen die we monitoren"

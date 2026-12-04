@@ -669,14 +669,14 @@
     "title": "Újdonságok a World Monitorban",
     "subtitle": "Az elmúlt 30 nap új funkciói — hibajavítások és mérnöki munkák nélkül.",
     "proTag": "Pro",
-    "m1": "Médiaperspektíva — hogyan tudósítanak az egyes országok médiumai bármely országról, AI-ügynököknek és az API-hoz",
-    "m2": "Stratégiai vízszintek — műholdas lidarral mért vízszintek 50 tározóra és tóra, a térképen és AI-ügynököknek",
-    "m3": "Megerősítő források száma a riasztásokban, összefoglalókban és a térkép felugró ablakaiban, valamint nyilvános /trust oldal",
-    "m4": "Automatikus csapáskövetés — az ország kockázata támadás alatt nő, és a csapások megszűnése után csökken",
-    "m5": "Légtérlezárások az FAA NOTAM-jaiból és térképréteg a bejelentett légi vészhelyzetekhez",
-    "m6": "Ipari aktivitás térképe a Sentinel-5P műhold NO2-adataiból",
-    "m7": "Tőkeáramlások 230 gazdaságra és bármely országpárra, AI-ügynököknek és az API-hoz",
-    "m8": "Terminálos irányítópult és nagyítható CLI-térkép — brew install worldmonitor"
+    "m1": "ChatGPT-alkalmazás — a World Monitor a ChatGPT-ben teljes képernyős hír- és országnézetekkel, plusz oldalsávos nézetek a Claude-ban és az Antigravity bővítmény",
+    "m2": "Orbital Watch — mikor haladnak el képalkotó műholdak bármely pont felett, archív képekkel, előtte-utána összehasonlítással és az áthaladások pályájával a térképen",
+    "m3": "Élő AIS-figyelő a Hormuzi- és a Báb el-Mandeb-szoroshoz — tankeráthaladások, fudzsejrai elkerülő forgalom és az Ománi-öböl hajóról hajóra történő átrakásait mutató térképréteg",
+    "m4": "Lebegő AI-elemző — mindig a térkép mellett, paneleket nyit meg, rétegeket vált és országokra közelít helyben elérhető Visszavonással, plusz ingyenes előnézettel",
+    "m5": "Hírszerzési megállapításokról szóló riasztások — automatikus riasztások jelkonvergenciára, hirtelen tempókiugrásokra és megugró katonai aktivitásra minden riasztási csatornán",
+    "m6": "Médiaperspektíva panel — hogyan keretezik egy-egy hírt az egyes országok médiumai, és hogyan tudósítanak bármely országról külföldön",
+    "m7": "Történeti hírszerzési memória — az országelemzések és az AI-elemző felidézik a hasonló múltbeli eseményeket",
+    "m8": "Riasztások az országos légi forgalom összeomlásáról — valós idejű riasztások, ha a légitársasági indulások összeomlanak az Egyesült Államokban, az Egyesült Királyságban, Franciaországban, Németországban, Spanyolországban vagy Olaszországban"
   },
   "sourceMarquee": {
     "label": "Figyelt források"

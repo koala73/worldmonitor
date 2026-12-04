@@ -669,14 +669,14 @@
     "title": "Quoi de neuf dans World Monitor",
     "subtitle": "Nouvelles fonctionnalités des 30 derniers jours — correctifs et maintenance exclus.",
     "proTag": "Pro",
-    "m1": "Perspective médiatique — comment les médias de chaque pays couvrent n'importe quel pays, pour les agents IA et l'API",
-    "m2": "Niveaux d'eau stratégiques — niveaux mesurés par lidar satellite pour 50 réservoirs et lacs, sur la carte et pour les agents IA",
-    "m3": "Nombre de sources concordantes sur les alertes, les synthèses et les infobulles de la carte, plus une page publique /trust",
-    "m4": "Suivi automatique des frappes — le risque d'un pays monte sous les attaques et retombe quand elles cessent",
-    "m5": "Fermetures d'espace aérien issues des NOTAM de la FAA et une couche de carte des urgences aériennes signalées",
-    "m6": "Carte de l'activité industrielle à partir des données satellite NO2 de Sentinel-5P",
-    "m7": "Flux de capitaux pour 230 économies et toute paire de pays, pour les agents IA et l'API",
-    "m8": "Tableau de bord dans le terminal et carte CLI zoomable — brew install worldmonitor"
+    "m1": "Application ChatGPT — World Monitor dans ChatGPT avec vues actualités et pays en plein écran, plus des vues en panneau latéral dans Claude et l'extension Antigravity",
+    "m2": "Orbital Watch — suivi des passages de satellites d'imagerie au-dessus de n'importe quel point, avec images d'archive, comparaison avant-après et traces de passage sur la carte",
+    "m3": "Suivi AIS en direct du détroit d'Ormuz et de Bab el-Mandeb — passages de pétroliers, flux de contournement par Fujaïrah et couche cartographique des transbordements navire à navire dans le golfe d'Oman",
+    "m4": "Analyste IA flottant — toujours à côté de la carte, ouvre des panneaux, change de couches et zoome sur les pays avec annulation intégrée, plus un aperçu gratuit",
+    "m5": "Alertes de détections de renseignement — alertes automatiques en cas de convergence de signaux, de pics de vélocité et de poussées militaires sur tous les canaux d'alerte",
+    "m6": "Panneau Perspective médiatique — comment les médias de chaque pays cadrent un sujet, et comment n'importe quel pays est couvert à l'étranger",
+    "m7": "Mémoire historique du renseignement — les analyses approfondies par pays et l'analyste IA retrouvent des événements passés similaires",
+    "m8": "Alertes d'effondrement du trafic aérien national — alertes en temps réel lorsque les départs de vols commerciaux s'effondrent aux États-Unis, au Royaume-Uni, en France, en Allemagne, en Espagne ou en Italie"
   },
   "sourceMarquee": {
     "label": "Sources que nous surveillons"
