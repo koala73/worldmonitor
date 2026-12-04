@@ -8,11 +8,11 @@
 
 import {
   addBreadcrumb,
+  addEventProcessor,
   captureEvent,
   captureException,
   captureMessage,
   init,
-  setTags,
   setUser,
 } from '@sentry/browser';
 import type { SentryClient } from './sentry-defer';
@@ -1400,11 +1400,11 @@ export async function loadAndInitSentry(): Promise<SentryNs> {
   init(buildSentryInitOptions());
   return {
     addBreadcrumb,
+    addEventProcessor,
     captureEvent,
     captureException,
     captureMessage,
     init,
-    setTags,
     setUser,
   };
 }

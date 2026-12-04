@@ -50,7 +50,7 @@ import { markSentryChunkClaim } from './chunk-reload';
 
 export type SentryClient = Pick<
   typeof import('@sentry/browser'),
-  'addBreadcrumb' | 'captureEvent' | 'captureException' | 'captureMessage' | 'init' | 'setTags' | 'setUser'
+  'addBreadcrumb' | 'addEventProcessor' | 'captureEvent' | 'captureException' | 'captureMessage' | 'init' | 'setUser'
 >;
 type SentryNs = SentryClient;
 type SentryCall = (s: SentryNs) => void;
