@@ -669,14 +669,14 @@
     "title": "Što je novo u World Monitoru",
     "subtitle": "Nove funkcije iz posljednjih 30 dana — ispravke i tehnički rad nisu uključeni.",
     "proTag": "Pro",
-    "m1": "Medijska perspektiva — kako mediji iz svake zemlje izvještavaju o bilo kojoj zemlji, za AI agente i API",
-    "m2": "Strateški vodostaji — satelitska lidarska mjerenja razine za 50 akumulacija i jezera, na karti i za AI agente",
-    "m3": "Broj potvrđujućih izvora u upozorenjima, sažecima i skočnim prozorima karte, uz javnu stranicu /trust",
-    "m4": "Automatsko praćenje napada — rizik zemlje raste pod napadom i oporavlja se kad napadi prestanu",
-    "m5": "Zatvaranja zračnog prostora iz FAA NOTAM-ova i sloj karte s prijavljenim izvanrednim situacijama zrakoplova",
-    "m6": "Karta industrijske aktivnosti iz satelitskih podataka o NO2 sa Sentinel-5P",
-    "m7": "Tokovi kapitala za 230 gospodarstava i bilo koji par zemalja, za AI agente i API",
-    "m8": "Nadzorna ploča u terminalu i CLI karta sa zumiranjem — brew install worldmonitor"
+    "m1": "Aplikacija za ChatGPT — World Monitor u ChatGPT-u s prikazima vijesti i zemalja preko cijelog zaslona, uz prikaze u bočnom panelu za Claude i dodatak Antigravity",
+    "m2": "Orbital Watch — preleti satelita za snimanje iznad bilo koje točke, s arhivskim snimkama, usporedbom prije i poslije te putanjama preleta na karti",
+    "m3": "AIS nadzor Hormuškog tjesnaca i Bab el-Mandeba uživo — prolazi tankera, obilazni tokovi preko Fudžaire i sloj na karti za pretovar s broda na brod u Omanskom zaljevu",
+    "m4": "Plutajući AI analitičar — uvijek uz kartu, otvara panele, prebacuje slojeve i zumira zemlje s ugrađenom opcijom Poništi, uz besplatni pregled",
+    "m5": "Upozorenja o obavještajnim nalazima — automatska upozorenja za konvergenciju signala, nagle skokove tempa i nagle poraste vojne aktivnosti na svim kanalima upozorenja",
+    "m6": "Panel medijske perspektive — kako mediji u svakoj zemlji uokviruju vijest i kako se o bilo kojoj zemlji izvještava u inozemstvu",
+    "m7": "Povijesna obavještajna memorija — analize zemalja i AI analitičar prisjećaju se sličnih prošlih događaja",
+    "m8": "Upozorenja o kolapsu nacionalnog zračnog prometa — upozorenja u stvarnom vremenu kada se polasci zrakoplovnih kompanija uruše u SAD-u, Ujedinjenom Kraljevstvu, Francuskoj, Njemačkoj, Španjolskoj ili Italiji"
   },
   "sourceMarquee": {
     "label": "Izvori koje pratimo"

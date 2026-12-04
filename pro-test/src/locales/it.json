@@ -669,14 +669,14 @@
     "title": "Novità in World Monitor",
     "subtitle": "Nuove funzionalità degli ultimi 30 giorni — fix e ottimizzazioni esclusi.",
     "proTag": "Pro",
-    "m1": "Prospettiva mediatica — come i media di ogni paese raccontano qualsiasi paese, per agenti IA e API",
-    "m2": "Livelli idrici strategici — livelli misurati con lidar satellitare per 50 bacini artificiali e laghi, sulla mappa e per agenti IA",
-    "m3": "Numero di fonti concordanti su avvisi, riepiloghi e popup della mappa, più una pagina pubblica /trust",
-    "m4": "Monitoraggio automatico degli attacchi — il rischio di un paese sale sotto attacco e rientra quando gli attacchi cessano",
-    "m5": "Chiusure dello spazio aereo dai NOTAM della FAA e un livello mappa delle emergenze aeree segnalate",
-    "m6": "Mappa dell'attività industriale dai dati satellitari NO2 di Sentinel-5P",
-    "m7": "Flussi di capitale per 230 economie e qualsiasi coppia di paesi, per agenti IA e API",
-    "m8": "Dashboard nel terminale e mappa CLI con zoom — brew install worldmonitor"
+    "m1": "App ChatGPT — World Monitor in ChatGPT con viste a schermo intero per notizie e paesi, oltre alle viste nel pannello laterale di Claude e all'estensione Antigravity",
+    "m2": "Orbital Watch — quando i satelliti di osservazione passano sopra un punto qualsiasi, con immagini d'archivio, confronto prima-dopo e tracce dei passaggi sulla mappa",
+    "m3": "Monitoraggio AIS in tempo reale dello Stretto di Hormuz e di Bab el-Mandeb — transiti di petroliere, flussi alternativi via Fujaira e un livello mappa per i trasbordi da nave a nave nel Golfo di Oman",
+    "m4": "Analista AI flottante — sempre accanto alla mappa, apre pannelli, cambia livelli e fa zoom sui paesi con annullamento diretto, più un'anteprima gratuita",
+    "m5": "Avvisi sulle rilevazioni di intelligence — avvisi automatici per convergenza di segnali, picchi di velocità e impennate militari su tutti i canali di avviso",
+    "m6": "Pannello Prospettiva mediatica — come le testate di ogni paese inquadrano una notizia e come un paese qualsiasi viene raccontato all'estero",
+    "m7": "Memoria storica di intelligence — gli approfondimenti per paese e l'analista AI richiamano eventi passati simili",
+    "m8": "Avvisi di crollo del traffico aereo nazionale — avvisi in tempo reale quando crollano le partenze delle compagnie aeree negli Stati Uniti, nel Regno Unito, in Francia, Germania, Spagna o Italia"
   },
   "sourceMarquee": {
     "label": "Fonti che monitoriamo"
