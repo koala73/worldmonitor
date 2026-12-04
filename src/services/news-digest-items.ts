@@ -1,6 +1,6 @@
 import type { NewsItem } from '@/types';
 import type { NewsItem as ProtoNewsItem, ThreatClassification as ProtoThreatClassification } from '@/generated/client/worldmonitor/news/v1/service_client';
-import { protoThreatLevelToLabel } from '../../shared/news-clustering-core.js';
+import { protoThreatLevelToLabel } from '../../shared/news-item-fields.js';
 
 const PROTO_TO_CLIENT_PHASE: Record<string, import('@/types').StoryPhase> = {
   STORY_PHASE_BREAKING:   'breaking',

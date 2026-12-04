@@ -74,6 +74,22 @@ export function initDeferredDashboardFonts(): void {
   scheduleAfterFirstPaint(loadDeferredDashboardFonts, 3000);
 }
 
+export function initAnalytics(): void {
+  void import('@/services/analytics')
+    .then((m) => { m.initAnalytics(); })
+    .catch(() => {
+      // Analytics is best-effort; never fail dashboard boot.
+    });
+}
+
+export function trackContentHandoff(): void {
+  void import('@/services/analytics')
+    .then((m) => { m.trackContentHandoff(); })
+    .catch(() => {
+      // Analytics is best-effort; never fail dashboard boot.
+    });
+}
+
 export function initVercelAnalytics(): void {
   if (vercelAnalyticsScheduled || typeof window === 'undefined') return;
   vercelAnalyticsScheduled = true;

@@ -7,7 +7,7 @@ import { createTimeoutSignal } from '@/services/timeout-signal';
 //   Enforced by tests/notification-relay-payload-audit.test.mjs.
 import type { NewsItem } from '@/types';
 import type { OrefAlert } from '@/services/oref-alerts';
-import { getSourceTier } from '@/config/feeds';
+import { getSourceTier } from '@/config/source-provenance';
 import { isDesktopRuntime, getRemoteApiBaseUrl } from '@/services/runtime';
 import { getClerkToken } from '@/services/clerk';
 import { SITE_VARIANT } from '@/config/variant';

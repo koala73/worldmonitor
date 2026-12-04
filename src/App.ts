@@ -5,7 +5,7 @@ import {
   stockResearchSymbolFromPath,
 } from '@/features/stock-research/stock-research-route';
 import { openExternalUrl } from '@/services/external-navigation';
-import { normalizeExclusiveChoropleths } from '@/components/resilience-choropleth-utils';
+import { normalizeExclusiveChoropleths } from '@/components/exclusive-choropleths';
 import type { AppContext } from '@/app/app-context';
 import type { LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
@@ -45,7 +45,7 @@ import { applyCanadaRoadsOptInMigration } from '@/services/canada-roads-opt-in';
 import {
   openStorageForBoot,
   cleanOldSnapshots,
-} from '@/services';
+} from '@/services/storage';
 import { isOutagesConfigured } from '@/services/infrastructure';
 import { isAisConfigured, initAisStream, disconnectAisStream } from '@/services/maritime';
 import { enableFlightRuntime, stopLoadedFlightHistoryCleanup } from '@/services/military-flights-lazy';
@@ -74,8 +74,6 @@ import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import type { ParsedMapUrlState } from '@/utils';
-import { BreakingNewsBanner } from '@/components/BreakingNewsBanner';
-import { initBreakingNewsAlerts, destroyBreakingNewsAlerts } from '@/services/breaking-news-alerts';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { safeStorageGet, safeStorageSet, safeStorageSetChecked, safeStorageRemoveChecked } from '@/utils/safe-storage';
 import type { ServiceStatusPanel } from '@/components/ServiceStatusPanel';
@@ -177,7 +175,6 @@ import {
 import { ensureWmSession, installWmSessionFetchInterceptor, WM_SESSION_DEGRADED_EVENT, type WmSessionDegradedDetail } from '@/services/wm-session';
 import { describeWmSessionDegradation, WM_SESSION_DEGRADED_FALLBACK_COPY } from '@/services/wm-session-copy';
 import { describeFreshness } from '@/services/persistent-cache';
-import { DesktopUpdater } from '@/app/desktop-updater';
 import { CountryIntelLazyManager } from '@/app/country-intel-lazy';
 import { resolveCountryName } from '@/app/resolve-country-name';
 import {
@@ -227,7 +224,6 @@ import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { startAccountAuthHandoff } from '@/app/account-auth-handoff';
 import { TierPreferenceHandoff } from '@/app/tier-preference-handoff';
 import { initialRegionFromCache, resolveUserRegion, resolvePreciseUserCoordinates, type PreciseCoordinates } from '@/utils/user-location';
-import { showProBanner } from '@/components/ProBanner';
 import { getAuthState, initAuthState, subscribeAuthState } from '@/services/auth-state';
 import { installSignUpResume } from '@/services/sign-up-resume';
 import { createSignUpResumeOverlay } from '@/components/SignUpResumeOverlay';
@@ -458,7 +454,6 @@ export class App {
   private latestSearchAdsbUpdatedAt = 0;
   private countryIntel: CountryIntelLazyManager;
   private refreshScheduler: RefreshScheduler;
-  private desktopUpdater: DesktopUpdater;
 
   private modules: { destroy(): void }[] = [];
   private unsubAiFlow: (() => void) | null = null;
@@ -1873,7 +1868,6 @@ export class App {
     // Instantiate modules (callbacks wired after all modules exist)
     this.refreshScheduler = new RefreshScheduler(this.state);
     this.countryIntel = new CountryIntelLazyManager(this.state);
-    this.desktopUpdater = new DesktopUpdater(this.state);
 
     this.dataLoader = new DataLoaderManager(this.state, {
       renderCriticalBanner: (postures) => this.panelLayout.renderCriticalBanner(postures),
@@ -1956,7 +1950,6 @@ export class App {
 
     // Track destroy order (reverse of init)
     this.modules = [
-      this.desktopUpdater,
       this.panelLayout,
       this.countryIntel,
       this.dataLoader,
@@ -3318,7 +3311,11 @@ export class App {
     await this.panelLayout.init();
     markLcpDebug('wm:layout:init-complete');
     this.eventHandlers.setupSearchControls();
-    showProBanner(this.state.container);
+    void import('@/components/ProBanner')
+      .then(({ showProBanner }) => {
+        if (!this.state.isDestroyed) showProBanner(this.state.container);
+      })
+      .catch(() => {});
     this.updateConnectivityUi();
     window.addEventListener('online', this.handleConnectivityChange);
     window.addEventListener('offline', this.handleConnectivityChange);
@@ -3355,8 +3352,7 @@ export class App {
       void this.initFindingsBadge();
     }
 
-    initBreakingNewsAlerts();
-    this.state.breakingBanner = new BreakingNewsBanner();
+    void this.initBreakingAlerts();
 
     // Phase 3: UI setup methods
     this.eventHandlers.startHeaderClock();
@@ -3537,8 +3533,17 @@ export class App {
     this.eventHandlers.setupSnapshotSaving();
     cleanOldSnapshots().catch((e) => console.warn('[Storage] Snapshot cleanup failed:', e));
 
-    // Phase 8: Update checks
-    this.desktopUpdater.init();
+    // Phase 8: Update checks (Tauri desktop only)
+    if (isDesktopRuntime()) {
+      void import('@/app/desktop-updater')
+        .then(({ DesktopUpdater }) => {
+          if (this.state.isDestroyed) return;
+          const updater = new DesktopUpdater(this.state);
+          this.modules.unshift(updater);
+          updater.init();
+        })
+        .catch(() => {});
+    }
 
     // Analytics
     trackEvent('wm_app_loaded', {
@@ -4126,7 +4131,9 @@ export class App {
       this.state.findingsBadge?.destroy();
       this.state.findingsBadge = null;
       this.state.breakingBanner?.destroy();
-      destroyBreakingNewsAlerts();
+      this.state.breakingBanner = null;
+      this.destroyBreakingAlerts?.();
+      this.destroyBreakingAlerts = null;
       this.cachedModeBannerEl?.remove();
       this.cachedModeBannerEl = null;
       window.removeEventListener(WM_SESSION_DEGRADED_EVENT, this.handleWmSessionDegraded);
@@ -4138,6 +4145,23 @@ export class App {
       disconnectAisStream();
       stopLoadedFlightHistoryCleanup();
       stopLoadedVesselHistoryCleanup();
+    }
+  }
+
+  private destroyBreakingAlerts: (() => void) | null = null;
+
+  private async initBreakingAlerts(): Promise<void> {
+    try {
+      const [{ initBreakingNewsAlerts, destroyBreakingNewsAlerts }, { BreakingNewsBanner }] = await Promise.all([
+        import('@/services/breaking-news-alerts'),
+        import('@/components/BreakingNewsBanner'),
+      ]);
+      if (this.state.isDestroyed) return;
+      initBreakingNewsAlerts();
+      this.destroyBreakingAlerts = destroyBreakingNewsAlerts;
+      this.state.breakingBanner = new BreakingNewsBanner();
+    } catch (err) {
+      console.warn('[BreakingNewsBanner] Failed to initialize:', err);
     }
   }
 

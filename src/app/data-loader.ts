@@ -2,7 +2,6 @@ import type { AppContext, AppModule } from '@/app/app-context';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { isAnalyticsHost, track } from '@/services/analytics';
 import { isPageUnloading } from '@/bootstrap/page-unload-signal';
-import { fetchUkmtoIncidents } from '@/services/ukmto-incidents';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { enqueuePanelCall, invokePanelMethod } from '@/app/pending-panel-data';
@@ -51,23 +50,7 @@ import {
 import { INTEL_HOTSPOTS, CONFLICT_ZONES } from '@/config/geo';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
-import { assessCorroboration, evidenceFromCluster } from '@/utils/corroboration-flag';
-import { fetchPredictionCandidates, reprioritizeMarketsForRegion as reprioritizePredictionMarketsForRegion } from '@/services/prediction';
-import {
-  fetchEarthquakes,
-  fetchWeatherAlerts,
-  fetchCableHealth,
-  updateBaseline,
-  calculateDeviation,
-  addToSignalHistory,
-  analysisWorker,
-  fetchPizzIntStatus,
-  fetchGdeltTensions,
-  fetchNaturalEvents,
-  fetchRecentAwards,
-  fetchSanctionsPressure,
-  fetchRadiationWatch,
-} from '@/services';
+import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
   fetchInternetOutages,
   fetchTrafficAnomalies,
@@ -75,14 +58,12 @@ import {
   isOutagesConfigured,
 } from '@/services/infrastructure';
 import { fetchAisSignals, getAisStatus, isAisConfigured } from '@/services/maritime';
-import { fetchProtestEvents, getProtestStatus } from '@/services/unrest';
 import {
   getCatalogSelection,
   getMarketWatchlistEntries,
   resolveEffectiveMarketWatchlist,
 } from '@/services/market-watchlist';
 import type { StockAnalysisResult } from '@/services/stock-analysis';
-import { fetchInsiderTransactions } from '@/services/insider-transactions';
 import { selectCompleteHydratedMarketQuotes } from '@/services/market-hydration';
 import { transitionCiiAvailability } from '@/services/cii-availability';
 import {
@@ -90,47 +71,20 @@ import {
   resolveStockMarketAvailability,
 } from '@/services/market-availability';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
-import {
-  fetchStockBacktestsForTargets,
-  fetchStoredStockBacktests,
-  getMissingOrStaleStoredStockBacktests,
-  hasFreshStoredStockBacktests,
-  type StockBacktestResult,
-} from '@/services/stock-backtest';
-import {
-  fetchStockAnalysisHistory,
-  getMissingOrStaleStockAnalysisSymbols,
-  hasFreshStockAnalysisHistory,
-  getLatestStockAnalysisSnapshots,
-  mergeStockAnalysisHistory,
-  type StockAnalysisHistory,
-} from '@/services/stock-analysis-history';
-import { checkBatchForBreakingAlerts, dispatchOrefBreakingAlert } from '@/services/breaking-news-alerts';
+import type { StockBacktestResult } from '@/services/stock-backtest';
+import type { StockAnalysisHistory } from '@/services/stock-analysis-history';
 import { displayPubDateMs, effectivePubDateMs } from '@/services/feed-date';
 import { mlWorker } from '@/services/ml-worker';
-import { clusterNewsHybrid, clusterNewsWithWorkerFallback } from '@/services/clustering';
-import { ingestProtests, ingestFlights, ingestVessels, ingestEarthquakes, detectGeoConvergence, geoConvergenceToSignal } from '@/services/geo-convergence';
-import { consumeServerAnomalies, fetchLiveAnomalies } from '@/services/temporal-baseline';
-import { fetchAllFires, flattenFires, summarizeFires, toMapFires } from '@/services/wildfires';
+import { getGeoConvergenceModule } from '@/services/geo-convergence-lazy';
 import type { TheaterPostureSummary } from '@/services/military-surge';
-import { fetchCachedTheaterPosture } from '@/services/cached-theater-posture';
 import { ingestConflictsForCountryData, ingestDisplacementForCountryData, ingestClimateForCountryData, ingestGpsJammingForCountryData, isInLearningMode, type CountryScore } from '@/services/country-instability';
-import { fetchGpsInterference } from '@/services/gps-interference';
 import type { SatRecEntry } from '@/services/satellites';
 import { dataFreshness, type DataSourceId } from '@/services/data-freshness';
 import type { CorrelationSignal } from '@/services/correlation';
-import { fetchConflictEvents, fetchUcdpEvents, fetchIranEvents, type UcdpExposureInput } from '@/services/conflict';
-import { fetchClimateAnomalies, fetchReservoirLevels } from '@/services/climate';
-import { fetchImdCycloneMarine } from '@/services/imd-cyclone-marine';
-import { fetchSecurityAdvisories } from '@/services/security-advisories';
-import { fetchThermalEscalations } from '@/services/thermal-escalation';
-import { fetchCrossSourceSignals } from '@/services/cross-source-signals';
-import { fetchTelegramFeed, getTelegramIntelGeneration } from '@/services/telegram-intel';
-import { fetchXFeed, isUsableHydratedXFeed } from '@/services/x-intel';
+import type { UcdpExposureInput } from '@/services/conflict';
+import { getTelegramIntelGeneration } from '@/services/telegram-intel-generation';
+import { isUsableHydratedXFeed } from '@/services/x-intel-hydration';
 import type { OrefAlertsResponse } from '@/services/oref-alerts';
-import { getResilienceRanking } from '@/services/resilience';
-import { buildResilienceChoroplethMap } from '@/components/resilience-choropleth-utils';
-import { getNo2ActivityData } from '@/services/no2-activity';
 import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
@@ -194,11 +148,10 @@ import type {
   YieldCurveContext,
   SectorBriefContext,
 } from '@/services/daily-market-brief';
-import { fetchCachedRiskScores, getCachedScores, toCountryScore, type CachedRiskScores } from '@/services/cached-risk-scores';
+import type { CachedRiskScores } from '@/services/cached-risk-scores';
 import type { NewsItem as ProtoNewsItem } from '@/generated/client/worldmonitor/news/v1/service_client';
 import { fetchMarketImplications } from '@/services/market-implications';
 import { fetchDiseaseOutbreaks } from '@/services/disease-outbreaks';
-import { fetchSocialVelocity } from '@/services/social-velocity';
 import {
   hydrateGeoHubPanelFromClusters,
   hydrateTechHubPanelFromClusters,
@@ -642,8 +595,10 @@ export class DataLoaderManager implements AppModule {
     this.stopViewportResume = null;
   }
 
+  private cachedRiskScoresMod: typeof import('@/services/cached-risk-scores') | null = null;
+
   private getAuthoritativeCachedRiskScores(): CachedRiskScores | null {
-    const cached = getCachedScores();
+    const cached = this.cachedRiskScoresMod?.getCachedScores() ?? null;
     return cached?.cii.length ? cached : null;
   }
 
@@ -659,9 +614,9 @@ export class DataLoaderManager implements AppModule {
     const transition = transitionCiiAvailability(this.appliedCiiState, cached);
     this.appliedCiiState = transition.nextState;
 
-    if (transition.render === 'cached' && cached) {
+    if (transition.render === 'cached' && cached && this.cachedRiskScoresMod) {
       this.callPanel('cii', 'renderFromCached', cached);
-      this.applyCiiScoresToMap(cached.cii.map(toCountryScore));
+      this.applyCiiScoresToMap(cached.cii.map(this.cachedRiskScoresMod.toCountryScore));
       this.callPanel('strategic-posture', 'refreshInstabilityNotes');
     } else if (transition.render === 'unavailable') {
       this.callPanel('cii', 'renderUnavailable');
@@ -1372,7 +1327,8 @@ export class DataLoaderManager implements AppModule {
 
     if (SITE_VARIANT === 'full' && runOncePerViewport('cii-refresh', ['cii', 'strategic-risk'])) {
       try {
-        const cached = await fetchCachedRiskScores().catch(() => null);
+        const mod = this.cachedRiskScoresMod ??= await import('@/services/cached-risk-scores');
+        const cached = await mod.fetchCachedRiskScores().catch(() => null);
         if (cached && cached.cii.length > 0) {
           this.refreshCiiAndBrief();
         }
@@ -1472,6 +1428,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     if (!runOncePerViewport('temporal-baseline', ['cii', 'strategic-risk', 'strategic-posture'])) return;
+    const { consumeServerAnomalies } = await import('@/services/temporal-baseline');
     const bootstrapTemporal = consumeServerAnomalies();
     if (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0) {
       await runSignalAggregator(this.ctx.statusPanel, 'bootstrap temporal anomalies', (aggregator) => aggregator.ingestTemporalAnomalies(bootstrapTemporal.anomalies, bootstrapTemporal.trackedTypes));
@@ -1482,6 +1439,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   async refreshTemporalBaseline(): Promise<void> {
+    const { fetchLiveAnomalies } = await import('@/services/temporal-baseline');
     const { anomalies, trackedTypes } = await fetchLiveAnomalies();
     await runSignalAggregator(this.ctx.statusPanel, 'temporal baseline anomalies', (aggregator) => aggregator.ingestTemporalAnomalies(anomalies, trackedTypes));
     this.callbacks.refreshOpenCountryBrief();
@@ -1846,7 +1804,11 @@ export class DataLoaderManager implements AppModule {
         // the exact selected body's effective freshness, including browser
         // retained/persisted fallbacks whose stored coverage may say fresh.
         if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-          checkBatchForBreakingAlerts(items);
+          await import('@/services/breaking-news-alerts')
+            .then(({ checkBatchForBreakingAlerts }) => {
+              if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(items);
+            })
+            .catch(() => {});
         }
         this.flashMapForNews(items);
         this.renderNewsForCategory(category, items);
@@ -1900,7 +1862,11 @@ export class DataLoaderManager implements AppModule {
             });
           // Same #7084 gate as the home digest: a stale replay must not re-fire banners.
           if (this.isCurrentNewsLoad(generation) && !crossEdition.servedStale) {
-            checkBatchForBreakingAlerts(digestItems);
+            await import('@/services/breaking-news-alerts')
+              .then(({ checkBatchForBreakingAlerts }) => {
+                if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(digestItems);
+              })
+              .catch(() => {});
           }
           this.flashMapForNews(digestItems);
           const items = mergeSourceFairNewsItems([...digestItems, ...carried], {
@@ -1999,7 +1965,13 @@ export class DataLoaderManager implements AppModule {
         onBatch: (partialItems) => {
           scheduleRender(partialItems);
           this.flashMapForNews(partialItems);
-          if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(partialItems);
+          if (this.isCurrentNewsLoad(generation)) {
+            void import('@/services/breaking-news-alerts')
+              .then(({ checkBatchForBreakingAlerts }) => {
+                if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(partialItems);
+              })
+              .catch(() => {});
+          }
         },
       });
 
@@ -2113,7 +2085,11 @@ export class DataLoaderManager implements AppModule {
       // #7084: same effective-freshness and request-generation gate as the
       // category digest branch above.
       if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-        checkBatchForBreakingAlerts(intel);
+        void import('@/services/breaking-news-alerts')
+          .then(({ checkBatchForBreakingAlerts }) => {
+            if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
+          })
+          .catch(() => {});
       }
       this.renderNewsForCategory('intel', intel);
       // #9796: as for the category digest above. The server reads intel
@@ -2177,7 +2153,13 @@ export class DataLoaderManager implements AppModule {
       return [];
     }
 
-    if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
+    if (this.isCurrentNewsLoad(generation)) {
+      void import('@/services/breaking-news-alerts')
+        .then(({ checkBatchForBreakingAlerts }) => {
+          if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
+        })
+        .catch(() => {});
+    }
     this.renderNewsForCategory('intel', intel);
     if (intelPanel && options.recordBaselineSample) {
       try {
@@ -2272,6 +2254,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     const startedAt = import.meta.env.VITE_E2E === '1' ? performance.now() : 0;
+    const { clusterNewsHybrid, clusterNewsWithWorkerFallback } = await import('@/services/clustering');
     const clusters = selectedPath === 'hybrid'
       ? await clusterNewsHybrid(items, { shouldContinue: () => this.isCurrentNewsLoad(generation) })
       : await clusterNewsWithWorkerFallback(items, {
@@ -2555,24 +2538,29 @@ export class DataLoaderManager implements AppModule {
         this.callPanel('threat-timeline', 'refresh', this.ctx.latestClusters);
       }
 
-      hydrateGeoHubPanelFromClusters(
+      void hydrateGeoHubPanelFromClusters(
         this.ctx.panels['geo-hubs'] as GeoHubsPanel | undefined,
         this.ctx.latestClusters,
         { allowEmpty: true },
-      );
+      ).catch((err) => {
+        console.error('[App] geo-hub activity hydration failed:', err);
+      });
       this.applyTechHubActivities();
 
-      const geoLocated = this.ctx.latestClusters
-        .filter((c): c is typeof c & { lat: number; lon: number } => c.lat != null && c.lon != null)
-        .map(c => ({
-          lat: c.lat,
-          lon: c.lon,
-          title: c.primaryTitle,
-          threatLevel: c.threat?.level ?? 'info',
-          timestamp: c.lastUpdated,
-          // #9213: the verdict the News panel shows for this cluster.
-          corroboration: assessCorroboration(evidenceFromCluster(c)),
-        }));
+      const locatedClusters = this.ctx.latestClusters
+        .filter((c): c is typeof c & { lat: number; lon: number } => c.lat != null && c.lon != null);
+      const { assessCorroboration, evidenceFromCluster } = locatedClusters.length > 0
+        ? await import('@/utils/corroboration-flag')
+        : { assessCorroboration: null, evidenceFromCluster: null };
+      const geoLocated = locatedClusters.map(c => ({
+        lat: c.lat,
+        lon: c.lon,
+        title: c.primaryTitle,
+        threatLevel: c.threat?.level ?? 'info',
+        timestamp: c.lastUpdated,
+        // #9213: the verdict the News panel shows for this cluster.
+        corroboration: assessCorroboration!(evidenceFromCluster!(c)),
+      }));
       if (geoLocated.length > 0 || landed) {
         this.ctx.map?.setNewsLocations(geoLocated);
       }
@@ -2605,7 +2593,19 @@ export class DataLoaderManager implements AppModule {
     const generation = ++this._stockAnalysisGeneration;
 
     try {
-      const { fetchStockAnalysesForTargets, getStockAnalysisTargets } = await import('@/services/stock-analysis');
+      const [
+        { fetchStockAnalysesForTargets, getStockAnalysisTargets },
+        {
+          fetchStockAnalysisHistory,
+          getLatestStockAnalysisSnapshots,
+          getMissingOrStaleStockAnalysisSymbols,
+          hasFreshStockAnalysisHistory,
+          mergeStockAnalysisHistory,
+        },
+      ] = await Promise.all([
+        import('@/services/stock-analysis'),
+        import('@/services/stock-analysis-history'),
+      ]);
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
       const storedHistory = await fetchStockAnalysisHistory(targets.length);
@@ -2665,6 +2665,7 @@ export class DataLoaderManager implements AppModule {
         .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
     } catch (error) {
       console.error('[StockAnalysis] failed:', error);
+      const { fetchStockAnalysisHistory, getLatestStockAnalysisSnapshots } = await import('@/services/stock-analysis-history');
       const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
       const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
       if (cachedSnapshots.length > 0) {
@@ -2683,6 +2684,7 @@ export class DataLoaderManager implements AppModule {
     source: 'live' | 'cached',
     generation: number,
   ): Promise<void> {
+    const { fetchInsiderTransactions } = await import('@/services/insider-transactions');
     const results = await Promise.allSettled(symbols.map(s => fetchInsiderTransactions(s)));
     // If another loadStockAnalysis invocation has started while this fetch
     // was in flight, drop the result entirely — both setInsiderData and the
@@ -2711,6 +2713,12 @@ export class DataLoaderManager implements AppModule {
       const { getStockAnalysisTargets } = await import('@/services/stock-analysis');
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
+      const {
+        fetchStockBacktestsForTargets,
+        fetchStoredStockBacktests,
+        getMissingOrStaleStoredStockBacktests,
+        hasFreshStoredStockBacktests,
+      } = await import('@/services/stock-backtest');
       const stored = await fetchStoredStockBacktests(targets.length);
       if (stored.length > 0) {
         panel.renderBacktests(stored, 'cached');
@@ -2746,6 +2754,7 @@ export class DataLoaderManager implements AppModule {
       panel.renderBacktests(combined.length > 0 ? combined : results);
     } catch (error) {
       console.error('[StockBacktest] failed:', error);
+      const { fetchStoredStockBacktests } = await import('@/services/stock-backtest');
       const stored = await fetchStoredStockBacktests().catch(() => []);
       if (stored.length > 0) {
         panel.renderBacktests(stored, 'cached');
@@ -3375,6 +3384,7 @@ export class DataLoaderManager implements AppModule {
   // re-ranks this pool so region matches at positions 16-25 can still promote
   // exactly as if the region had resolved before the fetch (#7778).
   private latestPredictionCandidates: import('@/services/prediction').PredictionMarket[] = [];
+  private predictionMod: typeof import('@/services/prediction') | null = null;
 
   async loadPredictions(): Promise<void> {
     // Capture the region at fetch start: a late region arrival re-ranks the
@@ -3383,7 +3393,8 @@ export class DataLoaderManager implements AppModule {
     const expectedRegion = this.ctx.resolvedLocation;
     const regionGeneration = this.predictionRegionGuard.begin();
     try {
-      const { candidates, displayed } = await fetchPredictionCandidates({ region: expectedRegion });
+      const mod = this.predictionMod ??= await import('@/services/prediction');
+      const { candidates, displayed } = await mod.fetchPredictionCandidates({ region: expectedRegion });
       if (this.ctx.isDestroyed || !this.predictionRegionGuard.isCurrent(regionGeneration)) return;
       this.commitPredictionResults(displayed, candidates);
       void this.runCorrelationAnalysis();
@@ -3413,8 +3424,18 @@ export class DataLoaderManager implements AppModule {
       ? this.latestPredictionCandidates
       : this.ctx.latestPredictions;
     if (pool.length === 0) return;
-    this.predictionRegionGuard.begin();
-    this.commitPredictionResults(reprioritizePredictionMarketsForRegion(pool, region, 15), pool);
+    const generation = this.predictionRegionGuard.begin();
+    if (this.predictionMod) {
+      this.commitPredictionResults(this.predictionMod.reprioritizeMarketsForRegion(pool, region, 15), pool);
+      return;
+    }
+    void import('@/services/prediction')
+      .then((mod) => {
+        this.predictionMod = mod;
+        if (this.ctx.isDestroyed || !this.predictionRegionGuard.isCurrent(generation)) return;
+        this.commitPredictionResults(mod.reprioritizeMarketsForRegion(pool, region, 15), pool);
+      })
+      .catch(() => {});
   }
 
   private commitPredictionResults(
@@ -3475,6 +3496,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadImdCycloneMarine(): Promise<import('@/services/imd-cyclone-marine').ImdMappedProducts> {
     try {
+      const { fetchImdCycloneMarine } = await import('@/services/imd-cyclone-marine');
       return await fetchImdCycloneMarine();
     } catch {
       return {
@@ -3490,14 +3512,15 @@ export class DataLoaderManager implements AppModule {
 
   async loadNatural(): Promise<void> {
     const [earthquakeResult, eonetResult, imdResult] = await Promise.allSettled([
-      fetchEarthquakes(),
-      fetchNaturalEvents(30),
+      import('@/services/earthquakes').then(({ fetchEarthquakes }) => fetchEarthquakes()),
+      import('@/services/eonet').then(({ fetchNaturalEvents }) => fetchNaturalEvents(30)),
       this.loadImdCycloneMarine(),
     ]);
 
     if (earthquakeResult.status === 'fulfilled') {
       this.ctx.intelligenceCache.earthquakes = earthquakeResult.value;
       this.ctx.map?.setEarthquakes(earthquakeResult.value);
+      const { ingestEarthquakes } = await getGeoConvergenceModule();
       ingestEarthquakes(earthquakeResult.value);
       this.ctx.statusPanel?.updateApi('USGS', { status: 'ok' });
       dataFreshness.recordUpdate('usgs', earthquakeResult.value.length);
@@ -3667,7 +3690,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadWeatherAlerts(): Promise<void> {
     const [alertsResult, imdResult] = await Promise.allSettled([
-      fetchWeatherAlerts(),
+      import('@/services/weather').then(({ fetchWeatherAlerts }) => fetchWeatherAlerts()),
       this.loadImdCycloneMarine(),
     ]);
     const nws = alertsResult.status === 'fulfilled' ? alertsResult.value : [];
@@ -3706,7 +3729,12 @@ export class DataLoaderManager implements AppModule {
       alertCount: data.alerts?.length ?? 0,
       historyCount24h: data.historyCount24h ?? 0,
     };
-    if (data.alerts?.length) dispatchOrefBreakingAlert(data.alerts);
+    if (data.alerts?.length) {
+      const alerts = data.alerts;
+      void import('@/services/breaking-news-alerts')
+        .then(({ dispatchOrefBreakingAlert }) => dispatchOrefBreakingAlert(alerts))
+        .catch(() => {});
+    }
   };
 
   /** Set once loadOrefAlerts has imported it, so destroy() can stop its polling. */
@@ -3755,6 +3783,10 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const [{ fetchProtestEvents, getProtestStatus }, { ingestProtests }] = await Promise.all([
+          import('@/services/unrest'),
+          getGeoConvergenceModule(),
+        ]);
         const protestData = await fetchProtestEvents();
         protestsUpdated = true;
         this.ctx.intelligenceCache.protests = protestData;
@@ -3781,8 +3813,10 @@ export class DataLoaderManager implements AppModule {
       }
     })());
 
+    const conflictModPromise = import('@/services/conflict');
     const conflictsTask = (async () => {
       try {
+        const { fetchConflictEvents } = await conflictModPromise;
         const conflictData = await fetchConflictEvents();
         this.ctx.intelligenceCache.conflicts = conflictData.events;
         ingestConflictsForCountryData(conflictData.events);
@@ -3829,6 +3863,7 @@ export class DataLoaderManager implements AppModule {
         import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
           if (report) this.ctx.intelligenceCache.usniFleet = report;
         }).catch(() => {});
+        const { ingestFlights, ingestVessels } = await getGeoConvergenceModule();
         ingestFlights(flightData.flights);
         ingestVessels(vesselData.vessels);
         await runSignalAggregator(this.ctx.statusPanel, 'military tracks', (aggregator) => {
@@ -3866,6 +3901,7 @@ export class DataLoaderManager implements AppModule {
         // When its layer is on, skip hydration so fetchUcdpEvents goes to the RPC
         // and returns the full set.
         const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
+        const { fetchUcdpEvents } = await conflictModPromise;
         const result = await fetchUcdpEvents(wantsFullUcdpSet ? undefined : hydratedUcdp);
         if (!result.success) {
           // listUcdpEvents is a pure Redis-read (gold standard). Retrying returns
@@ -3964,6 +4000,7 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const { fetchClimateAnomalies } = await import('@/services/climate');
         const climateResult = await fetchClimateAnomalies();
         if (!climateResult.ok) {
           dataFreshness.recordError('climate', 'Climate anomalies unavailable (retaining prior climate state)');
@@ -4005,6 +4042,7 @@ export class DataLoaderManager implements AppModule {
     if (!isDesktopRuntime()) {
       tasks.push((async () => {
         try {
+          const { fetchGpsInterference } = await import('@/services/gps-interference');
           const data = await fetchGpsInterference();
           if (!data) {
             this.ctx.intelligenceCache.gpsJamming = [];
@@ -4164,6 +4202,7 @@ export class DataLoaderManager implements AppModule {
       return;
     }
     try {
+      const { fetchIranEvents } = await import('@/services/conflict');
       const events = await fetchIranEvents();
       this.ctx.intelligenceCache.iranEvents = events;
       this.ctx.map?.setIranEvents(events);
@@ -4213,6 +4252,7 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'full' && !this.ctx.panelSettings['ukmto-incidents']?.enabled) return;
     let snapshot;
     try {
+      const { fetchUkmtoIncidents } = await import('@/services/ukmto-incidents');
       snapshot = await fetchUkmtoIncidents(signal);
     } catch (error) {
       if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -4268,6 +4308,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCableHealth(): Promise<void> {
     try {
+      const { fetchCableHealth } = await import('@/services/cable-health');
       const healthData = await fetchCableHealth();
       this.ctx.map?.setCableHealth(healthData.cables);
       const cableIds = Object.keys(healthData.cables);
@@ -4281,6 +4322,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadProtests(): Promise<void> {
+    const { fetchProtestEvents, getProtestStatus } = await import('@/services/unrest');
     if (this.ctx.intelligenceCache.protests) {
       const protestData = this.ctx.intelligenceCache.protests;
       this.ctx.map?.setProtests(protestData.events);
@@ -4306,6 +4348,7 @@ export class DataLoaderManager implements AppModule {
       this.callbacks.refreshOpenCountryTimeline?.();
       this.ctx.map?.setProtests(protestData.events);
       this.ctx.map?.setLayerReady('protests', protestData.events.length > 0);
+      const { ingestProtests } = await getGeoConvergenceModule();
       ingestProtests(protestData.events);
       await runSignalAggregator(this.ctx.statusPanel, 'protests', (aggregator) => aggregator.ingestProtests(protestData.events));
       const protestCount = protestData.sources.acled + protestData.sources.gdelt;
@@ -4443,6 +4486,7 @@ export class DataLoaderManager implements AppModule {
       }).catch(() => {});
       this.ctx.map?.setMilitaryFlights(flightData.flights, flightData.clusters);
       this.ctx.map?.setMilitaryVessels(vesselData.vessels, vesselData.clusters);
+      const { ingestFlights, ingestVessels } = await getGeoConvergenceModule();
       ingestFlights(flightData.flights);
       ingestVessels(vesselData.vessels);
       await runSignalAggregator(this.ctx.statusPanel, 'military tracks', (aggregator) => {
@@ -4485,12 +4529,14 @@ export class DataLoaderManager implements AppModule {
       const surgeAlerts = analyzeFlightsForSurge(flights);
       if (surgeAlerts.length > 0) {
         const surgeSignals = surgeAlerts.map(surgeAlertToSignal);
+        const { addToSignalHistory } = await import('@/services/correlation');
         addToSignalHistory(surgeSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(surgeSignals, 'Military surge');
       }
       const foreignAlerts = detectForeignMilitaryPresence(flights);
       if (foreignAlerts.length > 0) {
         const foreignSignals = foreignAlerts.map(foreignPresenceToSignal);
+        const { addToSignalHistory } = await import('@/services/correlation');
         addToSignalHistory(foreignSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(foreignSignals, 'Foreign presence');
       }
@@ -4501,6 +4547,7 @@ export class DataLoaderManager implements AppModule {
 
   private async loadCachedPosturesForBanner(): Promise<void> {
     try {
+      const { fetchCachedTheaterPosture } = await import('@/services/cached-theater-posture');
       const data = await fetchCachedTheaterPosture();
       if (data && data.postures.length > 0) {
         this.callbacks.renderCriticalBanner(data.postures);
@@ -4614,6 +4661,7 @@ export class DataLoaderManager implements AppModule {
   async loadGovernmentSpending(): Promise<void> {
     const economicPanel = this.ctx.panels['economic'] as EconomicPanel;
     try {
+      const { fetchRecentAwards } = await import('@/services/usa-spending');
       const data = await fetchRecentAwards();
       economicPanel?.updateSpending(data);
       this.ctx.statusPanel?.updateApi('USASpending', { status: data.awards?.length > 0 ? 'ok' : 'error' });
@@ -4984,6 +5032,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSocialVelocity(): Promise<void> {
     try {
+      const { fetchSocialVelocity } = await import('@/services/social-velocity');
       const data = await fetchSocialVelocity();
       if (data.posts?.length) {
         const panel = this.ctx.panels['social-velocity'] as SocialVelocityPanel | undefined;
@@ -5069,22 +5118,26 @@ export class DataLoaderManager implements AppModule {
 
       if (this.ctx.latestClusters.length > 0) {
         dataFreshness.recordUpdate('gdelt', this.ctx.latestClusters.length);
-        hydrateGeoHubPanelFromClusters(
+        void hydrateGeoHubPanelFromClusters(
           this.ctx.panels['geo-hubs'] as GeoHubsPanel | undefined,
           this.ctx.latestClusters,
           { allowEmpty: true },
-        );
+        ).catch((err) => {
+          console.error('[App] geo-hub activity hydration failed:', err);
+        });
         this.applyTechHubActivities();
       }
 
+      const { analysisWorker } = await import('@/services/analysis-worker');
       const signals = await analysisWorker.analyzeCorrelations(
         this.ctx.latestClusters,
         this.ctx.latestPredictions,
         this.ctx.latestMarkets
       );
 
-      let geoSignals: ReturnType<typeof geoConvergenceToSignal>[] = [];
+      let geoSignals: CorrelationSignal[] = [];
       if (!isInLearningMode()) {
+        const { detectGeoConvergence, geoConvergenceToSignal } = await getGeoConvergenceModule();
         const geoAlerts = detectGeoConvergence(this.ctx.seenGeoAlerts);
         geoSignals = geoAlerts.map(geoConvergenceToSignal);
       }
@@ -5092,6 +5145,7 @@ export class DataLoaderManager implements AppModule {
       const keywordSpikeSignals = await drainTrendingSignalQueue();
       const allSignals = [...signals, ...geoSignals, ...keywordSpikeSignals];
       if (allSignals.length > 0) {
+        const { addToSignalHistory } = await import('@/services/correlation');
         addToSignalHistory(allSignals);
         // #7084: correlation signals cluster over `ctx.allNews`, and during a
         // stale digest replay those items are up to six hours old — a browser
@@ -5114,6 +5168,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadFirmsData(): Promise<void> {
+    const { fetchAllFires, flattenFires, summarizeFires, toMapFires } = await import('@/services/wildfires');
     try {
       const fireResult = await fetchAllFires(1);
       if (fireResult.skipped) {
@@ -5163,6 +5218,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadPizzInt(): Promise<void> {
     try {
+      const { fetchPizzIntStatus, fetchGdeltTensions } = await import('@/services/pizzint');
       const [status, tensions] = await Promise.all([
         fetchPizzIntStatus(),
         fetchGdeltTensions()
@@ -5361,6 +5417,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSecurityAdvisories(): Promise<void> {
     try {
+      const { fetchSecurityAdvisories } = await import('@/services/security-advisories');
       const result = await fetchSecurityAdvisories();
       // A failed read carries last-good advisories for at most an hour (or
       // none): show them under an error header, or the full error view.
@@ -5378,6 +5435,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSanctionsPressure(): Promise<void> {
     try {
+      const { fetchSanctionsPressure } = await import('@/services/sanctions-pressure');
       const result = await fetchSanctionsPressure();
       this.callPanel('sanctions-pressure', 'setData', result);
       this.ctx.intelligenceCache.sanctions = result;
@@ -5402,6 +5460,7 @@ export class DataLoaderManager implements AppModule {
    * a failed request with nothing cached is an error.
    */
   async loadReservoirLevels(): Promise<void> {
+    const { fetchReservoirLevels } = await import('@/services/climate');
     const result = await fetchReservoirLevels();
     if (this.ctx.isDestroyed) return;
     this.callPanel('reservoir-levels', 'setResult', result);
@@ -5416,6 +5475,7 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setLayerReady('no2Activity', false);
       return;
     }
+    const { getNo2ActivityData } = await import('@/services/no2-activity');
     const snapshot = await getNo2ActivityData();
     if (snapshot === null) {
       this.ctx.map?.setLayerReady('no2Activity', false);
@@ -5433,6 +5493,10 @@ export class DataLoaderManager implements AppModule {
     }
 
     try {
+      const [{ getResilienceRanking }, { buildResilienceChoroplethMap }] = await Promise.all([
+        import('@/services/resilience'),
+        import('@/components/resilience-choropleth-utils'),
+      ]);
       const result = await getResilienceRanking();
       this.ctx.map?.setResilienceRanking(result.items, result.greyedOut ?? []);
       const displayable = buildResilienceChoroplethMap(result.items, result.greyedOut ?? []);
@@ -5446,6 +5510,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadRadiationWatch(): Promise<void> {
     try {
+      const { fetchRadiationWatch } = await import('@/services/radiation');
       const result = await fetchRadiationWatch();
       const anomalies = result.observations.filter((observation) => observation.severity !== 'normal');
       this.callPanel('radiation-watch', 'setData', result);
@@ -5473,6 +5538,8 @@ export class DataLoaderManager implements AppModule {
       && generation === getTelegramIntelGeneration()
       && (!isDesktopRuntime() || hasPremiumAccess());
     try {
+      const { fetchTelegramFeed } = await import('@/services/telegram-intel');
+      if (!isCurrent()) return;
       const result = await fetchTelegramFeed(50, signal);
       if (!isCurrent()) return;
       this.callPanel('telegram-intel', 'setData', result, generation);
@@ -5506,6 +5573,8 @@ export class DataLoaderManager implements AppModule {
     this.xIntelAbortController?.abort();
     this.xIntelAbortController = controller;
     try {
+      const { fetchXFeed } = await import('@/services/x-intel');
+      if (controller.signal.aborted || this.ctx.isDestroyed) return;
       const result = await fetchXFeed(50, controller.signal);
       if (controller.signal.aborted || this.ctx.isDestroyed) return;
       this.callPanel('x-intel', 'setData', result);
@@ -5537,6 +5606,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadThermalEscalations(): Promise<void> {
     try {
+      const { fetchThermalEscalations } = await import('@/services/thermal-escalation');
       const result = await fetchThermalEscalations();
       this.ctx.intelligenceCache.thermalEscalation = result;
       this.callPanel('thermal-escalation', 'setData', result);
@@ -5569,6 +5639,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCrossSourceSignals(): Promise<void> {
     try {
+      const { fetchCrossSourceSignals } = await import('@/services/cross-source-signals');
       const result = await fetchCrossSourceSignals();
       this.callPanel('cross-source-signals', 'setData', result);
       dataFreshness.recordUpdate('cross-source-signals' as DataSourceId, result.signals?.length ?? 0);

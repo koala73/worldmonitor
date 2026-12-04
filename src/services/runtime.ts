@@ -1,7 +1,6 @@
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
-import { getClerkToken } from '@/services/clerk';
 import { sleepBeforeRetry, withBillingVerificationRetry } from '@/services/billing-retry';
 import { hasExplicitDesktopSignals, isDesktopRuntime } from './desktop-runtime';
 
@@ -521,6 +520,7 @@ export function installWebApiRedirect(): void {
       return { ...withCredentials(init), headers };
     }
     // Clerk Pro: inject Bearer token (fallback for users without a tester key)
+    const { getClerkToken } = await import('@/services/clerk');
     const token = await getClerkToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);

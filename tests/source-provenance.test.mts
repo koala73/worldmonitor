@@ -24,6 +24,7 @@ import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import * as sourceProvenance from '../src/config/source-provenance.ts';
 import { CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS } from '../shared/source-provenance-declarations';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -78,7 +79,8 @@ let renderer: {
 };
 
 before(async () => {
-  feeds = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  const feedsBundle = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  feeds = { ...feedsBundle, ...sourceProvenance } as FeedsModule;
   renderer = await bundleFeedsModule<typeof renderer>({
     repoRoot,
     tempDir,

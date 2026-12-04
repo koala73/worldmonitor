@@ -1,4 +1,5 @@
 import type { PanelConfig, MapLayers, DataSourceId } from '@/types';
+import type { PanelCategoryKey } from './panel-category-keys';
 import { SITE_VARIANT } from './variant';
 // boundary-ignore: isDesktopRuntime is a pure env probe with no service dependencies
 import { isDesktopRuntime } from '@/services/runtime';
@@ -1574,7 +1575,7 @@ export const LAYER_TO_SOURCE: Partial<Record<keyof MapLayers, DataSourceId[]>> =
 // ============================================
 // Maps category keys to panel keys. Only categories with at least one
 // matching panel in the user's active panel settings are shown.
-export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: string[]; variants?: string[] }> = {
+const PANEL_CATEGORY_MAP_DEF = {
   // All variants — essential panels
   core: {
     labelKey: 'header.panelCatCore',
@@ -1701,7 +1702,9 @@ export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: s
     panelKeys: ['species', 'renewable', 'giving'],
     variants: ['happy'],
   },
-};
+} satisfies Record<PanelCategoryKey, { labelKey: string; panelKeys: string[]; variants?: string[] }>;
+
+export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: string[]; variants?: string[] }> = PANEL_CATEGORY_MAP_DEF;
 
 export interface VariantPanelCategory {
   key: string;

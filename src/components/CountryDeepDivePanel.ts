@@ -12,7 +12,7 @@ import {
   getSourceTier,
   getSourceTierBadgeTitle,
   getSourceType,
-} from '@/config/feeds';
+} from '@/config/source-provenance';
 import { getCountryCentroid, ME_STRIKE_BOUNDS } from '@/services/country-geometry';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';

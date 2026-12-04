@@ -20,7 +20,7 @@ vi.mock('@/services/ml-worker', () => ({
   },
 }));
 
-import { getSourceTier } from '@/config';
+import { getSourceTier } from '@/config/source-provenance';
 import { clusterNews, clusterNewsHybrid, MAX_SEMANTIC_CLUSTER_INPUT } from '@/services/clustering';
 
 function item(index: number, source = 'Reuters', title = `Distinct event ${index}`): NewsItem {

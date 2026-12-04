@@ -2,33 +2,27 @@
 # `target`. Edit a target here, and each run reports what changed since the baseline.
 
 footprint:
-  initial-js: { baseline: 429039B, target: 140kB }
-  initial-js-gzip: { baseline: 141575B, target: 45kB }
-  app-js: { baseline: 1629647B, target: 530kB }
-  app-js-gzip: { baseline: 456875B, target: 160kB }
+  initial-js: { baseline: 151877B, target: 140kB }
+  initial-js-gzip: { baseline: 54937B, target: 45kB }
+  app-js: { baseline: 1441591B, target: 530kB }
+  app-js-gzip: { baseline: 420494B, target: 160kB }
   initial-chunk:
-    analytics: { baseline: 59328B }
-    auth-state: { baseline: 645B }
-    clerk: { baseline: 29398B }
-    convex-client: { baseline: 7436B }
-    debugbear-rum: { baseline: 4713B }
+    agent-ref: { baseline: 1729B }
+    dashboard-tab-sync: { baseline: 260B }
+    debugbear-rum: { baseline: 4720B }
+    dom-fallbacks: { baseline: 2987B }
     dom-utils: { baseline: 3046B }
-    entitlements: { baseline: 3105B }
     font-settings: { baseline: 574B }
     globe-marker-probe: { baseline: 541B }
-    i18n-url: { baseline: 488B }
-    main: { baseline: 151293B }
-    map-layer-definitions: { baseline: 15267B }
-    panels: { baseline: 39612B }
-    runtime-config: { baseline: 10344B }
+    landing-utm: { baseline: 5164B }
+    main: { baseline: 99190B }
     safe-storage: { baseline: 1275B }
     sensitive-url-params: { baseline: 3401B }
-    tab-store: { baseline: 15703B }
-    tauri-bridge: { baseline: 1644B }
-    theme-colors: { baseline: 76584B }
+    sentry-defer: { baseline: 9034B }
+    sentry-plan-tags: { baseline: 452B }
+    theme-colors: { baseline: 17888B }
     theme-manager: { baseline: 1616B }
-    web-origin: { baseline: 3026B }
-  pro-js: { baseline: 2111453B }
+  pro-js: { baseline: 2115348B }
   embed-js: { baseline: 2974B }
 
 field:

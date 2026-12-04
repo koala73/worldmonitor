@@ -10,7 +10,8 @@ import {
   type UnifiedAlert,
   type AlertPriority,
 } from '@/services/cross-module-integration';
-import { detectConvergence, type GeoConvergenceAlert } from '@/services/geo-convergence';
+import type { GeoConvergenceAlert } from '@/services/geo-convergence';
+import { detectLoadedConvergence } from '@/services/geo-convergence-lazy';
 import {
   dataFreshness,
   getStatusColor,
@@ -99,7 +100,7 @@ export class StrategicRiskPanel extends Panel {
 
   public async refresh(): Promise<boolean> {
     this.freshnessSummary = dataFreshness.getSummary();
-    this.convergenceAlerts = detectConvergence();
+    this.convergenceAlerts = detectLoadedConvergence();
 
     // Prune stale breaking alerts (>30 min)
     const BREAKING_TTL = 30 * 60 * 1000;

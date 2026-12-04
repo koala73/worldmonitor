@@ -37,7 +37,10 @@ const SCAN_DIRS = ['src/services', 'src/app'];
 // shared/news-clustering-core.js holds clusterNewsCore + effectivePubDateMs
 // after the #5697 port; without this the guardrail silently lost reach over
 // the very comparators it was written to protect.
-const SCAN_FILES = ['scripts/shared/news-clustering-core.js'];
+const SCAN_FILES = [
+  'scripts/shared/news-clustering-core.js',
+  'scripts/shared/news-item-fields.js',
+];
 
 // Files (path, line number) that legitimately use raw .pubDate.getTime()
 // for NON-ranking purposes — metadata storage, identity key generation,
@@ -76,28 +79,28 @@ const ALLOW_LIST: AllowEntry[] = [
   // tests/dom/analysis-core-clustering-reexport.test.mts asserting the re-export, and the port was
   // characterized behavior-identical).
   {
-    file: 'scripts/shared/news-clustering-core.js',
-    line: 60,
+    file: 'scripts/shared/news-item-fields.js',
+    line: 29,
     reason: 'effectivePubDateMs implementation — the helper itself necessarily calls .getTime() on the underlying Date.',
   },
   {
-    file: 'scripts/shared/news-clustering-core.js',
-    line: 71,
+    file: 'scripts/shared/news-item-fields.js',
+    line: 35,
     reason: 'effectivePubDateMs implementation — string-input branch reconstructs Date and reads getTime; covered by the finite guard on the same line.',
   },
   {
     file: 'scripts/shared/news-clustering-core.js',
-    line: 139,
+    line: 104,
     reason: 'generateClusterId sort produces a stable identity string from earliest pubDate; not a freshness comparator.',
   },
   {
     file: 'scripts/shared/news-clustering-core.js',
-    line: 141,
+    line: 106,
     reason: 'generateClusterId uses earliest pubDate.getTime() in the identity string prefix.',
   },
   {
     file: 'scripts/shared/news-clustering-core.js',
-    line: 246,
+    line: 211,
     reason: 'cluster date aggregation for firstSeen/lastUpdated metadata; not a per-item ranking comparator.',
   },
   {
