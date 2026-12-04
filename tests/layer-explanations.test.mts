@@ -132,9 +132,21 @@ function aviationBreakerCacheMinutes(name: string): number {
 function registryCronIntervalMinutes(service: string): number {
   const registry = JSON.parse(readSource('scripts/railway-services.json')) as Array<{ service: string; cronSchedule?: string | null }>;
   const cron = registry.find((entry) => entry.service === service)?.cronSchedule;
-  const match = cron?.match(/^\*\/([0-9]+) \* \* \* \*$/);
-  assert.ok(match, `scripts/railway-services.json must register ${service} with a */N minute cron, saw ${cron}`);
-  return Number(match[1]);
+  const stepMatch = cron?.match(/^\*\/([0-9]+) \* \* \* \*$/);
+  if (stepMatch) return Number(stepMatch[1]);
+  const listMatch = cron?.match(/^([0-9]+(?:,[0-9]+)+) \* \* \* \*$/);
+  if (listMatch) {
+    const minutes = listMatch[1]!.split(',').map(Number);
+    if (minutes.every((m, idx) => m >= 0 && m < 60 && (idx === 0 || m > minutes[idx - 1]!))) {
+      const gap = minutes[1]! - minutes[0]!;
+      const uniform = minutes.every((m, idx) => {
+        const next = idx + 1 < minutes.length ? minutes[idx + 1]! : minutes[0]! + 60;
+        return next - m === gap;
+      });
+      if (uniform && gap > 0) return gap;
+    }
+  }
+  assert.fail(`scripts/railway-services.json must register ${service} with a uniform minute cron, saw ${cron}`);
 }
 
 function maxStaleMin(path: string, seedDomain: string): number {
