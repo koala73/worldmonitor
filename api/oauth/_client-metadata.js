@@ -27,6 +27,8 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   'https://cursor.com/oauth/mcp-client.json',
   // Grok
   'https://grok.com/oauth/mcp-client.json',
+  // Perplexity
+  'https://www.perplexity.ai/.well-known/mcp-client.json',
   // VS Code & VS Code Insiders
   'https://vscode.dev/oauth/client-metadata.json',
   'https://insiders.vscode.dev/oauth/client-metadata.json',

@@ -94,7 +94,7 @@ Dynamic Client Registration is **not** open to arbitrary redirects. A `redirect_
 | ChatGPT | `https://chatgpt.com/connector_platform_oauth_redirect` ([OpenAI auth docs](https://developers.openai.com/plugins/build/auth)) |
 | Grok | `https://grok.com/connectors-oauth-exchange-code/`, `https://console.x.ai/connectors-oauth-exchange-code/` ([Grok client metadata](https://grok.com/oauth/mcp-client.json)) |
 | VS Code for the Web | `https://vscode.dev/redirect`, `https://insiders.vscode.dev/redirect` |
-| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors)) |
+| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors), [client metadata](https://www.perplexity.ai/.well-known/mcp-client.json)) |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` |
 | Devin | `https://api.devin.ai/mcp/oauth/callback` ([Devin MCP docs](https://docs.devin.ai/work-with-devin/mcp), [client metadata](https://api.devin.ai/mcp/oauth/client-metadata.json)) |
 | Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp), [client metadata](https://antigravity.google/oauth/client-metadata.json)) |
@@ -140,6 +140,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Codex | `https://chatgpt.com/oauth/codex/client.json` |
 | Cursor | `https://cursor.com/oauth/mcp-client.json` |
 | Grok | `https://grok.com/oauth/mcp-client.json` |
+| Perplexity | `https://www.perplexity.ai/.well-known/mcp-client.json` |
 | VS Code | `https://vscode.dev/oauth/client-metadata.json`, `https://insiders.vscode.dev/oauth/client-metadata.json` |
 | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` ([Antigravity MCP docs](https://antigravity.google/docs/mcp#oauth)) |
 | goose | `https://goose-docs.ai/oauth/client-metadata.json` |
