@@ -516,14 +516,15 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
         && (event.exception?.values?.[0]?.type === 'TypeError' || msg.startsWith('TypeError: '))
         && /^(?:TypeError: )?Load failed( \(.*\))?$/.test(msg)
       ) return null;
-      // Clerk UMD script load failure, relocated verbatim from `ignoreErrors`.
-      // Reach is unchanged for passive/unowned loads (`tags.kind === undefined`),
-      // while interactive Sign In / Create Account clicks claimed with
-      // `tags.kind = 'auth_surface_failed'` now survive (see
+      // Clerk UMD script load failure or timeout, relocated from `ignoreErrors`.
+      // Anchored to Clerk's `/npm/@clerk/` script path and gated on
+      // `tags.kind === undefined` so passive/unowned loads stay suppressed while
+      // interactive Sign In / Create Account clicks claimed with
+      // `tags.kind = 'auth_surface_failed'` survive (see
       // docs/solutions/logic-errors/a-suppression-layer-above-beforesend-cannot-see-your-ownership-tag.md).
       if (
         event.tags?.kind === undefined
-        && /\[clerk\] failed to load/.test(msg)
+        && /^(?:(?:Error|TimeoutError): )?\[clerk\] (?:failed to load|timed out loading) https:\/\/[^\s]+\/npm\/@clerk\//.test(msg)
       ) return null;
       const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
       // Chunks whose code is entirely third-party. `beforeSend` runs in the

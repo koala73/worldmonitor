@@ -478,15 +478,16 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
 ];
 
 /**
- * The Clerk UMD scripts (clerk.browser.js, ui.browser.js) were blocked or
- * failed to fetch from the Clerk Frontend API: ad blocker, proxy, offline.
- * Anchored to Clerk's `/npm/@clerk/` script path so loader misconfiguration
- * errors (bad publishable key, missing globals after load) still report.
- * Checked in `marketingBeforeSend` behind `event.tags?.kind === undefined` so
- * passive loads stay suppressed while interactive Sign In / Checkout clicks
- * stamped with `kind: 'auth_surface_failed'` survive.
+ * The Clerk UMD scripts (clerk.browser.js, ui.browser.js) were blocked,
+ * failed to fetch, or timed out from the Clerk Frontend API: ad blocker,
+ * proxy, offline, or stalled CDN. Anchored to Clerk's `/npm/@clerk/` script
+ * path so loader misconfiguration errors (bad publishable key, missing globals
+ * after load) still report. Checked in `marketingBeforeSend` behind
+ * `event.tags?.kind === undefined` so passive loads (`load-clerk-for-nav`)
+ * stay suppressed while interactive Sign In / Checkout clicks stamped with
+ * `kind: 'auth_surface_failed'` survive.
  */
-const CLERK_UMD_LOAD_NOISE = /^(?:Error: )?\[clerk\] failed to load https:\/\/[^\s]+\/npm\/@clerk\//;
+const CLERK_UMD_LOAD_NOISE = /^(?:(?:Error|TimeoutError): )?\[clerk\] (?:failed to load|timed out loading) https:\/\/[^\s]+\/npm\/@clerk\//;
 
 /** Sentry's own hashed SDK chunk — infrastructure, never evidence of our code. */
 const SENTRY_CHUNK_FRAME = /\/assets\/sentry-[A-Za-z0-9_-]+\.js/;
