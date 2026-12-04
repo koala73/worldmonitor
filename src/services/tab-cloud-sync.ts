@@ -163,8 +163,41 @@ function parseSent(value: unknown): Record<string, SentWrite> {
   return sent;
 }
 
+/**
+ * Tombstones queued by the lazy facade for an account that signed out before
+ * the driver finished loading, retained in memory until durably persisted into
+ * `META_KEY` via `saveTabSyncMeta`.
+ */
+const pendingTombstonesByAccount = new Map<string, Set<string>>();
+
+function queuePendingTombstones(account: string, tabIds: readonly string[]): void {
+  if (!account || tabIds.length === 0) return;
+  let set = pendingTombstonesByAccount.get(account);
+  if (!set) {
+    set = new Set();
+    pendingTombstonesByAccount.set(account, set);
+  }
+  for (const id of tabIds) set.add(id);
+}
+
 function saveTabSyncMeta(meta: TabSyncMeta): boolean {
-  return safeStorageSetChecked(META_KEY, JSON.stringify(meta));
+  const account = meta.userId;
+  const queued = account ? pendingTombstonesByAccount.get(account) : undefined;
+  const appliedIds: string[] = [];
+  if (queued && queued.size > 0) {
+    for (const tabId of queued) {
+      if ((meta.base[tabId] || meta.sent?.[tabId]) && !meta.tombstones.includes(tabId)) {
+        meta.tombstones.push(tabId);
+      }
+      appliedIds.push(tabId);
+    }
+  }
+  const ok = safeStorageSetChecked(META_KEY, JSON.stringify(meta));
+  if (ok && account && queued && appliedIds.length > 0) {
+    for (const id of appliedIds) queued.delete(id);
+    if (queued.size === 0) pendingTombstonesByAccount.delete(account);
+  }
+  return ok;
 }
 
 /**
@@ -822,19 +855,14 @@ export function signOutTabSync(
   if (leaverAccount && snapshot?.pendingDeletes && snapshot.pendingDeletes.length > 0) {
     const metaRead = safeStorageGetChecked(META_KEY);
     const meta = metaRead.ok ? parseTabSyncMeta(metaRead.value) : null;
-    if (
+    const alreadyDeparted = Boolean(
       meta
-      && meta.userId === leaverAccount
-      && !(current && markerAccount(current) === leaverAccount && meta.departed?.includes(current))
-    ) {
-      let changed = false;
-      for (const tabId of snapshot.pendingDeletes) {
-        if ((meta.base[tabId] || meta.sent?.[tabId]) && !meta.tombstones.includes(tabId)) {
-          meta.tombstones.push(tabId);
-          changed = true;
-        }
-      }
-      if (changed) saveTabSyncMeta(meta);
+      && current
+      && markerAccount(current) === leaverAccount
+      && meta.departed?.includes(current),
+    );
+    if (!alreadyDeparted) {
+      queuePendingTombstones(leaverAccount, snapshot.pendingDeletes);
     }
   }
 
@@ -844,6 +872,16 @@ export function signOutTabSync(
     const earlier = recordDepartures([], host, snapshot?.storedTabs);
     if (!(earlier.left === 0 && recordDeparture(leaver, host, snapshot?.storedTabs))) {
       gone = recordDepartures([leaver], host, snapshot?.storedTabs);
+    }
+  }
+  // If departure recording did not write META_KEY for `leaverAccount` (e.g.
+  // already marked departed or no leaver), still try to flush any queued
+  // tombstones durably; if storage refuses, they stay in memory for retry.
+  if (leaverAccount && (pendingTombstonesByAccount.get(leaverAccount)?.size ?? 0) > 0) {
+    const metaRead = safeStorageGetChecked(META_KEY);
+    const meta = metaRead.ok ? parseTabSyncMeta(metaRead.value) : null;
+    if (meta && meta.userId === leaverAccount) {
+      saveTabSyncMeta(meta);
     }
   }
   // Signed out now, unless the departure is neither recorded nor waiting.
@@ -865,6 +903,7 @@ export function __resetTabSyncForTests(): void {
   departed = [];
   settledAccount = undefined;
   pageTabsAccount = null;
+  pendingTombstonesByAccount.clear();
 }
 
 export function isTabSyncActive(): boolean {

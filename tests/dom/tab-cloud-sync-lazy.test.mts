@@ -290,4 +290,58 @@ describe('tab-cloud-sync-lazy race guards', () => {
     expect(savedMeta.tombstones).toContain('tab-del');
     expect(savedMeta.departed).toContain('user-a#1');
   });
+
+  it('retains pending departure tombstones in memory when META_KEY write fails and flushes them on retry', async () => {
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const signedInKey = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+
+    localStorage.setItem(signedInKey, 'user-a#1');
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: { 'tab-1': { version: 1, hash: 'h1' }, 'tab-del': { version: 1, hash: 'h2' } },
+      tombstones: [],
+      carried: {},
+    }));
+
+    const driver = await import('@/services/tab-cloud-sync');
+    driver.__resetTabSyncForTests();
+
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    let failMetaWrites = true;
+    const setItemSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((
+      key: string,
+      value: string,
+    ) => {
+      if (failMetaWrites && key === metaKey) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return origSetItem(key, value);
+    });
+
+    try {
+      const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+      driver.signOutTabSync(host, 'user-a', {
+        capturedMarker: 'user-a#1',
+        pendingDeletes: ['tab-del'],
+      });
+
+      // First write failed; tombstones are not yet persisted.
+      const beforeRetry = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as { tombstones?: string[] };
+      expect(beforeRetry.tombstones).toEqual([]);
+
+      // Storage recovers; retrying sign-out flushes both the departure and retained tombstone.
+      failMetaWrites = false;
+      driver.signOutTabSync(host, 'user-a', { capturedMarker: 'user-a#1' });
+
+      const afterRetry = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as {
+        tombstones?: string[];
+        departed?: string[];
+      };
+      expect(afterRetry.tombstones).toContain('tab-del');
+      expect(afterRetry.departed).toContain('user-a#1');
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
 });

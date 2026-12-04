@@ -332,16 +332,25 @@ function hydrateDirtyKeysFromStorage(userId: string): void {
   }
 }
 
+let _pendingSignInMetadataUserId: string | null = null;
+
 /**
  * Claim dirty-key ownership for `userId` synchronously before awaiting async
  * pre-sign-in work (such as loading the lazy tab-sync driver), so preference
  * writes made during that wait are persisted under `userId` and survive cloud
- * reconciliation. If a different account was active, retires it first without
+ * reconciliation. Uploads stay blocked until `onSignIn` initializes `userId`'s
+ * account metadata (so a slow import can never POST with a prior account's
+ * sync version). If a different account was active, retires it first without
  * overwriting `wm-last-signed-in-as`.
  */
 export function prepareSignInDirtyKeyOwnership(userId: string): void {
   if (!isEnabled()) return;
   if (_dirtyKeysUserId !== null && _dirtyKeysUserId !== userId) onSignOut();
+  if (_debounceTimer !== null) {
+    clearTimeout(_debounceTimer);
+    _debounceTimer = null;
+  }
+  _pendingSignInMetadataUserId = userId;
   hydrateDirtyKeysFromStorage(userId);
 }
 
@@ -1424,7 +1433,9 @@ export function onSignIn(
   // Establish dirty-key ownership synchronously. Preference writes may happen
   // while this sign-in waits behind an older queued writer; hydrating inside
   // the queued callback would then clear those new edits or attribute them to
-  // the previous account.
+  // the previous account. Account metadata is now initialized for `userId`, so
+  // deferred uploads may proceed.
+  _pendingSignInMetadataUserId = null;
   hydrateDirtyKeysFromStorage(userId);
 
   return runSignInAttempt({
@@ -1487,6 +1498,7 @@ export function onSignOut(): void {
   _dirtyKeys.clear();
   if (!preservePersistedDirtyKeys) persistDirtyKeys();
   _dirtyKeysUserId = null;
+  _pendingSignInMetadataUserId = null;
   // Skipped values belong to the account signing out; never apply them later.
   _skippedCloudKeys.clear();
 
@@ -1502,6 +1514,7 @@ export function onSignOut(): void {
  * arrived after this pass captured its snapshot.
  */
 async function performUploadNow(variant: string): Promise<'completed' | 'retry-deferred' | 'stopped'> {
+  if (_pendingSignInMetadataUserId !== null) return 'stopped';
   // Capture the auth generation at entry. If sign-out / user-switch happens
   // while we're awaiting fetch, the generation guard on any 503 retry below
   // will detect it and abort the scheduled retry. We do NOT increment the
@@ -1632,6 +1645,7 @@ function uploadNow(variant: string): Promise<void> {
 }
 
 function schedulePrefUpload(variant: string): void {
+  if (_pendingSignInMetadataUserId !== null) return;
   setState('pending');
   if (_debounceTimer !== null) clearTimeout(_debounceTimer);
   _debounceTimer = setTimeout(async () => {
