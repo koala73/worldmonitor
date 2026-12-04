@@ -2420,6 +2420,55 @@ export class App {
     };
   }
 
+  private checkoutLoadRetryBanner: HTMLElement | null = null;
+
+  private dismissCheckoutLoadRetryBanner(): void {
+    this.checkoutLoadRetryBanner?.remove();
+    this.checkoutLoadRetryBanner = null;
+  }
+
+  private showCheckoutLoadRetryBanner(): void {
+    this.dismissCheckoutLoadRetryBanner();
+    const banner = document.createElement('div');
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:10050;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;background:var(--surface-elevated,#14171d);border:1px solid var(--border-subtle,#2b313c);color:var(--text-primary,#f3f4f6);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.45)';
+    const msg = document.createElement('span');
+    msg.textContent = 'Could not load checkout. Your selection is saved.';
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.textContent = 'Retry checkout';
+    retryBtn.style.cssText = 'padding:4px 10px;border-radius:5px;border:none;background:var(--accent-primary,#22c55e);color:#041008;font-weight:600;cursor:pointer';
+    retryBtn.addEventListener('click', () => {
+      this.dismissCheckoutLoadRetryBanner();
+      this.resumePendingCheckoutSafely();
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Dismiss');
+    closeBtn.textContent = '×';
+    closeBtn.style.cssText = 'padding:0 4px;border:none;background:transparent;color:inherit;font-size:16px;cursor:pointer;opacity:.7';
+    closeBtn.addEventListener('click', () => this.dismissCheckoutLoadRetryBanner());
+    banner.append(msg, retryBtn, closeBtn);
+    document.body.appendChild(banner);
+    this.checkoutLoadRetryBanner = banner;
+  }
+
+  private resumePendingCheckoutSafely(): void {
+    this.dismissCheckoutLoadRetryBanner();
+    void import('@/services/checkout')
+      .then(({ resumePendingCheckout }) => {
+        if (this.state.isDestroyed) return;
+        return resumePendingCheckout({
+          openAuth: () => this.state.authModal?.open(),
+        });
+      })
+      .catch((err) => {
+        console.error('[Checkout] Failed to load checkout module:', err);
+        if (this.state.isDestroyed || !loadPendingCheckoutIntent()) return;
+        this.showCheckoutLoadRetryBanner();
+      });
+  }
+
   /** Sync dashboard tabs with the signed-in account (#11141). */
   private startDashboardTabSync(userId: string): Promise<void> {
     // Runs on a sign-in, before cloud-prefs records it: panel values skipped
@@ -2765,6 +2814,13 @@ export class App {
 
       if (userId !== null && userId !== _prevUserId) {
         const handoffGeneration = ++_convexWatchHandoffGeneration;
+        if (_prevUserId !== null) {
+          // Direct A -> B switch: retire A's cloud-prefs session synchronously
+          // (flushing any pending A edits and clearing A's cached token and
+          // dirty-key owner) before awaiting the lazy tab-sync chunk, so edits
+          // made while tab sync loads can never flush under A's token.
+          cloudPrefsSignOut();
+        }
         // The token fences a LATE completion from a previous attempt for the
         // same account (sign-in A -> sign-out -> sign-in A): the queue settles
         // that stale attempt before this one runs, and an id-only guard would
@@ -2949,14 +3005,7 @@ export class App {
           })();
         }
         if (loadPendingCheckoutIntent()) {
-          void import('@/services/checkout')
-            .then(({ resumePendingCheckout }) => {
-              if (this.state.isDestroyed) return;
-              return resumePendingCheckout({
-                openAuth: () => this.state.authModal?.open(),
-              });
-            })
-            .catch(() => {});
+          this.resumePendingCheckoutSafely();
         }
         void this.resumeBillingPortal();
       } else if (userId === null && _prevUserId !== null) {
@@ -3096,14 +3145,7 @@ export class App {
     if (pendingCheckout) {
       // Checkout intent from /pro page redirect. Resume immediately if
       // already authenticated, otherwise the auth callback handles it.
-      void import('@/services/checkout')
-        .then(({ resumePendingCheckout }) => {
-          if (this.state.isDestroyed) return;
-          return resumePendingCheckout({
-            openAuth: () => this.state.authModal?.open(),
-          });
-        })
-        .catch(() => {});
+      this.resumePendingCheckoutSafely();
     }
     // Payment-email fallback (/dashboard?billing=portal): open the portal
     // now if signed in, else after the sign-in the auth listener observes.
@@ -3783,6 +3825,7 @@ export class App {
     this.webMcpController = null;
     this.tierPreferenceHandoff.clear();
     this.pendingPreferenceHandoffGeneration = undefined;
+    this.dismissCheckoutLoadRetryBanner();
     stopTabSync();
     this.viewportHydrationReady = false;
     this.viewportHydrationReadyAt = 0;

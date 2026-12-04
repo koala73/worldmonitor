@@ -393,7 +393,11 @@ let pageTabsAccount: string | null = null;
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
 /** The layout has loaded its tabs from storage: they are the stored state's account's. */
-export function notePageTabsLoaded(): void {
+export function notePageTabsLoaded(capturedOwner?: string | null): void {
+  if (capturedOwner !== undefined) {
+    pageTabsAccount = capturedOwner;
+    return;
+  }
   const stored = safeStorageGetChecked(META_KEY);
   const owner = stored.ok ? parseTabSyncMeta(stored.value)?.userId : undefined;
   if (owner || !stored.ok) {
@@ -435,13 +439,19 @@ function readDeparted(): string[] | null {
  * that cannot be recorded yet keeps its place, and so do those after it.
  * `left` counts the waiting ones; `saved` is whether the list was stored.
  */
-function recordDepartures(add: readonly string[], host: TabSyncHost | undefined): { left: number; saved: boolean } {
+type StoredTabsSnapshot = ReturnType<typeof readStoredTabs>;
+
+function recordDepartures(
+  add: readonly string[],
+  host: TabSyncHost | undefined,
+  storedOverride?: StoredTabsSnapshot,
+): { left: number; saved: boolean } {
   const waiting = readDeparted();
   if (waiting === null) return { left: add.length || 1, saved: false };
   const all = [...new Set([...waiting, ...add])];
   const left: string[] = [];
   for (const leaver of all) {
-    if (left.length > 0 || !recordDeparture(leaver, host)) left.push(leaver);
+    if (left.length > 0 || !recordDeparture(leaver, host, storedOverride)) left.push(leaver);
   }
   const saved = safeStorageSetChecked(DEPARTED_KEY, left.length > 0 ? JSON.stringify(left) : '');
   // The page keeps its own copy only when storage could not: a stored list
@@ -690,7 +700,12 @@ export function stopTabSync(): void {
  * switch leaves them out of the next account, where tabs made later
  * (while signed out) still go.
  */
-function unpushedOf(host: TabSyncHost | undefined, meta: TabSyncMeta, leaverOwnsState = true): string[] | null {
+function unpushedOf(
+  host: TabSyncHost | undefined,
+  meta: TabSyncMeta,
+  leaverOwnsState = true,
+  storedOverride?: StoredTabsSnapshot,
+): string[] | null {
   let local: TabsState | null;
   try {
     local = host?.captureTabs() ?? null;
@@ -704,7 +719,7 @@ function unpushedOf(host: TabSyncHost | undefined, meta: TabSyncMeta, leaverOwns
   // unpushed: its stored copy can lag the screen, and a synced tab held back
   // is skipped by the merge. On another account's state that tab may be
   // that account's synced tab, so only tabs that differ from it count.
-  const read = readStoredTabs();
+  const read = storedOverride ?? readStoredTabs();
   // Storage that cannot be read leaves the answer unknown.
   if (!read.ok) return null;
   const stored = read.state;
@@ -748,12 +763,16 @@ function unpushedIn(local: TabsState, meta: TabSyncMeta): string[] {
  * Returns false when the tabs could not be read or the marks not stored,
  * so the caller tries again.
  */
-function recordDeparture(marker: string, host: TabSyncHost | undefined): boolean {
+function recordDeparture(
+  marker: string,
+  host: TabSyncHost | undefined,
+  storedOverride?: StoredTabsSnapshot,
+): boolean {
   const leaver = markerAccount(marker);
   const read = safeStorageGetChecked(META_KEY);
   if (!read.ok) return false;
   const meta = parseTabSyncMeta(read.value) ?? emptyTabSyncMeta(null);
-  const found = unpushedOf(host, meta, meta.userId === leaver);
+  const found = unpushedOf(host, meta, meta.userId === leaver, storedOverride);
   if (!found) return false;
   const foreign = { ...(meta.foreign ?? {}) };
   const unpushed = found.filter((id) => !foreign[id]);
@@ -779,7 +798,11 @@ function recordDeparture(marker: string, host: TabSyncHost | undefined): boolean
  * made or edited from now on go to whichever account signs in next, while
  * this account's unpushed work stays held for it.
  */
-export function signOutTabSync(host: TabSyncHost, userId?: string | null): void {
+export function signOutTabSync(
+  host: TabSyncHost,
+  userId?: string | null,
+  storedOverride?: StoredTabsSnapshot,
+): void {
   stopTabSync();
   settledAccount = null;
   const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
@@ -789,8 +812,10 @@ export function signOutTabSync(host: TabSyncHost, userId?: string | null): void 
   let gone = { left: 0, saved: true };
   if (leaver) {
     // Earlier departures first: their marks decide which tabs are still this account's.
-    const earlier = recordDepartures([], host);
-    if (!(earlier.left === 0 && recordDeparture(leaver, host))) gone = recordDepartures([leaver], host);
+    const earlier = recordDepartures([], host, storedOverride);
+    if (!(earlier.left === 0 && recordDeparture(leaver, host, storedOverride))) {
+      gone = recordDepartures([leaver], host, storedOverride);
+    }
   }
   // Signed out now, unless the departure is neither recorded nor waiting.
   if (gone.left === 0 || gone.saved) safeStorageSet(SIGNED_IN_KEY, '');

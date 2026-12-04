@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TabsState } from '@/services/tab-store';
+import type { TabSyncHost } from '@/services/tab-cloud-sync';
+
+function makeTab(id: string, name: string): TabsState['tabs'][number] {
+  return {
+    id,
+    name,
+    panelOrder: ['politics'],
+    panelSettings: { politics: { name: 'Politics', enabled: true, priority: 1 } },
+    bottomSet: [],
+  };
+}
+
+function makeHost(getState: () => TabsState | null): TabSyncHost {
+  return {
+    captureTabs: () => getState(),
+    applyTabs: () => true,
+    currentPanelSettings: () => ({}),
+    defaultTabName: () => 'Default',
+    defaultPanelOrder: () => ['politics'],
+    newTabId: () => 'tab-new',
+  };
+}
+
+describe('tab-cloud-sync-lazy race guards', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+  });
+
+  it('replays tab deletes made while the first tab-cloud-sync import is still pending', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const calls: string[] = [];
+    const fakeRuntime = {
+      notePageTabsLoaded: vi.fn(),
+      notifyTabsChangedLocally: vi.fn(() => { calls.push('notify'); }),
+      recordTabDeleted: vi.fn((tabId: string) => { calls.push(`delete:${tabId}`); }),
+      prepareTabSyncSignIn: vi.fn(() => {
+        calls.push('prepare');
+        return { willSync: true };
+      }),
+      startTabSync: vi.fn(() => { calls.push('start'); }),
+      stopTabSync: vi.fn(() => { calls.push('stop'); }),
+      signOutTabSync: vi.fn(),
+    };
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return fakeRuntime;
+    });
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+
+    const startPromise = lazy.startTabSyncForUser({
+      userId: 'user-a',
+      cloudSyncEnabled: true,
+      host,
+      onSyncReady: () => { calls.push('ready'); },
+      onSyncDisabledOrStopped: () => { calls.push('disabled'); },
+      isCurrent: () => true,
+    });
+
+    // User deletes a synced tab and edits another while the chunk is loading.
+    lazy.recordTabDeleted('tab-deleted-during-load');
+    lazy.recordTabDeleted('tab-deleted-during-load');
+    lazy.notifyTabsChangedLocally();
+
+    releaseImport();
+    await startPromise;
+
+    expect(calls).toEqual([
+      'prepare',
+      'delete:tab-deleted-during-load',
+      'ready',
+      'start',
+      'notify',
+    ]);
+  });
+
+  it('captures the departing account tab state before awaiting the lazy import', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const captureBox: { value: TabsState | null } = { value: null };
+    const calls: string[] = [];
+    const fakeRuntime = {
+      notePageTabsLoaded: vi.fn(),
+      notifyTabsChangedLocally: vi.fn(),
+      recordTabDeleted: vi.fn(),
+      prepareTabSyncSignIn: vi.fn(() => {
+        calls.push('prepare-next');
+        return { willSync: true };
+      }),
+      startTabSync: vi.fn(() => { calls.push('start-next'); }),
+      stopTabSync: vi.fn(),
+      signOutTabSync: vi.fn((host: TabSyncHost) => {
+        calls.push('signOut');
+        captureBox.value = host.captureTabs();
+      }),
+    };
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return fakeRuntime;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    localStorage.setItem(`worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`, 'user-prev#1');
+
+    let liveTabs: TabsState = {
+      activeTabId: 'tab-prev',
+      tabs: [makeTab('tab-prev', 'Prev Account Tab')],
+    };
+    const host = makeHost(() => liveTabs);
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    lazy.signOutTabSync(host);
+
+    // Visitor creates a new tab while signed out before the chunk finishes loading,
+    // and even signs in as user-next before the import resolves.
+    liveTabs = {
+      activeTabId: 'tab-visitor',
+      tabs: [makeTab('tab-prev', 'Prev Account Tab'), makeTab('tab-visitor', 'Signed-Out Work')],
+    };
+    const nextSignIn = lazy.startTabSyncForUser({
+      userId: 'user-next',
+      cloudSyncEnabled: true,
+      host,
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => true,
+    });
+
+    releaseImport();
+    await nextSignIn;
+    await lazy.__flushPendingTabSyncDepartureForTests();
+
+    expect(calls).toEqual(['signOut', 'prepare-next', 'start-next']);
+    expect(captureBox.value?.tabs.map((t) => t.id)).toEqual(['tab-prev']);
+  });
+
+  it('captures page tab owner when notePageTabsLoaded runs before another window switches accounts', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const noteCalls: Array<string | null | undefined> = [];
+    const fakeRuntime = {
+      notePageTabsLoaded: vi.fn((owner?: string | null) => { noteCalls.push(owner); }),
+      notifyTabsChangedLocally: vi.fn(),
+      recordTabDeleted: vi.fn(),
+      prepareTabSyncSignIn: vi.fn(() => ({ willSync: true })),
+      startTabSync: vi.fn(),
+      stopTabSync: vi.fn(),
+      signOutTabSync: vi.fn(),
+    };
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return fakeRuntime;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+    localStorage.setItem(metaKey, JSON.stringify({ userId: 'user-a', base: {}, tombstones: [], carried: {} }));
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    lazy.notePageTabsLoaded();
+
+    // Another window switches accounts and overwrites META_KEY before our chunk loads.
+    localStorage.setItem(metaKey, JSON.stringify({ userId: 'user-b', base: {}, tombstones: [], carried: {} }));
+
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+    const startPromise = lazy.startTabSyncForUser({
+      userId: 'user-b',
+      cloudSyncEnabled: true,
+      host,
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => true,
+    });
+
+    releaseImport();
+    await startPromise;
+
+    expect(noteCalls).toEqual(['user-a']);
+  });
+});

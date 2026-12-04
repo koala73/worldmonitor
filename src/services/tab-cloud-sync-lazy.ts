@@ -8,6 +8,7 @@
  */
 
 import { SITE_VARIANT } from '@/config/variant';
+import { readStoredTabs, type TabsState } from '@/services/tab-store';
 import { safeStorageGetChecked } from '@/utils/safe-storage';
 import type { TabSyncHost } from './tab-cloud-sync';
 import {
@@ -18,11 +19,57 @@ import {
 
 export type { TabSyncHost };
 
+const META_KEY = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
 const SIGNED_IN_KEY = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+/** Must match `UNKNOWN_ACCOUNT` in `tab-cloud-sync.ts`. */
+const UNKNOWN_ACCOUNT = '\u0000unknown';
 
 let loadPromise: Promise<TabCloudSyncRuntime> | null = null;
-let pageTabsLoaded = false;
+let pageTabsOwnerCaptured = false;
+let capturedPageTabsOwner: string | null = null;
 let authGeneration = 0;
+let pendingSignInGen: number | null = null;
+let pendingDeletedTabIds: string[] = [];
+let pendingLocalChangeGen: number | null = null;
+let pendingDeparture: Promise<void> | null = null;
+
+function markerAccount(marker: string | null): string {
+  if (!marker) return '';
+  const at = marker.lastIndexOf('#');
+  return at < 0 ? marker : marker.slice(0, at);
+}
+
+/**
+ * Snapshot which account owns the tabs the layout just loaded from storage,
+ * mirroring `tab-cloud-sync.ts#notePageTabsLoaded` without importing the
+ * driver chunk. Replayed verbatim once the chunk loads so another window
+ * switching accounts in the meantime cannot overwrite this page's owner.
+ */
+function readCurrentPageTabsOwner(): string | null {
+  const stored = safeStorageGetChecked(META_KEY);
+  if (!stored.ok) return UNKNOWN_ACCOUNT;
+  if (stored.value) {
+    try {
+      const parsed: unknown = JSON.parse(stored.value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const userId = (parsed as { userId?: unknown }).userId;
+        if (typeof userId === 'string' && userId.length > 0) return userId;
+      }
+    } catch { /* unparseable meta falls through to signed-in marker */ }
+  }
+  const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
+  return signedIn.ok ? markerAccount(signedIn.value) || null : UNKNOWN_ACCOUNT;
+}
+
+function cloneTabsState(state: TabsState): TabsState {
+  return JSON.parse(JSON.stringify(state)) as TabsState;
+}
+
+function clearPendingSignInMutations(): void {
+  pendingSignInGen = null;
+  pendingDeletedTabIds = [];
+  pendingLocalChangeGen = null;
+}
 
 function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
   const loaded = getLoadedTabCloudSyncRuntime();
@@ -31,7 +78,7 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
     loadPromise = import('./tab-cloud-sync')
       .then((mod) => {
         registerTabCloudSyncRuntime(mod);
-        if (pageTabsLoaded) mod.notePageTabsLoaded();
+        if (pageTabsOwnerCaptured) mod.notePageTabsLoaded(capturedPageTabsOwner);
         return mod;
       })
       .catch((err) => {
@@ -43,20 +90,34 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
 }
 
 export function notePageTabsLoaded(): void {
-  pageTabsLoaded = true;
-  getLoadedTabCloudSyncRuntime()?.notePageTabsLoaded();
+  const loaded = getLoadedTabCloudSyncRuntime();
+  if (loaded) {
+    loaded.notePageTabsLoaded();
+    return;
+  }
+  pageTabsOwnerCaptured = true;
+  capturedPageTabsOwner = readCurrentPageTabsOwner();
 }
 
 export function notifyTabsChangedLocally(): void {
+  if (pendingSignInGen === authGeneration) {
+    pendingLocalChangeGen = authGeneration;
+    return;
+  }
   getLoadedTabCloudSyncRuntime()?.notifyTabsChangedLocally();
 }
 
 export function recordTabDeleted(tabId: string): void {
+  if (pendingSignInGen === authGeneration) {
+    if (!pendingDeletedTabIds.includes(tabId)) pendingDeletedTabIds.push(tabId);
+    return;
+  }
   getLoadedTabCloudSyncRuntime()?.recordTabDeleted(tabId);
 }
 
 export function stopTabSync(): void {
   authGeneration += 1;
+  clearPendingSignInMutations();
   getLoadedTabCloudSyncRuntime()?.stopTabSync();
 }
 
@@ -74,18 +135,41 @@ export async function startTabSyncForUser(options: {
   isCurrent: () => boolean;
 }): Promise<void> {
   const gen = ++authGeneration;
+  clearPendingSignInMutations();
+  pendingSignInGen = gen;
+
+  if (pendingDeparture) {
+    await pendingDeparture;
+    if (gen !== authGeneration || !options.isCurrent()) {
+      if (pendingSignInGen === gen) clearPendingSignInMutations();
+      return;
+    }
+  }
+
   let mod: TabCloudSyncRuntime;
   try {
     mod = await loadTabCloudSync();
   } catch (err) {
     console.warn('[tab-sync] Failed to load tab-cloud-sync chunk:', err);
+    if (pendingSignInGen === gen) clearPendingSignInMutations();
     if (gen === authGeneration && options.isCurrent()) {
       options.onSyncDisabledOrStopped();
     }
     return;
   }
-  if (gen !== authGeneration || !options.isCurrent()) return;
+  if (gen !== authGeneration || !options.isCurrent()) {
+    if (pendingSignInGen === gen) clearPendingSignInMutations();
+    return;
+  }
+
+  const queuedDeletes = pendingSignInGen === gen ? pendingDeletedTabIds.splice(0) : [];
+  const hadLocalChange = pendingLocalChangeGen === gen;
+  if (pendingSignInGen === gen) clearPendingSignInMutations();
+
   const { willSync } = mod.prepareTabSyncSignIn(options.userId, options.cloudSyncEnabled, options.host);
+  for (const tabId of queuedDeletes) {
+    mod.recordTabDeleted(tabId);
+  }
   if (!willSync) {
     mod.stopTabSync();
     options.onSyncDisabledOrStopped();
@@ -93,29 +177,67 @@ export async function startTabSyncForUser(options: {
   }
   options.onSyncReady();
   mod.startTabSync(options.userId, options.host, options.onSyncDisabledOrStopped);
+  if (hadLocalChange) {
+    mod.notifyTabsChangedLocally();
+  }
 }
 
 /**
  * Record a departure on sign-out or initial signed-out settle.
  * Anonymous visits with no prior signed-in marker stay zero-cost (never load
- * the chunk).
+ * the chunk). When the chunk is not yet loaded, captures the departing
+ * account's tab state synchronously before awaiting the dynamic import so
+ * edits made while loading are never attributed to the previous account.
  */
 export function signOutTabSync(host: TabSyncHost, userId?: string | null): void {
-  const gen = ++authGeneration;
+  authGeneration += 1;
+  clearPendingSignInMutations();
+
   const loaded = getLoadedTabCloudSyncRuntime();
-  if (loaded) {
+  if (loaded && !pendingDeparture) {
     loaded.signOutTabSync(host, userId);
     return;
   }
+
   const stored = safeStorageGetChecked(SIGNED_IN_KEY);
   const hasMarker = !stored.ok || Boolean(stored.value);
   if (!userId && !hasMarker) return;
-  void loadTabCloudSync()
-    .then((mod) => {
-      if (gen !== authGeneration) return;
-      mod.signOutTabSync(host, userId);
-    })
-    .catch((err) => {
+
+  let capturedLocal: TabsState | null = null;
+  let captureThrew = false;
+  try {
+    const live = host.captureTabs();
+    capturedLocal = live ? cloneTabsState(live) : null;
+  } catch {
+    captureThrew = true;
+  }
+  const capturedStored = !capturedLocal && !captureThrew ? readStoredTabs() : undefined;
+  const frozenHost: TabSyncHost = {
+    ...host,
+    captureTabs: () => {
+      if (captureThrew) throw new Error('Tab capture failed at departure');
+      return capturedLocal;
+    },
+  };
+
+  const prev = pendingDeparture;
+  const departureTask = (async () => {
+    if (prev) await prev;
+    try {
+      const mod = await loadTabCloudSync();
+      mod.signOutTabSync(frozenHost, userId, capturedStored);
+    } catch (err) {
       console.warn('[tab-sync] Failed to load tab-cloud-sync for sign-out:', err);
-    });
+    }
+  })();
+
+  const tracked: Promise<void> = departureTask.finally(() => {
+    if (pendingDeparture === tracked) pendingDeparture = null;
+  });
+  pendingDeparture = tracked;
+}
+
+/** Test seam: wait for any queued lazy departure to finish. */
+export function __flushPendingTabSyncDepartureForTests(): Promise<void> {
+  return pendingDeparture ?? Promise.resolve();
 }

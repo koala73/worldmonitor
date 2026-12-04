@@ -2,9 +2,10 @@
 // Uphill edge metrics: bundled size of every tracked Vercel Edge API function.
 //
 // Reuses `listEdgeFunctionEntries` from scripts/check-edge-function-bundles.mjs
-// so the scoreboard tracks the exact same deployment inventory as CI. Minified
-// raw and gzip sizes surface functions approaching Vercel's Edge bundle ceiling
-// (e.g. api/mcp) and cold-start regressions on hot endpoints like api/bootstrap.
+// with its default full tracked inventory (including top-level TS Edge routes
+// like api/ask.ts, not just the legacy CI allowlist). Minified raw and gzip
+// sizes surface functions approaching Vercel's Edge bundle ceiling (e.g.
+// api/mcp) and cold-start regressions on hot endpoints like api/bootstrap.
 
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
@@ -19,7 +20,7 @@ if (!out) {
 }
 
 const root = process.cwd();
-const entries = listEdgeFunctionEntries(root, { caller: 'ci' });
+const entries = listEdgeFunctionEntries(root);
 if (entries.length === 0) {
   console.error('edge: no tracked edge function entrypoints found.');
   process.exit(1);

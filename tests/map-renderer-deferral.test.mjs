@@ -216,7 +216,7 @@ describe('map renderer deferral boundary', () => {
       'DeckGLMap graph should traverse @/-aliased transitive imports, not only direct relative imports',
     );
     assert.ok(
-      imports.has('./feeds'),
+      imports.has('./feeds-meta'),
       'DeckGLMap graph should resolve @/config and traverse its relative re-export edges',
     );
   });

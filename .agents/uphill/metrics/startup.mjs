@@ -24,6 +24,22 @@ const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
 function ensureDistBuilt() {
   if (existsSync(path.join(DIST_DIR, 'dashboard.html'))) return;
+  const candidates = ['.', 'pro-test']
+    .flatMap((dir) => ['.env', '.env.local', '.env.production', '.env.production.local'].map((name) => path.join(dir, name)))
+    .filter((file) => existsSync(file));
+  const tracked = new Set(
+    candidates.length === 0
+      ? []
+      : execFileSync('git', ['ls-files', '--', ...candidates], { encoding: 'utf8' }).split('\n').filter(Boolean),
+  );
+  const envFiles = candidates.filter((file) => !tracked.has(file));
+  if (envFiles.length > 0) {
+    console.error(
+      `startup: ${envFiles.join(', ')} present. The fallback Vite build would not match CI. ` +
+        'Run from an env-clean checkout or pre-build dist/dashboard.html.',
+    );
+    process.exit(2);
+  }
   const buildEnv = { ...process.env };
   for (const name of Object.keys(buildEnv)) {
     if (name.startsWith('VITE_')) delete buildEnv[name];
@@ -121,10 +137,13 @@ try {
       try { parsed = new URL(url); } catch { return route.abort(); }
       if (parsed.pathname.startsWith('/api/')) {
         apiRequestCount += 1;
+        const body = parsed.pathname === '/api/bootstrap'
+          ? { data: {}, timestamps: {}, missing: [] }
+          : { ok: true, data: {}, categories: {}, items: [] };
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ ok: true, data: {}, categories: {}, items: [] }),
+          body: JSON.stringify(body),
         });
       }
       if (url.startsWith(origin) || url.startsWith('data:') || url.startsWith('blob:')) {
