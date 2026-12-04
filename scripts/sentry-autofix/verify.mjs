@@ -11,8 +11,8 @@
 // test code has. Results go to <out>/verify.json and the logs to
 // <out>/verify-*.log, which the report quotes; nothing here prints patch content, because the run log is public.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMainModule } from '../lib/main-module.mjs';
 import { asTestUser, isSupportedTest, run, testCommands } from './run-tests.mjs';
@@ -38,6 +38,7 @@ export const FORBIDDEN = Object.freeze([
   /(?:^|\/)[^/]*sentry[^/]*$/iu,
   /(?:^|\/)\.env/u,
   /^src\/generated\//u,
+  /(?:^|\/)[^/]*\.generated\.[^/]+$/u,
 ]);
 
 // Source changes must be product code. Everything the test legs execute (the runners, select-related-tests and
@@ -152,6 +153,20 @@ function git(cwd, args, extraEnv = {}) {
   });
 }
 
+/** Files under `dir` (outside node_modules) that the base commit does not track: what the install generated. */
+export function untrackedFiles(dir, tracked) {
+  const found = [];
+  const walk = (relative) => {
+    for (const entry of readdirSync(join(dir, relative), { withFileTypes: true })) {
+      const path = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(path); }
+      else if (entry.isFile() && !tracked.has(path)) found.push(path);
+    }
+  };
+  walk('');
+  return found;
+}
+
 function extract(repo, base, dir) {
   mkdirSync(dir, { recursive: true });
   const archive = spawnSync('git', ['-C', repo, 'archive', '--format=tar', base], { maxBuffer: 1024 * 1024 * 1024, env: GIT_ENV });
@@ -217,22 +232,36 @@ export function main(argv = process.argv.slice(2)) {
   git(related, [...id, 'commit', '-q', '--no-verify', '-m', 'base']);
   const apply = (cwd, args) => git(cwd, ['apply', '--whitespace=nowarn', ...args, canonicalPath], { GIT_CEILING_DIRECTORIES: values.dir });
   try {
-    apply(trees.red.dir, gate.testFiles.map((path) => `--include=${path}`));
     apply(trees.green.dir, []);
     apply(related, gate.sourceFiles.map((path) => `--include=${path}`));
   } catch {
     return write({ status: 'rejected', stage: 'apply', reason: 'the patch does not apply to the base commit' });
   }
+  // The install runs in `red` before its tests are applied, so its postinstall output (gitignored generated files
+  // such as api/_inventory-facts.generated.js) comes from the base commit alone. Green and related get the same
+  // node_modules and generated files.
   const install = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], {
     cwd: trees.red.dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: INSTALL_TIMEOUT_MS,
   });
   writeFileSync(join(values.out, 'verify-install.log'), `${install.stdout ?? ''}${install.stderr ?? ''}`);
   if (install.status !== 0) return write({ status: 'error', stage: 'install', reason: 'npm ci failed on the base commit' });
+  const tracked = new Set(git(values.repo, ['ls-tree', '-r', '-z', '--name-only', values.base]).split('\0').filter(Boolean));
+  const generated = untrackedFiles(trees.red.dir, tracked);
   for (const name of ['green', 'related']) {
     // cp -a nests the install under a node_modules that already exists, which would leave that one's .bin first.
     const target = join(trees[name].dir, 'node_modules');
     if (existsSync(target)) return write({ status: 'rejected', stage: 'gate', reason: `the ${name} tree already has node_modules` });
     execFileSync('cp', ['-a', join(trees.red.dir, 'node_modules'), target]);
+    for (const path of generated) {
+      if (existsSync(join(trees[name].dir, path))) return write({ status: 'rejected', stage: 'gate', reason: `the patch writes ${path}, which the install generates` });
+      mkdirSync(dirname(join(trees[name].dir, path)), { recursive: true });
+      copyFileSync(join(trees.red.dir, path), join(trees[name].dir, path));
+    }
+  }
+  try {
+    apply(trees.red.dir, gate.testFiles.map((path) => `--include=${path}`));
+  } catch {
+    return write({ status: 'rejected', stage: 'apply', reason: 'the patch does not apply to the base commit' });
   }
   for (const { dir, user } of Object.values(trees)) {
     if (user) execFileSync('sudo', ['-n', 'chown', '-R', `${user}:`, dir]);

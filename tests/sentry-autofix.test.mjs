@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { attemptsFromLedger, isCandidate, selectCandidates, trimEvent } from '../scripts/sentry-autofix/select.mjs';
-import { gatePatch, judge, main as verifyMain, parsePatch } from '../scripts/sentry-autofix/verify.mjs';
+import { gatePatch, judge, main as verifyMain, parsePatch, untrackedFiles } from '../scripts/sentry-autofix/verify.mjs';
 import { asTestUser, testCommands } from '../scripts/sentry-autofix/run-tests.mjs';
 import { body, fence, patchStatus, readResult, reservation, title } from '../scripts/sentry-autofix/report.mjs';
 
@@ -224,7 +224,7 @@ describe('patch gate', () => {
       'scripts/data/sentry-convex-internal-probe-filters.txt', 'package.json', 'package-lock.json',
       '.github/workflows/test.yml', 'scripts/run-data-tests.mjs', 'scripts/sentry-autofix/verify.mjs',
       'vitest.dom.config.mts', 'tsconfig.json', '.env.local', 'node_modules/.bin/vitest', 'tests/node_modules/x.js',
-      'tests/package.json', '.gitignore', '.npmrc', '.nvmrc',
+      'tests/package.json', '.gitignore', '.npmrc', '.nvmrc', 'api/_inventory-facts.generated.js',
     ]) {
       assert.equal(gate(diff(path), diff('tests/a.test.mjs')).ok, false, path);
     }
@@ -293,6 +293,19 @@ describe('patch gate', () => {
       assert.equal(result.status, 'rejected');
       assert.equal(result.stage, 'gate');
       assert.match(result.reason, /tests\/a\.test\.mjs changes existing test lines/u);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('finds the files an install generated outside node_modules', () => {
+    const root = mkdtempSync(join(tmpdir(), 'autofix-gen-'));
+    try {
+      for (const path of ['api/a.js', 'api/_facts.generated.js', 'node_modules/x/index.js', 'docs/generated/stats.json']) {
+        mkdirSync(join(root, path, '..'), { recursive: true });
+        writeFileSync(join(root, path), '');
+      }
+      assert.deepEqual(untrackedFiles(root, new Set(['api/a.js'])).sort(), ['api/_facts.generated.js', 'docs/generated/stats.json']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
