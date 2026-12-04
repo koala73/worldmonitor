@@ -406,9 +406,8 @@ export class UnifiedSettings {
         return;
       }
 
-      const exportBtn = target.closest<HTMLButtonElement>('[data-download-account-data]');
-      if (exportBtn) {
-        void this.downloadAccountData(exportBtn);
+      if (target.closest('[data-download-account-data]')) {
+        void this.downloadAccountData();
         return;
       }
 
@@ -1954,16 +1953,27 @@ export class UnifiedSettings {
       <section class="account-data-zone" data-account-data>
         <h3 class="account-data-title">${escapeHtml(t('settings.account.dataExport.heading'))}</h3>
         <p class="account-data-desc">${escapeHtml(t('settings.account.dataExport.desc'))}</p>
-        <button type="button" class="account-data-btn" data-download-account-data>${escapeHtml(t('settings.account.dataExport.button'))}</button>
+        <button type="button" class="account-data-btn" data-download-account-data${this.accountDataBusy ? ' disabled' : ''}>${escapeHtml(this.accountDataButtonLabel())}</button>
       </section>
     `;
   }
 
-  private async downloadAccountData(button: HTMLButtonElement): Promise<void> {
+  private accountDataButtonLabel(): string {
+    return t(this.accountDataBusy ? 'settings.account.dataExport.preparing' : 'settings.account.dataExport.button');
+  }
+
+  /** Settings can be closed and reopened mid-download, so update whichever button is mounted now. */
+  private syncAccountDataButton(): void {
+    const button = this.overlay.querySelector<HTMLButtonElement>('[data-download-account-data]');
+    if (!button) return;
+    button.disabled = this.accountDataBusy;
+    button.textContent = this.accountDataButtonLabel();
+  }
+
+  private async downloadAccountData(): Promise<void> {
     if (this.accountDataBusy) return;
     this.accountDataBusy = true;
-    button.disabled = true;
-    button.textContent = t('settings.account.dataExport.preparing');
+    this.syncAccountDataButton();
     try {
       await downloadOwnAccountExport();
     } catch (err) {
@@ -1971,8 +1981,7 @@ export class UnifiedSettings {
       showToast(t('settings.account.dataExport.failed'));
     } finally {
       this.accountDataBusy = false;
-      button.disabled = false;
-      button.textContent = t('settings.account.dataExport.button');
+      this.syncAccountDataButton();
     }
   }
 

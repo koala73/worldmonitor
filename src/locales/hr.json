@@ -4980,7 +4980,7 @@
       }
     },
     "productAnalytics": "Analitika proizvoda",
-    "productAnalyticsDesc": "Bilježimo prikaze stranica i korištenje funkcija kako bismo vidjeli što funkcionira. Kada ste prijavljeni, događaji sadrže vašu ID računala i plan. Isključite ovo da zaustavite sve analitike proizvoda; prijavljeni račun čuva izbor na svakoj napravi."
+    "productAnalyticsDesc": "Bilježimo prikaze stranica i korištenje funkcija kako bismo vidjeli što funkcionira. Kada ste prijavljeni, događaji sadrže vaš ID računa i plan. Isključite ovo da zaustavite sve analitike proizvoda; prijavljeni račun čuva izbor na svakom uređaju."
   },
   "premium": {
     "pro": "PRO",

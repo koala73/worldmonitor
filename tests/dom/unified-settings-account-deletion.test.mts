@@ -409,6 +409,24 @@ describe('UnifiedSettings account data download', () => {
     expect(toastMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the busy state when Settings is reopened during a download', async () => {
+    let resolveExport!: () => void;
+    exportMock.mockReturnValue(new Promise<void>((resolve) => { resolveExport = resolve; }));
+    settings.open('account');
+    document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.click();
+    settings.close();
+    settings.open('account');
+
+    const reopened = document.querySelector<HTMLButtonElement>('[data-download-account-data]')!;
+    expect(reopened.disabled).toBe(true);
+    expect(reopened.textContent).toBe('Preparing download…');
+
+    resolveExport();
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.disabled).toBe(false));
+    expect(document.querySelector('[data-download-account-data]')!.textContent).toBe('Download my data');
+    expect(exportMock).toHaveBeenCalledTimes(1);
+  });
+
   it('tells the user when the download fails', async () => {
     exportMock.mockRejectedValue(new Error('EMAIL_VERIFICATION_UNAVAILABLE'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});

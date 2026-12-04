@@ -75,14 +75,15 @@ import {
 
 import {
   CLOUD_PREFS_APPLIED_EVENT,
+  CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
   type CloudPrefsAppliedDetail as CloudPrefsAppliedDetailOf,
 } from './cloud-prefs-events';
 export { CLOUD_PREFS_APPLIED_EVENT };
+export { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT };
 export { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from './cloud-prefs-retry';
 
 
 const ENABLED = import.meta.env.VITE_CLOUD_PREFS_ENABLED === 'true';
-export const CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT = 'wm:cloud-prefs-sign-in-terminal';
 
 export type CloudPrefsAppliedDetail = CloudPrefsAppliedDetailOf<CloudSyncKey>;
 

@@ -96,7 +96,7 @@ _最后更新：2026 年 12 月 4 日_
 
 ## 数据请求
 
-**下载您的数据。** 已登录用户可在 **头像 → Plan & billing → Your data → Download my data** 下载账户所存数据的 JSON 副本。其中包括个人资料与偏好、告警规则与已连接渠道、API 密钥、嵌入密钥与 MCP 客户端记录、推荐、订阅与付款记录、我们发给您的邮件，以及您已验证邮箱下的候补名单和联系表单记录。凭据值（密钥哈希、配对令牌、webhook 密钥、推送密钥）会替换为 `[redacted credential]`。服务器日志、错误报告和产品分析数据由上述子处理方在有限期限内保存，不包含在文件中；如需获取，请写信至 [support@worldmonitor.app](mailto:support@worldmonitor.app)。
+**下载您的数据。** 已登录用户可在 **头像 → Plan & billing → Your data → Download my data** 下载账户所存数据的 JSON 副本。其中包括个人资料与偏好、告警规则与已连接渠道、API 密钥、嵌入密钥与 MCP 客户端记录、推荐、订阅、付款与团队邀请记录、公司监控关注列表、我们发给您的邮件，以及您已验证邮箱下的候补名单、联系表单和邮件退订记录。凭据值（密钥哈希、配对令牌、webhook 密钥、推送密钥）会替换为 `[redacted credential]`。使用您推荐链接的人的邮箱地址不属于您的数据，因此不包含在内。服务器日志、错误报告、产品分析、公司监控研究结果和付款 webhook 记录不包含在文件中；如需获取，请写信至 [support@worldmonitor.app](mailto:support@worldmonitor.app)。
 
 **删除您的账户。** **头像 → Plan & billing → Delete account**，然后输入 `DELETE`。删除范围以及账单法规要求保留的内容见[账户](/zh/accounts)。
 
@@ -104,9 +104,9 @@ _最后更新：2026 年 12 月 4 日_
 
 **谁可以提出请求。** 我们只处理从相关账户邮箱发出的请求，并且只把账户数据发送到该邮箱。如果请求所用的邮箱没有对应账户，我们会回复说明。我们会在一个月内答复。
 
-**MCP 与 OAuth 访问。** 通过 [MCP 服务器](/zh/mcp-overview)连接的 AI 客户端会在登录时请求权限范围。`mcp` 允许使用所有只读工具。`mcp:write` 只额外开放会更改账户的工具：关注调查告警、置顶调查以及为调查投票。只请求 `mcp` 的客户端为只读。可在 **Settings → AI agents** 中撤销客户端；删除账户会撤销所有授权和令牌。
+**MCP 与 OAuth 访问。** 通过 [MCP 服务器](/zh/mcp-overview)连接的 AI 客户端会在登录时请求权限范围。`mcp` 允许使用所有只读工具。`mcp:write` 只额外开放会更改账户的工具：关注调查告警、置顶调查以及为调查投票。只请求 `mcp` 的客户端为只读。使用账户登录的客户端可在 **Settings → AI agents** 中撤销。使用 API 密钥连接的客户端，在 **Settings → API keys** 中撤销该密钥后即停止工作。删除账户会撤销所有授权和令牌。
 
-**在不向我们发送数据的情况下使用 World Monitor。** 仪表盘无需账户即可使用。World Monitor 是开源项目：[自托管](/zh/self-hosting)副本运行在您自己的服务器上、使用您自己的密钥，设置 `VITE_ANALYTICS_ENABLED=false` 可让其页面不加载分析脚本。[桌面应用](/zh/desktop-app)在本地运行数据处理程序；处理程序失败时会回退到我们的云端，在未登录且未配置 World Monitor 密钥时，该回退是匿名的，只能访问公开数据。
+**无需账户使用 World Monitor。** 仪表盘无需账户即可使用。World Monitor 是开源项目：[自托管](/zh/self-hosting)副本运行在您自己的服务器上、使用您自己的密钥，设置 `VITE_ANALYTICS_ENABLED=false` 可让其页面不加载分析脚本。[桌面应用](/zh/desktop-app)在本地运行数据处理程序；处理程序失败时会回退到我们的云端。在未登录且未配置 World Monitor 密钥时，该回退不关联任何账户，只能访问公开数据，但每个请求仍会带着您的 IP 地址和标准请求头到达我们的服务器，应用的更新检查也是如此。
 
 本页、[数据处理附录](/zh/dpa)和[条款](/zh/terms)即是我们对隐私与安全问卷的答复。我们不为个人账户填写定制问卷。
 

@@ -26,6 +26,7 @@ const FONT_SCALE = 'wm-font-scale';
 const LIVE_MEDIA_IDLE_STOP = 'wm-live-media-idle-stop';
 const LIVE_NEWS_AUTOPLAY = 'wm-live-news-autoplay';
 const PINNED_INVESTIGATIONS = 'wm-pinned-investigations';
+const ANALYTICS_OPT_OUT = 'wm-analytics-opt-out';
 
 describe('cloud blob absent-key tolerance', () => {
   it('keeps both ownership sidecars when the row predates them', () => {
@@ -96,12 +97,17 @@ describe('cloud blob absent-key tolerance', () => {
     );
   });
 
+  it('keeps the analytics opt-out when an older client omits it, and applies an explicit opt-in', () => {
+    assert.deepEqual(resolveCloudBlobKeyAction(ANALYTICS_OPT_OUT, { 'worldmonitor-theme': 'dark' }), { kind: 'keep' });
+    assert.deepEqual(resolveCloudBlobKeyAction(ANALYTICS_OPT_OUT, { [ANALYTICS_OPT_OUT]: '0' }), { kind: 'set', value: '0' });
+  });
+
   it('tolerates absence only for rolling-deployment-safe keys', () => {
     // Pins the blast radius: each key in this set must have an explicit reset
     // representation, so preserving omission cannot resurrect cleared state.
     assert.deepEqual(
       [...ABSENCE_TOLERANT_SYNC_KEYS].sort(),
-      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
+      [ANALYTICS_OPT_OUT, FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
     );
     for (const key of ABSENCE_TOLERANT_SYNC_KEYS) {
       assert.ok(
@@ -125,7 +131,7 @@ describe('cloud blob absent-key tolerance', () => {
     );
     assert.deepEqual(
       notDeletable.sort(),
-      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
+      [ANALYTICS_OPT_OUT, FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
     );
   });
 });

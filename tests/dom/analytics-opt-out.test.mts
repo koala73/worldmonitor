@@ -10,9 +10,27 @@ vi.mock('@/utils/after-paint', () => ({
   scheduleAfterFirstPaint: (fn: () => void) => fn(),
 }));
 
+type TestSession = { user: { id: string } | null; isPending: boolean };
+const authListeners = new Set<(state: TestSession) => void>();
+let currentSession: TestSession = { user: null, isPending: true };
+vi.mock('@/services/auth-state', () => ({
+  subscribeAuthState: (cb: (state: TestSession) => void) => {
+    authListeners.add(cb);
+    cb(currentSession);
+    return () => authListeners.delete(cb);
+  },
+  getAuthState: () => currentSession,
+}));
+function emitAuth(state: TestSession): void {
+  currentSession = state;
+  for (const cb of authListeners) cb(state);
+}
+
 import {
   ANALYTICS_OPT_OUT_KEY,
+  destroyAuthAnalytics,
   identifyUser,
+  initAuthAnalytics,
   initAnalytics,
   isAnalyticsOptedOut,
   resetAnalyticsForTesting,
@@ -98,6 +116,8 @@ describe('product analytics opt-out', () => {
     initAnalytics();
     setAnalyticsOptOut(false);
     expect(isAnalyticsOptedOut()).toBe(false);
+    // An explicit '0', so the opt-in syncs past clients that omit the key.
+    expect(localStorage.getItem(ANALYTICS_OPT_OUT_KEY)).toBe('0');
     expect(localStorage.getItem('umami.disabled')).toBeNull();
     expect(trackerScriptsAppended(appendSpy)).toBe(1);
   });
@@ -108,6 +128,15 @@ describe('product analytics opt-out', () => {
     });
     expect(setAnalyticsOptOut(true)).toBe(false);
     expect(isAnalyticsOptedOut()).toBe(false);
+  });
+
+  it('reports failure when the browser exposes no storage at all', () => {
+    vi.stubGlobal('localStorage', null);
+    try {
+      expect(setAnalyticsOptOut(true)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('settings switch snaps back and says why when the opt-out cannot be saved', () => {
@@ -141,6 +170,64 @@ describe('product analytics opt-out', () => {
       detach();
       root.remove();
     }
+  });
+
+  describe('waiting for the account restore on sign-in', () => {
+    afterEach(() => {
+      destroyAuthAnalytics();
+      currentSession = { user: null, isPending: true };
+    });
+
+    function restoreFinished(accountId: string): void {
+      window.dispatchEvent(new CustomEvent('wm:cloud-prefs-sign-in-terminal', {
+        detail: { accountId, authGeneration: 1, handoffGeneration: 1, origin: 'sign-in', outcome: 'synced' },
+      }));
+    }
+
+    it('holds the tracker until the signed-in account\'s preferences are restored', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      expect(trackerScriptsAppended(appendSpy)).toBe(0);
+
+      restoreFinished('user_1');
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('never loads the tracker when the restore brings back an opt-out', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      restoreFinished('user_1');
+
+      expect(trackerScriptsAppended(appendSpy)).toBe(0);
+      expect(localStorage.getItem('umami.disabled')).toBe('1');
+      // Opting back in later still loads it.
+      setAnalyticsOptOut(false);
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('loads at once for a signed-out visitor', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      expect(trackerScriptsAppended(appendSpy)).toBe(0);
+      emitAuth({ user: null, isPending: false });
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('stops waiting after the cap so a stuck restore does not turn analytics off', () => {
+      vi.useFakeTimers();
+      try {
+        initAnalytics({ waitForAccountRestore: true });
+        initAuthAnalytics();
+        emitAuth({ user: { id: 'user_1' }, isPending: false });
+        vi.advanceTimersByTime(20_000);
+        expect(trackerScriptsAppended(appendSpy)).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('syncs the choice with the signed-in account', () => {

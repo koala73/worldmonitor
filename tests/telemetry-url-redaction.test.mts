@@ -131,7 +131,7 @@ describe('boot-time URL strip', () => {
     const main = read('src/main.ts');
     const strip = main.indexOf('stripSensitiveParamsFromUrl();');
     assert.ok(strip > 0, 'main.ts must call stripSensitiveParamsFromUrl()');
-    assert.ok(strip < main.indexOf('void initAnalytics();'));
+    assert.ok(strip < main.indexOf('void initAnalytics('));
     assert.ok(strip < main.indexOf('initVercelAnalytics();'));
     assert.ok(strip < main.indexOf('initDebugBearRum();'));
   });

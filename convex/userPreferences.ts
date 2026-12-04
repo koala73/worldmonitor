@@ -14,7 +14,11 @@ import {
   USER_PREFS_WRITE_RATE_LIMIT,
   USER_PREFS_WRITE_RATE_WINDOW_MS,
 } from "./constants";
-import { PREFERENCE_VARIANTS, ROLLING_DEPLOYMENT_PREFERENCE_KEYS } from "../shared/cloud-preferences-contract";
+import {
+  ACCOUNT_WIDE_PREFERENCE_KEYS,
+  PREFERENCE_VARIANTS,
+  ROLLING_DEPLOYMENT_PREFERENCE_KEYS,
+} from "../shared/cloud-preferences-contract";
 import { normalizeWebcamPreferences } from "../shared/pinned-webcams";
 import {
   INVESTIGATION_PINNED_MAX,
@@ -130,6 +134,61 @@ export function preserveOmittedRollingDeploymentFields(
     }
   }
   return merged ?? incomingData;
+}
+
+/**
+ * Keep ACCOUNT_WIDE_PREFERENCE_KEYS the same on every variant row of the
+ * account. Sibling rows are read only when a value changes or a variant's
+ * first row is created, so ordinary writes keep their one-row read set.
+ * Returns the data to store for the row being written.
+ */
+async function syncAccountWidePreferences(
+  ctx: MutationCtx,
+  userId: string,
+  variant: string,
+  existingData: unknown,
+  data: unknown,
+): Promise<unknown> {
+  if (!isRecord(data)) return data;
+  const previous = isRecord(existingData) ? existingData : null;
+  const changed = ACCOUNT_WIDE_PREFERENCE_KEYS.filter(
+    (key) => typeof data[key] === "string" && previous?.[key] !== data[key],
+  );
+  const missingOnFirstRow = previous === null
+    ? ACCOUNT_WIDE_PREFERENCE_KEYS.filter((key) => typeof data[key] !== "string")
+    : [];
+  if (changed.length === 0 && missingOnFirstRow.length === 0) return data;
+
+  const siblings = (await ctx.db
+    .query("userPreferences")
+    .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+    .collect())
+    .filter((row) => row.variant !== variant);
+
+  let next = data;
+  for (const key of missingOnFirstRow) {
+    const inherited = siblings
+      .filter((row) => isRecord(row.data) && typeof row.data[key] === "string")
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (inherited) next = { ...next, [key]: (inherited.data as Record<string, string>)[key] };
+  }
+
+  if (changed.length > 0) {
+    const now = Date.now();
+    for (const row of siblings) {
+      const rowData = isRecord(row.data) ? row.data : {};
+      const updates = changed.filter((key) => rowData[key] !== data[key]);
+      if (updates.length === 0) continue;
+      const patched = { ...rowData };
+      for (const key of updates) patched[key] = data[key];
+      await ctx.db.patch(row._id, {
+        data: patched,
+        updatedAt: now,
+        syncVersion: row.syncVersion + 1,
+      });
+    }
+  }
+  return next;
 }
 
 function currentRateLimitWindowStart(now: number): number {
@@ -312,10 +371,11 @@ export const setPreferences = mutation({
 
     const nextSyncVersion = (existing?.syncVersion ?? 0) + 1;
     const schemaVersion = args.schemaVersion ?? CURRENT_PREFS_SCHEMA_VERSION;
+    const storedData = await syncAccountWidePreferences(ctx, userId, args.variant, existing?.data, data);
 
     if (existing) {
       await ctx.db.patch(existing._id, {
-        data,
+        data: storedData,
         schemaVersion,
         updatedAt: Date.now(),
         syncVersion: nextSyncVersion,
@@ -324,7 +384,7 @@ export const setPreferences = mutation({
       await ctx.db.insert("userPreferences", {
         userId,
         variant: args.variant,
-        data,
+        data: storedData,
         schemaVersion,
         updatedAt: Date.now(),
         syncVersion: nextSyncVersion,

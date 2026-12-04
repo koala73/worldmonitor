@@ -631,3 +631,46 @@ describe("preference variant boundary", () => {
     expect(await t.run(ctx => ctx.db.get(id))).toMatchObject(legacy);
   });
 });
+
+describe("account-wide preference keys", () => {
+  const optOut = "wm-analytics-opt-out";
+
+  async function rowFor(t: ReturnType<typeof convexTest>, variant: string) {
+    return t.withIdentity(USER_A).query(api.userPreferences.getPreferences, { variant });
+  }
+
+  test("an analytics choice saved on one variant reaches the account's other variants", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark" }, expectedSyncVersion: 0 });
+    await client.mutation(api.userPreferences.setPreferences, { variant: "finance", data: { theme: "light" }, expectedSyncVersion: 0 });
+
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark", [optOut]: "1" }, expectedSyncVersion: 1 });
+    const finance = await rowFor(t, "finance");
+    expect(finance?.data).toEqual({ theme: "light", [optOut]: "1" });
+    expect(finance?.syncVersion).toBe(2);
+
+    // Opting back in elsewhere wins over the earlier choice.
+    await client.mutation(api.userPreferences.setPreferences, { variant: "finance", data: { theme: "light", [optOut]: "0" }, expectedSyncVersion: 2 });
+    expect((await rowFor(t, "full"))?.data).toEqual({ theme: "dark", [optOut]: "0" });
+
+    // Another account's rows are untouched.
+    expect(await t.withIdentity(USER_B).query(api.userPreferences.getPreferences, { variant: "finance" })).toBeNull();
+  });
+
+  test("a variant's first row starts from the account's saved choice", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { [optOut]: "1" }, expectedSyncVersion: 0 });
+    await client.mutation(api.userPreferences.setPreferences, { variant: "tech", data: { theme: "dark" }, expectedSyncVersion: 0 });
+    expect((await rowFor(t, "tech"))?.data).toEqual({ theme: "dark", [optOut]: "1" });
+  });
+
+  test("an older client's blob without the key keeps the saved choice", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark", [optOut]: "1" }, expectedSyncVersion: 0 });
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "light" }, expectedSyncVersion: 1 });
+    expect((await rowFor(t, "full"))?.data).toEqual({ theme: "light", [optOut]: "1" });
+  });
+});

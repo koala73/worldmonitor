@@ -82,6 +82,9 @@ async function seed(t: ReturnType<typeof convexTest>, identity: { subject: strin
       rawPayload: { customer: { email } },
       occurredAt: now,
     });
+    await ctx.db.insert("userReferralCredits", {
+      referrerUserId: userId, refereeEmail: `referee-of-${userId}@example.com`, createdAt: now,
+    });
     await ctx.db.insert("registrations", { email, normalizedEmail: email, registeredAt: now });
     await ctx.db.insert("contactMessages", {
       name: "Someone", email, source: "test", receivedAt: now, normalizedEmail: email,
@@ -110,12 +113,68 @@ describe("self-serve account export", () => {
     expect(result.tables.userApiKeys[0].keyPrefix).toBe("wm_test01");
     expect(result.tables.telegramPairingTokens[0].token).toBe("[redacted credential]");
     expect(result.tables.paymentEvents[0]).not.toHaveProperty("rawPayload");
+    // The person who used the referral link is not the one downloading.
+    expect(result.tables.userReferralCredits).toHaveLength(1);
+    expect(result.tables.userReferralCredits[0]).not.toHaveProperty("refereeEmail");
 
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain(USER_B.subject);
     expect(serialized).not.toContain(USER_B.email);
     expect(serialized).not.toContain("pairing-secret-token");
     expect(serialized).not.toContain("a".repeat(64));
+    expect(serialized).not.toContain("referee-of-");
+  });
+
+  test("includes the records the deletion engine handles in its own phases", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const userId = USER_A.subject;
+      const email = USER_A.email;
+      const subscriptionId = await ctx.db.insert("subscriptions", {
+        userId, dodoSubscriptionId: "sub_a", dodoProductId: "prod", planKey: "pro_monthly", status: "active",
+        currentPeriodStart: now, currentPeriodEnd: now + 1, rawPayload: { customer: { email } }, updatedAt: now,
+      });
+      await ctx.db.insert("proActivationPresentations", {
+        userId, subscriptionId, claimNonce: "nonce", claimedAt: now,
+      });
+      await ctx.db.insert("dunningEmails", {
+        dodoSubscriptionId: "sub_a", step: "dunning_day0", episodeAt: now, email, sentAt: now,
+      });
+      await ctx.db.insert("dunningEmails", {
+        dodoSubscriptionId: "sub_other", step: "dunning_day0", episodeAt: now, email: USER_B.email, sentAt: now,
+      });
+      await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_a", ownerUserId: userId, inviteeEmail: "teammate@example.com",
+        domain: "example.com", status: "pending", createdAt: now, expiresAt: now + 1,
+      });
+      await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_other", ownerUserId: USER_B.subject, inviteeEmail: email,
+        domain: "example.com", status: "accepted", inviteeUserId: userId, createdAt: now, expiresAt: now + 1,
+      });
+      await ctx.db.insert("deletedSubscriptionCustomers", { userId, dodoCustomerId: "cus_old" });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: email, reason: "unsubscribe", suppressedAt: now });
+      await ctx.db.insert("companyMonitoringAccounts", {
+        logicalAccountId: "cm_a", ownerUserId: userId, ownerFenceHash: "fence", lifecycle: "entitled",
+        lifecycleSequence: 1, purgeGeneration: 0, purgePhase: "none", destructivePurgeStarted: false,
+        pendingReactivation: false, createdAt: now, updatedAt: now,
+      });
+      await ctx.db.insert("companyMonitoringCompanies", {
+        ownerAccountId: "cm_a", companyId: "acme", lifecycle: "active", snapshotGeneration: 1,
+        purgeGeneration: 0, purgePhase: "none", createdAt: now, updatedAt: now,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    for (const table of [
+      "proActivationPresentations", "dunningEmails", "deletedSubscriptionCustomers",
+      "emailSuppressions", "companyMonitoringAccounts", "companyMonitoringCompanies",
+    ]) {
+      expect(result.tables[table], table).toHaveLength(1);
+    }
+    expect(result.tables.businessProGrants).toHaveLength(2);
+    expect(JSON.stringify(result.tables.dunningEmails)).not.toContain(USER_B.email);
   });
 
   test("leaves out email-keyed rows when the account email is unverified", async () => {
@@ -129,6 +188,7 @@ describe("self-serve account export", () => {
     expect(result.tables.registrations).toBeUndefined();
     expect(result.tables.contactMessages).toBeUndefined();
     expect(result.tables.userApiKeys).toHaveLength(1);
+    expect(result.notes.some((note) => note.includes("no verified email"))).toBe(true);
   });
 
   test("reports a table cut at the row cap", async () => {
