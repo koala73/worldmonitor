@@ -12,7 +12,7 @@
 // <out>/verify-*.log, which the report quotes; nothing here prints patch content, because the run log is public.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMainModule } from '../lib/main-module.mjs';
 import { asTestUser, isSupportedTest, run, testCommands } from './run-tests.mjs';
@@ -37,7 +37,13 @@ export const FORBIDDEN = Object.freeze([
   /^tsconfig[^/]*\.json$/u,
   /(?:^|\/)[^/]*sentry[^/]*$/iu,
   /(?:^|\/)\.env/u,
+  /^src\/generated\//u,
 ]);
+
+// Source changes must be product code. Everything the test legs execute (the runners, select-related-tests and
+// what it spawns, the vitest config, node_modules) lives outside these directories, so a patch cannot replace the
+// machinery that judges it, and a docs or data edit cannot pass as a fix.
+export const PRODUCT_CODE = /^(?:src|server|api|shared)\/(?:[^/]+\/)*[^/]+\.(?:[cm]?[jt]sx?)$/u;
 
 const INSTALL_TIMEOUT_MS = 8 * 60_000;
 const TEST_LIKE = /(?:^|\/)(?:__tests__|tests?|e2e)\/|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/u;
@@ -122,16 +128,11 @@ export function gatePatch(files, baseLineCount = () => null) {
   if (otherTests.length > 0) return reject(`${otherTests[0].path} is in a suite this pipeline cannot run`);
   if (testFiles.length === 0) return reject('the patch adds no test under tests/');
   if (sourceFiles.length === 0) return reject('the patch changes only tests');
+  const outside = sourceFiles.find((file) => !PRODUCT_CODE.test(file.path));
+  if (outside) return reject(`${outside.path} is not product code under src/, server/, api/ or shared/`);
   const edited = testFiles.find((file) => file.status === 'modified' && !appendsAtEnd(file, baseLineCount(file.path)));
   if (edited) return reject(`${edited.path} changes existing test lines; tests may only be appended at the end of a file`);
   return { ok: true, reason: '', testFiles: testFiles.map((f) => f.path), sourceFiles: sourceFiles.map((f) => f.path) };
-}
-
-/** Whether two path lists name the same set of files. */
-export function sameFiles(a, b) {
-  const left = new Set(a);
-  const right = new Set(b);
-  return left.size === right.size && [...left].every((path) => right.has(path));
 }
 
 /** The verdict from the three runs: red on base, green with the fix, related tests green. */
@@ -173,7 +174,21 @@ export function main(argv = process.argv.slice(2)) {
     return 0;
   };
 
-  const patch = existsSync(values.patch) ? readFileSync(values.patch, 'utf8') : '';
+  if (!existsSync(values.patch)) return write({ status: 'rejected', stage: 'gate', reason: 'there is no patch' });
+  // The gate reads git's own diff of what the patch does, not the agent's text: the agent's patch goes onto a
+  // scratch index of the base commit and git writes the canonical diff, so headerless sections, names that
+  // disagree with their header or other text tricks cannot make the gate and git apply see different changes.
+  mkdirSync(values.dir, { recursive: true });
+  const index = { GIT_INDEX_FILE: join(values.dir, 'canonical.index') };
+  const canonicalPath = join(values.dir, 'canonical.diff');
+  try {
+    git(values.repo, ['read-tree', values.base], index);
+    git(values.repo, ['apply', '--cached', '--whitespace=nowarn', resolve(values.patch)], index);
+    writeFileSync(canonicalPath, git(values.repo, ['diff', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv', '--binary', values.base], index));
+  } catch {
+    return write({ status: 'rejected', stage: 'gate', reason: 'the patch does not apply to the base commit' });
+  }
+  const patch = readFileSync(canonicalPath, 'utf8');
   const baseLineCount = (path) => {
     try {
       const content = git(values.repo, ['show', `${values.base}:${path}`]);
@@ -185,20 +200,6 @@ export function main(argv = process.argv.slice(2)) {
   const files = parsePatch(patch);
   const gate = gatePatch(files, baseLineCount);
   if (!gate.ok) return write({ status: 'rejected', stage: 'gate', reason: gate.reason });
-  // The gate read the patch text; git decides what it writes. Both must name the same files, or a hunk the
-  // parser skipped (no diff header, say) could change a path the gate never checked.
-  mkdirSync(values.dir, { recursive: true });
-  let written;
-  try {
-    written = git(values.dir, ['apply', '--numstat', '-z', values.patch], { GIT_CEILING_DIRECTORIES: values.dir })
-      .split('\0').filter(Boolean).map((entry) => entry.split('\t').at(-1));
-  } catch {
-    return write({ status: 'rejected', stage: 'gate', reason: 'git cannot read the patch' });
-  }
-  if (!sameFiles(written, files.map((file) => file.path))) {
-    return write({ status: 'rejected', stage: 'gate', reason: 'git would change files the patch headers do not name' });
-  }
-
   // Three trees from the base commit, all prepared before any test runs: `red` gets only the new tests, `green`
   // the whole patch, and `related` only the source part plus a git repo of its own that select-related-tests
   // diffs against, so no test the agent wrote runs there. Each run is a separate account that owns only its own
@@ -214,7 +215,7 @@ export function main(argv = process.argv.slice(2)) {
   git(related, ['init', '-q']);
   git(related, ['add', '-A']);
   git(related, [...id, 'commit', '-q', '--no-verify', '-m', 'base']);
-  const apply = (cwd, args) => git(cwd, ['apply', '--whitespace=nowarn', ...args, values.patch], { GIT_CEILING_DIRECTORIES: values.dir });
+  const apply = (cwd, args) => git(cwd, ['apply', '--whitespace=nowarn', ...args, canonicalPath], { GIT_CEILING_DIRECTORIES: values.dir });
   try {
     apply(trees.red.dir, gate.testFiles.map((path) => `--include=${path}`));
     apply(trees.green.dir, []);

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { attemptsFromLedger, isCandidate, selectCandidates, trimEvent } from '../scripts/sentry-autofix/select.mjs';
-import { gatePatch, judge, parsePatch, sameFiles } from '../scripts/sentry-autofix/verify.mjs';
+import { gatePatch, judge, main as verifyMain, parsePatch } from '../scripts/sentry-autofix/verify.mjs';
 import { asTestUser, testCommands } from '../scripts/sentry-autofix/run-tests.mjs';
 import { body, fence, patchStatus, readResult, reservation, title } from '../scripts/sentry-autofix/report.mjs';
 
@@ -254,10 +258,44 @@ describe('patch gate', () => {
     assert.match(result.reason, /cannot read/u);
   });
 
-  it('compares the files git would write with the files the headers name', () => {
-    assert.equal(sameFiles(['a', 'b'], ['b', 'a']), true);
-    assert.equal(sameFiles(['a'], ['a', 'b']), false);
-    assert.equal(sameFiles(['a', 'c'], ['a', 'b']), false);
+  it('counts only product code under src/, server/, api/ or shared/ as the fix', () => {
+    for (const path of ['README.md', 'docs/x.mdx', 'data/x.json', 'scripts/generate-docs-page-dates.mjs', 'src/generated/client.ts', 'src/a.css']) {
+      assert.equal(gate(diff(path), diff('tests/a.test.mjs')).ok, false, path);
+    }
+    for (const path of ['src/a.ts', 'server/x/y.mjs', 'api/z.js', 'shared/t.cjs', 'src/c/d.tsx']) {
+      assert.equal(gate(diff(path), diff('tests/a.test.mjs')).ok, true, path);
+    }
+  });
+
+  it('gates the diff git writes, so a headerless section cannot rewrite an existing test', () => {
+    const root = mkdtempSync(join(tmpdir(), 'autofix-gate-'));
+    try {
+      const repo = join(root, 'repo');
+      mkdirSync(join(repo, 'tests'), { recursive: true });
+      mkdirSync(join(repo, 'src'));
+      writeFileSync(join(repo, 'tests/a.test.mjs'), 'assert(fixed);\n');
+      writeFileSync(join(repo, 'src/a.ts'), 'export const a = 1;\n');
+      const g = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' });
+      g('init', '-q');
+      g('add', '-A');
+      g('commit', '-q', '-m', 'base');
+      const base = g('rev-parse', 'HEAD').trim();
+      const patch = [
+        'diff --git a/tests/a.test.mjs b/tests/a.test.mjs', '--- a/tests/a.test.mjs', '+++ b/tests/a.test.mjs', '@@ -1 +1,2 @@', ' assert(fixed);', '+assert(more);',
+        'diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1 +1 @@', '-export const a = 1;', '+export const a = 2;',
+        // No diff header: read as text, these lines belong to src/a.ts; git applies them to the test file.
+        '--- a/tests/a.test.mjs', '+++ b/tests/a.test.mjs', '@@ -1,2 +1,2 @@', '-assert(fixed);', '+// assert(fixed);', ' assert(more);', '',
+      ].join('\n');
+      writeFileSync(join(root, 'patch.diff'), patch);
+      assert.equal(gatePatch(parsePatch(patch), () => 1).ok, true, 'the raw text alone passes the gate');
+      verifyMain(['--patch', join(root, 'patch.diff'), '--repo', repo, '--dir', join(root, 'trees'), '--base', base, '--out', join(root, 'out')]);
+      const result = JSON.parse(readFileSync(join(root, 'out/verify.json'), 'utf8'));
+      assert.equal(result.status, 'rejected');
+      assert.equal(result.stage, 'gate');
+      assert.match(result.reason, /tests\/a\.test\.mjs changes existing test lines/u);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('rejects an empty patch', () => {
