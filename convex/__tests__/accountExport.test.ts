@@ -184,11 +184,50 @@ describe("self-serve account export", () => {
     expect(result.notes.some((note) => note.includes("no verified email"))).toBe(true);
   });
 
-  test("reports a table cut at the row cap", async () => {
+  test("does not report a table that holds exactly the row cap", async () => {
     const t = makeT();
     const now = Date.now();
     await t.run(async (ctx) => {
       for (let i = 0; i < ACCOUNT_EXPORT_ROWS_PER_TABLE; i += 1) {
+        await ctx.db.insert("paymentEvents", {
+          userId: USER_A.subject, dodoPaymentId: `pay_${i}`, type: "charge", amount: 1, currency: "USD",
+          status: "succeeded", rawPayload: { big: "x".repeat(64) }, occurredAt: now,
+        });
+      }
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.paymentEvents).toHaveLength(ACCOUNT_EXPORT_ROWS_PER_TABLE);
+    expect(result.tables.paymentEvents[0]).not.toHaveProperty("rawPayload");
+    expect(result.truncatedTables).toEqual([]);
+  });
+
+  test("reads a table whose documents exceed one page's byte budget across several pages", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      // About 6 MiB of provider payloads: more than one 4 MiB page reads.
+      for (let i = 0; i < 10; i += 1) {
+        await ctx.db.insert("paymentEvents", {
+          userId: USER_A.subject, dodoPaymentId: `pay_big_${i}`, type: "charge", amount: 1, currency: "USD",
+          status: "succeeded", rawPayload: { blob: "x".repeat(600 * 1024) }, occurredAt: now,
+        });
+      }
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.paymentEvents).toHaveLength(10);
+    expect(JSON.stringify(result.tables.paymentEvents)).not.toContain("xxxx");
+    expect(result.truncatedTables).toEqual([]);
+  });
+
+  test("reports a table cut at the row cap", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= ACCOUNT_EXPORT_ROWS_PER_TABLE; i += 1) {
         await ctx.db.insert("userApiKeys", {
           userId: USER_A.subject, name: `key-${i}`, keyPrefix: `wm_${i}`, keyHash: "b".repeat(64), createdAt: now,
         });
@@ -198,6 +237,7 @@ describe("self-serve account export", () => {
     const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
 
     expect(clerkCalls).toBe(0);
+    expect(result.tables.userApiKeys).toHaveLength(ACCOUNT_EXPORT_ROWS_PER_TABLE);
     expect(result.truncatedTables).toEqual(["userApiKeys"]);
     expect(result.notes.some((note) => note.includes("userApiKeys"))).toBe(true);
   });
@@ -313,6 +353,16 @@ describe("assembleAccountExport", () => {
     expect(Object.keys(result.tables)).toEqual(["userPreferences"]);
     expect(result.oversizeTables).toEqual(["paymentEvents"]);
     expect(result.truncatedTables).toEqual([]);
+  });
+
+  test("applies the row cap to a table merged from two sections", () => {
+    const rows = (prefix: string) => Array.from({ length: 3 }, (_, i) => ({ _id: `${prefix}${i}` }));
+    const result = assembleAccountExport([
+      { tables: { enterpriseMembers: rows("u") }, truncatedTables: [] },
+      { tables: { enterpriseMembers: rows("e") }, truncatedTables: [] },
+    ], undefined, 4);
+    expect(result.tables.enterpriseMembers).toHaveLength(4);
+    expect(result.truncatedTables).toEqual(["enterpriseMembers"]);
   });
 
   test("keeps a row found by two sections once", () => {

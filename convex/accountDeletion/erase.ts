@@ -9,14 +9,16 @@ import {
   internalAction,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import { applyOwnerDeletedFence } from "../companyMonitoring/accounts";
 import { requireUserId, resolveUserId } from "../lib/auth";
 import {
   PERSONAL_DELETE_TABLES,
+  personalRowsQuery,
   runEraseBatch,
   scheduleEraseContinuation,
-  takePersonalRows,
 } from "./batches";
 import {
   BRIEF_SWEEP_DELAY_MS,
@@ -412,22 +414,24 @@ const accountExportValidator = v.object({
 });
 
 /**
- * The export is collected one section per query, so each section gets a
- * transaction's own read limits and no single query reads every table. Each
- * section reads at most a few tables, each capped at the row limit.
+ * Tables keyed by the account's user id. The action reads each one in pages
+ * whose bytes are bounded, so no document size can push a single query past
+ * the transaction read limit, and payloads are dropped before a page returns.
  */
-const ACCOUNT_EXPORT_SECTIONS = [
+const ACCOUNT_EXPORT_PAGED_TABLES = [
   ...PERSONAL_DELETE_TABLES,
   "followedCountries",
   "customers",
   "subscriptions",
   "paymentEvents",
   "deletedSubscriptionCustomers",
-  "businessProGrants",
-  "companyMonitoring",
-  "emailKeyed",
 ] as const;
-type AccountExportSection = (typeof ACCOUNT_EXPORT_SECTIONS)[number];
+type AccountExportPagedTable = (typeof ACCOUNT_EXPORT_PAGED_TABLES)[number];
+
+/** Bytes one export page may read, well under the 16 MiB transaction limit. */
+const ACCOUNT_EXPORT_PAGE_BYTES = 4 * 1024 * 1024;
+/** Pages per table: bounds the loop if pages keep splitting. */
+const ACCOUNT_EXPORT_MAX_PAGES = 64;
 
 /**
  * Largest file the export returns, in UTF-8 bytes of its JSON. Convex caps a
@@ -435,11 +439,64 @@ type AccountExportSection = (typeof ACCOUNT_EXPORT_SECTIONS)[number];
  */
 export const ACCOUNT_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
 
+function pagedTableQuery(ctx: QueryCtx, table: AccountExportPagedTable, userId: string) {
+  switch (table) {
+    case "followedCountries":
+      return ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId));
+    case "customers":
+      return ctx.db.query("customers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "subscriptions":
+      return ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "paymentEvents":
+      return ctx.db.query("paymentEvents").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "deletedSubscriptionCustomers":
+      return ctx.db.query("deletedSubscriptionCustomers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    default:
+      return personalRowsQuery(ctx, table, userId);
+  }
+}
+
+export const collectAccountExportPage = internalQuery({
+  args: {
+    userId: v.string(),
+    table: v.union(...ACCOUNT_EXPORT_PAGED_TABLES.map((name) => v.literal(name))),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.number(),
+  },
+  returns: v.object({
+    rows: v.array(v.any()),
+    continueCursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const result = await (pagedTableQuery(ctx, args.table as AccountExportPagedTable, args.userId) as {
+      paginate(opts: PaginationOptions): Promise<PaginationResult<Record<string, unknown>>>;
+    }).paginate({
+      numItems: Math.max(1, Math.min(args.numItems, ACCOUNT_EXPORT_ROWS_PER_TABLE)),
+      cursor: args.cursor,
+      maximumBytesRead: ACCOUNT_EXPORT_PAGE_BYTES,
+    });
+    return {
+      rows: result.page.map(redactExportRow),
+      continueCursor: result.continueCursor,
+      isDone: result.isDone,
+    };
+  },
+});
+
+/**
+ * Records found through the account's subscriptions or its verified email.
+ * Subscriptions come in as ids (from the paged subscriptions table), so these
+ * queries never read subscription documents and their provider payloads.
+ */
+const ACCOUNT_EXPORT_SECTIONS = ["subscriptionLinked", "businessProGrants", "companyMonitoring", "emailKeyed"] as const;
+
 export const collectAccountExport = internalQuery({
   args: {
     userId: v.string(),
     verifiedEmail: v.optional(v.string()),
     section: v.union(...ACCOUNT_EXPORT_SECTIONS.map((name) => v.literal(name))),
+    subscriptions: v.array(v.object({ id: v.id("subscriptions"), dodoSubscriptionId: v.string() })),
   },
   returns: accountExportValidator,
   handler: async (ctx, args): Promise<AccountExportTables> => {
@@ -452,32 +509,18 @@ export const collectAccountExport = internalQuery({
       tables[table] = rows.map(redactExportRow);
       if (rows.length >= limit) truncatedTables.push(table);
     };
-    const subscriptionsOf = () => ctx.db.query("subscriptions")
-      .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit);
     // Email-keyed rows only on a verified address, the same rule erasure uses:
     // a profile address alone could match a third party's waitlist row.
     const email = args.verifiedEmail ? normalizeVerifiedEmail(args.verifiedEmail) : undefined;
-    const section = args.section as AccountExportSection;
 
-    switch (section) {
-      case "followedCountries":
-        add(section, await ctx.db.query("followedCountries")
-          .withIndex("by_user", (q) => q.eq("userId", userId)).take(limit));
-        break;
-      case "customers":
-        add(section, await ctx.db.query("customers")
-          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
-        break;
-      case "subscriptions": {
-        // Rows keyed by the account's subscriptions rather than its user id.
-        const subscriptions = await subscriptionsOf();
-        add("subscriptions", subscriptions);
+    switch (args.section) {
+      case "subscriptionLinked": {
         const presentations: Array<Record<string, unknown>> = [];
         const dunning: Array<Record<string, unknown>> = [];
-        for (const subscription of subscriptions) {
+        for (const subscription of args.subscriptions) {
           if (presentations.length < limit) {
             presentations.push(...await ctx.db.query("proActivationPresentations")
-              .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription._id))
+              .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription.id))
               .take(limit - presentations.length));
           }
           if (dunning.length < limit) {
@@ -490,20 +533,12 @@ export const collectAccountExport = internalQuery({
         add("dunningEmails", dunning);
         break;
       }
-      case "paymentEvents":
-        add(section, await ctx.db.query("paymentEvents")
-          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
-        break;
-      case "deletedSubscriptionCustomers":
-        add(section, await ctx.db.query("deletedSubscriptionCustomers")
-          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
-        break;
       case "businessProGrants": {
         const grants = new Map<string, Record<string, unknown>>();
         const collect = (rows: Array<Doc<"businessProGrants">>) => {
           for (const grant of rows) if (grants.size < limit) grants.set(grant._id, grant);
         };
-        for (const subscription of await subscriptionsOf()) {
+        for (const subscription of args.subscriptions) {
           if (grants.size >= limit) break;
           collect(await ctx.db.query("businessProGrants")
             .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", subscription.dodoSubscriptionId))
@@ -521,7 +556,7 @@ export const collectAccountExport = internalQuery({
             .take(limit))
             .filter((grant) => !grant.inviteeUserId || grant.inviteeUserId === userId));
         }
-        add(section, [...grants.values()]);
+        add("businessProGrants", [...grants.values()]);
         break;
       }
       case "companyMonitoring": {
@@ -553,8 +588,6 @@ export const collectAccountExport = internalQuery({
           .take(limit))
           .filter((row) => !row.userId || row.userId === userId));
         break;
-      default:
-        add(section, await takePersonalRows(ctx, section, userId, limit));
     }
     return { tables, truncatedTables };
   },
@@ -563,12 +596,14 @@ export const collectAccountExport = internalQuery({
 /**
  * Merge per-section results into one file. Rows of a table found by more than
  * one section (Enterprise memberships by user id and invitations by address)
- * are kept once. A section that would take the file past `maxBytes` is left
- * out and its tables reported, so a large account still gets a file.
+ * are kept once, and the row cap applies to the merged table. A section that
+ * would take the file past `maxBytes` is left out and its tables reported, so
+ * a large account still gets a file.
  */
 export function assembleAccountExport(
   sections: AccountExportTables[],
   maxBytes: number = ACCOUNT_EXPORT_MAX_BYTES,
+  rowsPerTable: number = ACCOUNT_EXPORT_ROWS_PER_TABLE,
 ): AccountExportTables & { oversizeTables: string[] } {
   const encoder = new TextEncoder();
   const tables: Record<string, Array<Record<string, unknown>>> = {};
@@ -587,7 +622,12 @@ export function assembleAccountExport(
       const seen = new Set(merged.map((row) => row._id));
       for (const row of rows) {
         if (row._id !== undefined && seen.has(row._id)) continue;
+        if (merged.length >= rowsPerTable) {
+          truncated.add(table);
+          break;
+        }
         merged.push(row);
+        if (row._id !== undefined) seen.add(row._id);
       }
       tables[table] = merged;
     }
@@ -620,9 +660,32 @@ export const exportOwnAccountData = action({
     const tokenEmail = typeof identity?.email === "string" ? identity.email.trim() : "";
     const verifiedEmail = identity?.emailVerified === true && tokenEmail ? tokenEmail : undefined;
     const sections: AccountExportTables[] = [];
+    const subscriptions: Array<{ id: Id<"subscriptions">; dodoSubscriptionId: string }> = [];
+    for (const table of ACCOUNT_EXPORT_PAGED_TABLES) {
+      const rows: Array<Record<string, unknown>> = [];
+      let cursor: string | null = null;
+      let isDone = false;
+      for (let page = 0; page < ACCOUNT_EXPORT_MAX_PAGES && !isDone && rows.length < ACCOUNT_EXPORT_ROWS_PER_TABLE; page += 1) {
+        const result: { rows: Array<Record<string, unknown>>; continueCursor: string; isDone: boolean } =
+          await ctx.runQuery(internal.accountDeletion.erase.collectAccountExportPage, {
+            userId, table, cursor, numItems: ACCOUNT_EXPORT_ROWS_PER_TABLE - rows.length,
+          });
+        rows.push(...result.rows);
+        cursor = result.continueCursor;
+        isDone = result.isDone;
+      }
+      if (table === "subscriptions") {
+        for (const row of rows) {
+          subscriptions.push({ id: row._id as Id<"subscriptions">, dodoSubscriptionId: String(row.dodoSubscriptionId) });
+        }
+      }
+      if (rows.length > 0) {
+        sections.push({ tables: { [table]: rows }, truncatedTables: isDone ? [] : [table] });
+      }
+    }
     for (const section of ACCOUNT_EXPORT_SECTIONS) {
       sections.push(await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
-        userId, verifiedEmail, section,
+        userId, verifiedEmail, section, subscriptions,
       }));
     }
     const data = assembleAccountExport(sections);
