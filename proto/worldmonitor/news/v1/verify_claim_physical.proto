@@ -9,6 +9,7 @@ import "sebuf/http/annotations.proto";
 message VerifyClaimPhysicalRequest {
   // Claim text or headline to verify, up to 300 characters.
   string claim = 1 [
+    (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1,
     (buf.validate.field).string.max_len = 300
   ];
@@ -19,7 +20,10 @@ message VerifyClaimPhysicalRequest {
   // Optional claimed event timestamp in Unix epoch milliseconds.
   optional int64 claimed_at_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
   // Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
-  repeated string media_urls = 5 [(buf.validate.field).repeated.max_items = 5];
+  repeated string media_urls = 5 [
+    (buf.validate.field).repeated.max_items = 5,
+    (buf.validate.field).repeated.items.string.max_len = 2048
+  ];
 }
 
 // PhysicalSpacetime describes the resolved spatial footprint and time window queried across physical sensors.

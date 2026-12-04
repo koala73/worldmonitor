@@ -22,10 +22,13 @@ import {
 import { composeWatchedSites, type WatchedSite } from '../../../../shared/watched-sites';
 import { CHOKEPOINT_REGISTRY } from '../../../../src/config/chokepoint-registry';
 import { MONITORED_AIRPORTS } from '../../../../src/config/airports';
+import COUNTRY_BBOXES from '../../../../shared/country-bboxes.js';
+import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import type { checkScopedRateLimit } from '../../../_shared/rate-limit';
 import { cachedFetchJsonWithMeta, readCachedJson } from '../../../_shared/redis';
 import {
   fetchNominatimPlaces,
+  GeocoderBudgetError,
   isCallerBudgetRefusal,
   normalizePlaceQuery,
   placeSearchCacheKey,
@@ -82,6 +85,9 @@ export interface SpacetimeResolution {
   readonly countryName: string | null;
   readonly surface: 'land' | 'maritime' | 'water' | null;
   readonly nearbyWatchedSiteId: string | null;
+  readonly targetAirportIata?: string | null;
+  readonly targetAirportIcao?: string | null;
+  readonly isCountryScoped?: boolean;
   readonly abstentionReason: string | null;
 }
 
@@ -110,8 +116,10 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 
 /** Deterministic physical claim category classification ordered from specific to general. */
 export function classifyClaimCategory(claim: string): ClaimCategory {
-  if (/\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield|closure)\b/i.test(claim) &&
-      /\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield)\b/i.test(claim)) {
+  if (
+    /\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield)\b/i.test(claim) &&
+    /\b(notam|ground stop|tfr|closed|closure|closes|closing|grounded|halted|suspended|diverted|restricted|restriction|shutdown|blocked|delays?|delayed|cancelled|canceled|disrupted|disruption)\b/i.test(claim)
+  ) {
     return 'airspace_closure';
   }
   if (/\b(tanker|vessel|ship|shipping|ukmto|maritime|strait|hormuz|bab el-?mandeb|suez|malacca|bosporus|bosphorus|harbour|harbor|cargo|frigate|navy|red sea)\b/i.test(claim)) {
@@ -264,6 +272,30 @@ export function findNearestWatchedSite(
   return best;
 }
 
+function findUniqueAirportCountry(lat: number, lon: number, maxKm = 50): string | null {
+  const countries = new Set<string>();
+  for (const airport of MONITORED_AIRPORTS) {
+    if (haversineKm(lat, lon, airport.lat, airport.lon) <= maxKm) {
+      const iso2 = normalizeCountryToIso2(airport.country);
+      if (iso2) countries.add(iso2);
+    }
+  }
+  return countries.size === 1 ? ([...countries][0] ?? null) : null;
+}
+
+function resolveUniqueCountryIso2FromCoords(lat: number, lon: number): string | null {
+  const matches: string[] = [];
+  for (const [iso2, bbox] of Object.entries(COUNTRY_BBOXES)) {
+    const [south, west, north, east] = bbox;
+    const inLat = lat >= south && lat <= north;
+    const inLon = west <= east ? lon >= west && lon <= east : lon >= west || lon <= east;
+    if (inLat && inLon) {
+      matches.push(iso2);
+    }
+  }
+  return matches.length === 1 ? (normalizeCountryToIso2(matches[0]) ?? null) : null;
+}
+
 interface CatalogMatch {
   readonly entry: CatalogEntry;
   readonly matchedLength: number;
@@ -322,13 +354,13 @@ function cleanCandidatePhrase(raw: string): string {
 
 /** Extracts the strongest candidate geographic phrase from a claim for bounded geocoder lookup. */
 export function extractCandidatePlacePhrase(claim: string): string | null {
-  const prepRe = /\b(?:in|near|at|off|around|over|across|outside|beside|towards)\s+([A-Za-z0-9'’-]+(?:\s+(?:of|the|el|al|[A-Za-z0-9'’-]+)){0,4})/gi;
+  const prepRe = /(?<![\p{L}\p{N}])(?:in|near|at|off|around|over|across|outside|beside|towards)\s+([\p{L}\p{N}'’-]+(?:\s+(?:of|the|el|al|[\p{L}\p{N}'’-]+)){0,4})/giu;
   for (const match of claim.matchAll(prepRe)) {
     const cleaned = cleanCandidatePhrase(match[1] ?? '');
     if (cleaned.length >= 2) return cleaned;
   }
 
-  const properSeqRe = /\b([A-Z][A-Za-z0-9'’-]+(?:\s+(?:of|the|el|al|[A-Z][A-Za-z0-9'’-]+)){0,3})\b/g;
+  const properSeqRe = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}'’-]+(?:\s+(?:of|the|el|al|\p{Lu}[\p{L}\p{N}'’-]+)){0,3})(?![\p{L}\p{N}])/gu;
   for (const match of claim.matchAll(properSeqRe)) {
     const cleaned = cleanCandidatePhrase(match[1] ?? '');
     if (cleaned.length >= 3) return cleaned;
@@ -384,6 +416,7 @@ async function resolveGeocoderCandidates(
       () =>
         fetchNominatimPlaces(query, callerKey, {
           timeoutMs,
+          deadlineMs: deps.deadlineMs,
           fetchFn: deps.fetchFn,
           checkRateLimit: deps.checkRateLimit,
         }),
@@ -397,8 +430,14 @@ async function resolveGeocoderCandidates(
     const places = result.data ?? [];
     return { places, abstentionReason: places.length > 0 ? null : 'location_unresolved' };
   } catch (error) {
+    if (error instanceof GeocoderBudgetError) {
+      return { places: [], abstentionReason: 'geocoder_budget_exhausted' };
+    }
     if (error instanceof ApiError) {
-      return { places: [], abstentionReason: 'geocoder_rate_limited' };
+      return {
+        places: [],
+        abstentionReason: error.statusCode === 429 ? 'geocoder_rate_limited' : 'geocoder_unavailable',
+      };
     }
     return { places: [], abstentionReason: 'geocoder_unavailable' };
   }
@@ -428,6 +467,10 @@ export async function resolveClaimSpacetime(
     Number.isFinite(input.lon)
   ) {
     const nearest = findNearestWatchedSite(input.lat, input.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+    const countryCode =
+      normalizeCountryToIso2(nearest?.site.countryCode) ??
+      findUniqueAirportCountry(input.lat, input.lon) ??
+      resolveUniqueCountryIso2FromCoords(input.lat, input.lon);
     return {
       resolvedSpacetime: {
         lat: input.lat,
@@ -440,10 +483,13 @@ export async function resolveClaimSpacetime(
       },
       claimCategory,
       placeLabel: nearest?.site.name ?? '',
-      countryCode: nearest?.site.countryCode ?? null,
+      countryCode,
       countryName: null,
       surface: nearest?.site.surface ?? null,
       nearbyWatchedSiteId: nearest?.site.id ?? null,
+      targetAirportIata: null,
+      targetAirportIcao: null,
+      isCountryScoped: false,
       abstentionReason: null,
     };
   }
@@ -469,6 +515,12 @@ export async function resolveClaimSpacetime(
         primary.watchedSiteId !== null
           ? null
           : findNearestWatchedSite(primary.lat, primary.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+      const countryCode =
+        normalizeCountryToIso2(primary.countryCode) ??
+        normalizeCountryToIso2(primary.countryName) ??
+        normalizeCountryToIso2(nearest?.site.countryCode) ??
+        findUniqueAirportCountry(primary.lat, primary.lon) ??
+        resolveUniqueCountryIso2FromCoords(primary.lat, primary.lon);
       return {
         resolvedSpacetime: {
           lat: primary.lat,
@@ -481,10 +533,13 @@ export async function resolveClaimSpacetime(
         },
         claimCategory,
         placeLabel: primary.label,
-        countryCode: primary.countryCode ?? nearest?.site.countryCode ?? null,
+        countryCode,
         countryName: primary.countryName,
         surface: primary.surface,
         nearbyWatchedSiteId: primary.watchedSiteId ?? nearest?.site.id ?? null,
+        targetAirportIata: primary.iata,
+        targetAirportIcao: primary.icao,
+        isCountryScoped: false,
         abstentionReason: null,
       };
     }
@@ -505,6 +560,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: null,
       nearbyWatchedSiteId: null,
+      targetAirportIata: null,
+      targetAirportIcao: null,
+      isCountryScoped: false,
       abstentionReason: 'ambiguous_multiple_locations',
     };
   }
@@ -588,6 +646,15 @@ export async function resolveClaimSpacetime(
   }
 
   const nearest = findNearestWatchedSite(primary.lat, primary.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+  const resolvedCountryName = coarseAllowed ? phrase : null;
+  const nameParts = primary.name.split(',');
+  const geocoderCountry = nameParts[nameParts.length - 1]?.trim() ?? null;
+  const countryCode =
+    normalizeCountryToIso2(nearest?.site.countryCode) ??
+    normalizeCountryToIso2(resolvedCountryName) ??
+    normalizeCountryToIso2(geocoderCountry) ??
+    findUniqueAirportCountry(primary.lat, primary.lon) ??
+    resolveUniqueCountryIso2FromCoords(primary.lat, primary.lon);
   return {
     resolvedSpacetime: {
       lat: primary.lat,
@@ -600,10 +667,13 @@ export async function resolveClaimSpacetime(
     },
     claimCategory,
     placeLabel: primary.name,
-    countryCode: nearest?.site.countryCode ?? null,
-    countryName: coarseAllowed ? phrase : null,
+    countryCode,
+    countryName: resolvedCountryName,
     surface: nearest?.site.surface ?? null,
     nearbyWatchedSiteId: nearest?.site.id ?? null,
+    targetAirportIata: null,
+    targetAirportIcao: null,
+    isCountryScoped: Boolean(coarseAllowed && isCoarsePlace),
     abstentionReason: null,
   };
 }

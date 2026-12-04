@@ -716,7 +716,7 @@
     },
     {
       "name": "verify_claim",
-      "description": "Return an evidence card for a claim or headline: how many live-headline clusters report the same event, corroboration state, declared-tier publisher roster, matched headlines, ungrounded figure check, sightings, and IFCN factChecks (their rating never changes state). Optional include_physical runs multi-sensor physical verification (orbital, thermal, maritime, NOTAM, outages, seismic) and media provenance without blocking default calls. found=false means not matched, never false; coverage, not accuracy. Deterministic, no LLM. Paid plan required; English edition only. Read-only.",
+      "description": "Return an evidence card for a claim: cluster count, corroboration, publisher roster, headlines, figures, sightings, and IFCN factChecks (rating never changes state). include_physical adds sensor & media checks. found=false means not matched, never false; coverage, not accuracy. Deterministic, no LLM. Paid plan, weight 3 on API plans; English only. Read-only.",
       "_meta": {
         "worldmonitor/access": "subscription",
         "worldmonitor/category": "meta"

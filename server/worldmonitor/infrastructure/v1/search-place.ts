@@ -37,6 +37,13 @@ class CallerBudgetRefusal extends ApiError {
 
 export const isCallerBudgetRefusal = (error: unknown): boolean => error instanceof CallerBudgetRefusal;
 
+export class GeocoderBudgetError extends Error {
+  constructor(message = 'Geocoder budget exhausted') {
+    super(message);
+    this.name = 'GeocoderBudgetError';
+  }
+}
+
 interface NominatimPlace {
   lat?: string;
   lon?: string;
@@ -74,6 +81,7 @@ export function placeSearchCallerKey(request: Request): string {
 
 export interface FetchNominatimPlacesOptions {
   readonly timeoutMs?: number;
+  readonly deadlineMs?: number;
   readonly fetchFn?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   readonly checkRateLimit?: typeof checkScopedRateLimit;
 }
@@ -95,10 +103,14 @@ export async function fetchNominatimPlaces(
   if (providerLimit.degraded) throw new ApiError(503, 'Rate-limit service temporarily unavailable', '');
   if (!providerLimit.allowed) throw new ApiError(429, 'Too many requests', '');
 
+  const remainingMs = opts.deadlineMs !== undefined ? opts.deadlineMs - Date.now() : timeoutMs;
+  if (remainingMs <= 50) throw new GeocoderBudgetError();
+  const effectiveTimeoutMs = Math.min(timeoutMs, remainingMs);
+
   const params = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(MAX_RESULTS), 'accept-language': 'en' });
   const resp = await fetchFn(`${NOMINATIM_SEARCH}?${params}`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(effectiveTimeoutMs),
   });
   if (!resp.ok) throw new Error(`Nominatim search HTTP ${resp.status}`);
   const body: unknown = await resp.json();

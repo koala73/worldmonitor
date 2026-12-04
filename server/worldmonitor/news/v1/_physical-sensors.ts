@@ -29,6 +29,7 @@ import { readUkmtoSnapshot } from '../../../../shared/ukmto-incidents';
 import { AVIATIONSTACK_AIRPORTS, FAA_AIRPORTS, MONITORED_AIRPORTS } from '../../../../src/config/airports';
 import { CHOKEPOINT_REGISTRY } from '../../../../src/config/chokepoint-registry';
 import { ORBITAL_CATALOG_KEY } from '../../../_shared/cache-keys';
+import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import { readCachedJson, setCachedJson } from '../../../_shared/redis';
 import { isValidAirportDelayAlert, isValidIntlCoverage, loadNotamClosures } from '../../aviation/v1/_shared';
 import { computePointPasses, createArchiveFetch, pointPassesCacheKey, roundToCell } from '../../orbital/v1/get-point-passes';
@@ -37,15 +38,39 @@ import { haversineKm, type SpacetimeResolution } from './_claim-spacetime';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const FEED_STALE_MS = 6 * HOUR_MS;
-const FIRMS_RETENTION_MS = 48 * HOUR_MS;
+const FIRMS_RETENTION_MS = 24 * HOUR_MS;
 const OUTAGE_RETENTION_MS = 7 * DAY_MS;
 const SEISMIC_RETENTION_MS = 7 * DAY_MS;
-const AVIATION_CURRENT_WINDOW_MS = 24 * HOUR_MS;
+const AVIATION_LIVE_LOOKBACK_TOLERANCE_MS = 2 * HOUR_MS;
+const LIVE_OBSERVATION_LAG_MS = 1 * HOUR_MS;
+const OUTAGE_FEED_LIMIT = 50;
 const FUTURE_WINDOW_TOLERANCE_MS = 60_000;
 const DEFAULT_SENSOR_TIMEOUT_MS = 4_000;
 const ORBITAL_SENSOR_TIMEOUT_MS = 6_000;
 const ORBITAL_CACHE_TTL_SECONDS = 600;
 const OPTICAL_CLOUD_OBSCURED_PCT = 40;
+
+/** Exact `[west, south, east, north]` regions polled by `scripts/wildfire/firms-area.mjs`. */
+export const FIRMS_MONITORED_BBOXES: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  Ukraine: [22, 44, 40, 53],
+  Russia: [20, 50, 180, 82],
+  Iran: [44, 25, 63, 40],
+  'Israel/Gaza': [34, 29, 36, 34],
+  Syria: [35, 32, 42, 37],
+  Taiwan: [119, 21, 123, 26],
+  'North Korea': [124, 37, 131, 43],
+  'Saudi Arabia': [34, 16, 56, 32],
+  Turkey: [26, 36, 45, 42],
+};
+
+function isWithinFirmsMonitoredRegion(lat: number, lon: number): boolean {
+  for (const [west, south, east, north] of Object.values(FIRMS_MONITORED_BBOXES)) {
+    if (lat >= south && lat <= north && lon >= west && lon <= east) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const WILDFIRE_CANONICAL_KEY = 'wildfire:fires:v1';
 const WILDFIRE_META_KEY = 'seed-meta:wildfire:fires';
@@ -68,14 +93,17 @@ export interface SensorAdapterContext {
   readonly spacetime: ResolvedSpacetime;
   readonly resolution: SpacetimeResolution;
   readonly nowMs: number;
+  readonly anchorMs: number;
   readonly deadlineMs: number;
 }
 
 export interface PhysicalSensorsDeps {
   readonly nowMs?: number;
+  readonly anchorMs?: number;
   readonly deadlineMs?: number;
   readonly sensorTimeoutMs?: number;
   readonly orbitalTimeoutMs?: number;
+  readonly waitUntil?: (p: Promise<unknown>) => void;
   readonly readCache?: typeof readCachedJson;
   readonly setCache?: typeof setCachedJson;
   readonly loadNotams?: typeof loadNotamClosures;
@@ -84,8 +112,8 @@ export interface PhysicalSensorsDeps {
   readonly adapters?: Partial<Record<SensorModality, (ctx: SensorAdapterContext) => Promise<SensorObservation>>>;
 }
 
-function clampToWindow(tsMs: number, st: ResolvedSpacetime): number {
-  return Math.max(st.windowStartMs, Math.min(st.windowEndMs, tsMs));
+function overlapTimestampMs(startMs: number, endMs: number, st: ResolvedSpacetime): number {
+  return Math.max(st.windowStartMs, Math.min(st.windowEndMs, Math.min(endMs, st.windowEndMs) >= startMs ? startMs : endMs));
 }
 
 function defaultSourceKeyForModality(modality: SensorModality): string {
@@ -119,21 +147,114 @@ function isOutsideFutureWindow(st: ResolvedSpacetime, nowMs: number): boolean {
   return st.windowStartMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS;
 }
 
+function checkRollingWindowCoverage(
+  spacetime: ResolvedSpacetime,
+  nowMs: number,
+  anchorMs: number,
+  fetchedAt: number,
+  retentionMs: number,
+  modality: SensorModality,
+  sourceKey: string,
+  effectiveCoverageStartMs?: number,
+): { readonly ok: true; readonly observedAtMs: number } | { readonly ok: false; readonly observation: SensorObservation } {
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
+    return {
+      ok: false,
+      observation: {
+        modality,
+        state: 'blind',
+        summary: `Claimed window lies in the future and has not been observed by ${modality} sensors.`,
+        sourceKey,
+        evidenceIds: [],
+        reasonCode: 'future_window_not_yet_observed',
+      },
+    };
+  }
+
+  if (fetchedAt < spacetime.windowStartMs) {
+    return {
+      ok: false,
+      observation: {
+        modality,
+        state: 'blind',
+        summary: `${modality} feed snapshot predates the claimed observation window.`,
+        sourceKey,
+        evidenceIds: [],
+        reasonCode: `${modality}_feed_predates_claim_window`,
+      },
+    };
+  }
+
+  const defaultStart = fetchedAt - retentionMs;
+  const coverageStart =
+    effectiveCoverageStartMs !== undefined ? Math.max(defaultStart, effectiveCoverageStartMs) : defaultStart;
+
+  if (spacetime.windowEndMs < coverageStart) {
+    return {
+      ok: false,
+      observation: {
+        modality,
+        state: 'blind',
+        summary: `Claimed window predates ${modality} feed retention window.`,
+        sourceKey,
+        evidenceIds: [],
+        reasonCode: `${modality}_outside_retention_window`,
+      },
+    };
+  }
+
+  if (
+    spacetime.windowStartMs < coverageStart ||
+    (spacetime.windowEndMs <= nowMs && fetchedAt < spacetime.windowEndMs) ||
+    (spacetime.windowEndMs > nowMs && fetchedAt < nowMs - LIVE_OBSERVATION_LAG_MS)
+  ) {
+    return {
+      ok: false,
+      observation: {
+        modality,
+        state: 'blind',
+        summary: `${modality} feed snapshot only partially covers the claimed window.`,
+        sourceKey,
+        evidenceIds: [],
+        reasonCode: `${modality}_partial_window_coverage`,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    observedAtMs: Math.min(fetchedAt, spacetime.windowEndMs),
+  };
+}
+
 async function withSensorTimeout(
   modality: SensorModality,
-  task: () => Promise<SensorObservation>,
+  task: (signal: AbortSignal) => Promise<SensorObservation>,
   timeoutMs: number,
 ): Promise<SensorObservation> {
   const sourceKey = defaultSourceKeyForModality(modality);
-  const clampedTimeoutMs = Math.max(100, Math.floor(timeoutMs));
+  const clampedTimeoutMs = Math.floor(timeoutMs);
+  if (clampedTimeoutMs <= 0) {
+    return {
+      modality,
+      state: 'unavailable',
+      summary: `${modality} sensor lookup skipped: handler deadline exceeded.`,
+      sourceKey,
+      evidenceIds: [],
+      reasonCode: 'sensor_timeout',
+    };
+  }
+
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const taskPromise = Promise.resolve().then(task);
+  const taskPromise = Promise.resolve().then(() => task(controller.signal));
   // Prevent delayed rejections after a timeout race from bubbling as unhandled rejections.
   taskPromise.catch(() => undefined);
 
   const timeoutPromise = new Promise<SensorObservation>((resolve) => {
     timer = setTimeout(() => {
+      controller.abort();
       resolve({
         modality,
         state: 'unavailable',
@@ -187,18 +308,25 @@ export function selectModalitiesForClaim(
   return [...selected];
 }
 
+type FiresSnapshot = Partial<ListFireDetectionsResponse> & {
+  readonly _firmsPartial?: boolean;
+  readonly _firmsState?: string;
+  readonly _firmsFailedCalls?: number | null;
+  readonly pagination?: { readonly totalCount?: number };
+};
+
 async function queryThermalAdapter(
   ctx: SensorAdapterContext,
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
-  const { spacetime, nowMs } = ctx;
+  const { spacetime, nowMs, anchorMs } = ctx;
   const [firesRead, metaRead, thermalRead] = await Promise.all([
     readCache(WILDFIRE_CANONICAL_KEY, true),
     readCache(WILDFIRE_META_KEY, true),
     readCache(THERMAL_ESCALATION_KEY, true),
   ]);
 
-  const firesData = firesRead.status === 'hit' ? (firesRead.value as Partial<ListFireDetectionsResponse> | null) : null;
+  const firesData = firesRead.status === 'hit' ? (firesRead.value as FiresSnapshot | null) : null;
   const thermalData =
     thermalRead.status === 'hit' ? (thermalRead.value as Partial<ListThermalEscalationsResponse> | null) : null;
 
@@ -252,7 +380,7 @@ async function queryThermalAdapter(
       matchedClusters.push({
         id: cl.id || 'cluster',
         distanceKm,
-        observedAtMs: clampToWindow(clEnd, spacetime),
+        observedAtMs: overlapTimestampMs(clStart, clEnd, spacetime),
         zScore: Number.isFinite(cl.zScore) ? cl.zScore : 0,
       });
     }
@@ -277,7 +405,7 @@ async function queryThermalAdapter(
     };
   }
 
-  if (isOutsideFutureWindow(spacetime, nowMs)) {
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
     return {
       modality: 'thermal',
       state: 'blind',
@@ -288,10 +416,26 @@ async function queryThermalAdapter(
     };
   }
 
+  // Require an actual FIRMS snapshot (never let seed-meta substitute for a missing payload).
+  if (!firesData || !Array.isArray(firesData.fireDetections)) {
+    return {
+      modality: 'thermal',
+      state: firesRead.status === 'error' ? 'unavailable' : 'blind',
+      summary:
+        firesRead.status === 'error'
+          ? 'NASA FIRMS wildfire cache read failed.'
+          : 'NASA FIRMS wildfire snapshot is missing; thermal escalations alone do not confirm quiet ground conditions.',
+      sourceKey: WILDFIRE_CANONICAL_KEY,
+      evidenceIds: [],
+      reasonCode: firesRead.status === 'error' ? 'thermal_cache_unavailable' : 'thermal_firms_feed_missing',
+    };
+  }
+
+  const metaValue = metaRead.status === 'hit' ? (metaRead.value as { fetchedAt?: unknown; sourceState?: unknown } | null) : null;
   const fetchedAt =
-    (typeof firesData?.fetchedAt === 'number' && Number.isFinite(firesData.fetchedAt) && firesData.fetchedAt > 0
+    (typeof firesData.fetchedAt === 'number' && Number.isFinite(firesData.fetchedAt) && firesData.fetchedAt > 0
       ? firesData.fetchedAt
-      : 0) || extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
+      : 0) || extractSeedMetaFetchedAt(metaValue);
 
   if (fetchedAt <= 0 || nowMs - fetchedAt > FEED_STALE_MS) {
     return {
@@ -304,22 +448,64 @@ async function queryThermalAdapter(
     };
   }
 
-  if (spacetime.windowEndMs < fetchedAt - FIRMS_RETENTION_MS) {
+  if (!isWithinFirmsMonitoredRegion(spacetime.lat, spacetime.lon)) {
     return {
       modality: 'thermal',
       state: 'blind',
-      summary: 'Claimed window predates FIRMS 48-hour retention.',
+      summary: 'Target coordinates lie outside the nine regional bounding boxes polled by NASA FIRMS.',
       sourceKey: WILDFIRE_CANONICAL_KEY,
       evidenceIds: [],
-      reasonCode: 'thermal_outside_retention_window',
+      reasonCode: 'thermal_outside_monitored_regions',
     };
+  }
+
+  const metaSourceState = typeof metaValue?.sourceState === 'string' ? metaValue.sourceState : undefined;
+  const partialFirms =
+    firesData._firmsPartial === true ||
+    (firesData._firmsState !== undefined && firesData._firmsState !== 'ok') ||
+    (typeof firesData._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
+    (metaSourceState !== undefined && metaSourceState !== 'ok');
+  if (partialFirms) {
+    return {
+      modality: 'thermal',
+      state: 'blind',
+      summary: 'NASA FIRMS snapshot reported partial or degraded region coverage.',
+      sourceKey: WILDFIRE_CANONICAL_KEY,
+      evidenceIds: [],
+      reasonCode: 'thermal_partial_firms_coverage',
+    };
+  }
+
+  const totalCount = firesData.pagination?.totalCount;
+  if (typeof totalCount === 'number' && Number.isFinite(totalCount) && totalCount > firesData.fireDetections.length) {
+    return {
+      modality: 'thermal',
+      state: 'blind',
+      summary: `NASA FIRMS snapshot stored ${firesData.fireDetections.length} of ${totalCount} detections and may have omitted lower-FRP hotspots.`,
+      sourceKey: WILDFIRE_CANONICAL_KEY,
+      evidenceIds: [],
+      reasonCode: 'thermal_detections_truncated',
+    };
+  }
+
+  const cov = checkRollingWindowCoverage(
+    spacetime,
+    nowMs,
+    anchorMs,
+    fetchedAt,
+    FIRMS_RETENTION_MS,
+    'thermal',
+    WILDFIRE_CANONICAL_KEY,
+  );
+  if (!cov.ok) {
+    return cov.observation;
   }
 
   return {
     modality: 'thermal',
     state: 'quiet',
     summary: `No NASA FIRMS hotspot or thermal escalation detected within ${spacetime.radiusKm} km during claimed window.`,
-    observedAtMs: clampToWindow(fetchedAt, spacetime),
+    observedAtMs: cov.observedAtMs,
     sourceKey: WILDFIRE_CANONICAL_KEY,
     evidenceIds: [],
     reasonCode: 'thermal_no_hotspot_in_window',
@@ -333,7 +519,8 @@ async function queryOrbitalAdapter(
     setCache: typeof setCachedJson;
     computeOrbitalPasses: typeof computePointPasses;
     fetchFn: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-    timeoutMs: number;
+    signal: AbortSignal;
+    waitUntil?: (p: Promise<unknown>) => void;
   },
 ): Promise<SensorObservation> {
   const { spacetime, resolution, nowMs } = ctx;
@@ -347,7 +534,29 @@ async function queryOrbitalAdapter(
       : null;
 
   if (!passesResp) {
+    if (deps.signal.aborted) {
+      return {
+        modality: 'orbital',
+        state: 'unavailable',
+        summary: 'orbital sensor lookup timed out before catalog read.',
+        sourceKey: cacheKey,
+        evidenceIds: [],
+        reasonCode: 'sensor_timeout',
+      };
+    }
+
     const catalogRead = await deps.readCache(ORBITAL_CATALOG_KEY, true);
+    if (deps.signal.aborted) {
+      return {
+        modality: 'orbital',
+        state: 'unavailable',
+        summary: 'orbital sensor lookup timed out before pass computation.',
+        sourceKey: ORBITAL_CATALOG_KEY,
+        evidenceIds: [],
+        reasonCode: 'sensor_timeout',
+      };
+    }
+
     if (catalogRead.status !== 'hit') {
       return {
         modality: 'orbital',
@@ -363,28 +572,45 @@ async function queryOrbitalAdapter(
 
     passesResp = await deps.computeOrbitalPasses(point, catalogRead.value, nowMs, {
       fetch: archiveFetch,
-      signal: AbortSignal.timeout(Math.max(500, deps.timeoutMs - 200)),
+      signal: deps.signal,
     });
 
-    if (!passesResp.stale && passesResp.archiveStatus === 'complete') {
-      await deps.setCache(cacheKey, passesResp, ORBITAL_CACHE_TTL_SECONDS).catch(() => false);
+    if (!passesResp.stale && passesResp.archiveStatus === 'complete' && !(passesResp.failedSources?.length)) {
+      const writePromise = deps.setCache(cacheKey, passesResp, ORBITAL_CACHE_TTL_SECONDS).catch(() => false);
+      deps.waitUntil?.(writePromise);
     }
-  }
-
-  if (passesResp.stale || passesResp.archiveStatus === 'unavailable') {
-    return {
-      modality: 'orbital',
-      state: 'unavailable',
-      summary: `Orbital catalog or STAC imagery archives were ${passesResp.stale ? 'stale' : passesResp.archiveStatus}.`,
-      sourceKey: cacheKey,
-      evidenceIds: [],
-      reasonCode: 'orbital_archive_unavailable',
-    };
   }
 
   const overlappingAcqs = (passesResp.acquisitions ?? []).filter(
     (acq) => acq.endMs >= spacetime.windowStartMs && acq.startMs <= spacetime.windowEndMs,
   );
+  const clearAcqs = overlappingAcqs.filter(
+    (acq) =>
+      acq.profileId === 'sentinel-1' ||
+      acq.cloudCoverPct === undefined ||
+      acq.cloudCoverPct < OPTICAL_CLOUD_OBSCURED_PCT,
+  );
+
+  const failedSources = Array.isArray(passesResp.failedSources) ? passesResp.failedSources : [];
+  const archiveIncomplete = passesResp.archiveStatus !== 'complete' || failedSources.length > 0;
+  if (passesResp.stale || archiveIncomplete) {
+    const partialEvidence = [
+      ...clearAcqs.flatMap((a) => (a.itemIds ?? []).map((id) => `stac:${id}`)),
+      ...(resolution.nearbyWatchedSiteId ? [`site:${resolution.nearbyWatchedSiteId}`] : []),
+    ].slice(0, 5);
+    const reasonDetail = passesResp.stale
+      ? 'catalog was stale'
+      : `archive status ${passesResp.archiveStatus}${failedSources.length > 0 ? ` (failed: ${failedSources.join(', ')})` : ''}`;
+    return {
+      modality: 'orbital',
+      state: 'unavailable',
+      summary: `Orbital STAC/catalog read incomplete (${reasonDetail}).`,
+      sourceKey: cacheKey,
+      evidenceIds: partialEvidence,
+      reasonCode: passesResp.stale ? 'orbital_catalog_stale' : 'orbital_archive_partial_failure',
+    };
+  }
+
   const overlappingPasses = (passesResp.passes ?? []).filter(
     (pass) => pass.timeMs >= spacetime.windowStartMs && pass.timeMs <= spacetime.windowEndMs,
   );
@@ -403,13 +629,6 @@ async function queryOrbitalAdapter(
     };
   }
 
-  const clearAcqs = overlappingAcqs.filter(
-    (acq) =>
-      acq.profileId === 'sentinel-1' ||
-      acq.cloudCoverPct === undefined ||
-      acq.cloudCoverPct < OPTICAL_CLOUD_OBSCURED_PCT,
-  );
-
   if (clearAcqs.length === 0) {
     const cloudValues = overlappingAcqs
       .map((acq) => acq.cloudCoverPct)
@@ -421,7 +640,7 @@ async function queryOrbitalAdapter(
       modality: 'orbital',
       state: 'blind',
       summary: `Optical acquisitions in window were cloud-obscured (minimum cloud cover ${Math.round(minCloud)}%).`,
-      observedAtMs: clampToWindow(firstAcq.startMs, spacetime),
+      observedAtMs: overlapTimestampMs(firstAcq.startMs, firstAcq.endMs, spacetime),
       cloudCoverPct: minCloud,
       sourceKey: cacheKey,
       evidenceIds: itemEvidence,
@@ -441,7 +660,7 @@ async function queryOrbitalAdapter(
     modality: 'orbital',
     state: 'blind',
     summary: `Clear ${firstClear.profileId} acquisition available (${firstClear.cloudCoverPct !== undefined ? `${Math.round(firstClear.cloudCoverPct)}% cloud` : 'all-weather SAR'}); automated change scoring disabled pending visual inspection.`,
-    observedAtMs: clampToWindow(firstClear.startMs, spacetime),
+    observedAtMs: overlapTimestampMs(firstClear.startMs, firstClear.endMs, spacetime),
     ...(firstClear.cloudCoverPct !== undefined ? { cloudCoverPct: firstClear.cloudCoverPct } : {}),
     sourceKey: cacheKey,
     evidenceIds,
@@ -454,13 +673,25 @@ async function queryAviationAdapter(
   readCache: typeof readCachedJson,
   loadNotams: typeof loadNotamClosures,
 ): Promise<SensorObservation> {
-  const { spacetime, nowMs } = ctx;
+  const { spacetime, resolution, nowMs, anchorMs } = ctx;
   const searchRadiusKm = Math.max(spacetime.radiusKm, 75);
-  const nearbyAirports = MONITORED_AIRPORTS.map((airport) => ({
-    airport,
-    distanceKm: haversineKm(spacetime.lat, spacetime.lon, airport.lat, airport.lon),
-  }))
-    .filter((entry) => entry.distanceKm <= searchRadiusKm)
+  const targetIata = resolution.targetAirportIata?.toUpperCase() ?? null;
+  const targetIcao = resolution.targetAirportIcao?.toUpperCase() ?? null;
+  const scopedToNamedAirport = Boolean(targetIata || targetIcao);
+
+  // When a claim names a specific airport, evaluate only that airport so nearby
+  // hubs (e.g., EWR vs JFK) cannot corroborate or mask the named airport.
+  const nearbyAirports = MONITORED_AIRPORTS.filter((airport) =>
+    scopedToNamedAirport
+      ? (targetIata !== null && airport.iata.toUpperCase() === targetIata) ||
+        (targetIcao !== null && airport.icao.toUpperCase() === targetIcao)
+      : true,
+  )
+    .map((airport) => ({
+      airport,
+      distanceKm: haversineKm(spacetime.lat, spacetime.lon, airport.lat, airport.lon),
+    }))
+    .filter((entry) => (scopedToNamedAirport ? true : entry.distanceKm <= searchRadiusKm))
     .sort((a, b) => a.distanceKm - b.distanceKm);
 
   if (nearbyAirports.length === 0) {
@@ -474,11 +705,16 @@ async function queryAviationAdapter(
     };
   }
 
-  if (isOutsideFutureWindow(spacetime, nowMs) || spacetime.windowEndMs < nowMs - AVIATION_CURRENT_WINDOW_MS) {
+  if (
+    isOutsideFutureWindow(spacetime, nowMs) ||
+    anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS ||
+    spacetime.windowEndMs < nowMs ||
+    anchorMs < nowMs - AVIATION_LIVE_LOOKBACK_TOLERANCE_MS
+  ) {
     return {
       modality: 'aviation',
       state: 'blind',
-      summary: 'Aviation NOTAM and delay feeds track current operations and do not archive outside a 24-hour window.',
+      summary: 'Aviation NOTAM and delay feeds track live airport status only and do not archive past windows.',
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [],
       reasonCode: 'aviation_historical_window_not_archived',
@@ -522,25 +758,37 @@ async function queryAviationAdapter(
   const disruptionEvidence: string[] = [];
   const disruptionDetails: string[] = [];
   let closestDisruptionKm = Number.POSITIVE_INFINITY;
+  let observedDisruptionAtMs: number | undefined;
   let coveredNormalEntry: { iata: string; distanceKm: number } | null = null;
 
   for (const { airport, distanceKm } of nearbyAirports) {
     const isClosed = closedIcaos.has(airport.icao);
     const isRestricted = restrictedIcaos.has(airport.icao);
-    const matchingAlert = allAlerts.find(
-      (a) =>
-        a.iata === airport.iata &&
-        (a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' || a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR'),
-    );
+    const matchingAlert = allAlerts.find((a) => {
+      if (a.iata !== airport.iata) return false;
+      if (a.severity !== 'FLIGHT_DELAY_SEVERITY_SEVERE' && a.severity !== 'FLIGHT_DELAY_SEVERITY_MAJOR') {
+        return false;
+      }
+      if (typeof a.updatedAt === 'number' && Number.isFinite(a.updatedAt) && a.updatedAt > 0) {
+        return a.updatedAt >= spacetime.windowStartMs && a.updatedAt <= spacetime.windowEndMs;
+      }
+      return true;
+    });
 
     if (isClosed || isRestricted || matchingAlert) {
       closestDisruptionKm = Math.min(closestDisruptionKm, distanceKm);
       if (isClosed || isRestricted) {
         disruptionEvidence.push(`notam:${airport.icao}`);
         disruptionDetails.push(`${airport.icao} ${isClosed ? 'NOTAM closure' : 'NOTAM restriction'}`);
+        observedDisruptionAtMs ??= nowMs;
       } else if (matchingAlert) {
         disruptionEvidence.push(`airport:${airport.iata}`);
         disruptionDetails.push(`${airport.iata} ${matchingAlert.severity.replace('FLIGHT_DELAY_SEVERITY_', '').toLowerCase()} delay`);
+        if (typeof matchingAlert.updatedAt === 'number' && Number.isFinite(matchingAlert.updatedAt) && matchingAlert.updatedAt > 0) {
+          observedDisruptionAtMs ??= matchingAlert.updatedAt;
+        } else {
+          observedDisruptionAtMs ??= nowMs;
+        }
       }
       continue;
     }
@@ -558,7 +806,7 @@ async function queryAviationAdapter(
       modality: 'aviation',
       state: 'corroborated',
       summary: `Aviation disruption observed near target: ${disruptionDetails.slice(0, 3).join('; ')}.`,
-      observedAtMs: clampToWindow(nowMs, spacetime),
+      observedAtMs: observedDisruptionAtMs ?? nowMs,
       distanceKm: roundKm(closestDisruptionKm),
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: disruptionEvidence.slice(0, 5),
@@ -571,7 +819,7 @@ async function queryAviationAdapter(
       modality: 'aviation',
       state: 'quiet',
       summary: `Monitored airport ${coveredNormalEntry.iata} (${roundKm(coveredNormalEntry.distanceKm)} km) reported normal ops with no NOTAM closure.`,
-      observedAtMs: clampToWindow(nowMs, spacetime),
+      observedAtMs: nowMs,
       distanceKm: roundKm(coveredNormalEntry.distanceKm),
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [`airport:${coveredNormalEntry.iata}`],
@@ -718,27 +966,38 @@ async function queryMaritimeAdapter(
     };
   }
 
-  if (!ukmto.stale && spacetime.windowEndMs >= ukmto.fetchedAt - DAY_MS) {
+  if (ukmto.stale) {
     return {
       modality: 'maritime',
-      state: 'quiet',
-      summary: `UKMTO snapshot active inside AOR with no matching incident within ${Math.round(searchRadiusKm)} km.`,
-      observedAtMs: clampToWindow(ukmto.fetchedAt, spacetime),
+      state: 'blind',
+      summary: 'UKMTO snapshot exceeded freshness threshold.',
       sourceKey: MARITIME_UKMTO_KEY,
       evidenceIds: [],
-      reasonCode: 'maritime_no_ukmto_incident_in_window',
+      reasonCode: 'maritime_snapshot_stale',
     };
+  }
+
+  const cov = checkRollingWindowCoverage(
+    spacetime,
+    nowMs,
+    ctx.anchorMs,
+    ukmto.fetchedAt,
+    DAY_MS,
+    'maritime',
+    MARITIME_UKMTO_KEY,
+  );
+  if (!cov.ok) {
+    return cov.observation;
   }
 
   return {
     modality: 'maritime',
-    state: 'blind',
-    summary: ukmto.stale
-      ? 'UKMTO snapshot exceeded freshness threshold.'
-      : 'Claimed window predates current UKMTO 24-hour snapshot.',
+    state: 'quiet',
+    summary: `UKMTO snapshot active inside AOR with no matching incident within ${Math.round(searchRadiusKm)} km.`,
+    observedAtMs: cov.observedAtMs,
     sourceKey: MARITIME_UKMTO_KEY,
     evidenceIds: [],
-    reasonCode: 'maritime_snapshot_stale_or_outside_window',
+    reasonCode: 'maritime_no_ukmto_incident_in_window',
   };
 }
 
@@ -746,7 +1005,7 @@ async function queryOutageAdapter(
   ctx: SensorAdapterContext,
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
-  const { spacetime, resolution, nowMs } = ctx;
+  const { spacetime, resolution, nowMs, anchorMs } = ctx;
   const [outageRead, metaRead] = await Promise.all([
     readCache(OUTAGE_SEED_KEY, true),
     readCache(OUTAGE_META_KEY, true),
@@ -765,67 +1024,66 @@ async function queryOutageAdapter(
     };
   }
 
-  const searchRadiusKm = Math.max(spacetime.radiusKm, 200);
-  const targetCountryCode = resolution.countryCode?.toUpperCase() ?? null;
-  const targetCountryName = resolution.countryName?.toLowerCase() ?? null;
+  const targetIso2 = normalizeCountryToIso2(resolution.countryCode) ?? normalizeCountryToIso2(resolution.countryName);
+  if (!targetIso2) {
+    return {
+      modality: 'outage',
+      state: 'blind',
+      summary: 'Target coordinates or claim text could not be attributed to an unambiguous country for outage checks.',
+      sourceKey: OUTAGE_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'outage_country_unresolved',
+    };
+  }
 
-  const matches: Array<{ id: string; title: string; observedAtMs: number; distanceKm: number | null }> = [];
+  // Cloudflare Radar outage records carry country centroids, not event coordinates,
+  // so matching uses normalized ISO2 country codes instead of local marker radius.
+  const countryMatches: Array<{ id: string; title: string; observedAtMs: number; nationwide: boolean }> = [];
+  let oldestFiniteDetectedAt = Number.POSITIVE_INFINITY;
   for (const outage of outageData.outages) {
     if (!outage || typeof outage.detectedAt !== 'number' || !Number.isFinite(outage.detectedAt)) continue;
+    oldestFiniteDetectedAt = Math.min(oldestFiniteDetectedAt, outage.detectedAt);
     const outEnd =
       typeof outage.endedAt === 'number' && Number.isFinite(outage.endedAt) && outage.endedAt > 0
         ? outage.endedAt
         : nowMs;
     if (outEnd < spacetime.windowStartMs || outage.detectedAt > spacetime.windowEndMs) continue;
 
-    let spatialDist: number | null = null;
-    if (
-      outage.location &&
-      Number.isFinite(outage.location.latitude) &&
-      Number.isFinite(outage.location.longitude) &&
-      (outage.location.latitude !== 0 || outage.location.longitude !== 0)
-    ) {
-      const d = haversineKm(spacetime.lat, spacetime.lon, outage.location.latitude, outage.location.longitude);
-      if (d <= searchRadiusKm) spatialDist = d;
-    }
+    if (normalizeCountryToIso2(outage.country) !== targetIso2) continue;
 
-    const outCountry = (outage.country ?? '').trim();
-    const countryMatched =
-      (targetCountryCode !== null && outCountry.toUpperCase() === targetCountryCode) ||
-      (targetCountryName !== null && outCountry.toLowerCase().includes(targetCountryName));
-
-    if (spatialDist !== null || countryMatched) {
-      matches.push({
-        id: outage.id || outage.title || 'outage',
-        title: outage.title || outCountry || 'Internet outage',
-        observedAtMs: clampToWindow(outage.detectedAt, spacetime),
-        distanceKm: spatialDist,
-      });
-    }
+    const outageTypeUpper = (outage.outageType ?? '').trim().toUpperCase();
+    const nationwide = outageTypeUpper === 'NATIONWIDE' || outage.severity === 'OUTAGE_SEVERITY_TOTAL';
+    countryMatches.push({
+      id: outage.id || outage.title || 'outage',
+      title: outage.title || targetIso2,
+      observedAtMs: Math.max(outage.detectedAt, spacetime.windowStartMs),
+      nationwide,
+    });
   }
 
-  if (matches.length > 0) {
-    const first = matches[0]!;
+  const nationwideMatches = countryMatches.filter((m) => m.nationwide);
+  const corroborating = resolution.isCountryScoped ? countryMatches : nationwideMatches;
+  if (corroborating.length > 0) {
+    const first = corroborating[0]!;
     return {
       modality: 'outage',
       state: 'corroborated',
-      summary: `Internet outage matched: ${first.title} (${matches.length} outage event(s)).`,
+      summary: `Internet outage matched for ${targetIso2}: ${first.title} (${corroborating.length} outage event(s)).`,
       observedAtMs: first.observedAtMs,
-      ...(first.distanceKm !== null ? { distanceKm: roundKm(first.distanceKm) } : {}),
       sourceKey: OUTAGE_SEED_KEY,
-      evidenceIds: matches.slice(0, 5).map((m) => `outage:${m.id}`),
-      reasonCode: 'outage_anomaly_matched',
+      evidenceIds: corroborating.slice(0, 5).map((m) => `outage:${m.id}`),
+      reasonCode: 'outage_country_incident_matched',
     };
   }
 
-  if (isOutsideFutureWindow(spacetime, nowMs)) {
+  if (countryMatches.length > 0 && !resolution.isCountryScoped) {
     return {
       modality: 'outage',
       state: 'blind',
-      summary: 'Claimed window lies in the future and has not been observed by outage monitors.',
+      summary: `Sub-national outage record(s) exist for ${targetIso2}, but country-centroid Cloudflare Radar markers cannot verify a point-scoped claim.`,
       sourceKey: OUTAGE_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'future_window_not_yet_observed',
+      evidenceIds: countryMatches.slice(0, 5).map((m) => `outage:${m.id}`),
+      reasonCode: 'outage_subnational_scope_unverifiable',
     };
   }
 
@@ -845,25 +1103,33 @@ async function queryOutageAdapter(
     };
   }
 
-  if (spacetime.windowEndMs < fetchedAt - OUTAGE_RETENTION_MS) {
-    return {
-      modality: 'outage',
-      state: 'blind',
-      summary: 'Claimed window predates outage feed retention.',
-      sourceKey: OUTAGE_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'outage_outside_retention_window',
-    };
+  const effectiveCoverageStartMs =
+    outageData.outages.length >= OUTAGE_FEED_LIMIT && Number.isFinite(oldestFiniteDetectedAt)
+      ? oldestFiniteDetectedAt
+      : undefined;
+
+  const cov = checkRollingWindowCoverage(
+    spacetime,
+    nowMs,
+    anchorMs,
+    fetchedAt,
+    OUTAGE_RETENTION_MS,
+    'outage',
+    OUTAGE_SEED_KEY,
+    effectiveCoverageStartMs,
+  );
+  if (!cov.ok) {
+    return cov.observation;
   }
 
   return {
     modality: 'outage',
     state: 'quiet',
-    summary: 'Cloudflare Radar / infrastructure outage feed is current with no matching outage in window.',
-    observedAtMs: clampToWindow(fetchedAt, spacetime),
+    summary: `Cloudflare Radar / infrastructure outage feed is current with no matching outage in ${targetIso2} during window.`,
+    observedAtMs: cov.observedAtMs,
     sourceKey: OUTAGE_SEED_KEY,
     evidenceIds: [],
-    reasonCode: 'outage_no_anomaly_in_window',
+    reasonCode: 'outage_no_country_incident_in_window',
   };
 }
 
@@ -946,25 +1212,38 @@ async function querySeismicAdapter(
   }
 
   const fetchedAt = extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
-  if (fetchedAt > 0 && nowMs - fetchedAt <= FEED_STALE_MS && spacetime.windowEndMs >= fetchedAt - SEISMIC_RETENTION_MS) {
+  if (fetchedAt <= 0 || nowMs - fetchedAt > FEED_STALE_MS) {
     return {
       modality: 'seismic',
-      state: 'quiet',
-      summary: `Seismic catalog current with no M2.5+ event within ${Math.round(searchRadiusKm)} km during window.`,
-      observedAtMs: clampToWindow(fetchedAt, spacetime),
+      state: 'unavailable',
+      summary: 'Seismic catalog freshness timestamp is missing or stale.',
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: [],
-      reasonCode: 'seismic_no_event_in_window',
+      reasonCode: 'seismic_feed_stale',
     };
+  }
+
+  const cov = checkRollingWindowCoverage(
+    spacetime,
+    nowMs,
+    ctx.anchorMs,
+    fetchedAt,
+    SEISMIC_RETENTION_MS,
+    'seismic',
+    SEISMIC_SEED_KEY,
+  );
+  if (!cov.ok) {
+    return cov.observation;
   }
 
   return {
     modality: 'seismic',
-    state: 'blind',
-    summary: 'Seismic catalog freshness or 7-day retention window could not verify claimed window.',
+    state: 'quiet',
+    summary: `Seismic catalog current with no M2.5+ event within ${Math.round(searchRadiusKm)} km during window.`,
+    observedAtMs: cov.observedAtMs,
     sourceKey: SEISMIC_SEED_KEY,
     evidenceIds: [],
-    reasonCode: 'seismic_outside_retention_window',
+    reasonCode: 'seismic_no_event_in_window',
   };
 }
 
@@ -978,9 +1257,10 @@ export async function queryPhysicalSensors(
   deps: PhysicalSensorsDeps = {},
 ): Promise<SensorObservation[]> {
   const nowMs = deps.nowMs ?? Date.now();
+  const anchorMs = deps.anchorMs ?? Math.min(nowMs, spacetime.windowEndMs);
   const defaultSensorTimeoutMs = deps.sensorTimeoutMs ?? DEFAULT_SENSOR_TIMEOUT_MS;
   const defaultOrbitalTimeoutMs = deps.orbitalTimeoutMs ?? ORBITAL_SENSOR_TIMEOUT_MS;
-  const deadlineMs = deps.deadlineMs ?? nowMs + Math.max(defaultSensorTimeoutMs, defaultOrbitalTimeoutMs);
+  const deadlineMs = deps.deadlineMs ?? Date.now() + Math.max(defaultSensorTimeoutMs, defaultOrbitalTimeoutMs);
 
   const readCache = deps.readCache ?? readCachedJson;
   const setCache = deps.setCache ?? setCachedJson;
@@ -989,10 +1269,21 @@ export async function queryPhysicalSensors(
   const fetchFn = deps.fetchFn ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
 
   const modalities = selectModalitiesForClaim(resolution.claimCategory, spacetime, resolution);
-  const ctx: SensorAdapterContext = { spacetime, resolution, nowMs, deadlineMs };
+  const ctx: SensorAdapterContext = { spacetime, resolution, nowMs, anchorMs, deadlineMs };
 
   const runAdapter = (modality: SensorModality): Promise<SensorObservation> => {
-    const remainingBudget = Math.max(250, deadlineMs - Date.now());
+    const remainingBudget = deadlineMs - Date.now();
+    if (remainingBudget <= 0) {
+      return Promise.resolve({
+        modality,
+        state: 'unavailable',
+        summary: `${modality} sensor lookup skipped: handler deadline exceeded.`,
+        sourceKey: defaultSourceKeyForModality(modality),
+        evidenceIds: [],
+        reasonCode: 'sensor_timeout',
+      });
+    }
+
     const baseTimeout = modality === 'orbital' ? defaultOrbitalTimeoutMs : defaultSensorTimeoutMs;
     const timeoutMs = Math.min(baseTimeout, remainingBudget);
 
@@ -1007,13 +1298,14 @@ export async function queryPhysicalSensors(
       case 'orbital':
         return withSensorTimeout(
           modality,
-          () =>
+          (signal) =>
             queryOrbitalAdapter(ctx, {
               readCache,
               setCache,
               computeOrbitalPasses: computeOrbitalPassesFn,
               fetchFn,
-              timeoutMs,
+              signal,
+              waitUntil: deps.waitUntil,
             }),
           timeoutMs,
         );

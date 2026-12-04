@@ -8,6 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { outletProfileFields } from '../server/_shared/outlet-profile.ts';
 import { __testing__ as claimPool } from '../server/worldmonitor/news/v1/search-claim-headlines.ts';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
+import { runVerifyClaimPhysical, validateVerifyClaimPhysicalInput } from '../server/worldmonitor/news/v1/verify-claim-physical.ts';
 
 // Parsed RSS caches by feed URL, as the digest writes them. Empty: the pool is unavailable.
 let feedCaches;
@@ -87,6 +88,18 @@ describe('verify_claim MCP tool', () => {
       requests.push(url);
       if (new URL(url).hostname === 'fake-upstash.test') return upstash(url, init);
       if (url.includes('/api/news/v1/list-feed-digest')) return Response.json(digest);
+      if (url.includes('/api/news/v1/verify-claim-physical')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const check = validateVerifyClaimPhysicalInput(body);
+        if (!check.valid) {
+          return Response.json({ violations: check.violations }, { status: 400 });
+        }
+        const res = await runVerifyClaimPhysical(check.valid, {
+          request: new Request(url, { method: 'POST' }),
+          spacetimeDeps: { allowLiveGeocode: false },
+        });
+        return Response.json(res);
+      }
       if (new URL(url).hostname === 'factchecktools.googleapis.com') return factChecks();
       throw new Error(`unexpected fetch: ${url}`);
     };
@@ -354,6 +367,10 @@ describe('verify_claim MCP tool', () => {
       'verify_claim with include_physical must stay under _outputBudgetBytes',
     );
     assert.equal(structured.physical.verdictTrace.locationAbstained, false);
+    assert.ok(
+      requests.some((u) => u.includes('/api/news/v1/verify-claim-physical')),
+      'include_physical: true must proxy /api/news/v1/verify-claim-physical',
+    );
 
     // Rejects invalid coordinate pairs and SSRF URLs when include_physical is true.
     const invalidCoord = await callTool({
@@ -369,5 +386,47 @@ describe('verify_claim MCP tool', () => {
       media_urls: ['https://169.254.169.254/latest/meta-data'],
     });
     assert.match(String(ssrfMedia.error), /media_urls/i);
+
+    // Domains beginning with "fc" or "fd" must not be false-positived as ULAs by the MCP proxy.
+    const validFcDomain = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      lat: 26.56,
+      lon: 56.25,
+      media_urls: ['https://fc-cdn.example.org/photo.jpg'],
+    });
+    assert.equal(validFcDomain.error, undefined);
+    assert.ok(validFcDomain.physical, 'fc-* hostname must pass media_urls check');
+  });
+
+  it('starts digest fetch concurrently and preserves headlines when physical check fails', async () => {
+    const prevFetch = globalThis.fetch;
+    let releasePhysical;
+    const physicalGate = new Promise((resolve) => {
+      releasePhysical = resolve;
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/news/v1/list-feed-digest')) {
+        releasePhysical();
+      }
+      if (url.includes('/api/news/v1/verify-claim-physical')) {
+        await physicalGate;
+        throw new Error('simulated physical outage');
+      }
+      return prevFetch(input, init);
+    };
+
+    const result = await callTool({
+      claim: 'Trump strikes diesel deal with Putin',
+      variant: 'tech',
+      include_physical: true,
+      lat: 26.56,
+      lon: 56.25,
+    });
+    assert.equal(result.found, true);
+    assert.ok(result.matchedClusters >= 1);
+    assert.equal(result.physical.physicalState, 'unavailable');
+    assert.equal(result.physical.degraded, true);
   });
 });

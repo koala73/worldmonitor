@@ -1596,6 +1596,10 @@ const cloudPreferredExact = new Set([
   '/api/v2/shipping/route-intelligence',
   '/api/webcam/v1/list-webcams',
 ]);
+// Cloud-preferred routes whose server handler budget exceeds the default 3s proxy deadline.
+const cloudPreferredTimeoutMs = new Map([
+  ['/api/news/v1/verify-claim-physical', 10_000],
+]);
 // Route families whose EVERY handler only reads seed-owned Redis (#5906). The
 // sidecar never holds Upstash credentials (UPSTASH_* is not in
 // ALLOWED_ENV_KEYS), a Redis miss degrades to an empty 200, and an empty 200
@@ -1840,7 +1844,13 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
     }
   }
   try {
-    const resp = await proxyToCloud(requestUrl, req, context);
+    const timeoutMs = cloudPreferredTimeoutMs.get(requestUrl.pathname);
+    const resp = await proxyToCloud(
+      requestUrl,
+      req,
+      context,
+      timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined,
+    );
     if (!resp.ok) {
       context.logger.warn(`${prefix} cloud returned ${resp.status} for ${requestUrl.pathname} ${timing()}`);
     }

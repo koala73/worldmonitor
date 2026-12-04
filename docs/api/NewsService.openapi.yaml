@@ -3561,9 +3561,11 @@ components:
                     type: array
                     items:
                         type: string
-                        maxItems: 5
                         description: Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
+                        maxLength: 2048
                     maxItems: 5
+            required:
+                - claim
             description: VerifyClaimPhysicalRequest supplies a claim to corroborate against live WorldMonitor physical sensors and media provenance.
         VerifyClaimPhysicalResponse:
             type: object

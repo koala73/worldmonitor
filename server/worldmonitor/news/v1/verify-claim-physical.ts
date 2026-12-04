@@ -187,12 +187,13 @@ async function inspectMediaProvenance(
   readonly origins: PhysicalMediaOrigin[];
   readonly summaryInput: ReturnType<typeof toMediaProvenanceInput>;
   readonly degraded: boolean;
+  readonly historicalIndexUnavailable: boolean;
 }> {
   const canonicalUrls = mediaUrls
     .map((url) => canonicalizeMediaUrl(url))
     .filter((url): url is string => url !== null);
   if (canonicalUrls.length === 0) {
-    return { origins: [], summaryInput: null, degraded: false };
+    return { origins: [], summaryInput: null, degraded: false, historicalIndexUnavailable: false };
   }
 
   const uniqueCanonicals = [...new Set(canonicalUrls)];
@@ -203,9 +204,16 @@ async function inspectMediaProvenance(
     })),
   );
 
+  // VerifyClaimPhysical is strictly read-only on media:sighting:v1:* so caller
+  // submissions cannot poison shared sighting history; check the index meta key
+  // and mark historical cross-window reuse checks degraded until a trusted writer
+  // populates media:sighting:v1:meta and url:<sha256> entries.
   let degraded = false;
   const historicalSightings: HistoricalMediaSighting[] = [];
-  const reads = await Promise.all(keyPairs.map(({ key }) => readCache(key, false)));
+  const [metaRead, ...reads] = await Promise.all([
+    readCache(`${MEDIA_SIGHTING_KEY_PREFIX}meta`, false),
+    ...keyPairs.map(({ key }) => readCache(key, false)),
+  ]);
   for (const read of reads) {
     if (read.status === 'error') {
       degraded = true;
@@ -214,6 +222,12 @@ async function inspectMediaProvenance(
     if (read.status === 'hit') {
       historicalSightings.push(...parseHistoricalSightingRows(read.value));
     }
+  }
+
+  const historicalIndexUnavailable =
+    historicalSightings.length === 0 && (metaRead.status !== 'hit' || !metaRead.value);
+  if (historicalIndexUnavailable) {
+    degraded = true;
   }
 
   const items: MediaItemInput[] = canonicalUrls.map((url, idx) => ({
@@ -245,6 +259,7 @@ async function inspectMediaProvenance(
     origins,
     summaryInput: toMediaProvenanceInput(summary),
     degraded,
+    historicalIndexUnavailable,
   };
 }
 
@@ -278,7 +293,7 @@ export async function runVerifyClaimPhysical(
   deps: RunVerifyClaimPhysicalDeps = {},
 ): Promise<VerifyClaimPhysicalResponse> {
   const nowMs = deps.nowMs ?? Date.now();
-  const deadlineMs = deps.deadlineMs ?? nowMs + TOTAL_HANDLER_BUDGET_MS;
+  const deadlineMs = deps.deadlineMs ?? Date.now() + TOTAL_HANDLER_BUDGET_MS;
   const readCache = deps.readCache ?? readCachedJson;
   const anchorMs = input.claimedAtMs ?? nowMs;
 
@@ -310,6 +325,7 @@ export async function runVerifyClaimPhysical(
   const observations = canQuerySensors
     ? await queryPhysicalSensors(resolvedSpacetime, resolution, {
         nowMs,
+        anchorMs,
         deadlineMs,
         readCache,
         ...deps.sensorDeps,
@@ -337,6 +353,13 @@ export async function runVerifyClaimPhysical(
       }
     : undefined;
 
+  const rulesEvaluated = [...verdict.trace.rulesEvaluated];
+  let caveat = verdict.caveat;
+  if (media.historicalIndexUnavailable) {
+    rulesEvaluated.push('rule:media_history_index_unavailable');
+    caveat = `${caveat} Historical media-reuse index is currently unavailable; submitted media URLs were collapsed for duplicates only and not checked against prior windows.`;
+  }
+
   const verdictTrace: PhysicalVerdictTrace = {
     claim: verdict.trace.claim,
     claimCategory: verdict.trace.claimCategory,
@@ -344,7 +367,7 @@ export async function runVerifyClaimPhysical(
     locationAbstained: verdict.trace.locationAbstained,
     sensorsQueried: [...verdict.trace.sensorsQueried],
     evidenceIds: [...verdict.trace.evidenceIds],
-    rulesEvaluated: [...verdict.trace.rulesEvaluated],
+    rulesEvaluated,
     overrides: verdict.trace.overrides.map((entry) => ({ ...entry })),
     finalState: verdict.trace.finalState,
   };
@@ -357,25 +380,33 @@ export async function runVerifyClaimPhysical(
     mediaOrigins: media.origins,
     verdictTrace,
     degraded,
-    caveat: verdict.caveat,
+    caveat,
     generatedAtMs: nowMs,
   };
 }
 
-export const verifyClaimPhysical: NewsServiceHandler['verifyClaimPhysical'] = async (
+/** Injectable VerifyClaimPhysical handler core preserving validation and CDN no-store semantics. */
+export async function verifyClaimPhysicalWithDeps(
   ctx: ServerContext,
   req: VerifyClaimPhysicalRequest,
-): Promise<VerifyClaimPhysicalResponse> => {
-  const nowMs = Date.now();
+  deps: Omit<RunVerifyClaimPhysicalDeps, 'request'> = {},
+): Promise<VerifyClaimPhysicalResponse> {
+  const nowMs = deps.nowMs ?? Date.now();
   const { valid, violations } = validateVerifyClaimPhysicalInput(req, nowMs);
   if (!valid) {
     throw new ValidationError(violations);
   }
 
   const response = await runVerifyClaimPhysical(valid, {
+    ...deps,
     nowMs,
     request: ctx.request,
   });
 
   return response.degraded ? markNoStoreFallbackResponse(ctx.request, response) : response;
-};
+}
+
+export const verifyClaimPhysical: NewsServiceHandler['verifyClaimPhysical'] = async (
+  ctx: ServerContext,
+  req: VerifyClaimPhysicalRequest,
+): Promise<VerifyClaimPhysicalResponse> => verifyClaimPhysicalWithDeps(ctx, req);
