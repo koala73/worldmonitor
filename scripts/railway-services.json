@@ -218,7 +218,9 @@
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",
-      "WORLDMONITOR_RELAY_KEY"
+      "WORLDMONITOR_RELAY_KEY",
+      "CONVEX_URL",
+      "CONVEX_NOTIFICATION_RELAY_SECRET"
     ],
     "watchPatterns": [
       "scripts/_cii-risk-cache-keys.mjs",

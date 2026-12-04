@@ -218,6 +218,7 @@ export const DAILY_COUNTER_PREFIX = 'webhook:daily';
 // notification-relay custom webhooks, but 0 for programmatic v2 API webhooks.
 const ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-v2-webhook-cap';
 const ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS = 900;
+const ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS = 60;
 
 export function dailyCounterKey(owner, utcDay) {
   return webhookDailyCounterKey(DAILY_COUNTER_PREFIX, owner, utcDay);
@@ -1484,8 +1485,10 @@ async function resolveOwnerDailyLimit(record, { redis, fetchImpl, env, cache }) 
 
   let limit = resolveOwnerDailyLimitFromRecord(record);
   const userId = typeof record.ownerUserId === 'string' && record.ownerUserId ? record.ownerUserId : null;
-  const convexSiteUrl = env?.CONVEX_SITE_URL;
-  const relaySecret = env?.RELAY_SHARED_SECRET || env?.CONVEX_TENANT_RELAY_SECRET;
+  // Convex HTTP actions live at *.convex.site (matching notification-relay.cjs).
+  const convexSiteUrl = env?.CONVEX_SITE_URL || (env?.CONVEX_URL ? env.CONVEX_URL.replace('.convex.cloud', '.convex.site') : '');
+  // `/relay/entitlement` requires the delivery-role secret (`CONVEX_NOTIFICATION_RELAY_SECRET`).
+  const relaySecret = env?.CONVEX_NOTIFICATION_RELAY_SECRET || '';
 
   if (userId && convexSiteUrl && relaySecret && typeof fetchImpl === 'function') {
     const cacheKey = `${ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
@@ -1517,7 +1520,11 @@ async function resolveOwnerDailyLimit(record, { redis, fetchImpl, env, cache }) 
           body: JSON.stringify({ userId }),
           signal: AbortSignal.timeout(5_000),
         });
-        if (res.ok) {
+        if (!res.ok) {
+          console.error(`[shipping-webhook-worker][entitlement-fail-closed] HTTP ${res.status} for ${userId}; deferring v2 webhook delivery`);
+          limit = 0;
+          await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS)]]).catch(() => null);
+        } else {
           const data = await res.json();
           // Programmatic v2 webhooks require an API plan (`webhookSubscriptionsMax > 0`).
           // A downgrade from API Starter/Business to Pro (tier 1) or Free (tier 0)
@@ -1547,9 +1554,10 @@ async function resolveOwnerDailyLimit(record, { redis, fetchImpl, env, cache }) 
             await redis([['SET', cacheKey, String(limit), 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
           }
         }
-      } catch {
-        // Transient entitlement outage: retain the record's plan cap snapshot
-        // so paying subscribers keep their registered allowance without going uncapped.
+      } catch (err) {
+        console.error(`[shipping-webhook-worker][entitlement-fail-closed] error for ${userId}: ${err instanceof Error ? err.message : String(err)}; deferring v2 webhook delivery`);
+        limit = 0;
+        await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS)]]).catch(() => null);
       }
     }
   }
@@ -1868,11 +1876,23 @@ function createTickLock() {
 
 async function main() {
   loadEnvFile(import.meta.url, {
-    only: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'WORLDMONITOR_RELAY_KEY', 'SHIPPING_WEBHOOK_TICK_MS'],
+    only: [
+      'UPSTASH_REDIS_REST_URL',
+      'UPSTASH_REDIS_REST_TOKEN',
+      'WORLDMONITOR_RELAY_KEY',
+      'SHIPPING_WEBHOOK_TICK_MS',
+      'CONVEX_URL',
+      'CONVEX_SITE_URL',
+      'CONVEX_NOTIFICATION_RELAY_SECRET',
+    ],
   });
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required');
+  const convexSiteUrl = process.env.CONVEX_SITE_URL || (process.env.CONVEX_URL ? process.env.CONVEX_URL.replace('.convex.cloud', '.convex.site') : '');
+  if (!convexSiteUrl || !process.env.CONVEX_NOTIFICATION_RELAY_SECRET) {
+    throw new Error('CONVEX_URL (or CONVEX_SITE_URL) and CONVEX_NOTIFICATION_RELAY_SECRET are required');
+  }
   const tickMs = Number(process.env.SHIPPING_WEBHOOK_TICK_MS) > 0
     ? Number(process.env.SHIPPING_WEBHOOK_TICK_MS)
     : DEFAULT_TICK_MS;

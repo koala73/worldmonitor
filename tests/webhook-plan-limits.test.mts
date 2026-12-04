@@ -327,11 +327,54 @@ describe('shipping-webhook-worker — per-account UTC-day delivery cap', () => {
         sentCount += 1;
         return { ok: true, status: 200 };
       },
-      fetchImpl: async (url: string) => {
-        assert.ok(String(url).endsWith('/relay/entitlement'));
+      fetchImpl: async (url: string, init?: RequestInit) => {
+        assert.equal(String(url), 'https://demo.convex.site/relay/entitlement');
+        const headers = init?.headers as Record<string, string>;
+        assert.equal(headers.Authorization, 'Bearer delivery-secret');
         return Response.json({ tier: 0, planKey: 'free', webhookSubscriptionsMax: 0, webhookDeliveriesPerDay: 0 });
       },
-      env: { CONVEX_SITE_URL: 'https://convex.test', RELAY_SHARED_SECRET: 'secret' },
+      env: { CONVEX_URL: 'https://demo.convex.cloud', CONVEX_NOTIFICATION_RELAY_SECRET: 'delivery-secret' },
+      now: () => NOW,
+    });
+
+    assert.equal(sentCount, 0);
+    assert.equal(summary.deliveries, 0);
+    assert.equal(summary.ownerDailyCapDeferred, 1);
+    assert.equal(summary.failures, 0);
+  });
+
+  it('fails closed on /relay/entitlement 401 instead of silently serving a stale snapshot', async () => {
+    const rec = {
+      subscriberId: 'wh_auth_err_1',
+      ownerTag: 'owner-auth-err',
+      quotaTag: userWebhookQuotaTag('user-auth-err'),
+      ownerUserId: 'user-auth-err',
+      planKey: 'api_business',
+      dailyDeliveryLimit: 5000,
+      callbackUrl: 'https://hooks.example.com/auth-err',
+      chokepointIds: ['suez'],
+      alertThreshold: 60,
+      createdAt: '2026-10-17T00:00:00.000Z',
+      active: true,
+      secret: 'd'.repeat(64),
+    };
+
+    const fake = fakeRedis({
+      [CHOKEPOINT_STATUS_KEY]: JSON.stringify(CHOKES),
+      [ALL_INDEX_KEY]: new Set([rec.subscriberId]),
+      [webhookKey(rec.subscriberId)]: JSON.stringify(rec),
+    });
+
+    let sentCount = 0;
+    const summary = await runTick({
+      redis: fake.redis,
+      lock: makeLock(fake),
+      deliver: async () => {
+        sentCount += 1;
+        return { ok: true, status: 200 };
+      },
+      fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
+      env: { CONVEX_URL: 'https://demo.convex.cloud', CONVEX_NOTIFICATION_RELAY_SECRET: 'wrong-secret' },
       now: () => NOW,
     });
 
@@ -371,13 +414,17 @@ describe('shipping-webhook-worker — per-account UTC-day delivery cap', () => {
         sentCount += 1;
         return { ok: true, status: 200 };
       },
-      fetchImpl: async () => Response.json({
-        tier: 1,
-        planKey: 'pro_monthly',
-        webhookSubscriptionsMax: 0,
-        webhookDeliveriesPerDay: 25,
-      }),
-      env: { CONVEX_SITE_URL: 'https://convex.test', RELAY_SHARED_SECRET: 'secret' },
+      fetchImpl: async (_url: string, init?: RequestInit) => {
+        const headers = init?.headers as Record<string, string>;
+        assert.equal(headers.Authorization, 'Bearer delivery-secret');
+        return Response.json({
+          tier: 1,
+          planKey: 'pro_monthly',
+          webhookSubscriptionsMax: 0,
+          webhookDeliveriesPerDay: 25,
+        });
+      },
+      env: { CONVEX_SITE_URL: 'https://convex.test', CONVEX_NOTIFICATION_RELAY_SECRET: 'delivery-secret' },
       now: () => NOW,
     });
 
