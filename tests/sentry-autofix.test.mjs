@@ -245,6 +245,13 @@ describe('patch gate', () => {
     assert.equal(parsePatch(diff('tests/n.test.mjs', { status: 'added' }).replace('--- a/tests/n.test.mjs', '--- /dev/null'))[0].unsafe, null);
   });
 
+  it('rejects a diff header it cannot split instead of folding it into the previous file', () => {
+    const quoted = 'diff --git "a/.github/x\\tq.yml" "b/.github/x\\tq.yml"\nnew file mode 100644\n--- /dev/null\n+++ "b/.github/x\\tq.yml"\n@@ -0,0 +1 @@\n+on: push';
+    const result = gate(diff('src/services/a.ts'), diff('tests/a.test.mjs'), quoted);
+    assert.equal(result.ok, false);
+    assert.match(result.reason, /cannot read/u);
+  });
+
   it('compares the files git would write with the files the headers name', () => {
     assert.equal(sameFiles(['a', 'b'], ['b', 'a']), true);
     assert.equal(sameFiles(['a'], ['a', 'b']), false);

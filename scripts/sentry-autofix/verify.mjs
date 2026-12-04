@@ -51,6 +51,13 @@ export function parsePatch(text) {
       inHunk = false;
       continue;
     }
+    // A header the regex cannot split (quoted or unusual paths) must not fold its lines into the previous file.
+    if (line.startsWith('diff --git ')) {
+      current = { path: line, oldPath: line, status: 'modified', removedLines: 0, addedLines: 0, unsafe: 'a diff header the gate cannot read', hunks: [] };
+      files.push(current);
+      inHunk = false;
+      continue;
+    }
     if (!current) continue;
     if (!inHunk) {
       if (line.startsWith('new file mode')) {
@@ -64,7 +71,7 @@ export function parsePatch(text) {
       else if (line.startsWith('--- ') || line.startsWith('+++ ')) {
         const name = line.slice(4);
         const expected = line.startsWith('--- ') ? `a/${current.oldPath}` : `b/${current.path}`;
-        if (name !== '/dev/null' && name !== expected) current.unsafe = 'a ---/+++ name that differs from its diff header';
+        if (name !== '/dev/null' && name !== expected) current.unsafe ??= 'a ---/+++ name that differs from its diff header';
       }
     }
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/u.exec(line);
