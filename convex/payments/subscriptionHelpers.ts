@@ -892,8 +892,6 @@ const DAY_MS = 86_400_000;
  * over a year of passes in advance. Keeps the read bounded: `paymentEvents`
  * rows carry the full provider payload.
  */
-export const PASS_PAYMENT_LOOKBACK_MS = 400 * DAY_MS;
-
 type PassPaymentRow = Pick<Doc<"paymentEvents">, "dodoPaymentId" | "type" | "status" | "amount" | "planKey" | "rawPayload" | "occurredAt">;
 
 /** The pass plan a payment row bought, from the paid product first, then the checkout metadata. */
@@ -953,9 +951,10 @@ async function passCandidatesAt(
   userId: string,
   at: number,
 ): Promise<Array<{ planKey: string; currentPeriodEnd: number }>> {
+  // Every payment, not a recent window: passes stack from the end of the ones
+  // before them, so a pass bought long ago can still push today's end out.
   const rows = await ctx.db.query("paymentEvents")
-    .withIndex("by_userId_occurredAt", (q) =>
-      q.eq("userId", userId).gt("occurredAt", at - PASS_PAYMENT_LOOKBACK_MS))
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
     .collect();
   return passCoverageFromPayments(rows, at);
 }
@@ -2931,8 +2930,8 @@ async function bookPassExpiryReminders(
   if (!userEmail) return;
   const now = Date.now();
   for (const pass of await passCandidatesAt(ctx, userId, now)) {
-    const remindAt = pass.currentPeriodEnd - PASS_EXPIRY_REMINDER_LEAD_MS;
-    if (remindAt <= now) continue;
+    // A refund can pull the end inside the lead time; remind right away then.
+    const remindAt = Math.max(pass.currentPeriodEnd - PASS_EXPIRY_REMINDER_LEAD_MS, now);
     await ctx.scheduler.runAt(remindAt, internal.payments.passEmails.sendPassExpiryReminder, {
       userId,
       userEmail,

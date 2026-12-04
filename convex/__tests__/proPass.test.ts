@@ -4,7 +4,7 @@ import schema from "../schema";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { signUserId } from "../lib/identitySigning";
-import { passCoverageFromPayments } from "../payments/subscriptionHelpers";
+import { passCoverageForUser, passCoverageFromPayments } from "../payments/subscriptionHelpers";
 import { formatAccessEndDateZh, passExpiryReminderEmail, passPurchaseEmail } from "../payments/passEmails";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -262,6 +262,84 @@ describe("pass expiry reminder", () => {
       accessUntil: newEnd,
     });
     expect(state.send).toBe(true);
+  });
+});
+
+describe("pass coverage edge cases", () => {
+  test("a Pro subscription that outlives the pass skips the reminder even when a higher tier ends first", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await t.run(async (ctx) => {
+      for (const [id, planKey, end] of [
+        ["sub_business", "pro_business_monthly", paidAt + 29 * DAY_MS],
+        ["sub_pro", "pro_monthly", paidAt + 60 * DAY_MS],
+      ] as const) {
+        await ctx.db.insert("subscriptions", {
+          userId: USER_ID,
+          dodoSubscriptionId: id,
+          dodoProductId: PRODUCT_CATALOG[planKey].dodoProductId!,
+          planKey,
+          status: "active",
+          currentPeriodStart: paidAt,
+          currentPeriodEnd: end,
+          rawPayload: {},
+          updatedAt: paidAt,
+        });
+      }
+      await ctx.db.patch((await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first())!._id, {
+        planKey: "pro_business_monthly",
+        validUntil: paidAt + 29 * DAY_MS,
+      });
+    });
+    const state = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID,
+      grantsPlanKey: "pro_monthly",
+      accessUntil: paidAt + 30 * DAY_MS,
+    });
+    expect(state.send).toBe(false);
+  });
+
+  test("passes bought long ago still count when a stack of them runs past today", async () => {
+    const t = await setup();
+    const now = Date.now();
+    const start = now - 410 * DAY_MS;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 14; i++) {
+        await ctx.db.insert("paymentEvents", {
+          userId: USER_ID,
+          dodoPaymentId: `pay_stack_${i}`,
+          type: "charge",
+          amount: 19900,
+          currency: "CNY",
+          status: "succeeded",
+          planKey: "pro_pass_30d",
+          rawPayload: {},
+          occurredAt: start + i * 60_000,
+        });
+      }
+    });
+    const coverage = await t.run((ctx) => passCoverageForUser(ctx, USER_ID, now));
+    expect(coverage).toEqual([{ planKey: "pro_monthly", currentPeriodEnd: start + 13 * 60_000 + 420 * DAY_MS - 13 * 60_000 }]);
+  });
+
+  test("a refund that pulls the end inside the reminder window books a reminder now", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await deliver(t, "wh_pass_2", passPayment("payment.succeeded", { payment_id: "pay_pass_002" }), paidAt + DAY_MS);
+    vi.setSystemTime(paidAt + 28 * DAY_MS);
+    await deliver(
+      t,
+      "wh_pass_refund_2",
+      passPayment("refund.succeeded", { payment_id: "pay_pass_002", refund_id: "ref_2" }),
+      paidAt + 28 * DAY_MS,
+    );
+    const reminder = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+      .find((job) => job.name.includes("sendPassExpiryReminder")
+        && (job.args[0] as { accessUntil: number }).accessUntil === paidAt + 30 * DAY_MS
+        && job.scheduledTime === paidAt + 28 * DAY_MS);
+    expect(reminder).toBeDefined();
   });
 });
 

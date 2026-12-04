@@ -12,10 +12,10 @@
 import { v } from "convex/values";
 import { internalAction, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { getEntitlementFeatures, PRODUCT_CATALOG } from "../config/productCatalog";
 import { formatAccessEndDate } from "./cancellationEmailCopy";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
-import { billingDeletionForUser, passCoverageForUser } from "./subscriptionHelpers";
+import { accessEndAt, billingDeletionForUser, hasAccessAt, passCoverageForUser } from "./subscriptionHelpers";
 
 const FROM = "World Monitor <noreply@worldmonitor.app>";
 const ADMIN_EMAIL = "elie@worldmonitor.app";
@@ -202,6 +202,17 @@ export const passReminderState = internalQuery({
     if (entitlement && entitlement.validUntil > args.accessUntil + SAME_END_TOLERANCE_MS) {
       return { send: false as const };
     }
+    // The entitlement holds only the winning source, which can be a higher
+    // tier that ends first while a Pro subscription runs on past the pass.
+    const passTier = getEntitlementFeatures(args.grantsPlanKey).tier;
+    const subscriptions = await ctx.db.query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).collect();
+    const continues = subscriptions.some((sub) =>
+      hasAccessAt(sub, now)
+      && accessEndAt(sub) > args.accessUntil + SAME_END_TOLERANCE_MS
+      && PRODUCT_CATALOG[sub.planKey] !== undefined
+      && getEntitlementFeatures(sub.planKey).tier >= passTier);
+    if (continues) return { send: false as const };
     return { send: true as const };
   },
 });
