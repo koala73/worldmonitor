@@ -28359,26 +28359,22 @@ body.map-width-resizing {
 }
 
 .us-signout + .account-data-zone {
-  margin-top: 16px;
-}
-
-.account-data-zone {
   margin-top: 24px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
 .account-data-title {
-  font-weight: 600;
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   margin: 0 0 8px;
 }
 
 .account-data-desc {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   margin: 0 0 12px;
   line-height: 1.45;
@@ -28386,12 +28382,12 @@ body.map-width-resizing {
 
 .account-data-btn {
   padding: 8px 14px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
-  font-weight: 600;
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   cursor: pointer;
 }
 

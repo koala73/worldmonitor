@@ -80,7 +80,8 @@ describe('Vercel Analytics URL redaction', () => {
 
   it('beforeSend redacts before sampling, so no sampled event skips redaction', () => {
     const src = read('src/bootstrap/secondary-startup.ts');
-    assert.match(src, /beforeSend:\s*\(event\)\s*=>\s*\{\s*const redacted = redactAnalyticsUrl\(event\);/);
+    // The analytics opt-out may drop the event first; nothing else may run before redaction.
+    assert.match(src, /beforeSend:\s*\(event\)\s*=>\s*\{\s*(?:if \(isAnalyticsOptedOut\(\)\) return null;\s*)?const redacted = redactAnalyticsUrl\(event\);/);
   });
 });
 
