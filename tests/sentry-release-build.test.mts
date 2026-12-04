@@ -66,7 +66,7 @@ before(async () => {
       define: { __APP_VERSION__: JSON.stringify(version), __BUILD_HASH__: JSON.stringify(sha), 'import.meta.env.VITE_SENTRY_DSN': '"https://public@example.invalid/1"' },
       plugins: [{ name: 'capture-real-initializer', setup(bundler) {
         bundler.onResolve({ filter: /^(?:@sentry\/(?:browser|react)|capture-sdk)$/ }, () => ({ path: 'sdk', namespace: 'capture' }));
-        bundler.onLoad({ filter: /.*/, namespace: 'capture' }, () => ({ contents: 'let options; export const init = value => { options = value; }; export const addBreadcrumb = () => {}; export const captureEvent = () => {}; export const captureException = () => {}; export const captureMessage = () => {}; export const setUser = () => {}; export const captured = () => options;' }));
+        bundler.onLoad({ filter: /.*/, namespace: 'capture' }, () => ({ contents: 'let options; export const init = value => { options = value; }; export const addBreadcrumb = () => {}; export const captureEvent = () => {}; export const captureException = () => {}; export const captureMessage = () => {}; export const addEventProcessor = () => {}; export const setUser = () => {}; export const captured = () => options;' }));
         // Locale loading is unrelated to release metadata; retain the real
         // initializer, filtering and DOM evidence collection.
         bundler.onResolve({ filter: /^\.\/i18n$/ }, () => ({ path: 'locale', namespace: 'locale' }));
