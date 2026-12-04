@@ -246,6 +246,43 @@ describe('live chokepoint page HTML', () => {
     assert.equal(await middleware(pageRequest({ accept: 'text/markdown' })), undefined);
     assert.equal(calls.length, 0);
   });
+
+  it('renders 30-minute live AIS monitor flows and Fujairah/STS bypass context when present', async () => {
+    const payload = statusPayload();
+    (payload.chokepoints[0] as Record<string, unknown>).liveMonitor = {
+      in24h: 13,
+      out24h: 11,
+      oil7d: 0.5,
+      bypass7d: 4.66,
+      darkOut: 10,
+    };
+    stubFetch((url) => (url.includes('/api/supply-chain/v1/get-chokepoint-status')
+      ? Response.json(payload)
+      : servePage(url)));
+
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    const html = await response.text();
+    assert.match(html, /data-chokepoint-live-crossings>24 \(13 in \/ 11 out · 10 dark\)</);
+    assert.match(html, /data-chokepoint-live-oil>0\.50 mb\/d strait \+ 4\.66 mb\/d bypass</);
+    assert.match(
+      html,
+      /data-chokepoint-live-monitor-note>Live 30-minute AIS monitor \(hormuz\.data-tracking\.net, CC BY 4\.0\): 24 vessel crossings in the last 24h \(13 inbound, 11 outbound, 10 dark-gap outbound\); 7-day oil average 0\.50 mb\/d through the strait plus 4\.66 mb\/d via Fujairah pipeline and Gulf of Oman STS bypass \(5\.16 mb\/d measured total\)\. Context only; does not alter the disruption score\.</,
+    );
+  });
+
+  it('keeps live AIS monitor cells hidden when liveMonitor is absent', async () => {
+    stubFetch((url) => (url.includes('/api/supply-chain/v1/get-chokepoint-status')
+      ? Response.json(statusPayload())
+      : servePage(url)));
+
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    const html = await response.text();
+    assert.match(html, /<div class="metric" hidden><span>Live AIS crossings \(24h\)<\/span><strong data-chokepoint-live-crossings><\/strong><\/div>/);
+    assert.match(html, /<div class="metric" hidden><span>Live AIS oil flow \(7d avg\)<\/span><strong data-chokepoint-live-oil><\/strong><\/div>/);
+    assert.match(html, /<p class="tool-note" data-chokepoint-live-monitor-note hidden><\/p>/);
+  });
 });
 
 describe('live chokepoint answer head', () => {

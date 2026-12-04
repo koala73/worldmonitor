@@ -592,6 +592,65 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(document.querySelector('[data-chokepoint-score]').textContent, '70');
   });
 
+  it('renders and hydrates 30-minute live AIS monitor metrics for Hormuz and Bab el-Mandeb', () => {
+    const babPayload = {
+      fetchedAt: new Date(NOW - 60_000).toISOString(),
+      upstreamUnavailable: false,
+      chokepoints: [
+        {
+          id: 'bab_el_mandeb',
+          disruptionScore: 48,
+          status: 'yellow',
+          congestionLevel: 'moderate',
+          activeWarnings: 1,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 0,
+          aisSnapshotAvailable: true,
+          description: 'Red Sea security advisories active.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 42,
+            officialAvg7d: 40.5,
+            baselineAvgDaily: 68.0,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: 1.5,
+          },
+          liveMonitor: {
+            in24h: 30,
+            out24h: 36,
+            oil7d: 9.59,
+            bypass7d: 0,
+            darkOut: 0,
+          },
+        },
+      ],
+    };
+    const babView = chokepointStatusViewModel(babPayload, 'bab_el_mandeb', NOW);
+    assert.deepEqual(babView.liveMonitor, { in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 });
+    const html = renderChokepointLiveSection({
+      chokepoint: { id: 'bab_el_mandeb', displayName: 'Bab el-Mandeb Strait' },
+      pulse: chokepointPulseRecord(babView),
+      live: true,
+    });
+    const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/bab-el-mandeb/' });
+    document.body.innerHTML = html;
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').textContent, '66 (30 N / 36 S)');
+    assert.equal(document.querySelector('[data-chokepoint-live-oil]').textContent, '9.59 mb/d');
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+    assert.equal(document.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+    assert.match(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /30 northbound, 36 southbound.*9\.59 mb\/d/,
+    );
+    assert.doesNotMatch(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /Fujairah|dark-gap/,
+      'Bab el-Mandeb must not emit Hormuz-only bypass or dark-gap wording',
+    );
+  });
+
   it('normalizes and ranks a complete current CII response', () => {
     const view = ciiRankingViewModel({
       ciiScores: [
