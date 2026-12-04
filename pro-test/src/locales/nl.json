@@ -669,14 +669,14 @@
     "title": "Wat is er nieuw in World Monitor",
     "subtitle": "Nieuwe functies van de afgelopen 30 dagen — correcties en onderhoud niet inbegrepen.",
     "proTag": "Pro",
-    "m1": "Mediaperspectief — hoe media uit elk land over elk land berichten, voor AI-agents en de API",
+    "m1": "Orbital Watch — wanneer aardobservatiesatellieten over een willekeurig punt komen, met archiefbeelden, voor-en-navergelijking en overkomstbanen op de kaart",
     "m2": "Strategische waterstanden — satelliet-lidarmetingen voor 50 stuwmeren en meren, op de kaart en voor AI-agents",
-    "m3": "Aantal bevestigende bronnen bij meldingen, digests en kaartpop-ups, plus een openbare /trust-pagina",
-    "m4": "Automatische aanvalsregistratie — het landrisico stijgt onder aanval en herstelt zodra de aanvallen stoppen",
-    "m5": "Luchtruimsluitingen uit FAA-NOTAM's en een kaartlaag met gemelde noodsituaties van vliegtuigen",
-    "m6": "Kaart van industriële activiteit uit NO2-satellietdata van Sentinel-5P",
-    "m7": "Kapitaalstromen voor 230 economieën en elk landenpaar, voor AI-agents en de API",
-    "m8": "Terminaldashboard en zoombare CLI-kaart — brew install worldmonitor"
+    "m3": "Mediaperspectief-paneel — hoe media in elk land een verhaal framen, en hoe elk land in het buitenland wordt belicht",
+    "m4": "War room voor onderzoeken — doorlopende onderzoeken met geverifieerd bewijs, voorspelde kansen en gedateerde toetsmomenten",
+    "m5": "Historisch inlichtingengeheugen — landenanalyses en de AI-analist halen vergelijkbare gebeurtenissen uit het verleden terug",
+    "m6": "Cmd+K vindt koppen die al van het dashboard zijn verdwenen, plus de waarschuwingen die naar je zijn verstuurd",
+    "m7": "Gerichte dashboardtabbladen — kies landen en de panelen volgen, met tabbladen gesynchroniseerd op al je apparaten",
+    "m8": "Afstandsliniaal op de kaart, live schaalbalk en een locatieknop naast de zoomknoppen"
   },
   "sourceMarquee": {
     "label": "Bronnen die we monitoren"

@@ -669,14 +669,14 @@
     "title": "Što je novo u World Monitoru",
     "subtitle": "Nove funkcije iz posljednjih 30 dana — ispravke i tehnički rad nisu uključeni.",
     "proTag": "Pro",
-    "m1": "Medijska perspektiva — kako mediji iz svake zemlje izvještavaju o bilo kojoj zemlji, za AI agente i API",
+    "m1": "Orbital Watch — preleti satelita za snimanje iznad bilo koje točke, s arhivskim snimkama, usporedbom prije i poslije te putanjama preleta na karti",
     "m2": "Strateški vodostaji — satelitska lidarska mjerenja razine za 50 akumulacija i jezera, na karti i za AI agente",
-    "m3": "Broj potvrđujućih izvora u upozorenjima, sažecima i skočnim prozorima karte, uz javnu stranicu /trust",
-    "m4": "Automatsko praćenje napada — rizik zemlje raste pod napadom i oporavlja se kad napadi prestanu",
-    "m5": "Zatvaranja zračnog prostora iz FAA NOTAM-ova i sloj karte s prijavljenim izvanrednim situacijama zrakoplova",
-    "m6": "Karta industrijske aktivnosti iz satelitskih podataka o NO2 sa Sentinel-5P",
-    "m7": "Tokovi kapitala za 230 gospodarstava i bilo koji par zemalja, za AI agente i API",
-    "m8": "Nadzorna ploča u terminalu i CLI karta sa zumiranjem — brew install worldmonitor"
+    "m3": "Panel medijske perspektive — kako mediji u svakoj zemlji uokviruju vijest i kako se o bilo kojoj zemlji izvještava u inozemstvu",
+    "m4": "Istražna ratna soba — tekuće istrage s provjerenim dokazima, prognoziranim vjerojatnostima i datiranim okidačima",
+    "m5": "Povijesna obavještajna memorija — analize zemalja i AI analitičar prisjećaju se sličnih prošlih događaja",
+    "m6": "Cmd+K pronalazi naslove koji su već nestali s nadzorne ploče, kao i upozorenja koja su vam poslana",
+    "m7": "Fokusirane kartice nadzorne ploče — odaberite zemlje i paneli ih prate, a kartice se sinkroniziraju na svim vašim uređajima",
+    "m8": "Ravnalo za udaljenost na karti, dinamičko mjerilo i gumb za lociranje uz kontrole zumiranja"
   },
   "sourceMarquee": {
     "label": "Izvori koje pratimo"

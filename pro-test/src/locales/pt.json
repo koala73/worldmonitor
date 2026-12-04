@@ -669,14 +669,14 @@
     "title": "Novidades no World Monitor",
     "subtitle": "Novos recursos dos últimos 30 dias — correções e infraestrutura não incluídas.",
     "proTag": "Pro",
-    "m1": "Perspectiva da mídia — como os veículos de cada país cobrem qualquer país, para agentes de IA e a API",
+    "m1": "Orbital Watch — quando satélites de observação passam sobre qualquer ponto, com imagens de arquivo, comparação antes e depois e trajetos das passagens no mapa",
     "m2": "Níveis de água estratégicos — níveis medidos por lidar de satélite em 50 reservatórios e lagos, no mapa e para agentes de IA",
-    "m3": "Contagem de fontes que corroboram em alertas, resumos e pop-ups do mapa, além de uma página pública /trust",
-    "m4": "Rastreamento automático de ataques — o risco de um país sobe sob ataque e se recupera quando os ataques param",
-    "m5": "Fechamentos de espaço aéreo a partir de NOTAMs da FAA e uma camada de mapa de emergências aéreas relatadas",
-    "m6": "Mapa de atividade industrial a partir de dados de NO2 do satélite Sentinel-5P",
-    "m7": "Fluxos de capital para 230 economias e qualquer par de países, para agentes de IA e a API",
-    "m8": "Painel no terminal e mapa CLI com zoom — brew install worldmonitor"
+    "m3": "Painel Perspetiva mediática — como os meios de comunicação de cada país enquadram uma notícia e como qualquer país é noticiado no estrangeiro",
+    "m4": "Sala de situação de investigações — investigações sempre atualizadas com provas verificadas, probabilidades previstas e condições de verificação com data",
+    "m5": "Memória histórica de inteligência — as análises aprofundadas por país e o analista de IA recordam eventos passados semelhantes",
+    "m6": "Cmd+K encontra manchetes que já saíram do dashboard, bem como os alertas que lhe foram enviados",
+    "m7": "Abas de dashboard focadas — escolha países e os painéis acompanham, com as abas sincronizadas entre os seus dispositivos",
+    "m8": "Régua de distâncias no mapa, barra de escala dinâmica e botão de localização junto aos botões de zoom"
   },
   "sourceMarquee": {
     "label": "Fontes que monitoramos"

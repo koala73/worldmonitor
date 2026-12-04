@@ -669,14 +669,14 @@
     "title": "Ce e nou în World Monitor",
     "subtitle": "Funcții noi din ultimele 30 de zile — corecții și lucrări de infrastructură nu incluse.",
     "proTag": "Pro",
-    "m1": "Perspectiva media — cum relatează presa din fiecare țară despre orice țară, pentru agenți AI și API",
+    "m1": "Orbital Watch — când sateliții de observație trec peste orice punct, cu imagini din arhivă, comparație înainte-după și traseele trecerilor pe hartă",
     "m2": "Niveluri strategice ale apei — niveluri măsurate prin lidar din satelit pentru 50 de lacuri de acumulare și lacuri naturale, pe hartă și pentru agenți AI",
-    "m3": "Numărul surselor care confirmă în alerte, rezumate și ferestrele hărții, plus o pagină publică /trust",
-    "m4": "Urmărire automată a atacurilor — riscul unei țări crește sub atac și scade când atacurile încetează",
-    "m5": "Închideri ale spațiului aerian din NOTAM-urile FAA și un strat de hartă cu urgențele aeriene raportate",
-    "m6": "Hartă a activității industriale din datele satelitare NO2 Sentinel-5P",
-    "m7": "Fluxuri de capital pentru 230 de economii și orice pereche de țări, pentru agenți AI și API",
-    "m8": "Panou în terminal și hartă CLI cu zoom — brew install worldmonitor"
+    "m3": "Panoul Perspectivă media — cum încadrează publicațiile din fiecare țară o știre și cum este prezentată orice țară în presa străină",
+    "m4": "Camera de criză pentru investigații — investigații în desfășurare cu dovezi verificate, probabilități de prognoză și declanșatori cu termen",
+    "m5": "Memoria istorică a informațiilor — analizele aprofundate pe țări și analistul AI evocă evenimente similare din trecut",
+    "m6": "Cmd+K găsește titluri care au dispărut deja din tabloul de bord, plus alertele trimise către tine",
+    "m7": "File focalizate ale tabloului de bord — alegi țările, iar panourile se adaptează, cu filele sincronizate pe toate dispozitivele tale",
+    "m8": "Riglă de distanță pe hartă, bară de scală în timp real și un buton de localizare lângă comenzile de zoom"
   },
   "sourceMarquee": {
     "label": "Sursele pe care le monitorizăm"

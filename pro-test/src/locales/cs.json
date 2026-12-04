@@ -669,14 +669,14 @@
     "title": "Co je nového ve World Monitor",
     "subtitle": "Nové funkce z posledních 30 dní — opravy a údržba nejsou součástí seznamu.",
     "proTag": "Pro",
-    "m1": "Mediální perspektiva — jak média z jednotlivých zemí informují o kterékoli zemi, pro AI agenty a API",
+    "m1": "Orbital Watch — kdy nad libovolným bodem přelétají zobrazovací satelity, s archivními snímky, srovnáním před a po a trasami přeletů na mapě",
     "m2": "Strategické vodní hladiny — satelitní lidarová měření hladin 50 nádrží a jezer, na mapě a pro AI agenty",
-    "m3": "Počty potvrzujících zdrojů v upozorněních, přehledech a vyskakovacích oknech mapy a veřejná stránka /trust",
-    "m4": "Automatické sledování úderů — riziko země roste při útoku a klesá, jakmile údery ustanou",
-    "m5": "Uzavírky vzdušného prostoru z NOTAM FAA a mapová vrstva hlášených nouzových situací letadel",
-    "m6": "Mapa průmyslové aktivity ze satelitních dat NO2 ze Sentinel-5P",
-    "m7": "Kapitálové toky pro 230 ekonomik a libovolnou dvojici zemí, pro AI agenty a API",
-    "m8": "Dashboard v terminálu a přibližovatelná CLI mapa — brew install worldmonitor"
+    "m3": "Panel Mediální perspektiva — jak média v jednotlivých zemích rámují zprávu a jak o kterékoli zemi informují zahraniční média",
+    "m4": "Vyšetřovací štáb — průběžná vyšetřování s ověřenými důkazy, prognózami pravděpodobnosti a datovanými spouštěcími podmínkami",
+    "m5": "Historická zpravodajská paměť — hloubkové analýzy zemí a AI analytik připomínají podobné události z minulosti",
+    "m6": "Cmd+K najde titulky, které už z dashboardu zmizely, a také upozornění, která vám byla odeslána",
+    "m7": "Zaměřené karty dashboardu — vyberte země a panely se jim přizpůsobí, karty se synchronizují mezi vašimi zařízeními",
+    "m8": "Pravítko pro měření vzdálenosti na mapě, živé měřítko a tlačítko určení polohy vedle ovládání přiblížení"
   },
   "sourceMarquee": {
     "label": "Zdroje, které sledujeme"

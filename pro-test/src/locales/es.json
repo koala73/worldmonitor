@@ -669,14 +669,14 @@
     "title": "Novedades en World Monitor",
     "subtitle": "Nuevas funciones de los últimos 30 días — correcciones e infraestructura no incluidas.",
     "proTag": "Pro",
-    "m1": "Perspectiva mediática — cómo los medios de cada país cubren a cualquier país, para agentes de IA y la API",
+    "m1": "Orbital Watch — cuándo pasan satélites de observación sobre cualquier punto, con imágenes de archivo, comparación antes y después y trazas de paso en el mapa",
     "m2": "Niveles de agua estratégicos — niveles medidos por lidar satelital en 50 embalses y lagos, en el mapa y para agentes de IA",
-    "m3": "Recuento de fuentes que corroboran en alertas, resúmenes y ventanas del mapa, más una página pública /trust",
-    "m4": "Seguimiento automático de ataques — el riesgo de un país sube bajo ataque y se recupera cuando cesan",
-    "m5": "Cierres de espacio aéreo a partir de NOTAM de la FAA y una capa de mapa de emergencias aéreas reportadas",
-    "m6": "Mapa de actividad industrial con datos satelitales de NO2 de Sentinel-5P",
-    "m7": "Flujos de capital de 230 economías y de cualquier par de países, para agentes de IA y la API",
-    "m8": "Panel en la terminal y mapa CLI con zoom — brew install worldmonitor"
+    "m3": "Panel Perspectiva mediática — cómo enmarcan una noticia los medios de cada país y cómo se cubre cualquier país en el extranjero",
+    "m4": "Sala de situación de investigaciones — investigaciones en curso con pruebas verificadas, probabilidades de pronóstico y umbrales de alerta con fecha",
+    "m5": "Memoria histórica de inteligencia — los análisis a fondo por país y el analista de IA recuperan eventos pasados similares",
+    "m6": "Cmd+K encuentra titulares que ya no están en el panel, además de las alertas que te enviamos",
+    "m7": "Pestañas enfocadas del panel — elige países y los paneles se ajustan, con pestañas sincronizadas entre tus dispositivos",
+    "m8": "Regla de distancias en el mapa, barra de escala en vivo y botón de ubicación junto a los controles de zoom"
   },
   "sourceMarquee": {
     "label": "Fuentes que monitoreamos"

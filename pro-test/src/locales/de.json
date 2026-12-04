@@ -669,14 +669,14 @@
     "title": "Neuigkeiten in World Monitor",
     "subtitle": "Neue Funktionen der letzten 30 Tage — Fehlerbehebungen und technische Details nicht inbegriffen.",
     "proTag": "Pro",
-    "m1": "Medienperspektive — wie Medien aus jedem Land über jedes Land berichten, für KI-Agenten und die API",
+    "m1": "Orbital Watch — wann bildgebende Satelliten einen beliebigen Punkt überfliegen, mit Archivbildern, Vorher-Nachher-Vergleich und Überflugspuren auf der Karte",
     "m2": "Strategische Wasserstände — Satelliten-Lidar-Messwerte für 50 Stauseen und Seen, auf der Karte und für KI-Agenten",
-    "m3": "Anzahl bestätigender Quellen in Alarmen, Digests und Karten-Popups, dazu eine öffentliche /trust-Seite",
-    "m4": "Automatische Angriffsverfolgung — das Länderrisiko steigt unter Beschuss und erholt sich, sobald die Angriffe enden",
-    "m5": "Luftraumsperrungen aus FAA-NOTAMs und eine Kartenebene für gemeldete Flugzeugnotfälle",
-    "m6": "Karte der Industrieaktivität aus NO2-Satellitendaten von Sentinel-5P",
-    "m7": "Kapitalströme für 230 Volkswirtschaften und jedes Länderpaar, für KI-Agenten und die API",
-    "m8": "Terminal-Dashboard und zoombare CLI-Karte — brew install worldmonitor"
+    "m3": "Panel Medienperspektive — wie Medien in jedem Land eine Nachricht einordnen und wie über jedes Land im Ausland berichtet wird",
+    "m4": "Untersuchungs-Lagezentrum — fortlaufende Untersuchungen mit verifizierten Belegen, Prognosewahrscheinlichkeiten und datierten Auslösekriterien",
+    "m5": "Historisches Lagegedächtnis — Länderanalysen und der KI-Analyst ziehen ähnliche frühere Ereignisse heran",
+    "m6": "Cmd+K findet Schlagzeilen, die nicht mehr im Dashboard stehen, sowie die an Sie gesendeten Benachrichtigungen",
+    "m7": "Fokussierte Dashboard-Tabs — Länder wählen, und die Panels folgen; Tabs werden zwischen Ihren Geräten synchronisiert",
+    "m8": "Entfernungslineal auf der Karte, Live-Maßstabsleiste und eine Standort-Schaltfläche neben den Zoom-Schaltflächen"
   },
   "sourceMarquee": {
     "label": "Quellen, die wir überwachen"

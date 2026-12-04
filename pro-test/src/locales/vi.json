@@ -669,14 +669,14 @@
     "title": "Có gì mới trong World Monitor",
     "subtitle": "Tính năng mới từ 30 ngày qua — sửa chữa và hạ tầng không được tính.",
     "proTag": "Pro",
-    "m1": "Góc nhìn truyền thông — báo chí từng nước đưa tin về bất kỳ quốc gia nào ra sao, cho tác tử AI và API",
+    "m1": "Orbital Watch — thời điểm vệ tinh chụp ảnh bay qua bất kỳ điểm nào, kèm ảnh lưu trữ, so sánh trước-sau và vệt quỹ đạo trên bản đồ",
     "m2": "Mực nước chiến lược — mực nước đo bằng lidar vệ tinh cho 50 hồ chứa và hồ tự nhiên, trên bản đồ và cho tác tử AI",
-    "m3": "Số nguồn xác nhận trên cảnh báo, bản tin tổng hợp và cửa sổ bản đồ, cùng trang /trust công khai",
-    "m4": "Theo dõi tấn công tự động — rủi ro quốc gia tăng khi bị tấn công và giảm khi các cuộc tấn công dừng",
-    "m5": "Đóng cửa không phận từ NOTAM của FAA và lớp bản đồ các sự cố khẩn cấp máy bay được báo cáo",
-    "m6": "Bản đồ hoạt động công nghiệp từ dữ liệu NO2 của vệ tinh Sentinel-5P",
-    "m7": "Dòng vốn của 230 nền kinh tế và mọi cặp quốc gia, cho tác tử AI và API",
-    "m8": "Bảng điều khiển trong terminal và bản đồ CLI phóng to được — brew install worldmonitor"
+    "m3": "Bảng Góc nhìn truyền thông — báo chí mỗi nước đưa tin về một sự kiện ra sao, và một quốc gia bất kỳ được báo chí nước ngoài đưa tin thế nào",
+    "m4": "Phòng tác chiến điều tra — các cuộc điều tra liên tục cập nhật với bằng chứng đã xác minh, xác suất dự báo và các điều kiện kích hoạt có thời hạn",
+    "m5": "Bộ nhớ tình báo lịch sử — phân tích chuyên sâu theo quốc gia và nhà phân tích AI gợi lại các sự kiện tương tự trong quá khứ",
+    "m6": "Cmd+K tìm được cả những tiêu đề đã rời khỏi bảng điều khiển, cùng các cảnh báo đã gửi cho bạn",
+    "m7": "Tab bảng điều khiển theo trọng tâm — chọn quốc gia và các bảng sẽ cập nhật theo, tab được đồng bộ trên mọi thiết bị của bạn",
+    "m8": "Thước đo khoảng cách trên bản đồ, thanh tỷ lệ cập nhật trực tiếp và nút định vị cạnh các nút thu phóng"
   },
   "sourceMarquee": {
     "label": "Các nguồn chúng tôi theo dõi"

@@ -669,14 +669,14 @@
     "title": "Yang baru di World Monitor",
     "subtitle": "Fitur baru dari 30 hari terakhir — tidak termasuk perbaikan dan pekerjaan di balik layar.",
     "proTag": "Pro",
-    "m1": "Perspektif media — bagaimana media dari tiap negara memberitakan negara mana pun, untuk agen AI dan API",
+    "m1": "Orbital Watch — saat satelit pencitraan melintas di atas titik mana pun, dengan citra arsip, perbandingan sebelum-sesudah, dan jalur lintasan di peta",
     "m2": "Strategic Water Levels — tinggi muka air 50 waduk dan danau dari lidar satelit, di peta dan untuk agen AI",
-    "m3": "Jumlah sumber yang mengonfirmasi pada peringatan, rangkuman, dan popup peta, plus halaman publik /trust",
-    "m4": "Pelacakan serangan otomatis — risiko negara naik saat diserang dan pulih setelah serangan berhenti",
-    "m5": "Penutupan ruang udara dari NOTAM FAA dan lapisan peta laporan keadaan darurat pesawat",
-    "m6": "Peta aktivitas industri dari data NO2 satelit Sentinel-5P",
-    "m7": "Arus modal untuk 230 perekonomian dan pasangan negara mana pun, untuk agen AI dan API",
-    "m8": "Dasbor terminal dan peta CLI yang bisa diperbesar — brew install worldmonitor"
+    "m3": "Panel Perspektif Media — cara media di tiap negara membingkai sebuah berita, dan cara negara mana pun diliput media asing",
+    "m4": "Ruang Komando Investigasi — investigasi yang terus diperbarui dengan bukti terverifikasi, peluang prakiraan, dan pemicu bertanggal",
+    "m5": "Memori intelijen historis — analisis mendalam negara dan analis AI mengingat kembali peristiwa serupa di masa lalu",
+    "m6": "Cmd+K menemukan berita utama yang sudah hilang dari dasbor, serta peringatan yang dikirim kepada Anda",
+    "m7": "Tab dasbor terfokus — pilih negara dan panel mengikutinya, dengan tab yang tersinkron di semua perangkat Anda",
+    "m8": "Penggaris jarak di peta, bilah skala dinamis, dan tombol lokasi saya di samping kontrol zoom"
   },
   "sourceMarquee": {
     "label": "Sumber yang kami pantau"

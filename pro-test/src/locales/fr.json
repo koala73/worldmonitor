@@ -669,14 +669,14 @@
     "title": "Quoi de neuf dans World Monitor",
     "subtitle": "Nouvelles fonctionnalités des 30 derniers jours — correctifs et maintenance exclus.",
     "proTag": "Pro",
-    "m1": "Perspective médiatique — comment les médias de chaque pays couvrent n'importe quel pays, pour les agents IA et l'API",
+    "m1": "Orbital Watch — suivi des passages de satellites d'imagerie au-dessus de n'importe quel point, avec images d'archive, comparaison avant-après et traces de passage sur la carte",
     "m2": "Niveaux d'eau stratégiques — niveaux mesurés par lidar satellite pour 50 réservoirs et lacs, sur la carte et pour les agents IA",
-    "m3": "Nombre de sources concordantes sur les alertes, les synthèses et les infobulles de la carte, plus une page publique /trust",
-    "m4": "Suivi automatique des frappes — le risque d'un pays monte sous les attaques et retombe quand elles cessent",
-    "m5": "Fermetures d'espace aérien issues des NOTAM de la FAA et une couche de carte des urgences aériennes signalées",
-    "m6": "Carte de l'activité industrielle à partir des données satellite NO2 de Sentinel-5P",
-    "m7": "Flux de capitaux pour 230 économies et toute paire de pays, pour les agents IA et l'API",
-    "m8": "Tableau de bord dans le terminal et carte CLI zoomable — brew install worldmonitor"
+    "m3": "Panneau Perspective médiatique — comment les médias de chaque pays cadrent un sujet, et comment n'importe quel pays est couvert à l'étranger",
+    "m4": "Salle de crise des enquêtes — enquêtes en cours avec preuves vérifiées, probabilités prévisionnelles et déclencheurs datés",
+    "m5": "Mémoire historique du renseignement — les analyses approfondies par pays et l'analyste IA retrouvent des événements passés similaires",
+    "m6": "Cmd+K retrouve les titres qui ont déjà quitté le tableau de bord, ainsi que les alertes qui vous ont été envoyées",
+    "m7": "Onglets ciblés du tableau de bord — choisissez des pays et les panneaux suivent, avec des onglets synchronisés sur tous vos appareils",
+    "m8": "Règle de mesure des distances sur la carte, barre d'échelle en direct et bouton de localisation à côté des commandes de zoom"
   },
   "sourceMarquee": {
     "label": "Sources que nous surveillons"

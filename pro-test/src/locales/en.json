@@ -669,14 +669,14 @@
     "title": "What's new in World Monitor",
     "subtitle": "New features from the last 30 days — fixes and plumbing not included.",
     "proTag": "Pro",
-    "m1": "Media perspective — how outlets from each country cover any country, for AI agents and the API",
+    "m1": "Orbital Watch — when imaging satellites pass over any point, with archive images, before-and-after compare and pass tracks on the map",
     "m2": "Strategic Water Levels — satellite lidar levels for 50 reservoirs and lakes, on the map and for AI agents",
-    "m3": "Corroboration counts on alerts, digests and map popups, plus a public /trust page",
-    "m4": "Automated strike tracking — country risk rises under attack and recovers once strikes stop",
-    "m5": "Airspace closures from FAA NOTAMs and a reported aircraft-emergency map layer",
-    "m6": "Industrial activity map from Sentinel-5P satellite NO2",
-    "m7": "Capital flows for 230 economies and any country pair, for AI agents and the API",
-    "m8": "Terminal dashboard and zoomable CLI map — brew install worldmonitor"
+    "m3": "Media Perspective panel — how outlets in each country frame a story, and how any country is covered abroad",
+    "m4": "Investigation War Room — living investigations with verified evidence, forecast odds and dated tripwires",
+    "m5": "Historical intelligence memory — country deep dives and the AI analyst recall similar past events",
+    "m6": "Cmd+K finds headlines that already left the dashboard, plus the alerts sent to you",
+    "m7": "Focused dashboard tabs — pick countries and the panels follow, with tabs synced across your devices",
+    "m8": "Map distance ruler, live scale bar and a locate button beside the zoom controls"
   },
   "sourceMarquee": {
     "label": "Sources we monitor"

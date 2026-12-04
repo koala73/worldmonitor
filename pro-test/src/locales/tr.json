@@ -669,14 +669,14 @@
     "title": "World Monitor'daki yenilikler",
     "subtitle": "Son 30 gündeki yeni özellikler — düzeltmeler ve altyapı güncellemeleri dahil değil.",
     "proTag": "Pro",
-    "m1": "Medya perspektifi — her ülkenin medyasının herhangi bir ülkeyi nasıl haberleştirdiği, yapay zekâ ajanları ve API için",
+    "m1": "Orbital Watch — görüntüleme uydularının herhangi bir noktanın üzerinden ne zaman geçtiği; arşiv görüntüleri, önce-sonra karşılaştırması ve haritada geçiş izleriyle",
     "m2": "Stratejik Su Seviyeleri — 50 baraj gölü ve göl için uydu lidar seviyeleri, haritada ve yapay zekâ ajanları için",
-    "m3": "Uyarılarda, özetlerde ve harita açılır pencerelerinde doğrulayan kaynak sayısı, ayrıca herkese açık /trust sayfası",
-    "m4": "Otomatik saldırı takibi — ülke riski saldırı altında yükselir, saldırılar durunca toparlanır",
-    "m5": "FAA NOTAM'larından hava sahası kapanışları ve bildirilen uçak acil durumları için bir harita katmanı",
-    "m6": "Sentinel-5P uydusunun NO2 verilerinden sanayi faaliyeti haritası",
-    "m7": "230 ekonomi ve her ülke çifti için sermaye akışları, yapay zekâ ajanları ve API için",
-    "m8": "Terminal panosu ve yakınlaştırılabilir CLI haritası — brew install worldmonitor"
+    "m3": "Medya Perspektifi paneli — her ülkedeki yayın kuruluşlarının bir haberi nasıl çerçevelediği ve herhangi bir ülkenin yurt dışında nasıl yansıtıldığı",
+    "m4": "Soruşturma Kriz Masası — doğrulanmış kanıtlar, tahmin olasılıkları ve tarihli tetik koşullarıyla süren soruşturmalar",
+    "m5": "Tarihsel istihbarat hafızası — ülke derinlemesine incelemeleri ve yapay zekâ analisti benzer geçmiş olayları hatırlatır",
+    "m6": "Cmd+K artık panoda görünmeyen başlıkları ve size gönderilen uyarıları da bulur",
+    "m7": "Odaklı pano sekmeleri — ülkeleri seçin, paneller seçiminize uyum sağlasın; sekmeler tüm cihazlarınızda senkronize edilir",
+    "m8": "Harita mesafe cetveli, canlı ölçek çubuğu ve yakınlaştırma düğmelerinin yanında bir konum düğmesi"
   },
   "sourceMarquee": {
     "label": "İzlediğimiz kaynaklar"

@@ -669,14 +669,14 @@
     "title": "Újdonságok a World Monitorban",
     "subtitle": "Az elmúlt 30 nap új funkciói — hibajavítások és mérnöki munkák nélkül.",
     "proTag": "Pro",
-    "m1": "Médiaperspektíva — hogyan tudósítanak az egyes országok médiumai bármely országról, AI-ügynököknek és az API-hoz",
+    "m1": "Orbital Watch — mikor haladnak el képalkotó műholdak bármely pont felett, archív képekkel, előtte-utána összehasonlítással és az áthaladások pályájával a térképen",
     "m2": "Stratégiai vízszintek — műholdas lidarral mért vízszintek 50 tározóra és tóra, a térképen és AI-ügynököknek",
-    "m3": "Megerősítő források száma a riasztásokban, összefoglalókban és a térkép felugró ablakaiban, valamint nyilvános /trust oldal",
-    "m4": "Automatikus csapáskövetés — az ország kockázata támadás alatt nő, és a csapások megszűnése után csökken",
-    "m5": "Légtérlezárások az FAA NOTAM-jaiból és térképréteg a bejelentett légi vészhelyzetekhez",
-    "m6": "Ipari aktivitás térképe a Sentinel-5P műhold NO2-adataiból",
-    "m7": "Tőkeáramlások 230 gazdaságra és bármely országpárra, AI-ügynököknek és az API-hoz",
-    "m8": "Terminálos irányítópult és nagyítható CLI-térkép — brew install worldmonitor"
+    "m3": "Médiaperspektíva panel — hogyan keretezik egy-egy hírt az egyes országok médiumai, és hogyan tudósítanak bármely országról külföldön",
+    "m4": "Vizsgálati hadiszoba — folyamatosan frissülő vizsgálatok ellenőrzött bizonyítékokkal, előrejelzett valószínűségekkel és dátumhoz kötött ellenőrzési pontokkal",
+    "m5": "Történeti hírszerzési memória — az országelemzések és az AI-elemző felidézik a hasonló múltbeli eseményeket",
+    "m6": "A Cmd+K megtalálja az irányítópultról már lekerült címeket, valamint a neked küldött riasztásokat",
+    "m7": "Fókuszált irányítópult-lapok — válassz országokat, és a panelek követik őket, a lapok pedig szinkronizálódnak az eszközeid között",
+    "m8": "Távolságmérő vonalzó a térképen, élő méretarányléc és helymeghatározó gomb a nagyítási vezérlők mellett"
   },
   "sourceMarquee": {
     "label": "Figyelt források"
