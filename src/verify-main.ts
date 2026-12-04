@@ -52,10 +52,31 @@ let latestRun = 0;
 let latestStatus = 0;
 let activeController: AbortController | null = null;
 let preservedClaimedAt: { formattedValue: string; exactMs: number } | null = null;
+let preservedTimeError: string | null = null;
 
-timeInput?.addEventListener('input', () => {
+const clearPreservedTimeState = (): void => {
   preservedClaimedAt = null;
-});
+  preservedTimeError = null;
+};
+
+timeInput?.addEventListener('input', clearPreservedTimeState);
+timeInput?.addEventListener('change', clearPreservedTimeState);
+
+const ISO_DATE_PREFIX_RE = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/;
+
+function hasValidIsoCalendarDate(value: string): boolean {
+  const match = ISO_DATE_PREFIX_RE.exec(value);
+  if (!match) return true;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() + 1 === month &&
+    probe.getUTCDate() === day
+  );
+}
 
 type ResolvedPhysicalOptions = {
   readonly options: PhysicalVerificationOptions;
@@ -75,25 +96,36 @@ function formatDatetimeLocalValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function resolveClaimedAtValue(raw: string | null, allowEpochMs: boolean): { ms?: number; timeError: string | null } {
+function resolveClaimedAtValue(
+  raw: string | null,
+  allowEpochMs: boolean,
+): { ms?: number; displayMs?: number; timeError: string | null } {
   const trimmed = raw?.trim() ?? '';
   if (!trimmed) return { timeError: null };
-  const parsed =
-    allowEpochMs && /^-?\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
-  if (!Number.isFinite(parsed) || !isSupportedClaimedAtMs(parsed)) {
+  if (!hasValidIsoCalendarDate(trimmed)) {
     return { timeError: PHYSICAL_CLAIM_TIME_ERROR };
   }
-  return { ms: Math.trunc(parsed), timeError: null };
+  const parsed =
+    allowEpochMs && /^-?\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return { timeError: PHYSICAL_CLAIM_TIME_ERROR };
+  }
+  const truncMs = Math.trunc(parsed);
+  if (!isSupportedClaimedAtMs(truncMs)) {
+    return { displayMs: truncMs, timeError: PHYSICAL_CLAIM_TIME_ERROR };
+  }
+  return { ms: truncMs, displayMs: truncMs, timeError: null };
 }
 
 function readPhysicalOptionsFromForm(): ResolvedPhysicalOptions {
   const lat = parseFiniteInput(latInput);
   const lon = parseFiniteInput(lonInput);
   const rawTime = timeInput?.value.trim() ?? '';
-  const timeResolution =
-    preservedClaimedAt && rawTime === preservedClaimedAt.formattedValue && isSupportedClaimedAtMs(preservedClaimedAt.exactMs)
+  const timeResolution = rawTime
+    ? preservedClaimedAt && rawTime === preservedClaimedAt.formattedValue && isSupportedClaimedAtMs(preservedClaimedAt.exactMs)
       ? { ms: preservedClaimedAt.exactMs, timeError: null }
-      : resolveClaimedAtValue(rawTime, false);
+      : resolveClaimedAtValue(rawTime, false)
+    : { timeError: preservedTimeError };
   const mediaUrls = (mediaInput?.value ?? '')
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -276,9 +308,18 @@ function runFromLocation(): void {
     const formatted = formatDatetimeLocalValue(cleanOpts.claimedAtMs);
     if (timeInput) timeInput.value = formatted;
     preservedClaimedAt = { formattedValue: timeInput?.value ?? formatted, exactMs: cleanOpts.claimedAtMs };
+    preservedTimeError = null;
+  } else if (timeResolution.timeError !== null) {
+    if (timeInput) {
+      timeInput.value =
+        timeResolution.displayMs !== undefined ? formatDatetimeLocalValue(timeResolution.displayMs) : '';
+    }
+    preservedClaimedAt = null;
+    preservedTimeError = timeResolution.timeError;
   } else {
     if (timeInput) timeInput.value = '';
     preservedClaimedAt = null;
+    preservedTimeError = null;
   }
   if (mediaInput) mediaInput.value = cleanOpts.mediaUrls.join('\n');
   if (physicalOptionsDetails) {

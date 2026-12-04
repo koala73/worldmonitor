@@ -722,7 +722,7 @@ describe('/verify page bootstrap', () => {
     expect(editedSentMs % 60_000).toBe(0);
   });
 
-  it('shows a visible error for unsupported event times instead of silently querying the present', async () => {
+  it('shows a visible error for unsupported or impossible event dates until the user edits or clears the time field', async () => {
     history.replaceState(
       null,
       '',
@@ -736,9 +736,43 @@ describe('/verify page bootstrap', () => {
     expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
     expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(true);
 
+    // Changing only the claim keeps the rejected URL date error active until #claimTime is cleared or corrected.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+
     const timeEl = document.getElementById('claimTime') as HTMLInputElement;
     timeEl.value = '1995-01-01T12:00';
     timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(3));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+
+    // Explicitly clearing #claimTime makes event time optional again.
+    timeEl.value = '';
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+  });
+
+  it('rejects impossible calendar ISO dates like Feb 30 instead of rolling into March', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=2026-02-30T12%3A00%3A00Z',
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('unavailable'),
+    );
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+
+    // Unrepresentable impossible URL date also stays rejected across claim-only resubmits until cleared.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
     (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
     await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
     expect(physicalCalls()).toHaveLength(0);
