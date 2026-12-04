@@ -5,7 +5,7 @@ import {
   scheduleClerkLoad,
   subscribeClerk,
 } from './clerk';
-import { tagSentryPlan } from './sentry-plan-tags';
+import { recordSentryAuth } from './sentry-plan-tags';
 
 /** Minimal user profile exposed to UI components. */
 export interface AuthUser {
@@ -29,11 +29,11 @@ function snapshotSession(): AuthSession {
   const cu = getCurrentClerkUser();
   if (!cu) {
     enqueueSentryCall((s) => s.setUser(null));
-    tagSentryPlan();
+    recordSentryAuth(false);
     return { user: null, isPending: false };
   }
   enqueueSentryCall((s) => s.setUser({ id: cu.id }));
-  tagSentryPlan();
+  recordSentryAuth(true);
   return {
     user: {
       id: cu.id,
