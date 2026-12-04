@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// Uphill footprint metrics: the JS each surface ships, from a CI-parity build.
+//
+// Builds /pro and the full dashboard exactly as test.yml's unit-built-output job
+// does, then measures dist/ with the same functions `npm run bundle:check` uses,
+// so the scoreboard and the gate cannot disagree on what a chunk is.
+//
+// The build must not see .env or .env.local: vite.config.ts loads them from the
+// working directory and VITE_* values change dead-code elimination, so a build
+// with them present measures a different product than CI ships
+// (docs/solutions/workflow-issues/vite-bundle-budget-seed-requires-env-clean-build.md).
+// `uphill --compare` checkouts never have them; in a linked worktree this script
+// refuses instead of reporting wrong numbers.
+
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import {
+  deferredDashboardAppDependencies,
+  initialDashboardAssetNames,
+  measureDistChunks,
+  measureEmbedJs,
+  measureProDistChunks,
+} from '../../../scripts/bundle-budgets.mjs';
+
+const out = process.env.UPHILL_METRICS;
+if (!out) {
+  console.error('footprint: UPHILL_METRICS is not set; run this through `npx uphill`.');
+  process.exit(2);
+}
+
+const envFiles = ['.env', '.env.local'].filter((name) => existsSync(name));
+if (envFiles.length > 0) {
+  console.error(
+    `footprint: ${envFiles.join(' and ')} present. The build would not match CI. ` +
+      'Run from a checkout without env files, or use `npx uphill --compare main`, whose checkouts have none.',
+  );
+  process.exit(2);
+}
+
+const run = (cmd, args, env = {}) =>
+  execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } });
+run('npm', ['run', 'build:pro']);
+run('./node_modules/.bin/vite', ['build'], { VITE_VARIANT: 'full' });
+
+const lines = [];
+const gzipBytes = (files) =>
+  files.reduce((sum, name) => sum + gzipSync(readFileSync(join('dist/assets', name)), { level: 9 }).length, 0);
+
+const dashboard = measureDistChunks('dist');
+lines.push(`initial-js ${dashboard.total.raw}B`);
+const initialFiles = initialDashboardAssetNames('dist');
+lines.push(`initial-js-gzip ${gzipBytes(initialFiles)}B`);
+for (const [name, { raw }] of Object.entries(dashboard.chunks)) {
+  lines.push(`initial-chunk ${name} ${raw}B`);
+}
+
+if (!dashboard.deferred) {
+  // bundle:check fails the same way: the App graph moving into the initial
+  // payload is a structural change, not a number to score.
+  console.error('footprint: the dashboard entry has no deferred App import.');
+  process.exit(1);
+}
+lines.push(`app-js ${dashboard.deferred.total.raw}B`);
+const initialSet = new Set(initialFiles);
+const deferredFiles = [...new Set(
+  deferredDashboardAppDependencies('dist').filter((name) => name.endsWith('.js') && !initialSet.has(name)),
+)];
+lines.push(`app-js-gzip ${gzipBytes(deferredFiles)}B`);
+
+lines.push(`pro-js ${measureProDistChunks('dist/pro').total.raw}B`);
+lines.push(`embed-js ${measureEmbedJs('dist').total.raw}B`);
+
+appendFileSync(out, `${lines.join('\n')}\n`);
