@@ -13885,12 +13885,40 @@
       ]
     },
     {
+      "host": "techafricanews.com",
+      "provider": "techafricanews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit techafricanews.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "techcabal.com",
       "provider": "techcabal.com",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit techcabal.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "techcentral.co.za",
+      "provider": "techcentral.co.za",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit techcentral.co.za and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {

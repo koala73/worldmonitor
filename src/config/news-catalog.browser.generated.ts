@@ -5880,6 +5880,14 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "url": "https://news.google.com/rss/search?q=(Flutterwave+OR+Paystack+OR+Jumia+OR+Andela+OR+\"Africa+startup\")+when:7d&hl=en-US&gl=US&ceid=US:en"
         },
         {
+          "name": "TechCentral (South Africa)",
+          "url": "https://techcentral.co.za/feed/"
+        },
+        {
+          "name": "TechAfrica News",
+          "url": "https://techafricanews.com/feed/"
+        },
+        {
           "name": "MENA Startups",
           "url": "https://news.google.com/rss/search?q=(MENA+startup+OR+\"Middle+East\"+funding+OR+Gulf+startup)+when:7d&hl=en-US&gl=US&ceid=US:en"
         },
@@ -6012,6 +6020,10 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "India Tech Policy",
           "url": "https://news.google.com/rss/search?q=(India+tech+regulation+OR+India+data+protection+OR+India+AI+policy)+when:7d&hl=en-US&gl=US&ceid=US:en"
+        },
+        {
+          "name": "Africa Tech Policy",
+          "url": "https://news.google.com/rss/search?q=(%22data+protection%22+OR+%22data+localisation%22+OR+%22AI+strategy%22+OR+%22AI+policy%22+OR+%22digital+sovereignty%22+OR+%22Smart+Africa%22)+(Africa+OR+Nigeria+OR+Kenya+OR+%22South+Africa%22+OR+Egypt+OR+Rwanda)+when:7d&hl=en-US&gl=US&ceid=US:en"
         }
       ],
       "thinktanks": [
@@ -6116,6 +6128,10 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "DevOps.com",
           "url": "https://devops.com/feed.xml"
+        },
+        {
+          "name": "Africa Digital Infrastructure",
+          "url": "https://news.google.com/rss/search?q=(%22data+centre%22+OR+%22data+center%22+OR+%22subsea+cable%22+OR+%22internet+exchange%22)+(Africa+OR+Nigeria+OR+Kenya+OR+%22South+Africa%22+OR+Egypt)+when:7d&hl=en-US&gl=US&ceid=US:en"
         }
       ],
       "dev": [
