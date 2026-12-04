@@ -4244,6 +4244,8 @@ export class PanelLayoutManager implements AppModule {
     // after the registration block (just before the onTimeRangeChanged wiring).
     // Failed-fetch reload guard: src/main.ts:285-290 (installChunkReloadGuard).
     const mapModulePromise = readChunkModule(import('@/components/MapContainer'));
+    // Suppress unhandled rejection if panel registration throws before awaiting mapModulePromise.
+    mapModulePromise.catch(() => {});
 
     this.createNewsPanel('politics', 'panels.politics');
     this.createNewsPanel('tech', 'panels.tech');

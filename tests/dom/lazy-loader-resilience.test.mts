@@ -122,8 +122,6 @@ vi.mock('@/services/geo-convergence', () => {
 import type { AppContext } from '@/app/app-context';
 import { EventHandlerManager } from '@/app/event-handlers';
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 beforeEach(() => {
   mocks.bannerReady = null;
   mocks.deliveredAlerts = [];
@@ -233,9 +231,9 @@ describe('PizzIntIndicator first-reading replay', () => {
 
     const mgr = new EventHandlerManager(ctx, {} as never);
     mgr.setupPizzIntIndicator();
-    await flush();
-
-    expect(mocks.pizzintShowCalls).toBe(1);
+    await vi.waitFor(() => {
+      expect(mocks.pizzintShowCalls).toBe(1);
+    });
     expect(mocks.pizzintStatusCalls).toEqual([status]);
     expect(mocks.pizzintTensionCalls).toEqual([tensions]);
   });
@@ -251,9 +249,9 @@ describe('PizzIntIndicator first-reading replay', () => {
 
     const mgr = new EventHandlerManager(ctx, {} as never);
     mgr.setupPizzIntIndicator();
-    await flush();
-
-    expect(mocks.pizzintHideCalls).toBe(1);
+    await vi.waitFor(() => {
+      expect(mocks.pizzintHideCalls).toBe(1);
+    });
     expect(mocks.pizzintShowCalls).toBe(0);
   });
 });
