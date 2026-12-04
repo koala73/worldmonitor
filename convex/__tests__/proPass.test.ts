@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
+import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { passCoverageFromPayments } from "../payments/subscriptionHelpers";
 import { formatAccessEndDateZh, passExpiryReminderEmail, passPurchaseEmail } from "../payments/passEmails";
 
@@ -74,6 +75,12 @@ describe("passCoverageFromPayments", () => {
 
   test("an ended pass is not returned", () => {
     expect(passCoverageFromPayments([charge("pay_1", now - 31 * DAY_MS)], now)).toEqual([]);
+  });
+
+  test("the product in the cart identifies a pass when the plan metadata is missing", () => {
+    const productId = PRODUCT_CATALOG.pro_pass_30d.dodoProductId!;
+    const rows = [charge("pay_1", now - DAY_MS, { planKey: undefined, rawPayload: { product_cart: [{ product_id: productId, quantity: 1 }] } })];
+    expect(passCoverageFromPayments(rows, now)).toHaveLength(1);
   });
 
   test("subscription charges and pending pass payments grant nothing", () => {

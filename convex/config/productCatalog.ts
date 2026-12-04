@@ -612,6 +612,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
   // below list price nowhere outside China. Hidden from every public
   // catalog; /pro shows it as a second button to China visitors.
   pro_pass_30d: {
+    dodoProductId: "pdt_0NtLuFPcz8OtmlgBTgVTf",
     planKey: "pro_pass_30d",
     displayName: "Pro, 30 days",
     priceCents: 3999,

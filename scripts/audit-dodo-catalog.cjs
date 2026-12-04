@@ -111,7 +111,7 @@ function loadCatalogProductIds() {
   // don't constrain key order, so an operator adding `planKey` before
   // `dodoProductId` in a new entry would have silently been missed by the
   // previous one-pass regex.
-  const catalogStart = src.search(/PRODUCT_CATALOG\b[^=]*=\s*\{/);
+  const catalogStart = src.search(/export const PRODUCT_CATALOG\b[^=]*=\s*\{/);
   if (catalogStart !== -1) {
     for (const block of extractEntryBlocks(src, catalogStart)) {
       const idMatch = block.match(/\bdodoProductId\s*:\s*["']([^"']+)["']/);
