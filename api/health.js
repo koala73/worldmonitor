@@ -1750,9 +1750,12 @@ const SEED_META = {
       activationKey: 'seed-activated:readout:digest',
     },
   },
-  forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 90 },
+  // seed-forecasts runs hourly and every deploy that touches its watched
+  // scripts kills a run in progress, so one killed run leaves ~2 h between good
+  // writes. 150 min absorbs that one miss and still alarms after two.
+  forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 150 },
   forecastProbabilityTrail: {
-    key: 'seed-meta:forecast:probability-trail', maxStaleMin: 90,
+    key: 'seed-meta:forecast:probability-trail', maxStaleMin: 150,
     activationKey: 'seed-activated:forecast:probability-trail',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9353, activationKey: 'seed-activated:forecast:probability-trail' },
   },
@@ -1761,7 +1764,7 @@ const SEED_META = {
     activationKey: 'seed-activated:forecast:archive',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9353, activationKey: 'seed-activated:forecast:archive' },
   },
-  forecastsBootstrap: { key: 'seed-meta:forecast:predictions-bootstrap', maxStaleMin: 90 }, // Same cron. Monitored separately: the fast tier now hydrates from the dashboard list, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
+  forecastsBootstrap: { key: 'seed-meta:forecast:predictions-bootstrap', maxStaleMin: 150 }, // Same cron and budget as forecasts. Monitored separately: the fast tier now hydrates from the dashboard list, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
   forecastResolutions: { key: 'seed-meta:forecast:resolutions',     maxStaleMin: 2160 }, // daily Bet-2 resolver; 36h catches a missed cron without flapping on normal daily jitter
   forecastScorecard:   { key: 'seed-meta:forecast:scorecard',       maxStaleMin: 2160 }, // scorecard extra key written by seed-forecast-resolutions
   // #7070 shadow calibration map, extra key of seed-forecast-resolutions.
