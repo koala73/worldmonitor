@@ -36,7 +36,7 @@ env:
 
 jobs:
   select:
-    if: github.repository == 'koala73/worldmonitor'
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -88,7 +88,7 @@ jobs:
 
   triage:
     needs: select
-    if: needs.select.outputs.candidates != '[]'
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && needs.select.outputs.candidates != '[]'
     runs-on: ubuntu-latest
     # Two installs of about 3 minutes each, at most 40 for the agent, about 10 for the verify runs.
     timeout-minutes: 60
