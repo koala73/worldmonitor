@@ -168,6 +168,7 @@ const stubSources: Record<string, string> = {
   // behavior is covered by tests/secondary-startup.test.mts.
   './analytics': `
     export const trackCheckoutStart = () => {};
+    export const trackCheckoutUnavailable = () => {};
   `,
   // #5911 pulled the desktop detector into checkout.ts (desktop routes
   // checkout to the OS browser). Stubbed so these web-path suites STATE their

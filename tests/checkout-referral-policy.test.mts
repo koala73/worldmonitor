@@ -118,6 +118,7 @@ const stubSources: Record<string, string> = {
   `,
   './analytics': `
     export const trackCheckoutStart = () => {};
+    export const trackCheckoutUnavailable = () => {};
   `,
   './desktop-runtime': `
     export const isDesktopRuntime = () => false;

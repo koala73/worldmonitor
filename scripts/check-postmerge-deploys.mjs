@@ -76,6 +76,7 @@ export const MONITORED_WORKFLOWS = Object.freeze([
     skipProofPaths: Object.freeze([
       'convex/',
       'shared/checkout-errors.ts',
+      'shared/checkout-unavailable-telemetry.ts',
       'shared/chokepoint-alert-ids.ts',
       'shared/cloud-preferences-contract.ts',
       'shared/alert-rule-shape.ts',

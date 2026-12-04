@@ -56,8 +56,8 @@ import { PressNav } from './components/PressNav';
 import { ABOUT_DOCS_PATH, SILICON_CANALS_2M_URL } from '../../shared/press';
 import { parseMissionPreviewAttributionFromSearch } from '../../shared/checkout-attribution';
 import { parseDesktopCheckoutHandoff } from '../../shared/desktop-checkout-handoff';
+import { resolveProApiBase } from '../../shared/checkout-api-origin';
 
-const API_BASE = 'https://api.worldmonitor.app/api';
 const TURNSTILE_SITE_KEY = '0x4AAAAAACnaYgHIyxclu8Tj';
 
 declare global {
@@ -250,7 +250,7 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
-        const resp = await fetch(`${API_BASE}/me/entitlement`, {
+        const resp = await fetch(`${resolveProApiBase()}/me/entitlement`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: createTimeoutSignal(8_000),
         });
@@ -1156,7 +1156,7 @@ const EnterprisePage = () => (
               turnstileToken = turnstileWidget.dataset.token || '';
             }
             try {
-              const res = await fetch(`${API_BASE}/leads/v1/submit-contact`, {
+              const res = await fetch(`${resolveProApiBase()}/leads/v1/submit-contact`, {
                 signal: createTimeoutSignal(60_000),
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

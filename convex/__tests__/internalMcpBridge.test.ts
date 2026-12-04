@@ -284,6 +284,13 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
         endDate: "2026-12-07",
       }),
     ).toEqual({ ok: true, days: 7 });
+    expect(
+      validateClosedMetricArgs({
+        metric: "checkout_availability",
+        startDate: "2026-12-01",
+        endDate: "2026-12-07",
+      }),
+    ).toEqual({ ok: true, days: 7 });
   });
 
   test("/api/internal-mcp-metric returns HTTP 502 with ok:false when an adapter fails (#6)", async () => {

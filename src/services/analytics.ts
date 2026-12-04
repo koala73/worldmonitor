@@ -1,5 +1,10 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
+import {
+  CHECKOUT_UNAVAILABLE_EVENT,
+  isCheckoutUnavailableReason,
+  type CheckoutUnavailableReason,
+} from '../../shared/checkout-unavailable-telemetry';
 export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 /**
  * Analytics facade — wired to Umami.
@@ -302,6 +307,7 @@ const EVENTS = {
   'checkout-auth-open-failed': true,
   'checkout-success': true,
   'checkout-failed': true,
+  'checkout-unavailable': true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
@@ -1669,6 +1675,24 @@ export function trackCheckoutFailed(rawStatus: string): void {
   const status = CHECKOUT_FAILED_STATUSES.has(rawStatus) ? rawStatus : 'other';
   rememberPendingConversion('checkout-failed', { status });
   track('checkout-failed', { status });
+}
+
+/**
+ * Fired when POST /api/create-checkout cannot hand the buyer a hosted checkout
+ * URL and shows the checkout-unavailable error surface. Closed vocabulary only
+ * so the daily checkout-availability readout sees client-side network/edge
+ * blocks even when zero requests reach Vercel or Convex.
+ */
+export function trackCheckoutUnavailable(
+  reason: CheckoutUnavailableReason,
+  productId?: string,
+): void {
+  if (!isCheckoutUnavailableReason(reason)) return;
+  track(CHECKOUT_UNAVAILABLE_EVENT, {
+    surface: 'dashboard',
+    reason,
+    ...(productId ? { productId: bucketProductIdForAnalytics(productId) } : {}),
+  });
 }
 
 const API_ACTIONS = ['key-created', 'key-revoked'] as const;

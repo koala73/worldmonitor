@@ -222,7 +222,7 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
     );
     assert.equal(safe3.metric, 'redis_score_log_window');
 
-    for (const m of ['investigations_shadow_status', 'pro_checkout_funnel', 'analyst_usage_window', 'live_video_failures']) {
+    for (const m of ['investigations_shadow_status', 'pro_checkout_funnel', 'checkout_availability', 'analyst_usage_window', 'live_video_failures']) {
       const safeNew = await sanitizeAuditArgs({ metric: m }, 'hash-key', { argsValidated: true });
       assert.equal(safeNew.metric, m);
     }

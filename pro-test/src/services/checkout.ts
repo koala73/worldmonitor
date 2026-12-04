@@ -24,10 +24,62 @@ import {
 } from './clerk';
 export { ensureClerk } from './clerk';
 
-const API_BASE = 'https://api.worldmonitor.app/api';
+import {
+  resolveProApiBase,
+  resolveProCheckoutFallbackUrl,
+} from '../../../shared/checkout-api-origin';
+import {
+  CHECKOUT_UNAVAILABLE_EVENT,
+  classifyCheckoutUnavailableHttpStatus,
+  classifyCheckoutUnavailableThrown,
+} from '../../../shared/checkout-unavailable-telemetry';
+
 const DODO_PORTAL_FALLBACK_URL = 'https://customer.dodopayments.com';
 const ACTIVE_SUBSCRIPTION_EXISTS = 'ACTIVE_SUBSCRIPTION_EXISTS';
 const PAYMENT_IN_PROGRESS = 'PAYMENT_IN_PROGRESS';
+const UPSTREAM_BODY_SNIPPET_MAX = 200;
+const ANON_CLAIM_TOKEN_RE = /("anonymous_claim_token"\s*:\s*")(?:\\.|[^"\\])*"?/g;
+
+function parseJsonObject(raw: string): Record<string, any> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, any>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function resolveRespondingApiBase(resp: Response, fallbackBase: string): string {
+  if (resp.url) {
+    try {
+      return resolveProApiBase(resp.url);
+    } catch {
+      // Unparseable response URL — keep primary base.
+    }
+  }
+  return fallbackBase;
+}
+
+function snapshotProUpstreamResponse(resp: Response, rawBody: string): Record<string, string | undefined> {
+  let responseHost: string | undefined;
+  if (resp.url) {
+    try { responseHost = new URL(resp.url).host; } catch { /* ignore */ }
+  }
+  const safeBody = rawBody.replace(ANON_CLAIM_TOKEN_RE, '$1[redacted]"');
+  return {
+    cfRay: resp.headers.get('cf-ray') ?? undefined,
+    server: resp.headers.get('server') ?? undefined,
+    vercelId: resp.headers.get('x-vercel-id') ?? undefined,
+    vercelCache: resp.headers.get('x-vercel-cache') ?? undefined,
+    responseHost,
+    bodySnippet: safeBody.length > 0
+      ? (safeBody.length > UPSTREAM_BODY_SNIPPET_MAX ? safeBody.slice(0, UPSTREAM_BODY_SNIPPET_MAX) : safeBody)
+      : undefined,
+  };
+}
 
 import {
   parseCheckoutIntentFromSearch,
@@ -582,6 +634,9 @@ async function doCheckout(
   // event, so `DodoPayments.Checkout.open()` returning is the closest
   // proxy we have. A 10s safety fallback shows a toast instead of
   // leaving the interstitial wedged if the SDK or network hangs.
+  const apiBase = resolveProApiBase();
+  const checkoutFallbackUrl = resolveProCheckoutFallbackUrl(apiBase);
+
   try {
     // Mount INSIDE try so any future code added before `mountCheckout-
     // Interstitial()` throwing can't leak the overlay (the previous
@@ -603,7 +658,8 @@ async function doCheckout(
     // Idempotency-Key (server dedupes replays — api/_idempotency.ts).
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
-      url: `${API_BASE}/create-checkout`,
+      url: `${apiBase}/create-checkout`,
+      fallbackUrl: checkoutFallbackUrl,
       token,
       payload: {
         productId,
@@ -627,7 +683,8 @@ async function doCheckout(
     });
 
     if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
+      const rawText = await resp.text().catch(() => '');
+      const err = parseJsonObject(rawText);
       console.error('[checkout] Edge error:', resp.status, err);
       if (resp.status === 429) {
         const retryAfterSeconds = activateCheckoutRateLimit(
@@ -650,6 +707,10 @@ async function doCheckout(
         // from this closure: Clerk tokens expire in ~60s and the user
         // may spend longer than that reading the dialog before clicking.
         // Using a stale `token` would 401 at /customer-portal.
+        // If checkout failed over from primary to fallback before returning
+        // 409 ACTIVE_SUBSCRIPTION_EXISTS, route follow-up plan-change and
+        // billing-portal calls to the host that actually answered.
+        const respondingApiBase = resolveRespondingApiBase(resp, apiBase);
         const planKey = err?.subscription?.planKey;
         // A paused hold is not an upgrade case: the card has to be fixed first.
         const paused = err?.subscription?.status === 'on_hold';
@@ -673,14 +734,14 @@ async function doCheckout(
               if (reservedWin && !reservedWin.closed) reservedWin.close();
               return;
             }
-            void openBillingPortal(freshToken, reservedWin);
+            void openBillingPortal(freshToken, reservedWin, respondingApiBase);
           },
           onDismiss: () => { /* stay on /pro */ },
         });
         const openPortalFromDialog = (): void => {
           const reservedWin = prereserveBillingPortalTab();
           void getAuthToken().then((freshToken) => {
-            if (freshToken) void openBillingPortal(freshToken, reservedWin);
+            if (freshToken) void openBillingPortal(freshToken, reservedWin, respondingApiBase);
             else if (reservedWin && !reservedWin.closed) reservedWin.close();
           });
         };
@@ -688,7 +749,7 @@ async function doCheckout(
         // while it runs; the guided dialog stays the fallback.
         if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
           void runProAnnualSwitchFlow({
-            apiBase: API_BASE,
+            apiBase: respondingApiBase,
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
             openPortal: openPortalFromDialog,
@@ -703,7 +764,7 @@ async function doCheckout(
           IN_PLACE_UPGRADE_SOURCE_PLANS.has(planKey)
         ) {
           void runProBusinessUpgradeFlow({
-            apiBase: API_BASE,
+            apiBase: respondingApiBase,
             planDisplayName: resolveProPlanDisplayName(planKey),
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
@@ -750,6 +811,11 @@ async function doCheckout(
         // `idempotency_conflict` a replay draws when it races a still-running
         // first attempt. The dashboard classifies that as retryable; here it
         // has no branch at all. Reporting is the half that was never mirrored.
+        trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+          surface: 'pro-page',
+          reason: classifyCheckoutUnavailableHttpStatus(resp.status),
+          productId: bucketProductIdForAnalytics(productId),
+        });
         Sentry.captureMessage(`Checkout edge error: ${resp.status}`, {
           level: 'error',
           tags: {
@@ -759,7 +825,11 @@ async function doCheckout(
             // same contract src/services/checkout-sentry-policy.ts encodes.
             kind: 'checkout_request_failed',
           },
-          extra: { httpStatus: resp.status, serverMessage: err?.message ?? err?.error },
+          extra: {
+            httpStatus: resp.status,
+            serverMessage: err?.message ?? err?.error,
+            ...snapshotProUpstreamResponse(resp, rawText),
+          },
         });
         showCheckoutErrorToast();
       }
@@ -774,6 +844,11 @@ async function doCheckout(
       // with the dashboard's missing-checkout-url path — otherwise this
       // server-contract violation is invisible (was console.error only).
       console.error('[checkout] No usable checkout_url in response');
+      trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+        surface: 'pro-page',
+        reason: 'missing_checkout_url',
+        productId: bucketProductIdForAnalytics(productId),
+      });
       Sentry.captureMessage('Checkout returned 200 without a usable checkout_url', {
         level: 'error',
         tags: { surface: 'pro-marketing', code: 'missing_checkout_url' },
@@ -795,6 +870,11 @@ async function doCheckout(
     return true;
   } catch (err) {
     console.error('[checkout] Failed:', err);
+    trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+      surface: 'pro-page',
+      reason: classifyCheckoutUnavailableThrown(err),
+      productId: bucketProductIdForAnalytics(productId),
+    });
     // The transport's 15s budget and a double network failure both land here.
     // Console-only was the reason WORLDMONITOR-Q4 stayed open on this surface
     // after the dashboard half was fixed: no event is emitted, so no filter
@@ -807,6 +887,10 @@ async function doCheckout(
         surface: 'pro-marketing',
         code: 'service_unavailable',
         kind: 'checkout_request_failed',
+      },
+      extra: {
+        primaryApiBase: apiBase,
+        fallbackUrl: checkoutFallbackUrl,
       },
     });
     showCheckoutErrorToast();
@@ -1042,7 +1126,11 @@ function prereserveBillingPortalTab(): Window | null {
   return window.open('', '_blank', 'noopener,noreferrer');
 }
 
-async function openBillingPortal(token: string, preopened?: Window | null): Promise<void> {
+async function openBillingPortal(
+  token: string,
+  preopened?: Window | null,
+  apiBase: string = resolveProApiBase(),
+): Promise<void> {
   // Opens in a new tab to match the main-app surface — the /pro page
   // shouldn't disappear underneath the user when they acknowledge
   // "yes, take me to the portal."
@@ -1061,7 +1149,7 @@ async function openBillingPortal(token: string, preopened?: Window | null): Prom
   };
 
   try {
-    const resp = await fetch(`${API_BASE}/customer-portal`, {
+    const resp = await fetch(`${apiBase}/customer-portal`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -1135,7 +1223,7 @@ const API_STARTER_PRODUCT_IDS: ReadonlySet<string> = new Set(
 async function offerApiStarterSwitch(): Promise<'shown' | 'not-switchable'> {
   try {
     return await runApiStarterSwitchFlow({
-      apiBase: API_BASE,
+      apiBase: resolveProApiBase(),
       getToken: getAuthToken,
       getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
       openPortal: () => {
