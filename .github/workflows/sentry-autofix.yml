@@ -90,8 +90,8 @@ jobs:
     needs: select
     if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && needs.select.outputs.candidates != '[]'
     runs-on: ubuntu-latest
-    # Two installs of about 3 minutes each, at most 40 for the agent, about 10 for the verify runs.
-    timeout-minutes: 60
+    # About 5 minutes of installs, at most 40 for the agent and 15 for the verify runs, then the report.
+    timeout-minutes: 75
     permissions:
       contents: read
     strategy:
@@ -114,24 +114,28 @@ jobs:
           timeout 300 npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.327
           claude --version
 
-      # The account tests run as: it must not read this job's process environment (which holds the API key
-      # during the agent step) or reach the network (a test could otherwise send out anything it can read).
-      - name: Create the sandbox account
+      # The accounts tests run as: one for the agent's own runs and one per verify run (-red, -green, -related),
+      # each owning only its own tree, so one run cannot change what a later one executes. None may read this
+      # job's process environment (which holds the API key during the agent step) or reach the network (a test
+      # could otherwise send out anything it can read).
+      - name: Create the sandbox accounts
         run: |
           set -euo pipefail
-          sudo useradd --create-home "$AUTOFIX_TEST_USER"
-          if sudo -n -u "$AUTOFIX_TEST_USER" cat "/proc/$$/environ" > /dev/null 2>&1; then
-            echo "::error::$AUTOFIX_TEST_USER can read /proc/$$/environ."
-            exit 1
-          fi
-          uid="$(id -u "$AUTOFIX_TEST_USER")"
-          sudo iptables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
-          sudo ip6tables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
-          if sudo -n -u "$AUTOFIX_TEST_USER" curl -sS --max-time 10 -o /dev/null https://api.github.com 2>/dev/null; then
-            echo "::error::$AUTOFIX_TEST_USER can reach the network."
-            exit 1
-          fi
-          echo "$AUTOFIX_TEST_USER cannot read this job's environment or reach the network."
+          for account in "$AUTOFIX_TEST_USER" "$AUTOFIX_TEST_USER-red" "$AUTOFIX_TEST_USER-green" "$AUTOFIX_TEST_USER-related"; do
+            sudo useradd --create-home "$account"
+            if sudo -n -u "$account" cat "/proc/$$/environ" > /dev/null 2>&1; then
+              echo "::error::$account can read /proc/$$/environ."
+              exit 1
+            fi
+            uid="$(id -u "$account")"
+            sudo iptables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
+            sudo ip6tables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
+            if sudo -n -u "$account" curl -sS --max-time 10 -o /dev/null https://api.github.com 2>/dev/null; then
+              echo "::error::$account can reach the network."
+              exit 1
+            fi
+          done
+          echo "The sandbox accounts cannot read this job's environment or reach the network."
 
       - name: Prepare the sandbox
         env:
@@ -143,6 +147,15 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           ISSUE_ID: ${{ matrix.candidate.id }}
         run: node scripts/sentry-autofix/select.mjs event "$ISSUE_ID" --out "$WORK/out/event.json"
+
+      # The ledger entry exists before any agent spend, so a run that times out or loses its runner still counts
+      # against the caps and the retry window. The last step rewrites this issue with the result.
+      - name: Reserve the attempt
+        env:
+          AUTOFIX_REPORT_TOKEN: ${{ secrets.AUTOFIX_REPORT_TOKEN }}
+          SHORT_ID: ${{ matrix.candidate.shortId }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/sentry-autofix/report.mjs --reserve --short-id "$SHORT_ID" --work "$WORK" --run-url "$RUN_URL"
 
       - name: Run the agent
         timeout-minutes: 40
@@ -158,6 +171,7 @@ jobs:
       # No secrets in this step. It builds fresh trees from the base commit, so nothing the agent touched counts.
       - name: Verify the patch
         if: always()
+        timeout-minutes: 15
         continue-on-error: true
         env:
           BASE_SHA: ${{ github.sha }}
@@ -168,9 +182,11 @@ jobs:
           else
             echo "No patch to verify."
           fi
-          sudo -n pkill -KILL -u "$AUTOFIX_TEST_USER" || true
+          for account in "$AUTOFIX_TEST_USER" "$AUTOFIX_TEST_USER-red" "$AUTOFIX_TEST_USER-green" "$AUTOFIX_TEST_USER-related"; do
+            sudo -n pkill -KILL -u "$account" || true
+          done
 
-      # Always runs: this issue is the attempt's ledger entry, so a crashed run still counts against the caps.
+      # Rewrites the reserved ledger issue with the result (or opens one if the run failed before reserving).
       - name: File the report
         if: always()
         env:

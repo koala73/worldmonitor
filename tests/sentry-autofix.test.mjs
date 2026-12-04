@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { attemptsFromLedger, isCandidate, selectCandidates, trimEvent } from '../scripts/sentry-autofix/select.mjs';
 import { gatePatch, judge, parsePatch } from '../scripts/sentry-autofix/verify.mjs';
 import { asTestUser, testCommands } from '../scripts/sentry-autofix/run-tests.mjs';
-import { body, fence, patchStatus, readResult, title } from '../scripts/sentry-autofix/report.mjs';
+import { body, fence, patchStatus, readResult, reservation, title } from '../scripts/sentry-autofix/report.mjs';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const HOUR = 3_600_000;
@@ -148,13 +148,42 @@ const diff = (path, { status = 'modified', added = ['+x'], removed = [], mode = 
 ].join('\n');
 
 describe('patch gate', () => {
-  const gate = (...parts) => gatePatch(parsePatch(parts.join('\n')));
+  // Every existing file in these fixtures is one line long, so a hunk at line 1 appends at its end.
+  const gate = (...parts) => gatePatch(parsePatch(parts.join('\n')), () => 1);
 
   it('accepts a source fix with an appended test', () => {
     const result = gate(diff('src/services/a.ts', { removed: ['-old'] }), diff('tests/a.test.mjs'));
     assert.equal(result.ok, true);
     assert.deepEqual(result.testFiles, ['tests/a.test.mjs']);
     assert.deepEqual(result.sourceFiles, ['src/services/a.ts']);
+  });
+
+  it('rejects test lines added before the end of an existing test file', () => {
+    // Wrapping an existing test in /* ... */ removes no line, so additions must land after the last base line.
+    const wrap = [
+      'diff --git a/tests/a.test.mjs b/tests/a.test.mjs',
+      '--- a/tests/a.test.mjs',
+      '+++ b/tests/a.test.mjs',
+      '@@ -10,3 +10,5 @@',
+      '+/*',
+      " it('existing', () => {",
+      '   assert.ok(true);',
+      ' });',
+      '+*/',
+    ].join('\n');
+    const result = gatePatch(parsePatch([diff('src/a.ts'), wrap].join('\n')), () => 40);
+    assert.match(result.reason, /appended at the end/);
+    const append = [
+      'diff --git a/tests/a.test.mjs b/tests/a.test.mjs',
+      '--- a/tests/a.test.mjs',
+      '+++ b/tests/a.test.mjs',
+      '@@ -38,3 +38,6 @@',
+      ' a', ' b', ' c',
+      "+it('new', () => {});",
+    ].join('\n');
+    assert.equal(gatePatch(parsePatch([diff('src/a.ts'), append].join('\n')), () => 40).ok, true);
+    assert.equal(gatePatch(parsePatch([diff('src/a.ts'), append].join('\n')), () => 41).ok, false);
+    assert.equal(gatePatch(parsePatch([diff('src/a.ts'), append].join('\n')), () => null).ok, false);
   });
 
   it('accepts a new DOM test file', () => {
@@ -252,6 +281,13 @@ describe('report', () => {
     const outside = rendered.split(/`{5}[\s\S]*?`{5}/u).join('');
     assert.ok(!outside.includes('@koala73'));
     assert.ok(!outside.includes('evil.example'));
+  });
+
+  it('reserves the attempt with a ledger title select.mjs reads back', () => {
+    const issue = reservation('WORLDMONITOR-1HP', { issue: { title: 'SyntaxError @x' } }, 'https://run');
+    assert.deepEqual(attemptsFromLedger([{ title: issue.title, created_at: '2026-12-04T10:00:00Z' }]).map((a) => a.shortId), ['WORLDMONITOR-1HP']);
+    assert.ok(issue.labels.includes('sentry-autofix'));
+    assert.ok(!issue.title.includes('@'));
   });
 
   it('keeps the title to plain text', () => {

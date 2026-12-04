@@ -2,12 +2,13 @@
 // Checks the autofix agent's patch instead of trusting its report: the tests it added must fail on the base
 // commit and pass with the fix, and the data tests the change can reach must pass.
 //
-//   AUTOFIX_TEST_USER=<user> node scripts/sentry-autofix/verify.mjs \
+//   AUTOFIX_TEST_USER=<account prefix> node scripts/sentry-autofix/verify.mjs \
 //     --patch <file> --repo <trusted checkout> --dir <empty dir> --base <sha> --out <dir>
 //
 // The verify trees are fresh extracts of the base commit with their own `npm ci`, so nothing the agent touched in
-// its own checkout (node_modules included) reaches the result. Every test runs as AUTOFIX_TEST_USER (see
-// run-tests.mjs), and no git command runs in a tree after test code has. Results go to <out>/verify.json and the logs to
+// its own checkout (node_modules included) reaches the result. Each run is its own account
+// (AUTOFIX_TEST_USER-red, -green, -related) owning only its own tree, and no git command runs in a tree after
+// test code has. Results go to <out>/verify.json and the logs to
 // <out>/verify-*.log, which the report quotes; nothing here prints patch content, because the run log is public.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ export const FORBIDDEN = Object.freeze([
   /(?:^|\/)\.env/u,
 ]);
 
+const INSTALL_TIMEOUT_MS = 8 * 60_000;
 const TEST_LIKE = /(?:^|\/)(?:__tests__|tests?|e2e)\/|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/u;
 
 /** The files a `git diff` patch touches, with what happened to each. */
@@ -44,7 +46,7 @@ export function parsePatch(text) {
   for (const line of String(text).split('\n')) {
     const header = /^diff --git a\/(.+) b\/(.+)$/u.exec(line);
     if (header) {
-      current = { path: header[2], oldPath: header[1], status: 'modified', removedLines: 0, addedLines: 0, unsafe: null };
+      current = { path: header[2], oldPath: header[1], status: 'modified', removedLines: 0, addedLines: 0, unsafe: null, hunks: [] };
       files.push(current);
       inHunk = false;
       continue;
@@ -59,19 +61,36 @@ export function parsePatch(text) {
       else if (line.startsWith('old mode') || line.startsWith('new mode')) current.unsafe = 'a file mode change';
       else if (line.startsWith('GIT binary patch') || line.startsWith('Binary files')) current.unsafe = 'a binary change';
     }
-    if (line.startsWith('@@')) { inHunk = true; continue; }
-    if (inHunk && line.startsWith('-')) current.removedLines += 1;
-    if (inHunk && line.startsWith('+')) current.addedLines += 1;
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/u.exec(line);
+    if (hunk) {
+      inHunk = true;
+      current.hunks.push({ oldStart: Number(hunk[1]), oldLines: hunk[2] === undefined ? 1 : Number(hunk[2]), contextAfterAdd: false, sawAdd: false });
+      continue;
+    }
+    if (!inHunk) continue;
+    const last = current.hunks.at(-1);
+    if (line.startsWith('-')) current.removedLines += 1;
+    else if (line.startsWith('+')) { current.addedLines += 1; if (last) last.sawAdd = true; }
+    else if (line.startsWith(' ') && last?.sawAdd) last.contextAfterAdd = true;
   }
   return files;
 }
 
 /**
- * Whether the patch is a shape this pipeline can verify: at least one supported test file and one source file,
- * nothing forbidden, deleted, renamed or binary, and existing test files only appended to, so the agent cannot
- * make the suite pass by weakening a test.
+ * Whether an existing file's hunks only add lines after its last line. Lines added anywhere else can comment
+ * out or wrap an existing test without removing a line.
  */
-export function gatePatch(files) {
+export function appendsAtEnd(file, baseLines) {
+  if (!Number.isInteger(baseLines) || file.removedLines > 0) return false;
+  return file.hunks.every((h) => !h.contextAfterAdd && (h.oldLines === 0 ? h.oldStart === baseLines : h.oldStart + h.oldLines - 1 === baseLines));
+}
+
+/**
+ * Whether the patch is a shape this pipeline can verify: at least one supported test file and one source file,
+ * nothing forbidden, deleted, renamed or binary, and existing test files only appended to at the end, so the
+ * agent cannot make the suite pass by weakening a test. `baseLineCount(path)` gives a file's line count on base.
+ */
+export function gatePatch(files, baseLineCount = () => null) {
   const reject = (reason) => ({ ok: false, reason, testFiles: [], sourceFiles: [] });
   if (files.length === 0) return reject('the patch is empty');
   for (const file of files) {
@@ -86,8 +105,8 @@ export function gatePatch(files) {
   if (otherTests.length > 0) return reject(`${otherTests[0].path} is in a suite this pipeline cannot run`);
   if (testFiles.length === 0) return reject('the patch adds no test under tests/');
   if (sourceFiles.length === 0) return reject('the patch changes only tests');
-  const edited = testFiles.find((file) => file.status === 'modified' && file.removedLines > 0);
-  if (edited) return reject(`${edited.path} removes or changes existing test lines`);
+  const edited = testFiles.find((file) => file.status === 'modified' && !appendsAtEnd(file, baseLineCount(file.path)));
+  if (edited) return reject(`${edited.path} changes existing test lines; tests may only be appended at the end of a file`);
   return { ok: true, reason: '', testFiles: testFiles.map((f) => f.path), sourceFiles: sourceFiles.map((f) => f.path) };
 }
 
@@ -131,52 +150,73 @@ export function main(argv = process.argv.slice(2)) {
   };
 
   const patch = existsSync(values.patch) ? readFileSync(values.patch, 'utf8') : '';
-  const gate = gatePatch(parsePatch(patch));
+  const baseLineCount = (path) => {
+    try {
+      const content = git(values.repo, ['show', `${values.base}:${path}`]);
+      return content.length === 0 ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
+    } catch {
+      return null;
+    }
+  };
+  const gate = gatePatch(parsePatch(patch), baseLineCount);
   if (!gate.ok) return write({ status: 'rejected', stage: 'gate', reason: gate.reason });
 
-  // Two trees from the base commit, both prepared before any test runs: `red` gets only the new tests, `green`
-  // gets the whole patch and a git repo of its own, which select-related-tests diffs against.
-  const user = process.env.AUTOFIX_TEST_USER || '';
-  const red = join(values.dir, 'red');
-  const green = join(values.dir, 'green');
-  extract(values.repo, values.base, red);
-  extract(values.repo, values.base, green);
+  // Three trees from the base commit, all prepared before any test runs: `red` gets only the new tests, `green`
+  // and `related` the whole patch, and `related` a git repo of its own that select-related-tests diffs against.
+  // Each run is a separate account that owns only its own tree, so code in one run cannot change what a later
+  // run executes (Greptile, #11780).
+  const prefix = process.env.AUTOFIX_TEST_USER || '';
+  const trees = Object.fromEntries(['red', 'green', 'related'].map((name) => [name, {
+    dir: join(values.dir, name),
+    user: prefix ? `${prefix}-${name}` : '',
+  }]));
+  for (const { dir } of Object.values(trees)) extract(values.repo, values.base, dir);
   const id = ['-c', 'user.name=autofix', '-c', 'user.email=autofix@invalid'];
-  git(green, ['init', '-q']);
-  git(green, ['add', '-A']);
-  git(green, [...id, 'commit', '-q', '--no-verify', '-m', 'base']);
+  const related = trees.related.dir;
+  git(related, ['init', '-q']);
+  git(related, ['add', '-A']);
+  git(related, [...id, 'commit', '-q', '--no-verify', '-m', 'base']);
   const apply = (cwd, args) => git(cwd, ['apply', '--whitespace=nowarn', ...args, values.patch], { GIT_CEILING_DIRECTORIES: values.dir });
   try {
-    apply(red, gate.testFiles.map((path) => `--include=${path}`));
-    apply(green, []);
+    apply(trees.red.dir, gate.testFiles.map((path) => `--include=${path}`));
+    apply(trees.green.dir, []);
+    apply(related, []);
   } catch {
     return write({ status: 'rejected', stage: 'apply', reason: 'the patch does not apply to the base commit' });
   }
-  const install = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: red, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const install = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], {
+    cwd: trees.red.dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: INSTALL_TIMEOUT_MS,
+  });
   writeFileSync(join(values.out, 'verify-install.log'), `${install.stdout ?? ''}${install.stderr ?? ''}`);
   if (install.status !== 0) return write({ status: 'error', stage: 'install', reason: 'npm ci failed on the base commit' });
-  execFileSync('cp', ['-a', join(red, 'node_modules'), join(green, 'node_modules')]);
-  // The sandbox user runs the tests and may write caches inside the trees.
-  if (user) execFileSync('chmod', ['-R', 'a+rwX', red, green]);
+  for (const name of ['green', 'related']) execFileSync('cp', ['-a', join(trees.red.dir, 'node_modules'), join(trees[name].dir, 'node_modules')]);
+  for (const { dir, user } of Object.values(trees)) {
+    if (user) execFileSync('sudo', ['-n', 'chown', '-R', `${user}:`, dir]);
+  }
 
+  const runAs = (name, commands) => {
+    const { dir, user } = trees[name];
+    const result = run(commands, { cwd: dir, user });
+    if (user) spawnSync('sudo', ['-n', 'pkill', '-KILL', '-u', user]);
+    writeFileSync(join(values.out, `verify-${name}.log`), result.output);
+    return result;
+  };
   const commands = testCommands(gate.testFiles);
-  const redRun = run(commands, { cwd: red, user });
-  writeFileSync(join(values.out, 'verify-red.log'), redRun.output);
-  const greenRun = run(commands, { cwd: green, user });
-  writeFileSync(join(values.out, 'verify-green.log'), greenRun.output);
+  const redRun = runAs('red', commands);
+  const greenRun = runAs('green', commands);
   // Against HEAD (the base commit), the uncommitted patch is the change set test:related selects from.
-  const related = greenRun.code === 0
-    ? run([['node', 'scripts/select-related-tests.mjs', '--base', 'HEAD']], { cwd: green, user })
+  const relatedRun = greenRun.code === 0
+    ? runAs('related', [['node', 'scripts/select-related-tests.mjs', '--base', 'HEAD']])
     : { code: 1, output: 'skipped: the new tests did not pass\n' };
-  writeFileSync(join(values.out, 'verify-related.log'), related.output);
-  const verdict = judge({ red: redRun, green: greenRun, related });
+  if (greenRun.code !== 0) writeFileSync(join(values.out, 'verify-related.log'), relatedRun.output);
+  const verdict = judge({ red: redRun, green: greenRun, related: relatedRun });
   return write({
     status: verdict.verified ? 'verified' : 'rejected',
     stage: 'tests',
     reason: verdict.reason,
     testFiles: gate.testFiles,
     sourceFiles: gate.sourceFiles,
-    exits: { red: redRun.code, green: greenRun.code, related: related.code },
+    exits: { red: redRun.code, green: greenRun.code, related: relatedRun.code },
   });
 }
 

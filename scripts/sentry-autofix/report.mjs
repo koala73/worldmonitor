@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Files one report issue per autofix attempt in the private report repo. The issues double as the attempt
-// ledger select.mjs reads, so an attempt is recorded even when the agent crashed or wrote nothing.
+// ledger select.mjs reads. `--reserve` opens the issue before the agent starts and keeps its number in
+// <work>/ledger-issue, so an attempt counts against the caps even when the job times out or loses its runner;
+// the final call rewrites that issue with the result.
 //
 //   AUTOFIX_REPORT_TOKEN=... AUTOFIX_REPORT_REPO=owner/name node scripts/sentry-autofix/report.mjs \
-//     --short-id WORLDMONITOR-XXX --work /tmp/autofix [--run-url <url>] [--dry-run]
+//     --short-id WORLDMONITOR-XXX --work /tmp/autofix [--reserve] [--run-url <url>] [--dry-run]
 //
 // Reads <work>/out/result.json and event.json, <work>/agent-result.json, <work>/patch.diff and
 // <work>/verify/verify.json plus its logs. Everything the agent wrote, and everything from the Sentry event, is
 // untrusted: it renders inside code fences only, so no @mention, #reference, link or HTML in it goes live.
 // The public run log and step summary get the short ID, verdict, verify status and cost, never content.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMainModule } from '../lib/main-module.mjs';
@@ -123,34 +125,52 @@ export function body({ shortId, result, stats, status, verify, patchText, event,
   return out.length > MAX_BODY ? `${out.slice(0, MAX_BODY)}\n\n… (truncated)` : out;
 }
 
+/** The ledger entry opened before the agent starts; the final call rewrites it. */
+export function reservation(shortId, event, runUrl = '') {
+  return {
+    title: `[${shortId}] in_progress: ${oneLine(event?.issue?.title ?? event?.title ?? 'unknown issue')}`,
+    body: `Attempt started${runUrl ? ` in ${runUrl}` : ''}. The run rewrites this issue with its result; if it still says in_progress, the run timed out or lost its runner.`,
+    labels: [LEDGER_LABEL, 'verdict:in_progress'],
+  };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const { values } = parseArgs({
     args: argv,
-    options: { 'short-id': { type: 'string' }, work: { type: 'string' }, 'run-url': { type: 'string' }, 'dry-run': { type: 'boolean' } },
+    options: {
+      'short-id': { type: 'string' }, work: { type: 'string' }, 'run-url': { type: 'string' },
+      'dry-run': { type: 'boolean' }, reserve: { type: 'boolean' },
+    },
   });
   const shortId = values['short-id'] ?? '';
   if (!SHORT_ID.test(shortId)) throw new Error('--short-id must be a WORLDMONITOR short ID');
   if (!values.work) throw new Error('--work is required');
   const work = values.work;
-  const result = readResult(readJson(join(work, 'out/result.json')), shortId);
-  const stats = agentStats(readJson(join(work, 'agent-result.json')));
-  const verify = readJson(join(work, 'verify/verify.json'));
-  const patchText = existsSync(join(work, 'patch.diff')) ? readFileSync(join(work, 'patch.diff'), 'utf8') : '';
   const event = readJson(join(work, 'out/event.json'));
-  const status = patchStatus(result, verify, patchText);
-  const logs = {
-    'Red run (new tests on base)': logTail(join(work, 'verify/verify-red.log')),
-    'Green run (with the fix)': logTail(join(work, 'verify/verify-green.log')),
-    'Related data tests': logTail(join(work, 'verify/verify-related.log')),
-  };
-  const issue = {
-    title: title(shortId, result, status, event),
-    body: body({ shortId, result, stats, status, verify, patchText, event, runUrl: values['run-url'], logs }),
-    labels: [LEDGER_LABEL, `verdict:${result.verdict}`, `patch:${status}`],
-  };
-  const line = `${shortId}: ${result.verdict}, patch ${status}, agent ${stats.subtype}, $${stats.cost}`;
-  console.log(line);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+  const ledgerFile = join(work, 'ledger-issue');
+  let issue;
+  if (values.reserve) {
+    issue = reservation(shortId, event, values['run-url']);
+  } else {
+    const result = readResult(readJson(join(work, 'out/result.json')), shortId);
+    const stats = agentStats(readJson(join(work, 'agent-result.json')));
+    const verify = readJson(join(work, 'verify/verify.json'));
+    const patchText = existsSync(join(work, 'patch.diff')) ? readFileSync(join(work, 'patch.diff'), 'utf8') : '';
+    const status = patchStatus(result, verify, patchText);
+    const logs = {
+      'Red run (new tests on base)': logTail(join(work, 'verify/verify-red.log')),
+      'Green run (with the fix)': logTail(join(work, 'verify/verify-green.log')),
+      'Related data tests': logTail(join(work, 'verify/verify-related.log')),
+    };
+    issue = {
+      title: title(shortId, result, status, event),
+      body: body({ shortId, result, stats, status, verify, patchText, event, runUrl: values['run-url'], logs }),
+      labels: [LEDGER_LABEL, `verdict:${result.verdict}`, `patch:${status}`],
+    };
+    const line = `${shortId}: ${result.verdict}, patch ${status}, agent ${stats.subtype}, $${stats.cost}`;
+    console.log(line);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+  }
   if (values['dry-run']) {
     console.log(JSON.stringify(issue, null, 2));
     return 0;
@@ -159,8 +179,10 @@ export async function main(argv = process.argv.slice(2)) {
   const repo = process.env.AUTOFIX_REPORT_REPO ?? '';
   if (!token) throw new Error('AUTOFIX_REPORT_TOKEN is required');
   if (!/^[\w.-]+\/[\w.-]+$/u.test(repo)) throw new Error('AUTOFIX_REPORT_REPO must be owner/name');
-  const response = await fetch(`https://api.github.com/repos/${repo}/issues`, {
-    method: 'POST',
+  const reserved = !values.reserve && existsSync(ledgerFile) ? readFileSync(ledgerFile, 'utf8').trim() : '';
+  const number = /^\d+$/u.test(reserved) ? reserved : '';
+  const response = await fetch(`https://api.github.com/repos/${repo}/issues${number ? `/${number}` : ''}`, {
+    method: number ? 'PATCH' : 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -170,7 +192,13 @@ export async function main(argv = process.argv.slice(2)) {
     body: JSON.stringify(issue),
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new Error(`Creating the report issue returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`${number ? 'Updating' : 'Creating'} the report issue returned HTTP ${response.status}`);
+  if (values.reserve) {
+    const created = await response.json();
+    if (!Number.isInteger(created?.number)) throw new Error('The reserved report issue has no number');
+    writeFileSync(ledgerFile, String(created.number));
+    console.log(`${shortId}: attempt reserved`);
+  }
   return 0;
 }
 

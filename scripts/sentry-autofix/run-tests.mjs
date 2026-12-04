@@ -33,14 +33,11 @@ export function testCommands(files) {
 }
 
 /**
- * argv wrapped to run as `user` with an empty environment. git inside the tree (select-related-tests reads it)
- * would refuse a checkout another user owns, so safe.directory comes in through the environment.
+ * argv wrapped to run as `user` with an empty environment. The verify step gives each account the tree it runs
+ * in, so git inside it (select-related-tests reads it) sees its own repository.
  */
 export function asTestUser(argv, user, path = process.env.PATH ?? '/usr/bin:/bin') {
-  const env = [
-    `PATH=${path}`, 'CI=1', 'NODE_OPTIONS=--max-old-space-size=4096',
-    'GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=safe.directory', 'GIT_CONFIG_VALUE_0=*',
-  ];
+  const env = [`PATH=${path}`, 'CI=1', 'NODE_OPTIONS=--max-old-space-size=4096'];
   if (!user) return ['env', '-i', `HOME=${process.env.HOME ?? '/tmp'}`, ...env, ...argv];
   return ['sudo', '-n', '-u', user, '-H', 'env', '-i', `HOME=/home/${user}`, ...env, ...argv];
 }
