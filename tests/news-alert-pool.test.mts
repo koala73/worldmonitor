@@ -97,3 +97,93 @@ it('excludes opinion, feel-good, ephemeral live coverage, and historical retrosp
     'Russia pounds Kharkiv power grid on war anniversary',
   ]);
 });
+
+it('keeps a 3-hour-old Tier-1 wire item ahead of a saturated pool of older lower-tier and local opt-in items (#11492)', () => {
+  const wire = item('Myanmar military strikes central heartland to crush resistance - Reuters', 183, {
+    source: 'Reuters — Myanmar (Burma)',
+  });
+  const globalTier2 = item('BBC regional update', 120, { source: 'BBC News' });
+  const localOptInFlood = Array.from({ length: ALERT_POOL_MAX_ITEMS }, (_, i) =>
+    item(`Local story ${i}`, (i % 60) + 20, { source: 'The St. Kitts-Nevis Observer' }),
+  );
+  const pool = alertPoolItems([...localOptInFlood, globalTier2, wire], [], now, 'en');
+  assert.equal(pool.length, ALERT_POOL_MAX_ITEMS);
+  assert.equal(pool[0]?.title, wire.title);
+  assert.equal(pool[1]?.title, globalTier2.title);
+});
+
+it('keeps the freshest non-Tier-4 duplicate while carrying its best tier into cross-title slot ranking (#11492)', () => {
+  // Inside the 15-minute window, a fresher BBC copy (1m) must beat an older Reuters copy (14m)
+  // so the relay does not reject the 14m copy after async classification under RELAY_GATES_READY=1.
+  const sameBandTitle = 'Tanker struck in Strait of Hormuz';
+  const olderReuters = item(sameBandTitle, 14, { source: 'Reuters World' });
+  const fresherBbc = item(sameBandTitle, 1, { source: 'BBC News' });
+  const otherFreshBbc = item('Regional summit opens in Geneva', 0.5, { source: 'BBC News' });
+  assert.deepEqual(
+    alertPoolItems([olderReuters, fresherBbc, otherFreshBbc], [], now, 'en').map(i => [i.title, i.source]),
+    [
+      // Keeps BBC's 1m copy for recency headroom while inheriting Reuters' Tier-1 slot priority
+      // ahead of another Tier-2 BBC title.
+      [sameBandTitle, 'BBC News'],
+      [otherFreshBbc.title, 'BBC News'],
+    ],
+  );
+  // Input-order independent when the fresher copy arrives first.
+  assert.deepEqual(
+    alertPoolItems([fresherBbc, olderReuters, otherFreshBbc], [], now, 'en').map(i => [i.title, i.source]),
+    [
+      [sameBandTitle, 'BBC News'],
+      [otherFreshBbc.title, 'BBC News'],
+    ],
+  );
+
+  // Across bands, a <=15m copy still beats an older high-tier copy of the same title.
+  const crossBandTitle = 'Missile strike reported near port';
+  const freshLocal = item(crossBandTitle, 5, { source: 'The St. Kitts-Nevis Observer' });
+  const staleWire = item(crossBandTitle, 90, { source: 'Reuters World' });
+  assert.deepEqual(
+    alertPoolItems([staleWire, freshLocal], [], now, 'en').map(i => [i.title, i.source]),
+    [[crossBandTitle, 'The St. Kitts-Nevis Observer']],
+  );
+
+  // An explicit Tier-4 copy (dropped by RELAY_TIER4_SOURCES) must not shadow an alertable copy.
+  const tier4ShadowTitle = 'Explosion reported at refinery';
+  const tier4Copy = item(tier4ShadowTitle, 1, { source: 'Crypto News' });
+  const wireCopy = item(tier4ShadowTitle, 5, { source: 'Reuters World' });
+  assert.deepEqual(
+    alertPoolItems([tier4Copy, wireCopy], [], now, 'en').map(i => [i.title, i.source]),
+    [[tier4ShadowTitle, 'Reuters World']],
+  );
+
+  // Equal timestamps break ties by higher effective source tier.
+  const tiedTitle = 'Airspace closed over capital';
+  const tiedLocal = item(tiedTitle, 4, { source: 'The St. Kitts-Nevis Observer' });
+  const tiedWire = item(tiedTitle, 4, { source: 'Reuters World' });
+  assert.deepEqual(
+    alertPoolItems([tiedLocal, tiedWire], [], now, 'en').map(i => [i.title, i.source]),
+    [[tiedTitle, 'Reuters World']],
+  );
+});
+
+it('orders pool slots by freshness band (<=15m first) then effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+  const candidates = [
+    item('fresh-local', 5, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('fresh-wire', 10, { source: 'Reuters World' }),
+    item('explicit-tier4', 20, { source: 'Crypto News' }),
+    item('unlisted', 25, { source: 'Arab News' }),
+    item('local-opt-in', 30, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('corroborated-opt-in', 40, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
+    item('global-tier2', 50, { source: 'BBC News' }),
+    item('tier1-wire', 200, { source: 'Reuters — Myanmar (Burma)' }),
+  ];
+  assert.deepEqual(alertPoolItems(candidates, [], now, 'en').map(i => i.title), [
+    'fresh-wire',
+    'fresh-local',
+    'tier1-wire',
+    'corroborated-opt-in',
+    'global-tier2',
+    'local-opt-in',
+    'unlisted',
+    'explicit-tier4',
+  ]);
+});

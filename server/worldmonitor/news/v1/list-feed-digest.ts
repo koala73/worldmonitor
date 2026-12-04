@@ -3110,43 +3110,112 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
   return headlineLanguages;
 }
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+// Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
+// 15-minute recency gate always rank ahead of older items when allocating the
+// bounded pool slots under RELAY_GATES_READY=1.
+const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
+const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
+
+/**
+ * Pool slot priority (lower wins) within each freshness band: effective Tier 1
+ * wires (including wire country desks such as `Reuters — Myanmar (Burma)`) come
+ * first, then global Tier 2 / corroborated stories, then Tier 3 and
+ * uncorroborated local opt-in papers, then unlisted sources, and finally
+ * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
+ * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
+ * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
+ * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * items.
+ */
+function alertPoolPriority(scoringSource: string, corroborationCount: number): number {
+  const declared = declaredSourceTier(scoringSource);
+  if (declared === 4) return ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+  return effectiveImportanceTier(
+    declared ?? 4,
+    scoringSource,
+    corroborationCount,
+    LOCAL_OPT_IN_SOURCES,
+  );
+}
 
 /**
  * #10978: the relay classifies only the served digest, so the category cap
- * decided what could alert. Write the newest fresh items the cap kept off the
- * dashboard (6 h, the relay's recency gate) for the relay to classify too.
- * The classify cache keeps each title to one model call a day. Only headlines
- * in the digest language: the build also fetches local-language outlets, and
- * the pool once filled with those and alerted each story in every language.
+ * decided what could alert. Write the highest-priority fresh items the cap kept
+ * off the dashboard (6 h, the relay's recency gate) for the relay to classify
+ * too. The classify cache keeps each title to one model call a day. Only
+ * headlines in the digest language: the build also fetches local-language
+ * outlets, and the pool once filled with those and alerted each story in every
+ * language.
  */
 export function alertPoolItems(servable: readonly ParsedItem[], served: readonly ParsedItem[], now: number, lang: string) {
   const inLanguage = (item: ParsedItem) => headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
-  return [...servable]
-    .filter(item => inLanguage(item)
-      && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
-      && !item.isOpinion
-      && !item.isFeelGood
-      && !item.isEphemeralLiveCoverage
-      && !isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source))
-    .sort((a, b) => b.publishedAt - a.publishedAt)
-    .filter(item => !taken.has(item.title) && taken.add(item.title))
+  const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
+
+  // Deduplicate exact titles before ranking distinct titles for pool slots:
+  // keep the newest non-explicit-Tier-4 copy so a fresher duplicate preserves
+  // headroom through the relay's 15-minute publication-time recency gate, while
+  // carrying the best effective tier seen for that title into slot priority.
+  const byTitle = new Map<string, {
+    item: ParsedItem;
+    originPublisher?: string;
+    publisherName?: string;
+    priority: number;
+    slotPriority: number;
+  }>();
+
+  for (const item of servable) {
+    if (
+      taken.has(item.title)
+      || !inLanguage(item)
+      || item.publishedAt < now - ALERT_POOL_WINDOW_MS
+      || item.isOpinion
+      || item.isFeelGood
+      || item.isEphemeralLiveCoverage
+      || isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source)
+    ) {
+      continue;
+    }
+    const { originPublisher, publisherName } = toProtoItem(item);
+    const priority = alertPoolPriority(originPublisher || item.source, item.corroborationCount);
+    const existing = byTitle.get(item.title);
+    if (!existing) {
+      byTitle.set(item.title, { item, originPublisher, publisherName, priority, slotPriority: priority });
+      continue;
+    }
+    const slotPriority = Math.min(existing.slotPriority, priority);
+    const existingTier4 = existing.priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateTier4 = priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateWins = (existingTier4 !== candidateTier4 && !candidateTier4)
+      || (existingTier4 === candidateTier4 && (
+        item.publishedAt > existing.item.publishedAt
+        || (item.publishedAt === existing.item.publishedAt && priority < existing.priority)
+      ));
+    if (candidateWins) {
+      byTitle.set(item.title, { item, originPublisher, publisherName, priority, slotPriority });
+    } else if (slotPriority < existing.slotPriority) {
+      existing.slotPriority = slotPriority;
+    }
+  }
+
+  return [...byTitle.values()]
+    .sort((a, b) => {
+      const freshDiff = (a.item.publishedAt >= freshCutoff ? 0 : 1) - (b.item.publishedAt >= freshCutoff ? 0 : 1);
+      return freshDiff || a.slotPriority - b.slotPriority || b.item.publishedAt - a.item.publishedAt;
+    })
     .slice(0, ALERT_POOL_MAX_ITEMS)
-    .map(item => {
-      const { originPublisher, publisherName } = toProtoItem(item);
-      return {
-        title: item.title,
-        source: item.source,
-        // The relay scores a topic feed's item on this publisher, as for served items (#10977),
-        // and labels the alert with the name the aggregator gave it.
-        ...(originPublisher ? { originPublisher, publisherName } : {}),
-        link: item.link,
-        ...(item.linkVerified === true ? { linkVerified: true } : {}),
-        publishedAt: item.publishedAt,
-        corroborationCount: item.corroborationCount,
-      };
-    });
+    .map(({ item, originPublisher, publisherName }) => ({
+      title: item.title,
+      source: item.source,
+      // The relay scores a topic feed's item on this publisher, as for served items (#10977),
+      // and labels the alert with the name the aggregator gave it.
+      ...(originPublisher ? { originPublisher, publisherName } : {}),
+      link: item.link,
+      ...(item.linkVerified === true ? { linkVerified: true } : {}),
+      publishedAt: item.publishedAt,
+      corroborationCount: item.corroborationCount,
+    }));
 }
 
 async function recordAlertPool(
