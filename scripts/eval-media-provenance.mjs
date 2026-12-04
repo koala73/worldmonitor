@@ -22,6 +22,33 @@ export const DEFAULT_HOLDOUT_FIXTURES_PATH = new URL(
 
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
+/** Validates a loaded holdout sample entry so unlabeled uploaders cannot pass silently. */
+function assertValidFixtureSample(sample, splitName, index, fixturesPath) {
+  if (!sample || typeof sample !== 'object') {
+    throw new Error(`Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): expected object`);
+  }
+  if (typeof sample.uploader !== 'string' || sample.uploader.trim() === '') {
+    throw new Error(
+      `Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): non-empty uploader is required`,
+    );
+  }
+  if (typeof sample.predictedCountry !== 'string' || typeof sample.actualCountry !== 'string') {
+    throw new Error(
+      `Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): predictedCountry and actualCountry must be strings`,
+    );
+  }
+  if (
+    typeof sample.confidence !== 'number' ||
+    !Number.isFinite(sample.confidence) ||
+    sample.confidence < 0 ||
+    sample.confidence > 1
+  ) {
+    throw new Error(
+      `Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): confidence must be finite in [0, 1]`,
+    );
+  }
+}
+
 /** Loads and validates frozen uploader-holdout fixtures. */
 export function loadUploaderHoldoutFixtures(fixturesPath = DEFAULT_HOLDOUT_FIXTURES_PATH) {
   const raw = JSON.parse(readFileSync(fixturesPath, 'utf8'));
@@ -39,6 +66,12 @@ export function loadUploaderHoldoutFixtures(fixturesPath = DEFAULT_HOLDOUT_FIXTU
     throw new Error(
       `Unsupported holdout fixture schemaVersion at ${String(fixturesPath)}: expected ${SUPPORTED_SCHEMA_VERSION}, got ${String(raw.schemaVersion)}`,
     );
+  }
+  for (let i = 0; i < raw.referenceSamples.length; i++) {
+    assertValidFixtureSample(raw.referenceSamples[i], 'referenceSamples', i, fixturesPath);
+  }
+  for (let i = 0; i < raw.evaluationSamples.length; i++) {
+    assertValidFixtureSample(raw.evaluationSamples[i], 'evaluationSamples', i, fixturesPath);
   }
   return {
     schemaVersion: SUPPORTED_SCHEMA_VERSION,
@@ -97,6 +130,8 @@ export function runMediaProvenanceEval(fixturesPath = DEFAULT_HOLDOUT_FIXTURES_P
     leakage.valid &&
     heldOutAtMinConfidence.pinnedCount > 0 &&
     heldOutAtMinConfidence.confidentWrongCount === 0 &&
+    calibration.calibrated &&
+    calibration.recommendedThreshold !== null &&
     calibration.recommendedThreshold <= MIN_UNSEEN_LOCATION_CONFIDENCE;
 
   return {

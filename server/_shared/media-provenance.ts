@@ -108,10 +108,11 @@ export interface UploaderLeakageCheck {
   readonly valid: boolean;
   readonly overlappingUploaders: readonly string[];
   readonly overlappingOrigins: readonly string[];
+  readonly missingUploaderSampleIds: readonly string[];
 }
 
 export interface ThresholdEvaluationMetrics {
-  readonly threshold: number;
+  readonly threshold: number | null;
   readonly total: number;
   readonly pinnedCount: number;
   readonly abstainedCount: number;
@@ -124,7 +125,8 @@ export interface ThresholdEvaluationMetrics {
 }
 
 export interface ThresholdCalibrationResult {
-  readonly recommendedThreshold: number;
+  readonly calibrated: boolean;
+  readonly recommendedThreshold: number | null;
   readonly maxConfidentWrongRate: number;
   readonly candidates: readonly ThresholdEvaluationMetrics[];
   readonly chosenMetrics: ThresholdEvaluationMetrics;
@@ -134,17 +136,32 @@ export interface LocationConfidenceGateResult {
   readonly allowed: boolean;
   readonly abstained: boolean;
   readonly confidence: number | null;
-  readonly threshold: number;
+  readonly threshold: number | null;
   readonly reason: string | null;
 }
 
 const DHASH_WIDTH = 9;
 const DHASH_HEIGHT = 8;
 const DHASH_HEX_RE = /^[0-9a-f]{16}$/;
-const TRACKING_OR_RESIZE_PARAM_RE =
-  /^(?:utm_[a-z0-9_]+|fbclid|gclid|mc_cid|mc_eid|igshid|si|ref|ref_src|ref_url|feature|s|t|w|h|width|height|quality|q|fit|auto|format|fm|dpr|resize|crop|name)$/i;
+const MAX_VALID_DATE_MS = 8_640_000_000_000_000;
+const UNIVERSAL_TRACKING_PARAM_RE =
+  /^(?:utm_[a-z0-9_]+|fbclid|gclid|mc_cid|mc_eid|igshid|si|ref_src|ref_url)$/i;
+const RESIZE_PARAM_RE = /^(?:w|h|width|height|quality|q|fit|auto|fm|dpr|resize|crop)$/i;
+const TWITTER_RENDITION_PARAM_RE = /^(?:format|name)$/i;
 const CLOUDFLARE_IMAGE_PROXY_PREFIX = '/cdn-cgi/image/';
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+function isValidTimestampMs(value: number | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_VALID_DATE_MS;
+}
+
+function shouldStripQueryParam(cleanHost: string, key: string): boolean {
+  if (UNIVERSAL_TRACKING_PARAM_RE.test(key) || RESIZE_PARAM_RE.test(key)) return true;
+  if (cleanHost === 'pbs.twimg.com' || cleanHost.endsWith('.twimg.com')) {
+    return TWITTER_RENDITION_PARAM_RE.test(key);
+  }
+  return false;
+}
 
 /** Normalizes an uploader or channel identifier for case-insensitive leakage checks. */
 export function normalizeUploaderKey(uploader: string | null | undefined): string {
@@ -153,6 +170,24 @@ export function normalizeUploaderKey(uploader: string | null | undefined): strin
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isBlockedIpv4Octets(o1: number, o2: number, o3: number): boolean {
+  if (o1 === 0 || o1 === 10 || o1 === 127 || o1 >= 224) return true;
+  if (o1 === 100 && o2 >= 64 && o2 <= 127) return true;
+  if (o1 === 169 && o2 === 254) return true;
+  if (o1 === 172 && o2 >= 16 && o2 <= 31) return true;
+  if (o1 === 192 && o2 === 0 && (o3 === 0 || o3 === 2)) return true;
+  if (o1 === 192 && o2 === 88 && o3 === 99) return true;
+  if (o1 === 192 && o2 === 168) return true;
+  if (o1 === 198 && (o2 === 18 || o2 === 19)) return true;
+  if (o1 === 198 && o2 === 51 && o3 === 100) return true;
+  if (o1 === 203 && o2 === 0 && o3 === 113) return true;
+  return false;
+}
+
+function isBlockedEmbeddedIpv4(hi: number, lo: number): boolean {
+  return isBlockedIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff);
 }
 
 function isDisallowedIpv4(host: string): boolean {
@@ -166,16 +201,7 @@ function isDisallowedIpv4(host: string): boolean {
     octets.push(value);
   }
   const [o1, o2, o3] = octets as [number, number, number, number];
-  if (o1 === 0 || o1 === 10 || o1 === 127 || o1 >= 224) return true;
-  if (o1 === 100 && o2 >= 64 && o2 <= 127) return true;
-  if (o1 === 169 && o2 === 254) return true;
-  if (o1 === 172 && o2 >= 16 && o2 <= 31) return true;
-  if (o1 === 192 && o2 === 0 && (o3 === 0 || o3 === 2)) return true;
-  if (o1 === 192 && o2 === 168) return true;
-  if (o1 === 198 && (o2 === 18 || o2 === 19)) return true;
-  if (o1 === 198 && o2 === 51 && o3 === 100) return true;
-  if (o1 === 203 && o2 === 0 && o3 === 113) return true;
-  return false;
+  return isBlockedIpv4Octets(o1, o2, o3);
 }
 
 function expandIpv6Words(bare: string): number[] | null {
@@ -219,7 +245,9 @@ function isValidIpv4Format(host: string): boolean {
 }
 
 function isDisallowedIpv6(rawHost: string): boolean {
-  const bare = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+  let bare = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+  const zoneIdx = bare.indexOf('%');
+  if (zoneIdx !== -1) bare = bare.slice(0, zoneIdx);
   const words = expandIpv6Words(bare);
   if (!words) return true;
 
@@ -233,22 +261,40 @@ function isDisallowedIpv6(rawHost: string): boolean {
     number,
     number,
   ];
-  const isAllZeroPrefix = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0;
+  const isHighSevenZero = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0 && w6 === 0;
   // Unspecified :: and loopback ::1
-  if (isAllZeroPrefix && w6 === 0 && (w7 === 0 || w7 === 1)) return true;
-  // IPv4-mapped ::ffff:a.b.c.d
-  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff) {
-    const mapped = `${(w6 >> 8) & 0xff}.${w6 & 0xff}.${(w7 >> 8) & 0xff}.${w7 & 0xff}`;
-    return isDisallowedIpv4(mapped);
-  }
+  if (isHighSevenZero && (w7 === 0 || w7 === 1)) return true;
   // ULA fc00::/7
   if ((w0 & 0xfe00) === 0xfc00) return true;
-  // Link-local fe80::/10
-  if ((w0 & 0xffc0) === 0xfe80) return true;
+  // Link-local fe80::/10 and deprecated site-local fec0::/10
+  if ((w0 & 0xffc0) === 0xfe80 || (w0 & 0xffc0) === 0xfec0) return true;
   // Multicast ff00::/8
   if ((w0 & 0xff00) === 0xff00) return true;
-  // 2001:db8::/32 documentation prefix
-  if (w0 === 0x2001 && w1 === 0x0db8) return true;
+  // 2001:db8::/32 documentation prefix and 2001::/23 IETF protocol assignments (incl. Teredo)
+  if (w0 === 0x2001 && (w1 === 0x0db8 || w1 < 0x0200)) return true;
+  // Local-use NAT64 64:ff9b:1::/48 and discard-only 100::/64
+  if (w0 === 0x0064 && w1 === 0xff9b && w2 === 0x0001) return true;
+  if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) return true;
+  // Embedded-IPv4: ::ffff:0:0/96 (v4-mapped)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff) {
+    return isBlockedEmbeddedIpv4(w6, w7);
+  }
+  // Embedded-IPv4: ::ffff:0:0:0/96 (SIIT)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0) {
+    return isBlockedEmbeddedIpv4(w6, w7);
+  }
+  // Embedded-IPv4: 64:ff9b::/96 (NAT64)
+  if (w0 === 0x0064 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+    return isBlockedEmbeddedIpv4(w6, w7);
+  }
+  // Embedded-IPv4: ::/96 (IPv4-compatible)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+    return isBlockedEmbeddedIpv4(w6, w7);
+  }
+  // Embedded-IPv4: 2002::/16 (6to4)
+  if (w0 === 0x2002) {
+    return isBlockedEmbeddedIpv4(w1, w2);
+  }
   return false;
 }
 
@@ -302,24 +348,29 @@ function canonicalizeMediaUrlInternal(rawUrl: string | null | undefined, depth: 
 
   const cleanHost = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   const portSegment = parsed.port && parsed.port !== '443' ? `:${parsed.port}` : '';
-  const cleanPath = parsed.pathname.replace(/\/{2,}/g, '/') || '/';
+  const cleanPath = parsed.pathname || '/';
 
   const keptParams: [string, string][] = [];
   for (const [key, value] of parsed.searchParams.entries()) {
-    if (!TRACKING_OR_RESIZE_PARAM_RE.test(key)) {
+    if (!shouldStripQueryParam(cleanHost, key)) {
       keptParams.push([key, value]);
     }
   }
-  keptParams.sort((a, b) => compareStrings(a[0], b[0]) || compareStrings(a[1], b[1]));
+  keptParams.sort((a, b) => compareStrings(a[0], b[0]));
 
   const query = new URLSearchParams(keptParams).toString();
   return `https://${cleanHost}${portSegment}${cleanPath}${query ? `?${query}` : ''}`;
 }
 
 /**
- * Canonicalizes a public HTTPS media URL by rejecting private/loopback hosts
- * and credentials, unwrapping deterministic CDN resize proxies, stripping
- * tracking/resize query params, and sorting remaining params.
+ * Canonicalizes a public HTTPS media URL into a stable **provenance key only**
+ * (rejecting private/loopback hosts and credentials, unwrapping deterministic
+ * CDN resize proxies, stripping tracking and scoped rendition query params,
+ * and sorting distinct parameter keys while preserving repeated-key value order).
+ *
+ * Hostname validation here does not resolve DNS records or validate redirects;
+ * a non-null return value does not authorize an outbound fetch. Callers that
+ * fetch media must enforce separate outbound SSRF/DNS/redirect guards.
  */
 export function canonicalizeMediaUrl(rawUrl: string | null | undefined): string | null {
   return canonicalizeMediaUrlInternal(rawUrl, 0);
@@ -460,6 +511,8 @@ interface NormalizedHistoricalSighting {
   readonly canonicalUrl: string | null;
   readonly dHash: string | null;
   readonly firstSeenAtMs: number;
+  readonly firstSeenUploader: string | null;
+  readonly outlet: string | null;
   readonly title: string | null;
 }
 
@@ -484,7 +537,7 @@ function normalizeMediaItems(items: readonly MediaItemInput[]): NormalizedMediaI
   const normalized: NormalizedMediaItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (!item || !Number.isFinite(item.seenAtMs)) continue;
+    if (!item || !isValidTimestampMs(item.seenAtMs)) continue;
     const canonicalUrl = canonicalizeMediaUrl(item.url);
     const dHash = normalizeDHash64(item.dHash);
     if (!canonicalUrl && !dHash) continue;
@@ -513,7 +566,8 @@ function normalizeMediaItems(items: readonly MediaItemInput[]): NormalizedMediaI
       compareStrings(a.dHash ?? '', b.dHash ?? '') ||
       compareStrings(a.uploader, b.uploader) ||
       compareStrings(a.outlet, b.outlet) ||
-      compareStrings(a.id, b.id),
+      compareStrings(a.id, b.id) ||
+      compareStrings(a.title ?? '', b.title ?? ''),
   );
   return normalized;
 }
@@ -524,15 +578,19 @@ function normalizeHistoricalSightings(
   if (!Array.isArray(sightings) || sightings.length === 0) return [];
   const normalized: NormalizedHistoricalSighting[] = [];
   for (const entry of sightings) {
-    if (!entry || !Number.isFinite(entry.firstSeenAtMs)) continue;
+    if (!entry || !isValidTimestampMs(entry.firstSeenAtMs)) continue;
     const canonicalUrl = canonicalizeMediaUrl(entry.canonicalUrl ?? entry.url);
     const dHash = normalizeDHash64(entry.dHash);
     if (!canonicalUrl && !dHash) continue;
+    const firstSeenUploader = normalizeLabel(entry.firstSeenUploader, '') || null;
+    const outlet = normalizeLabel(entry.outlet, '') || null;
     const title = normalizeLabel(entry.title, '') || null;
     normalized.push({
       canonicalUrl,
       dHash,
       firstSeenAtMs: entry.firstSeenAtMs,
+      firstSeenUploader,
+      outlet,
       title,
     });
   }
@@ -541,6 +599,8 @@ function normalizeHistoricalSightings(
       a.firstSeenAtMs - b.firstSeenAtMs ||
       compareStrings(a.canonicalUrl ?? '', b.canonicalUrl ?? '') ||
       compareStrings(a.dHash ?? '', b.dHash ?? '') ||
+      compareStrings(a.firstSeenUploader ?? '', b.firstSeenUploader ?? '') ||
+      compareStrings(a.outlet ?? '', b.outlet ?? '') ||
       compareStrings(a.title ?? '', b.title ?? ''),
   );
   return normalized;
@@ -557,13 +617,13 @@ export function collapseMediaProvenance(
 ): MediaProvenanceSummary {
   const maxHamming = resolveMaxHammingDistance(options.maxHammingDistance);
   const gapMs = resolveWindowGapMs(options.recycledWindowGapMs);
-  const currentClaimAtMs =
-    typeof options.currentClaimAtMs === 'number' && Number.isFinite(options.currentClaimAtMs)
-      ? options.currentClaimAtMs
-      : null;
+  const currentClaimAtMs = isValidTimestampMs(options.currentClaimAtMs)
+    ? options.currentClaimAtMs
+    : null;
 
   const sorted = normalizeMediaItems(items);
-  if (sorted.length === 0) {
+  const bounded = sorted.slice(0, MAX_MEDIA_ITEMS_PER_CLAIM);
+  if (bounded.length === 0) {
     return {
       originCount: 0,
       totalItems: 0,
@@ -575,11 +635,11 @@ export function collapseMediaProvenance(
     };
   }
 
-  const dsu = new DisjointSet(sorted.length);
-  for (let i = 0; i < sorted.length; i++) {
-    const a = sorted[i]!;
-    for (let j = i + 1; j < sorted.length; j++) {
-      const b = sorted[j]!;
+  const dsu = new DisjointSet(bounded.length);
+  for (let i = 0; i < bounded.length; i++) {
+    const a = bounded[i]!;
+    for (let j = i + 1; j < bounded.length; j++) {
+      const b = bounded[j]!;
       const sameUrl = a.canonicalUrl !== null && b.canonicalUrl !== null && a.canonicalUrl === b.canonicalUrl;
       const dist = hammingDistance64(a.dHash, b.dHash);
       if (sameUrl || (dist !== null && dist <= maxHamming)) {
@@ -589,10 +649,10 @@ export function collapseMediaProvenance(
   }
 
   const buckets = new Map<number, NormalizedMediaItem[]>();
-  for (let i = 0; i < sorted.length; i++) {
+  for (let i = 0; i < bounded.length; i++) {
     const root = dsu.find(i);
     const list = buckets.get(root) ?? [];
-    list.push(sorted[i]!);
+    list.push(bounded[i]!);
     buckets.set(root, list);
   }
 
@@ -629,12 +689,12 @@ export function collapseMediaProvenance(
 
     const referenceMs = currentClaimAtMs ?? earliest.seenAtMs;
     const cutoffMs = referenceMs - gapMs;
+    let earliestHistorical: NormalizedHistoricalSighting | null = null;
     let recycledAcrossWindows = false;
     let priorSeenAtMs: number | null = null;
     let priorTitle: string | null = null;
 
     for (const sighting of sightings) {
-      if (sighting.firstSeenAtMs > cutoffMs) continue;
       const urlMatched = sighting.canonicalUrl !== null && memberUrls.has(sighting.canonicalUrl);
       const hashMatched =
         sighting.dHash !== null &&
@@ -643,27 +703,44 @@ export function collapseMediaProvenance(
           return d !== null && d <= maxHamming;
         });
       if (urlMatched || hashMatched) {
-        recycledAcrossWindows = true;
-        priorSeenAtMs = sighting.firstSeenAtMs;
-        priorTitle = sighting.title;
+        earliestHistorical = sighting;
+        if (sighting.firstSeenAtMs <= cutoffMs) {
+          recycledAcrossWindows = true;
+          priorSeenAtMs = sighting.firstSeenAtMs;
+          priorTitle = sighting.title;
+        }
         break;
       }
     }
 
-    if (!recycledAcrossWindows && currentClaimAtMs !== null && earliest.seenAtMs <= currentClaimAtMs - gapMs) {
-      recycledAcrossWindows = true;
-      priorSeenAtMs = earliest.seenAtMs;
-      priorTitle = earliest.title;
+    if (currentClaimAtMs !== null && earliest.seenAtMs <= currentClaimAtMs - gapMs) {
+      if (!recycledAcrossWindows || priorSeenAtMs === null || earliest.seenAtMs < priorSeenAtMs) {
+        recycledAcrossWindows = true;
+        priorSeenAtMs = earliest.seenAtMs;
+        priorTitle = earliest.title;
+      }
     }
+
+    const originSource =
+      earliestHistorical !== null && earliestHistorical.firstSeenAtMs < earliest.seenAtMs
+        ? earliestHistorical
+        : null;
+    const firstSeenAtMs = originSource ? originSource.firstSeenAtMs : earliest.seenAtMs;
+    const firstSeenUploader = originSource
+      ? (originSource.firstSeenUploader ?? originSource.outlet ?? 'unknown')
+      : earliest.uploader;
+    const firstSeenOutlet = originSource
+      ? (originSource.outlet ?? originSource.firstSeenUploader ?? 'unknown')
+      : earliest.outlet;
 
     origins.push({
       originId,
       canonicalUrl,
       representativeDHash,
-      firstSeenAtMs: earliest.seenAtMs,
-      firstSeenAt: new Date(earliest.seenAtMs).toISOString(),
-      firstSeenUploader: earliest.uploader,
-      firstSeenOutlet: earliest.outlet,
+      firstSeenAtMs,
+      firstSeenAt: new Date(firstSeenAtMs).toISOString(),
+      firstSeenUploader,
+      firstSeenOutlet,
       itemCount: members.length,
       repostCount: members.length - 1,
       uploaders,
@@ -692,8 +769,8 @@ export function collapseMediaProvenance(
 
   return {
     originCount: origins.length,
-    totalItems: sorted.length,
-    repostCount: sorted.length - origins.length,
+    totalItems: bounded.length,
+    repostCount: bounded.length - origins.length,
     recycledAcrossWindows: summaryRecycled,
     priorSeenAt: summaryPriorSeenAtMs !== null ? new Date(summaryPriorSeenAtMs).toISOString() : null,
     priorTitle: summaryPriorTitle,
@@ -760,7 +837,7 @@ export function buildUploaderHoldoutSplit(
   }
 
   const components = [...componentMap.values()].sort(
-    (a, b) => compareStrings(a[0]!.id, b[0]!.id),
+    (a, b) => b.length - a.length || compareStrings(a[0]!.id, b[0]!.id),
   );
 
   if (components.length === 1) {
@@ -776,14 +853,16 @@ export function buildUploaderHoldoutSplit(
     const remainingComponents = components.length - i;
     if (reference.length === 0 && remainingComponents === 1) {
       reference.push(...comp);
-    } else if (evaluation.length === 0) {
-      evaluation.push(...comp);
-    } else if (evaluation.length < targetEvalCount && reference.length > 0) {
-      evaluation.push(...comp);
-    } else if (evaluation.length + comp.length <= targetEvalCount) {
+    } else if (evaluation.length === 0 && remainingComponents === 1) {
       evaluation.push(...comp);
     } else {
-      reference.push(...comp);
+      const distWith = Math.abs(evaluation.length + comp.length - targetEvalCount);
+      const distWithout = Math.abs(evaluation.length - targetEvalCount);
+      if (distWith < distWithout || (distWith === distWithout && evaluation.length === 0)) {
+        evaluation.push(...comp);
+      } else {
+        reference.push(...comp);
+      }
     }
   }
 
@@ -797,7 +876,21 @@ export function assertZeroUploaderLeakage(
   options: { readonly maxHammingDistance?: number } = {},
 ): UploaderLeakageCheck {
   if (referenceSamples.length === 0 || evalSamples.length === 0) {
-    return { valid: false, overlappingUploaders: [], overlappingOrigins: [] };
+    return { valid: false, overlappingUploaders: [], overlappingOrigins: [], missingUploaderSampleIds: [] };
+  }
+
+  const missingUploaderSet = new Set<string>();
+  const splitGroups: readonly [string, readonly MediaEvalSample[]][] = [
+    ['reference', referenceSamples],
+    ['evaluation', evalSamples],
+  ];
+  for (const [splitName, group] of splitGroups) {
+    for (let i = 0; i < group.length; i++) {
+      const sample = group[i];
+      if (!normalizeUploaderKey(sample?.uploader)) {
+        missingUploaderSet.add(normalizeLabel(sample?.id, `${splitName}[${i}]`));
+      }
+    }
   }
 
   const maxHamming = resolveMaxHammingDistance(options.maxHammingDistance);
@@ -840,49 +933,69 @@ export function assertZeroUploaderLeakage(
 
   const overlappingUploaders = [...overlappingUploadersSet].sort(compareStrings);
   const overlappingOrigins = [...overlappingOriginsSet].sort(compareStrings);
+  const missingUploaderSampleIds = [...missingUploaderSet].sort(compareStrings);
 
   return {
-    valid: overlappingUploaders.length === 0 && overlappingOrigins.length === 0,
+    valid:
+      overlappingUploaders.length === 0 &&
+      overlappingOrigins.length === 0 &&
+      missingUploaderSampleIds.length === 0,
     overlappingUploaders,
     overlappingOrigins,
+    missingUploaderSampleIds,
   };
 }
 
 /** Fail-closed confidence gate ensuring unseen-uploader locations are pinned only at or above threshold. */
 export function gateLocationConfidence(
   confidence: number | null | undefined,
-  threshold: number = MIN_UNSEEN_LOCATION_CONFIDENCE,
+  threshold: number | null = MIN_UNSEEN_LOCATION_CONFIDENCE,
 ): LocationConfidenceGateResult {
-  const effectiveThreshold =
+  const validConfidence =
+    typeof confidence === 'number' && Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
+      ? confidence
+      : null;
+
+  const validThreshold =
     typeof threshold === 'number' && Number.isFinite(threshold) && threshold >= 0 && threshold <= 1
       ? threshold
-      : MIN_UNSEEN_LOCATION_CONFIDENCE;
+      : null;
 
-  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+  if (validThreshold === null) {
+    return {
+      allowed: false,
+      abstained: true,
+      confidence: validConfidence,
+      threshold: null,
+      reason: 'uncalibrated or invalid location confidence threshold',
+    };
+  }
+
+  if (validConfidence === null) {
     return {
       allowed: false,
       abstained: true,
       confidence: null,
-      threshold: effectiveThreshold,
+      threshold: validThreshold,
       reason: 'missing or invalid location confidence',
     };
   }
 
-  if (confidence < effectiveThreshold) {
+  if (validConfidence < validThreshold) {
     return {
       allowed: false,
       abstained: true,
-      confidence,
-      threshold: effectiveThreshold,
-      reason: `location confidence ${confidence} below unseen-uploader threshold ${effectiveThreshold}`,
+      confidence: validConfidence,
+      threshold: validThreshold,
+      reason: `location confidence ${validConfidence} below unseen-uploader threshold ${validThreshold}`,
     };
   }
 
   return {
     allowed: true,
     abstained: false,
-    confidence,
-    threshold: effectiveThreshold,
+    confidence: validConfidence,
+    threshold: validThreshold,
     reason: null,
   };
 }
@@ -890,12 +1003,12 @@ export function gateLocationConfidence(
 /** Measures pinned accuracy, confident-wrong rate, and abstention rate at a given confidence threshold. */
 export function evaluateLocationConfidenceThreshold(
   samples: readonly MediaEvalSample[],
-  threshold: number,
+  threshold: number | null,
 ): ThresholdEvaluationMetrics {
   const effectiveThreshold =
     typeof threshold === 'number' && Number.isFinite(threshold) && threshold >= 0 && threshold <= 1
       ? threshold
-      : MIN_UNSEEN_LOCATION_CONFIDENCE;
+      : null;
   const total = samples.length;
   if (total === 0) {
     return {
@@ -949,7 +1062,8 @@ export function evaluateLocationConfidenceThreshold(
 
 /**
  * Selects the lowest candidate threshold that keeps confident-wrong pins at or
- * below `maxConfidentWrongRate` on held-out uploaders, failing closed to `1.0`.
+ * below `maxConfidentWrongRate` on held-out uploaders, or reports `calibrated: false`
+ * with `recommendedThreshold: null` so `gateLocationConfidence` abstains on all claims.
  */
 export function calibrateMinLocationConfidence(
   evalSamples: readonly MediaEvalSample[],
@@ -973,12 +1087,13 @@ export function calibrateMinLocationConfidence(
   const candidateMetrics = candidatesList.map((t) => evaluateLocationConfidenceThreshold(evalSamples, t));
 
   if (evalSamples.length === 0) {
-    const strictMetrics = evaluateLocationConfidenceThreshold(evalSamples, 1);
+    const uncalibratedMetrics = evaluateLocationConfidenceThreshold(evalSamples, null);
     return {
-      recommendedThreshold: 1,
+      calibrated: false,
+      recommendedThreshold: null,
       maxConfidentWrongRate: maxRate,
       candidates: candidateMetrics,
-      chosenMetrics: strictMetrics,
+      chosenMetrics: uncalibratedMetrics,
     };
   }
 
@@ -987,6 +1102,7 @@ export function calibrateMinLocationConfidence(
   );
   if (qualifying) {
     return {
+      calibrated: true,
       recommendedThreshold: qualifying.threshold,
       maxConfidentWrongRate: maxRate,
       candidates: candidateMetrics,
@@ -997,6 +1113,7 @@ export function calibrateMinLocationConfidence(
   const strictZero = candidateMetrics.find((m) => m.confidentWrongRate <= maxRate);
   if (strictZero) {
     return {
+      calibrated: true,
       recommendedThreshold: strictZero.threshold,
       maxConfidentWrongRate: maxRate,
       candidates: candidateMetrics,
@@ -1004,9 +1121,21 @@ export function calibrateMinLocationConfidence(
     };
   }
 
-  const failClosedMetrics = evaluateLocationConfidenceThreshold(evalSamples, 1);
+  const atMax = evaluateLocationConfidenceThreshold(evalSamples, 1);
+  if (atMax.confidentWrongRate <= maxRate) {
+    return {
+      calibrated: true,
+      recommendedThreshold: 1,
+      maxConfidentWrongRate: maxRate,
+      candidates: candidateMetrics,
+      chosenMetrics: atMax,
+    };
+  }
+
+  const failClosedMetrics = evaluateLocationConfidenceThreshold(evalSamples, null);
   return {
-    recommendedThreshold: 1,
+    calibrated: false,
+    recommendedThreshold: null,
     maxConfidentWrongRate: maxRate,
     candidates: candidateMetrics,
     chosenMetrics: failClosedMetrics,

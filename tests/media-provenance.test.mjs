@@ -2,6 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import {
 } from '../shared/physical-corroboration.ts';
 import {
   DEFAULT_DHASH_HAMMING_THRESHOLD,
+  MAX_MEDIA_ITEMS_PER_CLAIM,
   MIN_UNSEEN_LOCATION_CONFIDENCE,
   assertZeroUploaderLeakage,
   buildUploaderHoldoutSplit,
@@ -47,19 +49,53 @@ function makeGradientRaster(width, height, tweak = null) {
   return pixels;
 }
 
+function scaleGrayscaleNearest(src, width, height, scale) {
+  const scaledW = width * scale;
+  const scaledH = height * scale;
+  const out = new Uint8Array(scaledW * scaledH);
+  for (let y = 0; y < scaledH; y++) {
+    const sy = Math.floor(y / scale);
+    for (let x = 0; x < scaledW; x++) {
+      const sx = Math.floor(x / scale);
+      out[y * scaledW + x] = src[sy * width + sx];
+    }
+  }
+  return out;
+}
+
 describe('Media URL canonicalization and SSRF safety', () => {
-  it('strips tracking and resize parameters, sorts query params, and unwraps cdn-cgi proxies', () => {
+  it('strips tracking and resize parameters, sorts keys while preserving repeated value order, and unwraps cdn-cgi proxies', () => {
     assert.equal(
       canonicalizeMediaUrl(
-        'HTTPS://CDN.Example.COM:443//photos//depot.jpg?utm_source=x&w=800&b=2&a=1&fbclid=abc#frag',
+        'HTTPS://CDN.Example.COM:443/photos/depot.jpg?utm_source=x&w=800&b=2&a=1&fbclid=abc#frag',
       ),
       'https://cdn.example.com/photos/depot.jpg?a=1&b=2',
+    );
+    assert.equal(
+      canonicalizeMediaUrl('https://cdn.example.com/photos//depot.jpg'),
+      'https://cdn.example.com/photos//depot.jpg',
+    );
+    assert.notEqual(
+      canonicalizeMediaUrl('https://cdn.example.com/photos//depot.jpg'),
+      canonicalizeMediaUrl('https://cdn.example.com/photos/depot.jpg'),
     );
     assert.equal(
       canonicalizeMediaUrl(
         'https://pbs.twimg.com/media/AbCdEfG?format=jpg&name=small',
       ),
       'https://pbs.twimg.com/media/AbCdEfG',
+    );
+    assert.notEqual(
+      canonicalizeMediaUrl('https://unknown.example/image?name=depot'),
+      canonicalizeMediaUrl('https://unknown.example/image?name=harbor'),
+    );
+    assert.equal(
+      canonicalizeMediaUrl('https://cdn.example.com/img?id=2&id=1'),
+      'https://cdn.example.com/img?id=2&id=1',
+    );
+    assert.notEqual(
+      canonicalizeMediaUrl('https://cdn.example.com/img?id=2&id=1'),
+      canonicalizeMediaUrl('https://cdn.example.com/img?id=1&id=2'),
     );
     assert.equal(
       canonicalizeMediaUrl(
@@ -91,6 +127,12 @@ describe('Media URL canonicalization and SSRF safety', () => {
       'https://[::ffff:127.0.0.1]/image.jpg',
       'https://[fc00::1]/image.jpg',
       'https://[fe80::1]/image.jpg',
+      'https://[64:ff9b::127.0.0.1]/image.jpg',
+      'https://[64:ff9b:1::1]/image.jpg',
+      'https://[::ffff:0:127.0.0.1]/image.jpg',
+      'https://[2002:7f00:0001::1]/image.jpg',
+      'https://[::127.0.0.1]/image.jpg',
+      'https://[2001::1]/image.jpg',
       'https://edge.site.example/cdn-cgi/image/w=300/https://127.0.0.1/secret.png',
       'https://edge.site.example/cdn-cgi/image/w=300///127.0.0.1/secret.png',
     ];
@@ -103,6 +145,8 @@ describe('Media URL canonicalization and SSRF safety', () => {
 describe('Perceptual 64-bit dHash computation and Hamming matching', () => {
   it('computes identical hashes across resolution downsampling and small Hamming distance for minor edits', () => {
     const base = makeGradientRaster(18, 16);
+    const scaled2x = scaleGrayscaleNearest(base, 18, 16, 2);
+    const scaled3x = scaleGrayscaleNearest(base, 18, 16, 3);
     const smallNoise = makeGradientRaster(18, 16, (buf) => {
       buf[0] = 255;
       buf[1] = 0;
@@ -110,10 +154,14 @@ describe('Perceptual 64-bit dHash computation and Hamming matching', () => {
     const inverted = Uint8Array.from(base, (v) => 255 - v);
 
     const hBase = computeDHash64FromGrayscale(base, 18, 16);
+    const hScaled2x = computeDHash64FromGrayscale(scaled2x, 36, 32);
+    const hScaled3x = computeDHash64FromGrayscale(scaled3x, 54, 48);
     const hNoise = computeDHash64FromGrayscale(smallNoise, 18, 16);
     const hInverted = computeDHash64FromGrayscale(inverted, 18, 16);
 
     assert.ok(hBase && /^[0-9a-f]{16}$/.test(hBase));
+    assert.equal(hScaled2x, hBase);
+    assert.equal(hScaled3x, hBase);
     assert.equal(normalizeDHash64(`0x${hBase.toUpperCase()}`), hBase);
 
     const nearDist = hammingDistance64(hBase, hNoise);
@@ -216,6 +264,8 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     });
     assert.equal(freshOnly.originCount, 2);
     assert.equal(freshOnly.recycledAcrossWindows, false);
+    assert.equal(freshOnly.origins[0]?.firstSeenAt, '2026-10-12T07:00:00.000Z');
+    assert.equal(freshOnly.origins[0]?.firstSeenUploader, 'unknown');
 
     const recycled = collapseMediaProvenance(currentItems, {
       currentClaimAtMs: currentMs,
@@ -223,6 +273,8 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
         {
           dHash: 'f0f0f0f0f0f0f0f2',
           firstSeenAtMs: priorOldMs,
+          firstSeenUploader: 'archive_witness',
+          outlet: '2024 Local Wire',
           title: '2024 warehouse blaze',
         },
       ],
@@ -230,6 +282,12 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     assert.equal(recycled.recycledAcrossWindows, true);
     assert.equal(recycled.priorSeenAt, '2024-05-01T08:00:00.000Z');
     assert.equal(recycled.priorTitle, '2024 warehouse blaze');
+    assert.equal(recycled.origins[0]?.firstSeenAt, '2024-05-01T08:00:00.000Z');
+    assert.equal(recycled.origins[0]?.firstSeenUploader, 'archive_witness');
+    assert.equal(recycled.origins[0]?.firstSeenOutlet, '2024 Local Wire');
+    assert.equal(recycled.origins[0]?.itemCount, 1);
+    assert.equal(recycled.origins[0]?.repostCount, 0);
+    assert.deepEqual(recycled.origins[0]?.uploaders, ['chan_1']);
 
     const verdict = assessPhysicalCorroboration(
       [
@@ -262,10 +320,102 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     assert.equal(verdict.state, 'contested-or-recycled');
     assert.equal(verdict.trace.overrides[0]?.ruleId, 'rule:recycled_media_override');
   });
+
+  it('caps per-claim media normalization deterministically at MAX_MEDIA_ITEMS_PER_CLAIM', () => {
+    const baseMs = Date.parse('2026-10-15T00:00:00Z');
+    const manyItems = Array.from({ length: 40 }, (_, i) => ({
+      id: `item-${i}`,
+      url: `https://media.example.org/clip-${i}.jpg`,
+      seenAtMs: baseMs + i * 1_000,
+      uploader: `uploader_${i}`,
+      outlet: `Outlet ${i}`,
+    }));
+
+    const forward = collapseMediaProvenance(manyItems);
+    const reversed = collapseMediaProvenance([...manyItems].reverse());
+
+    assert.equal(forward.totalItems, MAX_MEDIA_ITEMS_PER_CLAIM);
+    assert.equal(forward.originCount, 32);
+    assert.deepEqual(reversed, forward);
+  });
+
+  it('rejects out-of-range Date timestamps, breaks title ties deterministically, and picks older batch vs historical prior', () => {
+    const claimMs = Date.parse('2026-03-10T12:00:00Z');
+    const mar01Ms = Date.parse('2026-03-01T12:00:00Z');
+    const mar05Ms = Date.parse('2026-03-05T12:00:00Z');
+
+    const withInvalidTimestamps = [
+      { url: 'https://cdn.example.com/over-max.jpg', seenAtMs: 8_640_000_000_000_001, uploader: 'bad_hi' },
+      { url: 'https://cdn.example.com/under-min.jpg', seenAtMs: -8_640_000_000_000_001, uploader: 'bad_lo' },
+      { url: 'https://cdn.example.com/valid.jpg', seenAtMs: claimMs, uploader: 'ok_user', title: 'Valid strike clip' },
+    ];
+    const filteredSummary = collapseMediaProvenance(withInvalidTimestamps, {
+      historicalSightings: [
+        { url: 'https://cdn.example.com/valid.jpg', firstSeenAtMs: 8_640_000_000_000_001, title: 'Bad hist' },
+      ],
+    });
+    assert.equal(filteredSummary.totalItems, 1);
+    assert.equal(filteredSummary.originCount, 1);
+    assert.equal(filteredSummary.recycledAcrossWindows, false);
+
+    const tieItems = [
+      { id: 'same-id', url: 'https://cdn.example.com/tie.jpg', seenAtMs: mar01Ms, uploader: 'u1', outlet: 'o1', title: 'Zulu fire' },
+      { id: 'same-id', url: 'https://cdn.example.com/tie.jpg', seenAtMs: mar01Ms, uploader: 'u1', outlet: 'o1', title: 'Alpha fire' },
+    ];
+    const tieForward = collapseMediaProvenance(tieItems, { currentClaimAtMs: claimMs });
+    const tieReversed = collapseMediaProvenance([...tieItems].reverse(), { currentClaimAtMs: claimMs });
+    assert.deepEqual(tieReversed, tieForward);
+    assert.equal(tieForward.priorTitle, 'Alpha fire');
+
+    const batchOlderThanHistory = collapseMediaProvenance(
+      [
+        { url: 'https://cdn.example.com/shared.jpg', seenAtMs: mar01Ms, uploader: 'batch_early', title: 'Batch March 1 sighting' },
+        { url: 'https://cdn.example.com/shared.jpg', seenAtMs: claimMs, uploader: 'batch_now', title: 'Current claim' },
+      ],
+      {
+        currentClaimAtMs: claimMs,
+        historicalSightings: [
+          { url: 'https://cdn.example.com/shared.jpg', firstSeenAtMs: mar05Ms, firstSeenUploader: 'hist_mid', title: 'History March 5 sighting' },
+        ],
+      },
+    );
+    assert.equal(batchOlderThanHistory.recycledAcrossWindows, true);
+    assert.equal(batchOlderThanHistory.priorSeenAt, '2026-03-01T12:00:00.000Z');
+    assert.equal(batchOlderThanHistory.priorTitle, 'Batch March 1 sighting');
+  });
 });
 
 describe('Uploader-held-out evaluation split, leakage guard, and confidence calibration', () => {
-  it('groups shared uploaders and reposted origins into non-leaking splits and catches synthetic leakage', () => {
+  it('picks whole components closest to targetEvalCount without pulling oversized clusters into evaluation', () => {
+    const imbalanced = [
+      ...Array.from({ length: 89 }, (_, i) => ({
+        id: `big-${i}`,
+        uploader: 'giant_network',
+        predictedCountry: 'UA',
+        actualCountry: 'UA',
+        confidence: 0.9,
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        id: `med-${i}`,
+        uploader: 'medium_network',
+        predictedCountry: 'SD',
+        actualCountry: 'SD',
+        confidence: 0.85,
+      })),
+      {
+        id: 'tiny-0',
+        uploader: 'solo_reporter',
+        predictedCountry: 'YE',
+        actualCountry: 'YE',
+        confidence: 0.8,
+      },
+    ];
+    const split = buildUploaderHoldoutSplit(imbalanced, { evalFraction: 0.1 });
+    assert.equal(split.evaluation.length, 10);
+    assert.equal(split.reference.length, 90);
+    assert.equal(assertZeroUploaderLeakage(split.reference, split.evaluation).valid, true);
+  });
+  it('groups shared uploaders and reposted origins into non-leaking splits and catches synthetic leakage or blank uploaders', () => {
     const samples = [
       { id: 's1', uploader: 'Uploader_A', dHash: 'a0f0a0f0a0f0a0f0', predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.9 },
       { id: 's2', uploader: 'Uploader_B', dHash: 'a0f0a0f0a0f0a0f1', predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.85 },
@@ -289,6 +439,20 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     const leakedOrigin = assertZeroUploaderLeakage([samples[0]], [samples[1]]);
     assert.equal(leakedOrigin.valid, false);
     assert.ok(leakedOrigin.overlappingOrigins.length > 0);
+
+    const missingRefUploader = assertZeroUploaderLeakage(
+      [{ ...samples[0], uploader: '   ' }],
+      [samples[2]],
+    );
+    assert.equal(missingRefUploader.valid, false);
+    assert.deepEqual(missingRefUploader.missingUploaderSampleIds, ['s1']);
+
+    const missingEvalUploader = assertZeroUploaderLeakage(
+      [samples[0]],
+      [{ ...samples[2], uploader: '' }],
+    );
+    assert.equal(missingEvalUploader.valid, false);
+    assert.deepEqual(missingEvalUploader.missingUploaderSampleIds, ['s3']);
   });
 
   it('passes offline uploader-holdout evaluation via scripts/eval-media-provenance.mjs', () => {
@@ -297,6 +461,7 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     assert.equal(report.passed, true);
     assert.equal(report.leakage.valid, true);
     assert.equal(report.minUnseenLocationConfidence, DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE);
+    assert.equal(report.calibration.calibrated, true);
     assert.equal(report.calibration.recommendedThreshold, MIN_UNSEEN_LOCATION_CONFIDENCE);
     assert.equal(report.heldOutAtMinConfidence.confidentWrongCount, 0);
     assert.ok(report.heldOutAtMinConfidence.pinnedCount > 0);
@@ -304,7 +469,7 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     assert.equal(report.randomControl.leakage.valid, false);
   });
 
-  it('fails closed below MIN_UNSEEN_LOCATION_CONFIDENCE and accepts non-leaking values at or above threshold', () => {
+  it('fails closed below MIN_UNSEEN_LOCATION_CONFIDENCE, on invalid thresholds, and on failed calibration', () => {
     assert.equal(gateLocationConfidence(0.749).abstained, true);
     assert.equal(gateLocationConfidence(Number.NaN).abstained, true);
     assert.equal(gateLocationConfidence(null).abstained, true);
@@ -312,19 +477,45 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     assert.equal(gateLocationConfidence(-0.1).abstained, true);
     assert.equal(gateLocationConfidence(1.2).abstained, true);
 
+    const nanThresholdGate = gateLocationConfidence(1, Number.NaN);
+    assert.equal(nanThresholdGate.allowed, false);
+    assert.equal(nanThresholdGate.abstained, true);
+    assert.equal(nanThresholdGate.threshold, null);
+
+    const outOfRangeThresholdGate = gateLocationConfidence(1, 1.01);
+    assert.equal(outOfRangeThresholdGate.allowed, false);
+    assert.equal(outOfRangeThresholdGate.abstained, true);
+    assert.equal(outOfRangeThresholdGate.threshold, null);
+
     const accepted = gateLocationConfidence(0.75);
     assert.equal(accepted.allowed, true);
     assert.equal(accepted.abstained, false);
 
-    const calibratedFailClosed = calibrateMinLocationConfidence([]);
-    assert.equal(calibratedFailClosed.recommendedThreshold, 1);
+    const emptyCalibration = calibrateMinLocationConfidence([]);
+    assert.equal(emptyCalibration.calibrated, false);
+    assert.equal(emptyCalibration.recommendedThreshold, null);
+    assert.equal(gateLocationConfidence(1, emptyCalibration.recommendedThreshold).abstained, true);
+
+    const uncalibratable = calibrateMinLocationConfidence([
+      { id: 'bad-max-conf', uploader: 'u_bad', predictedCountry: 'US', actualCountry: 'CA', confidence: 1 },
+    ]);
+    assert.equal(uncalibratable.calibrated, false);
+    assert.equal(uncalibratable.recommendedThreshold, null);
+    assert.equal(uncalibratable.chosenMetrics.threshold, null);
+    assert.equal(uncalibratable.chosenMetrics.pinnedCount, 0);
+    assert.equal(uncalibratable.chosenMetrics.confidentWrongCount, 0);
+    const gatedFailedCalibration = gateLocationConfidence(1, uncalibratable.recommendedThreshold);
+    assert.equal(gatedFailedCalibration.allowed, false);
+    assert.equal(gatedFailedCalibration.abstained, true);
+    assert.equal(gatedFailedCalibration.threshold, null);
+
     const metrics = evaluateLocationConfidenceThreshold([], 0.75);
     assert.equal(metrics.abstentionRate, 1);
   });
 });
 
 describe('Fixture versioning and runtime isolation for media-provenance', () => {
-  it('rejects missing, non-integer, or unsupported holdout fixture schemaVersion values', () => {
+  it('rejects missing, non-integer, unsupported schemaVersion values, and blank uploaders in holdout fixtures', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'wm-media-prov-'));
     try {
       const missingPath = join(tempDir, 'missing.json');
@@ -344,6 +535,19 @@ describe('Fixture versioning and runtime isolation for media-provenance', () => 
         JSON.stringify({ schemaVersion: 2, referenceSamples: [], evaluationSamples: [] }),
       );
       assert.throws(() => loadUploaderHoldoutFixtures(futurePath), /Unsupported holdout fixture schemaVersion/);
+
+      const blankUploaderPath = join(tempDir, 'blank-uploader.json');
+      writeFileSync(
+        blankUploaderPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          referenceSamples: [
+            { id: 'r1', uploader: '  ', predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.9 },
+          ],
+          evaluationSamples: [],
+        }),
+      );
+      assert.throws(() => loadUploaderHoldoutFixtures(blankUploaderPath), /non-empty uploader is required/);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -352,7 +556,25 @@ describe('Fixture versioning and runtime isolation for media-provenance', () => 
   it('keeps server/_shared/media-provenance.ts free of Node/UI imports and non-erasable syntax', () => {
     const source = readFileSync(resolve(repoRoot, 'server/_shared/media-provenance.ts'), 'utf8');
     const codeOnly = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-    assert.equal(/\bnode:|src\/components\/|src\/app\//.test(codeOnly), false);
+    const builtinSet = new Set(builtinModules.flatMap((m) => [m, m.replace(/^node:/, '')]));
+    const specifiers = [
+      ...[...codeOnly.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]),
+      ...[...codeOnly.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]),
+    ];
+    for (const spec of specifiers) {
+      const bare = spec.replace(/^node:/, '');
+      const basePkg = bare.split('/')[0];
+      assert.equal(
+        spec.startsWith('node:') || builtinSet.has(bare) || builtinSet.has(basePkg),
+        false,
+        `disallowed Node built-in import in media-provenance.ts: ${spec}`,
+      );
+      assert.equal(
+        /src\/components\/|src\/app\//.test(spec),
+        false,
+        `disallowed UI import in media-provenance.ts: ${spec}`,
+      );
+    }
     assert.equal(/\benum\s+|\bnamespace\s+/.test(codeOnly), false);
     assert.match(codeOnly, /from '\.\.\/\.\.\/shared\/physical-corroboration\.js'/);
   });
