@@ -83,6 +83,7 @@ function pnpmLockVersions(path, name) {
 }
 
 const patchedLocks = [
+  ['dompurify', '3.5.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../scripts/package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../blog-site/package-lock.json'],
@@ -100,7 +101,7 @@ const patchedLocks = [
   ['simple-git', '4.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['@simple-git/argv-parser', '2.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['adm-zip', '0.6.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['tar', '7.5.18', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['tar', '8.0.2', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['tmp', '0.2.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['sigstore', '4.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['@sigstore/core', '3.2.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
@@ -133,6 +134,10 @@ const vulnerableRanges = [
   ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../package-lock.json'],
   ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../pro-test/package-lock.json'],
   ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: minimatch quadratic compile time and escape() mismatch.
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
 ];
 
 for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
