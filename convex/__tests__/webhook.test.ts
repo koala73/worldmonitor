@@ -2595,6 +2595,9 @@ describe("webhook processWebhookEvent", () => {
     { inlineSubscriptionId: false, reusedCustomer: false },
     { inlineSubscriptionId: false, reusedCustomer: true },
   ])("dispute.lost resolves the disputed subscription ($inlineSubscriptionId, reused customer: $reusedCustomer)", async ({ inlineSubscriptionId, reusedCustomer }) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const userId = "user_dispute_multi";
 
@@ -3065,6 +3068,9 @@ describe("webhook processWebhookEvent", () => {
     ["dispute.lost", "dispute_lost"],
     ["dispute.closed", "dispute_closed"],
   ] as const)("%s maps to %s status", async (eventType, expectedStatus) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
 
     const payload = makePaymentPayload("payment.succeeded");
@@ -3080,6 +3086,9 @@ describe("webhook processWebhookEvent", () => {
   // A malformed `total_amount` must fall through to it before paymentEvents
   // validates its numeric amount field.
   test("dispute.opened falls back to a string amount when total_amount is invalid", async () => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
