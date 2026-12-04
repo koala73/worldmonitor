@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428786
+    "raw": 428890
   },
   "chunks": {
     "analytics": {
@@ -51,15 +51,15 @@
       "files": 1
     },
     "main": {
-      "raw": 151728,
+      "raw": 151700,
       "files": 1
     },
     "map-layer-definitions": {
-      "raw": 15167,
+      "raw": 15267,
       "files": 1
     },
     "panels": {
-      "raw": 39580,
+      "raw": 39612,
       "files": 1
     },
     "runtime-config": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1816646
+      "raw": 1623698
     },
     "chunks": {
       "App": {
-        "raw": 1071371,
+        "raw": 918716,
         "files": 1
       },
       "ai-flow-settings": {
@@ -121,11 +121,11 @@
         "files": 1
       },
       "cached-risk-scores": {
-        "raw": 20181,
+        "raw": 20197,
         "files": 1
       },
       "checkout": {
-        "raw": 17565,
+        "raw": 17539,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -156,16 +156,16 @@
         "raw": 191035,
         "files": 1
       },
-      "gdelt-intel": {
-        "raw": 107900,
-        "files": 1
-      },
       "index": {
-        "raw": 40622,
+        "raw": 40638,
         "files": 2
       },
+      "intelligence-snapshots": {
+        "raw": 75777,
+        "files": 1
+      },
       "layout-batch": {
-        "raw": 3348,
+        "raw": 988,
         "files": 1
       },
       "markets": {
@@ -200,12 +200,12 @@
         "raw": 1730,
         "files": 1
       },
-      "sanitize": {
-        "raw": 1280,
+      "resilience-choropleth-utils": {
+        "raw": 12267,
         "files": 1
       },
-      "satellites": {
-        "raw": 2512,
+      "sanitize": {
+        "raw": 1280,
         "files": 1
       },
       "settings-persistence": {
@@ -214,10 +214,6 @@
       },
       "source-provenance": {
         "raw": 190897,
-        "files": 1
-      },
-      "storage-facility-registry-store": {
-        "raw": 15571,
         "files": 1
       },
       "storage-quota": {
