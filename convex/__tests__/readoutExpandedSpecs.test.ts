@@ -1191,6 +1191,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     );
     expect(authSiteDataOnly.verdict).toBe("PASS");
     expect(authSiteDataOnly.needsAction).toBe(false);
+    expect(authSiteDataOnly.cause).toContain("0 actionable auth-unavailable");
+    expect(authSiteDataOnly.cause).toContain("6 site_data_blocked");
     expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(false);
     expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(false);
     expect(authSiteDataOnly.snapshot?.actionableAuthUnavailable).toBe(0);

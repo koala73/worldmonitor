@@ -368,7 +368,8 @@ export function evaluateCheckoutAvailability(
   } else {
     verdict = "PASS";
     needsAction = false;
-    cause = `0 checkout-unavailable, 0 auth-unavailable, and 0 entitlement-timeout errors in last 24h (${totalStarts} starts, ${sessions.sessions} server Dodo sessions across ${sessions.accounts} accounts)`;
+    const siteDataNote = authSiteDataBlocked > 0 ? `; ${authSiteDataBlocked} site_data_blocked` : "";
+    cause = `0 checkout-unavailable, 0 actionable auth-unavailable, and 0 entitlement-timeout errors in last 24h (${totalStarts} starts, ${sessions.sessions} server Dodo sessions across ${sessions.accounts} accounts${siteDataNote})`;
   }
 
   const primaryValue = `${unavailableTotal} error${unavailableTotal === 1 ? "" : "s"} (${sessions.sessions} sessions)`;
