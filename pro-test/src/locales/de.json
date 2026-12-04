@@ -669,14 +669,14 @@
     "title": "Neuigkeiten in World Monitor",
     "subtitle": "Neue Funktionen der letzten 30 Tage — Fehlerbehebungen und technische Details nicht inbegriffen.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — wann bildgebende Satelliten einen beliebigen Punkt überfliegen, mit Archivbildern, Vorher-Nachher-Vergleich und Überflugspuren auf der Karte",
-    "m2": "Strategische Wasserstände — Satelliten-Lidar-Messwerte für 50 Stauseen und Seen, auf der Karte und für KI-Agenten",
-    "m3": "Panel Medienperspektive — wie Medien in jedem Land eine Nachricht einordnen und wie über jedes Land im Ausland berichtet wird",
-    "m4": "Untersuchungs-Lagezentrum — fortlaufende Untersuchungen mit verifizierten Belegen, Prognosewahrscheinlichkeiten und datierten Auslösekriterien",
-    "m5": "Historisches Lagegedächtnis — Länderanalysen und der KI-Analyst ziehen ähnliche frühere Ereignisse heran",
-    "m6": "Cmd+K findet Schlagzeilen, die nicht mehr im Dashboard stehen, sowie die an Sie gesendeten Benachrichtigungen",
-    "m7": "Dashboard-Reiter werden auf all Ihren Geräten synchronisiert, wenn Sie angemeldet sind, und Sie wählen, mit welchen Panels neue Reiter starten",
-    "m8": "Entfernungslineal auf der Karte, Live-Maßstabsleiste und eine Standort-Schaltfläche neben den Zoom-Schaltflächen"
+    "m1": "ChatGPT-App — World Monitor in ChatGPT mit Vollbild-Nachrichten- und Länderansichten sowie Claude-Seitenpanel-Ansichten und dem Antigravity-Plug-in",
+    "m2": "Orbital Watch — wann bildgebende Satelliten einen beliebigen Punkt überfliegen, mit Archivbildern, Vorher-Nachher-Vergleich und Überflugspuren auf der Karte",
+    "m3": "Live-AIS-Monitor für die Straße von Hormus und Bab el-Mandeb — Tankerdurchfahrten, Umgehungsströme über Fudschaira und eine Kartenebene für Schiff-zu-Schiff-Umladungen im Golf von Oman",
+    "m4": "Schwebender KI-Analyst — immer neben der Karte, öffnet Panels, wechselt Ebenen und zoomt auf Länder mit direkter Rückgängig-Funktion sowie kostenloser Vorschau",
+    "m5": "Alarme bei Lageerkenntnissen — automatische Benachrichtigungen bei Signalkonvergenz, Geschwindigkeitsspitzen und militärischen Aktivitätsschüben über alle Alarmkanäle",
+    "m6": "Panel Medienperspektive — wie Medien in jedem Land eine Nachricht einordnen und wie über jedes Land im Ausland berichtet wird",
+    "m7": "Historisches Lagegedächtnis — Länderanalysen und der KI-Analyst ziehen ähnliche frühere Ereignisse heran",
+    "m8": "Alarme bei nationalen Flugverkehrseinbrüchen — Echtzeit-Benachrichtigungen, wenn Linienabflüge in den USA, im Vereinigten Königreich, in Frankreich, Deutschland, Spanien oder Italien einbrechen"
   },
   "sourceMarquee": {
     "label": "Quellen, die wir überwachen"

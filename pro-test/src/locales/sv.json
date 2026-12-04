@@ -669,14 +669,14 @@
     "title": "Vad är nytt i World Monitor",
     "subtitle": "Nya funktioner från de senaste 30 dagarna — felrättningar och inte inkluderad.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — när bildsatelliter passerar över valfri punkt, med arkivbilder, före/efter-jämförelse och överflygningsspår på kartan",
-    "m2": "Strategiska vattennivåer — nivåer från satellitlidar för 50 vattenmagasin och sjöar, på kartan och för AI-agenter",
-    "m3": "Panelen Medieperspektiv — hur medier i varje land vinklar en nyhet, och hur ett land bevakas utomlands",
-    "m4": "Krigsrum för utredningar — pågående utredningar med verifierade bevis, prognossannolikheter och daterade utlösarvillkor",
-    "m5": "Historiskt underrättelseminne — landfördjupningar och AI-analytikern tar fram liknande tidigare händelser",
-    "m6": "Cmd+K hittar rubriker som redan försvunnit från instrumentpanelen, plus varningarna som skickats till dig",
-    "m7": "Flikarna på instrumentpanelen synkroniseras mellan dina enheter när du är inloggad, och du väljer vilka paneler nya flikar börjar med",
-    "m8": "Avståndslinjal på kartan, dynamisk skalstock och en positionsknapp bredvid zoomknapparna"
+    "m1": "ChatGPT-app — World Monitor i ChatGPT med helskärmsvyer för nyheter och länder, plus sidopanelvyer i Claude och Antigravity-tillägget",
+    "m2": "Orbital Watch — när bildsatelliter passerar över valfri punkt, med arkivbilder, före/efter-jämförelse och överflygningsspår på kartan",
+    "m3": "AIS-övervakning i realtid för Hormuzsundet och Bab el-Mandeb — tankfartygspassager, kringgående flöden via Fujairah och ett kartlager för omlastning fartyg till fartyg i Omanbukten",
+    "m4": "Flytande AI-analytiker — alltid intill kartan, öppnar paneler, växlar lager och zoomar in på länder med direkt ångrafunktion, plus en kostnadsfri förhandsvisning",
+    "m5": "Varningar om underrättelsefynd — automatiska varningar för signalkonvergens, hastighetstoppar och militära upptrappningar i alla varningskanaler",
+    "m6": "Panelen Medieperspektiv — hur medier i varje land vinklar en nyhet, och hur ett land bevakas utomlands",
+    "m7": "Historiskt underrättelseminne — landfördjupningar och AI-analytikern tar fram liknande tidigare händelser",
+    "m8": "Varningar vid nationell flygtrafikkollaps — realtidsvarningar när flygbolagens avgångar kollapsar i USA, Storbritannien, Frankrike, Tyskland, Spanien eller Italien"
   },
   "sourceMarquee": {
     "label": "Källor vi övervakar"

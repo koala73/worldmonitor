@@ -669,14 +669,14 @@
     "title": "Habari mpya katika World Monitor",
     "subtitle": "Sifa mpya kutoka siku 30 zilizopita — marekebisho na mabomba hayajajumuishwa.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — satelaiti za kupiga picha zinapopita juu ya eneo lolote, pamoja na picha za kumbukumbu, ulinganisho wa kabla na baada, na njia za mapito kwenye ramani",
-    "m2": "Viwango vya Kimkakati vya Maji — viwango vya lidar ya satelaiti kwa mabwawa 50 na maziwa, kwenye ramani na kwa mawakala wa AI",
-    "m3": "Paneli ya Mtazamo wa Vyombo vya Habari — jinsi vyombo vya habari vya kila nchi vinavyoiwasilisha habari, na jinsi nchi yoyote inavyoripotiwa nje ya nchi",
-    "m4": "Chumba cha Operesheni za Uchunguzi — uchunguzi unaoendelea wenye ushahidi uliothibitishwa, uwezekano wa utabiri na vichochezi vyenye tarehe za mwisho",
-    "m5": "Kumbukumbu ya kihistoria ya intelijensia — uchambuzi wa kina wa nchi na mchambuzi wa AI hukumbuka matukio yanayofanana ya zamani",
-    "m6": "Cmd+K hupata vichwa vya habari ambavyo tayari vimeondoka kwenye dashibodi, pamoja na arifa ulizotumiwa",
-    "m7": "Vichupo vya dashibodi husawazishwa kwenye vifaa vyako vyote ukiwa umeingia, na wewe huchagua paneli zitakazoonekana kwenye vichupo vipya",
-    "m8": "Rula ya kupima umbali kwenye ramani, kipimo cha ramani kinachobadilika moja kwa moja, na kitufe cha kuonyesha mahali ulipo karibu na vitufe vya kukuza"
+    "m1": "Programu ya ChatGPT — World Monitor ndani ya ChatGPT yenye mionekano ya skrini nzima ya habari na nchi, pamoja na mionekano ya paneli ya pembeni katika Claude na programu-jalizi ya Antigravity",
+    "m2": "Orbital Watch — satelaiti za kupiga picha zinapopita juu ya eneo lolote, pamoja na picha za kumbukumbu, ulinganisho wa kabla na baada, na njia za mapito kwenye ramani",
+    "m3": "Ufuatiliaji wa moja kwa moja wa AIS katika Mlango-bahari wa Hormuz na Bab el-Mandeb — mapito ya meli za mafuta, mtiririko wa njia mbadala kupitia Fujairah, na safu ya ramani ya uhamishaji wa mizigo kutoka meli moja kwenda nyingine katika Ghuba ya Oman",
+    "m4": "Mchambuzi wa AI anayeelea — yuko kando ya ramani wakati wote, hufungua paneli, hubadilisha safu na hukuza ramani kuelekea nchi akiwa na chaguo la kutengua papo hapo, pamoja na onyesho la awali la bure",
+    "m5": "Arifa za ugunduzi wa intelijensia — arifa za kiotomatiki za muunganiko wa ishara, kupanda kwa ghafla kwa kasi na ongezeko kubwa la harakati za kijeshi katika kila njia ya arifa",
+    "m6": "Paneli ya Mtazamo wa Vyombo vya Habari — jinsi vyombo vya habari vya kila nchi vinavyoiwasilisha habari, na jinsi nchi yoyote inavyoripotiwa nje ya nchi",
+    "m7": "Kumbukumbu ya kihistoria ya intelijensia — uchambuzi wa kina wa nchi na mchambuzi wa AI hukumbuka matukio yanayofanana ya zamani",
+    "m8": "Arifa za kuporomoka kwa usafiri wa anga wa kitaifa — arifa za wakati halisi safari za kuondoka za mashirika ya ndege zinapoporomoka nchini Marekani, Uingereza, Ufaransa, Ujerumani, Uhispania au Italia"
   },
   "sourceMarquee": {
     "label": "Vyanzo tunavyofuatilia"

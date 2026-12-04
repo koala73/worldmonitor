@@ -669,14 +669,14 @@
     "title": "Novità in World Monitor",
     "subtitle": "Nuove funzionalità degli ultimi 30 giorni — fix e ottimizzazioni esclusi.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — quando i satelliti di osservazione passano sopra un punto qualsiasi, con immagini d'archivio, confronto prima-dopo e tracce dei passaggi sulla mappa",
-    "m2": "Livelli idrici strategici — livelli misurati con lidar satellitare per 50 bacini artificiali e laghi, sulla mappa e per agenti IA",
-    "m3": "Pannello Prospettiva mediatica — come le testate di ogni paese inquadrano una notizia e come un paese qualsiasi viene raccontato all'estero",
-    "m4": "War room delle indagini — indagini sempre aggiornate con prove verificate, probabilità previste e condizioni di verifica con scadenza",
-    "m5": "Memoria storica di intelligence — gli approfondimenti per paese e l'analista AI richiamano eventi passati simili",
-    "m6": "Cmd+K trova i titoli già usciti dalla dashboard, oltre agli avvisi che ti sono stati inviati",
-    "m7": "Le schede della dashboard si sincronizzano su tutti i tuoi dispositivi quando hai effettuato l'accesso, e scegli tu con quali pannelli si aprono le nuove schede",
-    "m8": "Righello per le distanze sulla mappa, barra di scala dinamica e pulsante di localizzazione accanto ai controlli dello zoom"
+    "m1": "App ChatGPT — World Monitor in ChatGPT con viste a schermo intero per notizie e paesi, oltre alle viste nel pannello laterale di Claude e all'estensione Antigravity",
+    "m2": "Orbital Watch — quando i satelliti di osservazione passano sopra un punto qualsiasi, con immagini d'archivio, confronto prima-dopo e tracce dei passaggi sulla mappa",
+    "m3": "Monitoraggio AIS in tempo reale dello Stretto di Hormuz e di Bab el-Mandeb — transiti di petroliere, flussi alternativi via Fujaira e un livello mappa per i trasbordi da nave a nave nel Golfo di Oman",
+    "m4": "Analista AI flottante — sempre accanto alla mappa, apre pannelli, cambia livelli e fa zoom sui paesi con annullamento diretto, più un'anteprima gratuita",
+    "m5": "Avvisi sulle rilevazioni di intelligence — avvisi automatici per convergenza di segnali, picchi di velocità e impennate militari su tutti i canali di avviso",
+    "m6": "Pannello Prospettiva mediatica — come le testate di ogni paese inquadrano una notizia e come un paese qualsiasi viene raccontato all'estero",
+    "m7": "Memoria storica di intelligence — gli approfondimenti per paese e l'analista AI richiamano eventi passati simili",
+    "m8": "Avvisi di crollo del traffico aereo nazionale — avvisi in tempo reale quando crollano le partenze delle compagnie aeree negli Stati Uniti, nel Regno Unito, in Francia, Germania, Spagna o Italia"
   },
   "sourceMarquee": {
     "label": "Fonti che monitoriamo"

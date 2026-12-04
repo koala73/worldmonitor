@@ -669,14 +669,14 @@
     "title": "Novidades no World Monitor",
     "subtitle": "Novos recursos dos últimos 30 dias — correções e infraestrutura não incluídas.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — quando satélites de observação passam sobre qualquer ponto, com imagens de arquivo, comparação antes e depois e trajetos das passagens no mapa",
-    "m2": "Níveis de água estratégicos — níveis medidos por lidar de satélite em 50 reservatórios e lagos, no mapa e para agentes de IA",
-    "m3": "Painel Perspetiva mediática — como os meios de comunicação de cada país enquadram uma notícia e como qualquer país é noticiado no estrangeiro",
-    "m4": "Sala de situação de investigações — investigações sempre atualizadas com provas verificadas, probabilidades previstas e condições de verificação com data",
-    "m5": "Memória histórica de inteligência — as análises aprofundadas por país e o analista de IA recordam eventos passados semelhantes",
-    "m6": "Cmd+K encontra manchetes que já saíram do dashboard, bem como os alertas que lhe foram enviados",
-    "m7": "As abas do dashboard sincronizam-se em todos os seus dispositivos quando tem sessão iniciada, e escolhe com que painéis as novas abas começam",
-    "m8": "Régua de distâncias no mapa, barra de escala dinâmica e botão de localização junto aos botões de zoom"
+    "m1": "Aplicação ChatGPT — World Monitor no ChatGPT com vistas de notícias e países em ecrã inteiro, além de vistas em painel lateral no Claude e a extensão Antigravity",
+    "m2": "Orbital Watch — quando satélites de observação passam sobre qualquer ponto, com imagens de arquivo, comparação antes e depois e trajetos das passagens no mapa",
+    "m3": "Monitorização AIS em direto do Estreito de Ormuz e de Bab el-Mandeb — passagens de petroleiros, fluxos de desvio por Fujeira e uma camada de mapa de transbordos entre navios no Golfo de Omã",
+    "m4": "Analista de IA flutuante — sempre junto ao mapa, abre painéis, alterna camadas e faz zoom sobre países com opção integrada de desfazer, além de uma pré-visualização gratuita",
+    "m5": "Alertas de deteções de inteligência — alertas automáticos para convergência de sinais, picos de velocidade e aumentos súbitos de atividade militar em todos os canais de alerta",
+    "m6": "Painel Perspetiva mediática — como os meios de comunicação de cada país enquadram uma notícia e como qualquer país é noticiado no estrangeiro",
+    "m7": "Memória histórica de inteligência — as análises aprofundadas por país e o analista de IA recordam eventos passados semelhantes",
+    "m8": "Alertas de colapso do tráfego aéreo nacional — alertas em tempo real quando as partidas de companhias aéreas colapsam nos EUA, no Reino Unido, em França, na Alemanha, em Espanha ou em Itália"
   },
   "sourceMarquee": {
     "label": "Fontes que monitoramos"

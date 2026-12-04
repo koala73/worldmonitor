@@ -669,14 +669,14 @@
     "title": "Yang baru di World Monitor",
     "subtitle": "Fitur baru dari 30 hari terakhir — tidak termasuk perbaikan dan pekerjaan di balik layar.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — saat satelit pencitraan melintas di atas titik mana pun, dengan citra arsip, perbandingan sebelum-sesudah, dan jalur lintasan di peta",
-    "m2": "Strategic Water Levels — tinggi muka air 50 waduk dan danau dari lidar satelit, di peta dan untuk agen AI",
-    "m3": "Panel Perspektif Media — cara media di tiap negara membingkai sebuah berita, dan cara negara mana pun diliput media asing",
-    "m4": "Ruang Komando Investigasi — investigasi yang terus diperbarui dengan bukti terverifikasi, peluang prakiraan, dan pemicu bertanggal",
-    "m5": "Memori intelijen historis — analisis mendalam negara dan analis AI mengingat kembali peristiwa serupa di masa lalu",
-    "m6": "Cmd+K menemukan berita utama yang sudah hilang dari dasbor, serta peringatan yang dikirim kepada Anda",
-    "m7": "Tab dasbor tersinkron di semua perangkat Anda saat Anda masuk, dan Anda bisa memilih panel apa saja yang muncul di tab baru",
-    "m8": "Penggaris jarak di peta, bilah skala dinamis, dan tombol lokasi saya di samping kontrol zoom"
+    "m1": "Aplikasi ChatGPT — World Monitor di ChatGPT dengan tampilan berita dan negara layar penuh, plus tampilan panel samping Claude dan pengaya Antigravity",
+    "m2": "Orbital Watch — saat satelit pencitraan melintas di atas titik mana pun, dengan citra arsip, perbandingan sebelum-sesudah, dan jalur lintasan di peta",
+    "m3": "Pemantau AIS langsung Selat Hormuz & Bab el-Mandeb — perlintasan kapal tanker, arus jalur pintas Fujairah, dan lapisan peta alih muat antar-kapal di Teluk Oman",
+    "m4": "Analis AI Mengambang — selalu di samping peta, membuka panel, mengganti lapisan, dan memperbesar ke negara dengan tombol Urungkan langsung, plus pratinjau gratis",
+    "m5": "Peringatan temuan intelijen — peringatan otomatis untuk konvergensi sinyal, lonjakan laju, dan peningkatan tajam aktivitas militer di setiap saluran peringatan",
+    "m6": "Panel Perspektif Media — cara media di tiap negara membingkai sebuah berita, dan cara negara mana pun diliput media asing",
+    "m7": "Memori intelijen historis — analisis mendalam negara dan analis AI mengingat kembali peristiwa serupa di masa lalu",
+    "m8": "Peringatan lumpuhnya lalu lintas udara nasional — peringatan waktu nyata saat keberangkatan maskapai anjlok di AS, Britania Raya, Prancis, Jerman, Spanyol, atau Italia"
   },
   "sourceMarquee": {
     "label": "Sumber yang kami pantau"

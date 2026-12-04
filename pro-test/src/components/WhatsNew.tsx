@@ -14,11 +14,11 @@ const LAST_ROTATED = '2026-12-04';
 const ITEMS: ReadonlyArray<{ key: string; pro: boolean }> = [
   { key: 'm1', pro: false },
   { key: 'm2', pro: false },
-  { key: 'm3', pro: true },
-  { key: 'm4', pro: false },
+  { key: 'm3', pro: false },
+  { key: 'm4', pro: true },
   { key: 'm5', pro: true },
-  { key: 'm6', pro: false },
-  { key: 'm7', pro: false },
+  { key: 'm6', pro: true },
+  { key: 'm7', pro: true },
   { key: 'm8', pro: false },
 ];
 

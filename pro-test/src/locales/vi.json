@@ -669,14 +669,14 @@
     "title": "Có gì mới trong World Monitor",
     "subtitle": "Tính năng mới từ 30 ngày qua — sửa chữa và hạ tầng không được tính.",
     "proTag": "Pro",
-    "m1": "Orbital Watch — thời điểm vệ tinh chụp ảnh bay qua bất kỳ điểm nào, kèm ảnh lưu trữ, so sánh trước-sau và vệt quỹ đạo trên bản đồ",
-    "m2": "Mực nước chiến lược — mực nước đo bằng lidar vệ tinh cho 50 hồ chứa và hồ tự nhiên, trên bản đồ và cho tác tử AI",
-    "m3": "Bảng Góc nhìn truyền thông — báo chí mỗi nước đưa tin về một sự kiện ra sao, và một quốc gia bất kỳ được báo chí nước ngoài đưa tin thế nào",
-    "m4": "Phòng tác chiến điều tra — các cuộc điều tra liên tục cập nhật với bằng chứng đã xác minh, xác suất dự báo và các điều kiện kích hoạt có thời hạn",
-    "m5": "Bộ nhớ tình báo lịch sử — phân tích chuyên sâu theo quốc gia và nhà phân tích AI gợi lại các sự kiện tương tự trong quá khứ",
-    "m6": "Cmd+K tìm được cả những tiêu đề đã rời khỏi bảng điều khiển, cùng các cảnh báo đã gửi cho bạn",
-    "m7": "Các tab bảng điều khiển được đồng bộ trên mọi thiết bị của bạn khi đã đăng nhập, và bạn chọn những bảng sẽ hiển thị sẵn trong tab mới",
-    "m8": "Thước đo khoảng cách trên bản đồ, thanh tỷ lệ cập nhật trực tiếp và nút định vị cạnh các nút thu phóng"
+    "m1": "Ứng dụng ChatGPT — World Monitor trong ChatGPT với chế độ xem tin tức và quốc gia toàn màn hình, cùng chế độ xem bảng bên cho Claude và tiện ích bổ sung Antigravity",
+    "m2": "Orbital Watch — thời điểm vệ tinh chụp ảnh bay qua bất kỳ điểm nào, kèm ảnh lưu trữ, so sánh trước-sau và vệt quỹ đạo trên bản đồ",
+    "m3": "Theo dõi AIS trực tiếp eo biển Hormuz & Bab el-Mandeb — lượt tàu chở dầu đi qua, luồng vòng tránh qua Fujairah và lớp bản đồ chuyển tải tàu sang tàu ở Vịnh Oman",
+    "m4": "Nhà phân tích AI nổi — luôn ở cạnh bản đồ, mở bảng, chuyển lớp và phóng to tới quốc gia với nút Hoàn tác ngay tại chỗ, kèm bản xem trước miễn phí",
+    "m5": "Cảnh báo phát hiện tình báo — cảnh báo tự động khi có sự hội tụ tín hiệu, tốc độ tăng vọt và hoạt động quân sự gia tăng đột biến trên mọi kênh cảnh báo",
+    "m6": "Bảng Góc nhìn truyền thông — báo chí mỗi nước đưa tin về một sự kiện ra sao, và một quốc gia bất kỳ được báo chí nước ngoài đưa tin thế nào",
+    "m7": "Bộ nhớ tình báo lịch sử — phân tích chuyên sâu theo quốc gia và nhà phân tích AI gợi lại các sự kiện tương tự trong quá khứ",
+    "m8": "Cảnh báo sụp đổ lưu lượng hàng không quốc gia — cảnh báo theo thời gian thực khi lượt khởi hành của các hãng hàng không sụt giảm nghiêm trọng tại Mỹ, Anh, Pháp, Đức, Tây Ban Nha hoặc Ý"
   },
   "sourceMarquee": {
     "label": "Các nguồn chúng tôi theo dõi"
