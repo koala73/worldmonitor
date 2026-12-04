@@ -57,6 +57,17 @@ export const suppress = internalMutation({
   },
 });
 
+/** Whether a suppression reason blocks sends for the given purpose. */
+export function isSuppressionReasonBlocked(
+  reason: Doc<"emailSuppressions">["reason"] | null | undefined,
+  purpose: "transactional" | "marketing",
+): boolean {
+  // Broadcast exporters consume every emailSuppressions row. Transactional
+  // senders may deliver account and payment notices after a broadcast
+  // opt-out; marketing senders must retain that opt-out.
+  return !!reason && (reason !== "unsubscribe" || purpose === "marketing");
+}
+
 export const isEmailSuppressed = internalQuery({
   args: {
     email: v.string(),
@@ -64,10 +75,7 @@ export const isEmailSuppressed = internalQuery({
   },
   handler: async (ctx, args) => {
     const entry = await findEmailSuppression(ctx, args.email);
-    // Broadcast exporters consume every emailSuppressions row. Transactional
-    // senders may deliver account and payment notices after a broadcast
-    // opt-out; marketing senders must retain that opt-out.
-    return !!entry && (entry.reason !== "unsubscribe" || args.purpose === "marketing");
+    return isSuppressionReasonBlocked(entry?.reason, args.purpose);
   },
 });
 

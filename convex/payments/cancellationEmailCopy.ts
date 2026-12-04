@@ -66,6 +66,15 @@ function cancellationEmailShell(
 </div>`;
 }
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
  * Subject + HTML for the paid-through cancellation confirmation.
  *
@@ -77,6 +86,7 @@ export function buildCancellationConfirmEmail(
   planName: string,
   ctaUrl: string,
   accessUntil?: number,
+  bouncedBillingEmail?: string,
 ): { subject: string; html: string } {
   // Lead with the date, in the subject line as well as the body. The
   // escalation that motivated this email (#7314) came from a subscriber
@@ -85,11 +95,14 @@ export function buildCancellationConfirmEmail(
   // notification preview, not just by someone who opens the mail.
   const until = accessUntil === undefined ? null : formatAccessEndDate(accessUntil);
   const untilPhrase = until ? `until ${until}` : "until the end of your paid period";
+  const bounceNoteHtml = bouncedBillingEmail
+    ? `<p style="font-size: 13px; color: #999; margin: 12px 0 0; line-height: 1.5;">Sent to your sign-in email because billing messages to <strong style="color: #fff;">${escapeHtml(bouncedBillingEmail)}</strong> bounced.</p>`
+    : "";
   return {
     subject: `Your World Monitor ${planName} access continues ${untilPhrase}`,
     html: cancellationEmailShell(
       `Your access continues ${untilPhrase}.`,
-      `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">We've cancelled the renewal on your ${planName} subscription — you won't be charged again. Nothing is switched off today: your ${planName} access keeps working ${untilPhrase}, the period you've already paid for. After that, this subscription ends.</p>`,
+      `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">We've cancelled the renewal on your ${planName} subscription — you won't be charged again. Nothing is switched off today: your ${planName} access keeps working ${untilPhrase}, the period you've already paid for. After that, this subscription ends.</p>${bounceNoteHtml}`,
       "Open dashboard",
       ctaUrl,
       "You're receiving this because you cancelled a World Monitor subscription. No further charges will be taken.",
