@@ -669,14 +669,14 @@
     "title": "Co je nového ve World Monitor",
     "subtitle": "Nové funkce z posledních 30 dní — opravy a údržba nejsou součástí seznamu.",
     "proTag": "Pro",
-    "m1": "Mediální perspektiva — jak média z jednotlivých zemí informují o kterékoli zemi, pro AI agenty a API",
-    "m2": "Strategické vodní hladiny — satelitní lidarová měření hladin 50 nádrží a jezer, na mapě a pro AI agenty",
-    "m3": "Počty potvrzujících zdrojů v upozorněních, přehledech a vyskakovacích oknech mapy a veřejná stránka /trust",
-    "m4": "Automatické sledování úderů — riziko země roste při útoku a klesá, jakmile údery ustanou",
-    "m5": "Uzavírky vzdušného prostoru z NOTAM FAA a mapová vrstva hlášených nouzových situací letadel",
-    "m6": "Mapa průmyslové aktivity ze satelitních dat NO2 ze Sentinel-5P",
-    "m7": "Kapitálové toky pro 230 ekonomik a libovolnou dvojici zemí, pro AI agenty a API",
-    "m8": "Dashboard v terminálu a přibližovatelná CLI mapa — brew install worldmonitor"
+    "m1": "Aplikace pro ChatGPT — World Monitor v ChatGPT s celoobrazovkovým zobrazením zpráv a zemí, plus zobrazení v bočním panelu pro Claude a doplněk Antigravity",
+    "m2": "Orbital Watch — kdy nad libovolným bodem přelétají zobrazovací satelity, s archivními snímky, srovnáním před a po a trasami přeletů na mapě",
+    "m3": "Živý AIS monitor Hormuzského průlivu a průlivu Bab el-Mandeb — proplutí tankerů, obchvatné toky přes Fudžajru a mapová vrstva překládek z lodi na loď v Ománském zálivu",
+    "m4": "Plovoucí AI analytik — vždy vedle mapy, otevírá panely, přepíná vrstvy a přibližuje země s přímou volbou Zpět, plus bezplatná ukázka",
+    "m5": "Upozornění na zpravodajská zjištění — automatická upozornění na konvergenci signálů, prudké nárůsty tempa a zesílení vojenské aktivity napříč všemi kanály upozornění",
+    "m6": "Panel Mediální perspektiva — jak média v jednotlivých zemích rámují zprávu a jak o kterékoli zemi informují zahraniční média",
+    "m7": "Historická zpravodajská paměť — hloubkové analýzy zemí a AI analytik připomínají podobné události z minulosti",
+    "m8": "Upozornění na kolaps národní letecké dopravy — upozornění v reálném čase při propadu odletů aerolinií v USA, Spojeném království, Francii, Německu, Španělsku nebo Itálii"
   },
   "sourceMarquee": {
     "label": "Zdroje, které sledujeme"

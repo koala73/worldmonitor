@@ -669,14 +669,14 @@
     "title": "World Monitor'daki yenilikler",
     "subtitle": "Son 30 gündeki yeni özellikler — düzeltmeler ve altyapı güncellemeleri dahil değil.",
     "proTag": "Pro",
-    "m1": "Medya perspektifi — her ülkenin medyasının herhangi bir ülkeyi nasıl haberleştirdiği, yapay zekâ ajanları ve API için",
-    "m2": "Stratejik Su Seviyeleri — 50 baraj gölü ve göl için uydu lidar seviyeleri, haritada ve yapay zekâ ajanları için",
-    "m3": "Uyarılarda, özetlerde ve harita açılır pencerelerinde doğrulayan kaynak sayısı, ayrıca herkese açık /trust sayfası",
-    "m4": "Otomatik saldırı takibi — ülke riski saldırı altında yükselir, saldırılar durunca toparlanır",
-    "m5": "FAA NOTAM'larından hava sahası kapanışları ve bildirilen uçak acil durumları için bir harita katmanı",
-    "m6": "Sentinel-5P uydusunun NO2 verilerinden sanayi faaliyeti haritası",
-    "m7": "230 ekonomi ve her ülke çifti için sermaye akışları, yapay zekâ ajanları ve API için",
-    "m8": "Terminal panosu ve yakınlaştırılabilir CLI haritası — brew install worldmonitor"
+    "m1": "ChatGPT uygulaması — tam ekran haber ve ülke görünümleriyle ChatGPT içinde World Monitor, ayrıca Claude yan panel görünümleri ve Antigravity eklentisi",
+    "m2": "Orbital Watch — görüntüleme uydularının herhangi bir noktanın üzerinden ne zaman geçtiği; arşiv görüntüleri, önce-sonra karşılaştırması ve haritada geçiş izleriyle",
+    "m3": "Canlı Hürmüz ve Babülmendep Boğazları AIS izleyicisi — tanker geçişleri, Füceyre baypas akışları ve Umman Körfezi'nde gemiden gemiye aktarma harita katmanı",
+    "m4": "Yüzen Yapay Zekâ Analisti — her zaman haritanın yanında; panelleri açar, katmanları değiştirir ve satır içi Geri Al özelliğiyle ülkelere yakınlaştırır, ayrıca ücretsiz önizleme sunar",
+    "m5": "İstihbarat bulgusu uyarıları — tüm uyarı kanallarında sinyal yakınsaması, hız sıçramaları ve askeri hareketlilik artışları için otomatik uyarılar",
+    "m6": "Medya Perspektifi paneli — her ülkedeki yayın kuruluşlarının bir haberi nasıl çerçevelediği ve herhangi bir ülkenin yurt dışında nasıl yansıtıldığı",
+    "m7": "Tarihsel istihbarat hafızası — ülke derinlemesine incelemeleri ve yapay zekâ analisti benzer geçmiş olayları hatırlatır",
+    "m8": "Ulusal hava trafiği çöküşü uyarıları — ABD, Birleşik Krallık, Fransa, Almanya, İspanya veya İtalya'da hava yolu kalkışları çöktüğünde gerçek zamanlı uyarılar"
   },
   "sourceMarquee": {
     "label": "İzlediğimiz kaynaklar"
