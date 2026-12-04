@@ -210,6 +210,7 @@ export const ensureRecord = mutation({
       if (incomingEmail.length > 0) {
         patch.email = incomingEmail;
         patch.normalizedEmail = incomingNormalizedEmail;
+        patch.emailSeenAt = now;
       }
       await ctx.db.patch(existing._id, patch);
       return { ok: true as const, action: "patched" as const };
@@ -225,6 +226,7 @@ export const ensureRecord = mutation({
       email: incomingEmail.length > 0 ? incomingEmail : undefined,
       normalizedEmail:
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+      emailSeenAt: incomingEmail.length > 0 ? now : undefined,
       localeTag: args.localeTag,
       localePrimary: args.localePrimary,
       timezone: args.timezone,
@@ -295,6 +297,7 @@ export const recordTermsAcceptance = internalMutation({
         userId,
         email: email.length > 0 ? email : undefined,
         normalizedEmail: email.length > 0 ? email.toLowerCase() : undefined,
+        emailSeenAt: email.length > 0 ? now : undefined,
         firstSeenAt: now,
         lastSeenAt: now,
         termsAcceptedAt: now,

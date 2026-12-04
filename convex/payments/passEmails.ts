@@ -15,7 +15,7 @@ import { internal } from "../_generated/api";
 import { getEntitlementFeatures, PRODUCT_CATALOG } from "../config/productCatalog";
 import { formatAccessEndDate } from "./cancellationEmailCopy";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
-import { accessEndAt, billingDeletionForUser, hasAccessAt, passCoverageForUser } from "./subscriptionHelpers";
+import { accessEndAt, billingDeletionForUser, hasAccessAt, passCoverageForUser, passReminderRecipient } from "./subscriptionHelpers";
 
 const FROM = "World Monitor <noreply@worldmonitor.app>";
 const ADMIN_EMAIL = "elie@worldmonitor.app";
@@ -187,8 +187,8 @@ export const sendPassPurchaseEmails = internalAction({
 
 /**
  * Whether the pass that ends at `accessUntil` is still what ends the user's
- * Pro, and where to send the reminder: the address booked at purchase, unless
- * the account's address was confirmed after it (the user changed it since).
+ * Pro, and where to send the reminder (passReminderRecipient, resolved now;
+ * the address booked with the job only when that finds none).
  */
 export const passReminderState = internalQuery({
   args: {
@@ -196,7 +196,6 @@ export const passReminderState = internalQuery({
     grantsPlanKey: v.string(),
     accessUntil: v.number(),
     fallbackEmail: v.optional(v.string()),
-    fallbackVerifiedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     if (await billingDeletionForUser(ctx, args.userId)) return { send: false as const };
@@ -223,12 +222,7 @@ export const passReminderState = internalQuery({
       && PRODUCT_CATALOG[sub.planKey] !== undefined
       && getEntitlementFeatures(sub.planKey).tier >= passTier);
     if (continues) return { send: false as const };
-    const userRow = await ctx.db.query("users")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
-    const userRowEmail = (userRow?.email ?? "").trim();
-    const booked = (args.fallbackEmail ?? "").trim();
-    const userRowIsNewer = userRowEmail !== "" && userRow!.lastSeenAt > (args.fallbackVerifiedAt ?? 0);
-    const recipient = userRowIsNewer || !booked ? userRowEmail : booked;
+    const recipient = await passReminderRecipient(ctx, args.userId) || (args.fallbackEmail ?? "").trim();
     if (!recipient) return { send: false as const };
     return { send: true as const, recipient };
   },
@@ -238,7 +232,6 @@ export const sendPassExpiryReminder = internalAction({
   args: {
     userId: v.string(),
     userEmail: v.string(),
-    emailVerifiedAt: v.optional(v.number()),
     grantsPlanKey: v.string(),
     accessUntil: v.number(),
   },
@@ -248,7 +241,6 @@ export const sendPassExpiryReminder = internalAction({
       grantsPlanKey: args.grantsPlanKey,
       accessUntil: args.accessUntil,
       fallbackEmail: args.userEmail,
-      fallbackVerifiedAt: args.emailVerifiedAt,
     });
     if (!state.send) return;
     const { subject, html } = passExpiryReminderEmail(args.accessUntil);
