@@ -1558,6 +1558,7 @@ const cloudPreferredExact = new Set([
   '/api/news/v1/list-sent-alerts',
   '/api/news/v1/list-source-items',
   '/api/news/v1/summarize-article-cache',
+  '/api/news/v1/verify-claim-physical',
   '/api/research/v1/list-arxiv-papers',
   '/api/research/v1/list-hackernews-items',
   '/api/research/v1/list-trending-repos',

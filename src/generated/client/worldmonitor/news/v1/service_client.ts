@@ -359,6 +359,78 @@ export interface ClaimHeadline {
   publishedAt: number;
 }
 
+export interface VerifyClaimPhysicalRequest {
+  claim: string;
+  lat?: number;
+  lon?: number;
+  claimedAtMs?: number;
+  mediaUrls: string[];
+}
+
+export interface VerifyClaimPhysicalResponse {
+  physicalState: string;
+  observations: PhysicalSensorObservation[];
+  mediaOrigins: PhysicalMediaOrigin[];
+  verdictTrace?: PhysicalVerdictTrace;
+  degraded: boolean;
+  caveat: string;
+  generatedAtMs: number;
+}
+
+export interface PhysicalSensorObservation {
+  modality: string;
+  state: string;
+  summary: string;
+  observedAtMs?: number;
+  distanceKm?: number;
+  cloudCoverPct?: number;
+  sourceKey: string;
+  evidenceIds: string[];
+  reasonCode: string;
+}
+
+export interface PhysicalMediaOrigin {
+  originId: string;
+  canonicalUrl: string;
+  firstSeenAt: string;
+  firstSeenUploader: string;
+  itemCount: number;
+  repostCount: number;
+  recycledAcrossWindows: boolean;
+  priorSeenAt: string;
+  priorTitle: string;
+}
+
+export interface PhysicalVerdictTrace {
+  claim: string;
+  claimCategory: string;
+  resolvedSpacetime?: PhysicalSpacetime;
+  locationAbstained: boolean;
+  sensorsQueried: string[];
+  evidenceIds: string[];
+  rulesEvaluated: string[];
+  overrides: PhysicalVerdictOverride[];
+  finalState: string;
+}
+
+export interface PhysicalSpacetime {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+  windowStartMs: number;
+  windowEndMs: number;
+  source: string;
+  locationConfidence: number;
+  placeLabel: string;
+}
+
+export interface PhysicalVerdictOverride {
+  ruleId: string;
+  fromState: string;
+  toState: string;
+  reason: string;
+}
+
 export interface SearchHeadlinesRequest {
   query: string;
   variant: string;
@@ -781,6 +853,30 @@ export class NewsServiceClient {
     }
 
     return await resp.json() as SearchClaimHeadlinesResponse;
+  }
+
+  async verifyClaimPhysical(req: VerifyClaimPhysicalRequest, options?: NewsServiceCallOptions): Promise<VerifyClaimPhysicalResponse> {
+    let path = "/api/news/v1/verify-claim-physical";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as VerifyClaimPhysicalResponse;
   }
 
   async searchHeadlines(req: SearchHeadlinesRequest, options?: NewsServiceCallOptions): Promise<SearchHeadlinesResponse> {

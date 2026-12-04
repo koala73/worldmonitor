@@ -316,4 +316,58 @@ describe('verify_claim MCP tool', () => {
   it('found and not-found results from the digest validate against the advertised outputSchema', async () => {
     await assertAdvertisedShape(['Trump strikes diesel deal with Putin', 'Mars colony declares independence from Earth']);
   });
+
+  it('omits physical verification by default and returns schema-valid physical corroboration when include_physical is true', async () => {
+    const baseResult = await callTool({ claim: 'Trump strikes diesel deal with Putin' });
+    assert.equal(baseResult.physical, undefined, 'default verify_claim calls must omit physical');
+
+    const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    }));
+    const publicTool = (await listed.json()).result.tools.find((t) => t.name === 'verify_claim');
+    const validateAdvertised = new Ajv2020({
+      allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
+    }).compile(publicTool.outputSchema);
+
+    const { deps } = makeProDeps();
+    const response = await mcpHandler(
+      proReq('POST', callBody('verify_claim', {
+        claim: 'Refinery fire near Strait of Hormuz',
+        include_physical: true,
+        lat: 26.56,
+        lon: 56.25,
+        media_urls: ['https://cdn.example.org/clip.jpg?utm_source=x'],
+      })),
+      deps,
+    );
+    const envelope = await response.json();
+    const structured = envelope.result?.structuredContent;
+    assert.ok(structured, 'structuredContent must be present');
+    assert.ok(structured.physical, 'include_physical: true must return physical block');
+    assert.ok(
+      validateAdvertised(structured),
+      `physical validation: ${(validateAdvertised.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ')}`,
+    );
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(structured), 'utf8') < 65536,
+      'verify_claim with include_physical must stay under _outputBudgetBytes',
+    );
+    assert.equal(structured.physical.verdictTrace.locationAbstained, false);
+
+    // Rejects invalid coordinate pairs and SSRF URLs when include_physical is true.
+    const invalidCoord = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      lat: 26.56,
+    });
+    assert.match(String(invalidCoord.error), /lon/i);
+
+    const ssrfMedia = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      media_urls: ['https://169.254.169.254/latest/meta-data'],
+    });
+    assert.match(String(ssrfMedia.error), /media_urls/i);
+  });
 });

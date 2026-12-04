@@ -147,10 +147,12 @@ export async function computePointPasses(
  * AbortSignal or fetch throws "Cannot perform I/O on behalf of a different request". A transport
  * per request keeps every search inside the request that started it.
  */
-const createArchiveFetch = (): FetchLike => (input, init = {}) => {
+export const createArchiveFetch = (
+  baseFetch: FetchLike = (...args) => globalThis.fetch(...args),
+): FetchLike => (input, init = {}) => {
   const headers = new Headers(init.headers);
   headers.set('User-Agent', USER_AGENT);
-  return globalThis.fetch(input, { ...init, headers });
+  return baseFetch(input, { ...init, headers });
 };
 
 export const pointPassesCacheKey = (point: GeoPoint) => `orbital:point-passes:v1:${point.lat.toFixed(2)}:${point.lon.toFixed(2)}`;
