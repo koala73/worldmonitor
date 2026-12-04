@@ -537,6 +537,7 @@ export class PanelLayoutManager implements AppModule {
   private addPanelLabelEl: HTMLSpanElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
+  private analystMobileStripPlaceholder: HTMLElement | null = null;
   private analystHudInitGeneration = 0;
   private analystHudOpenEpoch = 0;
   private analystHudReadyPromise: Promise<AnalystFloatingHud | null> | null = null;
@@ -957,6 +958,8 @@ export class PanelLayoutManager implements AppModule {
     const generation = ++this.analystHudInitGeneration;
     this.analystHudOpenEpoch += 1;
     this.analystHudReadyPromise = null;
+    this.analystMobileStripPlaceholder?.remove();
+    this.analystMobileStripPlaceholder = null;
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
     if (this.boundOpenAnalystHandler) {
@@ -964,9 +967,41 @@ export class PanelLayoutManager implements AppModule {
       this.boundOpenAnalystHandler = null;
     }
 
+    // Reserve the 45px mobile briefing strip slot before first paint so
+    // lazy-loading AnalystFloatingHud never shifts #panelsGrid on mobile
+    // (CLS budget < 0.01). On desktop (> 768px) .analyst-mobile-strip is
+    // display:none so the reservation takes zero layout space.
+    const placeholder = document.createElement('div');
+    placeholder.className = 'analyst-mobile-strip';
+    placeholder.setAttribute('aria-hidden', 'true');
+    placeholder.dataset.analystMobileStripPlaceholder = 'true';
+    const placeholderInner = document.createElement('div');
+    placeholderInner.className = 'analyst-mobile-strip-btn';
+    placeholderInner.setAttribute('aria-hidden', 'true');
+    placeholder.appendChild(placeholderInner);
+    const initialPanelsGrid = this.ctx.container.querySelector('#panelsGrid');
+    const initialHeader = this.ctx.container.querySelector('.header');
+    if (initialPanelsGrid) {
+      initialPanelsGrid.insertAdjacentElement('beforebegin', placeholder);
+      this.analystMobileStripPlaceholder = placeholder;
+    } else if (initialHeader) {
+      initialHeader.insertAdjacentElement('afterend', placeholder);
+      this.analystMobileStripPlaceholder = placeholder;
+    }
+
+    const clearPlaceholder = (): void => {
+      placeholder.remove();
+      if (this.analystMobileStripPlaceholder === placeholder) {
+        this.analystMobileStripPlaceholder = null;
+      }
+    };
+
     this.analystHudReadyPromise = import('@/components/AnalystFloatingHud')
       .then(({ AnalystFloatingHud }) => {
-        if (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration) return null;
+        if (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration) {
+          clearPlaceholder();
+          return null;
+        }
         const hud = new AnalystFloatingHud({
           getVariant: () => SITE_VARIANT,
           isPro: () => hasPremiumAccess(getAuthState()),
@@ -1006,14 +1041,21 @@ export class PanelLayoutManager implements AppModule {
         });
         this.analystFloatingHud = hud;
 
-        const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
-        const header = this.ctx.container.querySelector('.header');
-        if (panelsGrid) {
-          // Mount directly below #mapSection on phones so the live map and first-visit
-          // mobile mission sheet keep their exact vertical geometry without overlap.
-          panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
-        } else if (header) {
-          header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+        if (placeholder.isConnected) {
+          placeholder.replaceWith(hud.getMobileStripElement());
+          if (this.analystMobileStripPlaceholder === placeholder) {
+            this.analystMobileStripPlaceholder = null;
+          }
+        } else {
+          const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
+          const header = this.ctx.container.querySelector('.header');
+          if (panelsGrid) {
+            // Mount directly below #mapSection on phones so the live map and first-visit
+            // mobile mission sheet keep their exact vertical geometry without overlap.
+            panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
+          } else if (header) {
+            header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+          }
         }
         this.ctx.container.append(
           hud.getDockElement(),
@@ -1023,6 +1065,7 @@ export class PanelLayoutManager implements AppModule {
         return hud;
       })
       .catch((err) => {
+        clearPlaceholder();
         console.warn('[AnalystFloatingHud] Failed to initialize:', err);
         return null;
       });
@@ -1426,6 +1469,8 @@ export class PanelLayoutManager implements AppModule {
     this.analystHudInitGeneration += 1;
     this.analystHudOpenEpoch += 1;
     this.analystHudReadyPromise = null;
+    this.analystMobileStripPlaceholder?.remove();
+    this.analystMobileStripPlaceholder = null;
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
     this.mobileMapCollapseBtn = null;
