@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { afterEach, before, describe, it, mock } from 'node:test';
+import { build } from 'esbuild';
+import { Window } from 'happy-dom';
+import {
+  CANONICAL_API_BASE,
+  resolveDashboardCheckoutFallbackUrl,
+  resolveProApiBase,
+  resolveProCheckoutFallbackUrl,
+} from '../shared/checkout-api-origin';
+
+describe('shared/checkout-api-origin', () => {
+  it('routes /pro same-origin on hosted WorldMonitor subdomains and Vercel previews', () => {
+    for (const origin of [
+      'https://www.worldmonitor.app',
+      'https://app.worldmonitor.app',
+      'https://tech.worldmonitor.app',
+      'https://finance.worldmonitor.app',
+      'https://commodity.worldmonitor.app',
+      'https://happy.worldmonitor.app',
+      'https://energy.worldmonitor.app',
+      'https://worldmonitor-git-fix-pro.vercel.app',
+    ]) {
+      const apiBase = resolveProApiBase(`${origin}/pro#pricing`);
+      assert.equal(apiBase, `${origin}/api`);
+      assert.equal(
+        resolveProCheckoutFallbackUrl(apiBase),
+        `${CANONICAL_API_BASE}/create-checkout`,
+      );
+      assert.equal(
+        resolveDashboardCheckoutFallbackUrl(false, `${origin}/dashboard`),
+        `${origin}/api/create-checkout`,
+      );
+    }
+  });
+
+  it('never routes POSTs same-origin on bare apex worldmonitor.app (301 redirect)', () => {
+    assert.equal(resolveProApiBase('https://worldmonitor.app/pro'), CANONICAL_API_BASE);
+    assert.equal(resolveDashboardCheckoutFallbackUrl(false, 'https://worldmonitor.app/'), undefined);
+  });
+
+  it('returns undefined fallback when primary is already api.worldmonitor.app', () => {
+    const apiBase = resolveProApiBase('https://api.worldmonitor.app/pro');
+    assert.equal(apiBase, CANONICAL_API_BASE);
+    assert.equal(resolveProCheckoutFallbackUrl(apiBase), undefined);
+    assert.equal(resolveDashboardCheckoutFallbackUrl(false, 'https://api.worldmonitor.app/'), undefined);
+  });
+
+  it('falls back to canonical API base on local dev, non-HTTPS, custom ports, and untrusted hosts', () => {
+    for (const href of [
+      'http://localhost:5173/pro',
+      'http://www.worldmonitor.app/pro',
+      'https://www.worldmonitor.app:8443/pro',
+      'https://evil-worldmonitor.app/pro',
+      'https://worldmonitor.app.evil.com/pro',
+      'https://sub.preview.vercel.app/pro',
+      'not-a-valid-url',
+      '',
+    ]) {
+      assert.equal(resolveProApiBase(href), CANONICAL_API_BASE, `expected canonical for ${href}`);
+      assert.equal(resolveDashboardCheckoutFallbackUrl(false, href), undefined, `expected undefined fallback for ${href}`);
+    }
+  });
+
+  it('disables dashboard same-origin fallback in desktop runtime', () => {
+    assert.equal(
+      resolveDashboardCheckoutFallbackUrl(true, 'https://www.worldmonitor.app/dashboard'),
+      undefined,
+    );
+  });
+});
+
+describe('/pro checkout same-origin routing, failover, and upstream telemetry', () => {
+  let moduleUrl: string;
+  let browser: Window;
+  const originalGlobals = new Map<string, PropertyDescriptor | undefined>();
+
+  before(async () => {
+    const result = await build({
+      entryPoints: ['pro-test/src/services/checkout.ts'],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      plugins: [{
+        name: 'checkout-origin-fixtures',
+        setup(builder) {
+          builder.onResolve({ filter: /^(\.\/clerk|@sentry\/react)$/ }, (args) => ({
+            path: args.path,
+            namespace: 'fixture',
+          }));
+          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
+            contents: args.path === './clerk'
+              ? `export class SiteDataBlockedError extends Error { name = 'SiteDataBlockedError'; }
+                 export const SITE_DATA_BLOCKED_MESSAGE = 'site data blocked';
+                 export const ensureClerk = () => globalThis.__checkoutOriginFixture.clerk();
+                 export const setAuthReturnUrls = () => {};
+                 export const registerSignUpEscapeFunnel = () => {};`
+              : `export const captureException = (...args) => { globalThis.__checkoutOriginFixture.exceptions.push(args); };
+                 export const captureMessage = (...args) => { globalThis.__checkoutOriginFixture.messages.push(args); };`,
+          }));
+        },
+      }],
+    });
+    moduleUrl = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`;
+  });
+
+  afterEach(async () => {
+    mock.timers.reset();
+    await browser?.happyDOM.abort();
+    mock.restoreAll();
+    for (const [key, descriptor] of originalGlobals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    originalGlobals.clear();
+  });
+
+  async function setupProCheckout(options: {
+    href?: string;
+    onFetch: (url: string, init: RequestInit) => Promise<Response>;
+  }) {
+    mock.method(console, 'error', () => {});
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const href = options.href ?? 'https://www.worldmonitor.app/pro#pricing';
+    browser = new Window({ url: href });
+    const navigations: string[] = [];
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const messages: unknown[][] = [];
+    const exceptions: unknown[][] = [];
+
+    const globals: Record<string, unknown> = {
+      document: browser.document,
+      requestAnimationFrame: (callback: () => void) => { callback(); return 1; },
+      window: {
+        innerWidth: 1280,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        location: { href, assign: (url: string) => navigations.push(url) },
+        sessionStorage: browser.sessionStorage,
+        setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+        clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+        setInterval: browser.setInterval.bind(browser),
+        clearInterval: browser.clearInterval.bind(browser),
+      },
+      fetch: async (url: string, init: RequestInit) => {
+        requests.push({ url, init });
+        return options.onFetch(url, init);
+      },
+      __checkoutOriginFixture: {
+        messages,
+        exceptions,
+        clerk: async () => ({
+          user: { id: 'user_test' },
+          session: { getToken: async () => 'synthetic-token' },
+          openSignIn: () => {},
+          openSignUp: () => {},
+        }),
+      },
+    };
+    for (const [key, value] of Object.entries(globals)) {
+      originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    const checkout = await import(`${moduleUrl}#${Math.random()}`);
+    return { checkout, navigations, requests, messages, exceptions };
+  }
+
+  it('sends create-checkout same-origin on https://www.worldmonitor.app/pro', async () => {
+    const f = await setupProCheckout({
+      onFetch: async () => Response.json({ checkout_url: 'https://checkout.dodopayments.com/same-origin' }),
+    });
+    assert.equal(await f.checkout.startCheckout('synthetic-product'), true);
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.requests[0]!.url, 'https://www.worldmonitor.app/api/create-checkout');
+    assert.deepEqual(f.navigations, ['https://checkout.dodopayments.com/same-origin']);
+  });
+
+  it('fails over from www.worldmonitor.app to api.worldmonitor.app on 403 with the same Idempotency-Key', async () => {
+    const f = await setupProCheckout({
+      onFetch: async (url) => {
+        if (url === 'https://www.worldmonitor.app/api/create-checkout') {
+          return new Response('<html>blocked</html>', { status: 403 });
+        }
+        return Response.json({ checkout_url: 'https://checkout.dodopayments.com/fallback-ok' });
+      },
+    });
+    assert.equal(await f.checkout.startCheckout('synthetic-product'), true);
+    assert.deepEqual(
+      f.requests.map((r) => r.url),
+      [
+        'https://www.worldmonitor.app/api/create-checkout',
+        'https://api.worldmonitor.app/api/create-checkout',
+      ],
+    );
+    const key0 = (f.requests[0]!.init.headers as Record<string, string>)['Idempotency-Key'];
+    const key1 = (f.requests[1]!.init.headers as Record<string, string>)['Idempotency-Key'];
+    assert.ok(key0);
+    assert.equal(key1, key0);
+    assert.deepEqual(f.navigations, ['https://checkout.dodopayments.com/fallback-ok']);
+  });
+
+  it('captures upstream headers and redacted body snippet in Sentry when both hosts return non-JSON 403', async () => {
+    const f = await setupProCheckout({
+      onFetch: async (url) => {
+        const resp = new Response(
+          '<html>Access denied {"anonymous_claim_token":"secret_tok_123"}</html>',
+          {
+            status: 403,
+            headers: {
+              'cf-ray': '9abc123-SIN',
+              server: 'cloudflare',
+              'x-vercel-id': 'sin1::edge-1',
+            },
+          },
+        );
+        Object.defineProperty(resp, 'url', { value: url });
+        return resp;
+      },
+    });
+    assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
+    assert.equal(f.requests.length, 2);
+    assert.equal(f.messages.length, 1);
+    const [msg, opts] = f.messages[0] as [string, { extra: Record<string, unknown> }];
+    assert.equal(msg, 'Checkout edge error: 403');
+    assert.equal(opts.extra.cfRay, '9abc123-SIN');
+    assert.equal(opts.extra.server, 'cloudflare');
+    assert.equal(opts.extra.vercelId, 'sin1::edge-1');
+    assert.equal(opts.extra.responseHost, 'api.worldmonitor.app');
+    assert.match(String(opts.extra.bodySnippet), /Access denied/);
+    assert.doesNotMatch(String(opts.extra.bodySnippet), /secret_tok_123/);
+  });
+});

@@ -66,6 +66,7 @@ import {
   parseCheckoutContext,
   resolveCheckoutContext,
 } from '../../shared/checkout-attribution';
+import { resolveDashboardCheckoutFallbackUrl } from '../../shared/checkout-api-origin';
 import { showDuplicateSubscriptionDialog } from './checkout-duplicate-dialog';
 import { showCheckoutConfirmDialog } from './checkout-dialog-factory';
 import { extractBillingErrorKind } from './_billing-error';
@@ -775,6 +776,7 @@ export async function startCheckout(
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
       url: '/api/create-checkout',
+      fallbackUrl: resolveDashboardCheckoutFallbackUrl(desktopRuntime),
       token,
       payload: {
         productId,

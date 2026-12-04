@@ -302,6 +302,102 @@ describe('postCreateCheckout transport', () => {
   });
 });
 
+describe('postCreateCheckout cross-host fallbackUrl', () => {
+  const FALLBACK_ARGS = {
+    url: 'https://www.worldmonitor.app/api/create-checkout',
+    fallbackUrl: 'https://api.worldmonitor.app/api/create-checkout',
+    token: 'tok_abc',
+    payload: { productId: 'pdt_api_starter' },
+  };
+
+  it('fails over immediately on HTTP 403 to fallbackUrl with the same Idempotency-Key', async () => {
+    const blocked = new Response('<html>403 Forbidden</html>', { status: 403 });
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([{ response: blocked }, { response: good }]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [], 'host-specific 403 failover must not pay the 1.5s retry delay');
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+    assert.equal(headerOf(calls[0]!.init, 'Idempotency-Key'), 'test-key-1');
+    assert.equal(headerOf(calls[1]!.init, 'Idempotency-Key'), 'test-key-1');
+    assert.equal(String(calls[1]!.init.body), String(calls[0]!.init.body));
+  });
+
+  it('fails over immediately on a fast network failure to fallbackUrl with the same Idempotency-Key', async () => {
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([
+      { throws: new TypeError('Failed to fetch') },
+      { response: good },
+    ]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [], 'fast network block failover must switch hosts immediately');
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+    assert.equal(headerOf(calls[1]!.init, 'Idempotency-Key'), headerOf(calls[0]!.init, 'Idempotency-Key'));
+  });
+
+  it('fails over after the standard delay on transient 502 with the same Idempotency-Key', async () => {
+    const bad = new Response('<html>502</html>', { status: 502 });
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([{ response: bad }, { response: good }]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [CHECKOUT_RETRY_DELAY_MS]);
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+  });
+
+  it('does NOT fail over on non-retryable application statuses (400/401/409/500)', async () => {
+    for (const status of [400, 401, 409, 500]) {
+      const reply = new Response('{}', { status });
+      const { deps, calls, delays } = makeDeps([{ response: reply }]);
+      const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+      assert.equal(resp.status, status);
+      assert.equal(calls.length, 1, `status ${status} must not fail over`);
+      assert.deepEqual(delays, []);
+    }
+  });
+
+  it('does NOT fail over on TimeoutError or AbortError', async () => {
+    for (const name of ['TimeoutError', 'AbortError']) {
+      const err = new DOMException('timed out', name);
+      const { deps, calls, delays } = makeDeps([{ throws: err }]);
+      await assert.rejects(() => postCreateCheckout(deps, FALLBACK_ARGS), (caught: unknown) => {
+        assert.equal((caught as DOMException).name, name);
+        return true;
+      });
+      assert.equal(calls.length, 1);
+      assert.deepEqual(delays, []);
+    }
+  });
+
+  it('ignores fallbackUrl when it matches the primary url', async () => {
+    const blocked = new Response('forbidden', { status: 403 });
+    const { deps, calls, delays } = makeDeps([{ response: blocked }]);
+    const resp = await postCreateCheckout(deps, {
+      ...FALLBACK_ARGS,
+      fallbackUrl: FALLBACK_ARGS.url,
+    });
+    assert.equal(resp.status, 403);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(delays, []);
+  });
+});
+
 /**
  * WORLDMONITOR-109: Chrome Mobile 101 (and the other Baseline-2024 gaps) has
  * AbortSignal but not AbortSignal.timeout, and calling timeout() throws

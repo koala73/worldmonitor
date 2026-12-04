@@ -31,14 +31,14 @@ interface Tier {
   annualProductId?: string;
 }
 
-const CATALOG_API = 'https://api.worldmonitor.app/api/product-catalog';
+import { resolveProApiBase } from '../../../shared/checkout-api-origin';
 
 function usePricingData(): Tier[] {
   const [tiers, setTiers] = useState<Tier[]>(fallbackTiers as Tier[]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(CATALOG_API, { signal: createTimeoutSignal(5000) })
+    fetch(`${resolveProApiBase()}/product-catalog`, { signal: createTimeoutSignal(5000) })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (!cancelled && data?.tiers?.length) {
