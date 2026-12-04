@@ -380,8 +380,10 @@ const EXPORT_REDACTED_FIELDS = new Set([
  * Left out entirely. Raw payment-provider payloads duplicate the summary
  * fields beside them. `refereeEmail` is the address of the person who used the
  * account's referral link, a third party's data, not the downloader's.
+ * `payload` is a queued email's rendered copy, kept for a send retry; it holds
+ * a signed one-click unsubscribe link that works for anyone who has the file.
  */
-const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail"]);
+const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail", "payload"]);
 
 export function redactExportRow(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -409,11 +411,40 @@ const accountExportValidator = v.object({
   truncatedTables: v.array(v.string()),
 });
 
+/**
+ * The export is collected one section per query, so each section gets a
+ * transaction's own read limits and no single query reads every table. Each
+ * section reads at most a few tables, each capped at the row limit.
+ */
+const ACCOUNT_EXPORT_SECTIONS = [
+  ...PERSONAL_DELETE_TABLES,
+  "followedCountries",
+  "customers",
+  "subscriptions",
+  "paymentEvents",
+  "deletedSubscriptionCustomers",
+  "businessProGrants",
+  "companyMonitoring",
+  "emailKeyed",
+] as const;
+type AccountExportSection = (typeof ACCOUNT_EXPORT_SECTIONS)[number];
+
+/**
+ * Largest file the export returns, in UTF-8 bytes of its JSON. Convex caps a
+ * function's return value at 16 MiB; the rest is headroom for the envelope.
+ */
+export const ACCOUNT_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
+
 export const collectAccountExport = internalQuery({
-  args: { userId: v.string(), verifiedEmail: v.optional(v.string()) },
+  args: {
+    userId: v.string(),
+    verifiedEmail: v.optional(v.string()),
+    section: v.union(...ACCOUNT_EXPORT_SECTIONS.map((name) => v.literal(name))),
+  },
   returns: accountExportValidator,
   handler: async (ctx, args): Promise<AccountExportTables> => {
     const limit = ACCOUNT_EXPORT_ROWS_PER_TABLE;
+    const userId = args.userId;
     const tables: Record<string, Array<Record<string, unknown>>> = {};
     const truncatedTables: string[] = [];
     const add = (table: string, rows: Array<Record<string, unknown>>) => {
@@ -421,73 +452,149 @@ export const collectAccountExport = internalQuery({
       tables[table] = rows.map(redactExportRow);
       if (rows.length >= limit) truncatedTables.push(table);
     };
-
-    for (const table of PERSONAL_DELETE_TABLES) {
-      add(table, await takePersonalRows(ctx, table, args.userId, limit));
-    }
-    // Tables the deletion engine handles in their own phases.
-    add("followedCountries", await ctx.db.query("followedCountries")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId)).take(limit));
-    add("customers", await ctx.db.query("customers")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
-    const subscriptions = await ctx.db.query("subscriptions")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit);
-    add("subscriptions", subscriptions);
-    add("paymentEvents", await ctx.db.query("paymentEvents")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
-    add("deletedSubscriptionCustomers", await ctx.db.query("deletedSubscriptionCustomers")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).take(limit));
-
-    // Rows keyed by the account's subscriptions rather than its user id.
-    const presentations: Array<Record<string, unknown>> = [];
-    const dunning: Array<Record<string, unknown>> = [];
-    const grants = new Map<string, Record<string, unknown>>();
-    for (const subscription of subscriptions) {
-      presentations.push(...await ctx.db.query("proActivationPresentations")
-        .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription._id))
-        .take(limit - presentations.length));
-      dunning.push(...await ctx.db.query("dunningEmails")
-        .withIndex("by_sub_step_episode", (q) => q.eq("dodoSubscriptionId", subscription.dodoSubscriptionId))
-        .take(limit - dunning.length));
-      for (const grant of await ctx.db.query("businessProGrants")
-        .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", subscription.dodoSubscriptionId))
-        .take(limit)) grants.set(grant._id, grant);
-    }
-    add("proActivationPresentations", presentations);
-    add("dunningEmails", dunning);
-    for (const grant of await ctx.db.query("businessProGrants")
-      .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", args.userId))
-      .take(limit)) grants.set(grant._id, grant);
-
-    const companyAccounts = await ctx.db.query("companyMonitoringAccounts")
-      .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", args.userId)).take(limit);
-    add("companyMonitoringAccounts", companyAccounts);
-    const companies: Array<Record<string, unknown>> = [];
-    for (const account of companyAccounts) {
-      companies.push(...await ctx.db.query("companyMonitoringCompanies")
-        .withIndex("by_account_companyId", (q) => q.eq("ownerAccountId", account.logicalAccountId))
-        .take(limit - companies.length));
-    }
-    add("companyMonitoringCompanies", companies);
-
+    const subscriptionsOf = () => ctx.db.query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit);
     // Email-keyed rows only on a verified address, the same rule erasure uses:
     // a profile address alone could match a third party's waitlist row.
     const email = args.verifiedEmail ? normalizeVerifiedEmail(args.verifiedEmail) : undefined;
-    if (email) {
-      add("registrations", await ctx.db.query("registrations")
-        .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
-      add("contactMessages", await ctx.db.query("contactMessages")
-        .withIndex("by_normalized_email_received", (q) => q.eq("normalizedEmail", email)).take(limit));
-      add("emailSuppressions", await ctx.db.query("emailSuppressions")
-        .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
-      for (const grant of await ctx.db.query("businessProGrants")
-        .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
-        .take(limit)) grants.set(grant._id, grant);
+    const section = args.section as AccountExportSection;
+
+    switch (section) {
+      case "followedCountries":
+        add(section, await ctx.db.query("followedCountries")
+          .withIndex("by_user", (q) => q.eq("userId", userId)).take(limit));
+        break;
+      case "customers":
+        add(section, await ctx.db.query("customers")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
+        break;
+      case "subscriptions": {
+        // Rows keyed by the account's subscriptions rather than its user id.
+        const subscriptions = await subscriptionsOf();
+        add("subscriptions", subscriptions);
+        const presentations: Array<Record<string, unknown>> = [];
+        const dunning: Array<Record<string, unknown>> = [];
+        for (const subscription of subscriptions) {
+          if (presentations.length < limit) {
+            presentations.push(...await ctx.db.query("proActivationPresentations")
+              .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription._id))
+              .take(limit - presentations.length));
+          }
+          if (dunning.length < limit) {
+            dunning.push(...await ctx.db.query("dunningEmails")
+              .withIndex("by_sub_step_episode", (q) => q.eq("dodoSubscriptionId", subscription.dodoSubscriptionId))
+              .take(limit - dunning.length));
+          }
+        }
+        add("proActivationPresentations", presentations);
+        add("dunningEmails", dunning);
+        break;
+      }
+      case "paymentEvents":
+        add(section, await ctx.db.query("paymentEvents")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
+        break;
+      case "deletedSubscriptionCustomers":
+        add(section, await ctx.db.query("deletedSubscriptionCustomers")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).take(limit));
+        break;
+      case "businessProGrants": {
+        const grants = new Map<string, Record<string, unknown>>();
+        const collect = (rows: Array<Doc<"businessProGrants">>) => {
+          for (const grant of rows) if (grants.size < limit) grants.set(grant._id, grant);
+        };
+        for (const subscription of await subscriptionsOf()) {
+          if (grants.size >= limit) break;
+          collect(await ctx.db.query("businessProGrants")
+            .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", subscription.dodoSubscriptionId))
+            .take(limit - grants.size));
+        }
+        collect(await ctx.db.query("businessProGrants")
+          .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
+          .take(limit));
+        if (email) {
+          // A grant accepted by another account keeps the address it was sent
+          // to, which its holder may have since given up: it is theirs, not
+          // this account's (the same rule erasure applies to Enterprise seats).
+          collect((await ctx.db.query("businessProGrants")
+            .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
+            .take(limit))
+            .filter((grant) => !grant.inviteeUserId || grant.inviteeUserId === userId));
+        }
+        add(section, [...grants.values()]);
+        break;
+      }
+      case "companyMonitoring": {
+        const companyAccounts = await ctx.db.query("companyMonitoringAccounts")
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", userId)).take(limit);
+        add("companyMonitoringAccounts", companyAccounts);
+        const companies: Array<Record<string, unknown>> = [];
+        for (const account of companyAccounts) {
+          if (companies.length >= limit) break;
+          companies.push(...await ctx.db.query("companyMonitoringCompanies")
+            .withIndex("by_account_companyId", (q) => q.eq("ownerAccountId", account.logicalAccountId))
+            .take(limit - companies.length));
+        }
+        add("companyMonitoringCompanies", companies);
+        break;
+      }
+      case "emailKeyed":
+        if (!email) break;
+        add("registrations", await ctx.db.query("registrations")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("contactMessages", await ctx.db.query("contactMessages")
+          .withIndex("by_normalized_email_received", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("emailSuppressions", await ctx.db.query("emailSuppressions")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        // Pending Enterprise invitations hold only the address; a row bound to
+        // another account is that account's seat (same rule as erasure).
+        add("enterpriseMembers", (await ctx.db.query("enterpriseMembers")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .take(limit))
+          .filter((row) => !row.userId || row.userId === userId));
+        break;
+      default:
+        add(section, await takePersonalRows(ctx, section, userId, limit));
     }
-    add("businessProGrants", [...grants.values()].slice(0, limit));
     return { tables, truncatedTables };
   },
 });
+
+/**
+ * Merge per-section results into one file. Rows of a table found by more than
+ * one section (Enterprise memberships by user id and invitations by address)
+ * are kept once. A section that would take the file past `maxBytes` is left
+ * out and its tables reported, so a large account still gets a file.
+ */
+export function assembleAccountExport(
+  sections: AccountExportTables[],
+  maxBytes: number = ACCOUNT_EXPORT_MAX_BYTES,
+): AccountExportTables & { oversizeTables: string[] } {
+  const encoder = new TextEncoder();
+  const tables: Record<string, Array<Record<string, unknown>>> = {};
+  const truncated = new Set<string>();
+  const oversize: string[] = [];
+  let bytes = 0;
+  for (const section of sections) {
+    const size = encoder.encode(JSON.stringify(section.tables)).length;
+    if (bytes + size > maxBytes) {
+      oversize.push(...Object.keys(section.tables));
+      continue;
+    }
+    bytes += size;
+    for (const [table, rows] of Object.entries(section.tables)) {
+      const merged = tables[table] ?? [];
+      const seen = new Set(merged.map((row) => row._id));
+      for (const row of rows) {
+        if (row._id !== undefined && seen.has(row._id)) continue;
+        merged.push(row);
+      }
+      tables[table] = merged;
+    }
+    for (const table of section.truncatedTables) truncated.add(table);
+  }
+  return { tables, truncatedTables: [...truncated], oversizeTables: oversize };
+}
 
 /**
  * Self-serve copy of the account's stored data (GDPR Article 15/20). Server
@@ -512,9 +619,13 @@ export const exportOwnAccountData = action({
     const identity = await ctx.auth.getUserIdentity();
     const tokenEmail = typeof identity?.email === "string" ? identity.email.trim() : "";
     const verifiedEmail = identity?.emailVerified === true && tokenEmail ? tokenEmail : undefined;
-    const data: AccountExportTables = await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
-      userId, verifiedEmail,
-    });
+    const sections: AccountExportTables[] = [];
+    for (const section of ACCOUNT_EXPORT_SECTIONS) {
+      sections.push(await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
+        userId, verifiedEmail, section,
+      }));
+    }
+    const data = assembleAccountExport(sections);
     const notes = [
       "This file holds the account data World Monitor stores in its database. Credential values (key hashes, tokens, webhook secrets, push keys) are replaced with [redacted credential].",
       "Server logs, error reports and product analytics are kept by the subprocessors listed in the World Monitor Privacy Policy for limited periods and are not included. Write to support@worldmonitor.app from your account email to request them.",
@@ -522,6 +633,9 @@ export const exportOwnAccountData = action({
     ];
     if (!verifiedEmail) {
       notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");
+    }
+    if (data.oversizeTables.length > 0) {
+      notes.push(`These tables were left out because the file reached its size limit: ${data.oversizeTables.join(", ")}. Write to support@worldmonitor.app from your account email to request them.`);
     }
     if (data.truncatedTables.length > 0) {
       notes.push(`These tables reached the export limit of ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and may hold more: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);

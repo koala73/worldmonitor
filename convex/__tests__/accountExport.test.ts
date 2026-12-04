@@ -8,6 +8,7 @@ import {
 } from "./companyMonitoring.helpers";
 import {
   ACCOUNT_EXPORT_ROWS_PER_TABLE,
+  assembleAccountExport,
   redactExportRow,
 } from "../accountDeletion/erase";
 
@@ -201,6 +202,80 @@ describe("self-serve account export", () => {
     expect(result.notes.some((note) => note.includes("userApiKeys"))).toBe(true);
   });
 
+  test("leaves out a Business grant another account accepted at the same address", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      // The address was USER_A's earlier holder's; USER_B accepted under it.
+      await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_previous", ownerUserId: "user_owner", inviteeEmail: USER_A.email,
+        domain: "example.com", status: "accepted", inviteeUserId: USER_B.subject, createdAt: now, expiresAt: now + 1,
+      });
+      await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_pending", ownerUserId: "user_owner", inviteeEmail: USER_A.email,
+        domain: "example.com", status: "pending", createdAt: now, expiresAt: now + 1,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.businessProGrants).toHaveLength(1);
+    expect(result.tables.businessProGrants[0].businessSubscriptionId).toBe("sub_pending");
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(USER_B.subject);
+    expect(serialized).not.toContain("sub_previous");
+  });
+
+  test("includes pending Enterprise invitations sent to the verified address, once each", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const accountId = await ctx.db.insert("enterpriseAccounts", {
+        name: "Acme", contractStart: now, contractEnd: now + 1, dailyRequestAllowance: 1, perMinuteBurst: 1,
+        monthlyInputTokens: 1, monthlyOutputTokens: 1, overagePerThousandRequestsUsd: 0,
+        overagePerMillionInputTokensUsd: 0, overagePerMillionOutputTokensUsd: 0, breakerMultiple: 1, seatCap: 5,
+        allowedProviders: [], createdAt: now, updatedAt: now,
+      });
+      await ctx.db.insert("enterpriseMembers", {
+        accountId, email: USER_A.email, status: "pending", role: "member", invitedAt: now, updatedAt: now,
+      });
+      // Accepted by this account: found by user id and by address, listed once.
+      await ctx.db.insert("enterpriseMembers", {
+        accountId, userId: USER_A.subject, email: USER_A.email, status: "active", role: "member", updatedAt: now,
+      });
+      // A seat another account holds under this address.
+      await ctx.db.insert("enterpriseMembers", {
+        accountId, userId: USER_B.subject, email: USER_A.email, status: "active", role: "admin", updatedAt: now,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.enterpriseMembers.map((row) => row.status).sort()).toEqual(["active", "pending"]);
+    expect(JSON.stringify(result)).not.toContain(USER_B.subject);
+  });
+
+  test("leaves out a queued email's rendered copy and its unsubscribe link", async () => {
+    const t = makeT();
+    const now = Date.now();
+    const unsubscribeUrl = "https://example.convex.site/email/unsubscribe?t=v1.secret.sig";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEmails", {
+        userId: USER_A.subject, stage: "s1", status: "held", claimedAt: now,
+        payload: {
+          to: USER_A.email, subject: "Welcome", html: `<a href="${unsubscribeUrl}">Unsubscribe</a>`,
+          text: `Unsubscribe: ${unsubscribeUrl}`, unsubscribeUrl,
+        },
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.lifecycleEmails).toHaveLength(1);
+    expect(result.tables.lifecycleEmails[0].stage).toBe("s1");
+    expect(JSON.stringify(result)).not.toContain("/email/unsubscribe");
+  });
+
   test("requires a signed-in caller", async () => {
     const t = makeT();
     await expect(t.action(api.accountDeletion.erase.exportOwnAccountData, {})).rejects.toThrow(/AUTH_REQUIRED/);
@@ -227,5 +302,22 @@ describe("redactExportRow", () => {
       label: "kept",
       token: null,
     });
+  });
+});
+
+describe("assembleAccountExport", () => {
+  test("reports a section that would pass the size limit instead of failing the export", () => {
+    const small = { tables: { userPreferences: [{ _id: "p1", theme: "dark" }] }, truncatedTables: [] };
+    const large = { tables: { paymentEvents: [{ _id: "e1", note: "x".repeat(200) }] }, truncatedTables: ["paymentEvents"] };
+    const result = assembleAccountExport([small, large], 150);
+    expect(Object.keys(result.tables)).toEqual(["userPreferences"]);
+    expect(result.oversizeTables).toEqual(["paymentEvents"]);
+    expect(result.truncatedTables).toEqual([]);
+  });
+
+  test("keeps a row found by two sections once", () => {
+    const byUser = { tables: { enterpriseMembers: [{ _id: "m1" }] }, truncatedTables: [] };
+    const byEmail = { tables: { enterpriseMembers: [{ _id: "m1" }, { _id: "m2" }] }, truncatedTables: [] };
+    expect(assembleAccountExport([byUser, byEmail]).tables.enterpriseMembers.map((row) => row._id)).toEqual(["m1", "m2"]);
   });
 });
