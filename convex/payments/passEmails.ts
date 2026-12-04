@@ -187,8 +187,8 @@ export const sendPassPurchaseEmails = internalAction({
 
 /**
  * Whether the pass that ends at `accessUntil` is still what ends the user's
- * Pro, and where to send the reminder: the account's address now (it can have
- * changed since the purchase), else the address booked with the reminder.
+ * Pro, and where to send the reminder: the address booked at purchase, unless
+ * the account's address was confirmed after it (the user changed it since).
  */
 export const passReminderState = internalQuery({
   args: {
@@ -196,6 +196,7 @@ export const passReminderState = internalQuery({
     grantsPlanKey: v.string(),
     accessUntil: v.number(),
     fallbackEmail: v.optional(v.string()),
+    fallbackVerifiedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     if (await billingDeletionForUser(ctx, args.userId)) return { send: false as const };
@@ -224,7 +225,10 @@ export const passReminderState = internalQuery({
     if (continues) return { send: false as const };
     const userRow = await ctx.db.query("users")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
-    const recipient = (userRow?.email ?? "").trim() || (args.fallbackEmail ?? "").trim();
+    const userRowEmail = (userRow?.email ?? "").trim();
+    const booked = (args.fallbackEmail ?? "").trim();
+    const userRowIsNewer = userRowEmail !== "" && userRow!.lastSeenAt > (args.fallbackVerifiedAt ?? 0);
+    const recipient = userRowIsNewer || !booked ? userRowEmail : booked;
     if (!recipient) return { send: false as const };
     return { send: true as const, recipient };
   },
@@ -234,6 +238,7 @@ export const sendPassExpiryReminder = internalAction({
   args: {
     userId: v.string(),
     userEmail: v.string(),
+    emailVerifiedAt: v.optional(v.number()),
     grantsPlanKey: v.string(),
     accessUntil: v.number(),
   },
@@ -243,6 +248,7 @@ export const sendPassExpiryReminder = internalAction({
       grantsPlanKey: args.grantsPlanKey,
       accessUntil: args.accessUntil,
       fallbackEmail: args.userEmail,
+      fallbackVerifiedAt: args.emailVerifiedAt,
     });
     if (!state.send) return;
     const { subject, html } = passExpiryReminderEmail(args.accessUntil);

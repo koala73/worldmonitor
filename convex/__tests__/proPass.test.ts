@@ -80,6 +80,12 @@ describe("passCoverageFromPayments", () => {
     expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund], now)).toEqual([]);
   });
 
+  test("an explicitly partial refund keeps the pass until refunds reach the full charge", () => {
+    const refund = (refundId: string, amount: number): Row => ({ ...charge("pay_1", now), type: "refund", amount, rawPayload: { refund_id: refundId, is_partial: true } });
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund("ref_1", 19701)], now)).toHaveLength(1);
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund("ref_1", 19701), refund("ref_2", 199)], now)).toEqual([]);
+  });
+
   test("a lost dispute removes the pass", () => {
     const rows = [charge("pay_1", now - DAY_MS), charge("pay_1", now, { status: "dispute_lost" })];
     expect(passCoverageFromPayments(rows, now)).toEqual([]);
@@ -268,9 +274,29 @@ describe("pass payment webhooks", () => {
         wm_login_email_sig: await signCheckoutLoginEmail(USER_ID, "new@example.com", paidAt - 60_000),
       };
       await deliver(t, "wh_pass_1", passPayment("payment.succeeded", { metadata }), paidAt);
-      const purchase = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
-        .find((job) => job.name.includes("sendPassPurchaseEmails"));
+      const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      const purchase = scheduled.find((job) => job.name.includes("sendPassPurchaseEmails"));
       expect((purchase?.args[0] as { userEmail?: string }).userEmail).toBe("new@example.com");
+      // The reminder must not fall back to the older users-row address.
+      const reminder = scheduled.find((job) => job.name.includes("sendPassExpiryReminder"));
+      const booked = reminder?.args[0] as { userEmail: string; emailVerifiedAt?: number };
+      expect(booked.userEmail).toBe("new@example.com");
+      const state = await t.query(internal.payments.passEmails.passReminderState, {
+        userId: USER_ID,
+        grantsPlanKey: "pro_monthly",
+        accessUntil: paidAt + 30 * DAY_MS,
+        fallbackEmail: booked.userEmail,
+        fallbackVerifiedAt: booked.emailVerifiedAt,
+      });
+      expect(state).toEqual({ send: true, recipient: "new@example.com" });
+
+      // A refund of a later stacked pass rebooks from the purchase's verified address too.
+      await deliver(t, "wh_pass_2", passPayment("payment.succeeded", { payment_id: "pay_pass_002", metadata: { wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d" } }), paidAt + DAY_MS);
+      await deliver(t, "wh_pass_refund_2", passPayment("refund.succeeded", { payment_id: "pay_pass_002", refund_id: "ref_2", metadata: {} }), paidAt + 2 * DAY_MS);
+      const rebooked = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+        .filter((job) => job.name.includes("sendPassExpiryReminder"))
+        .map((job) => (job.args[0] as { userEmail: string }).userEmail);
+      expect(rebooked.every((email) => email === "new@example.com")).toBe(true);
     } finally {
       delete process.env.DODO_IDENTITY_SIGNING_SECRET;
     }
