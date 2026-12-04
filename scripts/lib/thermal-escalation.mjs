@@ -217,31 +217,32 @@ function isEmergencyDetection(detection) {
  * Returns normalized `[observedAtMin, observationCount, totalFrp]` tuples within
  * `HISTORY_RETENTION_MS` of `nowMs`.
  */
-function readCellHistoryEntries(cell, nowMs) {
+function readCellHistoryEntries(cell, nowMinMs) {
   const rawList = Array.isArray(cell) ? cell : Array.isArray(cell?.entries) ? cell.entries : [];
   const kept = [];
   for (const entry of rawList) {
-    let observedAtMs;
+    let observedAtMin;
     let observationCount;
     let totalFrp;
     if (Array.isArray(entry)) {
       const min = Number(entry[0]);
       if (!Number.isFinite(min)) continue;
-      observedAtMs = min * MS_PER_MINUTE;
+      observedAtMin = Math.round(min);
       observationCount = Number(entry[1] || 0);
       totalFrp = Number(entry[2] || 0);
     } else if (entry && typeof entry === 'object') {
       if (typeof entry.observedAt !== 'string' || !entry.observedAt) continue;
-      observedAtMs = Date.parse(entry.observedAt);
-      if (!Number.isFinite(observedAtMs)) continue;
+      const parsedMs = Date.parse(entry.observedAt);
+      if (!Number.isFinite(parsedMs)) continue;
+      observedAtMin = Math.round(parsedMs / MS_PER_MINUTE);
       observationCount = Number(entry.observationCount || 0);
       totalFrp = Number(entry.totalFrp || 0);
     } else {
       continue;
     }
-    if ((nowMs - observedAtMs) > HISTORY_RETENTION_MS) continue;
+    if ((nowMinMs - (observedAtMin * MS_PER_MINUTE)) > HISTORY_RETENTION_MS) continue;
     if (!Number.isFinite(observationCount) || !Number.isFinite(totalFrp)) continue;
-    kept.push([Math.round(observedAtMs / MS_PER_MINUTE), observationCount, totalFrp]);
+    kept.push([observedAtMin, observationCount, totalFrp]);
   }
   return kept;
 }
@@ -249,6 +250,7 @@ function readCellHistoryEntries(cell, nowMs) {
 export function computeThermalEscalationWatch(detections, previousHistory = { cells: {} }, options = {}) {
   const nowMs = options.nowMs ?? Date.now();
   const nowMin = Math.round(nowMs / MS_PER_MINUTE);
+  const nowMinMs = nowMin * MS_PER_MINUTE;
   const sourceVersion = options.sourceVersion ?? 'thermal-escalation-v1';
   const emergencyDetections = (Array.isArray(detections) ? detections : []).filter(isEmergencyDetection);
   const clusters = clusterDetections(emergencyDetections, options.radiusKm ?? CLUSTER_RADIUS_KM);
@@ -258,7 +260,7 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
     updatedAt: new Date(nowMs).toISOString(),
     cells: Object.fromEntries(
       Object.entries(previousCells)
-        .map(([key, value]) => [key, readCellHistoryEntries(value, nowMs)])
+        .map(([key, value]) => [key, readCellHistoryEntries(value, nowMinMs)])
         .filter(([, entries]) => entries.length > 0),
     ),
   };
@@ -274,8 +276,8 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
     const legacyKey = cellKey(cluster.centroid);
     const key = `${legacyKey}|${cluster.regionLabel}`;
     const prevCell = previousCells[key] ?? previousCells[legacyKey];
-    const prevEntries = readCellHistoryEntries(prevCell, nowMs);
-    const baselineEntries = prevEntries.filter((entry) => (nowMs - (entry[0] * MS_PER_MINUTE)) <= BASELINE_WINDOW_MS);
+    const prevEntries = readCellHistoryEntries(prevCell, nowMinMs);
+    const baselineEntries = prevEntries.filter((entry) => (nowMinMs - (entry[0] * MS_PER_MINUTE)) <= BASELINE_WINDOW_MS);
     const baselineCounts = baselineEntries.map((entry) => entry[1]).filter(Number.isFinite);
     const baselineFrps = baselineEntries.map((entry) => entry[2]).filter(Number.isFinite);
     const baselineExpectedCount = average(baselineCounts);
@@ -295,8 +297,8 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
     const lastPrevObservationMs = prevEntries.length > 0
       ? Math.max(...prevEntries.map((entry) => entry[0] * MS_PER_MINUTE))
       : 0;
-    const persistenceHours = round(lastPrevObservationMs > 0 && (nowMs - lastPrevObservationMs) <= RECENT_PERSISTENCE_MS
-      ? (nowMs - Math.min(Number(first.detectedAt) || nowMs, lastPrevObservationMs)) / (60 * 60 * 1000)
+    const persistenceHours = round(lastPrevObservationMs > 0 && (nowMinMs - lastPrevObservationMs) <= RECENT_PERSISTENCE_MS
+      ? (nowMinMs - Math.min(Number(first.detectedAt) || nowMinMs, lastPrevObservationMs)) / (60 * 60 * 1000)
       : (Number(last.detectedAt) - Number(first.detectedAt)) / (60 * 60 * 1000), 1);
     const status = deriveStatus({
       observationCount,

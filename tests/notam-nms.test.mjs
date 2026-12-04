@@ -220,7 +220,7 @@ describe('compactFeature', () => {
     assert.ok(Math.abs(rec.g.c[0] - 11.5) < 0.01 && Math.abs(rec.g.c[1] - 34.8667) < 0.01, 'uses circle center, not aerodrome Point');
   });
 
-  it('enforces MAX_DRAWN_RADIUS_NM on synthesized 999 NM whole-FIR circle polygons', () => {
+  it('enforces MAX_DRAWN_RADIUS_NM on synthesized 999 NM whole-FIR circle polygons and keeps a marker fallback', () => {
     const hugeRing = circleRing(-74.8, 11.0, 998);
     const geom = {
       type: 'GeometryCollection',
@@ -233,9 +233,19 @@ describe('compactFeature', () => {
     assert.equal(rec.g.p, undefined, '999 NM circle polygon must not bypass MAX_DRAWN_RADIUS_NM');
     assert.equal(rec.g.r, undefined, 'renders as marker past 250 NM cap');
     assert.deepEqual(rec.g.c, [-74.8, 11]);
+
+    // Polygon-only oversized circle (no Point, no Q-line coordinates) still renders as a marker at the fitted center.
+    const polyOnly = compactFeature(feature('danger_radius', { radius: undefined, coordinates: undefined }, {
+      type: 'GeometryCollection',
+      geometries: [{ type: 'Polygon', coordinates: [hugeRing] }],
+    }), NOW);
+    assert.ok(polyOnly?.g, 'oversized polygon-only notice must not disappear');
+    assert.equal(polyOnly.g.p, undefined);
+    assert.equal(polyOnly.g.r, undefined);
+    assert.ok(Math.abs(polyOnly.g.c[0] - (-74.8)) < 0.1 && Math.abs(polyOnly.g.c[1] - 11.0) < 0.1);
   });
 
-  it('derives radiusNm for FDC TFR 37-vertex circles that omit notam.radius and keeps non-circular polygons', () => {
+  it('pairs fitted center with fitted radius even when Q-line radius differs, and rejects gapped chord polygons', () => {
     const tfrRing = circleRing(-97.34, 28.71, 5);
     const tfr = compactFeature(feature('tfr_fdc', { radius: undefined }, {
       type: 'GeometryCollection',
@@ -244,10 +254,28 @@ describe('compactFeature', () => {
     assert.equal(tfr.g.p, undefined);
     assert.ok(Math.abs(tfr.g.r - 5) <= 0.2);
 
+    // Mismatched Q-line radius (2 NM) vs 5 NM circle polygon must draw the polygon's 5 NM radius around its center.
+    const mismatched = compactFeature(feature('danger_radius', { radius: '2' }, {
+      type: 'GeometryCollection',
+      geometries: [{ type: 'Polygon', coordinates: [tfrRing] }],
+    }), NOW);
+    assert.equal(mismatched.g.p, undefined);
+    assert.ok(Math.abs(mismatched.g.r - 5) <= 0.2);
+
     // Non-circular 37-vertex elongated shape must remain a polygon.
     const stretched = circleRing(10, 45, 20).map(([lon, lat], i) => [lon, i % 2 === 0 ? lat + 0.5 : lat]);
     stretched[36] = stretched[0];
     assert.equal(fitSynthesizedCircle(stretched), null);
+
+    // Equal-radius 37-vertex polygon with non-uniform angular gaps must remain a polygon.
+    const bearings = [...Array.from({ length: 32 }, (_, i) => i), 90, 180, 270, 350];
+    const latDeg = 20 / 60;
+    const gapped = bearings.map((deg) => {
+      const a = (deg * Math.PI) / 180;
+      return [Math.round((latDeg * Math.cos(a)) * 1e4) / 1e4, Math.round((latDeg * Math.sin(a)) * 1e4) / 1e4];
+    });
+    gapped.push(gapped[0]);
+    assert.equal(fitSynthesizedCircle(gapped), null);
   });
 
   it('omits unused text, fir, qcode, and non-closure loc on airspace-only records while keeping airport closure fields', () => {
@@ -277,7 +305,7 @@ describe('compactFeature', () => {
     const legacy = {
       id: 'NMS_LEGACY_1',
       k: 'restricted',
-      g: { c: [14.5, 35.9], r: 25, p: [legacyRing] },
+      g: { c: [14.5, 35.9], r: 10, p: [legacyRing] },
       loc: 'LMMM',
       fir: 'LMMM',
       num: 'A001/26',
@@ -289,7 +317,7 @@ describe('compactFeature', () => {
     };
     const compacted = compactStoredRecord(legacy);
     assert.equal(compacted.g.p, undefined);
-    assert.equal(compacted.g.r, 25);
+    assert.ok(Math.abs(compacted.g.r - 25) <= 0.2, 'uses fitted polygon radius with fitted center');
     assert.ok(Math.abs(compacted.g.c[0] - 11.5) < 0.01);
     assert.equal(compacted.txt, undefined);
     assert.equal(compacted.fir, undefined);

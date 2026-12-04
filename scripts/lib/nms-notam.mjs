@@ -65,6 +65,10 @@ const EARTH_RADIUS_NM = 3440.065;
 // { c, r } instead of 37 coordinate pairs and enforce MAX_DRAWN_RADIUS_NM.
 const SYNTHESIZED_CIRCLE_VERTICES = 37;
 const CIRCLE_MAX_RADIAL_DEVIATION = 0.12;
+// 36 uniform steps around 360° = 10°/step; allow mild geodesic distortion at
+// high latitudes while rejecting irregular polygons with angular gaps.
+const CIRCLE_STEP_DEG = 360 / (SYNTHESIZED_CIRCLE_VERTICES - 1);
+const CIRCLE_MAX_STEP_DEVIATION_DEG = 4;
 
 function haversineNm(a, b) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -74,9 +78,20 @@ function haversineNm(a, b) {
   return EARTH_RADIUS_NM * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+function bearingDeg(from, to) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const lat1 = toRad(from[1]);
+  const lat2 = toRad(to[1]);
+  const dLon = toRad(to[0] - from[0]);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180) / Math.PI;
+}
+
 /**
- * Detect an FAA-synthesized 37-vertex circular ring and return its center and
- * radius in NM, or null for any genuine polygon.
+ * Detect an FAA-synthesized 37-vertex circular ring (equal radius and uniform
+ * ~10° angular progression) and return its center and radius in NM, or null
+ * for any genuine polygon.
  */
 export function fitSynthesizedCircle(ring) {
   if (!Array.isArray(ring) || ring.length !== SYNTHESIZED_CIRCLE_VERTICES) return null;
@@ -112,13 +127,16 @@ export function fitSynthesizedCircle(ring) {
   } else {
     centerLon = (minLon + maxLon) / 2;
   }
-  const center = [round(centerLon), round((minLat + maxLat) / 2)];
+  const centerLat = (minLat + maxLat) / 2;
+  const center = [round(centerLon), round(centerLat)];
   let sumD = 0;
   const dists = new Array(pts.length);
+  const anglesDeg = new Array(pts.length);
   for (let i = 0; i < pts.length; i++) {
     const d = haversineNm(center, pts[i]);
     dists[i] = d;
     sumD += d;
+    anglesDeg[i] = bearingDeg(center, pts[i]);
   }
   const avgD = sumD / pts.length;
   if (!Number.isFinite(avgD) || avgD <= 0) return null;
@@ -128,6 +146,22 @@ export function fitSynthesizedCircle(ring) {
     if (dev > maxDev) maxDev = dev;
   }
   if (maxDev >= CIRCLE_MAX_RADIAL_DEVIATION) return null;
+  // Require uniform ~10° monotonic angular progression so an irregular polygon
+  // whose vertices happen to sit on a circle with large gaps is never collapsed.
+  let sign = 0;
+  let sweepDeg = 0;
+  for (let i = 0; i < anglesDeg.length; i++) {
+    let delta = anglesDeg[(i + 1) % anglesDeg.length] - anglesDeg[i];
+    if (delta > 180) delta -= 360;
+    else if (delta <= -180) delta += 360;
+    if (delta === 0) return null;
+    const dir = delta > 0 ? 1 : -1;
+    if (sign === 0) sign = dir;
+    else if (dir !== sign) return null;
+    if (Math.abs(Math.abs(delta) - CIRCLE_STEP_DEG) > CIRCLE_MAX_STEP_DEVIATION_DEG) return null;
+    sweepDeg += delta;
+  }
+  if (Math.abs(Math.abs(sweepDeg) - 360) > 1) return null;
   return { center, radiusNm: Math.round(avgD * 10) / 10 };
 }
 
@@ -192,18 +226,21 @@ export function compactGeometry(geometry, notam) {
   // a marker instead of a circle.
   const radiusNm = Number.parseFloat(notam?.radius);
   let drawnRadius = Number.isFinite(radiusNm) && radiusNm > 0 && radiusNm <= MAX_DRAWN_RADIUS_NM ? radiusNm : null;
-  // Collapse FAA-synthesized 37-vertex circle rings back to { c, r } (or a
-  // marker when the ring exceeds MAX_DRAWN_RADIUS_NM, e.g. 999 NM whole-FIR
-  // notices that previously slipped past the radius cap as giant polygons).
+  // Collapse FAA-synthesized 37-vertex circle rings back to { c, r } using the
+  // fitted center and fitted radius together (or a marker when the ring exceeds
+  // MAX_DRAWN_RADIUS_NM, e.g. 999 NM whole-FIR notices that previously slipped
+  // past the radius cap as giant polygons).
   let circleCenter = null;
+  let fallbackCenter = null;
   if (rings.length === 1) {
     const circle = fitSynthesizedCircle(rings[0]);
     if (circle) {
       rings = [];
+      fallbackCenter = circle.center;
       if (circle.radiusNm > MAX_DRAWN_RADIUS_NM) {
         drawnRadius = null;
       } else {
-        if (drawnRadius === null) drawnRadius = circle.radiusNm;
+        drawnRadius = circle.radiusNm;
         circleCenter = circle.center;
       }
     }
@@ -211,10 +248,10 @@ export function compactGeometry(geometry, notam) {
   // The Q-line radius is measured from the Q-line point. The geometry Point is
   // often the aerodrome reference point instead, miles from the area, so a
   // drawn circle takes the collapsed circle's centre or the Q-line centre; a
-  // marker keeps the finer Point.
+  // marker keeps the finer Point (falling back to Q-line or collapsed centre).
   if (circleCenter) point = circleCenter;
   else if (drawnRadius !== null && qPoint && !rings.length) point = qPoint;
-  if (!point) point = qPoint;
+  if (!point) point = qPoint ?? fallbackCenter;
   if (!point && rings.length) point = rings[0][0];
   if (!point) return null;
   return {
@@ -303,8 +340,8 @@ export function compactStoredRecord(rec) {
     const circle = fitSynthesizedCircle(g.p[0]);
     if (circle) {
       g = circle.radiusNm > MAX_DRAWN_RADIUS_NM
-        ? { c: g.c }
-        : { c: circle.center, r: g.r ?? circle.radiusNm };
+        ? { c: g.c ?? circle.center }
+        : { c: circle.center, r: circle.radiusNm };
     }
   }
   const keepLoc = Boolean(rec.a || rec.k === 'closure');

@@ -187,4 +187,22 @@ describe('thermal escalation model', () => {
     assert.equal(run2.watch.clusters[0].baselineExpectedFrp, 45);
     assert.equal(run2.watch.clusters[0].persistenceHours, 3);
   });
+
+  it('evaluates the 18h persistence cutoff on the same minute-resolution clock as stored tuples', () => {
+    const hour = 60 * 60 * 1000;
+    const run1Ms = Date.UTC(2026, 2, 20, 12, 0, 20);
+    const run2Ms = run1Ms + 18 * hour;
+    const run1 = computeThermalEscalationWatch(
+      [makeDetection('a', 50.45, 30.52, run1Ms - 5 * 60_000, { frp: 80 })],
+      { cells: {} },
+      { nowMs: run1Ms },
+    );
+    const run2 = computeThermalEscalationWatch(
+      [makeDetection('b', 50.45, 30.52, run2Ms - 5 * 60_000, { frp: 80 })],
+      run1.history,
+      { nowMs: run2Ms },
+    );
+    assert.equal(run2.watch.clusters[0].persistenceHours, 18);
+    assert.equal(run2.watch.clusters[0].status, 'THERMAL_STATUS_PERSISTENT');
+  });
 });
