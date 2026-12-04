@@ -2595,6 +2595,9 @@ describe("webhook processWebhookEvent", () => {
     { inlineSubscriptionId: false, reusedCustomer: false },
     { inlineSubscriptionId: false, reusedCustomer: true },
   ])("dispute.lost resolves the disputed subscription ($inlineSubscriptionId, reused customer: $reusedCustomer)", async ({ inlineSubscriptionId, reusedCustomer }) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const userId = "user_dispute_multi";
 
@@ -2735,6 +2738,137 @@ describe("webhook processWebhookEvent", () => {
     expect(rows.entitlement?.planKey).toBe("pro_monthly");
     expect(rows.entitlement?.validUntil).toBe(compUntil);
     expect(rows.entitlement?.compUntil).toBe(compUntil);
+  });
+
+  // A chargeback has a response deadline, so every dispute event must reach
+  // the owner's inbox. Payload shape copied from a real dispute.opened.
+  test.each([
+    ["dispute.opened", "[WM] Chargeback opened"],
+    ["dispute.won", "[WM] Chargeback won"],
+    ["dispute.lost", "[WM] Chargeback lost"],
+    ["dispute.closed", "[WM] Chargeback closed"],
+  ] as const)("%s emails the owner", async (eventType, subjectPrefix) => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+    const userId = "user_dispute_alert";
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId,
+        dodoSubscriptionId: "sub_dispute_alert",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_TIMESTAMP - 86400000,
+        currentPeriodEnd: BASE_TIMESTAMP + 30 * 86400000,
+        rawPayload: {},
+        updatedAt: BASE_TIMESTAMP - 1000,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: `wh_${eventType}_alert`,
+      eventType,
+      rawPayload: {
+        type: eventType,
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_alert_001",
+          payment_id: "pay_dispute_alert",
+          subscription_id: "sub_dispute_alert",
+          amount: "6893",
+          currency: "AUD",
+          dispute_stage: "dispute",
+          dispute_status: eventType.replace(".", "_"),
+          reason: "fraudulent",
+          remarks: null,
+          created_at: "2026-03-21T10:00:01Z",
+          customer: {
+            customer_id: "cust_dispute_alert",
+            email: "disputer@example.com",
+            name: "Dispute <b>Customer</b>",
+          },
+          metadata: { wm_user_id: userId },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const alerts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as {
+        to: string[]; subject: string; html: string;
+      })
+      .filter((send) => send.subject.startsWith("[WM] Chargeback"));
+    expect(alerts).toHaveLength(1);
+    const [alert] = alerts;
+    expect(alert.to).toEqual(["elie@worldmonitor.app"]);
+    expect(alert.subject).toBe(`${subjectPrefix}: $68.93 AUD, Dispute <b>Customer</b> (fraudulent)`);
+    for (const value of ["disputer@example.com", "dp_alert_001", "pay_dispute_alert", "sub_dispute_alert", userId, "Pro (Monthly)"]) {
+      expect(alert.html).toContain(value);
+    }
+    expect(alert.html).toContain("Dispute &lt;b&gt;Customer&lt;/b&gt;");
+    expect(alert.html).not.toContain("<b>Customer</b>");
+  });
+
+  test("dispute alert retries a transient Resend failure under one idempotency key", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    let resendCalls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).includes("api.resend.com") && resendCalls++ < 2) {
+        return new Response("upstream down", { status: 503 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "user_dispute_retry",
+        dodoCustomerId: "cust_dispute_retry",
+        email: "retry@example.com",
+        normalizedEmail: "retry@example.com",
+        createdAt: BASE_TIMESTAMP,
+        updatedAt: BASE_TIMESTAMP,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_dispute_retry",
+      eventType: "dispute.opened",
+      rawPayload: {
+        type: "dispute.opened",
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_retry_001",
+          payment_id: "pay_dispute_retry",
+          amount: "1000",
+          currency: "USD",
+          reason: "fraudulent",
+          customer: { customer_id: "cust_dispute_retry", email: "retry@example.com" },
+          metadata: { wm_user_id: "user_dispute_retry" },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const attempts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => (init as RequestInit).headers as Record<string, string>);
+    expect(attempts).toHaveLength(3);
+    expect(new Set(attempts.map((h) => h["Idempotency-Key"]))).toEqual(
+      new Set(["dispute-alert/dp_retry_001/dispute.opened"]),
+    );
   });
 
   // #4436 — Dodo delivers the 3DS/SCA-pending state as a `payment.processing`
@@ -2934,6 +3068,9 @@ describe("webhook processWebhookEvent", () => {
     ["dispute.lost", "dispute_lost"],
     ["dispute.closed", "dispute_closed"],
   ] as const)("%s maps to %s status", async (eventType, expectedStatus) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
 
     const payload = makePaymentPayload("payment.succeeded");
@@ -2949,6 +3086,9 @@ describe("webhook processWebhookEvent", () => {
   // A malformed `total_amount` must fall through to it before paymentEvents
   // validates its numeric amount field.
   test("dispute.opened falls back to a string amount when total_amount is invalid", async () => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 

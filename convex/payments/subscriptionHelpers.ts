@@ -57,6 +57,7 @@ export function classifyPlanChange(fromPlanKey: string, toPlanKey: string): Plan
 interface DodoCustomer {
   customer_id?: string;
   email?: string;
+  name?: string;
 }
 
 interface DodoSubscriptionData {
@@ -2865,6 +2866,21 @@ export async function handleDisputeEvent(
     dodoSubscriptionId: subscriptionId,
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
+  });
+
+  const dispute = data as DodoPaymentData & { dispute_id?: string; reason?: string | null };
+  await ctx.scheduler.runAfter(0, internal.payments.subscriptionEmails.sendDisputeAdminAlert, {
+    eventType: eventType as "dispute.opened" | "dispute.won" | "dispute.lost" | "dispute.closed",
+    userId,
+    paymentId: data.payment_id,
+    amount: webhookAmount(data),
+    currency: data.currency ?? "USD",
+    ...(dispute.dispute_id ? { disputeId: dispute.dispute_id } : {}),
+    ...(subscriptionId ? { subscriptionId } : {}),
+    ...(existingSubscription?.planKey ? { planKey: existingSubscription.planKey } : {}),
+    ...(dispute.reason ? { reason: dispute.reason } : {}),
+    ...(data.customer?.name ? { customerName: data.customer.name } : {}),
+    ...(data.customer?.email ? { customerEmail: data.customer.email } : {}),
   });
 
   if (eventType === "dispute.lost") {
