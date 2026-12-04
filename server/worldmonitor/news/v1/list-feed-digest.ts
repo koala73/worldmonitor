@@ -3112,12 +3112,33 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * Pool slot priority (lower wins): effective Tier 1 wires (including wire
+ * country desks such as `Reuters — Myanmar (Burma)`) come first, then global
+ * Tier 2 / corroborated stories, then Tier 3 and uncorroborated local opt-in
+ * papers, then unlisted sources, and finally explicit Tier 4 sources (which the
+ * relay drops under RELAY_GATES_READY). Keeps a 3-hour-old Tier-1 wire story
+ * inside the 6 h window from being evicted past ALERT_POOL_MAX_ITEMS by fresher
+ * low-tier or local-opt-in noise (#11492).
+ */
+function alertPoolPriority(scoringSource: string, corroborationCount: number): number {
+  const declared = declaredSourceTier(scoringSource);
+  if (declared === 4) return 5;
+  return effectiveImportanceTier(
+    declared ?? 4,
+    scoringSource,
+    corroborationCount,
+    LOCAL_OPT_IN_SOURCES,
+  );
+}
+
+/**
  * #10978: the relay classifies only the served digest, so the category cap
- * decided what could alert. Write the newest fresh items the cap kept off the
- * dashboard (6 h, the relay's recency gate) for the relay to classify too.
- * The classify cache keeps each title to one model call a day. Only headlines
- * in the digest language: the build also fetches local-language outlets, and
- * the pool once filled with those and alerted each story in every language.
+ * decided what could alert. Write the highest-priority fresh items the cap kept
+ * off the dashboard (6 h, the relay's recency gate) for the relay to classify
+ * too. The classify cache keeps each title to one model call a day. Only
+ * headlines in the digest language: the build also fetches local-language
+ * outlets, and the pool once filled with those and alerted each story in every
+ * language.
  */
 export function alertPoolItems(servable: readonly ParsedItem[], served: readonly ParsedItem[], now: number, lang: string) {
   const inLanguage = (item: ParsedItem) => headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
@@ -3130,23 +3151,25 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
       && !item.isFeelGood
       && !item.isEphemeralLiveCoverage
       && !isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source))
-    .sort((a, b) => b.publishedAt - a.publishedAt)
-    .filter(item => !taken.has(item.title) && taken.add(item.title))
-    .slice(0, ALERT_POOL_MAX_ITEMS)
     .map(item => {
       const { originPublisher, publisherName } = toProtoItem(item);
-      return {
-        title: item.title,
-        source: item.source,
-        // The relay scores a topic feed's item on this publisher, as for served items (#10977),
-        // and labels the alert with the name the aggregator gave it.
-        ...(originPublisher ? { originPublisher, publisherName } : {}),
-        link: item.link,
-        ...(item.linkVerified === true ? { linkVerified: true } : {}),
-        publishedAt: item.publishedAt,
-        corroborationCount: item.corroborationCount,
-      };
-    });
+      const priority = alertPoolPriority(originPublisher || item.source, item.corroborationCount);
+      return { item, originPublisher, publisherName, priority };
+    })
+    .sort((a, b) => a.priority - b.priority || b.item.publishedAt - a.item.publishedAt)
+    .filter(({ item }) => !taken.has(item.title) && taken.add(item.title))
+    .slice(0, ALERT_POOL_MAX_ITEMS)
+    .map(({ item, originPublisher, publisherName }) => ({
+      title: item.title,
+      source: item.source,
+      // The relay scores a topic feed's item on this publisher, as for served items (#10977),
+      // and labels the alert with the name the aggregator gave it.
+      ...(originPublisher ? { originPublisher, publisherName } : {}),
+      link: item.link,
+      ...(item.linkVerified === true ? { linkVerified: true } : {}),
+      publishedAt: item.publishedAt,
+      corroborationCount: item.corroborationCount,
+    }));
 }
 
 async function recordAlertPool(

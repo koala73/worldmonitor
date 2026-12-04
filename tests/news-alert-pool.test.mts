@@ -97,3 +97,44 @@ it('excludes opinion, feel-good, ephemeral live coverage, and historical retrosp
     'Russia pounds Kharkiv power grid on war anniversary',
   ]);
 });
+
+it('keeps a 3-hour-old Tier-1 wire item ahead of a saturated pool of fresher lower-tier and local opt-in items (#11492)', () => {
+  const wire = item('Myanmar military strikes central heartland to crush resistance - Reuters', 183, {
+    source: 'Reuters — Myanmar (Burma)',
+  });
+  const globalTier2 = item('BBC regional update', 120, { source: 'BBC News' });
+  const localOptInFlood = Array.from({ length: ALERT_POOL_MAX_ITEMS }, (_, i) =>
+    item(`Local story ${i}`, (i % 60) + 1, { source: 'The St. Kitts-Nevis Observer' }),
+  );
+  const pool = alertPoolItems([...localOptInFlood, globalTier2, wire], [], now, 'en');
+  assert.equal(pool.length, ALERT_POOL_MAX_ITEMS);
+  assert.equal(pool[0]?.title, wire.title);
+  assert.equal(pool[1]?.title, globalTier2.title);
+});
+
+it('prefers the higher-tier copy when duplicate titles compete for a pool slot (#11492)', () => {
+  const title = 'Tanker struck in Strait of Hormuz';
+  const fresherLocal = item(title, 5, { source: 'The St. Kitts-Nevis Observer' });
+  const olderWire = item(title, 90, { source: 'Reuters World' });
+  const pool = alertPoolItems([fresherLocal, olderWire], [], now, 'en');
+  assert.deepEqual(pool.map(i => [i.title, i.source]), [[title, 'Reuters World']]);
+});
+
+it('orders pool slots by effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+  const candidates = [
+    item('explicit-tier4', 1, { source: 'Crypto News' }),
+    item('unlisted', 2, { source: 'Arab News' }),
+    item('local-opt-in', 3, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('corroborated-opt-in', 40, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
+    item('global-tier2', 50, { source: 'BBC News' }),
+    item('tier1-wire', 200, { source: 'Reuters — Myanmar (Burma)' }),
+  ];
+  assert.deepEqual(alertPoolItems(candidates, [], now, 'en').map(i => i.title), [
+    'tier1-wire',
+    'corroborated-opt-in',
+    'global-tier2',
+    'local-opt-in',
+    'unlisted',
+    'explicit-tier4',
+  ]);
+});
