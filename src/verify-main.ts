@@ -8,14 +8,21 @@
  */
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
-import { renderClaimCardHtml, renderFactChecksHtml } from '@/components/claim-card';
+import {
+  renderClaimCardHtml,
+  renderFactChecksHtml,
+  renderPhysicalVerificationHtml,
+} from '@/components/claim-card';
 import {
   CLAIM_MAX_CHARS,
   checkClaim,
   fetchClaimSearch,
   fetchFactChecks,
+  fetchPhysicalVerification,
   normalizeClaim,
+  sanitizePhysicalOptions,
   type ClaimSearch,
+  type PhysicalVerificationOptions,
 } from '@/services/verify-claim';
 import { isImeEnter, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { safeStorageGet } from '@/utils/safe-storage';
@@ -24,6 +31,11 @@ if (safeStorageGet('worldmonitor-theme') === 'light') document.documentElement.d
 
 const form = document.getElementById('verifyForm') as HTMLFormElement;
 const input = document.getElementById('claimInput') as HTMLTextAreaElement;
+const latInput = document.getElementById('claimLat') as HTMLInputElement | null;
+const lonInput = document.getElementById('claimLon') as HTMLInputElement | null;
+const timeInput = document.getElementById('claimTime') as HTMLInputElement | null;
+const mediaInput = document.getElementById('claimMediaUrls') as HTMLTextAreaElement | null;
+const physicalOptionsDetails = document.getElementById('physicalOptions') as HTMLDetailsElement | null;
 const submit = document.getElementById('verifySubmit') as HTMLButtonElement;
 const status = document.getElementById('digestStatus') as HTMLParagraphElement;
 const result = document.getElementById('result') as HTMLDivElement;
@@ -35,6 +47,57 @@ input.maxLength = CLAIM_MAX_CHARS;
 // own counter, so only the latest search to start may write it.
 let latestRun = 0;
 let latestStatus = 0;
+let activeController: AbortController | null = null;
+
+function parseFiniteInput(el: HTMLInputElement | null): number | undefined {
+  const raw = el?.value.trim() ?? '';
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function formatDatetimeLocalValue(ms: number): string {
+  const d = new Date(ms);
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function readPhysicalOptionsFromForm(): PhysicalVerificationOptions {
+  const lat = parseFiniteInput(latInput);
+  const lon = parseFiniteInput(lonInput);
+  const rawTime = timeInput?.value.trim() ?? '';
+  const parsedTime = rawTime ? Date.parse(rawTime) : NaN;
+  const mediaUrls = (mediaInput?.value ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return sanitizePhysicalOptions({
+    lat,
+    lon,
+    claimedAtMs: Number.isFinite(parsedTime) ? parsedTime : undefined,
+    mediaUrls,
+  });
+}
+
+function syncUrlWithRun(text: string, options: PhysicalVerificationOptions): void {
+  const url = new URL(location.href);
+  url.searchParams.set('claim', text);
+  url.searchParams.delete('lat');
+  url.searchParams.delete('lon');
+  url.searchParams.delete('claimed_at');
+  url.searchParams.delete('media');
+  if (options.lat !== undefined && options.lon !== undefined) {
+    url.searchParams.set('lat', String(options.lat));
+    url.searchParams.set('lon', String(options.lon));
+  }
+  if (options.claimedAtMs !== undefined) {
+    url.searchParams.set('claimed_at', String(options.claimedAtMs));
+  }
+  for (const mediaUrl of options.mediaUrls ?? []) {
+    url.searchParams.append('media', mediaUrl);
+  }
+  history.pushState(null, '', url);
+}
 
 function showCounts(search: ClaimSearch | null, statusId: number): void {
   if (statusId !== latestStatus) return;
@@ -60,6 +123,10 @@ function resetSubmit(): void {
 
 async function run(claim: string, { push }: { push: boolean }): Promise<void> {
   const runId = ++latestRun;
+  activeController?.abort();
+  activeController = new AbortController();
+  const signal = activeController.signal;
+
   const text = normalizeClaim(claim);
   if (!text) {
     result.replaceChildren();
@@ -67,30 +134,37 @@ async function run(claim: string, { push }: { push: boolean }): Promise<void> {
     loadCounts();
     return;
   }
+  const physicalOptions = readPhysicalOptionsFromForm();
   if (push) {
-    const url = new URL(location.href);
-    url.searchParams.set('claim', text);
-    history.pushState(null, '', url);
+    syncUrlWithRun(text, physicalOptions);
   }
   submit.disabled = true;
   submit.textContent = 'Checking…';
-  // #9094: published fact-checks load beside the headline search and render
-  // below the coverage card, which never waits for them.
-  const factChecks = fetchFactChecks(text);
+  // #9094 & #11764: published fact-checks and physical corroboration run in parallel
+  // beside the headline search and hydrate asynchronously below the coverage card.
+  const factChecksPromise = fetchFactChecks(text, signal);
+  const physicalPromise = fetchPhysicalVerification(text, physicalOptions, signal);
   const statusId = ++latestStatus;
   try {
-    const search = await fetchClaimSearch(text);
+    const search = await fetchClaimSearch(text, signal);
     showCounts(search, statusId);
     if (runId !== latestRun) return;
     setTrustedHtml(result, trustedHtml(
-      renderClaimCardHtml(checkClaim(text, search)) + '<div id="factChecks"></div>',
+      renderClaimCardHtml(checkClaim(text, search)) +
+        '<div id="physicalVerification"></div><div id="factChecks"></div>',
       'claim card escapes every headline and claim string',
     ));
-    const slot = document.getElementById('factChecks') as HTMLDivElement;
-    setTrustedHtml(slot, trustedHtml(renderFactChecksHtml(null), 'static loading text'));
-    void factChecks.then((found) => {
+    const physSlot = document.getElementById('physicalVerification') as HTMLDivElement;
+    const factSlot = document.getElementById('factChecks') as HTMLDivElement;
+    setTrustedHtml(physSlot, trustedHtml(renderPhysicalVerificationHtml(null), 'static physical loading state'));
+    setTrustedHtml(factSlot, trustedHtml(renderFactChecksHtml(null), 'static loading text'));
+    void physicalPromise.then((physical) => {
       if (runId !== latestRun) return;
-      setTrustedHtml(slot, trustedHtml(renderFactChecksHtml(found), 'fact-check card escapes every fact-check string'));
+      setTrustedHtml(physSlot, trustedHtml(renderPhysicalVerificationHtml(physical), 'physical panel escapes every observation, provenance, and trace field'));
+    });
+    void factChecksPromise.then((found) => {
+      if (runId !== latestRun) return;
+      setTrustedHtml(factSlot, trustedHtml(renderFactChecksHtml(found), 'fact-check card escapes every fact-check string'));
     });
   } catch {
     showCounts(null, statusId);
@@ -120,8 +194,32 @@ input.addEventListener('keydown', (event) => {
 });
 
 function runFromLocation(): void {
-  const claim = new URLSearchParams(location.search).get('claim') ?? '';
+  const params = new URLSearchParams(location.search);
+  const claim = params.get('claim') ?? '';
   input.value = normalizeClaim(claim);
+  const latParam = params.get('lat');
+  const lonParam = params.get('lon');
+  const claimedAtParam = params.get('claimed_at');
+  const hasCoordParams =
+    latParam !== null && lonParam !== null && latParam.trim() !== '' && lonParam.trim() !== '';
+  const mediaParams = params.getAll('media').map((m) => m.trim()).filter(Boolean);
+  const parsedTime = claimedAtParam
+    ? (/^\d+$/.test(claimedAtParam) ? Number(claimedAtParam) : Date.parse(claimedAtParam))
+    : NaN;
+  const cleanOpts = sanitizePhysicalOptions({
+    lat: hasCoordParams ? Number(latParam) : undefined,
+    lon: hasCoordParams ? Number(lonParam) : undefined,
+    claimedAtMs: Number.isFinite(parsedTime) ? parsedTime : undefined,
+    mediaUrls: mediaParams,
+  });
+  if (latInput) latInput.value = cleanOpts.lat !== undefined ? String(cleanOpts.lat) : '';
+  if (lonInput) lonInput.value = cleanOpts.lon !== undefined ? String(cleanOpts.lon) : '';
+  if (timeInput) timeInput.value = cleanOpts.claimedAtMs !== undefined ? formatDatetimeLocalValue(cleanOpts.claimedAtMs) : '';
+  if (mediaInput) mediaInput.value = cleanOpts.mediaUrls.join('\n');
+  if (physicalOptionsDetails) {
+    physicalOptionsDetails.open =
+      cleanOpts.lat !== undefined || cleanOpts.claimedAtMs !== undefined || cleanOpts.mediaUrls.length > 0;
+  }
   void run(claim, { push: false });
 }
 
