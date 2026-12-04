@@ -29,7 +29,7 @@ describe("emailSuppressions", () => {
     expect(id1).toEqual(id2);
   });
 
-  test("keeps a delivery suppression when a broadcast unsubscribe follows", async () => {
+  test("upgrades weaker suppressions to stronger blocks and never downgrades", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.emailSuppressions.suppress, {
       email: "opted.out@example.com",
@@ -52,6 +52,7 @@ describe("emailSuppressions", () => {
       source: "resend-webhook:email_bounced",
     });
 
+    // A later spam complaint upgrades a bounce so bounce-only fallbacks stop.
     await t.mutation(internal.emailSuppressions.suppress, {
       email: "opted.out@example.com",
       reason: "complaint",
@@ -61,8 +62,41 @@ describe("emailSuppressions", () => {
       await ctx.db.query("emailSuppressions").collect(),
     );
     expect(rows[0]).toMatchObject({
+      reason: "complaint",
+      source: "resend-webhook:email_complained",
+    });
+
+    // A subsequent bounce must never downgrade a complaint.
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "opted.out@example.com",
       reason: "bounce",
-      source: "resend-webhook:email_bounced",
+      source: "resend-webhook:email_bounced_later",
+    });
+    rows = await t.run(async (ctx) =>
+      await ctx.db.query("emailSuppressions").collect(),
+    );
+    expect(rows[0]).toMatchObject({
+      reason: "complaint",
+      source: "resend-webhook:email_complained",
+    });
+
+    // A manual block upgrades a complaint and cannot be downgraded.
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "opted.out@example.com",
+      reason: "manual",
+      source: "ops-block",
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "opted.out@example.com",
+      reason: "complaint",
+      source: "resend-webhook:email_complained_later",
+    });
+    rows = await t.run(async (ctx) =>
+      await ctx.db.query("emailSuppressions").collect(),
+    );
+    expect(rows[0]).toMatchObject({
+      reason: "manual",
+      source: "ops-block",
     });
   });
 
@@ -198,6 +232,35 @@ describe("emailSuppressions", () => {
         purpose: "transactional",
       }),
     ).toBe(true);
+  });
+
+  test("bulkSuppress upgrades weaker suppressions without downgrading stronger blocks", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "bounced@example.com",
+      reason: "bounce",
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "complained@example.com",
+      reason: "complaint",
+    });
+
+    const result = await t.mutation(internal.emailSuppressions.bulkSuppress, {
+      emails: [
+        { email: "bounced@example.com", reason: "manual", source: "ops-import" },
+        { email: "complained@example.com", reason: "bounce", source: "relay-import" },
+      ],
+    });
+    expect(result).toEqual({ added: 0, skipped: 1, upgraded: 1 });
+
+    const rows = await t.run(async (ctx) =>
+      await ctx.db.query("emailSuppressions").collect(),
+    );
+    const byEmail = Object.fromEntries(rows.map((r) => [r.normalizedEmail, r.reason]));
+    expect(byEmail).toEqual({
+      "bounced@example.com": "manual",
+      "complained@example.com": "complaint",
+    });
   });
 
   test("remove deletes a suppression record", async () => {
