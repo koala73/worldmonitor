@@ -5793,6 +5793,14 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "YourStory",
           "url": "https://yourstory.com/feed"
+        },
+        {
+          "name": "TechCentral (South Africa)",
+          "url": "https://techcentral.co.za/feed/"
+        },
+        {
+          "name": "TechAfrica News",
+          "url": "https://techafricanews.com/feed/"
         }
       ],
       "unicorns": [
@@ -5889,6 +5897,10 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "UK Tech Policy",
           "url": "https://news.google.com/rss/search?q=(UK+AI+safety+OR+\"Online+Safety+Bill\"+OR+UK+tech+regulation)+when:7d&hl=en-US&gl=US&ceid=US:en"
+        },
+        {
+          "name": "Africa Tech Policy",
+          "url": "https://news.google.com/rss/search?q=(%22data+protection%22+OR+%22data+localisation%22+OR+%22AI+strategy%22+OR+%22AI+policy%22+OR+%22digital+sovereignty%22+OR+%22Smart+Africa%22)+(Africa+OR+Nigeria+OR+Kenya+OR+%22South+Africa%22+OR+Egypt+OR+Rwanda)+when:7d&hl=en-US&gl=US&ceid=US:en"
         }
       ],
       "github": [
@@ -5950,6 +5962,10 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "DevOps.com",
           "url": "https://devops.com/feed.xml"
+        },
+        {
+          "name": "Africa Digital Infrastructure",
+          "url": "https://news.google.com/rss/search?q=(%22data+centre%22+OR+%22data+center%22+OR+%22subsea+cable%22+OR+%22internet+exchange%22)+(Africa+OR+Nigeria+OR+Kenya+OR+%22South+Africa%22+OR+Egypt)+when:7d&hl=en-US&gl=US&ceid=US:en"
         }
       ],
       "layoffs": [

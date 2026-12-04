@@ -69,6 +69,10 @@ export const STARTUP_HUBS: StartupHub[] = [
   { id: 'saopaulo', name: 'São Paulo Tech', city: 'São Paulo', country: 'Brazil', lat: -23.5505, lon: -46.6333, tier: 'emerging' },
   { id: 'nairobi', name: 'Silicon Savannah', city: 'Nairobi', country: 'Kenya', lat: -1.2921, lon: 36.8219, tier: 'emerging' },
   { id: 'lagos', name: 'Lagos Tech', city: 'Lagos', country: 'Nigeria', lat: 6.5244, lon: 3.3792, tier: 'emerging' },
+  { id: 'capetown', name: 'Cape Town Tech', city: 'Cape Town', country: 'South Africa', lat: -33.9249, lon: 18.4241, tier: 'emerging' },
+  { id: 'johannesburg', name: 'Johannesburg Tech', city: 'Johannesburg', country: 'South Africa', lat: -26.2041, lon: 28.0473, tier: 'emerging' },
+  { id: 'kigali', name: 'Kigali Innovation City', city: 'Kigali', country: 'Rwanda', lat: -1.9441, lon: 30.0619, tier: 'emerging' },
+  { id: 'accra', name: 'Accra Tech', city: 'Accra', country: 'Ghana', lat: 5.6037, lon: -0.1870, tier: 'emerging' },
 
   // MENA Tech Hubs
   { id: 'dubai', name: 'Dubai Internet City', city: 'Dubai', country: 'UAE', lat: 25.0994, lon: 55.1641, tier: 'major', unicorns: 5, description: 'MENA\'s largest tech hub, home to regional HQs of global tech companies' },
@@ -161,6 +165,7 @@ export const ACCELERATORS: Accelerator[] = [
   { id: 'startupbootcamp-berlin', name: 'Startupbootcamp Berlin', city: 'Berlin', country: 'Germany', lat: 52.5200, lon: 13.4050, type: 'accelerator' },
 
   // Europe - Netherlands
+  { id: 'vc4a', name: 'VC4A', city: 'Amsterdam', country: 'Netherlands', lat: 52.3731, lon: 4.8922, type: 'accelerator', founded: 2007 },
   { id: 'startupbootcamp', name: 'Startupbootcamp', city: 'Amsterdam', country: 'Netherlands', lat: 52.3702, lon: 4.8952, type: 'accelerator', founded: 2010 },
   { id: 'rockstart', name: 'Rockstart', city: 'Amsterdam', country: 'Netherlands', lat: 52.3676, lon: 4.9041, type: 'accelerator' },
 
@@ -233,8 +238,6 @@ export const ACCELERATORS: Accelerator[] = [
   { id: 'ace-startups', name: 'ACE Startups', city: 'São Paulo', country: 'Brazil', lat: -23.5505, lon: -46.6333, type: 'accelerator' },
 
   // ============ AFRICA ============
-  { id: 'yc-africa', name: 'Y Combinator Africa', city: 'Lagos', country: 'Nigeria', lat: 6.5244, lon: 3.3792, type: 'accelerator' },
-  { id: 'vc4a', name: 'VC4A', city: 'Lagos', country: 'Nigeria', lat: 6.4698, lon: 3.3872, type: 'accelerator' },
   { id: 'ihub', name: 'iHub', city: 'Nairobi', country: 'Kenya', lat: -1.2921, lon: 36.8219, type: 'incubator', founded: 2010 },
   { id: 'ccHub', name: 'CcHUB', city: 'Lagos', country: 'Nigeria', lat: 6.4300, lon: 3.4200, type: 'incubator' },
   { id: 'meltwater', name: 'Meltwater Entrepreneurial School', city: 'Accra', country: 'Ghana', lat: 5.6037, lon: -0.1870, type: 'accelerator' },
@@ -591,7 +594,10 @@ export const TECH_HQS: TechHQ[] = [
 
   // ============ AFRICA ============
   { id: 'flutterwave', company: 'Flutterwave', city: 'Lagos', country: 'Nigeria', lat: 6.4541, lon: 3.3947, type: 'unicorn' },
-  { id: 'paystack', company: 'Paystack', city: 'Lagos', country: 'Nigeria', lat: 6.4500, lon: 3.3900, type: 'unicorn' },
+  { id: 'interswitch', company: 'Interswitch', city: 'Lagos', country: 'Nigeria', lat: 6.4281, lon: 3.4219, type: 'unicorn' },
+  { id: 'opay', company: 'OPay', city: 'Lagos', country: 'Nigeria', lat: 6.4474, lon: 3.4700, type: 'unicorn' },
+  { id: 'moniepoint', company: 'Moniepoint', city: 'Lagos', country: 'Nigeria', lat: 6.4400, lon: 3.4100, type: 'unicorn' },
+  { id: 'wave', company: 'Wave', city: 'Dakar', country: 'Senegal', lat: 14.7167, lon: -17.4677, type: 'unicorn' },
   { id: 'jumia', company: 'Jumia', city: 'Lagos', country: 'Nigeria', lat: 6.4698, lon: 3.5852, type: 'public' },
   { id: 'mtn', company: 'MTN', city: 'Johannesburg', country: 'South Africa', lat: -26.1076, lon: 28.0567, type: 'public' },
   { id: 'safaricom', company: 'Safaricom', city: 'Nairobi', country: 'Kenya', lat: -1.2864, lon: 36.8172, type: 'public' },
@@ -633,4 +639,9 @@ export const CLOUD_REGIONS: CloudRegion[] = [
   { id: 'azure-uaecentral', provider: 'azure', name: 'UAE Central', city: 'Abu Dhabi', country: 'UAE', lat: 24.4539, lon: 54.3773 },
   { id: 'gcp-me-central1', provider: 'gcp', name: 'Doha', city: 'Doha', country: 'Qatar', lat: 25.2854, lon: 51.5310, zones: 3 },
   { id: 'gcp-me-west1', provider: 'gcp', name: 'Tel Aviv', city: 'Tel Aviv', country: 'Israel', lat: 32.0853, lon: 34.7818, zones: 3 },
+
+  // Africa Cloud Regions
+  { id: 'aws-af-south-1', provider: 'aws', name: 'Africa (Cape Town)', city: 'Cape Town', country: 'South Africa', lat: -33.9249, lon: 18.4241, zones: 3 },
+  { id: 'azure-southafricanorth', provider: 'azure', name: 'South Africa North', city: 'Johannesburg', country: 'South Africa', lat: -26.2041, lon: 28.0473 },
+  { id: 'gcp-africa-south1', provider: 'gcp', name: 'Johannesburg', city: 'Johannesburg', country: 'South Africa', lat: -26.1715, lon: 28.0400, zones: 3 },
 ];

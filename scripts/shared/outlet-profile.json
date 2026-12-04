@@ -9155,5 +9155,31 @@
     "audience": "domestic",
     "language": "uk",
     "ownershipClass": "private"
+  },
+  "Africa Tech Policy": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Google News topic search aggregating many publishers; no single owner."
+  },
+  "Africa Digital Infrastructure": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Google News topic search aggregating many publishers; no single owner."
+  },
+  "TechCentral (South Africa)": {
+    "country": "ZA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "TechAfrica News": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   }
 }

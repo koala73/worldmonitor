@@ -7,13 +7,14 @@ import { build } from 'esbuild';
 
 // Run in the normal unit-shards inventory. These reproducible esbuild + gzip-9
 // budgets are an early warning, not a substitute for Vercel's deployed artifact
-// measurement. MCP reserves 12 KiB below the 1 MiB Edge ceiling; displacement
+// measurement. MCP reserves 11 KiB below the 1 MiB Edge ceiling; displacement
 // gets a separate 300 KiB growth budget even though it has more platform room.
 for (const [entry, budget] of [
   // MCP bundles the server news catalog for claim search (#11363), @upstash/redis 1.41 /
   // @upstash/ratelimit 2.2 (+4.2 KB gzip from new Redis class commands, #11602), and Living
-  // Investigations tools, resource template, and prompt (+4.5 KB gzip, #11556).
-  ['api/mcp.ts', 1024 * 1012],
+  // Investigations tools, resource template, and prompt (+4.5 KB gzip, #11556). Four African
+  // tech feeds in the catalog took it to 1,036,749 bytes (+1 KiB budget, #11773).
+  ['api/mcp.ts', 1024 * 1013],
   ['api/displacement/v1/[rpc].ts', 300 * 1024],
   // Orbital Watch point and country RPCs: about 166 KiB after #10725 added per-mission coverage grids (85 KB minified);
   // the budget leaves room for one more mission grid.

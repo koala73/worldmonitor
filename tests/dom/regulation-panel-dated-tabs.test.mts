@@ -70,7 +70,7 @@ describe.each(TIMEZONES)('RegulationPanel Timeline tab in %s', (tz) => {
     expect(content.querySelector('.regulation-note')).toBeNull();
     expect(text(content.querySelector('h4'))).toBe('Recent Regulatory Actions (Last 12 Months)');
     const dates = [...content.querySelectorAll('.timeline-item .timeline-date')].map(text);
-    expect(dates).toEqual(['Jan 14, 2025', 'Jan 13, 2025', 'Aug 1, 2024', 'Jul 26, 2024']);
+    expect(dates).toEqual(['Jan 14, 2025', 'Jan 13, 2025', 'Aug 1, 2024', 'Jul 26, 2024', 'Jul 19, 2024']);
     panel.destroy();
   });
 
