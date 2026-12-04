@@ -13593,8 +13593,17 @@ button.popup-link {
   padding: 4px 8px 8px;
 }
 
+.global-procurement-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .global-procurement-card .award-recipient {
   white-space: normal;
+}
+
+.global-procurement-card .award-desc a {
+  color: var(--green-text, var(--green));
 }
 
 .global-procurement-card a.award-agency {
