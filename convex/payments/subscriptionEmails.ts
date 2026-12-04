@@ -915,6 +915,8 @@ const sendDisputeAdminAlertArgs = {
     v.literal("dispute.opened"),
     v.literal("dispute.won"),
     v.literal("dispute.lost"),
+    v.literal("dispute.accepted"),
+    v.literal("dispute.expired"),
     v.literal("dispute.closed"),
   ),
   userId: v.string(),
@@ -941,6 +943,8 @@ const DISPUTE_OUTCOME: Record<DisputeAlertArgs["eventType"], string> = {
   "dispute.opened": "opened",
   "dispute.won": "won",
   "dispute.lost": "lost",
+  "dispute.accepted": "accepted (funds returned)",
+  "dispute.expired": "expired (funds returned)",
   "dispute.closed": "closed",
 };
 

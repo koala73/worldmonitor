@@ -3049,10 +3049,15 @@ export async function handleDisputeEvent(
     : await billingDeletionForEvent(ctx, data) ?? await billingDeletionForUser(ctx, resolvedUserId);
   const userId = deletion ? tombstoneUserId(deletion.userIdHash) : resolvedUserId;
 
+  // accepted (not contested) and expired (no response in time) return the
+  // funds to the cardholder like a lost dispute (Dodo dispute webhook docs),
+  // so they are recorded and acted on as one.
   const disputeStatusMap: Record<string, "dispute_opened" | "dispute_won" | "dispute_lost" | "dispute_closed"> = {
     "dispute.opened": "dispute_opened",
     "dispute.won": "dispute_won",
     "dispute.lost": "dispute_lost",
+    "dispute.accepted": "dispute_lost",
+    "dispute.expired": "dispute_lost",
     "dispute.closed": "dispute_closed",
   };
   const disputeStatus = disputeStatusMap[eventType];
@@ -3075,7 +3080,7 @@ export async function handleDisputeEvent(
 
   const dispute = data as DodoPaymentData & { dispute_id?: string; reason?: string | null };
   await ctx.scheduler.runAfter(0, internal.payments.subscriptionEmails.sendDisputeAdminAlert, {
-    eventType: eventType as "dispute.opened" | "dispute.won" | "dispute.lost" | "dispute.closed",
+    eventType: eventType as "dispute.opened" | "dispute.won" | "dispute.lost" | "dispute.accepted" | "dispute.expired" | "dispute.closed",
     userId,
     paymentId: data.payment_id,
     amount: webhookAmount(data),
@@ -3088,9 +3093,9 @@ export async function handleDisputeEvent(
     ...(data.customer?.email ? { customerEmail: data.customer.email } : {}),
   });
 
-  if (eventType === "dispute.lost") {
+  if (disputeStatus === "dispute_lost") {
     console.warn(
-      `[subscriptionHelpers] Dispute LOST for user ${userId}, payment ${data.payment_id} — recomputing entitlement`,
+      `[subscriptionHelpers] Dispute LOST (${eventType}) for user ${userId}, payment ${data.payment_id} — recomputing entitlement`,
     );
 
     if (existingSubscription && isNewerEvent(existingSubscription.updatedAt, eventTimestamp)) {

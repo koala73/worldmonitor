@@ -499,6 +499,8 @@ async function dispatchWebhookEvent(
     case "dispute.opened":
     case "dispute.won":
     case "dispute.lost":
+    case "dispute.accepted":
+    case "dispute.expired":
     case "dispute.closed":
       await handleDisputeEvent(ctx, data, args.eventType, args.timestamp);
       break;

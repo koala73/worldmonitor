@@ -206,6 +206,22 @@ describe("pass payment webhooks", () => {
     }
   });
 
+  for (const outcome of ["dispute.lost", "dispute.accepted", "dispute.expired"] as const) {
+    test(`a ${outcome} chargeback removes the pass`, async () => {
+      const t = await setup();
+      const paidAt = Date.now();
+      await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+      expect((await entitlement(t))?.planKey).toBe("pro_monthly");
+      await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+        webhookId: `wh_${outcome}`,
+        eventType: outcome,
+        rawPayload: { type: outcome, data: { ...passPayment("payment.succeeded").data, payload_type: "Dispute", dispute_id: "dsp_1" } },
+        timestamp: paidAt + DAY_MS,
+      });
+      expect((await entitlement(t))?.planKey).toBe("free");
+    });
+  }
+
   test("a subscription payment is not mistaken for a pass", async () => {
     const t = await setup();
     await deliver(
