@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1210838
+      "raw": 1211066
     },
     "chunks": {
       "App": {
-        "raw": 740505,
+        "raw": 740683,
         "files": 1
       },
       "ai-flow-settings": {
@@ -117,7 +117,7 @@
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 7693,
+        "raw": 7743,
         "files": 1
       },
       "convex-client": {

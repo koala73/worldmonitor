@@ -313,7 +313,8 @@ function persistDirtyKeys(): void {
 
 function hydrateDirtyKeysFromStorage(userId: string): void {
   try {
-    _dirtyKeys.clear();
+    const preserveInMemory = _dirtyKeysUserId === userId;
+    if (!preserveInMemory) _dirtyKeys.clear();
     _dirtyKeysUserId = userId;
     // Not review-reported; found auditing the rest of this class. A failed read
     // degrades to "no persisted markers", and the empty in-memory set is then
@@ -329,6 +330,19 @@ function hydrateDirtyKeysFromStorage(userId: string): void {
   } catch {
     // localStorage unavailable: the in-memory set remains the best effort.
   }
+}
+
+/**
+ * Claim dirty-key ownership for `userId` synchronously before awaiting async
+ * pre-sign-in work (such as loading the lazy tab-sync driver), so preference
+ * writes made during that wait are persisted under `userId` and survive cloud
+ * reconciliation. If a different account was active, retires it first without
+ * overwriting `wm-last-signed-in-as`.
+ */
+export function prepareSignInDirtyKeyOwnership(userId: string): void {
+  if (!isEnabled()) return;
+  if (_dirtyKeysUserId !== null && _dirtyKeysUserId !== userId) onSignOut();
+  hydrateDirtyKeysFromStorage(userId);
 }
 
 function markDirtyKey(key: CloudSyncKey): void {

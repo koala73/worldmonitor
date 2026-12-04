@@ -793,6 +793,12 @@ function recordDeparture(
   return saveTabSyncMeta(meta);
 }
 
+export interface LazyDepartureSnapshot {
+  storedTabs?: StoredTabsSnapshot;
+  capturedMarker?: string | null;
+  pendingDeletes?: readonly string[];
+}
+
 /**
  * The account signed out. Stops sync and marks the stored state, so tabs
  * made or edited from now on go to whichever account signs in next, while
@@ -801,24 +807,54 @@ function recordDeparture(
 export function signOutTabSync(
   host: TabSyncHost,
   userId?: string | null,
-  storedOverride?: StoredTabsSnapshot,
+  snapshot?: LazyDepartureSnapshot,
 ): void {
   stopTabSync();
   settledAccount = null;
-  const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
-  const current = signedIn.ok ? signedIn.value : null;
+  const currentRead = safeStorageGetChecked(SIGNED_IN_KEY);
+  const current = snapshot !== undefined
+    ? (snapshot.capturedMarker ?? null)
+    : (currentRead.ok ? currentRead.value : null);
   // The sign-in that ends: the marker's, when it names the leaving account.
   const leaver = current && (!userId || markerAccount(current) === userId) ? current : userId || null;
+  const leaverAccount = leaver ? markerAccount(leaver) : '';
+
+  if (leaverAccount && snapshot?.pendingDeletes && snapshot.pendingDeletes.length > 0) {
+    const metaRead = safeStorageGetChecked(META_KEY);
+    const meta = metaRead.ok ? parseTabSyncMeta(metaRead.value) : null;
+    if (
+      meta
+      && meta.userId === leaverAccount
+      && !(current && markerAccount(current) === leaverAccount && meta.departed?.includes(current))
+    ) {
+      let changed = false;
+      for (const tabId of snapshot.pendingDeletes) {
+        if ((meta.base[tabId] || meta.sent?.[tabId]) && !meta.tombstones.includes(tabId)) {
+          meta.tombstones.push(tabId);
+          changed = true;
+        }
+      }
+      if (changed) saveTabSyncMeta(meta);
+    }
+  }
+
   let gone = { left: 0, saved: true };
   if (leaver) {
     // Earlier departures first: their marks decide which tabs are still this account's.
-    const earlier = recordDepartures([], host, storedOverride);
-    if (!(earlier.left === 0 && recordDeparture(leaver, host, storedOverride))) {
-      gone = recordDepartures([leaver], host, storedOverride);
+    const earlier = recordDepartures([], host, snapshot?.storedTabs);
+    if (!(earlier.left === 0 && recordDeparture(leaver, host, snapshot?.storedTabs))) {
+      gone = recordDepartures([leaver], host, snapshot?.storedTabs);
     }
   }
   // Signed out now, unless the departure is neither recorded nor waiting.
-  if (gone.left === 0 || gone.saved) safeStorageSet(SIGNED_IN_KEY, '');
+  // Never clear a newer sign-in marker written by another window while a lazy
+  // departure was waiting for the driver chunk to load.
+  if (gone.left === 0 || gone.saved) {
+    const latest = safeStorageGetChecked(SIGNED_IN_KEY);
+    if (snapshot === undefined || (latest.ok && latest.value === current)) {
+      safeStorageSet(SIGNED_IN_KEY, '');
+    }
+  }
 }
 
 /** Test seam: forget page-level state between cases. */

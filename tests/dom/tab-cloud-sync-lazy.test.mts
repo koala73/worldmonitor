@@ -25,6 +25,7 @@ function makeHost(getState: () => TabsState | null): TabSyncHost {
 
 describe('tab-cloud-sync-lazy race guards', () => {
   beforeEach(() => {
+    vi.doUnmock('@/services/tab-cloud-sync');
     vi.resetModules();
     localStorage.clear();
   });
@@ -193,5 +194,100 @@ describe('tab-cloud-sync-lazy race guards', () => {
     await startPromise;
 
     expect(noteCalls).toEqual(['user-a']);
+  });
+
+  it('retains queued tab deletions when the user signs out before the lazy import finishes', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const receivedSnapshots: Array<{ userId?: string | null; capturedMarker?: string | null; pendingDeletes?: readonly string[] }> = [];
+    const fakeRuntime = {
+      notePageTabsLoaded: vi.fn(),
+      notifyTabsChangedLocally: vi.fn(),
+      recordTabDeleted: vi.fn(),
+      prepareTabSyncSignIn: vi.fn(() => ({ willSync: true })),
+      startTabSync: vi.fn(),
+      stopTabSync: vi.fn(),
+      signOutTabSync: vi.fn((_host: TabSyncHost, userId?: string | null, snapshot?: { capturedMarker?: string | null; pendingDeletes?: readonly string[] }) => {
+        receivedSnapshots.push({
+          userId,
+          capturedMarker: snapshot?.capturedMarker,
+          pendingDeletes: snapshot?.pendingDeletes,
+        });
+      }),
+    };
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return fakeRuntime;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const signedInKey = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    localStorage.setItem(signedInKey, 'user-a#1');
+
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+
+    const startPromise = lazy.startTabSyncForUser({
+      userId: 'user-a',
+      cloudSyncEnabled: true,
+      host,
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => false,
+    });
+
+    lazy.recordTabDeleted('tab-deleted-before-signout');
+    lazy.signOutTabSync(host, 'user-a');
+
+    // Another window signs in user-b before the lazy import finishes.
+    localStorage.setItem(signedInKey, 'user-b#2');
+
+    releaseImport();
+    await startPromise;
+    await lazy.__flushPendingTabSyncDepartureForTests();
+
+    expect(receivedSnapshots).toEqual([
+      {
+        userId: 'user-a',
+        capturedMarker: 'user-a#1',
+        pendingDeletes: ['tab-deleted-before-signout'],
+      },
+    ]);
+  });
+
+  it('preserves a newer account sign-in marker when a deferred departure finishes against the real driver', async () => {
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const signedInKey = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+
+    localStorage.setItem(signedInKey, 'user-b#2');
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: { 'tab-1': { version: 1, hash: 'h1' }, 'tab-del': { version: 1, hash: 'h2' } },
+      tombstones: [],
+      carried: {},
+    }));
+
+    const driver = await import('@/services/tab-cloud-sync');
+    driver.__resetTabSyncForTests();
+
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+    driver.signOutTabSync(host, null, {
+      capturedMarker: 'user-a#1',
+      pendingDeletes: ['tab-del'],
+    });
+
+    // user-b#2 in another window must remain intact; user-a's tombstone and departure are recorded.
+    expect(localStorage.getItem(signedInKey)).toBe('user-b#2');
+    const savedMeta = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as {
+      tombstones?: string[];
+      departed?: string[];
+    };
+    expect(savedMeta.tombstones).toContain('tab-del');
+    expect(savedMeta.departed).toContain('user-a#1');
   });
 });

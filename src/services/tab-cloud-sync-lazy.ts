@@ -29,6 +29,7 @@ let pageTabsOwnerCaptured = false;
 let capturedPageTabsOwner: string | null = null;
 let authGeneration = 0;
 let pendingSignInGen: number | null = null;
+let pendingSignInUserId: string | null = null;
 let pendingDeletedTabIds: string[] = [];
 let pendingLocalChangeGen: number | null = null;
 let pendingDeparture: Promise<void> | null = null;
@@ -67,6 +68,7 @@ function cloneTabsState(state: TabsState): TabsState {
 
 function clearPendingSignInMutations(): void {
   pendingSignInGen = null;
+  pendingSignInUserId = null;
   pendingDeletedTabIds = [];
   pendingLocalChangeGen = null;
 }
@@ -137,6 +139,7 @@ export async function startTabSyncForUser(options: {
   const gen = ++authGeneration;
   clearPendingSignInMutations();
   pendingSignInGen = gen;
+  pendingSignInUserId = options.userId;
 
   if (pendingDeparture) {
     await pendingDeparture;
@@ -191,17 +194,25 @@ export async function startTabSyncForUser(options: {
  */
 export function signOutTabSync(host: TabSyncHost, userId?: string | null): void {
   authGeneration += 1;
+  const departingDeletes = (
+    pendingSignInUserId !== null
+    && (!userId || userId === pendingSignInUserId)
+    && pendingDeletedTabIds.length > 0
+  )
+    ? pendingDeletedTabIds.splice(0)
+    : [];
   clearPendingSignInMutations();
 
   const loaded = getLoadedTabCloudSyncRuntime();
-  if (loaded && !pendingDeparture) {
+  if (loaded && !pendingDeparture && departingDeletes.length === 0) {
     loaded.signOutTabSync(host, userId);
     return;
   }
 
   const stored = safeStorageGetChecked(SIGNED_IN_KEY);
-  const hasMarker = !stored.ok || Boolean(stored.value);
-  if (!userId && !hasMarker) return;
+  const capturedMarker = stored.ok ? stored.value : null;
+  const hasMarker = !stored.ok || Boolean(capturedMarker);
+  if (!userId && !hasMarker && departingDeletes.length === 0) return;
 
   let capturedLocal: TabsState | null = null;
   let captureThrew = false;
@@ -225,7 +236,11 @@ export function signOutTabSync(host: TabSyncHost, userId?: string | null): void 
     if (prev) await prev;
     try {
       const mod = await loadTabCloudSync();
-      mod.signOutTabSync(frozenHost, userId, capturedStored);
+      mod.signOutTabSync(frozenHost, userId, {
+        storedTabs: capturedStored,
+        capturedMarker,
+        pendingDeletes: departingDeletes,
+      });
     } catch (err) {
       console.warn('[tab-sync] Failed to load tab-cloud-sync for sign-out:', err);
     }

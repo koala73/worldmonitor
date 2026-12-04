@@ -213,6 +213,7 @@ import {
   isCloudSyncEnabled,
   onSignIn as cloudPrefsSignIn,
   onSignOut as cloudPrefsSignOut,
+  prepareSignInDirtyKeyOwnership,
   setCloudBlobApplyExclusions,
   dropSkippedCloudBlobValues,
   type CloudPrefsAppliedDetail,
@@ -2814,13 +2815,11 @@ export class App {
 
       if (userId !== null && userId !== _prevUserId) {
         const handoffGeneration = ++_convexWatchHandoffGeneration;
-        if (_prevUserId !== null) {
-          // Direct A -> B switch: retire A's cloud-prefs session synchronously
-          // (flushing any pending A edits and clearing A's cached token and
-          // dirty-key owner) before awaiting the lazy tab-sync chunk, so edits
-          // made while tab sync loads can never flush under A's token.
-          cloudPrefsSignOut();
-        }
+        // Claim dirty-key ownership for `userId` synchronously (and retire any
+        // previous account's session on direct A -> B switches) before awaiting
+        // the lazy tab-sync chunk, so preference edits made during that wait
+        // cannot flush under the previous account and survive reconciliation.
+        prepareSignInDirtyKeyOwnership(userId);
         // The token fences a LATE completion from a previous attempt for the
         // same account (sign-in A -> sign-out -> sign-in A): the queue settles
         // that stale attempt before this one runs, and an id-only guard would
