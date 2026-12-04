@@ -42,11 +42,32 @@ function unavailableSnapshot(semantic, result, startedAt) {
   };
 }
 
-export function tpsSeedFreshnessPatch(snapshot, sourceState = 'ok') {
+export const TPS_SOURCE_FAILURE_CODE = 'TPS_SOURCE_FAILED';
+
+export function tpsSeedFreshnessPatch(snapshot, sourceState = 'ok', existingSeedMeta = null) {
   const content = tpsContentMeta(snapshot);
+  const failurePatch = sourceState === 'degraded'
+    ? (() => {
+        const previousCount = existingSeedMeta?.lastSourceFailureCode === TPS_SOURCE_FAILURE_CODE
+          && Number.isInteger(existingSeedMeta?.consecutiveSourceFailures)
+          && existingSeedMeta.consecutiveSourceFailures >= 1
+          ? existingSeedMeta.consecutiveSourceFailures
+          : 0;
+        return {
+          errorCode: TPS_SOURCE_FAILURE_CODE,
+          lastSourceFailureCode: TPS_SOURCE_FAILURE_CODE,
+          consecutiveSourceFailures: Math.min(previousCount + 1, 100),
+        };
+      })()
+    : {
+        errorCode: null,
+        lastSourceFailureCode: null,
+        consecutiveSourceFailures: 0,
+      };
   return {
     freshnessMetaPatch: {
       sourceState,
+      ...failurePatch,
       ...(snapshot?.sourceReason ? { sourceReason: snapshot.sourceReason } : {}),
       ...(content ? {
         dataLastEditDate: content.dataLastEditDate,
@@ -106,7 +127,7 @@ export function tpsSeedArguments(kind, { fetchMci, fetchCalls } = {}) {
       maxStaleMin: TPS_MAX_STALE_MIN,
       contentMeta: tpsContentMeta,
       maxContentAgeMin: definition.maxContentAgeMin,
-      afterValidationSkip: async (snapshot) => tpsSeedFreshnessPatch(snapshot, 'degraded'),
+      afterValidationSkip: async (snapshot, ctx) => tpsSeedFreshnessPatch(snapshot, 'degraded', ctx?.existingSeedMeta),
       afterPublish: async (snapshot) => tpsSeedFreshnessPatch(snapshot, 'ok'),
     },
   ];

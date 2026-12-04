@@ -107,9 +107,10 @@ function probeContent(payload, probe) {
       ? matched.filter((row) => probe.validValues.includes(String(row?.[probe.validField ?? 'status'] ?? '')))
       : matched;
     const presentValues = new Set(validRows.map((row) => String(row?.[probe.field] ?? '')));
-    if (presentValues.size === 0) return { status: 'missing', rows: [], required: wanted.size, present: 0 };
+    const missingValues = [...wanted].filter((value) => !presentValues.has(value)).sort();
+    if (presentValues.size === 0) return { status: 'missing', rows: [], required: wanted.size, present: 0, missingValues };
     if (presentValues.size < wanted.size) {
-      return { status: 'partial', rows: validRows, required: wanted.size, present: presentValues.size };
+      return { status: 'partial', rows: validRows, required: wanted.size, present: presentValues.size, missingValues };
     }
     return { status: 'present', rows: validRows, required: wanted.size, present: presentValues.size };
   }
@@ -140,6 +141,7 @@ function evaluateContent(entry, data, now) {
     ageMin: null,
     maxAgeMin: cfg.maxAgeMin,
     ...(probed.required != null ? { required: probed.required, present: probed.present } : {}),
+    ...(Array.isArray(probed.missingValues) && probed.missingValues.length > 0 ? { missingValues: probed.missingValues } : {}),
   };
   if (probed.status === 'missing' || probed.status === 'partial' || probed.status === 'empty') return result;
 

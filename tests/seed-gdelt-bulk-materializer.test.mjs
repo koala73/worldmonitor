@@ -833,7 +833,15 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       },
     });
 
-    assert.deepEqual(outcome, { completionState: 'OK' });
+    assert.deepEqual(outcome, {
+      completionState: 'OK',
+      freshnessMetaPatch: {
+        sourceState: 'ok',
+        errorCode: null,
+        lastSourceFailureCode: null,
+        consecutiveSourceFailures: 0,
+      },
+    });
     assert.equal(writes.filter(({ key }) => key.startsWith('gdelt:intel:')).length, 12);
     for (const key of [
       GDELT_BULK_CONFLICT_KEY,
@@ -885,6 +893,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     const outcome = await afterPublish(data, undefined, {
       _writeExtraKey: async () => undefined,
       _writeExtraKeyWithMeta: async (key) => (key === GDELT_BULK_COUNTRY_ARTICLES_KEY ? false : true),
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 0, 'a rejected index metadata write must not activate the probe');
@@ -894,6 +903,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     await afterPublish(data, undefined, {
       _writeExtraKey: async (key) => { if (key === GDELT_BULK_UNREST_KEY) throw new Error('unrest down'); },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 1, 'a failed sibling write does not hold the index probe pending');
@@ -936,6 +946,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => false,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -946,7 +957,9 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     // (#5478 / #5863 review). The cursor stays unwritten so the cohort replays.
     const outcome = await publish;
     assert.equal(outcome.completionState, 'DEGRADED');
-    assert.equal(outcome.freshnessMetaPatch.status, 'error');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_OUTPUTS_INCOMPLETE');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 1);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_outputs_incomplete');
     assert.equal(slowWriteSettled, true);
     assert.equal(stateWritten, false);
@@ -969,6 +982,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -987,8 +1001,15 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_CURSOR_WRITE_FAILED',
+        consecutiveSourceFailures: 1,
+      }),
     });
     assert.equal(outcome.completionState, 'DEGRADED');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_CURSOR_WRITE_FAILED');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 2);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_cursor_write_failed');
   });
 });
