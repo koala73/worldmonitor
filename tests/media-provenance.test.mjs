@@ -476,6 +476,73 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     assert.equal(batchOlderThanHistory.priorSeenAt, '2026-03-01T12:00:00.000Z');
     assert.equal(batchOlderThanHistory.priorTitle, 'Batch March 1 sighting');
   });
+
+  it('defaults omitted currentClaimAtMs to per-origin latest member for mixed-window batches', () => {
+    const mar01Ms = Date.parse('2026-03-01T12:00:00Z');
+    const mar02Ms = Date.parse('2026-03-02T12:00:00Z');
+    const mar10Ms = Date.parse('2026-03-10T12:00:00Z');
+
+    // CodeRabbit March 1 / March 10 multi-row historical bridge scenario without currentClaimAtMs
+    const bridgedMixedItems = [
+      { id: 'cur-a', url: 'https://cdn.example.com/mixed-a.jpg', seenAtMs: mar01Ms, uploader: 'chan_a', title: 'Current March 1 clip' },
+      { id: 'cur-b', url: 'https://mirror.example.com/mixed-b.jpg', seenAtMs: mar10Ms, uploader: 'chan_b', title: 'Current March 10 clip' },
+    ];
+    const bridgedHistory = [
+      {
+        url: 'https://cdn.example.com/mixed-a.jpg',
+        dHash: '0f1e2d3c4b5a6978',
+        firstSeenAtMs: mar01Ms,
+        firstSeenUploader: 'orig_archive',
+        title: 'Historical March 1 archive',
+      },
+      {
+        url: 'https://mirror.example.com/mixed-b.jpg',
+        dHash: '0f1e2d3c4b5a6978',
+        firstSeenAtMs: mar02Ms,
+        firstSeenUploader: 'orig_archive_2',
+        title: 'Historical March 2 repost',
+      },
+    ];
+    const omittedClaimMixed = collapseMediaProvenance(bridgedMixedItems, {
+      historicalSightings: bridgedHistory,
+    });
+    const explicitClaimMixed = collapseMediaProvenance(bridgedMixedItems, {
+      currentClaimAtMs: mar10Ms,
+      historicalSightings: bridgedHistory,
+    });
+    assert.equal(omittedClaimMixed.originCount, 1);
+    assert.equal(omittedClaimMixed.recycledAcrossWindows, true);
+    assert.equal(omittedClaimMixed.priorSeenAt, '2026-03-01T12:00:00.000Z');
+    assert.equal(omittedClaimMixed.priorTitle, 'Historical March 1 archive');
+    assert.deepEqual(omittedClaimMixed, explicitClaimMixed);
+
+    // Direct mixed-window batch without historical sightings
+    const directMixed = collapseMediaProvenance([
+      { url: 'https://cdn.example.com/direct.jpg', seenAtMs: mar01Ms, uploader: 'u_early', title: 'Batch March 1 clip' },
+      { url: 'https://cdn.example.com/direct.jpg', seenAtMs: mar10Ms, uploader: 'u_late', title: 'Batch March 10 clip' },
+    ]);
+    assert.equal(directMixed.originCount, 1);
+    assert.equal(directMixed.recycledAcrossWindows, true);
+    assert.equal(directMixed.priorSeenAt, '2026-03-01T12:00:00.000Z');
+    assert.equal(directMixed.priorTitle, 'Batch March 1 clip');
+
+    // Within-window batch (23h < 24h default gap) without currentClaimAtMs stays non-recycled
+    const withinWindowMs = mar01Ms + 23 * 3_600_000;
+    const withinWindow = collapseMediaProvenance(
+      [
+        { url: 'https://cdn.example.com/recent.jpg', seenAtMs: mar01Ms, uploader: 'u_1' },
+        { url: 'https://cdn.example.com/recent.jpg', seenAtMs: withinWindowMs, uploader: 'u_2' },
+      ],
+      {
+        historicalSightings: [
+          { url: 'https://cdn.example.com/recent.jpg', firstSeenAtMs: mar01Ms, title: 'Same-day source' },
+        ],
+      },
+    );
+    assert.equal(withinWindow.originCount, 1);
+    assert.equal(withinWindow.recycledAcrossWindows, false);
+    assert.equal(withinWindow.priorSeenAt, null);
+  });
 });
 
 describe('Uploader-held-out evaluation split, leakage guard, and confidence calibration', () => {

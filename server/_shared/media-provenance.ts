@@ -85,6 +85,7 @@ export interface MediaProvenanceSummary {
 export interface CollapseMediaProvenanceOptions {
   readonly maxHammingDistance?: number;
   readonly historicalSightings?: readonly HistoricalMediaSighting[];
+  /** Reference time (epoch ms) for cross-window checks; defaults per origin to its latest current member `seenAtMs`. */
   readonly currentClaimAtMs?: number;
   readonly recycledWindowGapMs?: number;
 }
@@ -611,7 +612,8 @@ function normalizeHistoricalSightings(
 /**
  * Deterministically collapses duplicate URLs and perceptually similar (`dHash`
  * Hamming distance <= threshold) reposts into single-origin groups, preserving
- * earliest timestamp/uploader provenance and flagging cross-window reuse.
+ * earliest timestamp/uploader provenance and flagging cross-window reuse against
+ * `options.currentClaimAtMs` (defaulting per origin to its latest current member).
  */
 export function collapseMediaProvenance(
   items: readonly MediaItemInput[],
@@ -693,6 +695,7 @@ export function collapseMediaProvenance(
 
   for (const [root, members] of buckets.entries()) {
     const earliest = members[0]!;
+    const latest = members[members.length - 1]!;
     const canonicalUrl = members.find((m) => m.canonicalUrl !== null)?.canonicalUrl ?? null;
     const representativeDHash = members.find((m) => m.dHash !== null)?.dHash ?? null;
     const originId = representativeDHash ? `dhash:${representativeDHash}` : `url:${canonicalUrl}`;
@@ -719,7 +722,7 @@ export function collapseMediaProvenance(
       if (member.dHash !== null) memberHashes.push(member.dHash);
     }
 
-    const referenceMs = currentClaimAtMs ?? earliest.seenAtMs;
+    const referenceMs = currentClaimAtMs ?? latest.seenAtMs;
     const cutoffMs = referenceMs - gapMs;
     let earliestHistorical: NormalizedHistoricalSighting | null = null;
     let recycledAcrossWindows = false;
@@ -747,7 +750,7 @@ export function collapseMediaProvenance(
       }
     }
 
-    if (currentClaimAtMs !== null && earliest.seenAtMs <= currentClaimAtMs - gapMs) {
+    if (earliest.seenAtMs <= cutoffMs) {
       if (!recycledAcrossWindows || priorSeenAtMs === null || earliest.seenAtMs < priorSeenAtMs) {
         recycledAcrossWindows = true;
         priorSeenAtMs = earliest.seenAtMs;
