@@ -57,13 +57,7 @@ export function feedHeadlineLanguage(feed: Pick<ServerFeed, 'lang' | 'headlineLa
   return !feed.lang || /^https:\/\/news\.google\.com\/.*[?&]hl=en\b/.test(feed.url) ? 'en' : feed.lang;
 }
 
-/** Match the digest language unless the catalog explicitly permits cross-language fetching. */
-export function isServerFeedReachableForLanguage(
-  feed: Pick<ServerFeed, 'lang' | 'strategicDefault' | 'fetchInAllLanguages'>,
-  language: string,
-): boolean {
-  return !feed.lang || feed.lang === language || !!feed.strategicDefault || !!feed.fetchInAllLanguages;
-}
+export { isServerFeedReachableForLanguage } from '../../../../shared/news-feed-reach';
 
 export function orderServerFeedEntries<T extends {
   feed: Pick<ServerFeed, 'deadlinePriority'>;
