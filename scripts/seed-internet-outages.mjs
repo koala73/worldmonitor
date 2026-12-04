@@ -103,24 +103,27 @@ async function fetchOutages() {
     process.exit(0);
   }
 
-  let resp;
+  let body;
   try {
-    resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
+    const resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
       headers: {
         Authorization: `Bearer ${token}`,
         'User-Agent': CHROME_UA,
       },
       signal: AbortSignal.timeout(15_000),
     });
+    if (!resp.ok) {
+      const err = new Error(`Cloudflare Radar API error: ${resp.status}`);
+      throw resp.status === 408 || resp.status === 429 || resp.status >= 500 ? markPreservableFetchFailure(err) : err;
+    }
+    // Inside the try: the timeout signal also covers the body, so a stall or a
+    // dropped socket after the headers surfaces here, not at fetch().
+    body = await resp.json();
   } catch (err) {
     throw isRadarUnavailable(err) ? markPreservableFetchFailure(err) : err;
   }
-  if (!resp.ok) {
-    const err = new Error(`Cloudflare Radar API error: ${resp.status}`);
-    throw resp.status === 408 || resp.status === 429 || resp.status >= 500 ? markPreservableFetchFailure(err) : err;
-  }
 
-  const result = requireRadarResult(await resp.json(), 'outage annotations');
+  const result = requireRadarResult(body, 'outage annotations');
   const annotations = requireRadarArray(result, 'annotations', 'outage annotations');
 
   const outages = [];

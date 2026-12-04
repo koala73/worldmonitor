@@ -90,6 +90,13 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     // What undici throws when AbortSignal.timeout fires, and on a dropped socket.
     if (spec === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     if (spec === 'network-error') throw new TypeError('fetch failed');
+    // Headers arrive, then the body stalls past the timeout or the socket drops.
+    if (spec === 'body-timeout' || spec === 'body-dropped') {
+      const error = spec === 'body-timeout'
+        ? new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+        : new TypeError('terminated');
+      return new Response(new ReadableStream({ start(controller) { controller.error(error); } }), { status: 200 });
+    }
     if (spec === 'success-false') return Response.json({ success: false, errors: [{ code: 7000, message: 'nope' }] });
     if (spec === 'errors-present') return Response.json({ ...body, errors: [{ code: 7000 }] });
     if (spec === 'errors-not-array') return Response.json({ ...body, errors: { code: 7000 } });
@@ -625,7 +632,7 @@ const OUTAGES_META_KEY = 'seed-meta:infra:outages';
 // maxStaleMin: the next cron tick is the retry. Railway paints exit 75 as a
 // crash and fires "Deploy Crashed!" (2026-12-04: two such alerts in 30 minutes
 // during a Radar incident, with data never stale).
-for (const spec of ['http-503', 'http-429', 'timeout', 'network-error']) {
+for (const spec of ['http-503', 'http-429', 'timeout', 'network-error', 'body-timeout', 'body-dropped']) {
   test(`a transient Radar failure (${spec}) with fresh last-good exits 0 and keeps the success clock`, () => {
     const entries = lastGoodEntries(NOW - 12 * 60_000);
     const before = new Map(entries);
