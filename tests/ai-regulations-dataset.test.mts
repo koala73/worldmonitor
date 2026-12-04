@@ -74,6 +74,7 @@ describe('AI regulations dataset: Vietnam AI Law transition', () => {
   it('lists both Article 35 transition deadlines, each cited to the law', () => {
     assert.deepEqual((law?.deadlines ?? []).map((d) => d.date), ['2027-03-01', '2027-09-01']);
     for (const d of law?.deadlines ?? []) assert.equal(d.source, law?.link, d.date);
+    assert.match(law!.deadlines![0]!.label, /outside healthcare, education and finance/);
     assert.match(law!.deadlines![1]!.label, /healthcare, education and finance/);
   });
 });
