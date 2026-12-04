@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, before, describe, it, mock } from 'node:test';
 import { build } from 'esbuild';
 import { Window } from 'happy-dom';
+import tiers from '../pro-test/src/generated/tiers.json' with { type: 'json' };
 import {
   CANONICAL_API_BASE,
   resolveDashboardCheckoutFallbackUrl,
@@ -9,8 +10,11 @@ import {
   resolveProCheckoutFallbackUrl,
 } from '../shared/checkout-api-origin';
 
+const PRO_YEARLY_PRODUCT_ID = (tiers as Array<{ name?: string; annualProductId?: string }>)
+  .find((t) => t.name === 'Pro')!.annualProductId!;
+
 describe('shared/checkout-api-origin', () => {
-  it('routes /pro same-origin on hosted WorldMonitor subdomains and Vercel previews', () => {
+  it('routes /pro same-origin and enables cross-host failover on production WorldMonitor subdomains', () => {
     for (const origin of [
       'https://www.worldmonitor.app',
       'https://app.worldmonitor.app',
@@ -19,7 +23,6 @@ describe('shared/checkout-api-origin', () => {
       'https://commodity.worldmonitor.app',
       'https://happy.worldmonitor.app',
       'https://energy.worldmonitor.app',
-      'https://worldmonitor-git-fix-pro.vercel.app',
     ]) {
       const apiBase = resolveProApiBase(`${origin}/pro#pricing`);
       assert.equal(apiBase, `${origin}/api`);
@@ -32,6 +35,14 @@ describe('shared/checkout-api-origin', () => {
         `${origin}/api/create-checkout`,
       );
     }
+  });
+
+  it('keeps Vercel preview deployments same-origin without cross-deployment failover to production', () => {
+    const previewOrigin = 'https://worldmonitor-git-fix-pro.vercel.app';
+    const apiBase = resolveProApiBase(`${previewOrigin}/pro#pricing`);
+    assert.equal(apiBase, `${previewOrigin}/api`);
+    assert.equal(resolveProCheckoutFallbackUrl(apiBase), undefined);
+    assert.equal(resolveDashboardCheckoutFallbackUrl(false, `${previewOrigin}/dashboard`), undefined);
   });
 
   it('never routes POSTs same-origin on bare apex worldmonitor.app (301 redirect)', () => {
@@ -270,6 +281,40 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
     assert.deepEqual(
       rateLimited.analyticsEvents.filter((e) => e.event === 'checkout-unavailable'),
       [],
+    );
+  });
+
+  it('routes follow-up plan-change quote to the fallback host that answered 409 ACTIVE_SUBSCRIPTION_EXISTS', async () => {
+    const f = await setupProCheckout({
+      onFetch: async (url) => {
+        if (url === 'https://www.worldmonitor.app/api/create-checkout') {
+          return new Response('<html>blocked</html>', { status: 403 });
+        }
+        if (url === 'https://api.worldmonitor.app/api/create-checkout') {
+          const resp = Response.json(
+            {
+              error: 'ACTIVE_SUBSCRIPTION_EXISTS',
+              subscription: { planKey: 'pro_monthly', status: 'active' },
+            },
+            { status: 409 },
+          );
+          Object.defineProperty(resp, 'url', { value: url });
+          return resp;
+        }
+        return Response.json({ error: 'NOT_SWITCHABLE' }, { status: 409 });
+      },
+    });
+    assert.equal(await f.checkout.startCheckout(PRO_YEARLY_PRODUCT_ID), false);
+    for (let i = 0; i < 50 && f.requests.length < 3; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.deepEqual(
+      f.requests.map((r) => r.url),
+      [
+        'https://www.worldmonitor.app/api/create-checkout',
+        'https://api.worldmonitor.app/api/create-checkout',
+        'https://api.worldmonitor.app/api/pro-annual-switch',
+      ],
     );
   });
 });

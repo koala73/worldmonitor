@@ -11,12 +11,20 @@
  *
  * Bare apex `worldmonitor.app` is deliberately excluded because it 301-redirects
  * to `www.worldmonitor.app`, which breaks POST requests.
+ *
+ * Vercel previews (`*.vercel.app`) route same-origin to stay within the preview
+ * deployment, and do NOT fail over cross-deployment to production
+ * `api.worldmonitor.app` because preview Redis idempotency keys are prefixed
+ * (`preview:<sha>:`) separately from production.
  */
 
 export const CANONICAL_API_BASE = 'https://api.worldmonitor.app/api';
 
-const DIRECT_API_HOST_RE =
-  /^(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.worldmonitor\.app|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.vercel\.app)$/i;
+const PRODUCTION_DIRECT_API_HOST_RE =
+  /^(?:www|app|api|tech|finance|commodity|happy|energy)\.worldmonitor\.app$/i;
+
+const PREVIEW_API_HOST_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.vercel\.app$/i;
 
 function readLocationHref(locationHref?: string): string | undefined {
   if (typeof locationHref === 'string') return locationHref;
@@ -24,22 +32,26 @@ function readLocationHref(locationHref?: string): string | undefined {
   return window.location?.href;
 }
 
-function isDirectHttpsApiOrigin(parsed: URL): boolean {
-  return parsed.protocol === 'https:' && parsed.port === '' && DIRECT_API_HOST_RE.test(parsed.hostname);
+function isProductionDirectHttpsOrigin(parsed: URL): boolean {
+  return parsed.protocol === 'https:' && parsed.port === '' && PRODUCTION_DIRECT_API_HOST_RE.test(parsed.hostname);
+}
+
+function isPreviewHttpsOrigin(parsed: URL): boolean {
+  return parsed.protocol === 'https:' && parsed.port === '' && PREVIEW_API_HOST_RE.test(parsed.hostname);
 }
 
 /**
  * Resolve the absolute `/api` base URL for the `/pro` page.
- * Returns `${origin}/api` on first-party hosted HTTPS origins (excluding bare
- * apex), and `https://api.worldmonitor.app/api` everywhere else (local dev,
- * non-HTTPS, custom origins).
+ * Returns `${origin}/api` on first-party hosted HTTPS origins and Vercel
+ * previews (excluding bare apex), and `https://api.worldmonitor.app/api`
+ * everywhere else (local dev, non-HTTPS, custom origins).
  */
 export function resolveProApiBase(locationHref?: string): string {
   const href = readLocationHref(locationHref);
   if (!href) return CANONICAL_API_BASE;
   try {
     const parsed = new URL(href);
-    if (isDirectHttpsApiOrigin(parsed)) {
+    if (isProductionDirectHttpsOrigin(parsed) || isPreviewHttpsOrigin(parsed)) {
       return `${parsed.origin}/api`;
     }
   } catch {
@@ -49,25 +61,37 @@ export function resolveProApiBase(locationHref?: string): string {
 }
 
 /**
- * Alternate host URL for `/pro`'s create-checkout POST. When primary routing
- * uses same-origin (`www.worldmonitor.app/api`), fails over to
- * `https://api.worldmonitor.app/api/create-checkout`; returns `undefined` when
- * primary is already canonical.
+ * Alternate host URL for `/pro`'s create-checkout POST.
+ *
+ * Only production `*.worldmonitor.app` origins fail over to
+ * `https://api.worldmonitor.app/api/create-checkout` (same deployment & Redis
+ * idempotency namespace). Preview (`*.vercel.app`) and already-canonical bases
+ * return `undefined`.
  */
 export function resolveProCheckoutFallbackUrl(primaryApiBase: string): string | undefined {
   const canonicalUrl = `${CANONICAL_API_BASE}/create-checkout`;
   const primaryUrl = `${primaryApiBase}/create-checkout`;
-  return primaryUrl === canonicalUrl ? undefined : canonicalUrl;
+  if (primaryUrl === canonicalUrl) return undefined;
+  try {
+    const parsed = new URL(primaryApiBase);
+    if (!isProductionDirectHttpsOrigin(parsed)) return undefined;
+  } catch {
+    return undefined;
+  }
+  return canonicalUrl;
 }
 
 /**
  * Alternate host URL for the dashboard's create-checkout POST.
  *
- * On web, `installWebApiRedirect()` rewrites relative `/api/create-checkout` to
- * `https://api.worldmonitor.app/api/create-checkout` and does not retry POST on
- * failure. Passing an absolute same-origin URL bypasses the redirect wrapper
- * and hits `${origin}/api/create-checkout` directly if `api.worldmonitor.app`
- * blocks or drops the first attempt.
+ * On production web hosts, `installWebApiRedirect()` rewrites relative
+ * `/api/create-checkout` to `https://api.worldmonitor.app/api/create-checkout`
+ * and does not retry POST on failure. Passing an absolute same-origin URL
+ * bypasses the redirect wrapper and hits `${origin}/api/create-checkout`
+ * directly if `api.worldmonitor.app` blocks or drops the first attempt.
+ *
+ * Disabled on desktop runtimes and Vercel previews (different idempotency key
+ * namespace from production).
  */
 export function resolveDashboardCheckoutFallbackUrl(
   desktopRuntime: boolean,
@@ -78,7 +102,7 @@ export function resolveDashboardCheckoutFallbackUrl(
   if (!href) return undefined;
   try {
     const parsed = new URL(href);
-    if (!isDirectHttpsApiOrigin(parsed)) return undefined;
+    if (!isProductionDirectHttpsOrigin(parsed)) return undefined;
     const candidate = `${parsed.origin}/api/create-checkout`;
     return candidate === `${CANONICAL_API_BASE}/create-checkout` ? undefined : candidate;
   } catch {

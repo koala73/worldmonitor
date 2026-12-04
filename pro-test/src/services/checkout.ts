@@ -52,6 +52,17 @@ function parseJsonObject(raw: string): Record<string, any> {
   }
 }
 
+function resolveRespondingApiBase(resp: Response, fallbackBase: string): string {
+  if (resp.url) {
+    try {
+      return resolveProApiBase(resp.url);
+    } catch {
+      // Unparseable response URL — keep primary base.
+    }
+  }
+  return fallbackBase;
+}
+
 function snapshotProUpstreamResponse(resp: Response, rawBody: string): Record<string, string | undefined> {
   let responseHost: string | undefined;
   if (resp.url) {
@@ -696,6 +707,10 @@ async function doCheckout(
         // from this closure: Clerk tokens expire in ~60s and the user
         // may spend longer than that reading the dialog before clicking.
         // Using a stale `token` would 401 at /customer-portal.
+        // If checkout failed over from primary to fallback before returning
+        // 409 ACTIVE_SUBSCRIPTION_EXISTS, route follow-up plan-change and
+        // billing-portal calls to the host that actually answered.
+        const respondingApiBase = resolveRespondingApiBase(resp, apiBase);
         const planKey = err?.subscription?.planKey;
         // A paused hold is not an upgrade case: the card has to be fixed first.
         const paused = err?.subscription?.status === 'on_hold';
@@ -719,14 +734,14 @@ async function doCheckout(
               if (reservedWin && !reservedWin.closed) reservedWin.close();
               return;
             }
-            void openBillingPortal(freshToken, reservedWin);
+            void openBillingPortal(freshToken, reservedWin, respondingApiBase);
           },
           onDismiss: () => { /* stay on /pro */ },
         });
         const openPortalFromDialog = (): void => {
           const reservedWin = prereserveBillingPortalTab();
           void getAuthToken().then((freshToken) => {
-            if (freshToken) void openBillingPortal(freshToken, reservedWin);
+            if (freshToken) void openBillingPortal(freshToken, reservedWin, respondingApiBase);
             else if (reservedWin && !reservedWin.closed) reservedWin.close();
           });
         };
@@ -734,7 +749,7 @@ async function doCheckout(
         // while it runs; the guided dialog stays the fallback.
         if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
           void runProAnnualSwitchFlow({
-            apiBase,
+            apiBase: respondingApiBase,
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
             openPortal: openPortalFromDialog,
@@ -749,7 +764,7 @@ async function doCheckout(
           IN_PLACE_UPGRADE_SOURCE_PLANS.has(planKey)
         ) {
           void runProBusinessUpgradeFlow({
-            apiBase,
+            apiBase: respondingApiBase,
             planDisplayName: resolveProPlanDisplayName(planKey),
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
@@ -1111,7 +1126,11 @@ function prereserveBillingPortalTab(): Window | null {
   return window.open('', '_blank', 'noopener,noreferrer');
 }
 
-async function openBillingPortal(token: string, preopened?: Window | null): Promise<void> {
+async function openBillingPortal(
+  token: string,
+  preopened?: Window | null,
+  apiBase: string = resolveProApiBase(),
+): Promise<void> {
   // Opens in a new tab to match the main-app surface — the /pro page
   // shouldn't disappear underneath the user when they acknowledge
   // "yes, take me to the portal."
@@ -1130,7 +1149,7 @@ async function openBillingPortal(token: string, preopened?: Window | null): Prom
   };
 
   try {
-    const resp = await fetch(`${resolveProApiBase()}/customer-portal`, {
+    const resp = await fetch(`${apiBase}/customer-portal`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
