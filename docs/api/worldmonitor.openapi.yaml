@@ -29400,6 +29400,13 @@ paths:
                                 "mediaOrigins":
                                     []
                                 "observations":
+                                    - "evidenceIds":
+                                        []
+                                      "modality": "orbital"
+                                      "reasonCode": "orbital_no_published_acquisition"
+                                      "sourceKey": "orbital:point-passes:v1"
+                                      "state": "blind"
+                                      "summary": "1 imaging satellite pass(es) occurred in window, with no published STAC acquisition yet."
                                     - "distanceKm": 1.2
                                       "evidenceIds":
                                           - "firms:synthetic-1"
@@ -29434,6 +29441,7 @@ paths:
                                         - "rule:media_only_fallback"
                                         - "rule:recycled_media_override"
                                     "sensorsQueried":
+                                        - "orbital"
                                         - "thermal"
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_news_v1_VerifyClaimPhysicalResponse'

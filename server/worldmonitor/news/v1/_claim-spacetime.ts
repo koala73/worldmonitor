@@ -315,15 +315,6 @@ function hasAviationContext(claim: string, category: ClaimCategory): boolean {
   );
 }
 
-const MONITORED_AIRPORT_CITY_COUNTS = (() => {
-  const counts = new Map<string, number>();
-  for (const airport of MONITORED_AIRPORTS) {
-    const cityKey = normalizeMatchText(airport.city);
-    if (cityKey) counts.set(cityKey, (counts.get(cityKey) ?? 0) + 1);
-  }
-  return counts;
-})();
-
 function matchesAirportIata(claim: string, iata: string, aviationContext: boolean): boolean {
   if (!aviationContext) return false;
   const escaped = escapeRegExp(iata);
@@ -354,23 +345,29 @@ function matchesAirportIata(claim: string, iata: string, aviationContext: boolea
 function matchNamedAirports(claim: string, category: ClaimCategory): readonly (typeof MONITORED_AIRPORTS)[number][] {
   const normalizedClaim = normalizeMatchText(claim);
   const aviationContext = hasAviationContext(claim, category);
-  const matches: (typeof MONITORED_AIRPORTS)[number][] = [];
+  const specificMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
   for (const airport of MONITORED_AIRPORTS) {
-    const cityKey = normalizeMatchText(airport.city);
-    const explicitAliases = [
-      normalizeMatchText(airport.name),
-      ...(MONITORED_AIRPORT_CITY_COUNTS.get(cityKey) === 1
-        ? [normalizeMatchText(`${airport.city} airport`)]
-        : []),
-    ];
-    const matchedName = explicitAliases.some((alias) => alias.length >= 4 && containsWholePhrase(normalizedClaim, alias));
+    const normalizedName = normalizeMatchText(airport.name);
+    const matchedName = normalizedName.length >= 4 && containsWholePhrase(normalizedClaim, normalizedName);
     const matchedIata = matchesAirportIata(claim, airport.iata, aviationContext);
     const matchedIcao = new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i').test(claim);
     if (matchedName || matchedIata || matchedIcao) {
-      matches.push(airport);
+      specificMatches.push(airport);
     }
   }
-  return matches;
+  if (specificMatches.length > 0) {
+    return specificMatches;
+  }
+
+  const cityMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
+  for (const airport of MONITORED_AIRPORTS) {
+    if (!airport.city.trim()) continue;
+    const cityAirportAlias = normalizeMatchText(`${airport.city} airport`);
+    if (cityAirportAlias.length >= 4 && containsWholePhrase(normalizedClaim, cityAirportAlias)) {
+      cityMatches.push(airport);
+    }
+  }
+  return cityMatches;
 }
 
 function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: readonly CatalogEntry[]): CatalogMatch[] {

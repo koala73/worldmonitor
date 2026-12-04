@@ -33,8 +33,10 @@ import {
 import { readCachedJson } from '../../../_shared/redis';
 import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
 import {
+  classifyClaimCategory,
   resolveClaimSpacetime,
   type ResolveClaimSpacetimeDeps,
+  type SpacetimeResolution,
 } from './_claim-spacetime';
 import { queryPhysicalSensors, type PhysicalSensorsDeps } from './_physical-sensors';
 
@@ -47,7 +49,28 @@ const DEGRADED_SPACETIME_REASONS = new Set([
   'geocoder_unavailable',
   'geocoder_rate_limited',
   'geocoder_budget_exhausted',
+  'pre_sensor_budget_exhausted',
 ]);
+
+const EMPTY_MEDIA_PROVENANCE = {
+  origins: [] as PhysicalMediaOrigin[],
+  summaryInput: null,
+  degraded: false,
+  historicalIndexUnavailable: false,
+};
+
+function buildPreSensorTimeoutResolution(claim: string): SpacetimeResolution {
+  return {
+    resolvedSpacetime: null,
+    claimCategory: classifyClaimCategory(claim),
+    placeLabel: '',
+    countryCode: null,
+    countryName: null,
+    surface: null,
+    nearbyWatchedSiteId: null,
+    abstentionReason: 'pre_sensor_budget_exhausted',
+  };
+}
 
 export interface ValidatedVerifyClaimPhysicalInput {
   readonly claim: string;
@@ -307,24 +330,52 @@ export async function runVerifyClaimPhysical(
   const readCache = deps.readCache ?? readCachedJson;
   const anchorMs = input.claimedAtMs ?? nowMs;
 
-  const [resolution, media] = await Promise.all([
-    resolveClaimSpacetime(
-      {
-        claim: input.claim,
-        lat: input.lat,
-        lon: input.lon,
-        claimedAtMs: input.claimedAtMs,
-      },
-      {
-        nowMs,
-        deadlineMs,
-        request: deps.request,
-        readCache,
-        ...deps.spacetimeDeps,
-      },
-    ),
-    inspectMediaProvenance(input.mediaUrls, anchorMs, readCache),
-  ]);
+  const remainingPreSensorMs = deadlineMs - Date.now();
+  let resolution: SpacetimeResolution;
+  let media: Awaited<ReturnType<typeof inspectMediaProvenance>>;
+  if (remainingPreSensorMs <= 0) {
+    resolution = buildPreSensorTimeoutResolution(input.claim);
+    media = EMPTY_MEDIA_PROVENANCE;
+  } else {
+    const preSensorPromise = Promise.all([
+      resolveClaimSpacetime(
+        {
+          claim: input.claim,
+          lat: input.lat,
+          lon: input.lon,
+          claimedAtMs: input.claimedAtMs,
+        },
+        {
+          nowMs,
+          deadlineMs,
+          request: deps.request,
+          readCache,
+          ...deps.spacetimeDeps,
+        },
+      ),
+      inspectMediaProvenance(input.mediaUrls, anchorMs, readCache),
+    ]);
+    let preSensorTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        preSensorPromise.then((value) => ({ timedOut: false as const, value })),
+        new Promise<{ timedOut: true }>((resolve) => {
+          preSensorTimer = setTimeout(() => resolve({ timedOut: true }), remainingPreSensorMs);
+        }),
+      ]);
+      if (outcome.timedOut) {
+        void preSensorPromise.catch(() => {});
+        resolution = buildPreSensorTimeoutResolution(input.claim);
+        media = EMPTY_MEDIA_PROVENANCE;
+      } else {
+        [resolution, media] = outcome.value;
+      }
+    } finally {
+      if (preSensorTimer !== undefined) {
+        clearTimeout(preSensorTimer);
+      }
+    }
+  }
 
   const resolvedSpacetime = resolution.resolvedSpacetime;
   const canQuerySensors =

@@ -466,8 +466,14 @@ async function queryThermalAdapter(
     (firesData?._firmsState !== undefined && firesData._firmsState !== 'ok') ||
     (typeof firesData?._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
     (metaSourceState !== undefined && metaSourceState !== 'ok');
+  const escalationUsable = Boolean(
+    thermalRead.status === 'hit' &&
+      thermalData &&
+      Array.isArray(thermalData.clusters) &&
+      thermalData.dataAvailable !== false,
+  );
   const thermalSourceDegraded =
-    partialFirms || firesRead.status === 'error' || thermalRead.status === 'error';
+    partialFirms || firesRead.status === 'error' || !escalationUsable;
 
   if (matchedFires.length > 0 || matchedClusters.length > 0) {
     const evidenceIds = [
@@ -541,14 +547,17 @@ async function queryThermalAdapter(
     };
   }
 
-  if (thermalRead.status === 'error') {
+  if (!escalationUsable) {
+    const cacheFailed = thermalRead.status === 'error';
     return {
       modality: 'thermal',
       state: 'unavailable',
-      summary: 'Thermal escalation cache read failed; cannot confirm quiet thermal conditions.',
+      summary: cacheFailed
+        ? 'Thermal escalation cache read failed; cannot confirm quiet thermal conditions.'
+        : 'Thermal escalation feed is missing or unavailable; cannot confirm quiet thermal conditions.',
       sourceKey: THERMAL_ESCALATION_KEY,
       evidenceIds: [],
-      reasonCode: 'thermal_escalation_cache_unavailable',
+      reasonCode: cacheFailed ? 'thermal_escalation_cache_unavailable' : 'thermal_escalation_feed_missing',
     };
   }
 
@@ -852,9 +861,14 @@ async function queryAviationAdapter(
   const intlAlerts = intlValid ? (intlData!.alerts as AirportDelayAlert[]) : [];
   const intlCoverageRows =
     intlValid && Array.isArray(intlData?.coverage) ? intlData.coverage.filter(isValidIntlCoverage) : [];
-  const intlCoveredIatas = new Set(
+  const intlNormalIatas = new Set(
     intlCoverageRows
-      .filter((hub) => hub.status === 'normal' || hub.status === 'disruption')
+      .filter((hub) => hub.status === 'normal')
+      .map((hub) => hub.iata),
+  );
+  const intlDisruptedIatas = new Set(
+    intlCoverageRows
+      .filter((hub) => hub.status === 'disruption')
       .map((hub) => hub.iata),
   );
   const intlFailedIatas = new Set(
@@ -918,7 +932,7 @@ async function queryAviationAdapter(
     const hasDelayCoverage = FAA_AIRPORT_SET.has(airport.iata)
       ? faaValid
       : INTL_AIRPORT_SET.has(airport.iata)
-        ? intlValid && intlCoveredIatas.has(airport.iata)
+        ? intlValid && intlNormalIatas.has(airport.iata)
         : false;
     const coveredByNotam = !notamResult.unavailable && notamCovered.has(airport.icao);
     if (!coveredNormalEntry && coveredByNotam && hasDelayCoverage) {
@@ -948,6 +962,20 @@ async function queryAviationAdapter(
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [],
       reasonCode: 'aviation_feeds_unavailable',
+    };
+  }
+
+  const disruptedHub = nearbyAirports.find(({ airport }) => intlDisruptedIatas.has(airport.iata));
+  if (disruptedHub) {
+    return {
+      modality: 'aviation',
+      state: 'blind',
+      summary: `Monitored airport ${disruptedHub.airport.iata} (${roundKm(disruptedHub.distanceKm)} km) reported non-severe delay/disruption rather than normal ops, below the severe/major closure threshold.`,
+      observedAtMs: nowMs,
+      distanceKm: roundKm(disruptedHub.distanceKm),
+      sourceKey: AVIATION_INTL_KEY,
+      evidenceIds: [`airport:${disruptedHub.airport.iata}`],
+      reasonCode: 'aviation_nonsevere_disruption_observed',
     };
   }
 

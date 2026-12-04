@@ -1077,16 +1077,26 @@ function getSearchClaimHeadlinesExample() {
 function getVerifyClaimPhysicalExample() {
   return {
     physicalState: 'sensor-corroborated',
-    observations: [{
-      modality: 'thermal',
-      state: 'corroborated',
-      summary: 'Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km).',
-      observedAtMs: 1774999940000,
-      distanceKm: 1.2,
-      sourceKey: 'wildfire:fires:v1',
-      evidenceIds: ['firms:synthetic-1'],
-      reasonCode: 'thermal_anomaly_matched',
-    }],
+    observations: [
+      {
+        modality: 'orbital',
+        state: 'blind',
+        summary: '1 imaging satellite pass(es) occurred in window, with no published STAC acquisition yet.',
+        sourceKey: 'orbital:point-passes:v1',
+        evidenceIds: [],
+        reasonCode: 'orbital_no_published_acquisition',
+      },
+      {
+        modality: 'thermal',
+        state: 'corroborated',
+        summary: 'Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km).',
+        observedAtMs: 1774999940000,
+        distanceKm: 1.2,
+        sourceKey: 'wildfire:fires:v1',
+        evidenceIds: ['firms:synthetic-1'],
+        reasonCode: 'thermal_anomaly_matched',
+      },
+    ],
     mediaOrigins: [],
     verdictTrace: {
       claim: 'Synthetic refinery fire claim',
@@ -1102,7 +1112,7 @@ function getVerifyClaimPhysicalExample() {
         placeLabel: '',
       },
       locationAbstained: false,
-      sensorsQueried: ['thermal'],
+      sensorsQueried: ['orbital', 'thermal'],
       evidenceIds: ['firms:synthetic-1'],
       rulesEvaluated: [
         'rule:sensor_aggregation',

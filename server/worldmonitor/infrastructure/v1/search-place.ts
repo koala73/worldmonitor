@@ -100,6 +100,7 @@ export async function fetchNominatimPlaces(
   const callerLimit = await checkLimit(CALLER_MISS_SCOPE, CALLER_MISS_LIMIT, '60 s', caller);
   if (callerLimit.degraded) throw new CallerBudgetRefusal(503, 'Rate-limit service temporarily unavailable');
   if (!callerLimit.allowed) throw new CallerBudgetRefusal(429, 'Too many requests');
+  if (opts.deadlineMs !== undefined && opts.deadlineMs - Date.now() <= 50) throw new GeocoderBudgetError();
   const providerLimit = await checkLimit(PROVIDER_RATE_LIMIT_SCOPE, 1, '1 s', PROVIDER_RATE_LIMIT_IDENTIFIER);
   if (providerLimit.degraded) throw new ApiError(503, 'Rate-limit service temporarily unavailable', '');
   if (!providerLimit.allowed) throw new ApiError(429, 'Too many requests', '');
