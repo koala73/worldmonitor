@@ -57,7 +57,7 @@ describe.each(TIMEZONES)('RegulationPanel Timeline tab in %s', (tz) => {
 
     const dates = [...content.querySelectorAll('.timeline-item .timeline-date')].map(text);
     expect(dates.length).toBeGreaterThan(0);
-    expect(dates[0]).toBe('Aug 2, 2026');
+    expect(dates[0]).toBe('Aug 24, 2026');
     const times = dates.map((d) => new Date(d).getTime());
     expect(times).toEqual([...times].sort((a, b) => b - a));
     panel.destroy();
@@ -70,7 +70,25 @@ describe.each(TIMEZONES)('RegulationPanel Timeline tab in %s', (tz) => {
     expect(content.querySelector('.regulation-note')).toBeNull();
     expect(text(content.querySelector('h4'))).toBe('Recent Regulatory Actions (Last 12 Months)');
     const dates = [...content.querySelectorAll('.timeline-item .timeline-date')].map(text);
-    expect(dates).toEqual(['Jan 14, 2025', 'Jan 13, 2025', 'Aug 1, 2024', 'Jul 26, 2024', 'Jul 19, 2024']);
+    expect(dates).toEqual([
+      'Jan 14, 2025',
+      'Jan 13, 2025',
+      'Jan 10, 2025',
+      'Nov 21, 2024',
+      'Oct 24, 2024',
+      'Oct 14, 2024',
+      'Sep 20, 2024',
+      'Sep 5, 2024',
+      'Sep 4, 2024',
+      'Aug 1, 2024',
+      'Jul 30, 2024',
+      'Jul 30, 2024',
+      'Jul 26, 2024',
+      'Jul 19, 2024',
+      'Mar 7, 2024',
+      'Feb 15, 2024',
+      'Feb 2, 2024',
+    ]);
     panel.destroy();
   });
 
@@ -81,7 +99,7 @@ describe.each(TIMEZONES)('RegulationPanel Timeline tab in %s', (tz) => {
     expect(content.querySelector('.regulation-note')).toBeNull();
     expect(text(content.querySelector('h4'))).toBe('Recent Regulatory Actions (Last 12 Months)');
     const items = [...content.querySelectorAll('.timeline-item')];
-    expect(text(items[0]?.querySelector('.timeline-date'))).toBe('Aug 2, 2026');
+    expect(text(items[0]?.querySelector('.timeline-date'))).toBe('Aug 24, 2026');
     expect(text(items[items.length - 1]?.querySelector('.timeline-date'))).toBe('Nov 5, 2025');
     for (const item of items) {
       expect(item.querySelector<HTMLAnchorElement>('.timeline-source a')?.href).toMatch(/^https:\/\//);
