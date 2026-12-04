@@ -69,6 +69,23 @@ describe('SVG map AI lab marker', () => {
     expect(show.mock.calls[0]![0]).toMatchObject({ type: 'aiLab', data: site, x: 200 + 10 - 40, y: 300 + 10 - 60 });
   });
 
+  it('builds its label at every zoom, so crossing zoom 3 needs no rebuild', () => {
+    const map = Object.assign(Object.create(MapComponent.prototype), { container: document.createElement('div'), popup: { show: vi.fn() }, state: { zoom: 2 } }) as LabMarkerMap;
+    const marker = map.createAILabMarker(siteOf('sunbird-ai'), [0, 0]);
+    expect(marker.querySelector('.ai-lab-label')?.textContent).toBe('Sunbird AI');
+  });
+
+  it('hides lab labels below zoom 3 and shows them from zoom 3 without a re-render', () => {
+    const wrapper = document.createElement('div');
+    const state = { zoom: 2, layers: { aiLabs: true, bases: false, nuclear: false, conflicts: false, economic: false, natural: false } as Record<string, boolean> };
+    const map = Object.assign(Object.create(MapComponent.prototype), { wrapper, state, layerZoomOverrides: {} }) as { updateZoomLayerVisibility: () => boolean };
+    map.updateZoomLayerVisibility();
+    expect(wrapper.getAttribute('data-labels-hidden-aiLabs')).toBe('true');
+    state.zoom = 3;
+    expect(map.updateZoomLayerVisibility()).toBe(false);
+    expect(wrapper.hasAttribute('data-labels-hidden-aiLabs')).toBe(false);
+  });
+
   it('opens the popup at the pointer for a mouse or touch click', () => {
     const { marker, show } = buildMarker(siteOf('berkeley-ai'));
     marker.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 150, clientY: 170 }));

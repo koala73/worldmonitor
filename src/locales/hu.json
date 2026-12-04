@@ -4696,7 +4696,7 @@
         "researchInstitute": "KUTATÓINTÉZET"
       },
       "founded": "ALAPÍTVA",
-      "parent": "ANYAVÁLLALAT",
+      "parent": "ANYASZERVEZET",
       "focusAreas": "FÓKUSZTERÜLETEK",
       "labsCount": "{{count}} LABOR"
     }

@@ -229,6 +229,7 @@ export class MapComponent {
       conflicts: { minZoom: 1, showLabels: 3 },
       economic: { minZoom: 2 },
       natural: { minZoom: 1, showLabels: 2 },
+      aiLabs: { minZoom: 0, showLabels: 3 },
     };
 
   private static readonly SVG_MARKER_DOM_ZOOM_LAYERS = new Set<keyof MapLayers>(['bases', 'nuclear']);
@@ -2452,12 +2453,12 @@ export class MapComponent {
     icon.textContent = '🤖';
     marker.appendChild(icon);
 
-    if (this.state.zoom >= 3) {
-      const label = document.createElement('span');
-      label.className = 'ai-lab-label';
-      label.textContent = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? '';
-      marker.appendChild(label);
-    }
+    // Always built; CSS hides it below zoom 3 (LAYER_ZOOM_THRESHOLDS), so a zoom
+    // across that line needs no overlay rebuild.
+    const label = document.createElement('span');
+    label.className = 'ai-lab-label';
+    label.textContent = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? '';
+    marker.appendChild(label);
 
     marker.addEventListener('click', (e) => {
       e.stopPropagation();

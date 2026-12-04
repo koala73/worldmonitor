@@ -12791,6 +12791,10 @@ button.popup-link {
   opacity: 1;
 }
 
+.map-wrapper[data-labels-hidden-aiLabs="true"] .ai-lab-label {
+  display: none;
+}
+
 /* AI lab site popup: one entry per lab sharing a location */
 .ai-lab-site-entry + .ai-lab-site-entry {
   margin-top: 10px;

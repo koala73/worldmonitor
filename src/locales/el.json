@@ -4627,7 +4627,7 @@
         "researchInstitute": "ΙΝΣΤΙΤΟΥΤΟ ΕΡΕΥΝΑΣ"
       },
       "founded": "ΙΔΡΥΘΗΚΕ",
-      "parent": "ΜΗΤΡΙΚΗ ΕΤΑΙΡΕΙΑ",
+      "parent": "ΜΗΤΡΙΚΟΣ ΦΟΡΕΑΣ",
       "focusAreas": "ΠΕΔΙΑ ΕΣΤΙΑΣΗΣ",
       "labsCount": "{{count}} ΕΡΓΑΣΤΗΡΙΑ"
     }

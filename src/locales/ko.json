@@ -4597,7 +4597,7 @@
         "researchInstitute": "연구 기관"
       },
       "founded": "설립",
-      "parent": "모회사",
+      "parent": "소속 기관",
       "focusAreas": "주요 분야",
       "labsCount": "{{count}}개 랩"
     }

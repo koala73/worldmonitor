@@ -389,7 +389,7 @@ export const ACCELERATORS: Accelerator[] = [
   { id: 'ihub', name: 'iHub', city: 'Nairobi', country: 'Kenya', lat: -1.2921, lon: 36.8219, type: 'incubator', founded: 2010 },
   { id: 'ccHub', name: 'CcHUB', city: 'Lagos', country: 'Nigeria', lat: 6.5060, lon: 3.3770, type: 'incubator' },
   { id: 'meltwater', name: 'MEST Africa', city: 'Accra', country: 'Ghana', lat: 5.6037, lon: -0.1870, type: 'accelerator' },
-  { id: 'auc-vlab', name: 'AUC Venture Lab', city: 'Cairo', country: 'Egypt', lat: 30.0443, lon: 31.2365, type: 'accelerator' },
+  { id: 'auc-vlab', name: 'AUC Venture Lab', city: 'New Cairo', country: 'Egypt', lat: 30.0203, lon: 31.5003, type: 'accelerator' },
   { id: 'orange-fab-tunisia', name: 'Orange Fab Tunisie', city: 'Tunis', country: 'Tunisia', lat: 36.8361, lon: 10.2317, type: 'accelerator', founded: 2019 },
   { id: 'flat6labs-tunis', name: 'Flat6Labs Tunis', city: 'Tunis', country: 'Tunisia', lat: 36.8065, lon: 10.1815, type: 'accelerator', founded: 2016 },
   { id: 'technopark-morocco', name: 'Technopark Morocco', city: 'Casablanca', country: 'Morocco', lat: 33.5731, lon: -7.5898, type: 'incubator' },

@@ -4597,7 +4597,7 @@
         "researchInstitute": "研究所"
       },
       "founded": "成立於",
-      "parent": "母公司",
+      "parent": "所屬機構",
       "focusAreas": "關注領域",
       "labsCount": "{{count}} 個實驗室"
     }
