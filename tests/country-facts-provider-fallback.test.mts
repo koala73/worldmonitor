@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 
 import { __clearLocalUnavailableBackoffForTests } from '../server/_shared/redis.ts';
+import { drainResponseHeaders } from '../server/_shared/response-headers.ts';
 import {
   getCountryFacts,
   selectWikidataEntityId,
@@ -28,6 +29,14 @@ afterEach(() => {
 function configureRemoteRedis(): void {
   process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+}
+
+// Calls the handler with a real request and reports whether it asked the
+// gateway to keep the response out of the CDN.
+async function getCountryFactsWithCacheMarker(countryCode: string) {
+  const request = new Request(`https://worldmonitor.test/api/intelligence/v1/get-country-facts?country_code=${countryCode}`);
+  const result = await getCountryFacts({ request } as never, { countryCode });
+  return { result, noCache: drainResponseHeaders(request)?.['X-No-Cache'] === '1' };
 }
 
 function wikidataCacheWrites(writes: string[]): string[] {
@@ -510,7 +519,8 @@ describe('getCountryFacts provider contract', () => {
       throw new Error(`Unexpected country-facts request: ${raw}`);
     }) as typeof fetch;
 
-    const failed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: failed, noCache: failedNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(failedNoCache, true, 'empty facts from a failed lookup must not be cached at the CDN');
     assert.equal(failed.population, 0);
     assert.equal(failed.capital, '');
     assert.equal(failed.headOfState, '');
@@ -518,21 +528,24 @@ describe('getCountryFacts provider contract', () => {
     assert.equal(wikidataCacheWrites(writes).length, 0);
     assert.equal(wikidataWritesContainNegSentinel(writes), false);
 
-    const stillFailed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: stillFailed, noCache: backoffNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(backoffNoCache, true, 'empty facts during the outage backoff must not be cached at the CDN');
     assert.equal(stillFailed.population, 0);
     assert.equal(wikidataCalls, 2, 'isolate-local backoff must suppress Wikidata fan-out');
     assert.equal(wikidataCacheWrites(writes).length, 0);
 
     __clearLocalUnavailableBackoffForTests();
     wikidataMode = 'network';
-    const networkFailed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: networkFailed, noCache: networkNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(networkNoCache, true);
     assert.equal(networkFailed.population, 0);
     assert.equal(wikidataCalls, 4, 'transport errors retry once, then throw without caching');
     assert.equal(wikidataWritesContainNegSentinel(writes), false);
 
     __clearLocalUnavailableBackoffForTests();
     wikidataMode = 'ok';
-    const recovered = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: recovered, noCache: recoveredNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(recoveredNoCache, false, 'recovered facts stay CDN-cacheable');
     assert.equal(recovered.population, 340_110_988);
     assert.equal(recovered.capital, 'Washington, D.C.');
     assert.equal(recovered.headOfState, 'Donald Trump');
@@ -582,13 +595,15 @@ describe('getCountryFacts provider contract', () => {
       throw new Error(`Unexpected country-facts request: ${raw}`);
     }) as typeof fetch;
 
-    const empty = await getCountryFacts({} as never, { countryCode: 'AQ' });
+    const { result: empty, noCache: emptyNoCache } = await getCountryFactsWithCacheMarker('AQ');
+    assert.equal(emptyNoCache, false, 'a legitimately empty result stays CDN-cacheable');
     assert.equal(empty.population, 0);
     assert.deepEqual(empty.languages, []);
     assert.equal(wikidataCalls, 1);
     assert.equal(wikidataWritesContainNegSentinel(writes), true);
 
-    const cachedEmpty = await getCountryFacts({} as never, { countryCode: 'AQ' });
+    const { result: cachedEmpty, noCache: cachedEmptyNoCache } = await getCountryFactsWithCacheMarker('AQ');
+    assert.equal(cachedEmptyNoCache, false);
     assert.equal(cachedEmpty.population, 0);
     assert.equal(wikidataCalls, 1, 'successful empty must be served from NEG_SENTINEL');
   });
@@ -630,7 +645,7 @@ describe('getCountryFacts provider contract', () => {
     };
 
     let settled = false;
-    const pending = getCountryFacts({} as never, { countryCode: 'DE' }).then((value) => {
+    const pending = getCountryFactsWithCacheMarker('DE').then((value) => {
       settled = true;
       return value;
     });
@@ -642,7 +657,8 @@ describe('getCountryFacts provider contract', () => {
       }
       assert.equal(settled, true, 'a hung Wikidata must not hold the response past 15s of a 25s platform limit');
 
-      const result = await pending;
+      const { result, noCache } = await pending;
+      assert.equal(noCache, true, 'empty facts from a timed-out lookup must not be cached at the CDN');
       assert.equal(result.population, 0);
       assert.equal(result.capital, '');
       assert.equal(result.countryName, 'Germany');

@@ -7,6 +7,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/i
 
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 import unToIso2Json from '../../../../scripts/shared/un-to-iso2.json';
 
 const FACTS_TTL = 86400;
@@ -47,7 +48,7 @@ interface WikipediaSummary {
 }
 
 export async function getCountryFacts(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetCountryFactsRequest,
 ): Promise<GetCountryFactsResponse> {
   const code = req.countryCode?.toUpperCase() ?? '';
@@ -64,12 +65,17 @@ export async function getCountryFacts(
   // Intl has none, and only that case waits for Wikidata.
   const intlName = displayCountryName(code);
   const wikidataPromise = fetchWikidata(code);
-  const [countryData, wikiSummary] = await Promise.all([
+  const [wikidata, wikiSummary] = await Promise.all([
     wikidataPromise,
     intlName
       ? fetchWikipediaSummary(code, intlName)
-      : wikidataPromise.then(data => (data?.countryName ? fetchWikipediaSummary(code, data.countryName) : null)),
+      : wikidataPromise.then(({ data }) => (data?.countryName ? fetchWikipediaSummary(code, data.countryName) : null)),
   ]);
+  const countryData = wikidata.data;
+  // A failed or timed-out Wikidata phase answers with empty facts. Keep that
+  // answer out of the CDN so the next request tries again; a legitimately
+  // empty result (Antarctica) is still cached.
+  if (wikidata.failed && ctx?.request) markNoCacheResponse(ctx.request);
   const countryName = countryData?.countryName || intlName;
 
   return {
@@ -97,11 +103,11 @@ interface WikiResult {
   countryName: string;
 }
 
-async function fetchWikidata(code: string): Promise<WikiResult | null> {
-  if (!/^[A-Z]{2}$/.test(code)) return null;
-  if (!ISO2_TO_M49[code]) return null;
+async function fetchWikidata(code: string): Promise<{ data: WikiResult | null; failed: boolean }> {
+  if (!/^[A-Z]{2}$/.test(code)) return { data: null, failed: false };
+  if (!ISO2_TO_M49[code]) return { data: null, failed: false };
   try {
-    return await cachedFetchJson<WikiResult>(
+    const data = await cachedFetchJson<WikiResult>(
       `intel:country-facts:wikidata:v7:${code}`,
       FACTS_TTL,
       async (signal) => {
@@ -115,8 +121,9 @@ async function fetchWikidata(code: string): Promise<WikiResult | null> {
       NEGATIVE_TTL,
       { cacheFetcherErrors: false, timeoutMs: WIKIDATA_BUDGET_MS },
     );
+    return { data, failed: false };
   } catch {
-    return null;
+    return { data: null, failed: true };
   }
 }
 
