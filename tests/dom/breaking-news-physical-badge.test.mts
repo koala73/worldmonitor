@@ -107,6 +107,15 @@ describe('breaking-news physical corroboration badges (#11766)', () => {
       claimedAtMs: Date.UTC(1995, 0, 1),
     });
     expect(unsafeHref).toBe('/verify?claim=Claim+with+bad+coords');
+
+    const tauriWindow = window as unknown as { __TAURI__?: unknown };
+    tauriWindow.__TAURI__ = {};
+    try {
+      const desktopHref = buildVerifyClaimHref('Claim with bad coords');
+      expect(desktopHref).toBe('https://worldmonitor.app/verify?claim=Claim+with+bad+coords');
+    } finally {
+      delete tauriWindow.__TAURI__;
+    }
   });
 
   it('renders pre-attached physical verdicts without issuing network requests and stops row panel scroll on click', () => {

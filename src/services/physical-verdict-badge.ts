@@ -7,6 +7,7 @@
  * so the standalone `/verify` entry keeps zero shared dashboard chunks.
  */
 
+import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import type { PhysicalClaimState, SensorModality } from '../../shared/physical-corroboration';
 import { getRemoteApiBaseUrl, isDesktopRuntime } from '@/services/runtime';
 
@@ -145,7 +146,8 @@ export function buildVerifyClaimHref(
     params.set('claimed_at', String(Math.trunc(options.claimedAtMs)));
   }
   const qs = params.toString();
-  return qs ? `/verify?${qs}` : '/verify';
+  const path = qs ? `/verify?${qs}` : '/verify';
+  return isDesktopRuntime() ? `${WEB_APP_ORIGIN}${path}` : path;
 }
 
 /** Maps a physical verdict into compact badge copy, CSS tone, and `/verify` trace deep link. */
@@ -322,7 +324,7 @@ export async function fetchBreakingPhysicalVerdict(
     rawTimeMs !== undefined && isSupportedClaimedAtMs(rawTimeMs) ? Math.trunc(rawTimeMs) : undefined;
 
   const cacheKey = JSON.stringify({
-    claim: claim.toLowerCase(),
+    claim,
     lat: lat !== undefined ? (lat === 0 ? 0 : lat).toFixed(4) : null,
     lon: lon !== undefined ? (lon === 0 ? 0 : lon).toFixed(4) : null,
     claimedAtMs: claimedAtMs ?? null,

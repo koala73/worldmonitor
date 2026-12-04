@@ -44,6 +44,7 @@ export const MAX_PHYSICAL_MEDIA_URLS = 5;
 export const MAX_MEDIA_URL_LENGTH = 2048;
 export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v1:';
 export const PHYSICAL_VERDICT_CACHE_TTL_SECONDS = 300;
+const PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS = 250;
 const MIN_CLAIMED_AT_MS = Date.UTC(2000, 0, 1);
 const MAX_FUTURE_CLAIM_MS = 86_400_000;
 const TOTAL_HANDLER_BUDGET_MS = 8_000;
@@ -102,17 +103,20 @@ export interface RunVerifyClaimPhysicalDeps {
 export async function buildPhysicalVerdictCacheKey(input: ValidatedVerifyClaimPhysicalInput): Promise<string> {
   const formatCoord = (coord: number): string => (coord === 0 ? 0 : coord).toFixed(4);
   const payload = JSON.stringify({
-    claim: input.claim.trim().toLowerCase().replace(/\s+/g, ' '),
+    claim: input.claim.trim(),
     lat: input.lat !== undefined ? formatCoord(input.lat) : '',
     lon: input.lon !== undefined ? formatCoord(input.lon) : '',
     claimedAtMs: input.claimedAtMs !== undefined ? Math.trunc(input.claimedAtMs) : null,
-    mediaUrls: [...new Set(input.mediaUrls)].sort(),
+    mediaUrls: [...input.mediaUrls].sort(),
   });
   return `${PHYSICAL_VERDICT_CACHE_KEY_PREFIX}${await sha256Hex(payload)}`;
 }
 
-/** Validates cached VerifyClaimPhysical payloads and rejects degraded entries. */
-export function isValidCachedPhysicalResponse(value: unknown): value is VerifyClaimPhysicalResponse {
+/** Validates cached VerifyClaimPhysical payloads and rejects degraded or claim-mismatched entries. */
+export function isValidCachedPhysicalResponse(
+  value: unknown,
+  expectedClaim?: string,
+): value is VerifyClaimPhysicalResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const rec = value as Partial<VerifyClaimPhysicalResponse>;
   if (typeof rec.physicalState !== 'string' || !PHYSICAL_CLAIM_STATE_SET.has(rec.physicalState)) return false;
@@ -121,7 +125,9 @@ export function isValidCachedPhysicalResponse(value: unknown): value is VerifyCl
   if (typeof rec.caveat !== 'string') return false;
   if (typeof rec.generatedAtMs !== 'number' || !Number.isFinite(rec.generatedAtMs)) return false;
   if (!rec.verdictTrace || typeof rec.verdictTrace !== 'object' || Array.isArray(rec.verdictTrace)) return false;
-  return rec.verdictTrace.finalState === rec.physicalState;
+  if (rec.verdictTrace.finalState !== rec.physicalState) return false;
+  if (expectedClaim !== undefined && rec.verdictTrace.claim !== expectedClaim) return false;
+  return true;
 }
 
 /** Validates VerifyClaimPhysical inputs, preserving explicit zero coordinates and rejecting unsafe media URLs. */
@@ -531,7 +537,7 @@ export async function verifyClaimPhysicalWithDeps(
       readCache(verdictCacheKey, false).catch(() => null),
       deadlineMs,
     );
-    if (cached && cached.status === 'hit' && isValidCachedPhysicalResponse(cached.value)) {
+    if (cached && cached.status === 'hit' && isValidCachedPhysicalResponse(cached.value, valid.claim)) {
       return cached.value;
     }
   }
@@ -547,10 +553,12 @@ export async function verifyClaimPhysicalWithDeps(
     return markNoStoreFallbackResponse(ctx.request, response);
   }
 
-  if (deadlineMs - Date.now() > 0) {
+  const remainingMs = deadlineMs - Date.now();
+  if (remainingMs > 0) {
+    const writeDeadlineMs = Date.now() + Math.min(remainingMs, PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS);
     await raceWithinBudget(
       writeCache(verdictCacheKey, response, PHYSICAL_VERDICT_CACHE_TTL_SECONDS, false).catch(() => false),
-      deadlineMs,
+      writeDeadlineMs,
     );
   }
 

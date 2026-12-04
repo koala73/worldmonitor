@@ -2273,15 +2273,29 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(example?.caveat).toBe(PHYSICAL_VERDICT_CAVEAT);
   });
 
-  it('builds normalized physical:verdict:v1 cache keys and distinguishes zero coords, timestamps, and media (#11766)', async () => {
+  it('builds physical:verdict:v1 cache keys distinguishing claim casing, media multiplicity, zero coords, and timestamps (#11766)', async () => {
     const k1 = await buildPhysicalVerdictCacheKey({
-      claim: '  Tanker   fire near Equator ',
+      claim: '  Tanker fire near Equator ',
       lat: 0,
       lon: -0,
       claimedAtMs: T0,
-      mediaUrls: ['https://cdn.example.org/b.jpg', 'https://cdn.example.org/a.jpg', 'https://cdn.example.org/a.jpg'],
+      mediaUrls: ['https://cdn.example.org/b.jpg', 'https://cdn.example.org/a.jpg'],
     });
-    const k2 = await buildPhysicalVerdictCacheKey({
+    const kReorderedMedia = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kDuplicateMedia = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg', 'https://cdn.example.org/a.jpg'],
+    });
+    const kDifferentCase = await buildPhysicalVerdictCacheKey({
       claim: 'tanker fire near equator',
       lat: 0,
       lon: 0,
@@ -2289,12 +2303,12 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
     });
     const kOmittedCoords = await buildPhysicalVerdictCacheKey({
-      claim: 'tanker fire near equator',
+      claim: 'Tanker fire near Equator',
       claimedAtMs: T0,
       mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
     });
     const kDifferentTime = await buildPhysicalVerdictCacheKey({
-      claim: 'tanker fire near equator',
+      claim: 'Tanker fire near Equator',
       lat: 0,
       lon: 0,
       claimedAtMs: T0 + 60_000,
@@ -2302,7 +2316,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     });
 
     expect(k1.startsWith(PHYSICAL_VERDICT_CACHE_KEY_PREFIX)).toBe(true);
-    expect(k1).toBe(k2);
+    expect(k1).toBe(kReorderedMedia);
+    expect(kDuplicateMedia).not.toBe(k1);
+    expect(kDifferentCase).not.toBe(k1);
     expect(kOmittedCoords).not.toBe(k1);
     expect(kDifferentTime).not.toBe(k1);
   });
@@ -2409,9 +2425,56 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(hitSpacetimeSpy).not.toHaveBeenCalled();
     expect(hitOrbitalSpy).not.toHaveBeenCalled();
 
-    // Corrupted or degraded cached entries are ignored and recomputed; degraded fresh results are never written
+    // Corrupted, degraded, or claim-mismatched cached entries are ignored and recomputed; degraded fresh results are never written
     expect(isValidCachedPhysicalResponse({ ...cleanRes, degraded: true })).toBe(false);
+    expect(isValidCachedPhysicalResponse(cleanRes, 'Different claim')).toBe(false);
     expect(isValidCachedPhysicalResponse({ bad: true })).toBe(false);
+
+    // Mismatched cached verdictTrace.claim forces recompute instead of serving wrong claim's verdict
+    const wrongClaimRes: VerifyClaimPhysicalResponse = {
+      ...cleanRes,
+      verdictTrace: { ...cleanRes.verdictTrace, claim: 'refinery fire at storage depot' },
+    };
+    const mismatchSpacetimeSpy = vi.fn(async () => []);
+    const mismatchReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const recomputed = await verifyClaimPhysicalWithDeps(
+      { request: mismatchReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) => {
+          if (key === expectedKey && raw === false) return hit(wrongClaimRes);
+          return cleanReadCache(key, raw);
+        },
+        writeCache: vi.fn(async () => true),
+        spacetimeDeps: { searchPlaces: mismatchSpacetimeSpy },
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(recomputed.verdictTrace.claim).toBe('Refinery fire at storage depot');
+
+    // A stalled Redis cache write is capped well below the full handler deadline
+    const startMs = Date.now();
+    const stalledReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const stalledRes = await verifyClaimPhysicalWithDeps(
+      { request: stalledReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        deadlineMs: Date.now() + 8_000,
+        readCache: cleanReadCache,
+        writeCache: () => new Promise<boolean>(() => {}),
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(stalledRes.physicalState).toBe('sensor-corroborated');
+    expect(Date.now() - startMs).toBeLessThan(1_000);
 
     const degradedReadCache = async (key: string, raw?: boolean) => {
       if (key === expectedKey && raw === false) return hit({ ...cleanRes, degraded: true });
