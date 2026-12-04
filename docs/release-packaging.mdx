@@ -58,7 +58,7 @@ See `docs/TAURI_VALIDATION_REPORT.md` for failure classification labels and trou
 
 ## Packaging commands
 
-Before packaging, install the pinned runtime once and switch your shell back to Node.js 24 (`nvm install "$(cat scripts/bundled-node-version)" && nvm use 24`). Keep the repository build itself on Node.js 24 and set `WM_BUNDLED_NODE` for every packaging command below (unless passing `--skip-node-runtime`), for example `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`. The packager copies that already-installed runtime; it does not download Node.
+On macOS and Linux, install the pinned runtime once and switch your shell back to Node.js 24 (`nvm install "$(cat scripts/bundled-node-version)" && nvm use 24`). Keep the repository build itself on Node.js 24 and set `WM_BUNDLED_NODE` for every packaging command below (unless passing `--skip-node-runtime`), for example `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`. On Windows, use the PowerShell example below. The packager copies that already-installed runtime; it does not download Node.
 
 To view script usage/help:
 
@@ -76,7 +76,10 @@ npm run desktop:package -- --os macos
 
 ### Windows (`.exe` + `.msi`)
 
-```bash
+```powershell
+$bundled = (Get-Content scripts/bundled-node-version).Trim()
+nvm install $bundled
+$env:WM_BUNDLED_NODE = Join-Path $env:NVM_HOME "v$bundled\node.exe"
 npm run desktop:package:windows
 # or generic runner
 npm run desktop:package -- --os windows
