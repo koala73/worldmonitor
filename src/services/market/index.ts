@@ -91,6 +91,7 @@ export interface MarketFetchResult {
 // ========================================================================
 
 const lastSuccessfulByKey = new Map<string, MarketFetchResult>();
+const lastLiveStockFetchedAt = new Map<string, number>();
 
 function symbolSetKey(symbols: string[]): string {
   return [...new Set(symbols.map((symbol) => symbol.trim()))].sort().join(',');
@@ -121,13 +122,15 @@ export async function fetchMultipleStocks(
   const allSymbolStrings = [...symbolMetaMap.keys()];
   const setKey = symbolSetKey(allSymbolStrings);
 
-  let liveFetchedAt: number | undefined;
   const resp = await stockBreaker.execute(async () => {
     const live = await client.listMarketQuotes(
       { symbols: allSymbolStrings },
       options.signal ? { signal: options.signal } : undefined,
     );
-    if (live.quotes.length > 0) liveFetchedAt = Date.now();
+    if (live.quotes.length > 0) {
+      const liveAsOf = live.asOf ? Date.parse(live.asOf) : NaN;
+      lastLiveStockFetchedAt.set(setKey, Number.isFinite(liveAsOf) && liveAsOf > 0 ? liveAsOf : Date.now());
+    }
     return live;
   }, emptyStockFallback, {
     cacheKey: setKey,
@@ -148,7 +151,9 @@ export async function fetchMultipleStocks(
 
   const cached = lastSuccessfulByKey.get(setKey);
   const parsedAsOf = resp.asOf ? Date.parse(resp.asOf) : NaN;
-  const liveObservedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0 ? parsedAsOf : liveFetchedAt;
+  const liveObservedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0
+    ? parsedAsOf
+    : lastLiveStockFetchedAt.get(setKey);
   const observedAt = results.length > 0
     ? (liveObservedAt ?? cached?.observedAt)
     : cached?.observedAt;
@@ -330,10 +335,11 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
     }
   }
 
-  let liveFetchedAt: number | undefined;
   const resp = await cryptoBreaker.execute(async () => {
     const live = await client.listCryptoQuotes({ ids: [] }); // empty = all defaults
-    if (live.quotes.some(q => q.price > 0)) liveFetchedAt = Date.now();
+    if (live.quotes.some(q => q.price > 0)) {
+      lastSuccessfulCryptoUpdatedAt = Date.now();
+    }
     return live;
   }, EMPTY_CRYPTO_FALLBACK);
 
@@ -343,9 +349,6 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
 
   if (results.length > 0) {
     lastSuccessfulCrypto = results;
-    if (liveFetchedAt !== undefined) {
-      lastSuccessfulCryptoUpdatedAt = liveFetchedAt;
-    }
     return results;
   }
 
