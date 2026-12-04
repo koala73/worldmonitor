@@ -135,7 +135,7 @@
       "monthlyNoteYearlyOnly": "Чорна п'ятниця: {{percent}}% знижки на річний Pro",
       "srReferencePrice": "Порівняно з:",
       "srOfferPrice": "Ціна пропозиції:",
-      "stripEnds": "Закінчується {{date}}.",
+      "stripEnds": "Продовжено — закінчується {{date}}.",
       "cancelNote": "Скасуйте будь-коли. Скасуйте до кінця першого року, і повторного списання не буде.",
       "annualNoteShort": "{{perMonth}}/міс., оплата щороку. Потім {{listPrice}}/рік.",
       "annualNoteShortYearlyOnly": "Потім {{listPrice}}/рік."

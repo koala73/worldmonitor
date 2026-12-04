@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "الجمعة السوداء: خصم {{percent}}% على Pro السنوي",
       "srReferencePrice": "بالمقارنة مع:",
       "srOfferPrice": "سعر العرض:",
-      "stripEnds": "ينتهي {{date}}.",
+      "stripEnds": "مُمدَّد — ينتهي {{date}}.",
       "cancelNote": "يمكنك الإلغاء في أي وقت. إذا ألغيت قبل انتهاء السنة الأولى، لن يتم فرض رسوم عليك مجددًا.",
       "annualNoteShort": "{{perMonth}}/شهر، تُدفع سنويًا. ثم {{listPrice}}/سنة.",
       "annualNoteShortYearlyOnly": "ثم {{listPrice}}/سنة."

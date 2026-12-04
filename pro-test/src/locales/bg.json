@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% отстъпка на Pro Yearly",
       "srReferencePrice": "В сравнение с:",
       "srOfferPrice": "Цена на оферта:",
-      "stripEnds": "Изтича {{date}}.",
+      "stripEnds": "Удължено — изтича {{date}}.",
       "cancelNote": "Отмяна по всяко време. Отменете преди края на първата година и няма да бъдете таксувани отново.",
       "annualNoteShort": "{{perMonth}}/месец, фактуриране годишно. След това {{listPrice}}/год.",
       "annualNoteShortYearlyOnly": "След това {{listPrice}}/год."

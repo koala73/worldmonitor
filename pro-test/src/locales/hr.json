@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Crni petak: {{percent}}% popusta na godišnji Pro",
       "srReferencePrice": "Uspoređeno s:",
       "srOfferPrice": "Cijena ponude:",
-      "stripEnds": "Završava {{date}}.",
+      "stripEnds": "Produljeno — završava {{date}}.",
       "cancelNote": "Otkaži bilo kada. Ako otkažeš prije nego što se tvoja prva godina završi, neće te se više naplaćivati.",
       "annualNoteShort": "{{perMonth}}/mj, naplaćeno godišnje. Zatim {{listPrice}}/god.",
       "annualNoteShortYearlyOnly": "Zatim {{listPrice}}/god."

@@ -16,9 +16,9 @@ import type {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const CHECKOUT_READOUT_START_MS = Date.parse("2026-12-05T00:00:00Z");
+export const CHECKOUT_READOUT_START_MS = Date.parse("2026-12-07T00:00:00Z");
 export const CHECKOUT_READOUT_DAYS = 14;
-export const CHECKOUT_READOUT_END_MS = CHECKOUT_READOUT_START_MS + CHECKOUT_READOUT_DAYS * DAY_MS; // 2026-12-19T00:00:00Z
+export const CHECKOUT_READOUT_END_MS = CHECKOUT_READOUT_START_MS + CHECKOUT_READOUT_DAYS * DAY_MS; // 2026-12-21T00:00:00Z
 export const CHECKOUT_READOUT_GRACE_END_MS = CHECKOUT_READOUT_END_MS + 7 * DAY_MS;
 
 export const CHECKOUT_FUNNEL_EVENTS = [
@@ -118,7 +118,7 @@ export function evaluateProCheckoutChooser(
       primaryValue: "n/a",
       primaryNumeric: null,
       vsPassKill: `BROKEN (${failedSources})`,
-      windowProgress: preWindow ? "pre-window (starts 2026-12-05)" : `day ${elapsedDays} of ${CHECKOUT_READOUT_DAYS}`,
+      windowProgress: preWindow ? "pre-window (starts 2026-12-07)" : `day ${elapsedDays} of ${CHECKOUT_READOUT_DAYS}`,
       guardrails: [
         {
           id: "umami_source",
@@ -217,8 +217,8 @@ export function evaluateProCheckoutChooser(
     verdict = "INCONCLUSIVE";
     needsAction = openFailElevated;
     cause = openFailElevated
-      ? `Pre-window (starts 2026-12-05): Clerk open-failed reported ${openFailRatePct.toFixed(1)}% (${authOpenFailed}/${proceededChoices}, Convex subs=${subs.newSubscriptionsTotal}) — corroborate in Sentry before acting`
-      : `Black Friday offer runs through 2026-12-04; clean 14-day window starts 2026-12-05 (telemetry live: ${chooserShown} chooser-shown, ${choiceTotal} choices)`;
+      ? `Pre-window (starts 2026-12-07): Clerk open-failed reported ${openFailRatePct.toFixed(1)}% (${authOpenFailed}/${proceededChoices}, Convex subs=${subs.newSubscriptionsTotal}) — corroborate in Sentry before acting`
+      : `Black Friday offer runs through 2026-12-06; clean 14-day window starts 2026-12-07 (telemetry live: ${chooserShown} chooser-shown, ${choiceTotal} choices)`;
     if (openFailElevated) {
       nextAction = "Corroborate /pro Clerk open failures in Sentry (surface=pro-marketing) and Convex subscriptions (#11507)";
     }
@@ -228,11 +228,11 @@ export function evaluateProCheckoutChooser(
     needsAction = true;
     cause =
       proceedRatePct !== null
-        ? `Dec 5–18 read complete: ${proceededChoices}/${chooserBase} (${proceedRatePct.toFixed(1)}%) proceeded past chooser (sign-up=${choiceSignUp}, sign-in=${choiceSignIn}, cancel/dismiss=${cancelledChoices}, open-failed=${authOpenFailed}, new subs=${subs.newSubscriptionsTotal})`
-        : "Dec 5–18 read complete with 0 signed-out chooser events";
+        ? `Dec 7–20 read complete: ${proceededChoices}/${chooserBase} (${proceedRatePct.toFixed(1)}%) proceeded past chooser (sign-up=${choiceSignUp}, sign-in=${choiceSignIn}, cancel/dismiss=${cancelledChoices}, open-failed=${authOpenFailed}, new subs=${subs.newSubscriptionsTotal})`
+        : "Dec 7–20 read complete with 0 signed-out chooser events";
     nextAction = openFailElevated
-      ? "Corroborate /pro Clerk open failures in Sentry and post #11507 Stage 2 decision comparing 5–18 Dec against 2–15 Nov baseline"
-      : "Post #11507 Stage 2 decision (simpler chooser vs pay-first) comparing 5–18 Dec against 2–15 Nov private baseline";
+      ? "Corroborate /pro Clerk open failures in Sentry and post #11507 Stage 2 decision comparing 7–20 Dec against 2–15 Nov baseline"
+      : "Post #11507 Stage 2 decision (simpler chooser vs pay-first) comparing 7–20 Dec against 2–15 Nov private baseline";
   } else {
     verdict = "INCONCLUSIVE";
     needsAction = openFailElevated;
@@ -252,7 +252,7 @@ export function evaluateProCheckoutChooser(
       : `0 chooser events (${subs.newSubscriptionsTotal} subs)`;
 
   const windowProgress = preWindow
-    ? "pre-window (starts 2026-12-05)"
+    ? "pre-window (starts 2026-12-07)"
     : isFinal
       ? `final (${CHECKOUT_READOUT_DAYS}/${CHECKOUT_READOUT_DAYS}d)`
       : `day ${elapsedDays} of ${CHECKOUT_READOUT_DAYS}`;
@@ -303,7 +303,7 @@ export function evaluateProCheckoutChooser(
     primaryLabel: "Chooser proceed rate",
     primaryValue,
     primaryNumeric: proceedRatePct,
-    vsPassKill: "Dec 5–18 clean read due 2026-12-19 · Clerk open-fail guardrail < 5%",
+    vsPassKill: "Dec 7–20 clean read due 2026-12-21 · Clerk open-fail guardrail < 5%",
     windowProgress,
     guardrails,
     snapshot: {
@@ -326,7 +326,7 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
   title: "/pro checkout chooser funnel (#11507)",
   linkedIssue: 11507,
   hypothesis:
-    "Splitting signed-out /pro checkout drop-off into chooser cancels, Clerk open failures, and lost events over Dec 5–18 (post Black Friday) clarifies whether to simplify the chooser or build pay-first checkout.",
+    "Splitting signed-out /pro checkout drop-off into chooser cancels, Clerk open failures, and lost events over Dec 7–20 (post Black Friday) clarifies whether to simplify the chooser or build pay-first checkout.",
   primaryMetric: {
     id: "checkout_chooser_proceed_rate",
     label: "Chooser proceed rate",
@@ -336,7 +336,7 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
     { id: "clerk_open_failures", label: "Clerk form open failures (digest guardrail)", severity: "amber" },
     { id: "unaccounted_drop", label: "Unaccounted / lost chooser events", severity: "amber" },
   ],
-  passLine: "Clean Dec 5–18 split ready on 2026-12-19 with >=60% chooser proceed rate and <5% Clerk open failures",
+  passLine: "Clean Dec 7–20 split ready on 2026-12-21 with >=60% chooser proceed rate and <5% Clerk open failures",
   killLine: "High chooser cancel rate or corroborated Clerk open failures (>=5% digest guardrail) triggering Stage 2 redesign",
   window: {
     kind: "fixed",
@@ -346,14 +346,14 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
     days: CHECKOUT_READOUT_DAYS,
   },
   retireOnFinal: true,
-  frozenBaseline: "2026-11-02 to 2026-11-15 private ops baseline (compared on 2026-12-19)",
-  minimumSample: "14 clean post-Black-Friday days (2026-12-05 to 2026-12-18)",
+  frozenBaseline: "2026-11-02 to 2026-11-15 private ops baseline (compared on 2026-12-21)",
+  minimumSample: "14 clean post-Black-Friday days (2026-12-07 to 2026-12-20)",
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "daily" },
 
   async isActive(ctx: SpecRunContext) {
     if (ctx.now > CHECKOUT_READOUT_GRACE_END_MS) {
-      return { active: false, reason: "past post-final grace window (2026-12-26)" };
+      return { active: false, reason: "past post-final grace window (2026-12-28)" };
     }
     return { active: true };
   },

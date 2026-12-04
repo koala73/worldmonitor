@@ -135,7 +135,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: punguzo la {{percent}}% kwa Pro Yearly",
       "srReferencePrice": "Linganisha na:",
       "srOfferPrice": "Bei ya ofa:",
-      "stripEnds": "Inaishia {{date}}.",
+      "stripEnds": "Imeongezwa — inaishia {{date}}.",
       "cancelNote": "Ghairi wakati wowote. Ukighairi kabla mwaka wako wa kwanza kuisha, hutatozwa tena.",
       "annualNoteShort": "{{perMonth}}/mwezi, bilashaji kila mwaka. Kisha {{listPrice}}/mwaka.",
       "annualNoteShortYearlyOnly": "Kisha {{listPrice}}/mwaka."
