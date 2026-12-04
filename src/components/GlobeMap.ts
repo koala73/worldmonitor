@@ -7,9 +7,7 @@ import { bindMapControlDisclosure } from './map-control-disclosure';
  *
  * Architecture mirrors Sentinel (sentinel.axonia.us):
  *  - globe.gl v2 (new Globe(element, config))
- *  - Earth texture: /textures/earth-topo-bathy.jpg
- *  - Night sky background: /textures/night-sky.png
- *  - Specular/water map: /textures/earth-water.png
+ *  - Earth texture: /textures/earth-topo-bathy.webp (or /textures/earth-blue-marble.webp)
  *  - Atmosphere: #4466cc glow via built-in Fresnel shader
  *  - All markers via htmlElementsData (single merged array with _kind discriminator)
  *  - Auto-rotate after 60 s of inactivity
@@ -1147,7 +1145,7 @@ export class GlobeMap {
           }
           if (isAllowedPreviewUrl(d.previewUrl)) {
             const safeHref = escapeHtml(new URL(d.previewUrl!).href);
-            label += `<br><img src="${safeHref}" referrerpolicy="no-referrer" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
+            label += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
           }
           return label;
         }
@@ -1997,7 +1995,7 @@ export class GlobeMap {
       }
       if (isAllowedPreviewUrl(d.previewUrl)) {
         const safeHref = escapeHtml(new URL(d.previewUrl!).href);
-        html += `<br><img src="${safeHref}" referrerpolicy="no-referrer" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
+        html += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
       }
     } else if (d._kind === 'webcam') {
       html = '';

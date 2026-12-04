@@ -25,9 +25,15 @@ interface Props {
   breadcrumbLd?: Record<string, unknown>;
   faqLd?: Record<string, unknown>;
   attributionCampaign?: string;
+  preloadImage?: {
+    href?: string;
+    srcset?: string;
+    sizes?: string;
+    type?: string;
+  };
 }
 
-const { title, description, metaTitle, keywords, ogType, ogImage, ogImageAlt, canonicalUrl, publishedTime, modifiedTime, author, section, jsonLd, breadcrumbLd, faqLd, attributionCampaign } = Astro.props;
+const { title, description, metaTitle, keywords, ogType, ogImage, ogImageAlt, canonicalUrl, publishedTime, modifiedTime, author, section, jsonLd, breadcrumbLd, faqLd, attributionCampaign, preloadImage } = Astro.props;
 const pageTitle = metaTitle || title;
 const resolvedOgImage = ogImage || 'https://www.worldmonitor.app/favico/og-image.png';
 const resolvedOgImageAlt = ogImageAlt || pageTitle;
@@ -51,6 +57,17 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
     <link rel="preload" href={interCore} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={spaceGroteskCore} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={jetbrainsMonoCore} as="font" type="font/woff2" crossorigin />
+    {preloadImage && (
+      <link
+        rel="preload"
+        as="image"
+        href={preloadImage.href}
+        imagesrcset={preloadImage.srcset}
+        imagesizes={preloadImage.sizes}
+        type={preloadImage.type}
+        fetchpriority="high"
+      />
+    )}
     <meta name="description" content={description} />
     {keywords && <meta name="keywords" content={keywords} />}
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
@@ -156,7 +173,7 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="footer-brand">
-          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" class="footer-icon-img" />
+          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" loading="lazy" decoding="async" class="footer-icon-img" />
           <span class="footer-name">WORLD MONITOR</span>
         </div>
         <div class="footer-links">

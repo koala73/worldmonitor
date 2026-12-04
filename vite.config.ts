@@ -1257,16 +1257,16 @@ export default defineConfig(({ mode, command }) => {
           categories: activeMeta.categories,
           screenshots: [
             {
-              src: '/pwa/dashboard-wide.jpg',
+              src: '/pwa/dashboard-wide.webp',
               sizes: '1440x900',
-              type: 'image/jpeg',
+              type: 'image/webp',
               form_factor: 'wide',
               label: 'World Monitor desktop dashboard with conflict zones, intelligence hotspots, and live news',
             },
             {
-              src: '/pwa/dashboard-narrow.jpg',
+              src: '/pwa/dashboard-narrow.webp',
               sizes: '390x844',
-              type: 'image/jpeg',
+              type: 'image/webp',
               form_factor: 'narrow',
               label: 'World Monitor mobile map with conflict zones and intelligence hotspots',
             },
