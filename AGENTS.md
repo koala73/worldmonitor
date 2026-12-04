@@ -18,9 +18,9 @@ WorldMonitor is a real-time global intelligence dashboard for geopolitics, milit
 ## Start safely
 
 1. Inspect `git status --short --branch`. Preserve unrelated work.
-2. Use Node.js 24 from `.nvmrc`. Run `npm run --silent agent:preflight -- --mode review` for source inspection, `--mode tests` before tests, or `--mode repair` before implementation. Add `--pr <number>` or `--issue <number>` when applicable.
+2. Use Node.js 24 from `.nvmrc`. Run `npm run --silent agent:preflight -- --mode review` for source inspection, `--mode tests` before tests, or `--mode repair` before implementation. Always pass `--pr <number>` when an existing PR is in scope (including when superseding, commenting on, or closing it), and `--issue <number>` when applicable.
 3. Read the selected readiness result and each blocker's `reason` and `nextAction`. Readiness is neither authority nor a test result. Follow [worktree and preflight guidance](CONTRIBUTING.md#worktrees-and-preflight) for setup, exceptions, credentials, or branch collisions.
-4. Use the existing PR head when one exists, including editable forks. Never open a replacement PR without explicit authorization. Refresh base and head before pushing. Follow [PR delivery](CONTRIBUTING.md#pull-request-process).
+4. Use the existing PR head when one exists, including editable forks. Never open a replacement PR without explicit authorization. Refresh base and head before pushing. Before pushing, opening a replacement PR, commenting on a PR, or closing a PR, re-read its live `headSha`, `mergeability`, and diff in the current turn — never act on or cite findings from an earlier turn's snapshot without confirming `headSha` has not moved; if it moved, re-evaluate against the new head first. Follow [PR delivery](CONTRIBUTING.md#pull-request-process).
 
 Never run repository scripts from an unreviewed third-party PR checkout. Run trusted tooling with `--root` and `--skip-bootstrap` as described in the worktree guidance.
 
