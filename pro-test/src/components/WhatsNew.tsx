@@ -9,16 +9,16 @@ import { t } from '../i18n';
  * tests/whats-new-freshness.test.mjs fails once it is over 35 days old,
  * because the subtitle promises "the last 30 days".
  */
-const LAST_ROTATED = '2026-10-29';
+const LAST_ROTATED = '2026-12-04';
 
 const ITEMS: ReadonlyArray<{ key: string; pro: boolean }> = [
-  { key: 'm1', pro: true },
+  { key: 'm1', pro: false },
   { key: 'm2', pro: false },
   { key: 'm3', pro: false },
-  { key: 'm4', pro: false },
-  { key: 'm5', pro: false },
-  { key: 'm6', pro: false },
-  { key: 'm7', pro: false },
+  { key: 'm4', pro: true },
+  { key: 'm5', pro: true },
+  { key: 'm6', pro: true },
+  { key: 'm7', pro: true },
   { key: 'm8', pro: false },
 ];
 
