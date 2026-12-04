@@ -79,7 +79,8 @@ npm run desktop:package -- --os macos
 ```powershell
 $bundled = (Get-Content scripts/bundled-node-version).Trim()
 nvm install $bundled
-$env:WM_BUNDLED_NODE = Join-Path $env:NVM_HOME "v$bundled\node.exe"
+# Check your NVM installation directory with `nvm root`, then point WM_BUNDLED_NODE at v<version>\node.exe
+$env:WM_BUNDLED_NODE = "C:\path\to\nvm-root\v$bundled\node.exe"
 npm run desktop:package:windows
 # or generic runner
 npm run desktop:package -- --os windows
