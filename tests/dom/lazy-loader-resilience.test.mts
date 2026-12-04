@@ -412,4 +412,86 @@ describe('DataLoaderManager dynamic chunk failure resilience', () => {
     expect(statusPanel.updateApi).toHaveBeenCalledWith('NASA EONET', { status: 'ok' });
     expect(map.setLayerReady).toHaveBeenCalledWith('natural', true);
   });
+
+  it('swallows imagery chunk rejection cleanly in loadImageryFootprints without unhandled rejection', async () => {
+    vi.resetModules();
+    vi.doMock('@/services/imagery', () => {
+      throw new Error('imagery chunk 404');
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const { DataLoaderManager: FreshLoader } = await import('@/app/data-loader');
+      const loader = new FreshLoader({
+        isDestroyed: false,
+        mapLayers: { satellites: true },
+        map: { isGlobeMode: () => false, getBbox: () => '-10,-10,10,10', setImageryScenes: vi.fn() },
+        statusPanel: { updateApi: vi.fn(), updateFeed: vi.fn() },
+        intelligenceCache: {},
+        panels: {},
+      } as unknown as AppContext, {
+        renderCriticalBanner: () => {},
+        refreshOpenCountryBrief: () => {},
+      }) as unknown as { loadImageryFootprints: () => void };
+
+      loader.loadImageryFootprints();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      vi.doUnmock('@/services/imagery');
+    }
+  });
+
+  it('exits learning mode via lazy cached-risk-scores localStorage prime before running gated analyses', async () => {
+    vi.resetModules();
+    localStorage.setItem('wm:risk-scores', JSON.stringify({
+      savedAt: Date.now(),
+      data: {
+        cii: [{
+          code: 'UA',
+          name: 'Ukraine',
+          score: 80,
+          level: 'high',
+          trend: 'stable',
+          change24h: 2,
+          components: { unrest: 20, conflict: 30, security: 20, information: 10 },
+          lastUpdated: new Date().toISOString(),
+        }],
+        strategicRisk: {
+          score: 70,
+          level: 'high',
+          trend: 'stable',
+          lastUpdated: new Date().toISOString(),
+          contributors: [],
+        },
+        protestCount: 10,
+        computedAt: Date.now(),
+        cached: true,
+      },
+    }));
+    try {
+      const { isInLearningMode } = await import('@/services/country-instability');
+      const { DataLoaderManager: FreshLoader } = await import('@/app/data-loader');
+      // Before cached-risk-scores is imported, learning mode starts true.
+      expect(isInLearningMode()).toBe(true);
+
+      const loader = new FreshLoader({
+        isDestroyed: false,
+        map: null,
+        statusPanel: null,
+        intelligenceCache: {},
+        panels: {},
+      } as unknown as AppContext, {
+        renderCriticalBanner: () => {},
+        refreshOpenCountryBrief: () => {},
+      }) as unknown as { isStillInLearningMode: () => Promise<boolean> };
+
+      await expect(loader.isStillInLearningMode()).resolves.toBe(false);
+      expect(isInLearningMode()).toBe(false);
+    } finally {
+      localStorage.removeItem('wm:risk-scores');
+    }
+  });
 });

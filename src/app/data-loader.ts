@@ -621,6 +621,31 @@ export class DataLoaderManager implements AppModule {
   }
 
   private cachedRiskScoresMod: typeof import('@/services/cached-risk-scores') | null = null;
+  private cachedRiskScoresPromise: Promise<typeof import('@/services/cached-risk-scores') | null> | null = null;
+
+  private ensureCachedRiskScoresMod(): Promise<typeof import('@/services/cached-risk-scores') | null> {
+    if (this.cachedRiskScoresMod) return Promise.resolve(this.cachedRiskScoresMod);
+    if (!this.cachedRiskScoresPromise) {
+      this.cachedRiskScoresPromise = import('@/services/cached-risk-scores')
+        .then((mod) => {
+          this.cachedRiskScoresMod = mod;
+          return mod;
+        })
+        .catch(() => {
+          this.cachedRiskScoresPromise = null;
+          return null;
+        });
+    }
+    return this.cachedRiskScoresPromise;
+  }
+
+  private async isStillInLearningMode(): Promise<boolean> {
+    if (!isInLearningMode()) return false;
+    if (!this.cachedRiskScoresMod) {
+      await this.ensureCachedRiskScoresMod();
+    }
+    return isInLearningMode();
+  }
 
   private getAuthoritativeCachedRiskScores(): CachedRiskScores | null {
     const cached = this.cachedRiskScoresMod?.getCachedScores() ?? null;
@@ -1352,8 +1377,8 @@ export class DataLoaderManager implements AppModule {
 
     if (SITE_VARIANT === 'full' && runOncePerViewport('cii-refresh', ['cii', 'strategic-risk'])) {
       try {
-        const mod = this.cachedRiskScoresMod ??= await import('@/services/cached-risk-scores');
-        const cached = await mod.fetchCachedRiskScores().catch(() => null);
+        const mod = await this.ensureCachedRiskScoresMod();
+        const cached = mod ? await mod.fetchCachedRiskScores().catch(() => null) : null;
         if (cached && cached.cii.length > 0) {
           this.refreshCiiAndBrief();
         }
@@ -1627,14 +1652,15 @@ export class DataLoaderManager implements AppModule {
       }
       return;
     }
-    void import('@/services/imagery').then(async ({ fetchImageryScenes }) => {
-      try {
+    void import('@/services/imagery')
+      .then(async ({ fetchImageryScenes }) => {
+        if (this.ctx.isDestroyed) return;
         const scenes = await fetchImageryScenes({ bbox, limit: 20 });
-        if (!this.ctx.mapLayers.satellites) return;
+        if (this.ctx.isDestroyed || !this.ctx.mapLayers.satellites) return;
         if (this.ctx.map?.isGlobeMode()) return;
         this.ctx.map?.setImageryScenes(scenes);
-      } catch { /* imagery is best-effort */ }
-    });
+      })
+      .catch(() => { /* imagery is best-effort */ });
   }
 
   stopLayerActivity(layer: keyof MapLayers): void {
@@ -3466,8 +3492,6 @@ export class DataLoaderManager implements AppModule {
   ): void {
     this.ctx.latestPredictions = predictions;
     if (candidates) this.latestPredictionCandidates = candidates;
-    this.ctx.latestPredictions = predictions;
-    if (candidates) this.latestPredictionCandidates = candidates;
     (this.ctx.panels['polymarket'] as PredictionPanel | undefined)?.renderPredictions(predictions);
 
     this.ctx.statusPanel?.updateFeed('Polymarket', { status: 'ok', itemCount: predictions.length });
@@ -3916,7 +3940,7 @@ export class DataLoaderManager implements AppModule {
             itemCount: militaryCount,
           });
         }
-        if (!isInLearningMode()) {
+        if (!(await this.isStillInLearningMode())) {
           await this.runMilitarySurgeAnalysis(flightData.flights);
         }
       } catch (error) {
@@ -4143,11 +4167,7 @@ export class DataLoaderManager implements AppModule {
       dataFreshness.recordError('worldpop', String(error));
     }
 
-    if (!this.cachedRiskScoresMod) {
-      try {
-        this.cachedRiskScoresMod = await import('@/services/cached-risk-scores');
-      } catch { /* non-fatal */ }
-    }
+    await this.ensureCachedRiskScoresMod();
     this.refreshCiiAndBrief();
     console.log('[Intelligence] All signals loaded; canonical CII state refreshed');
   }
@@ -4540,7 +4560,7 @@ export class DataLoaderManager implements AppModule {
         aggregator.ingestVessels(vesselData.vessels);
       });
       this.ctx.map?.updateMilitaryForEscalation(flightData.flights, vesselData.vessels);
-      if (!isInLearningMode()) {
+      if (!(await this.isStillInLearningMode())) {
         await this.runMilitarySurgeAnalysis(flightData.flights);
       }
 
@@ -4572,10 +4592,12 @@ export class DataLoaderManager implements AppModule {
       // military-surge pulls bases-expanded, so keep it off the eager boot graph
       // and make its optional enrichment non-fatal to the military fetch path.
       const { analyzeFlightsForSurge, surgeAlertToSignal, detectForeignMilitaryPresence, foreignPresenceToSignal } = await import('@/services/military-surge');
+      if (this.ctx.isDestroyed) return;
       const surgeAlerts = analyzeFlightsForSurge(flights);
       if (surgeAlerts.length > 0) {
         const surgeSignals = surgeAlerts.map(surgeAlertToSignal);
         const { addToSignalHistory } = await import('@/services/correlation');
+        if (this.ctx.isDestroyed) return;
         addToSignalHistory(surgeSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(surgeSignals, 'Military surge');
       }
@@ -4583,6 +4605,7 @@ export class DataLoaderManager implements AppModule {
       if (foreignAlerts.length > 0) {
         const foreignSignals = foreignAlerts.map(foreignPresenceToSignal);
         const { addToSignalHistory } = await import('@/services/correlation');
+        if (this.ctx.isDestroyed) return;
         addToSignalHistory(foreignSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(foreignSignals, 'Foreign presence');
       }
@@ -5182,7 +5205,7 @@ export class DataLoaderManager implements AppModule {
       );
 
       let geoSignals: CorrelationSignal[] = [];
-      if (!isInLearningMode()) {
+      if (!(await this.isStillInLearningMode())) {
         const geoMod = await tryLoadGeoConvergenceModule();
         if (geoMod) {
           const { detectGeoConvergence, geoConvergenceToSignal } = geoMod;

@@ -3931,6 +3931,7 @@ export class PanelLayoutManager implements AppModule {
     void import('@/components/ProPreviewSection')
       .then(({ ProPreviewSection }) => {
         if (this.ctx.isDestroyed || gen !== this.missionPreviewGeneration) return;
+        if (this.ctx.panels[key] !== panel || !panel.getElement().isConnected) return;
         const currentMissionId = loadStoredMissionPreset()?.id ?? null;
         if (currentMissionId !== missionId) return;
         syncPanelPreview(
