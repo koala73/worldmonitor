@@ -23,7 +23,13 @@ export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
  */
 
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
-import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
+import {
+  safeStorageGet,
+  safeStorageRemove,
+  safeStorageRemoveChecked,
+  safeStorageSet,
+  safeStorageSetChecked,
+} from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
 import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
@@ -120,24 +126,25 @@ let landingUtmPageviewConsumed = false;
 export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
 const UMAMI_DISABLED_KEY = 'umami.disabled';
 
-export function setAnalyticsOptOut(optOut: boolean): void {
-  try {
-    if (optOut) {
-      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
-      localStorage.setItem(UMAMI_DISABLED_KEY, '1');
-    } else {
-      localStorage.removeItem(ANALYTICS_OPT_OUT_KEY);
-      localStorage.removeItem(UMAMI_DISABLED_KEY);
-    }
-  } catch {
-    // Storage blocked: the in-memory queue below still stops this page's sends.
-  }
+/**
+ * Returns false when the browser refused the write, so the settings switch can
+ * snap back and say so. ANALYTICS_OPT_OUT_KEY is the record; `umami.disabled`
+ * is re-armed from it on every load, so its own write is best-effort.
+ */
+export function setAnalyticsOptOut(optOut: boolean): boolean {
+  const saved = optOut
+    ? safeStorageSetChecked(ANALYTICS_OPT_OUT_KEY, '1')
+    : safeStorageRemoveChecked(ANALYTICS_OPT_OUT_KEY);
+  if (!saved) return false;
   if (optOut) {
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
     pendingUmamiCalls.length = 0;
-    return;
+    return true;
   }
+  safeStorageRemove(UMAMI_DISABLED_KEY);
   initAnalytics();
   _syncIdentity();
+  return true;
 }
 
 /** Remember the inbound utm_* values before the map URL sync rewrites the
@@ -843,7 +850,7 @@ export function initAnalytics(): void {
   if (!isAnalyticsBuildEnabled()) return;
   if (isAnalyticsOptedOut()) {
     // Keep a flag synced from another device effective for Umami's own check.
-    try { localStorage.setItem(UMAMI_DISABLED_KEY, '1'); } catch { /* blocked storage */ }
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
     return;
   }
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;

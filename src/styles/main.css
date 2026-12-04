@@ -28358,6 +28358,13 @@ body.map-width-resizing {
   margin-top: 24px;
 }
 
+.us-toggle-save-error {
+  margin: -4px 0 8px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
 .us-signout + .account-data-zone {
   margin-top: 24px;
   padding: 16px;

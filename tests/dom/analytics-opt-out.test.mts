@@ -19,6 +19,7 @@ import {
   setAnalyticsOptOut,
   track,
 } from '@/services/analytics';
+import { renderPreferenceSection } from '@/services/preferences-content';
 import { CLOUD_SYNC_KEYS } from '@/utils/sync-keys';
 
 type BeforeSend = (type: string, payload: Record<string, unknown>) => unknown;
@@ -99,6 +100,47 @@ describe('product analytics opt-out', () => {
     expect(isAnalyticsOptedOut()).toBe(false);
     expect(localStorage.getItem('umami.disabled')).toBeNull();
     expect(trackerScriptsAppended(appendSpy)).toBe(1);
+  });
+
+  it('reports a write the browser refused instead of claiming the opt-out', () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    expect(setAnalyticsOptOut(true)).toBe(false);
+    expect(isAnalyticsOptedOut()).toBe(false);
+  });
+
+  it('settings switch snaps back and says why when the opt-out cannot be saved', () => {
+    const section = renderPreferenceSection('display', { isDesktopApp: false, onSettingSaved: vi.fn() });
+    const root = document.createElement('div');
+    root.innerHTML = section.html;
+    document.body.appendChild(root);
+    const detach = section.attach(root);
+    try {
+      const toggle = root.querySelector<HTMLInputElement>('#us-product-analytics')!;
+      const error = root.querySelector<HTMLElement>('[data-product-analytics-save-error]')!;
+      expect(toggle.checked).toBe(true);
+      expect(error.hidden).toBe(true);
+
+      const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError');
+      });
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(toggle.checked).toBe(true);
+      expect(error.hidden).toBe(false);
+      expect(error.getAttribute('role')).toBe('alert');
+
+      setItem.mockRestore();
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(toggle.checked).toBe(false);
+      expect(error.hidden).toBe(true);
+      expect(isAnalyticsOptedOut()).toBe(true);
+    } finally {
+      detach();
+      root.remove();
+    }
   });
 
   it('syncs the choice with the signed-in account', () => {

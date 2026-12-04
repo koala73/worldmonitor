@@ -227,6 +227,7 @@ const displaySection: PreferenceSectionSpec = {
     html += `</select>`;
     html += toggleRowHtml('us-badge-anim', t('components.insights.badgeAnimLabel'), t('components.insights.badgeAnimDesc'), getAiFlowSettings().badgeAnimation);
     html += toggleRowHtml('us-product-analytics', t('preferences.productAnalytics'), t('preferences.productAnalyticsDesc'), !isAnalyticsOptedOut());
+    html += `<div class="us-toggle-save-error" role="alert" data-product-analytics-save-error hidden>${escapeHtml(t('components.intelligenceFindings.breakingAlertsNotSaved'))}</div>`;
     return html;
   },
   onChange: {
@@ -252,9 +253,12 @@ const displaySection: PreferenceSectionSpec = {
       setAiFlowSetting('badgeAnimation', target.checked);
       return true;
     },
-    'us-product-analytics': (target) => {
-      setAnalyticsOptOut(!target.checked);
-      return true;
+    'us-product-analytics': (target, root) => {
+      const saved = setAnalyticsOptOut(!target.checked);
+      if (!saved) target.checked = !target.checked;
+      const error = root.querySelector<HTMLElement>('[data-product-analytics-save-error]');
+      if (error) error.hidden = saved;
+      return saved;
     },
   },
   attach(root, _host, signal) {
