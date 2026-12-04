@@ -60,7 +60,7 @@ Fixed in PR #8305.
 | ChatGPT | `https://chatgpt.com/connector_platform_oauth_redirect` | developers.openai.com/plugins/build/auth |
 | Grok | `https://grok.com/connectors-oauth-exchange-code/`, `https://console.x.ai/connectors-oauth-exchange-code/` | grok.com/oauth/mcp-client.json (fetched live) |
 | VS Code for the Web | `https://vscode.dev/redirect`, `https://insiders.vscode.dev/redirect` | [microsoft/vscode `fetchDynamicRegistration`](https://github.com/microsoft/vscode/blob/main/src/vs/base/common/oauth.ts) |
-| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` | Perplexity help center |
+| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` | Perplexity help center; www.perplexity.ai/.well-known/mcp-client.json (fetched 2026-12-04; CIMD lists production, `.com`, staging, and testing callbacks) |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` | **documented exception** — no vendor doc or client source found; 7+ independent MCP servers allowlist this exact URL, including `aws-samples/mistral-on-aws`, and one reports observing it on live traffic |
 | Devin | `https://api.devin.ai/mcp/oauth/callback` | docs.devin.ai |
 | Google Antigravity | `https://antigravity.google/oauth-callback` | antigravity.google/docs/mcp; antigravity.google/oauth/client-metadata.json (fetched 2026-11-29; CIMD-first in Antigravity 2.6+ / CLI 1.5.14) |
