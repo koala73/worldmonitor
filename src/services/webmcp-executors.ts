@@ -69,6 +69,7 @@ import {
   boundedText,
   isAbortSignal,
   isWebMcpAbortError,
+  raceWebMcpAbort,
   reportWebMcpEvent,
   throwIfWebMcpAborted,
   type ApplyMissionPresetResult,
@@ -1185,7 +1186,10 @@ export function createWebMcpToolExecutors(
         boundDashboardContext(await app.getDashboardContext(extra))
       ), trackEvent),
     [WEBMCP_SPA_TOOL.listMapLayers]: withBindings(WEBMCP_SPA_TOOL.listMapLayers, async (args, extra) => {
-        const { listMapLayerCatalog, parseMapLayerCatalogArgs } = await import('./webmcp-map-layer-catalog');
+        const { listMapLayerCatalog, parseMapLayerCatalogArgs } = await raceWebMcpAbort(
+          import('./webmcp-map-layer-catalog'),
+          extra?.signal,
+        );
         throwIfWebMcpAborted(extra?.signal);
         const parsed = parseMapLayerCatalogArgs(args);
         if (!parsed.ok) return parsed;

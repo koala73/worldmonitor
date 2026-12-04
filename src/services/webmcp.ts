@@ -892,18 +892,57 @@ export function buildWebMcpTools(
     context?: WebMcpToolExecutionContext,
     bindingsWait?: Promise<WebMcpAppBindings>,
   ) => Promise<unknown>;
-  let executorsPromise: Promise<Record<WebMcpSpaToolName, LazyExecutor>> | null = null;
-  const getExecutors = (): Promise<Record<WebMcpSpaToolName, LazyExecutor>> => {
-    if (!executorsPromise) {
-      executorsPromise = import('./webmcp-executors')
-        .then((mod) => mod.createWebMcpToolExecutors(bindingsGate, trackEvent))
-        .catch((err) => {
-          executorsPromise = null;
-          throw err;
-        });
-    }
-    return executorsPromise;
+  type ExecutorMap = Record<WebMcpSpaToolName, LazyExecutor>;
+  type ExecutorResult = { value: ExecutorMap } | { error: unknown };
+  let loadedExecutors: ExecutorMap | null = null;
+  let executorsLoading = false;
+  const executorWaiters = new Set<(result: ExecutorResult) => void>();
+
+  // Observe the shared executor import once; per-call waiters detach on cancel
+  // or timeout without interrupting the shared import or leaking reactions.
+  const ensureExecutorsLoading = (): void => {
+    if (loadedExecutors || executorsLoading) return;
+    executorsLoading = true;
+    void import('./webmcp-executors').then(
+      (mod) => {
+        const value = mod.createWebMcpToolExecutors(bindingsGate, trackEvent);
+        loadedExecutors = value;
+        executorsLoading = false;
+        for (const notify of executorWaiters) notify({ value });
+        executorWaiters.clear();
+      },
+      (error: unknown) => {
+        executorsLoading = false;
+        for (const notify of executorWaiters) notify({ error });
+        executorWaiters.clear();
+      },
+    );
   };
+
+  const waitForExecutors = (signal?: AbortSignal): Promise<ExecutorMap> => {
+    if (loadedExecutors) return Promise.resolve(loadedExecutors);
+    ensureExecutorsLoading();
+    let waiter!: (result: ExecutorResult) => void;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return raceWebMcpAbort(
+      new Promise<ExecutorResult>((resolve, reject) => {
+        waiter = resolve;
+        executorWaiters.add(resolve);
+        timer = setTimeout(
+          () => reject(new Error('Dashboard tool runtime did not load.')),
+          WEBMCP_APP_LOAD_TIMEOUT_MS,
+        );
+      }),
+      signal,
+    ).then((result) => {
+      if ('value' in result) return result.value;
+      throw result.error;
+    }).finally(() => {
+      executorWaiters.delete(waiter);
+      clearTimeout(timer);
+    });
+  };
+
   const lazyExecute = (name: WebMcpSpaToolName): DashboardWebMcpTool['execute'] =>
     async (args, context) => {
       const signal = isAbortSignal(context?.signal) ? context.signal : undefined;
@@ -915,21 +954,28 @@ export function buildWebMcpTools(
         });
         throwIfWebMcpAborted(signal);
       }
+      // Per-call controller lets an executor import failure or timeout detach
+      // this call's bindings waiter immediately without affecting other calls.
+      const waitController = new AbortController();
+      const forwardAbort = (): void => waitController.abort(signal?.reason);
+      signal?.addEventListener('abort', forwardAbort, { once: true });
       // Arm bindings wait synchronously before awaiting the lazy executor chunk
       // so the 30s load timeout and abort listeners attach immediately.
-      const bindingsWait = bindingsGate.wait(signal);
-      // Race chunk loading against cancellation and bindings failure so a
-      // stalled chunk cannot hold a canceled or timed-out call pending.
-      let executors: Record<WebMcpSpaToolName, LazyExecutor>;
+      const bindingsWait = bindingsGate.wait(waitController.signal);
+      // Race bounded chunk loading against cancellation and bindings failure so
+      // a stalled chunk cannot hold a canceled, timed-out, or signal-less call.
+      let executors: ExecutorMap;
       try {
         executors = await raceWebMcpAbort(
-          new Promise<Record<WebMcpSpaToolName, LazyExecutor>>((resolve, reject) => {
-            void getExecutors().then(resolve, reject);
+          new Promise<ExecutorMap>((resolve, reject) => {
+            void waitForExecutors(waitController.signal).then(resolve, reject);
             void bindingsWait.then(undefined, reject);
           }),
           signal,
         );
       } catch (error) {
+        waitController.abort();
+        signal?.removeEventListener('abort', forwardAbort);
         const reason: WebMcpInvocationReason = signal?.aborted || isWebMcpAbortError(error)
           ? 'cancelled'
           : error instanceof DashboardBindingError
@@ -953,7 +999,11 @@ export function buildWebMcpTools(
         }
         throw new SafeWebMcpError(TOOL_FAILURE_MESSAGES[name]);
       }
-      return executors[name](args, context, bindingsWait);
+      try {
+        return await executors[name](args, context, bindingsWait);
+      } finally {
+        signal?.removeEventListener('abort', forwardAbort);
+      }
     };
   const tools: DashboardWebMcpTool[] = [
     {

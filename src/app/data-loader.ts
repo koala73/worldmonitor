@@ -1438,9 +1438,10 @@ export class DataLoaderManager implements AppModule {
     }
 
     if (!runOncePerViewport('temporal-baseline', ['cii', 'strategic-risk', 'strategic-posture'])) return;
-    const { consumeServerAnomalies } = await import('@/services/temporal-baseline');
-    const bootstrapTemporal = consumeServerAnomalies();
-    if (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0) {
+    const bootstrapTemporal = await import('@/services/temporal-baseline')
+      .then(({ consumeServerAnomalies }) => consumeServerAnomalies())
+      .catch(() => null);
+    if (bootstrapTemporal && (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0)) {
       await runSignalAggregator(this.ctx.statusPanel, 'bootstrap temporal anomalies', (aggregator) => aggregator.ingestTemporalAnomalies(bootstrapTemporal.anomalies, bootstrapTemporal.trackedTypes));
       this.callbacks.refreshOpenCountryBrief();
     } else {
