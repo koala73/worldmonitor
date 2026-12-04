@@ -3,6 +3,7 @@
 import {
   loadEnvFile,
   CHROME_UA,
+  markPreservableFetchFailure,
   runSeed,
   extendExistingTtl,
   writeExtraKeyWithMeta,
@@ -85,6 +86,16 @@ function requireRadarObject(result, field, source) {
   return value;
 }
 
+/**
+ * Radar is unavailable, not misconfigured: rate limit, 5xx, fetch timeout or a
+ * dropped socket. Only these are tagged so runSeed may exit 0 on last-good
+ * (allowPreservedFetchFailure). A rejected token or an unreadable envelope stays
+ * untagged and keeps exiting 75, so Railway still surfaces it.
+ */
+function isRadarUnavailable(err) {
+  return err?.name === 'TimeoutError' || err?.name === 'AbortError' || err instanceof TypeError;
+}
+
 async function fetchOutages() {
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) {
@@ -92,16 +103,27 @@ async function fetchOutages() {
     process.exit(0);
   }
 
-  const resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'User-Agent': CHROME_UA,
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!resp.ok) throw new Error(`Cloudflare Radar API error: ${resp.status}`);
+  let body;
+  try {
+    const resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'User-Agent': CHROME_UA,
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!resp.ok) {
+      const err = new Error(`Cloudflare Radar API error: ${resp.status}`);
+      throw resp.status === 408 || resp.status === 429 || resp.status >= 500 ? markPreservableFetchFailure(err) : err;
+    }
+    // Inside the try: the timeout signal also covers the body, so a stall or a
+    // dropped socket after the headers surfaces here, not at fetch().
+    body = await resp.json();
+  } catch (err) {
+    throw isRadarUnavailable(err) ? markPreservableFetchFailure(err) : err;
+  }
 
-  const result = requireRadarResult(await resp.json(), 'outage annotations');
+  const result = requireRadarResult(body, 'outage annotations');
   const annotations = requireRadarArray(result, 'annotations', 'outage annotations');
 
   const outages = [];
@@ -428,6 +450,11 @@ runSeed('infra', 'outages', CANONICAL_KEY, fetchAll, {
   zeroIsValid: true,
   schemaVersion: 1,
   maxStaleMin: 30,
+  // A Radar outage that outlasts withRetry exits 0 while last-good is within
+  // maxStaleMin: the next 15-minute tick is the retry, and exit 75 would fire a
+  // "Deploy Crashed!" alert for data that is not stale. A second consecutive
+  // failure puts last-good past 30 min and exits 75 again.
+  allowPreservedFetchFailure: true,
 }).catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
   process.exit(1);

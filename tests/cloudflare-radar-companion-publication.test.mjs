@@ -85,6 +85,18 @@ async function seedFixture(entries, plan, now, redisOrigin) {
   const radar = (spec, body) => {
     if (spec === 'ok') return Response.json(body);
     if (spec === 'http-503') return new Response('upstream down', { status: 503 });
+    if (spec === 'http-429') return new Response('rate limited', { status: 429 });
+    if (spec === 'http-401') return new Response('bad token', { status: 401 });
+    // What undici throws when AbortSignal.timeout fires, and on a dropped socket.
+    if (spec === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    if (spec === 'network-error') throw new TypeError('fetch failed');
+    // Headers arrive, then the body stalls past the timeout or the socket drops.
+    if (spec === 'body-timeout' || spec === 'body-dropped') {
+      const error = spec === 'body-timeout'
+        ? new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+        : new TypeError('terminated');
+      return new Response(new ReadableStream({ start(controller) { controller.error(error); } }), { status: 200 });
+    }
     if (spec === 'success-false') return Response.json({ success: false, errors: [{ code: 7000, message: 'nope' }] });
     if (spec === 'errors-present') return Response.json({ ...body, errors: [{ code: 7000 }] });
     if (spec === 'errors-not-array') return Response.json({ ...body, errors: { code: 7000 } });
@@ -235,7 +247,10 @@ function runSeeder({ entries = [], plan = {}, now = NOW } = {}) {
   };
 }
 
-function lastGoodEntries(fetchedAt = NOW - 30 * 60_000) {
+// Default last-good is past the seeder's maxStaleMin (30), so a failed Radar
+// fetch takes the exit-75 path; tests of the exit-0 retention path pass a
+// fresher fetchedAt explicitly.
+function lastGoodEntries(fetchedAt = NOW - 45 * 60_000) {
   const meta = JSON.stringify({ fetchedAt, recordCount: 1, sourceVersion: 'cloudflare-radar-28d' });
   return [
     [DDOS_KEY, JSON.stringify({
@@ -513,7 +528,7 @@ test('retention keeps the alarm alive: a failed companion extends its clock key 
     'the seed-meta key is extended at its own resolved TTL, never at the data TTL',
   );
   assert.equal(
-    JSON.parse(run.store.get(TRAFFIC_META_KEY)).fetchedAt, NOW - 30 * 60_000,
+    JSON.parse(run.store.get(TRAFFIC_META_KEY)).fetchedAt, NOW - 45 * 60_000,
     'extending the clock key must not rewrite the clock',
   );
 });
@@ -606,6 +621,44 @@ test('a total Radar failure retains every companion payload and clock', () => {
     radarPaths(run.radarCalls).filter((path) => path !== 'annotations/outages').length, 4,
     'a failed companion pass is bounded to one attempt per run',
   );
+});
+
+const ALL_LEGS = ['annotations', 'protocol', 'vector', 'target', 'traffic'];
+const allLegs = (spec) => Object.fromEntries(ALL_LEGS.map((leg) => [leg, spec]));
+const OUTAGES_META_KEY = 'seed-meta:infra:outages';
+
+// A Radar outage (429, 5xx, timeout, dropped socket) that outlasts the in-run
+// retries must not crash the deploy while last-good is still inside
+// maxStaleMin: the next cron tick is the retry. Railway paints exit 75 as a
+// crash and fires "Deploy Crashed!" (2026-12-04: two such alerts in 30 minutes
+// during a Radar incident, with data never stale).
+for (const spec of ['http-503', 'http-429', 'timeout', 'network-error', 'body-timeout', 'body-dropped']) {
+  test(`a transient Radar failure (${spec}) with fresh last-good exits 0 and keeps the success clock`, () => {
+    const entries = lastGoodEntries(NOW - 12 * 60_000);
+    const before = new Map(entries);
+    const run = runSeeder({ entries, plan: allLegs(spec) });
+
+    assert.equal(run.exitCode, 0, run.output);
+    assert.match(run.output, /=== Refresh failed; last-good retained/);
+    assert.doesNotMatch(run.output, /=== Failed gracefully/);
+    for (const key of [OUTAGES_KEY, OUTAGES_META_KEY, DDOS_KEY, TRAFFIC_KEY, DDOS_META_KEY, TRAFFIC_META_KEY]) {
+      assert.equal(run.store.get(key), before.get(key), `${key} must be retained unchanged`);
+    }
+    assert.ok(expireCommandsFor(run.redisCommands, OUTAGES_KEY).length > 0, 'the canonical TTL is still extended');
+  });
+}
+
+test('a transient Radar failure once last-good is past maxStaleMin still exits 75', () => {
+  const run = runSeeder({ entries: lastGoodEntries(), plan: allLegs('http-429') });
+  assert.equal(run.exitCode, GRACEFUL_FETCH_FAILURE_EXIT_CODE, run.output);
+  assert.match(run.output, /=== Failed gracefully/);
+});
+
+test('a rejected token or a malformed envelope still exits 75 even with fresh last-good', () => {
+  for (const spec of ['http-401', 'success-false', 'field-missing']) {
+    const run = runSeeder({ entries: lastGoodEntries(NOW - 12 * 60_000), plan: { annotations: spec } });
+    assert.equal(run.exitCode, GRACEFUL_FETCH_FAILURE_EXIT_CODE, `${spec}:\n${run.output}`);
+  }
 });
 
 test('healthy to empty to source error to recovery never resurrects an old event', async () => {
