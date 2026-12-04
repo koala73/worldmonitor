@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 
 import { __clearLocalUnavailableBackoffForTests } from '../server/_shared/redis.ts';
+import { drainResponseHeaders } from '../server/_shared/response-headers.ts';
 import {
   getCountryFacts,
   selectWikidataEntityId,
@@ -28,6 +29,14 @@ afterEach(() => {
 function configureRemoteRedis(): void {
   process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+}
+
+// Calls the handler with a real request and reports whether it asked the
+// gateway to keep the response out of the CDN.
+async function getCountryFactsWithCacheMarker(countryCode: string) {
+  const request = new Request(`https://worldmonitor.test/api/intelligence/v1/get-country-facts?country_code=${countryCode}`);
+  const result = await getCountryFacts({ request } as never, { countryCode });
+  return { result, noCache: drainResponseHeaders(request)?.['X-No-Cache'] === '1' };
 }
 
 function wikidataCacheWrites(writes: string[]): string[] {
@@ -510,7 +519,8 @@ describe('getCountryFacts provider contract', () => {
       throw new Error(`Unexpected country-facts request: ${raw}`);
     }) as typeof fetch;
 
-    const failed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: failed, noCache: failedNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(failedNoCache, true, 'empty facts from a failed lookup must not be cached at the CDN');
     assert.equal(failed.population, 0);
     assert.equal(failed.capital, '');
     assert.equal(failed.headOfState, '');
@@ -518,21 +528,24 @@ describe('getCountryFacts provider contract', () => {
     assert.equal(wikidataCacheWrites(writes).length, 0);
     assert.equal(wikidataWritesContainNegSentinel(writes), false);
 
-    const stillFailed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: stillFailed, noCache: backoffNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(backoffNoCache, true, 'empty facts during the outage backoff must not be cached at the CDN');
     assert.equal(stillFailed.population, 0);
     assert.equal(wikidataCalls, 2, 'isolate-local backoff must suppress Wikidata fan-out');
     assert.equal(wikidataCacheWrites(writes).length, 0);
 
     __clearLocalUnavailableBackoffForTests();
     wikidataMode = 'network';
-    const networkFailed = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: networkFailed, noCache: networkNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(networkNoCache, true);
     assert.equal(networkFailed.population, 0);
     assert.equal(wikidataCalls, 4, 'transport errors retry once, then throw without caching');
     assert.equal(wikidataWritesContainNegSentinel(writes), false);
 
     __clearLocalUnavailableBackoffForTests();
     wikidataMode = 'ok';
-    const recovered = await getCountryFacts({} as never, { countryCode: 'US' });
+    const { result: recovered, noCache: recoveredNoCache } = await getCountryFactsWithCacheMarker('US');
+    assert.equal(recoveredNoCache, false, 'recovered facts stay CDN-cacheable');
     assert.equal(recovered.population, 340_110_988);
     assert.equal(recovered.capital, 'Washington, D.C.');
     assert.equal(recovered.headOfState, 'Donald Trump');
@@ -582,15 +595,142 @@ describe('getCountryFacts provider contract', () => {
       throw new Error(`Unexpected country-facts request: ${raw}`);
     }) as typeof fetch;
 
-    const empty = await getCountryFacts({} as never, { countryCode: 'AQ' });
+    const { result: empty, noCache: emptyNoCache } = await getCountryFactsWithCacheMarker('AQ');
+    assert.equal(emptyNoCache, false, 'a legitimately empty result stays CDN-cacheable');
     assert.equal(empty.population, 0);
     assert.deepEqual(empty.languages, []);
     assert.equal(wikidataCalls, 1);
     assert.equal(wikidataWritesContainNegSentinel(writes), true);
 
-    const cachedEmpty = await getCountryFacts({} as never, { countryCode: 'AQ' });
+    const { result: cachedEmpty, noCache: cachedEmptyNoCache } = await getCountryFactsWithCacheMarker('AQ');
+    assert.equal(cachedEmptyNoCache, false);
     assert.equal(cachedEmpty.population, 0);
     assert.equal(wikidataCalls, 1, 'successful empty must be served from NEG_SENTINEL');
+  });
+
+  it('answers inside the platform response limit when Wikidata never responds', async () => {
+    configureRemoteRedis();
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+
+    const writes: string[] = [];
+    const wikidataSignals: AbortSignal[] = [];
+    let wikipediaRequestedAtMs: number | null = null;
+    const startedAt = Date.now();
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && init.body) {
+        writes.push(String(init.body));
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+      }
+      if (raw.startsWith(`${REDIS_URL}/get/`)) {
+        return new Response(JSON.stringify({ result: null }), { status: 200 });
+      }
+      const url = new URL(raw);
+      if (url.hostname === 'query.wikidata.org') {
+        const signal = init?.signal;
+        if (signal) wikidataSignals.push(signal);
+        return new Promise<Response>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }
+      if (url.hostname === 'en.wikipedia.org') {
+        wikipediaRequestedAtMs = Date.now() - startedAt;
+        return new Response(JSON.stringify({ extract: 'Germany is a country in Central Europe.' }));
+      }
+      throw new Error(`Unexpected country-facts request: ${url}`);
+    }) as typeof fetch;
+
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+    };
+
+    let settled = false;
+    const pending = getCountryFactsWithCacheMarker('DE').then((value) => {
+      settled = true;
+      return value;
+    });
+    try {
+      await flush();
+      for (let elapsed = 0; elapsed < 15_000 && !settled; elapsed += 1_000) {
+        mock.timers.tick(1_000);
+        await flush();
+      }
+      assert.equal(settled, true, 'a hung Wikidata must not hold the response past 15s of a 25s platform limit');
+
+      const { result, noCache } = await pending;
+      assert.equal(noCache, true, 'empty facts from a timed-out lookup must not be cached at the CDN');
+      assert.equal(result.population, 0);
+      assert.equal(result.capital, '');
+      assert.equal(result.countryName, 'Germany');
+      assert.equal(result.wikipediaSummary, 'Germany is a country in Central Europe.');
+      assert.equal(wikipediaRequestedAtMs, 0, 'the Wikipedia summary must not wait for Wikidata');
+      assert.equal(wikidataSignals.length, 1, 'no Wikidata retry may start after the phase deadline');
+      assert.equal(wikidataSignals[0]?.aborted, true, 'the hung Wikidata request must be cancelled at the deadline');
+      assert.equal(wikidataCacheWrites(writes).length, 0, 'a timed-out Wikidata phase must not be cached, negatively or otherwise');
+    } finally {
+      // Let a hung pre-fix fetcher hit the cache layer's 30s backstop so its
+      // in-flight entry cannot leak into later tests.
+      for (let elapsed = 0; elapsed < 60_000 && !settled; elapsed += 1_000) {
+        mock.timers.tick(1_000);
+        await flush();
+      }
+      mock.timers.reset();
+    }
+  });
+
+  it('does not start a Wikidata retry that cannot finish before the deadline', async () => {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+
+    let wikidataCalls = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname === 'query.wikidata.org') {
+        wikidataCalls += 1;
+        // A slow failure that leaves under the retry floor of the 12s budget.
+        return new Promise<Response>((_, reject) => {
+          setTimeout(() => reject(new Error('wikidata slow failure')), 10_500);
+        });
+      }
+      if (url.hostname === 'en.wikipedia.org') {
+        return new Response(JSON.stringify({ extract: 'Italy is a country in Southern Europe.' }));
+      }
+      throw new Error(`Unexpected country-facts request: ${url}`);
+    }) as typeof fetch;
+
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+    };
+
+    let settled = false;
+    let settledAtMs = 0;
+    const startedAt = Date.now();
+    const pending = getCountryFacts({} as never, { countryCode: 'IT' }).then((value) => {
+      settled = true;
+      settledAtMs = Date.now() - startedAt;
+      return value;
+    });
+    try {
+      await flush();
+      // 100ms steps keep the retry backoff apart from the 12s deadline.
+      for (let elapsed = 0; elapsed < 15_000 && !settled; elapsed += 100) {
+        mock.timers.tick(100);
+        await flush();
+      }
+      assert.equal(settled, true);
+      const result = await pending;
+      assert.equal(result.population, 0);
+      assert.equal(result.wikipediaSummary, 'Italy is a country in Southern Europe.');
+      assert.equal(wikidataCalls, 1, 'a retry with under the floor left must not start');
+      assert.ok(settledAtMs < 12_000, `expected settlement before the 12s deadline, got ${settledAtMs}ms`);
+    } finally {
+      for (let elapsed = 0; elapsed < 60_000 && !settled; elapsed += 1_000) {
+        mock.timers.tick(1_000);
+        await flush();
+      }
+      mock.timers.reset();
+    }
   });
 
   it('uses an ISO-only entity fallback only when the candidate is unique', () => {
