@@ -124,8 +124,7 @@ if (!skipNodeRuntime) {
       ...env,
       NODE_TARGET: nodeTarget
     },
-    stdio: 'inherit',
-    shell: process.platform === 'win32'
+    stdio: 'inherit'
   });
   if (bundleResult.error) {
     console.error(bundleResult.error.message);
