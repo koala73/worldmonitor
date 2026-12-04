@@ -76,6 +76,27 @@ describe('lazy boundary lint guards', () => {
       );
     });
 
+    it('flags multiline static value imports while allowing multiline import type', () => {
+      const root = makeFixture({
+        'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
+        'src/services/flights.ts': 'export type Flight = { id: string };\nexport function fetchFlights() {}\n',
+        'src/app/bad-multiline.ts': [
+          'import {',
+          '  fetchFlights,',
+          "} from '@/services/flights';",
+        ].join('\n'),
+        'src/app/good-multiline-type.ts': [
+          'import type {',
+          '  Flight,',
+          "} from '@/services/flights';",
+        ].join('\n'),
+      });
+      const violations = checkLazyWrapperBypass(root);
+      assert.equal(violations.length, 1);
+      assert.equal(violations[0].file, 'src/app/bad-multiline.ts');
+      assert.equal(violations[0].line, 3);
+    });
+
     it('allows import type and calls routed through *-lazy.ts', () => {
       const root = makeFixture({
         'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
@@ -112,6 +133,32 @@ describe('lazy boundary lint guards', () => {
       const violations = checkUnawaitedAsyncLayerLoaders(root);
       assert.equal(violations.length, 1);
       assert.equal(violations[0].line, 5);
+      assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
+    });
+
+    it('allows multiline await Promise.all while still flagging subsequent unawaited calls', () => {
+      const root = makeFixture({
+        'src/app/data-loader.ts': [
+          'export class DataLoaderManager {',
+          '  async loadDataForLayer(layer: string): Promise<void> {',
+          '    switch (layer) {',
+          "      case 'parallel':",
+          '        await Promise.all([',
+          '          this.loadGoodData(),',
+          '          this.loadKindnessData(),',
+          '        ]);',
+          '        this.loadKindnessData();',
+          '        break;',
+          '    }',
+          '  }',
+          '  private async loadKindnessData(): Promise<void> {}',
+          '  private async loadGoodData(): Promise<void> {}',
+          '}',
+        ].join('\n'),
+      });
+      const violations = checkUnawaitedAsyncLayerLoaders(root);
+      assert.equal(violations.length, 1);
+      assert.equal(violations[0].line, 9);
       assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
     });
 

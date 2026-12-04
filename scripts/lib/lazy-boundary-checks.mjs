@@ -91,6 +91,27 @@ export function checkBarrelBlockedDynamicImports(rootDir) {
   return violations;
 }
 
+function findStaticImportStart(lines, endIdx) {
+  if (/^\s*import\b/.test(lines[endIdx])) return endIdx;
+  if (!/\bfrom\s+['"]/.test(lines[endIdx])) return -1;
+  for (let j = endIdx - 1; j >= 0; j--) {
+    const prev = lines[j].trim();
+    if (/^import\b/.test(prev)) return j;
+    if (prev === '' || prev.endsWith(';')) return -1;
+  }
+  return -1;
+}
+
+function countParenDelta(text) {
+  const withoutLineComment = text.replace(/\/\/.*$/, '');
+  let delta = 0;
+  for (const ch of withoutLineComment) {
+    if (ch === '(') delta++;
+    else if (ch === ')') delta--;
+  }
+  return delta;
+}
+
 /**
  * Rule 5: Single-entry lazy service wrappers (`src/services/*-lazy.ts`).
  * When `src/services/<name>-lazy.ts` owns a module's lazy lifecycle and teardown,
@@ -123,14 +144,16 @@ export function checkLazyWrapperBypass(rootDir) {
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (isIgnored(lines, i)) continue;
         if (!aliasRe.test(line) && !(relRe && relRe.test(line))) continue;
 
-        // Allow pure `import type` statements
-        if (/^\s*import\s+type\b/.test(line)) continue;
+        const importStart = findStaticImportStart(lines, i);
+        if (isIgnored(lines, i) || (importStart >= 0 && isIgnored(lines, importStart))) continue;
 
-        // Check static value import
-        const isStaticImport = /^\s*import\b/.test(line);
+        // Allow pure `import type` statements (single-line or multiline)
+        if (importStart >= 0 && /^\s*import\s+type\b/.test(lines[importStart])) continue;
+
+        // Check static value import (single-line or multiline)
+        const isStaticImport = importStart >= 0;
         // Check runtime dynamic import (after stripping type expressions)
         const cleaned = stripTypeImportExpressions(line);
         const isRuntimeDynamic = /\bimport\s*\(/.test(cleaned) && (aliasRe.test(cleaned) || (relRe && relRe.test(cleaned)));
@@ -184,28 +207,42 @@ export function checkUnawaitedAsyncLayerLoaders(rootDir) {
     }
   }
 
+  const combinatorRe = /\b(?:await|return)\s+Promise\.(?:all|allSettled|race|any)\s*\(/;
   const violations = [];
+  let awaitedCombinatorDepth = 0;
+
   for (let i = startIdx + 1; i < endIdx; i++) {
     const line = lines[i];
-    if (isIgnored(lines, i)) continue;
-    for (const m of line.matchAll(/\bthis\.(load\w+)\s*\(/g)) {
-      const fn = m[1];
-      if (!asyncLoadMethods.has(fn)) continue;
-      // Accept `await this.fn(`, `return this.fn(`, or `await Promise.all/allSettled([ ... this.fn( ... ])`
-      const isAwaited =
-        new RegExp(`\\b(?:await|return)\\s+this\\.${fn}\\s*\\(`).test(line) ||
-        /\bawait\s+Promise\.(?:all|allSettled|race|any)\s*\(/.test(line);
-      if (!isAwaited) {
-        violations.push({
-          file: 'src/app/data-loader.ts',
-          line: i + 1,
-          kind: 'unawaited async layer loader',
-          from: 'loadDataForLayer',
-          to: `this.${fn}() (unawaited async loader)`,
-          text: line.trim(),
-          remedy: `Await this.${fn}() inside loadDataForLayer() so loading state and dynamic-import rejections propagate cleanly.`,
-        });
+    const combinatorMatch = line.match(combinatorRe);
+    const insideAwaitedCombinator = awaitedCombinatorDepth > 0 || Boolean(combinatorMatch);
+
+    if (!isIgnored(lines, i)) {
+      for (const m of line.matchAll(/\bthis\.(load\w+)\s*\(/g)) {
+        const fn = m[1];
+        if (!asyncLoadMethods.has(fn)) continue;
+        // Accept `await this.fn(`, `return this.fn(`, or an enclosing awaited Promise.all/allSettled/race/any(...)
+        const isAwaited =
+          insideAwaitedCombinator ||
+          new RegExp(`\\b(?:await|return)\\s+this\\.${fn}\\s*\\(`).test(line);
+        if (!isAwaited) {
+          violations.push({
+            file: 'src/app/data-loader.ts',
+            line: i + 1,
+            kind: 'unawaited async layer loader',
+            from: 'loadDataForLayer',
+            to: `this.${fn}() (unawaited async loader)`,
+            text: line.trim(),
+            remedy: `Await this.${fn}() inside loadDataForLayer() so loading state and dynamic-import rejections propagate cleanly.`,
+          });
+        }
       }
+    }
+
+    if (awaitedCombinatorDepth > 0) {
+      awaitedCombinatorDepth = Math.max(0, awaitedCombinatorDepth + countParenDelta(line));
+    } else if (combinatorMatch) {
+      const fromCombinator = line.slice(combinatorMatch.index);
+      awaitedCombinatorDepth = Math.max(0, countParenDelta(fromCombinator));
     }
   }
   return violations;
