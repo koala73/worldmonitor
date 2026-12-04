@@ -182,9 +182,9 @@ describe('product analytics opt-out', () => {
       currentSession = { user: null, isPending: true };
     });
 
-    function restoreFinished(accountId: string): void {
+    function restoreFinished(accountId: string, outcome: 'synced' | 'error' | 'skipped' = 'synced'): void {
       window.dispatchEvent(new CustomEvent('wm:cloud-prefs-sign-in-terminal', {
-        detail: { accountId, authGeneration: 1, handoffGeneration: 1, origin: 'sign-in', outcome: 'synced' },
+        detail: { accountId, authGeneration: 1, handoffGeneration: 1, origin: 'sign-in', outcome },
       }));
     }
 
@@ -284,7 +284,7 @@ describe('product analytics opt-out', () => {
       expect(umami.identify).toHaveBeenCalled();
     });
 
-    it('releases a sign-in hold after the cap when the restore never reports back', () => {
+    it('keeps holding a sign-in past the cap while its restore has not reported back', () => {
       vi.useFakeTimers();
       try {
         initAnalytics({ waitForAccountRestore: true });
@@ -292,11 +292,64 @@ describe('product analytics opt-out', () => {
         emitAuth({ user: null, isPending: false });
         const umami = installTracker();
         emitAuth({ user: { id: 'user_2' }, isPending: false });
+        track('search-open');
         vi.advanceTimersByTime(20_000);
+        expect(umami.identify).not.toHaveBeenCalled();
+        expect(umami.track).not.toHaveBeenCalled();
+
+        // The queue was dropped at the cap; a late successful restore sends only what follows.
+        restoreFinished('user_2');
         expect(umami.identify).toHaveBeenCalled();
+        expect(umami.track).not.toHaveBeenCalledWith('search-open', expect.anything());
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('keeps a sign-in held and drops its queue when the restore fails', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      const umami = installTracker();
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      track('search-open');
+
+      restoreFinished('user_2', 'error');
+      expect(umami.identify).not.toHaveBeenCalled();
+      expect(umami.track).not.toHaveBeenCalled();
+
+      // A retry that succeeds releases the hold.
+      restoreFinished('user_2');
+      expect(umami.identify).toHaveBeenCalled();
+      expect(umami.track).not.toHaveBeenCalledWith('search-open', expect.anything());
+    });
+
+    it('keeps the tracker off when the signed-in account\'s restore fails at page load', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      restoreFinished('user_1', 'error');
+      expect(trackerScriptsAppended(appendSpy)).toBe(0);
+
+      restoreFinished('user_1');
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('loads when cloud sync is off, since no account choice can arrive', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      restoreFinished('user_1', 'skipped');
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('a choice made on this device ends the wait for the account\'s restore', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      restoreFinished('user_1', 'error');
+      expect(setAnalyticsOptOut(false)).toBe(true);
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
     });
 
     it('turns the tracker back on when a restore brings an opt-in from another device', () => {
@@ -329,12 +382,24 @@ describe('product analytics opt-out', () => {
       expect(localStorage.getItem('umami.disabled')).toBe('1');
     });
 
-    it('stops waiting after the cap so a stuck restore does not turn analytics off', () => {
+    it('keeps the tracker off past the cap while a signed-in restore has not reported back', () => {
       vi.useFakeTimers();
       try {
         initAnalytics({ waitForAccountRestore: true });
         initAuthAnalytics();
         emitAuth({ user: { id: 'user_1' }, isPending: false });
+        vi.advanceTimersByTime(20_000);
+        expect(trackerScriptsAppended(appendSpy)).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops waiting after the cap when auth never resolves', () => {
+      vi.useFakeTimers();
+      try {
+        initAnalytics({ waitForAccountRestore: true });
+        initAuthAnalytics();
         vi.advanceTimersByTime(20_000);
         expect(trackerScriptsAppended(appendSpy)).toBe(1);
       } finally {

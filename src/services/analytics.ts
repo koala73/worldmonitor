@@ -140,6 +140,8 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
   if (safeStorageHandle() === null) return false;
   const saved = safeStorageSetChecked(ANALYTICS_OPT_OUT_KEY, optOut ? '1' : '0');
   if (!saved) return false;
+  // A choice made here is this account's choice: nothing left to wait for.
+  settleAccountRestore();
   applyStoredAnalyticsChoice();
   return true;
 }
@@ -882,8 +884,11 @@ function isAnalyticsBuildEnabled(): boolean {
 // signed-in account's choice arrives with its cloud preferences, after the
 // page has started. The dashboard asks initAnalytics to hold the tracker until
 // the visitor is known to be signed out, or the signed-in account's restore
-// has finished, so a restored opt-out applies before anything is sent. The cap
-// keeps a restore that never reports back from turning analytics off for good.
+// has succeeded, so a restored opt-out applies before anything is sent. A
+// restore that fails or never reports back keeps a signed-in account's
+// tracking off (its choice is unknown) and drops queued events; sign-out, a
+// later successful restore or a choice made on this device releases it. The
+// cap only opens the gate when auth itself never resolves.
 // ---------------------------------------------------------------------------
 
 const ACCOUNT_RESTORE_MAX_WAIT_MS = 20_000;
@@ -906,8 +911,24 @@ export function isAnalyticsHeldForAccountRestore(): boolean {
 
 function onAccountRestoreCap(): void {
   accountRestoreTimer = null;
-  if (!accountRestoreGateOpen) openAccountRestoreGate();
-  else releaseAccountRestoreHold();
+  if (!accountRestoreGateOpen && accountRestoreUserId === null) {
+    // Auth never reported a signed-in account: no account choice to wait for.
+    openAccountRestoreGate();
+    return;
+  }
+  // A signed-in account whose choice has not arrived: keep tracking off.
+  dropQueuedEvents();
+}
+
+/**
+ * Drop events queued while an account's choice is unknown. The latest identity
+ * snapshot stays queued: it leaves only once a release allows sending, and a
+ * release into an opt-out drops it too.
+ */
+function dropQueuedEvents(): void {
+  for (let index = pendingUmamiCalls.length - 1; index >= 0; index -= 1) {
+    if (pendingUmamiCalls[index]?.kind !== 'identify') pendingUmamiCalls.splice(index, 1);
+  }
 }
 
 function startAccountRestoreCap(): void {
@@ -975,9 +996,20 @@ function onAccountRestoreAuth(state: AuthSession): void {
 }
 
 function onAccountRestoreFinished(event: Event): void {
-  const accountId = (event as CustomEvent<{ accountId?: string }>).detail?.accountId;
+  const detail = (event as CustomEvent<{ accountId?: string; outcome?: string }>).detail;
+  const accountId = detail?.accountId;
   if (!accountId || accountId !== accountRestoreUserId) return;
-  if (!accountRestoreGateOpen) openAccountRestoreGate();
+  if (detail?.outcome === 'error') {
+    // The account's choice may not have reached this device. Stay held.
+    dropQueuedEvents();
+    return;
+  }
+  settleAccountRestore();
+}
+
+/** The current account's choice is on this device: open the gate or end the hold. */
+function settleAccountRestore(): void {
+  if (accountRestoreGateEnabled && !accountRestoreGateOpen) openAccountRestoreGate();
   else releaseAccountRestoreHold();
 }
 
