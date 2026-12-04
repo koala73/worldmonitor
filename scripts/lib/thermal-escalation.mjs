@@ -1,10 +1,13 @@
 import { fireRegionCountryCode } from '../wildfire/fire-country.mjs';
 
 const CLUSTER_RADIUS_KM = 20;
-const HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const RECENT_PERSISTENCE_MS = 18 * 60 * 60 * 1000;
 const BASELINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+// History only feeds the 7-day baseline and 18-hour persistence checks.
+// Retaining 30 days kept ~88% unread entries and bloated the Redis key to 19 MB.
+const HISTORY_RETENTION_MS = BASELINE_WINDOW_MS;
 const OBSERVATION_WINDOW_HOURS = 24;
+const MS_PER_MINUTE = 60 * 1000;
 
 const CONFLICT_REGIONS = new Set([
   'Ukraine',
@@ -207,25 +210,58 @@ function isEmergencyDetection(detection) {
   return true;
 }
 
+/**
+ * Read a cell's retained history entries from either the compact v2 tuple shape
+ * `[[observedAtMin, observationCount, totalFrp], ...]` or the legacy v1 object
+ * shape `{ entries: [{ observedAt, observationCount, totalFrp, status }] }`.
+ * Returns normalized `[observedAtMin, observationCount, totalFrp]` tuples within
+ * `HISTORY_RETENTION_MS` of `nowMs`.
+ */
+function readCellHistoryEntries(cell, nowMinMs) {
+  const rawList = Array.isArray(cell) ? cell : Array.isArray(cell?.entries) ? cell.entries : [];
+  const kept = [];
+  for (const entry of rawList) {
+    let observedAtMin;
+    let observationCount;
+    let totalFrp;
+    if (Array.isArray(entry)) {
+      const min = Number(entry[0]);
+      if (!Number.isFinite(min)) continue;
+      observedAtMin = Math.round(min);
+      observationCount = Number(entry[1] || 0);
+      totalFrp = Number(entry[2] || 0);
+    } else if (entry && typeof entry === 'object') {
+      if (typeof entry.observedAt !== 'string' || !entry.observedAt) continue;
+      const parsedMs = Date.parse(entry.observedAt);
+      if (!Number.isFinite(parsedMs)) continue;
+      observedAtMin = Math.round(parsedMs / MS_PER_MINUTE);
+      observationCount = Number(entry.observationCount || 0);
+      totalFrp = Number(entry.totalFrp || 0);
+    } else {
+      continue;
+    }
+    if ((nowMinMs - (observedAtMin * MS_PER_MINUTE)) > HISTORY_RETENTION_MS) continue;
+    if (!Number.isFinite(observationCount) || !Number.isFinite(totalFrp)) continue;
+    kept.push([observedAtMin, observationCount, totalFrp]);
+  }
+  return kept;
+}
+
 export function computeThermalEscalationWatch(detections, previousHistory = { cells: {} }, options = {}) {
   const nowMs = options.nowMs ?? Date.now();
+  const nowMin = Math.round(nowMs / MS_PER_MINUTE);
+  const nowMinMs = nowMin * MS_PER_MINUTE;
   const sourceVersion = options.sourceVersion ?? 'thermal-escalation-v1';
   const emergencyDetections = (Array.isArray(detections) ? detections : []).filter(isEmergencyDetection);
   const clusters = clusterDetections(emergencyDetections, options.radiusKm ?? CLUSTER_RADIUS_KM);
   const previousCells = previousHistory?.cells ?? {};
   const nextHistory = {
+    v: 2,
     updatedAt: new Date(nowMs).toISOString(),
     cells: Object.fromEntries(
       Object.entries(previousCells)
-        .map(([key, value]) => [
-          key,
-          {
-            entries: Array.isArray(value?.entries)
-              ? value.entries.filter((entry) => (nowMs - Date.parse(entry.observedAt || 0)) <= HISTORY_RETENTION_MS)
-              : [],
-          },
-        ])
-        .filter(([, value]) => value.entries.length > 0),
+        .map(([key, value]) => [key, readCellHistoryEntries(value, nowMinMs)])
+        .filter(([, entries]) => entries.length > 0),
     ),
   };
   const output = [];
@@ -240,12 +276,10 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
     const legacyKey = cellKey(cluster.centroid);
     const key = `${legacyKey}|${cluster.regionLabel}`;
     const prevCell = previousCells[key] ?? previousCells[legacyKey];
-    const prevEntries = Array.isArray(prevCell?.entries)
-      ? prevCell.entries.filter((entry) => (nowMs - Date.parse(entry.observedAt || 0)) <= HISTORY_RETENTION_MS)
-      : [];
-    const baselineEntries = prevEntries.filter((entry) => (nowMs - Date.parse(entry.observedAt || 0)) <= BASELINE_WINDOW_MS);
-    const baselineCounts = baselineEntries.map((entry) => Number(entry.observationCount || 0)).filter(Number.isFinite);
-    const baselineFrps = baselineEntries.map((entry) => Number(entry.totalFrp || 0)).filter(Number.isFinite);
+    const prevEntries = readCellHistoryEntries(prevCell, nowMinMs);
+    const baselineEntries = prevEntries.filter((entry) => (nowMinMs - (entry[0] * MS_PER_MINUTE)) <= BASELINE_WINDOW_MS);
+    const baselineCounts = baselineEntries.map((entry) => entry[1]).filter(Number.isFinite);
+    const baselineFrps = baselineEntries.map((entry) => entry[2]).filter(Number.isFinite);
     const baselineExpectedCount = average(baselineCounts);
     const baselineExpectedFrp = average(baselineFrps);
     const observationCount = sorted.length;
@@ -261,10 +295,10 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
     const nightDetectionShare = round(sorted.filter((detection) => String(detection.dayNight || '').toUpperCase() === 'N').length / observationCount, 2);
     const context = deriveContext(cluster.regionLabel);
     const lastPrevObservationMs = prevEntries.length > 0
-      ? Math.max(...prevEntries.map((entry) => Date.parse(entry.observedAt || 0)).filter(Number.isFinite))
+      ? Math.max(...prevEntries.map((entry) => entry[0] * MS_PER_MINUTE))
       : 0;
-    const persistenceHours = round(lastPrevObservationMs > 0 && (nowMs - lastPrevObservationMs) <= RECENT_PERSISTENCE_MS
-      ? (nowMs - Math.min(Number(first.detectedAt) || nowMs, lastPrevObservationMs)) / (60 * 60 * 1000)
+    const persistenceHours = round(lastPrevObservationMs > 0 && (nowMinMs - lastPrevObservationMs) <= RECENT_PERSISTENCE_MS
+      ? (nowMinMs - Math.min(Number(first.detectedAt) || nowMinMs, lastPrevObservationMs)) / (60 * 60 * 1000)
       : (Number(last.detectedAt) - Number(first.detectedAt)) / (60 * 60 * 1000), 1);
     const status = deriveStatus({
       observationCount,
@@ -323,17 +357,10 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
       narrativeFlags,
     });
 
-    nextHistory.cells[key] = {
-      entries: [
-        ...prevEntries,
-        {
-          observedAt: new Date(nowMs).toISOString(),
-          observationCount,
-          totalFrp,
-          status,
-        },
-      ].filter((entry) => (nowMs - Date.parse(entry.observedAt || 0)) <= HISTORY_RETENTION_MS),
-    };
+    nextHistory.cells[key] = [
+      ...prevEntries,
+      [nowMin, observationCount, totalFrp],
+    ];
   }
 
   const sortedClusters = output.sort((a, b) => {

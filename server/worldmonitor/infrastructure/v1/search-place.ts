@@ -35,7 +35,15 @@ class CallerBudgetRefusal extends ApiError {
   }
 }
 
-export const isCallerBudgetRefusal = (error: unknown): boolean => error instanceof CallerBudgetRefusal;
+export const isCallerBudgetRefusal = (error: unknown): boolean =>
+  error instanceof CallerBudgetRefusal || error instanceof GeocoderBudgetError;
+
+export class GeocoderBudgetError extends Error {
+  constructor(message = 'Geocoder budget exhausted') {
+    super(message);
+    this.name = 'GeocoderBudgetError';
+  }
+}
 
 interface NominatimPlace {
   lat?: string;
@@ -72,21 +80,60 @@ export function placeSearchCallerKey(request: Request): string {
   return `ip:${getClientRateLimitKey(request)}`;
 }
 
-async function fetchPlaces(query: string, caller: string): Promise<PlaceMatch[] | null> {
-  const callerLimit = await checkScopedRateLimit(CALLER_MISS_SCOPE, CALLER_MISS_LIMIT, '60 s', caller);
+export interface FetchNominatimPlacesOptions {
+  readonly timeoutMs?: number;
+  readonly deadlineMs?: number;
+  readonly fetchFn?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  readonly checkRateLimit?: typeof checkScopedRateLimit;
+}
+
+/** Executes a rate-limited OpenStreetMap Nominatim lookup for a normalized place query. */
+export async function fetchNominatimPlaces(
+  query: string,
+  caller: string,
+  opts: FetchNominatimPlacesOptions = {},
+): Promise<PlaceMatch[] | null> {
+  const checkLimit = opts.checkRateLimit ?? checkScopedRateLimit;
+  const fetchFn = opts.fetchFn ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+  const timeoutMs = opts.timeoutMs ?? 8000;
+
+  const callerLimit = await checkLimit(CALLER_MISS_SCOPE, CALLER_MISS_LIMIT, '60 s', caller);
   if (callerLimit.degraded) throw new CallerBudgetRefusal(503, 'Rate-limit service temporarily unavailable');
   if (!callerLimit.allowed) throw new CallerBudgetRefusal(429, 'Too many requests');
-  const providerLimit = await checkScopedRateLimit(PROVIDER_RATE_LIMIT_SCOPE, 1, '1 s', PROVIDER_RATE_LIMIT_IDENTIFIER);
+  if (opts.deadlineMs !== undefined && opts.deadlineMs - Date.now() <= 50) throw new GeocoderBudgetError();
+  const providerLimit = await checkLimit(PROVIDER_RATE_LIMIT_SCOPE, 1, '1 s', PROVIDER_RATE_LIMIT_IDENTIFIER);
   if (providerLimit.degraded) throw new ApiError(503, 'Rate-limit service temporarily unavailable', '');
   if (!providerLimit.allowed) throw new ApiError(429, 'Too many requests', '');
 
+  const remainingMs = opts.deadlineMs !== undefined ? opts.deadlineMs - Date.now() : timeoutMs;
+  if (remainingMs <= 50) throw new GeocoderBudgetError();
+  const clippedByDeadline = opts.deadlineMs !== undefined && remainingMs <= timeoutMs;
+  const effectiveTimeoutMs = Math.min(timeoutMs, remainingMs);
+
   const params = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(MAX_RESULTS), 'accept-language': 'en' });
-  const resp = await fetch(`${NOMINATIM_SEARCH}?${params}`, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    signal: AbortSignal.timeout(8000),
-  });
+  const signal = AbortSignal.timeout(effectiveTimeoutMs);
+  let resp: Response;
+  try {
+    resp = await fetchFn(`${NOMINATIM_SEARCH}?${params}`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      signal,
+    });
+  } catch (err) {
+    if (clippedByDeadline && signal.aborted) {
+      throw new GeocoderBudgetError('Geocoder lookup exceeded caller deadline');
+    }
+    throw err;
+  }
   if (!resp.ok) throw new Error(`Nominatim search HTTP ${resp.status}`);
-  const body: unknown = await resp.json();
+  let body: unknown;
+  try {
+    body = await resp.json();
+  } catch (err) {
+    if (clippedByDeadline && signal.aborted) {
+      throw new GeocoderBudgetError('Geocoder lookup exceeded caller deadline');
+    }
+    throw err;
+  }
   const places = (Array.isArray(body) ? body : [])
     .map((place) => toMatch(place as NominatimPlace))
     .filter((match): match is PlaceMatch => match !== null)
@@ -107,7 +154,7 @@ export const searchPlace: InfrastructureServiceHandler['searchPlace'] = async (
   }
   try {
     const { data: places } = await cachedFetchJsonWithMeta<PlaceMatch[]>(await placeSearchCacheKey(query), FOUND_TTL_SECONDS,
-      () => fetchPlaces(query, placeSearchCallerKey(ctx.request)),
+      () => fetchNominatimPlaces(query, placeSearchCallerKey(ctx.request)),
       NOT_FOUND_TTL_SECONDS, { cacheFetcherErrors: false, isCallerLocalError: isCallerBudgetRefusal });
     return { places: places ?? [], error: '' };
   } catch (error) {

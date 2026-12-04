@@ -379,6 +379,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['whitehouse.gov', 'The White House'],
   ['wilsoncenter.org', 'Wilson Center'],
   ['wublockchain.com', 'Wu Blockchain'],
+  ['news.cn', 'Xinhua'],
   ['xinhuanet.com', 'Xinhua'],
   ['zn.ua', 'ZN.UA'],
   ['news.mit.edu', 'MIT News'],

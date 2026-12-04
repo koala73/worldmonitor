@@ -105,6 +105,10 @@ const stubSources: Record<string, string> = {
     export const getCurrentClerkUser = () => (globalThis.__apiSwitchCheckoutHarness.signedIn ? { id: globalThis.__apiSwitchCheckoutHarness.userId, email: 'pro@example.com' } : null);
     export const getClerkToken = async () => 'tok_test';
     export const openSignIn = () => {};
+    export const initClerk = async () => {};
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => true;
+    export const getClerkHydrationError = () => null;
   `,
   './analytics': `
     export const trackCheckoutStart = () => ({ origin: { kind: 'dashboard' } });
@@ -115,6 +119,7 @@ const stubSources: Record<string, string> = {
     export const isDesktopRuntime = () => false;
   `,
   './auth-state': `
+    export const getAuthState = () => ({ user: globalThis.__apiSwitchCheckoutHarness.signedIn ? { id: globalThis.__apiSwitchCheckoutHarness.userId, email: 'pro@example.com', name: 'Pro', role: 'free' } : null, isPending: false });
     export const subscribeAuthState = () => () => {};
   `,
   './checkout-attempt': `
@@ -128,13 +133,18 @@ const stubSources: Record<string, string> = {
   './entitlements': `
     export const isEntitled = () => false;
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = () => {};
   `,
   // Only the storage read is faked — it is the harness's control knob for
   // "what did referral capture persist". isAffiliateCode is re-exported REAL

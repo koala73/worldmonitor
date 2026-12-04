@@ -1,0 +1,2271 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ServerContext } from '../../src/generated/server/worldmonitor/news/v1/service_server';
+import { sha256Hex } from '../_shared/hash';
+import { PHYSICAL_VERDICT_CAVEAT } from '../../shared/physical-corroboration';
+import { MEDIA_SIGHTING_KEY_PREFIX } from '../_shared/media-provenance';
+import type { CacheReadResult } from '../_shared/redis';
+import { drainResponseHeaders } from '../_shared/response-headers';
+import { classifyClaimCategory, extractCandidatePlacePhrase, resolveClaimSpacetime } from '../worldmonitor/news/v1/_claim-spacetime';
+import { FIRMS_MONITORED_BBOXES, queryPhysicalSensors } from '../worldmonitor/news/v1/_physical-sensors';
+import {
+  runVerifyClaimPhysical,
+  validateVerifyClaimPhysicalInput,
+  verifyClaimPhysical,
+  verifyClaimPhysicalWithDeps,
+} from '../worldmonitor/news/v1/verify-claim-physical';
+import {
+  fetchNominatimPlaces,
+  GeocoderBudgetError,
+  isCallerBudgetRefusal,
+  placeSearchCacheKey,
+} from '../worldmonitor/infrastructure/v1/search-place';
+
+const T0 = Date.UTC(2026, 10, 10, 12, 0, 0);
+
+function makeCacheReader(entries: Record<string, CacheReadResult>): (key: string, raw?: boolean) => Promise<CacheReadResult> {
+  return async (key: string) => entries[key] ?? { status: 'miss' };
+}
+
+function hit(value: unknown): CacheReadResult {
+  return { status: 'hit', value };
+}
+
+function errRead(message = 'redis error'): CacheReadResult {
+  return { status: 'error', error: new Error(message) };
+}
+
+describe('VerifyClaimPhysical input validation', () => {
+  it('rejects empty, overlong, single-coordinate, invalid-timestamp, >5 media URL, and SSRF URL inputs', async () => {
+    const emptyRes = validateVerifyClaimPhysicalInput({ claim: '   ', mediaUrls: [] }, T0);
+    expect(emptyRes.valid).toBeNull();
+    expect(emptyRes.violations[0]?.field).toBe('claim');
+
+    const overlong = validateVerifyClaimPhysicalInput({ claim: 'a'.repeat(301), mediaUrls: [] }, T0);
+    expect(overlong.valid).toBeNull();
+    expect(overlong.violations[0]?.field).toBe('claim');
+
+    const latOnly = validateVerifyClaimPhysicalInput({ claim: 'Fire in Baku', lat: 40.4, mediaUrls: [] }, T0);
+    expect(latOnly.valid).toBeNull();
+    expect(latOnly.violations[0]?.field).toBe('lon');
+
+    const badLat = validateVerifyClaimPhysicalInput({ claim: 'Fire in Baku', lat: 95, lon: 49.8, mediaUrls: [] }, T0);
+    expect(badLat.valid).toBeNull();
+    expect(badLat.violations[0]?.field).toBe('lat');
+
+    const badTime = validateVerifyClaimPhysicalInput(
+      { claim: 'Old fire', claimedAtMs: Date.UTC(1999, 1, 1), mediaUrls: [] },
+      T0,
+    );
+    expect(badTime.valid).toBeNull();
+    expect(badTime.violations[0]?.field).toBe('claimed_at_ms');
+
+    const tooManyMedia = validateVerifyClaimPhysicalInput(
+      {
+        claim: 'Depot fire',
+        mediaUrls: Array.from({ length: 6 }, (_, i) => `https://cdn.example.org/img-${i}.jpg`),
+      },
+      T0,
+    );
+    expect(tooManyMedia.valid).toBeNull();
+    expect(tooManyMedia.violations[0]?.field).toBe('media_urls');
+
+    const ssrfUrl = validateVerifyClaimPhysicalInput(
+      {
+        claim: 'Depot fire',
+        mediaUrls: ['https://169.254.169.254/latest/meta-data'],
+      },
+      T0,
+    );
+    expect(ssrfUrl.valid).toBeNull();
+    expect(ssrfUrl.violations[0]?.field).toBe('media_urls');
+
+    const httpUrl = validateVerifyClaimPhysicalInput(
+      {
+        claim: 'Depot fire',
+        mediaUrls: ['http://cdn.example.org/img.jpg'],
+      },
+      T0,
+    );
+    expect(httpUrl.valid).toBeNull();
+
+    // Preserves valid (0, 0) equator/prime meridian coordinates.
+    const equator = validateVerifyClaimPhysicalInput(
+      { claim: 'Vessel incident off Gulf of Guinea', lat: 0, lon: 0, mediaUrls: [] },
+      T0,
+    );
+    expect(equator.valid).toEqual({
+      claim: 'Vessel incident off Gulf of Guinea',
+      lat: 0,
+      lon: 0,
+      mediaUrls: [],
+    });
+
+    // Handler throws ValidationError on invalid requests.
+    const ctx = {
+      request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' }),
+      pathParams: {},
+      headers: {},
+    } as ServerContext;
+    await expect(verifyClaimPhysical(ctx, { claim: '', mediaUrls: [] })).rejects.toThrow();
+  });
+});
+
+describe('Spacetime resolution and category classification', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('resolves explicit coords, curated catalogs, ambiguous conflicts, Nominatim cache, and rate-limited abstention', async () => {
+    expect(classifyClaimCategory('NOTAM closes JFK runway after storm')).toBe('airspace_closure');
+    expect(classifyClaimCategory('Tanker strike near Strait of Hormuz')).toBe('maritime_incident');
+    expect(classifyClaimCategory('Major internet outage across Tehran')).toBe('infra_outage');
+    expect(classifyClaimCategory('Refinery fire near port storage tanks')).toBe('fire_industrial');
+    expect(classifyClaimCategory('Missile strike hits depot')).toBe('kinetic_strike');
+
+    // Curated catalog match: Strait of Hormuz
+    const hormuz = await resolveClaimSpacetime(
+      { claim: 'Oil tanker reports strike near Strait of Hormuz', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(hormuz.resolvedSpacetime?.source).toBe('cluster');
+    expect(hormuz.resolvedSpacetime?.locationConfidence).toBe(0.85);
+    expect(hormuz.surface).toBe('maritime');
+
+    // Curated catalog conflict (> 150 km apart): abstains below 0.75 floor
+    const conflict = await resolveClaimSpacetime(
+      { claim: 'Airport delays from JFK to LHR today', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(conflict.resolvedSpacetime?.source).toBe('abstained');
+    expect(conflict.resolvedSpacetime?.locationConfidence).toBeLessThan(0.75);
+    expect(conflict.abstentionReason).toBe('ambiguous_multiple_locations');
+
+    // Cached Nominatim hit (specific city)
+    const rotterdamKey = await placeSearchCacheKey('rotterdam');
+    const cachedCity = await resolveClaimSpacetime(
+      { claim: 'Warehouse blaze in Rotterdam port', claimedAtMs: T0 },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          [rotterdamKey]: hit([{ name: 'Rotterdam, Netherlands', lat: 51.92, lon: 4.48, kind: 'city' }]),
+        }),
+      },
+    );
+    expect(cachedCity.resolvedSpacetime?.source).toBe('geocoder');
+    expect(cachedCity.resolvedSpacetime?.locationConfidence).toBeGreaterThanOrEqual(0.75);
+
+    // Rate-limited Nominatim miss abstains gracefully without throwing
+    const limited = await resolveClaimSpacetime(
+      { claim: 'Refinery fire in Zaporizhzhia', claimedAtMs: T0 },
+      {
+        nowMs: T0,
+        request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical'),
+        readCache: makeCacheReader({}),
+        cachedFetch: async (_k, _t, fetcher) => ({ data: await fetcher() as never, source: 'fresh', leader: true }),
+        checkRateLimit: async () => ({ allowed: false, degraded: false, remaining: 0, limit: 1, resetAt: T0 + 1000 }),
+      },
+    );
+    expect(limited.resolvedSpacetime).toBeNull();
+    expect(limited.abstentionReason).toBe('geocoder_rate_limited');
+  });
+});
+
+describe('Parallel sensor fan-out and Read Outcome semantics', () => {
+  it('isolates sensor rejection and timeout via Promise.allSettled and sets X-No-Cache via verifyClaimPhysical', async () => {
+    const req = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const ctx = { request: req, pathParams: {}, headers: {} } as ServerContext;
+
+    const readCache = makeCacheReader({
+      'wildfire:fires:v1': hit({
+        fetchedAt: T0 - 60_000,
+        fireDetections: [
+          {
+            id: 'firms-99',
+            location: { latitude: 26.56, longitude: 56.25 },
+            brightness: 380,
+            frp: 54,
+            confidence: 'FIRE_CONFIDENCE_HIGH',
+            satellite: 'VIIRS',
+            detectedAt: T0 - 1_800_000,
+            region: 'Gulf',
+            dayNight: 'D',
+            possibleExplosion: true,
+            source: 'FIRMS',
+            kind: 'hotspot',
+            emergency: false,
+            agencyFireId: '',
+            agencyCode: '',
+            fireSize: 0,
+          },
+        ],
+      }),
+      'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+      'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+    });
+
+    const handlerMixed = await verifyClaimPhysicalWithDeps(
+      ctx,
+      { claim: 'Refinery fire near coordinates', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache,
+        sensorDeps: {
+          sensorTimeoutMs: 120,
+          orbitalTimeoutMs: 120,
+          readCache,
+          adapters: {
+            orbital: () => new Promise((resolve) => {
+              setTimeout(() => resolve({
+                modality: 'orbital',
+                state: 'blind',
+                summary: 'late',
+                sourceKey: 'orbital:point-passes:v1',
+                evidenceIds: [],
+                reasonCode: 'late',
+              }), 5_000);
+            }),
+          },
+        },
+      },
+    );
+
+    expect(handlerMixed.physicalState).toBe('sensor-corroborated');
+    expect(handlerMixed.degraded).toBe(true);
+    const orbitalObs = handlerMixed.observations.find((o) => o.modality === 'orbital');
+    const thermalObs = handlerMixed.observations.find((o) => o.modality === 'thermal');
+    expect(orbitalObs?.state).toBe('unavailable');
+    expect(orbitalObs?.reasonCode).toBe('sensor_timeout');
+    expect(thermalObs?.state).toBe('corroborated');
+    expect(thermalObs?.evidenceIds).toEqual(['firms:firms-99']);
+    expect(drainResponseHeaders(req)?.['X-No-Cache']).toBe('1');
+
+    // Verify clean (non-degraded) handler evaluation does not mark X-No-Cache
+    const cleanReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const cleanCtx = { request: cleanReq, pathParams: {}, headers: {} } as ServerContext;
+    const cleanRes = await verifyClaimPhysicalWithDeps(
+      cleanCtx,
+      { claim: 'Refinery fire near coordinates', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache,
+        sensorDeps: {
+          readCache,
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_CLEAN'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(cleanRes.degraded).toBe(false);
+    expect(drainResponseHeaders(cleanReq)?.['X-No-Cache']).toBeUndefined();
+  });
+
+  it('enforces honest Read Outcome mapping across thermal, orbital, aviation, maritime, outage, and seismic adapters', async () => {
+    const spacetime = {
+      lat: 26.56,
+      lon: 56.25,
+      radiusKm: 75,
+      windowStartMs: T0 - 12 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+
+    // 1. Orbital cloud-obscured -> blind, Seismic under kinetic_strike -> blind, FIRMS old window -> blind,
+    //    UKMTO inside AOR & fresh -> quiet, Aviation no airport nearby -> blind, Outage fresh -> quiet
+    const oldSt = {
+      ...spacetime,
+      lat: 25.0,
+      lon: 55.0,
+      windowStartMs: T0 - 60 * 3_600_000,
+      windowEndMs: T0 - 50 * 3_600_000,
+    };
+    const observations = await queryPhysicalSensors(
+      oldSt,
+      {
+        resolvedSpacetime: oldSt,
+        claimCategory: 'kinetic_strike',
+        placeLabel: 'Arabian Sea',
+        countryCode: null,
+        countryName: null,
+        surface: 'maritime',
+        nearbyWatchedSiteId: 'chokepoint:hormuz',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+          'orbital:point-passes:v1:25.00:55.00': hit({
+            stale: false,
+            archiveStatus: 'complete',
+            acquisitions: [
+              {
+                key: 's2-cloudy',
+                profileId: 'sentinel-2',
+                platform: 'sentinel-2a',
+                orbit: 10,
+                startMs: oldSt.windowStartMs + 3_600_000,
+                endMs: oldSt.windowStartMs + 3_700_000,
+                itemIds: ['S2A_CLOUDY'],
+                archives: ['earth-search'],
+                cloudCoverPct: 82,
+                resolutionM: 10,
+                imageUrl: '',
+                passNoradId: 0,
+                passTimeMs: 0,
+              },
+            ],
+            passes: [],
+          }),
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 60_000, stale: false, incidents: [] }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['OMDB'] },
+          unavailable: false,
+        }),
+      },
+    );
+
+    const byMod = Object.fromEntries(observations.map((o) => [o.modality, o]));
+    expect(byMod.thermal?.state).toBe('blind');
+    expect(byMod.thermal?.reasonCode).toBe('thermal_outside_retention_window');
+    expect(byMod.orbital?.state).toBe('blind');
+    expect(byMod.orbital?.reasonCode).toBe('orbital_cloud_obscured');
+    expect(byMod.orbital?.evidenceIds).toEqual(['stac:S2A_CLOUDY']);
+    expect(byMod.seismic?.state).toBe('blind');
+    expect(byMod.seismic?.reasonCode).toBe('seismic_below_detection_threshold');
+    expect(byMod.maritime?.state).toBe('blind');
+    expect(byMod.maritime?.reasonCode).toBe('maritime_outside_retention_window');
+
+    // Clear orbital imagery still remains blind (automated change scoring shadowed per #10708).
+    const orbitalClear = await queryPhysicalSensors(
+      spacetime,
+      {
+        resolvedSpacetime: spacetime,
+        claimCategory: 'fire_industrial',
+        placeLabel: 'Terminal',
+        countryCode: null,
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: 'port:bandar_abbas',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        anchorMs: T0 - 3_600_000,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+          'orbital:point-passes:v1:26.56:56.25': hit({
+            stale: false,
+            archiveStatus: 'complete',
+            acquisitions: [
+              {
+                key: 's2-clear',
+                profileId: 'sentinel-2',
+                platform: 'sentinel-2b',
+                orbit: 12,
+                startMs: T0 - 3_600_000,
+                endMs: T0 - 3_500_000,
+                itemIds: ['S2B_CLEAR'],
+                archives: ['earth-search'],
+                cloudCoverPct: 5,
+                resolutionM: 10,
+                imageUrl: '',
+                passNoradId: 0,
+                passTimeMs: 0,
+              },
+            ],
+            passes: [],
+          }),
+        }),
+      },
+    );
+    const clearOrb = orbitalClear.find((o) => o.modality === 'orbital');
+    const quietThermal = orbitalClear.find((o) => o.modality === 'thermal');
+    expect(clearOrb?.state).toBe('blind');
+    expect(clearOrb?.reasonCode).toBe('orbital_imagery_uninspected');
+    expect(clearOrb?.evidenceIds).toContain('stac:S2B_CLEAR');
+    expect(quietThermal?.state).toBe('quiet');
+  });
+
+  it('corroborates and distinguishes aviation NOTAMs, maritime UKMTO/AOR, infrastructure outages, and earthquakes', async () => {
+    // Aviation NOTAM closure -> corroborated, and normal ops -> quiet; historical window -> blind
+    const airportSt = {
+      lat: 40.6413,
+      lon: -73.7781,
+      radiusKm: 100,
+      windowStartMs: T0 - 4 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'cluster' as const,
+      locationConfidence: 0.85,
+    };
+    const avClosed = await queryPhysicalSensors(
+      airportSt,
+      {
+        resolvedSpacetime: airportSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: 'John F. Kennedy International (JFK)',
+        countryCode: null,
+        countryName: 'USA',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'TFR closure' }, coveredIcaos: ['KJFK'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(avClosed[0]?.state).toBe('corroborated');
+    expect(avClosed[0]?.evidenceIds).toContain('notam:KJFK');
+
+    const avNormal = await queryPhysicalSensors(
+      airportSt,
+      {
+        resolvedSpacetime: airportSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: 'John F. Kennedy International (JFK)',
+        countryCode: null,
+        countryName: 'USA',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(avNormal[0]?.state).toBe('quiet');
+
+    // Outage country match -> corroborated, fresh no-match -> quiet
+    const outageSt = {
+      lat: 35.69,
+      lon: 51.39,
+      radiusKm: 150,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'geocoder' as const,
+      locationConfidence: 0.8,
+    };
+    const outageHit = await queryPhysicalSensors(
+      outageSt,
+      {
+        resolvedSpacetime: outageSt,
+        claimCategory: 'infra_outage',
+        placeLabel: 'Iran',
+        countryCode: null,
+        countryName: 'iran',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        isCountryScoped: true,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 60_000,
+            outages: [
+              {
+                id: 'cf-ir-1',
+                title: 'Iran national connectivity drop',
+                link: '',
+                description: '',
+                detectedAt: T0 - 1_200_000,
+                country: 'Iran',
+                region: 'ME',
+                severity: 'OUTAGE_SEVERITY_MAJOR',
+                categories: [],
+                cause: '',
+                outageType: '',
+                endedAt: 0,
+              },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(outageHit[0]?.state).toBe('corroborated');
+    expect(outageHit[0]?.evidenceIds).toEqual(['outage:cf-ir-1']);
+
+    // Maritime UKMTO incident matched inside AOR vs outside AOR -> blind
+    const redSeaSt = {
+      lat: 13.0,
+      lon: 43.3,
+      radiusKm: 75,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'cluster' as const,
+      locationConfidence: 0.85,
+    };
+    const ukmtoHit = await queryPhysicalSensors(
+      redSeaSt,
+      {
+        resolvedSpacetime: redSeaSt,
+        claimCategory: 'maritime_incident',
+        placeLabel: 'Bab el-Mandeb',
+        countryCode: 'YE',
+        countryName: null,
+        surface: 'maritime',
+        nearbyWatchedSiteId: 'chokepoint:bab_el_mandeb',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({
+            dataAvailable: true,
+            fetchedAt: T0 - 120_000,
+            incidents: [
+              {
+                id: 'inc-2026-01',
+                incidentNumber: 42,
+                incidentType: 'Suspicious Approach',
+                place: '50nm SW of Al Hudaydah',
+                description: 'Small craft approached vessel',
+                occurredAt: T0 - 600_000,
+                reportedAt: T0 - 300_000,
+                location: { latitude: 13.1, longitude: 43.2 },
+              },
+            ],
+          }),
+          'orbital:point-passes:v1:13.00:43.30': hit({ stale: true, archiveStatus: 'unavailable', acquisitions: [], passes: [] }),
+        }),
+      },
+    );
+    expect(ukmtoHit.find((o) => o.modality === 'maritime')?.state).toBe('corroborated');
+    expect(ukmtoHit.find((o) => o.modality === 'maritime')?.evidenceIds).toEqual(['ukmto:inc-2026-01']);
+
+    const balticSt = { ...redSeaSt, lat: 55.0, lon: 15.0 };
+    const outsideAor = await queryPhysicalSensors(
+      balticSt,
+      {
+        resolvedSpacetime: balticSt,
+        claimCategory: 'maritime_incident',
+        placeLabel: 'Baltic',
+        countryCode: null,
+        countryName: null,
+        surface: 'maritime',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 120_000, incidents: [] }),
+          'orbital:point-passes:v1:55.00:15.00': hit({ stale: true, archiveStatus: 'unavailable', acquisitions: [], passes: [] }),
+        }),
+      },
+    );
+    expect(outsideAor.find((o) => o.modality === 'maritime')?.state).toBe('blind');
+    expect(outsideAor.find((o) => o.modality === 'maritime')?.reasonCode).toBe('maritime_outside_ukmto_aor');
+
+    // Seismic earthquake match -> corroborated
+    const quakeSt = {
+      lat: 37.5,
+      lon: 37.0,
+      radiusKm: 75,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const quakeObs = await queryPhysicalSensors(
+      quakeSt,
+      {
+        resolvedSpacetime: quakeSt,
+        claimCategory: 'kinetic_strike',
+        placeLabel: '',
+        countryCode: null,
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              {
+                id: 'us7000abc',
+                place: '20km NW of Gaziantep',
+                magnitude: 4.8,
+                depthKm: 10,
+                location: { latitude: 37.4, longitude: 37.1 },
+                occurredAt: T0 - 900_000,
+                sourceUrl: '',
+                source: 'USGS',
+                category: 'earthquake',
+              },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'orbital:point-passes:v1:37.50:37.00': hit({ stale: true, archiveStatus: 'unavailable', acquisitions: [], passes: [] }),
+        }),
+      },
+    );
+    const seismicMatch = quakeObs.find((o) => o.modality === 'seismic');
+    expect(seismicMatch?.state).toBe('corroborated');
+    expect(seismicMatch?.evidenceIds).toEqual(['seismic:us7000abc']);
+    expect(seismicMatch?.summary).toContain('M4.8');
+  });
+
+  it('overrides corroborated sensors to contested-or-recycled when submitted media was recycled across windows', async () => {
+    const mediaUrl = 'https://cdn.example.org/recycled-fire.jpg';
+    const mediaKey = `${MEDIA_SIGHTING_KEY_PREFIX}url:${await sha256Hex(mediaUrl)}`;
+    const priorMs = T0 - 7 * 24 * 3_600_000;
+
+    const readCache = makeCacheReader({
+      [mediaKey]: hit({
+        url: mediaUrl,
+        firstSeenAtMs: priorMs,
+        firstSeenUploader: 'archive_channel',
+        outlet: 'Archive Wire',
+        title: '2024 refinery fire',
+      }),
+      'wildfire:fires:v1': hit({
+        fetchedAt: T0 - 60_000,
+        fireDetections: [
+          {
+            id: 'firms-hit-1',
+            location: { latitude: 27.18, longitude: 56.27 },
+            brightness: 375,
+            frp: 42,
+            confidence: 'FIRE_CONFIDENCE_HIGH',
+            satellite: 'VIIRS',
+            detectedAt: T0 - 300_000,
+            region: 'Gulf',
+            dayNight: 'N',
+            possibleExplosion: true,
+            source: 'FIRMS',
+            kind: 'hotspot',
+            emergency: false,
+            agencyFireId: '',
+            agencyCode: '',
+            fireSize: 0,
+          },
+        ],
+      }),
+      'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+      'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+    });
+
+    const response = await runVerifyClaimPhysical(
+      {
+        claim: 'Refinery fire tonight',
+        lat: 27.18,
+        lon: 56.27,
+        claimedAtMs: T0,
+        mediaUrls: [`${mediaUrl}?utm_source=x`],
+      },
+      {
+        nowMs: T0,
+        readCache,
+        sensorDeps: {
+          readCache,
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_SCENE'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+
+    expect(response.physicalState).toBe('contested-or-recycled');
+    expect(response.mediaOrigins[0]?.recycledAcrossWindows).toBe(true);
+    expect(response.mediaOrigins[0]?.priorTitle).toBe('2024 refinery fire');
+    expect(response.verdictTrace?.overrides.some((o) => o.ruleId === 'rule:recycled_media_override')).toBe(true);
+  });
+
+  it('hardens classification, Unicode geocoding, limiter 503 vs 429, and deadline exhaustion guards', async () => {
+    expect(classifyClaimCategory('Warehouse fire near the airport')).toBe('fire_industrial');
+    expect(classifyClaimCategory('NOTAM closes JFK runway after storm')).toBe('airspace_closure');
+    expect(extractCandidatePlacePhrase('Factory fire in Évreux')).toBe('Évreux');
+    expect(extractCandidatePlacePhrase('Factory fire in E\u0301vreux')).toBe('Évreux');
+    expect(extractCandidatePlacePhrase('Warehouse blaze in Rotterdam port')).toBe('Rotterdam');
+    expect(isCallerBudgetRefusal(new GeocoderBudgetError())).toBe(true);
+
+    // Rate-limit service outage (503 degraded) reports geocoder_unavailable, distinct from 429
+    const limiterOutage = await resolveClaimSpacetime(
+      { claim: 'Factory fire in Évreux', claimedAtMs: T0 },
+      {
+        nowMs: T0,
+        deadlineMs: Date.now() + 3_000,
+        request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical'),
+        readCache: makeCacheReader({}),
+        cachedFetch: async (_k, _t, fetcher) => ({ data: await fetcher() as never, source: 'fresh', leader: true }),
+        checkRateLimit: async () => ({ allowed: false, degraded: true, remaining: 0, limit: 1, resetAt: T0 + 1000 }),
+      },
+    );
+    expect(limiterOutage.resolvedSpacetime).toBeNull();
+    expect(limiterOutage.abstentionReason).toBe('geocoder_unavailable');
+
+    // Slow rate-limit checks that pass the initial cutoff and exhaust deadlineMs skip the external fetch
+    const nominatimFetch = vi.fn(async () => new Response('[]', { status: 200 }));
+    let fakeNow = T0;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    let capturedCallerLocalCheck: ((error: unknown) => boolean) | undefined;
+    try {
+      const checkRateLimitMock = vi.fn(async () => {
+        fakeNow += 500;
+        return { allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 };
+      });
+      const exhausted = await resolveClaimSpacetime(
+        { claim: 'Factory fire in Évreux', claimedAtMs: T0 },
+        {
+          nowMs: T0,
+          deadlineMs: T0 + 1_000,
+          request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical'),
+          readCache: makeCacheReader({}),
+          cachedFetch: async (_k, _t, fetcher, _negTtl, opts) => {
+            capturedCallerLocalCheck = opts?.isCallerLocalError;
+            return { data: await fetcher() as never, source: 'fresh', leader: true };
+          },
+          fetchFn: nominatimFetch,
+          checkRateLimit: checkRateLimitMock,
+        },
+      );
+      expect(checkRateLimitMock).toHaveBeenCalledTimes(2);
+      expect(nominatimFetch).not.toHaveBeenCalled();
+      expect(exhausted.resolvedSpacetime).toBeNull();
+      expect(exhausted.abstentionReason).toBe('geocoder_budget_exhausted');
+      expect(capturedCallerLocalCheck?.(new GeocoderBudgetError())).toBe(true);
+
+      // Budget exhausted during caller-limit check (<= 50 ms remaining) skips the provider rate-limit check
+      let preProviderNow = T0;
+      nowSpy.mockImplementation(() => preProviderNow);
+      const preProviderLimiter = vi.fn(async () => {
+        preProviderNow = T0 + 960;
+        return { allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 };
+      });
+      const preProviderFetch = vi.fn(async () => new Response('[]', { status: 200 }));
+      await expect(
+        fetchNominatimPlaces('evreux', 'ip:1.2.3.4', {
+          timeoutMs: 3_000,
+          deadlineMs: T0 + 1_000,
+          checkRateLimit: preProviderLimiter,
+          fetchFn: preProviderFetch,
+        }),
+      ).rejects.toBeInstanceOf(GeocoderBudgetError);
+      expect(preProviderLimiter).toHaveBeenCalledTimes(1);
+      expect(preProviderFetch).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    // Deterministic deadline-clipped Nominatim fetch aborts throw caller-local GeocoderBudgetError
+    // without confusing post-deadline provider HTTP errors with caller budget exhaustion.
+    let abortListenerCount = 0;
+    const slowNominatimFetch = vi.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              abortListenerCount++;
+              reject(init.signal?.reason ?? new DOMException('Aborted', 'TimeoutError'));
+            },
+            { once: true },
+          );
+        }),
+    );
+    let clippedNow = T0;
+    const clippedNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clippedNow);
+    try {
+      await expect(
+        fetchNominatimPlaces('evreux', 'ip:1.2.3.4', {
+          timeoutMs: 3_000,
+          deadlineMs: T0 + 80,
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 }),
+          fetchFn: slowNominatimFetch,
+        }),
+      ).rejects.toBeInstanceOf(GeocoderBudgetError);
+      expect(slowNominatimFetch).toHaveBeenCalledTimes(1);
+      expect(abortListenerCount).toBe(1);
+
+      slowNominatimFetch.mockClear();
+      abortListenerCount = 0;
+      const clippedResolve = await resolveClaimSpacetime(
+        { claim: 'Factory fire in Évreux', claimedAtMs: T0 },
+        {
+          nowMs: T0,
+          deadlineMs: T0 + 420,
+          request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical'),
+          readCache: makeCacheReader({}),
+          cachedFetch: async (_k, _t, fetcher) => ({ data: await fetcher() as never, source: 'fresh', leader: true }),
+          fetchFn: slowNominatimFetch,
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 }),
+        },
+      );
+      expect(slowNominatimFetch).toHaveBeenCalledTimes(1);
+      expect(abortListenerCount).toBe(1);
+      expect(clippedResolve.resolvedSpacetime).toBeNull();
+      expect(clippedResolve.abstentionReason).toBe('geocoder_budget_exhausted');
+
+      // Non-abort provider HTTP 502 arriving after deadlineMs must remain a provider error
+      await expect(
+        fetchNominatimPlaces('evreux', 'ip:1.2.3.4', {
+          timeoutMs: 3_000,
+          deadlineMs: T0 + 500,
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 }),
+          fetchFn: async () => {
+            clippedNow = T0 + 600;
+            return new Response('Bad Gateway', { status: 502 });
+          },
+        }),
+      ).rejects.toThrow('Nominatim search HTTP 502');
+    } finally {
+      clippedNowSpy.mockRestore();
+    }
+
+    // Geocoder service failure preventing sensor checks sets degraded=true + X-No-Cache=1;
+    // a clean empty lookup remains non-degraded.
+    const geoFailReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const geoFailRes = await verifyClaimPhysicalWithDeps(
+      { request: geoFailReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Factory fire in Évreux', claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({}),
+        spacetimeDeps: {
+          cachedFetch: async (_k, _t, fetcher) => ({ data: await fetcher() as never, source: 'fresh', leader: true }),
+          checkRateLimit: async () => ({ allowed: false, degraded: true, remaining: 0, limit: 1, resetAt: T0 + 1000 }),
+        },
+      },
+    );
+    expect(geoFailRes.physicalState).toBe('media-only-unconfirmed');
+    expect(geoFailRes.degraded).toBe(true);
+    expect(geoFailRes.verdictTrace?.rulesEvaluated).toContain('rule:geocoder_unavailable');
+    expect(drainResponseHeaders(geoFailReq)?.['X-No-Cache']).toBe('1');
+
+    const geoEmptyReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const geoEmptyRes = await verifyClaimPhysicalWithDeps(
+      { request: geoEmptyReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Factory fire in Évreux', claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({}),
+        spacetimeDeps: {
+          cachedFetch: async (_k, _t, fetcher) => ({ data: await fetcher() as never, source: 'fresh', leader: true }),
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1000 }),
+          fetchFn: async () => new Response('[]', { status: 200 }),
+        },
+      },
+    );
+    expect(geoEmptyRes.physicalState).toBe('media-only-unconfirmed');
+    expect(geoEmptyRes.degraded).toBe(false);
+    expect(drainResponseHeaders(geoEmptyReq)?.['X-No-Cache']).toBeUndefined();
+
+    // Already-expired handler deadline or slow pre-sensor lookup aborts before sensors without unhandled rejections
+    const expiredReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const neverSensor = vi.fn(async () => ({
+      modality: 'thermal' as const,
+      state: 'quiet' as const,
+      summary: 'should not run',
+      sourceKey: 'wildfire:fires:v1',
+      evidenceIds: [],
+      reasonCode: 'none',
+    }));
+    const expiredRes = await verifyClaimPhysicalWithDeps(
+      { request: expiredReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Factory fire in Évreux', claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        deadlineMs: Date.now() - 10,
+        readCache: makeCacheReader({}),
+        sensorDeps: { adapters: { thermal: neverSensor } },
+      },
+    );
+    expect(neverSensor).not.toHaveBeenCalled();
+    expect(expiredRes.physicalState).toBe('media-only-unconfirmed');
+    expect(expiredRes.degraded).toBe(true);
+    expect(expiredRes.verdictTrace?.rulesEvaluated).toContain('rule:pre_sensor_budget_exhausted');
+    expect(drainResponseHeaders(expiredReq)?.['X-No-Cache']).toBe('1');
+
+    let unhandledRejections = 0;
+    const onUnhandled = () => {
+      unhandledRejections++;
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const slowPreSensorReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+      const slowPreSensorRes = await verifyClaimPhysicalWithDeps(
+        { request: slowPreSensorReq, pathParams: {}, headers: {} } as ServerContext,
+        {
+          claim: 'Factory fire in Évreux',
+          claimedAtMs: T0,
+          mediaUrls: ['https://cdn.example.org/hanging-clip.jpg'],
+        },
+        {
+          nowMs: T0,
+          deadlineMs: Date.now() + 25,
+          readCache: () =>
+            new Promise((_resolve, reject) => {
+              setTimeout(() => reject(new Error('late pre-sensor cache rejection')), 60);
+            }),
+          sensorDeps: { adapters: { thermal: neverSensor } },
+        },
+      );
+      expect(neverSensor).not.toHaveBeenCalled();
+      expect(slowPreSensorRes.physicalState).toBe('media-only-unconfirmed');
+      expect(slowPreSensorRes.degraded).toBe(true);
+      expect(slowPreSensorRes.verdictTrace?.rulesEvaluated).toContain('rule:pre_sensor_budget_exhausted');
+      expect(drainResponseHeaders(slowPreSensorReq)?.['X-No-Cache']).toBe('1');
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 90));
+      expect(unhandledRejections).toBe(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('enforces FIRMS bbox/retention/completeness/usable-payload checks and prevents forward-clamping quiet windows', async () => {
+    // FIRMS bbox parity check against scripts/wildfire/firms-area.mjs MONITORED_REGIONS
+    const firmsAreaSource = readFileSync(resolve(process.cwd(), 'scripts/wildfire/firms-area.mjs'), 'utf8');
+    const regionsBlock = firmsAreaSource.match(/export const MONITORED_REGIONS = Object\.freeze\(\{([\s\S]*?)\}\);/);
+    expect(regionsBlock).not.toBeNull();
+    const scriptRegions = Object.fromEntries(
+      [...regionsBlock![1]!.matchAll(/(?:'([^']+)'|(\w+))\s*:\s*'([^']+)'/g)].map((m) => [
+        m[1] ?? m[2]!,
+        m[3]!,
+      ]),
+    );
+    expect(Object.keys(FIRMS_MONITORED_BBOXES).sort()).toEqual(Object.keys(scriptRegions).sort());
+    for (const [name, csv] of Object.entries(scriptRegions)) {
+      expect(FIRMS_MONITORED_BBOXES[name]).toEqual(csv.split(',').map(Number));
+    }
+
+    const baseThermalRes = (lat: number, lon: number, windowStartMs: number, windowEndMs: number) => ({
+      resolvedSpacetime: {
+        lat,
+        lon,
+        radiusKm: 35,
+        windowStartMs,
+        windowEndMs,
+        source: 'explicit' as const,
+        locationConfidence: 1.0,
+      },
+      claimCategory: 'fire_industrial' as const,
+      placeLabel: '',
+      countryCode: null,
+      countryName: null,
+      surface: 'land' as const,
+      nearbyWatchedSiteId: null,
+      abstentionReason: null,
+    });
+
+    // Outside FIRMS monitored regions (Paris) -> blind, never quiet
+    const parisRes = baseThermalRes(48.85, 2.35, T0 - 12 * 3_600_000, T0 + 2 * 3_600_000);
+    const parisObs = await queryPhysicalSensors(parisRes.resolvedSpacetime, parisRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(parisObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_outside_monitored_regions');
+
+    // Inside Iran at 30h ago -> outside 24h FIRMS retention -> blind
+    const oldIranRes = baseThermalRes(35.69, 51.39, T0 - 30 * 3_600_000, T0 - 26 * 3_600_000);
+    const oldIranObs = await queryPhysicalSensors(oldIranRes.resolvedSpacetime, oldIranRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(oldIranObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
+
+    // Truncated / partial FIRMS -> blind
+    const tehranRes = baseThermalRes(35.69, 51.39, T0 - 12 * 3_600_000, T0 + 2 * 3_600_000);
+    const truncObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 15_001 } }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(truncObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_detections_truncated');
+
+    const partialObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], _firmsPartial: true }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+      }),
+    });
+    expect(partialObs.find((o) => o.modality === 'thermal')?.state).toBe('unavailable');
+    expect(partialObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_partial_firms_coverage');
+
+    // Partial FIRMS read alongside uninspected orbital imagery sets degraded=true and X-No-Cache=1
+    const partialReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const partialRes = await verifyClaimPhysicalWithDeps(
+      { request: partialReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], _firmsPartial: true }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_PARTIAL'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(partialRes.degraded).toBe(true);
+    expect(drainResponseHeaders(partialReq)?.['X-No-Cache']).toBe('1');
+
+    // Search radius extending past FIRMS monitored box boundary (center inside Iran, west edge in Iraq) -> blind partial coverage
+    const borderRes = baseThermalRes(35, 44.01, T0 - 12 * 3_600_000, T0 + 2 * 3_600_000);
+    const borderObs = await queryPhysicalSensors(borderRes.resolvedSpacetime, borderRes, {
+      nowMs: T0,
+      anchorMs: T0 - 3_600_000,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(borderObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
+    expect(borderObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_partial_monitored_region_coverage');
+
+    // Spherical cap north boundary near Iran lat=40 using exact EARTH_RADIUS_KM=6371 -> blind partial coverage
+    const northEdgeRes = baseThermalRes(39.6854, 53, T0 - 12 * 3_600_000, T0 + 2 * 3_600_000);
+    const northEdgeObs = await queryPhysicalSensors(northEdgeRes.resolvedSpacetime, northEdgeRes, {
+      nowMs: T0,
+      anchorMs: T0 - 3_600_000,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(northEdgeObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
+    expect(northEdgeObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_partial_monitored_region_coverage');
+
+    // Partial FIRMS snapshot on partial monitored region overlap returns unavailable (not blind) so X-No-Cache triggers
+    const partialOverlapObs = await queryPhysicalSensors(borderRes.resolvedSpacetime, borderRes, {
+      nowMs: T0,
+      anchorMs: T0 - 3_600_000,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], _firmsPartial: true }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+      }),
+    });
+    expect(partialOverlapObs.find((o) => o.modality === 'thermal')?.state).toBe('unavailable');
+    expect(partialOverlapObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_partial_firms_coverage');
+
+    // Positive FIRMS match inside a partial snapshot keeps corroborated state while flagging degraded + X-No-Cache,
+    // whereas a complete positive snapshot retains degraded=false and no X-No-Cache
+    const makePositiveFirmsCache = (partialFlag: boolean) =>
+      makeCacheReader({
+        'wildfire:fires:v1': hit({
+          fetchedAt: T0 - 60_000,
+          _firmsPartial: partialFlag,
+          fireDetections: [
+            {
+              id: 'firms-pos-1',
+              location: { latitude: 35.69, longitude: 51.39 },
+              detectedAt: T0 - 120_000,
+              frp: 38,
+            },
+          ],
+        }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      });
+    const partialPosReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const partialPosRes = await verifyClaimPhysicalWithDeps(
+      { request: partialPosReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makePositiveFirmsCache(true),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_POS'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(partialPosRes.physicalState).toBe('sensor-corroborated');
+    expect(partialPosRes.degraded).toBe(true);
+    expect(drainResponseHeaders(partialPosReq)?.['X-No-Cache']).toBe('1');
+
+    const cleanPosReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const cleanPosRes = await verifyClaimPhysicalWithDeps(
+      { request: cleanPosReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makePositiveFirmsCache(false),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_POS'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(cleanPosRes.physicalState).toBe('sensor-corroborated');
+    expect(cleanPosRes.degraded).toBe(false);
+    expect(drainResponseHeaders(cleanPosReq)?.['X-No-Cache']).toBeUndefined();
+
+    // Complete empty FIRMS snapshot with failed escalation read -> unavailable (never quiet), with degraded=true + X-No-Cache=1;
+    // positive FIRMS match with failed escalation read stays corroborated + sourceDegraded=true.
+    const escalationFailEmptyReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const escalationFailEmptyRes = await verifyClaimPhysicalWithDeps(
+      { request: escalationFailEmptyReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': errRead('escalation redis timeout'),
+        }),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_ESC_ERR'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    const escEmptyThermal = escalationFailEmptyRes.observations.find((o) => o.modality === 'thermal');
+    expect(escEmptyThermal?.state).toBe('unavailable');
+    expect(escEmptyThermal?.reasonCode).toBe('thermal_escalation_cache_unavailable');
+    expect(escalationFailEmptyRes.degraded).toBe(true);
+    expect(drainResponseHeaders(escalationFailEmptyReq)?.['X-No-Cache']).toBe('1');
+
+    const escalationFailPosReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const escalationFailPosRes = await verifyClaimPhysicalWithDeps(
+      { request: escalationFailPosReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'firms-esc-pos', location: { latitude: 35.69, longitude: 51.39 }, detectedAt: T0 - 120_000, frp: 45 },
+            ],
+          }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': errRead('escalation redis timeout'),
+        }),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_ESC_POS'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(escalationFailPosRes.physicalState).toBe('sensor-corroborated');
+    expect(escalationFailPosRes.degraded).toBe(true);
+    expect(drainResponseHeaders(escalationFailPosReq)?.['X-No-Cache']).toBe('1');
+
+    // Missing thermal:escalation:v1 or dataAvailable=false -> thermal_escalation_feed_missing on empty FIRMS;
+    // positive FIRMS match with missing escalation stays corroborated while setting degraded=true + X-No-Cache=1.
+    const escalationMissEmptyReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const escalationMissEmptyRes = await verifyClaimPhysicalWithDeps(
+      { request: escalationMissEmptyReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_ESC_MISS'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    const escMissThermal = escalationMissEmptyRes.observations.find((o) => o.modality === 'thermal');
+    expect(escMissThermal?.state).toBe('unavailable');
+    expect(escMissThermal?.reasonCode).toBe('thermal_escalation_feed_missing');
+    expect(escalationMissEmptyRes.degraded).toBe(true);
+    expect(drainResponseHeaders(escalationMissEmptyReq)?.['X-No-Cache']).toBe('1');
+
+    const escalationFlaggedEmptyObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: false }),
+      }),
+    });
+    expect(escalationFlaggedEmptyObs.find((o) => o.modality === 'thermal')?.state).toBe('unavailable');
+    expect(escalationFlaggedEmptyObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_escalation_feed_missing');
+
+    const escalationMissPosReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const escalationMissPosRes = await verifyClaimPhysicalWithDeps(
+      { request: escalationMissPosReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire in Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'firms-esc-miss-pos', location: { latitude: 35.69, longitude: 51.39 }, detectedAt: T0 - 120_000, frp: 45 },
+            ],
+          }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: {
+            orbital: async () => ({
+              modality: 'orbital',
+              state: 'blind',
+              summary: 'uninspected clear SAR',
+              sourceKey: 'orbital:point-passes:v1',
+              evidenceIds: ['stac:S1_ESC_MISS_POS'],
+              reasonCode: 'orbital_imagery_uninspected',
+            }),
+          },
+        },
+      },
+    );
+    expect(escalationMissPosRes.physicalState).toBe('sensor-corroborated');
+    expect(escalationMissPosRes.degraded).toBe(true);
+    expect(drainResponseHeaders(escalationMissPosReq)?.['X-No-Cache']).toBe('1');
+
+    // Search radius covered by union of abutting Syria + Turkey FIRMS boxes -> quiet
+    const unionSt = { ...tehranRes.resolvedSpacetime, lat: 36.5, lon: 39.0, radiusKm: 80 };
+    const unionObs = await queryPhysicalSensors(
+      unionSt,
+      { ...tehranRes, resolvedSpacetime: unionSt },
+      {
+        nowMs: T0,
+        anchorMs: T0 - 3_600_000,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(unionObs.find((o) => o.modality === 'thermal')?.state).toBe('quiet');
+
+    // Live claim anchored at nowMs with snapshot fetched 30m earlier -> blind partial coverage
+    const liveLagObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
+      nowMs: T0,
+      anchorMs: T0,
+      readCache: makeCacheReader({
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 30 * 60_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 30 * 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(liveLagObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
+    expect(liveLagObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_partial_window_coverage');
+
+    // Missing wildfire:fires:v1 with fresh seed-meta and empty thermal:escalation:v1 -> blind (never quiet)
+    const missingFirmsObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      }),
+    });
+    expect(missingFirmsObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
+    expect(missingFirmsObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_firms_feed_missing');
+
+    // Snapshot fetched at T0 - 2h cannot corroborate quiet for a future-anchored claim at T0 + 23h (window T0 - 1h .. T0 + 29h)
+    const futureAnchor = T0 + 23 * 3_600_000;
+    const futureSt = {
+      lat: 26.56,
+      lon: 56.25,
+      radiusKm: 75,
+      windowStartMs: futureAnchor - 24 * 3_600_000,
+      windowEndMs: futureAnchor + 6 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const futureObs = await queryPhysicalSensors(
+      futureSt,
+      {
+        resolvedSpacetime: futureSt,
+        claimCategory: 'general',
+        placeLabel: 'Iran',
+        countryCode: 'IR',
+        countryName: 'Iran',
+        surface: 'maritime',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        anchorMs: futureAnchor,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({ fetchedAt: T0 - 2 * 3_600_000, fireDetections: [] }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 2 * 3_600_000, stale: false, incidents: [] }),
+          'infra:outages:v1': hit({ fetchedAt: T0 - 2 * 3_600_000, outages: [] }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+        }),
+      },
+    );
+    for (const obs of futureObs) {
+      expect(obs.state).not.toBe('quiet');
+    }
+  });
+
+  it('marks orbital partial archive failures unavailable, skips aborted computation, and isolates slow setCache', async () => {
+    const st = {
+      lat: 26.56,
+      lon: 56.25,
+      radiusKm: 35,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const res = {
+      resolvedSpacetime: st,
+      claimCategory: 'fire_industrial' as const,
+      placeLabel: '',
+      countryCode: null,
+      countryName: null,
+      surface: 'land' as const,
+      nearbyWatchedSiteId: null,
+      abstentionReason: null,
+    };
+
+    const partialArchiveObs = await queryPhysicalSensors(st, res, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'orbital:point-passes:v1:26.56:56.25': hit({
+          stale: false,
+          archiveStatus: 'partial',
+          failedSources: ['earth-search'],
+          acquisitions: [
+            {
+              key: 's1-partial',
+              profileId: 'sentinel-1',
+              platform: 'sentinel-1a',
+              orbit: 1,
+              startMs: T0 - 1_800_000,
+              endMs: T0 - 1_700_000,
+              itemIds: ['S1A_PARTIAL'],
+              archives: ['copernicus-cdse'],
+              cloudCoverPct: undefined,
+              resolutionM: 10,
+              imageUrl: '',
+              passNoradId: 0,
+              passTimeMs: 0,
+            },
+          ],
+          passes: [],
+        }),
+      }),
+    });
+    const orbPartial = partialArchiveObs.find((o) => o.modality === 'orbital');
+    expect(orbPartial?.state).toBe('unavailable');
+    expect(orbPartial?.reasonCode).toBe('orbital_archive_partial_failure');
+    expect(orbPartial?.evidenceIds).toContain('stac:S1A_PARTIAL');
+
+    // Slow cache read exceeding orbitalTimeoutMs must abort before computeOrbitalPasses runs
+    const computeMock = vi.fn(async () => ({
+      stale: false,
+      archiveStatus: 'complete',
+      failedSources: [],
+      acquisitions: [],
+      passes: [],
+    }));
+    let resolveCatalog!: (value: CacheReadResult) => void;
+    const deferredCatalog = new Promise<CacheReadResult>((resolve) => {
+      resolveCatalog = resolve;
+    });
+    const abortedObs = await queryPhysicalSensors(st, res, {
+      nowMs: T0,
+      orbitalTimeoutMs: 25,
+      sensorTimeoutMs: 25,
+      readCache: async (key) => (key === 'orbital:catalog:v1' ? deferredCatalog : { status: 'miss' }),
+      computeOrbitalPasses: computeMock as never,
+    });
+    expect(abortedObs.find((o) => o.modality === 'orbital')?.reasonCode).toBe('sensor_timeout');
+    resolveCatalog(hit({ satellites: [] }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(computeMock).not.toHaveBeenCalled();
+
+    // Slow setCache write must not discard a completed orbital observation
+    const hangingWriteObs = await queryPhysicalSensors(st, res, {
+      nowMs: T0,
+      orbitalTimeoutMs: 80,
+      sensorTimeoutMs: 80,
+      readCache: async (key) => (key === 'orbital:catalog:v1' ? hit({ satellites: [] }) : { status: 'miss' }),
+      computeOrbitalPasses: (async () => ({
+        stale: false,
+        archiveStatus: 'complete',
+        failedSources: [],
+        acquisitions: [],
+        passes: [{ timeMs: T0 - 1_000_000, noradId: '1', mission: 'S1', elevationDeg: 50 }],
+      })) as never,
+      setCache: () => new Promise(() => undefined),
+    });
+    const orbDone = hangingWriteObs.find((o) => o.modality === 'orbital');
+    expect(orbDone?.state).toBe('blind');
+    expect(orbDone?.reasonCode).toBe('orbital_no_published_acquisition');
+
+    // Already-expired handler deadline skips invoking adapters completely
+    const neverCalledAdapter = vi.fn(async () => ({
+      modality: 'thermal' as const,
+      state: 'quiet' as const,
+      summary: 'should not run',
+      sourceKey: 'wildfire:fires:v1',
+      evidenceIds: [],
+      reasonCode: 'none',
+    }));
+    const expiredObs = await queryPhysicalSensors(st, res, {
+      nowMs: T0,
+      deadlineMs: Date.now() - 25,
+      adapters: { thermal: neverCalledAdapter },
+    });
+    expect(neverCalledAdapter).not.toHaveBeenCalled();
+    expect(expiredObs.every((o) => o.state === 'unavailable' && o.reasonCode === 'sensor_timeout')).toBe(true);
+  });
+
+  it('rejects historical aviation windows and isolates named-airport NOTAMs from neighboring hubs', async () => {
+    const jfkPast = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes JFK runway yesterday', claimedAtMs: T0 - 24 * 3_600_000 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    const pastAvObs = await queryPhysicalSensors(jfkPast.resolvedSpacetime!, jfkPast, {
+      nowMs: T0,
+      anchorMs: T0 - 24 * 3_600_000,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'Closed today' }, coveredIcaos: ['KJFK'] },
+        unavailable: false,
+      }),
+    });
+    expect(pastAvObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+    expect(pastAvObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_historical_window_not_archived');
+
+    // Named JFK claim must ignore EWR closure ~34 km away
+    const jfkNow = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes JFK runway today', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(jfkNow.targetAirportIata).toBe('JFK');
+    const jfkIsolated = await queryPhysicalSensors(jfkNow.resolvedSpacetime!, jfkNow, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
+        unavailable: false,
+      }),
+    });
+    const jfkAv = jfkIsolated.find((o) => o.modality === 'aviation');
+    expect(jfkAv?.state).toBe('quiet');
+    expect(jfkAv?.evidenceIds).toEqual(['airport:JFK']);
+
+    // Named JFK claim with explicit JFK coordinates preserves JFK target isolation and ignores EWR closure
+    const jfkExplicit = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes JFK runway today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(jfkExplicit.targetAirportIata).toBe('JFK');
+    expect(jfkExplicit.targetAirportIcao).toBe('KJFK');
+    const jfkExplicitObs = await queryPhysicalSensors(jfkExplicit.resolvedSpacetime!, jfkExplicit, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
+        unavailable: false,
+      }),
+    });
+    expect(jfkExplicitObs.find((o) => o.modality === 'aviation')?.state).toBe('quiet');
+    expect(jfkExplicitObs.find((o) => o.modality === 'aviation')?.evidenceIds).toEqual(['airport:JFK']);
+
+    // Named JFK claim with distant London coordinates conflicts -> blind (never matches EGLL)
+    const jfkLondonMismatch = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes JFK runway today', lat: 51.47, lon: -0.45, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    const mismatchObs = await queryPhysicalSensors(jfkLondonMismatch.resolvedSpacetime!, jfkLondonMismatch, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['EGLL'], restrictedIcaos: [], reasons: { EGLL: 'London closure' }, coveredIcaos: ['EGLL'] },
+        unavailable: false,
+      }),
+    });
+    expect(mismatchObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+    expect(mismatchObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_named_airport_conflict');
+
+    // Unavailable NOTAM feed with valid empty FAA delays -> unavailable (not quiet); positive FAA alert still corroborates
+    const notamUnavailableObs = await queryPhysicalSensors(jfkExplicit.resolvedSpacetime!, jfkExplicit, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({ data: null, unavailable: true }),
+    });
+    expect(notamUnavailableObs.find((o) => o.modality === 'aviation')?.state).toBe('unavailable');
+    expect(notamUnavailableObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_feeds_unavailable');
+
+    const positiveFaaWhileNotamDown = await queryPhysicalSensors(jfkExplicit.resolvedSpacetime!, jfkExplicit, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({
+          alerts: [
+            {
+              iata: 'JFK',
+              severity: 'FLIGHT_DELAY_SEVERITY_SEVERE',
+              updatedAt: T0 - 60_000,
+              reason: 'Ground stop',
+              delayedFlightsPct: 50,
+            },
+          ],
+        }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({ data: null, unavailable: true }),
+    });
+    expect(positiveFaaWhileNotamDown.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+    expect(positiveFaaWhileNotamDown.find((o) => o.modality === 'aviation')?.evidenceIds).toContain('airport:JFK');
+
+    // Handler test: positive FAA alert with unavailable NOTAM keeps corroborated AND marks response degraded + X-No-Cache
+    const avHandlerReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const avHandlerRes = await verifyClaimPhysicalWithDeps(
+      { request: avHandlerReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'NOTAM closes JFK runway today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              {
+                iata: 'JFK',
+                severity: 'FLIGHT_DELAY_SEVERITY_SEVERE',
+                updatedAt: T0 - 60_000,
+                reason: 'Ground stop',
+                delayedFlightsPct: 50,
+              },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({ data: null, unavailable: true }),
+        },
+      },
+    );
+    expect(avHandlerRes.physicalState).toBe('sensor-corroborated');
+    expect(avHandlerRes.observations.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+    expect(avHandlerRes.degraded).toBe(true);
+    expect(drainResponseHeaders(avHandlerReq)?.['X-No-Cache']).toBe('1');
+
+    // Lowercase airport IATA in airport-specific context keeps scoping; ordinary words ("can", "sea") do not false-match
+    const jfkLowercase = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes jfk runway today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(jfkLowercase.targetAirportIata).toBe('JFK');
+    expect(jfkLowercase.targetAirportIcao).toBe('KJFK');
+    const jfkLowerObs = await queryPhysicalSensors(jfkLowercase.resolvedSpacetime!, jfkLowercase, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
+        unavailable: false,
+      }),
+    });
+    expect(jfkLowerObs.find((o) => o.modality === 'aviation')?.state).toBe('quiet');
+
+    const ambiguousWords = await resolveClaimSpacetime(
+      { claim: 'Airspace closure can delay flights near the sea', lat: 40.6895, lon: -74.1745, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(ambiguousWords.targetAirportIata).toBeNull();
+    expect(ambiguousWords.targetAirportIcao).toBeNull();
+    const ewrRadiusObs = await queryPhysicalSensors(ambiguousWords.resolvedSpacetime!, ambiguousWords, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
+        unavailable: false,
+      }),
+    });
+    expect(ewrRadiusObs.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+    expect(ewrRadiusObs.find((o) => o.modality === 'aviation')?.evidenceIds).toContain('notam:KEWR');
+
+    // Explicit lowercase ambiguous IATA constructions ("closes saw runway", "runway at jfk") scope to that airport,
+    // while English words in prose do not select an airport.
+    const sawLower = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes saw runway today', lat: 40.8986, lon: 29.3092, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(sawLower.targetAirportIata).toBe('SAW');
+    expect(sawLower.targetAirportIcao).toBe('LTFJ');
+    const sawLowerObs = await queryPhysicalSensors(sawLower.resolvedSpacetime!, sawLower, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['LTFM'], restrictedIcaos: [], reasons: { LTFM: 'IST closure' }, coveredIcaos: ['LTFM', 'LTFJ'] },
+        unavailable: false,
+      }),
+    });
+    expect(sawLowerObs.find((o) => o.modality === 'aviation')?.state).not.toBe('corroborated');
+
+    const jfkPrepLower = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes the runway at jfk today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(jfkPrepLower.targetAirportIata).toBe('JFK');
+    expect(jfkPrepLower.targetAirportIcao).toBe('KJFK');
+
+    for (const proseClaim of ['Witnesses saw runway fire', 'The airport can reopen', 'Red Sea airspace closed']) {
+      const proseRes = await resolveClaimSpacetime(
+        { claim: proseClaim, lat: 40.8986, lon: 29.3092, claimedAtMs: T0 },
+        { nowMs: T0, readCache: makeCacheReader({}) },
+      );
+      expect(proseRes.targetAirportIata).toBeNull();
+    }
+
+    // Multi-airport claim without coords does not collapse EWR+JFK via label sort order; single-airport EWR still targets EWR
+    const multiAirportNoCoords = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes EWR runway; jfk runway remains open', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(multiAirportNoCoords.targetAirportConflict).toBe(true);
+    expect(multiAirportNoCoords.targetAirportIata).toBeNull();
+    expect(multiAirportNoCoords.targetAirportIcao).toBeNull();
+    const multiAirportObs = await queryPhysicalSensors(multiAirportNoCoords.resolvedSpacetime!, multiAirportNoCoords, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'JFK closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
+        unavailable: false,
+      }),
+    });
+    expect(multiAirportObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+    expect(multiAirportObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_named_airport_conflict');
+
+    const singleEwr = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes EWR runway', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(singleEwr.targetAirportConflict).toBe(false);
+    expect(singleEwr.targetAirportIata).toBe('EWR');
+    const singleEwrObs = await queryPhysicalSensors(singleEwr.resolvedSpacetime!, singleEwr, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
+        unavailable: false,
+      }),
+    });
+    expect(singleEwrObs.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+
+    // Two-pass airport matcher: generic multi-airport city ("Tokyo airport") flags conflict across HND+NRT,
+    // while specific IATA ("at HND") or exact airport name ("Istanbul Airport") beats multi-airport city fallback.
+    const tokyoCityGeneric = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes Tokyo airport runway', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(tokyoCityGeneric.targetAirportConflict).toBe(true);
+    expect(tokyoCityGeneric.targetAirportIata).toBeNull();
+    expect(tokyoCityGeneric.targetAirportIcao).toBeNull();
+    const tokyoGenericObs = await queryPhysicalSensors(tokyoCityGeneric.resolvedSpacetime!, tokyoCityGeneric, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['RJTT'], restrictedIcaos: [], reasons: { RJTT: 'Haneda closure' }, coveredIcaos: ['RJTT', 'RJAA'] },
+        unavailable: false,
+      }),
+    });
+    expect(tokyoGenericObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+    expect(tokyoGenericObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_named_airport_conflict');
+
+    const tokyoHndSpecific = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes Tokyo airport at HND runway', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(tokyoHndSpecific.targetAirportConflict).toBe(false);
+    expect(tokyoHndSpecific.targetAirportIata).toBe('HND');
+    expect(tokyoHndSpecific.targetAirportIcao).toBe('RJTT');
+    const tokyoHndObs = await queryPhysicalSensors(tokyoHndSpecific.resolvedSpacetime!, tokyoHndSpecific, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: ['RJTT'], restrictedIcaos: [], reasons: { RJTT: 'Haneda closure' }, coveredIcaos: ['RJTT'] },
+        unavailable: false,
+      }),
+    });
+    expect(tokyoHndObs.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+
+    const istSpecific = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes Istanbul Airport runway', claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(istSpecific.targetAirportConflict).toBe(false);
+    expect(istSpecific.targetAirportIata).toBe('IST');
+    expect(istSpecific.targetAirportIcao).toBe('LTFM');
+
+    // Applicable delay feed requirement: live JFK with FAA cache error and valid empty Intl payload -> unavailable + degraded + X-No-Cache;
+    // positive KJFK NOTAM with FAA cache error -> corroborated + degraded + X-No-Cache.
+    const jfkFaaErrReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const jfkFaaErrRes = await verifyClaimPhysicalWithDeps(
+      { request: jfkFaaErrReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'NOTAM closes JFK runway today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': errRead('faa redis timeout'),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(jfkFaaErrRes.observations.find((o) => o.modality === 'aviation')?.state).toBe('unavailable');
+    expect(jfkFaaErrRes.observations.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_feeds_unavailable');
+    expect(jfkFaaErrRes.degraded).toBe(true);
+    expect(drainResponseHeaders(jfkFaaErrReq)?.['X-No-Cache']).toBe('1');
+
+    const jfkNotamPosFaaErrReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const jfkNotamPosFaaErrRes = await verifyClaimPhysicalWithDeps(
+      { request: jfkNotamPosFaaErrReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'NOTAM closes JFK runway today', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': errRead('faa redis timeout'),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'JFK runway closure' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(jfkNotamPosFaaErrRes.physicalState).toBe('sensor-corroborated');
+    expect(jfkNotamPosFaaErrRes.observations.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+    expect(jfkNotamPosFaaErrRes.degraded).toBe(true);
+    expect(drainResponseHeaders(jfkNotamPosFaaErrReq)?.['X-No-Cache']).toBe('1');
+
+    // International hub (LHR) requires explicit Intl 'normal' coverage before reporting quiet;
+    // 'disruption' without a severe/major alert returns blind (aviation_nonsevere_disruption_observed).
+    const lhrRes = await resolveClaimSpacetime(
+      { claim: 'NOTAM closes LHR runway today', lat: 51.47, lon: -0.4543, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    const lhrOmittedObs = await queryPhysicalSensors(lhrRes.resolvedSpacetime!, lhrRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGLL'] },
+        unavailable: false,
+      }),
+    });
+    expect(lhrOmittedObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+    expect(lhrOmittedObs.find((o) => o.modality === 'aviation')?.reasonCode).toBe('aviation_airport_not_covered');
+
+    const lhrCoveredObs = await queryPhysicalSensors(lhrRes.resolvedSpacetime!, lhrRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({ alerts: [], coverage: [{ iata: 'LHR', status: 'normal', flightCount: 120 }] }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGLL'] },
+        unavailable: false,
+      }),
+    });
+    expect(lhrCoveredObs.find((o) => o.modality === 'aviation')?.state).toBe('quiet');
+
+    const lhrNonSevereObs = await queryPhysicalSensors(lhrRes.resolvedSpacetime!, lhrRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'aviation:delays:intl:v3': hit({
+          alerts: [
+            {
+              id: 'intl-lhr-mod',
+              iata: 'LHR',
+              icao: 'EGLL',
+              name: 'Heathrow',
+              city: 'London',
+              country: 'UK',
+              location: { latitude: 51.47, longitude: -0.4543 },
+              region: 'AIRPORT_REGION_EUROPE',
+              delayType: 'DELAY_TYPE_GROUND_DELAY',
+              severity: 'FLIGHT_DELAY_SEVERITY_MODERATE',
+              avgDelayMinutes: 25,
+              delayedFlightsPct: 12,
+              cancelledFlights: 1,
+              totalFlights: 120,
+              reason: 'Moderate weather delays',
+              source: 'AVSTACK',
+              updatedAt: T0 - 60_000,
+            },
+          ],
+          coverage: [{ iata: 'LHR', status: 'disruption', flightCount: 120 }],
+        }),
+      }),
+      loadNotams: async () => ({
+        data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGLL'] },
+        unavailable: false,
+      }),
+    });
+    const lhrNonSevereAv = lhrNonSevereObs.find((o) => o.modality === 'aviation');
+    expect(lhrNonSevereAv?.state).toBe('blind');
+    expect(lhrNonSevereAv?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+    expect(lhrNonSevereAv?.evidenceIds).toEqual(['airport:LHR']);
+
+    const londonUnnamedSt = {
+      lat: 51.16,
+      lon: -0.19,
+      radiusKm: 100,
+      windowStartMs: T0 - 4 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const londonMixedObs = await queryPhysicalSensors(
+      londonUnnamedSt,
+      {
+        resolvedSpacetime: londonUnnamedSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: '',
+        countryCode: 'GB',
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({
+            alerts: [],
+            coverage: [
+              { iata: 'LGW', status: 'normal', flightCount: 90 },
+              { iata: 'LHR', status: 'disruption', flightCount: 120 },
+            ],
+          }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGKK', 'EGLL'] },
+          unavailable: false,
+        }),
+      },
+    );
+    const londonMixedAv = londonMixedObs.find((o) => o.modality === 'aviation');
+    expect(londonMixedAv?.state).toBe('blind');
+    expect(londonMixedAv?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+    expect(londonMixedAv?.evidenceIds).toEqual(['airport:LHR']);
+
+    // Unnamed coordinate claim near EWR still detects KEWR NOTAM
+    const unnamedSt = {
+      lat: 40.6895,
+      lon: -74.1745,
+      radiusKm: 100,
+      windowStartMs: T0 - 4 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const unnamedAv = await queryPhysicalSensors(
+      unnamedSt,
+      {
+        resolvedSpacetime: unnamedSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: '',
+        countryCode: 'US',
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(unnamedAv.find((o) => o.modality === 'aviation')?.state).toBe('corroborated');
+    expect(unnamedAv.find((o) => o.modality === 'aviation')?.evidenceIds).toContain('notam:KEWR');
+  });
+
+  it('matches nationwide outages via normalized ISO2 on Tehran coordinates, blocks localized markers on point claims, and guards partial windows', async () => {
+    // Explicit Tehran (35.69, 51.39) -> IR -> matches nationwide Iran outage (>200 km centroid) without bogus distanceKm
+    const tehranOutageRes = await resolveClaimSpacetime(
+      { claim: 'Internet blackout hit Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(tehranOutageRes.countryCode).toBe('IR');
+
+    const nationwideObs = await queryPhysicalSensors(tehranOutageRes.resolvedSpacetime!, tehranOutageRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'infra:outages:v1': hit({
+          fetchedAt: T0 - 60_000,
+          outages: [
+            {
+              id: 'cf-ir-nat',
+              title: 'NATIONWIDE outage in Iran',
+              link: '',
+              description: '',
+              detectedAt: T0 - 1_200_000,
+              country: 'Iran',
+              region: '',
+              location: { latitude: 32.4279, longitude: 53.688 }, // >400km centroid
+              severity: 'OUTAGE_SEVERITY_TOTAL',
+              categories: [],
+              cause: '',
+              outageType: 'NATIONWIDE',
+              endedAt: 0,
+            },
+          ],
+        }),
+        'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+      }),
+    });
+    expect(nationwideObs[0]?.state).toBe('corroborated');
+    expect(nationwideObs[0]?.distanceKm).toBeUndefined();
+    expect(nationwideObs[0]?.evidenceIds).toEqual(['outage:cf-ir-nat']);
+
+    // Localized sub-national outage on point-scoped Tehran claim -> blind (centroid cannot verify local point)
+    const localPointObs = await queryPhysicalSensors(tehranOutageRes.resolvedSpacetime!, tehranOutageRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'infra:outages:v1': hit({
+          fetchedAt: T0 - 60_000,
+          outages: [
+            {
+              id: 'cf-ir-net',
+              title: 'NETWORK outage in Iran',
+              link: '',
+              description: '',
+              detectedAt: T0 - 1_200_000,
+              country: 'Iran',
+              region: '',
+              location: { latitude: 32.4279, longitude: 53.688 },
+              severity: 'OUTAGE_SEVERITY_PARTIAL',
+              categories: [],
+              cause: '',
+              outageType: 'NETWORK',
+              endedAt: 0,
+            },
+          ],
+        }),
+        'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+      }),
+    });
+    expect(localPointObs[0]?.state).toBe('blind');
+    expect(localPointObs[0]?.reasonCode).toBe('outage_subnational_scope_unverifiable');
+
+    // Ocean (0, 0) -> unresolved country -> blind
+    const oceanOutageRes = await resolveClaimSpacetime(
+      { claim: 'Internet outage reported', lat: 0, lon: 0, claimedAtMs: T0 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    const oceanObs = await queryPhysicalSensors(oceanOutageRes.resolvedSpacetime!, oceanOutageRes, {
+      nowMs: T0,
+      readCache: makeCacheReader({
+        'infra:outages:v1': hit({ fetchedAt: T0 - 60_000, outages: [] }),
+        'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+      }),
+    });
+    expect(oceanObs[0]?.state).toBe('blind');
+    expect(oceanObs[0]?.reasonCode).toBe('outage_country_unresolved');
+
+    // Window extending past feed snapshot (windowEnd <= nowMs && fetchedAt < windowEnd) -> blind partial coverage
+    const partialOutSt = {
+      lat: 35.69,
+      lon: 51.39,
+      radiusKm: 150,
+      windowStartMs: T0 - 10 * 3_600_000,
+      windowEndMs: T0 - 1_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const partialOutObs = await queryPhysicalSensors(
+      partialOutSt,
+      { ...tehranOutageRes, resolvedSpacetime: partialOutSt },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({ fetchedAt: T0 - 3_600_000, outages: [] }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 3_600_000 }),
+        }),
+      },
+    );
+    expect(partialOutObs[0]?.state).toBe('blind');
+    expect(partialOutObs[0]?.reasonCode).toBe('outage_partial_window_coverage');
+  });
+
+  it('marks submitted media degraded when historical media sighting index is absent, and clears once indexed', async () => {
+    const cleanSensors = makeCacheReader({
+      'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
+      'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
+      'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+    });
+    const cleanSensorDeps = {
+      readCache: cleanSensors,
+      adapters: {
+        orbital: async () => ({
+          modality: 'orbital' as const,
+          state: 'blind' as const,
+          summary: 'uninspected clear SAR',
+          sourceKey: 'orbital:point-passes:v1',
+          evidenceIds: ['stac:S1_SCENE'],
+          reasonCode: 'orbital_imagery_uninspected',
+        }),
+      },
+    };
+
+    const noIndex = await runVerifyClaimPhysical(
+      {
+        claim: 'Refinery fire tonight',
+        lat: 27.18,
+        lon: 56.27,
+        claimedAtMs: T0,
+        mediaUrls: ['https://cdn.example.org/new-clip.jpg'],
+      },
+      { nowMs: T0, readCache: cleanSensors, sensorDeps: cleanSensorDeps },
+    );
+    expect(noIndex.degraded).toBe(true);
+    expect(noIndex.verdictTrace?.rulesEvaluated).toContain('rule:media_history_index_unavailable');
+    expect(noIndex.caveat).toContain('Historical media-reuse index is currently unavailable');
+
+    const withIndex = await runVerifyClaimPhysical(
+      {
+        claim: 'Refinery fire tonight',
+        lat: 27.18,
+        lon: 56.27,
+        claimedAtMs: T0,
+        mediaUrls: ['https://cdn.example.org/new-clip.jpg'],
+      },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) =>
+          key === `${MEDIA_SIGHTING_KEY_PREFIX}meta`
+            ? hit({ updatedAtMs: T0 - 60_000 })
+            : cleanSensors(key, raw),
+        sensorDeps: cleanSensorDeps,
+      },
+    );
+    expect(withIndex.degraded).toBe(false);
+    expect(withIndex.verdictTrace?.rulesEvaluated).not.toContain('rule:media_history_index_unavailable');
+
+    // Mixed pair (URL1 has historical row, URL2 misses) without index metadata preserves reuse and stays degraded
+    const recycledUrl = 'https://cdn.example.org/known-old-clip.jpg';
+    const recycledKey = `${MEDIA_SIGHTING_KEY_PREFIX}url:${await sha256Hex(recycledUrl)}`;
+    const mixedNoIndex = await runVerifyClaimPhysical(
+      {
+        claim: 'Refinery fire tonight',
+        lat: 27.18,
+        lon: 56.27,
+        claimedAtMs: T0,
+        mediaUrls: [recycledUrl, 'https://cdn.example.org/unchecked-second-clip.jpg'],
+      },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) =>
+          key === recycledKey
+            ? hit({ url: recycledUrl, firstSeenAtMs: T0 - 7 * 24 * 3_600_000, firstSeenUploader: 'wire', title: 'Prior clip' })
+            : cleanSensors(key, raw),
+        sensorDeps: cleanSensorDeps,
+      },
+    );
+    expect(mixedNoIndex.mediaOrigins.some((o) => o.canonicalUrl === recycledUrl && o.recycledAcrossWindows)).toBe(true);
+    expect(mixedNoIndex.degraded).toBe(true);
+    expect(mixedNoIndex.verdictTrace?.rulesEvaluated).toContain('rule:media_history_index_unavailable');
+
+    // Mixed pair (URL1 has historical row, URL2 Redis read fails) preserves reuse AND marks rule + caveat unchecked
+    const erroredUrl = 'https://cdn.example.org/errored-second-clip.jpg';
+    const erroredKey = `${MEDIA_SIGHTING_KEY_PREFIX}url:${await sha256Hex(erroredUrl)}`;
+    const mixedErrorRead = await runVerifyClaimPhysical(
+      {
+        claim: 'Refinery fire tonight',
+        lat: 27.18,
+        lon: 56.27,
+        claimedAtMs: T0,
+        mediaUrls: [recycledUrl, erroredUrl],
+      },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) => {
+          if (key === recycledKey) {
+            return hit({ url: recycledUrl, firstSeenAtMs: T0 - 7 * 24 * 3_600_000, firstSeenUploader: 'wire', title: 'Prior clip' });
+          }
+          if (key === erroredKey) {
+            return errRead('redis timeout');
+          }
+          return cleanSensors(key, raw);
+        },
+        sensorDeps: cleanSensorDeps,
+      },
+    );
+    expect(mixedErrorRead.mediaOrigins.some((o) => o.canonicalUrl === recycledUrl && o.recycledAcrossWindows)).toBe(true);
+    expect(mixedErrorRead.degraded).toBe(true);
+    expect(mixedErrorRead.verdictTrace?.rulesEvaluated).toContain('rule:media_history_index_unavailable');
+    expect(mixedErrorRead.caveat).toContain('Historical media-reuse index is currently unavailable');
+  });
+
+  it('keeps generated OpenAPI contract and success example aligned with PHYSICAL_VERDICT_CAVEAT and HTTPS media URL rules', () => {
+    const spec = JSON.parse(readFileSync(resolve(process.cwd(), 'docs/api/NewsService.openapi.json'), 'utf8'));
+    const mediaUrlsSchema = spec.components?.schemas?.VerifyClaimPhysicalRequest?.properties?.mediaUrls;
+    expect(mediaUrlsSchema?.maxItems).toBe(5);
+    expect(mediaUrlsSchema?.items?.maxLength).toBe(2048);
+    expect(mediaUrlsSchema?.items?.pattern).toBe('^https://\\S+$');
+
+    const example =
+      spec.paths?.['/api/news/v1/verify-claim-physical']?.post?.responses?.['200']?.content?.['application/json']?.example;
+    expect(example?.physicalState).toBe('sensor-corroborated');
+    expect(example?.observations?.map((o: { modality: string; state: string }) => [o.modality, o.state])).toEqual([
+      ['orbital', 'blind'],
+      ['thermal', 'corroborated'],
+    ]);
+    expect(example?.verdictTrace?.sensorsQueried).toEqual(['orbital', 'thermal']);
+    expect(example?.verdictTrace?.finalState).toBe('sensor-corroborated');
+    expect(example?.caveat).toBe(PHYSICAL_VERDICT_CAVEAT);
+  });
+});

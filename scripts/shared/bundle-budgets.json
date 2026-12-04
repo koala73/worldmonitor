@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 155069
+    "raw": 155728
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 102382,
+      "raw": 103011,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 17888,
+      "raw": 17918,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1449049
+      "raw": 1457262
     },
     "chunks": {
       "App": {
-        "raw": 797277,
+        "raw": 803273,
         "files": 1
       },
       "ai-flow-settings": {
@@ -97,7 +97,7 @@
         "files": 1
       },
       "auth-state": {
-        "raw": 752,
+        "raw": 800,
         "files": 1
       },
       "base": {
@@ -113,11 +113,11 @@
         "files": 1
       },
       "checkout": {
-        "raw": 18183,
+        "raw": 20064,
         "files": 1
       },
       "clerk": {
-        "raw": 22494,
+        "raw": 22788,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -149,7 +149,7 @@
         "files": 1
       },
       "feeds": {
-        "raw": 191753,
+        "raw": 191747,
         "files": 1
       },
       "geo-convergence-lazy": {

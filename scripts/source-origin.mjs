@@ -479,6 +479,7 @@ const HOST_ORIGINS = Object.freeze({
   'understandingwar.org': 'US',
   'wilsoncenter.org': 'US',
   'wublockchain.com': 'CN',
+  'news.cn': 'CN',
   'xinhuanet.com': 'CN',
   'yemenonline.info': 'YE',
   'zerkalo.io': 'BY',

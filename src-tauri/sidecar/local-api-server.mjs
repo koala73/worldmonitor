@@ -122,12 +122,32 @@ let _upstreamIdleTimeoutMs = 12000;
 // LLM deadline (60s), so the caller's own deadline ends a slow completion and
 // this only reclaims a slot from a server that truly hangs.
 let _ollamaIdleTimeoutMs = 90000;
-function acquireUpstreamSlot() {
+function acquireUpstreamSlot(signal) {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('aborted by signal'));
+  }
   if (_activeUpstream < MAX_CONCURRENT_UPSTREAM) {
     _activeUpstream++;
     return Promise.resolve();
   }
-  return new Promise(resolve => _upstreamQueue.push(resolve));
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      const idx = _upstreamQueue.indexOf(grant);
+      if (idx !== -1) _upstreamQueue.splice(idx, 1);
+      reject(new Error('aborted by signal'));
+    };
+    const grant = () => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    _upstreamQueue.push(grant);
+  });
 }
 function releaseUpstreamSlot() {
   if (_upstreamQueue.length > 0) {
@@ -269,7 +289,7 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
     : await assertSafeSidecarFetchUrl(url);
   if (isYahooFinanceHost(url.hostname)) await sidecarYahooGate();
   const holdsUpstreamSlot = !sidecarSelfFetchOrigins.has(url.origin);
-  if (holdsUpstreamSlot) await acquireUpstreamSlot();
+  if (holdsUpstreamSlot) await acquireUpstreamSlot(init?.signal);
   try {
     const mod = url.protocol === 'https:' ? https : http;
     const method = init?.method || (isRequest ? input.method : 'GET');
@@ -1558,6 +1578,7 @@ const cloudPreferredExact = new Set([
   '/api/news/v1/list-sent-alerts',
   '/api/news/v1/list-source-items',
   '/api/news/v1/summarize-article-cache',
+  '/api/news/v1/verify-claim-physical',
   '/api/research/v1/list-arxiv-papers',
   '/api/research/v1/list-hackernews-items',
   '/api/research/v1/list-trending-repos',
@@ -1594,6 +1615,12 @@ const cloudPreferredExact = new Set([
   '/api/trade/v1/list-comtrade-flows',
   '/api/v2/shipping/route-intelligence',
   '/api/webcam/v1/list-webcams',
+]);
+// Cloud-preferred routes whose server handler budget exceeds the default 3s proxy deadline.
+// Keep literal 13_000 (3s CLOUD_PROXY_TIMEOUT_MS cold session minting headroom + 10s proxy budget)
+// because tests evaluate the cloudPreferred slice standalone via vm.runInNewContext.
+const cloudPreferredTimeoutMs = new Map([
+  ['/api/news/v1/verify-claim-physical', 13_000],
 ]);
 // Route families whose EVERY handler only reads seed-owned Redis (#5906). The
 // sidecar never holds Upstash credentials (UPSTASH_* is not in
@@ -1839,7 +1866,13 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
     }
   }
   try {
-    const resp = await proxyToCloud(requestUrl, req, context);
+    const timeoutMs = cloudPreferredTimeoutMs.get(requestUrl.pathname);
+    const resp = await proxyToCloud(
+      requestUrl,
+      req,
+      context,
+      timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined,
+    );
     if (!resp.ok) {
       context.logger.warn(`${prefix} cloud returned ${resp.status} for ${requestUrl.pathname} ${timing()}`);
     }

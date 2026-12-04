@@ -429,7 +429,7 @@ describe('derived downstream fan-out', () => {
     );
     assert.deepEqual(
       multiFetch.map((row) => row.name).sort(),
-      ['get_airspace', 'get_country_brief'],
+      ['get_airspace', 'get_country_brief', 'verify_claim'],
       'the multi-fetch set drifted — add the new tool\'s _weight or fix the fan-out matcher',
     );
   });
