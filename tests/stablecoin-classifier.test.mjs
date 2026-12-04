@@ -33,7 +33,7 @@ const require = createRequire(import.meta.url);
 const { classifyStablecoin } = require('../shared/stablecoin-classifier.cjs');
 
 const { pegThresholds } = JSON.parse(
-  readFileSync(join(repoRoot, 'shared', 'stablecoins.json'), 'utf-8'),
+  readFileSync(join(repoRoot, 'scripts', 'shared', 'stablecoins.json'), 'utf-8'),
 );
 
 describe('classifyStablecoin — peg boundaries', () => {

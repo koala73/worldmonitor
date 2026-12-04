@@ -28,6 +28,8 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
+import { evalCommand } from './redis-lua.mjs';
+
 // Every Redis client in this process must miss production, whatever the shell exports.
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'replay';
@@ -56,7 +58,7 @@ const { ruleDropReason } = relayRequire('./notification-relay.cjs');
 ModuleWithLoad._load = originalLoad;
 const { buildClassifyCandidateMap } = relayRequire('./lib/digest-stale-gate.cjs');
 const storyKey = relayRequire('./lib/news-story-key.cjs');
-const NEWS_CATALOG = relayRequire('../shared/news-catalog.json');
+const NEWS_CATALOG = relayRequire('../scripts/shared/news-catalog.json');
 
 export type Label = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type Reach = 'realtime' | 'local' | 'none';
@@ -141,6 +143,7 @@ export class SortedSets {
   }
 
   run(command: unknown[]): unknown {
+    if (String(command[0]).toUpperCase() === 'EVAL') return evalCommand(command, (verb: string, args: string[]) => this.run([verb, ...args]));
     const [verb, key, ...args] = command.map(String) as [string, string, ...string[]];
     switch (verb.toUpperCase()) {
       case 'MULTI': case 'EXEC': return 'OK';
@@ -168,6 +171,10 @@ export class SortedSets {
       case 'ZMSCORE': {
         const set = this.sets.get(key);
         return args.map((member) => (set?.has(member) ? String(set.get(member)) : null));
+      }
+      case 'ZSCORE': {
+        const set = this.sets.get(key);
+        return set?.has(args[0]!) ? String(set.get(args[0]!)) : null;
       }
       case 'ZUNIONSTORE': {
         // ZUNIONSTORE dest numkeys key... AGGREGATE MAX, the only form the repeat check uses.
@@ -231,10 +238,14 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
   const published: Array<Record<string, any>> = [];
   const context = vm.createContext({
     require: relayRequire,
-    requireShared: (name: string) => relayRequire(`../shared/${name}`),
+    requireShared: (name: string) => {
+      try { return relayRequire(`../shared/${name}`); } catch { return relayRequire(`./shared/${name}`); }
+    },
     SAUDI_CIVIL_DEFENSE: relayRequire('./lib/saudi-civil-defense-alerts.cjs').SAUDI_CIVIL_DEFENSE,
     notifyPolicy: relayRequire('./lib/notification-publish-policy.cjs'),
     isRunningTally: relayRequire('../shared/running-tally.js').isRunningTally,
+    isLiveBlogTopicHeader: relayRequire('../shared/live-blog-topic.js').isLiveBlogTopicHeader,
+    isNonEventAlertHeadline: relayRequire('../shared/non-event-alert.js').isNonEventAlertHeadline,
     alertLatency: relayRequire('./lib/classify-digest-request.cjs').alertLatency,
     ...storyKey,
     upstashPipeline: store.pipeline,
@@ -332,7 +343,7 @@ export function recordedMatcher(incident: Incident) {
   const judge: Judge = async (systemPrompt, userPrompt) => {
     if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT) {
       const asked = parseRewritePrompt(userPrompt);
-      const record = incident.rewrites?.find((r) => sameTitle(r.candidate, asked.candidate)
+      const record = incident.rewrites?.find((r) => sameTitle(rewrite.judgedHeadline(r.candidate), asked.candidate)
         && r.earlier.length === asked.earlier.length && r.earlier.every((t, i) => sameTitle(t, asked.earlier[i]!)));
       if (!record) {
         missing.push(`repeat verdict for ${JSON.stringify(userPrompt)}`);

@@ -288,6 +288,21 @@ describe('unit-built-output nested dependency cache', () => {
     assert.ok(steps.indexOf(save) < steps.indexOf(proBuild));
   });
 
+  it('keys the trees on the inputs the Vercel build install marker hashes', async () => {
+    // scripts/install-nested-deps.mjs reuses a cached tree on Vercel when its
+    // marker matches. Its inputs and this cache key must stay the same set.
+    const { keyInputs, NESTED_WORKSPACES } = await import('../scripts/install-nested-deps.mjs');
+    const hashed = new Set<string>();
+    for (const workspace of NESTED_WORKSPACES) {
+      for (const file of keyInputs(workspace, root)) {
+        const rel = file.slice(root.length + 1).split('\\').join('/');
+        hashed.add(rel.startsWith('vendor/') ? 'vendor/**' : rel);
+      }
+    }
+    const ciInputs = [...restore.with.key.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    assert.deepEqual([...hashed].sort(), [...ciInputs].sort());
+  });
+
   it('keys the trees on every install input', () => {
     const key = restore.with.key;
     assert.match(key, /^built-output-deps-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node24-/);
@@ -319,13 +334,18 @@ describe('unit-built-output nested dependency cache', () => {
       'no unconditional nested install may remain');
   });
 
-  it('runs the same install and build build:pro runs, with install scripts off', () => {
+  it('runs the same install and build build:pro runs, with install scripts off', async () => {
     const scripts = JSON.parse(read(resolve(root, 'package.json'))).scripts;
     assert.equal(
       scripts['build:pro'],
-      'cross-env npm_config_allow_scripts= npm --prefix pro-test ci --prefer-offline && npm --prefix pro-test run build',
+      'node scripts/install-nested-deps.mjs pro-test && npm --prefix pro-test run build',
       'build:pro changed: mirror it in unit-built-output\'s /pro install and build steps, bump built-output-deps-vN, then update this string',
     );
+    // build:pro installs through install-nested-deps; its npm ci must be the
+    // command this job runs on a miss, with install scripts off in both.
+    const { installArgs } = await import('../scripts/install-nested-deps.mjs');
+    assert.equal(['npm', ...installArgs('pro-test')].join(' '), proInstall.run);
+    assert.match(read(resolve(root, 'scripts/install-nested-deps.mjs')), /npm_config_allow_scripts: ''/);
     assert.equal(proInstall.env?.npm_config_allow_scripts, '');
     assert.equal(
       scripts['ci:blog-site'],
@@ -493,6 +513,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/dashboard-cls.spec.ts',
   'e2e/dashboard-switcher.spec.ts',
   'e2e/dashboard-wide-layout.spec.ts',
+  'e2e/default-first-visit-layout.spec.ts',
   'e2e/desktop-bottom-zone.spec.ts',
   'e2e/displacement-panel-layout.spec.ts',
   'e2e/energy-crisis-filters.spec.ts',
@@ -621,6 +642,8 @@ const REQUIRED_DESKTOP_CONFIG_INPUTS = [
   'scripts/prefetch-appimage-tools.sh',
   'scripts/fetch-with-retry.sh',
   'scripts/sync-desktop-version.mjs',
+  'scripts/check-changelog-release.mjs',
+  'CHANGELOG.md',
   'scripts/check-desktop-build-env.mjs',
   'scripts/check-rust-security-floors.mjs',
   'scripts/bundle-node-runtime.mjs',
@@ -1482,14 +1505,16 @@ describe('CI workflow coverage', () => {
   it('stages the regenerated sitemap and software dates in the weekly pulse PR', () => {
     const pulseWorkflow = read(resolve(workflowsDir, 'crawlable-pulse-refresh.yml'));
     const openPrStep = workflowStepBlock(pulseWorkflow, 'Open the weekly pulse PR');
+    // Every tracked file the rebuild rewrote (sitemap, llms-full, llms.txt,
+    // teasers and both shared software dates), not a hand-kept list (#11629).
     assert.match(
       openPrStep,
-      /git\s+add\s+"\$snapshot_path"\s+public\/sitemap\.xml\s+public\/sitemap-main\.xml\s+public\/llms-full\.txt\s+pro-test\/src\/generated\/teasers\.json\s+pro-test\/welcome\.html\s+pro-test\/index\.html/,
-      'weekly pulse PRs must include the sitemap, llms-full corpus, and both shared software dates',
+      /git add "\$snapshot_path"\n\s+git add --update\n\s+git commit -m "chore\(corpus\): refresh/,
+      'weekly pulse PRs must carry every tracked file the rebuild rewrote',
     );
     assert.match(
       openPrStep,
-      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add public\/sitemap\.xml public\/sitemap-main\.xml\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n\s+git push/,
+      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add --update\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n[\s\S]*git status --porcelain[\s\S]*git push/,
       'publish the sitemap only after regenerating its dates from committed material sources',
     );
   });
@@ -2504,6 +2529,13 @@ describe('CI workflow coverage', () => {
       '0',
       'desktop_config must not trigger for an unrelated source file',
     );
+    for (const changelog of ['docs/changelog.mdx', 'docs/zh/changelog.mdx']) {
+      assert.equal(
+        evaluateDesktopConfigFilter(desktopConfigFilter, [changelog]),
+        '1',
+        `desktop_config must trigger for ${changelog}, which the release-heading check reads (#11511)`,
+      );
+    }
     for (const input of REQUIRED_DESKTOP_RUST_INPUTS) {
       assert.ok(
         desktopRustFilter.includes(workflowRegexNeedle(input)),
@@ -2550,6 +2582,21 @@ describe('CI workflow coverage', () => {
       'release workflow must verify the security floors of the lockfile it ships',
     );
     assert.doesNotMatch(releaseFloorStep, /^\s+continue-on-error:/m);
+    // A version bump must carry a dated changelog heading (#11511): the bump PR
+    // fails in desktop-config, and the release build fails through version:check.
+    const changelogStep = workflowStepBlock(testWorkflow, 'Changelog heading for the package.json version (#11511)');
+    assert.match(
+      changelogStep,
+      /^\s+run: node scripts\/check-changelog-release\.mjs\s*$/m,
+      'desktop-config job must run the changelog release-heading check',
+    );
+    assert.doesNotMatch(changelogStep, /^\s+continue-on-error:/m);
+    assert.match(
+      packageScripts['version:check'] ?? '',
+      /node scripts\/check-changelog-release\.mjs/,
+      'version:check, which the release build runs, must include the changelog release-heading check',
+    );
+    assert.match(desktopBuildWorkflow, /^\s+run: npm run version:check\s*$/m);
     assert.match(
       testJobBlock('desktop-rust'),
       /if: needs\.changes\.outputs\.desktop_rust == 'true'/,
@@ -3730,11 +3777,12 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     // the gates used to run one after another.
     const specs = [
       'e2e/pro-critical-css-cls.spec.ts',
+      'e2e/pro-enterprise-hero.spec.ts',
       'e2e/pro-mobile-overflow.spec.ts',
-      'e2e/pro-hero-animation.spec.ts',
       'e2e/pro-hero-lcp.spec.ts',
       'e2e/pro-pricing-anchor.spec.ts',
       'e2e/pro-pricing-cta-reach.spec.ts',
+      'e2e/pro-pricing-price-fit.spec.ts',
       'e2e/panel-gate-analytics.spec.ts',
       'e2e/welcome-nav-fit.spec.ts',
     ];
@@ -3743,7 +3791,7 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     assert.match(script, / --project=chromium$/);
     assert.deepEqual(script.match(/e2e\/[\w-]+\.spec\.ts/g), specs);
     for (const spec of specs) assert.ok(existsSync(resolve(root, spec)), `${spec} must exist`);
-    for (const single of ['pro-cls', 'pro-overflow', 'pro-hero', 'pro-lcp', 'pro-anchor']) {
+    for (const single of ['pro-cls', 'pro-overflow', 'pro-lcp', 'pro-anchor']) {
       assert.ok(!flat.some((step) => step.run?.includes(`test:e2e:${single}`)), `test:e2e:${single} must run via test:e2e:pro-gates`);
     }
   });

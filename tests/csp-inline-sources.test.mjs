@@ -61,6 +61,10 @@ const siteCsp = cspRules.find((rule) => rule.source.startsWith('/((?!docs|embed'
 const scriptSrc = tokens(siteCsp, 'script-src');
 
 const SCRIPT_TAG = /<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi;
+const STYLE_TAG = /<style\b[^>]*>[\s\S]*?<\/style[^>]*>/gi;
+const EMAIL_OFF_BLOCK = /<!--\s*email_off\s*-->[\s\S]*?<!--\s*\/email_off\s*-->/gi;
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const CLOUDFLARE_OBFUSCATED_EMAIL = /\bmailto:|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/gi;
 const JAVASCRIPT_URL = /\b(?:href|src|action)\s*=\s*["']?\s*javascript:/gi;
 // A tag, then whole attributes (quoted values are skipped, so text such as
 // aria-label="turn on x=1" is not read as a handler), then an on* attribute.
@@ -81,6 +85,22 @@ function servedSources() {
 }
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+
+// Cloudflare Email Address Obfuscation rewrites literal emails and mailto: links
+// in HTML into __cf_email__ spans and injects a nonceless /cdn-cgi/scripts/.../email-decode.min.js
+// script before </body>. Under 'strict-dynamic', Chrome blocks that script,
+// logs a console error + DevTools Issue, and drops Lighthouse Best Practices (100 -> 92).
+const blankPreservingLines = (match) => match.replace(/[^\n]/g, ' ');
+function unguardedEmailsInHtml(file, html) {
+  const scannable = html
+    .replace(EMAIL_OFF_BLOCK, blankPreservingLines)
+    .replace(SCRIPT_TAG, blankPreservingLines)
+    .replace(STYLE_TAG, blankPreservingLines)
+    .replace(HTML_COMMENT, blankPreservingLines);
+  return [...scannable.matchAll(CLOUDFLARE_OBFUSCATED_EMAIL)].map(
+    (m) => `${file}:${lineOf(html, m.index)} raw email/mailto "${m[0]}" triggers Cloudflare email-decode.min.js (blocked by strict-dynamic CSP)`,
+  );
+}
 
 function blockedMarkup(file, text) {
   const failures = [];
@@ -110,6 +130,13 @@ describe('inline handler and javascript: URL detection', () => {
     assert.equal([...'<a href="javascript:history.back()">'.matchAll(JAVASCRIPT_URL)].length, 1);
     assert.equal([...'<a HREF=javascript:void(0)>'.matchAll(JAVASCRIPT_URL)].length, 1);
     assert.equal([...'<a href="/docs/javascript:guide">'.matchAll(JAVASCRIPT_URL)].length, 0);
+  });
+  it('finds raw emails and mailto: links in HTML while ignoring script/style/email_off/handles', () => {
+    assert.equal(unguardedEmailsInHtml('a.html', '<h3>contact enterprise@worldmonitor.app</h3>').length, 1);
+    assert.equal(unguardedEmailsInHtml('a.html', '<a href="mailto:support@worldmonitor.app">mail</a>').length, 2);
+    assert.equal(unguardedEmailsInHtml('a.html', '<script type="application/ld+json">{"email":"support@worldmonitor.app"}</script>').length, 0);
+    assert.equal(unguardedEmailsInHtml('a.html', '<!--email_off-->enterprise@worldmonitor.app<!--/email_off-->').length, 0);
+    assert.equal(unguardedEmailsInHtml('a.html', '<meta name="twitter:site" content="@worldmonitorai" />').length, 0);
   });
 });
 
@@ -154,6 +181,19 @@ describe('served HTML runs under the site-wide CSP', () => {
       failures.push(...blockedMarkup(file, readFileSync(new URL(file, ROOT), 'utf8')));
     }
     assert.deepEqual(failures, [], `blocked by the site-wide CSP:\n  ${failures.join('\n  ')}`);
+  });
+
+  it('no served HTML or HTML-rendering handler contains raw emails or mailto: links that trigger Cloudflare email-decode.min.js', async () => {
+    const failures = [];
+    for (const file of [...servedSources(), ...PRO_SOURCES]) {
+      const text = readFileSync(new URL(file, ROOT), 'utf8');
+      if (!file.endsWith('.html') && !/<!doctype\s+html\b/i.test(text)) continue;
+      failures.push(...unguardedEmailsInHtml(file, text));
+    }
+    for (const page of ROUTE_PAGES) {
+      failures.push(...unguardedEmailsInHtml(page.name, await page.render()));
+    }
+    assert.deepEqual(failures, [], `would inject nonceless Cloudflare email-decode.min.js under strict-dynamic:\n  ${failures.join('\n  ')}`);
   });
 });
 

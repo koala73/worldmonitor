@@ -65,6 +65,7 @@ function cleanupWindow(): void {
 
 const FUNNEL_EVENTS = [
   'mission-picker-shown',
+  'mission-picker-dismissed',
   'mission-selected',
   'panel-viewed',
   'pro-preview-viewed',
@@ -158,12 +159,35 @@ describe('funnel context fields', () => {
 
     analytics.trackPanelView('cii');
     analytics.trackMissionPickerShown('manual', 'mobile');
+    analytics.trackMissionPickerDismissed('auto', 'mobile', 'outside');
     analytics.trackMissionSelected('crisis-desk');
 
     for (const call of calls) {
       assert.equal(typeof call.data!.variant, 'string', `${call.name} missing variant`);
       assert.equal(call.data!.deviceClass, 'mobile', `${call.name} wrong deviceClass`);
     }
+  });
+
+  it('mission-picker-dismissed records trigger, surface, reason, and funnel context', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const { calls } = installWindow({ innerWidth: 390 });
+    analytics.resetMissionFunnelAnalyticsForTesting();
+
+    for (const reason of ['close', 'escape', 'outside', 'keep-default'] as const) {
+      analytics.trackMissionPickerDismissed('auto', 'mobile', reason);
+    }
+
+    const dismissed = calls.filter((c) => c.name === 'mission-picker-dismissed');
+    assert.equal(dismissed.length, 4);
+    assert.deepEqual(
+      dismissed.map((c) => c.data!.reason),
+      ['close', 'escape', 'outside', 'keep-default'],
+    );
+    assert.equal(dismissed[0]!.data!.trigger, 'auto');
+    assert.equal(dismissed[0]!.data!.surface, 'mobile');
+    assert.equal(dismissed[0]!.data!.deviceClass, 'mobile');
+    assert.equal(typeof dismissed[0]!.data!.variant, 'string');
   });
 
   it('classifies device by the shared mobile breakpoint', async () => {
@@ -175,13 +199,13 @@ describe('funnel context fields', () => {
     assert.equal(calls[0]!.data!.deviceClass, 'desktop');
   });
 
-  it('keeps the analytics breakpoint literal in sync with MOBILE_BREAKPOINT_PX', () => {
+  it('shares MOBILE_BREAKPOINT_PX with src/utils/breakpoints', () => {
     const analytics = read('src/services/analytics.ts');
     const utils = read('src/utils/index.ts');
-    const analyticsBp = analytics.match(/MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = (\d+)/)?.[1];
-    const utilsBp = utils.match(/MOBILE_BREAKPOINT_PX = (\d+)/)?.[1];
-    assert.ok(analyticsBp && utilsBp, 'breakpoint constants not found');
-    assert.equal(analyticsBp, utilsBp, 'analytics deviceClass breakpoint drifted from MOBILE_BREAKPOINT_PX');
+    const breakpoints = read('src/utils/breakpoints.ts');
+    assert.match(breakpoints, /export const MOBILE_BREAKPOINT_PX = 768;/);
+    assert.match(analytics, /import \{ MOBILE_BREAKPOINT_PX \} from ['"]\.\.\/utils\/breakpoints['"]/);
+    assert.match(utils, /import \{ MOBILE_BREAKPOINT_PX \} from ['"]\.\/breakpoints['"]/);
   });
 });
 
@@ -281,9 +305,10 @@ describe('closed-vocabulary bucketing', () => {
     for (const id of analyticsIds) {
       assert.ok(catalogIds.has(id as never), `analytics keeps dropped mission id '${id}'`);
     }
+    assert.equal(presets.MISSION_PRESET_STORAGE_KEY, domain.MISSION_PRESET_STORAGE_KEY);
     const src = read('src/services/analytics.ts');
-    assert.ok(src.includes(`MISSION_PRESET_STORAGE_KEY = '${presets.MISSION_PRESET_STORAGE_KEY}'`),
-      'analytics mission storage key drifted from mission-presets');
+    assert.match(src, /MISSION_PRESET_STORAGE_KEY[\s\S]*?from ['"]\.\.\/\.\.\/shared\/mission-domain['"]/,
+      'analytics must import MISSION_PRESET_STORAGE_KEY from shared/mission-domain');
   });
 
   it('passes every real panel key in the catalog through the structural guard unchanged', async () => {

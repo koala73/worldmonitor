@@ -1,0 +1,361 @@
+import { describe, expect, test } from "vitest";
+import { fetchClerkDailySignups } from "../readouts/adapters/clerk";
+import { fetchSeoSnapshots, snapshotTuesdayFor } from "../readouts/adapters/gscSnapshot";
+import { normalizeFeedText, sliceUtcDays } from "../readouts/adapters/index";
+import {
+  PRECLASSIFIER_STATUS_PREFIX,
+  PRECLASSIFIER_SUMMARY_PREFIX,
+  fetchPreclassifierWindow,
+  fetchScoreLogWindow,
+} from "../readouts/adapters/redisShadow";
+import { fetchUmamiDailyEvents } from "../readouts/adapters/umami";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("metric adapters", () => {
+  test("sliceUtcDays produces exact 15 non-overlapping slices for partial-start 14d window", () => {
+    const start = Date.parse("2026-11-30T04:21:00Z");
+    const end = start + 14 * DAY_MS;
+    const slices = sliceUtcDays(start, end);
+    expect(slices.length).toBe(15);
+    expect(slices[0]).toEqual({
+      day: "2026-11-30",
+      startMs: start,
+      endMs: Date.parse("2026-12-01T00:00:00Z"),
+      isFullDay: false,
+    });
+    expect(slices[1]?.isFullDay).toBe(true);
+    expect(slices[14]).toEqual({
+      day: "2026-12-14",
+      startMs: Date.parse("2026-12-14T00:00:00Z"),
+      endMs: end,
+      isFullDay: false,
+    });
+    for (let i = 1; i < slices.length; i++) {
+      expect(slices[i]!.startMs).toBe(slices[i - 1]!.endMs);
+    }
+  });
+
+  test("umami adapter retries HTTP 524 once, fails all-or-nothing with zero token/partial leak, never retries 4xx, and retries mid-body stream errors", async () => {
+    const start = Date.parse("2026-12-01T00:00:00Z");
+    const end = Date.parse("2026-12-03T00:00:00Z");
+
+    // 1. HTTP 524 on day 2 retries once then fails all-or-nothing
+    const calls524: string[] = [];
+    const res524 = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["sign-up-escape-shown"],
+      username: "viewer",
+      password: "secret-password-xyz",
+      fetchImpl: async (url) => {
+        calls524.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "umami-secret-jwt-token" }), { status: 200 });
+        }
+        if (url.includes(`startAt=${start}`)) {
+          return new Response(JSON.stringify([{ x: "sign-up-escape-shown", y: 12 }]), { status: 200 });
+        }
+        return new Response("Cloudflare 524 origin timeout Bearer umami-secret-jwt-token", { status: 524 });
+      },
+    });
+    expect(res524.value).toBeNull();
+    expect(res524.error).toMatchObject({ code: "http_524", status: 524, retryable: true });
+    expect(res524.error?.message).not.toContain("umami-secret-jwt-token");
+    expect(res524.error?.message).not.toContain("secret-password-xyz");
+    // 1 login + 1 day1 + 2 attempts on day2
+    expect(calls524.length).toBe(4);
+
+    // 2. HTTP 401 fails on attempt 1 with zero retries and omits body
+    let calls401 = 0;
+    const res401 = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: start + DAY_MS,
+      eventNames: ["sign-up-escape-shown"],
+      username: "viewer",
+      password: "bad",
+      fetchImpl: async () => {
+        calls401++;
+        return new Response("SECRET_ECHO_BODY", { status: 401 });
+      },
+    });
+    expect(calls401).toBe(1);
+    expect(res401.value).toBeNull();
+    expect(res401.error).toMatchObject({ code: "http_401", status: 401, retryable: false });
+    expect(res401.error?.message).not.toContain("SECRET_ECHO_BODY");
+
+    // 3. Mid-body stream failure after HTTP 200 retries once and succeeds, using inclusive endAt - 1
+    let metricsAttempts = 0;
+    const seenUrls: string[] = [];
+    const resMidBody = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: start + DAY_MS,
+      eventNames: ["sign-up-escape-shown"],
+      includeSurfaceSplit: true,
+      username: "viewer",
+      password: "ok",
+      fetchImpl: async (url) => {
+        seenUrls.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/metrics")) {
+          metricsAttempts++;
+          if (metricsAttempts === 1) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => {
+                throw new Error("premature close");
+              },
+            } as unknown as Response;
+          }
+          return new Response(JSON.stringify([{ x: "sign-up-escape-shown", y: 5 }]), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ value: "dashboard", total: 3 }, { value: "pro-page", total: 2 }]), {
+          status: 200,
+        });
+      },
+    });
+    expect(resMidBody.error).toBeNull();
+    expect(metricsAttempts).toBe(2);
+    expect(resMidBody.value?.totals["sign-up-escape-shown"]).toBe(5);
+    expect(resMidBody.value?.totalsBySurface["sign-up-escape-shown"]).toEqual({ dashboard: 3, proPage: 2 });
+    const metricsUrl = seenUrls.find((u) => u.includes("/metrics"))!;
+    expect(metricsUrl).toContain(`startAt=${start}&endAt=${start + DAY_MS - 1}`);
+  });
+
+  test("clerk adapter uses exclusive created_at_after = start - 1 and separates full UTC days", async () => {
+    const start = Date.parse("2026-11-30T04:21:00Z");
+    const end = Date.parse("2026-12-02T00:00:00Z");
+    const seenUrls: string[] = [];
+
+    const res = await fetchClerkDailySignups({
+      windowStartMs: start,
+      windowEndMs: end,
+      secretKey: "sk_test_123",
+      fetchImpl: async (url) => {
+        seenUrls.push(url);
+        const count = url.includes(`created_at_after=${start - 1}`) ? 40 : 120;
+        return new Response(JSON.stringify({ total_count: count }), { status: 200 });
+      },
+    });
+
+    expect(res.error).toBeNull();
+    expect(seenUrls).toEqual([
+      `https://api.clerk.com/v1/users/count?created_at_after=${start - 1}&created_at_before=${Date.parse("2026-12-01T00:00:00Z")}`,
+      `https://api.clerk.com/v1/users/count?created_at_after=${Date.parse("2026-12-01T00:00:00Z") - 1}&created_at_before=${end}`,
+    ]);
+    expect(res.value?.totalAccounts).toBe(160);
+    expect(res.value?.fullDaysCount).toBe(1);
+    expect(res.value?.fullDaysAccounts).toBe(120);
+  });
+
+  test("redisShadow reads exclusive upper bounds, detects truncation, counts malformed rows, strips bidi/control chars, and reads failure sentinels", async () => {
+    const winStart = Date.parse("2026-12-01T00:00:00Z");
+    const winEnd = winStart + 2 * DAY_MS;
+    const pipelineBodies: string[][][] = [];
+
+    const scoreRes = await fetchScoreLogWindow({
+      windowStartMs: winStart,
+      windowEndMs: winEnd,
+      maxRowsPerDay: 2,
+      redisUrl: "https://redis.test",
+      redisToken: "tok",
+      fetchImpl: async (_url, init) => {
+        const cmds = JSON.parse(String(init?.body)) as string[][];
+        pipelineBodies.push(cmds);
+        if (pipelineBodies.length === 1) {
+          // 3 rows > maxRowsPerDay(2) -> triggers truncation
+          return new Response(
+            JSON.stringify([
+              {
+                result: [
+                  JSON.stringify({
+                    ts: winStart + 1000,
+                    publishedAt: winStart,
+                    title: "Breaking\u202E\u0007 alert\nline",
+                    source: "Reuters\u200B",
+                    importanceScore: 85,
+                    severity: "critical",
+                    outcome: { sent: 10 },
+                  }),
+                  "{not-json",
+                  JSON.stringify({ ts: winStart + 2000, title: "overflow", outcome: { sent: 1 } }),
+                ],
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([{ result: [] }]), { status: 200 });
+      },
+    });
+
+    expect(scoreRes.error).toBeNull();
+    expect(pipelineBodies[0]![0]).toEqual([
+      "ZRANGEBYSCORE",
+      "shadow:score-log:v5",
+      String(winStart),
+      `(${winStart + DAY_MS}`,
+      "LIMIT",
+      "0",
+      "3",
+    ]);
+    expect(scoreRes.value?.truncated).toBe(true);
+    expect(scoreRes.value?.malformedRows).toBe(1);
+    expect(scoreRes.value?.rows.length).toBe(1);
+    expect(scoreRes.value?.rows[0]?.title).toBe("Breaking alert line");
+    expect(scoreRes.value?.rows[0]?.source).toBe("Reuters");
+    expect(normalizeFeedText("a\u202Eb\u2028c")).toBe("a b c");
+
+    // Preclassifier window reads summaries + failure sentinels in one pipeline call
+    const preRes = await fetchPreclassifierWindow({
+      days: ["2026-11-30", "2026-12-01"],
+      redisUrl: "https://redis.test",
+      redisToken: "tok",
+      fetchImpl: async (_url, init) => {
+        const cmds = JSON.parse(String(init?.body)) as string[][];
+        expect(cmds[0]).toEqual([
+          "MGET",
+          `${PRECLASSIFIER_SUMMARY_PREFIX}2026-11-30`,
+          `${PRECLASSIFIER_SUMMARY_PREFIX}2026-12-01`,
+        ]);
+        expect(cmds[1]).toEqual([
+          "MGET",
+          `${PRECLASSIFIER_STATUS_PREFIX}2026-11-30`,
+          `${PRECLASSIFIER_STATUS_PREFIX}2026-12-01`,
+        ]);
+        return new Response(
+          JSON.stringify([
+            { result: [null, null] },
+            {
+              result: [
+                JSON.stringify({
+                  v: 1,
+                  day: "2026-11-30",
+                  status: "failed",
+                  reason: "audit exited 1",
+                  runUrl: "https://github.com/koala73/worldmonitor/actions/runs/1",
+                  failedAt: winStart,
+                }),
+                null,
+              ],
+            },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+    expect(preRes.error).toBeNull();
+    expect(preRes.value?.failureSentinelsByDay["2026-11-30"]?.status).toBe("failed");
+    expect(preRes.value?.failureSentinelsByDay["2026-12-01"]).toBeNull();
+  });
+
+  test("gscSnapshot distinguishes 404 missing vs 503 unavailable vs invalid JSON and resolves Tuesday dates", async () => {
+    expect(snapshotTuesdayFor(Date.parse("2026-12-08T14:35:00Z"))).toBe("2026-12-08");
+    expect(snapshotTuesdayFor(Date.parse("2026-12-10T14:35:00Z"))).toBe("2026-12-08");
+    expect(snapshotTuesdayFor(Date.parse("2026-12-07T14:35:00Z"))).toBe("2026-12-01");
+
+    const res = await fetchSeoSnapshots({
+      snapshotDate: "2026-12-08",
+      fetchImpl: async (url) => {
+        if (url.includes("/gsc/")) return new Response("not found", { status: 404 });
+        if (url.includes("/answerrank/2026-12-08")) return new Response("bad", { status: 503 });
+        if (url.includes("/umami/")) return new Response("{bad-json", { status: 200 });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    expect(res.error).toBeNull();
+    expect(res.value?.gsc).toEqual({ state: "missing", reason: "not on main" });
+    expect(res.value?.answerrank).toEqual({ state: "unavailable", reason: "HTTP 503" });
+    expect(res.value?.umami).toEqual({ state: "unavailable", reason: "invalid JSON" });
+    expect(res.value?.freeze).toEqual({ state: "ok", data: { ok: true } });
+  });
+
+  test("tight budgetMs returns structured deadline_exceeded before overrunning", async () => {
+    const res = await fetchClerkDailySignups({
+      windowStartMs: Date.parse("2026-12-01T00:00:00Z"),
+      windowEndMs: Date.parse("2026-12-02T00:00:00Z"),
+      secretKey: "sk_test",
+      budgetMs: -10,
+      now: Date.now(),
+      fetchImpl: async () => new Response(JSON.stringify({ total_count: 1 }), { status: 200 }),
+    });
+    expect(res.value).toBeNull();
+    expect(res.error?.code).toBe("deadline_exceeded");
+  });
+
+  test("umami rejects malformed non-numeric event counts instead of coercing to zero (#4)", async () => {
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: Date.parse("2026-12-05T00:00:00Z"),
+      windowEndMs: Date.parse("2026-12-06T00:00:00Z"),
+      eventNames: ["sign-up-escape-shown", "sign-up-escape-clicked"],
+      username: "viewer",
+      password: "secret-password",
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ x: "sign-up-escape-shown", y: null }]), { status: 200 });
+      },
+    });
+    expect(res.value).toBeNull();
+    expect(res.error?.code).toBe("unexpected_shape");
+    expect(res.error?.message).toContain("sign-up-escape-shown");
+  });
+
+  test("all HTTP adapters anchor execution deadlines to wall clock, not logical params.now", async () => {
+    const pastNow = Date.parse("2025-01-01T14:35:00Z");
+
+    const umami = await fetchUmamiDailyEvents({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      eventNames: ["sign-up-escape-shown"],
+      username: "viewer",
+      password: "secret",
+      now: pastNow,
+      fetchImpl: async (url) =>
+        url.endsWith("/api/auth/login")
+          ? new Response(JSON.stringify({ token: "jwt" }), { status: 200 })
+          : new Response(JSON.stringify([]), { status: 200 }),
+    });
+    expect(umami.error).toBeNull();
+
+    const clerk = await fetchClerkDailySignups({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      secretKey: "sk_test",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify({ total_count: 3 }), { status: 200 }),
+    });
+    expect(clerk.error).toBeNull();
+
+    const seo = await fetchSeoSnapshots({
+      snapshotDate: "2024-12-31",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    });
+    expect(seo.error).toBeNull();
+
+    const scoreLog = await fetchScoreLogWindow({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      redisUrl: "https://redis.test",
+      redisToken: "rtok",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify([{ result: [] }]), { status: 200 }),
+    });
+    expect(scoreLog.error).toBeNull();
+
+    const preclassifier = await fetchPreclassifierWindow({
+      days: ["2025-01-01"],
+      redisUrl: "https://redis.test",
+      redisToken: "rtok",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify([{ result: [null] }, { result: [null] }]), { status: 200 }),
+    });
+    expect(preclassifier.error).toBeNull();
+  });
+});

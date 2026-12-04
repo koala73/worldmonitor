@@ -150,6 +150,36 @@ function group(metrics, searchedAnswers = null) {
 }
 
 /**
+ * Per-question counts across every variant, from answerrank's `queries`
+ * scores, in question order. Null when the run did not score per question.
+ * The question text comes from the committed inputs, never the run.
+ */
+function questionCounts(rows, questions) {
+  if (!Array.isArray(rows)) return null;
+  const known = new Map(questions.map((question) => [question.id, question.query]));
+  const byId = new Map();
+  for (const row of rows) {
+    invariant(known.has(row?.qid), `scores.json scores question ${row?.qid}, which the committed inputs do not have`);
+    invariant(isCount(row.n) && row.n > 0 && isCount(row.named) && isCount(row.top) && row.named <= row.n && row.top <= row.named,
+      `scores.json has invalid counts for question ${row.qid}`);
+    byId.set(row.qid, { id: row.qid, query: known.get(row.qid), answers: row.n, mentions: row.named, topPicks: row.top });
+  }
+  return questions.filter((question) => byId.has(question.id)).map((question) => byId.get(question.id));
+}
+
+/**
+ * answerrank counts each question over the same scored answers as the overall
+ * rates, so the question counts must add up to the overall ones exactly.
+ */
+function assertQuestionTotals(byQuestion, overall) {
+  if (!byQuestion) return;
+  for (const [key, label] of [['answers', 'answers'], ['mentions', 'mentions'], ['topPicks', 'top picks']]) {
+    const sum = byQuestion.reduce((total, row) => total + row[key], 0);
+    invariant(sum === overall[key], `the per-question ${label} add up to ${sum} but overall has ${overall[key]}`);
+  }
+}
+
+/**
  * The snapshot for one finished answerrank run directory. `answers.jsonl`
  * gives the planned answers per variant. `scores.json` gives the judged
  * metrics, which answerrank computes only over answers that neither failed
@@ -211,6 +241,8 @@ export function buildSnapshot({ runDir, date, observedAt, digest, revision = nul
   invariant(answerCounts.unscored >= 0, `scores.json has ${answerCounts.scored} scored answers but answers.jsonl plans only ${answerCounts.planned}`);
   const overall = group(scores.overall, Object.values(searchedByVariant).reduce((sum, value) => sum + value, 0));
   assertTotals(overall, byVariant);
+  const byQuestion = questionCounts(scores.queries, queries);
+  assertQuestionTotals(byQuestion, overall);
   const { status, reason } = answerStatus(answerCounts);
   const spendUsd = Object.fromEntries(Object.entries(spend).map(([key, value]) => [key, Number(value.toFixed(4))]));
   spendUsd.total = Number(Object.values(spend).reduce((sum, value) => sum + value, 0).toFixed(4));
@@ -231,6 +263,7 @@ export function buildSnapshot({ runDir, date, observedAt, digest, revision = nul
     answers: answerCounts,
     overall,
     byVariant,
+    byQuestion,
     spendUsd,
   };
 }
@@ -275,7 +308,7 @@ function acceptGroup(raw, where) {
  * comparison and the markdown are then made here, so nothing from the other
  * job reaches the repository or a PR or issue body unchecked.
  */
-export function acceptSnapshot(raw, { date, digest, revision, config, questions }) {
+export function acceptSnapshot(raw, { date, digest, revision, config, questions, questionList = null }) {
   invariant(raw && typeof raw === 'object', 'the snapshot is not an object');
   invariant(raw.schemaVersion === SCHEMA_VERSION, `schemaVersion is not ${SCHEMA_VERSION}`);
   invariant(raw.date === date, `date is not ${date}`);
@@ -319,6 +352,16 @@ export function acceptSnapshot(raw, { date, digest, revision, config, questions 
     'spendUsd is not a map of amounts',
   );
   const { status, reason } = answerStatus(answers);
+  let byQuestion = null;
+  if (raw.byQuestion !== undefined && raw.byQuestion !== null) {
+    invariant(Array.isArray(questionList), 'byQuestion needs the committed question list');
+    invariant(Array.isArray(raw.byQuestion), 'byQuestion is not a list');
+    const perQuestion = labels.length * config.repetitions;
+    byQuestion = questionCounts(raw.byQuestion.map((row) => ({ qid: row?.id, n: row?.answers, named: row?.mentions, top: row?.topPicks })), questionList);
+    invariant(byQuestion.length === raw.byQuestion.length, 'byQuestion repeats a question');
+    for (const row of byQuestion) invariant(row.answers <= perQuestion, `byQuestion.${row.id} has more than the ${perQuestion} answers the design asks for`);
+    assertQuestionTotals(byQuestion, overall);
+  }
   return {
     schemaVersion: SCHEMA_VERSION,
     date,
@@ -331,6 +374,7 @@ export function acceptSnapshot(raw, { date, digest, revision, config, questions 
     answers,
     overall,
     byVariant,
+    byQuestion,
     spendUsd: Object.fromEntries(Object.entries(spend)),
   };
 }
@@ -472,6 +516,16 @@ export function renderMarkdown(snapshot, comparison, earlier) {
       `| ${label} | ${g.answers} | ${g.mentions} (${pct(rate(g.mentions, g.answers))}) | ${g.topPicks} | ${g.webAnswers > 0 ? `${g.searchedAnswers} of ${g.webAnswers}` : 'n/a'} | ${g.webAnswers > 0 ? `${g.citations} of ${g.webAnswers}` : 'n/a'} | ${g.aeoScore} |`
     )),
   );
+  if (snapshot.byQuestion?.length) {
+    lines.push(
+      '',
+      '## By question',
+      '',
+      '| Question | Answers | Named | Top pick |',
+      '|---|---:|---:|---:|',
+      ...snapshot.byQuestion.map((q) => `| ${q.id}: ${q.query.replace(/\|/g, '\\|')} | ${q.answers} | ${q.mentions} | ${q.topPicks} |`),
+    );
+  }
   if (snapshot.answers.unscored > 0) {
     lines.push('', `${snapshot.answers.unscored} of ${snapshot.answers.planned} planned answers were not scored (the answer or its judgment failed) and are excluded: ${Object.entries(snapshot.answers.unscoredByVariant).map(([label, count]) => `${label} ${count}`).join(', ')}.`);
   }
@@ -552,13 +606,15 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
   const inputsDir = join(dir, 'inputs');
   const digest = inputsDigest(Object.fromEntries(INPUT_FILES.map((name) => [name, readFileSync(join(inputsDir, name), 'utf8')])));
   const config = YAML.parse(readFileSync(join(inputsDir, 'config.yaml'), 'utf8'));
+  const questionList = readJson(join(inputsDir, 'queries.json'));
   const snapshot = options.accept
     ? acceptSnapshot(readJson(resolve(options.accept)), {
       date,
       digest,
       revision: env.ANSWERRANK_REVISION,
       config,
-      questions: readJson(join(inputsDir, 'queries.json')).length,
+      questions: questionList.length,
+      questionList,
     })
     : collectSnapshot({ options, env, now, spawn, date, digest, inputsDir, config });
   return writeSnapshot({ snapshot, dir, date, env, log, stdout: options.stdout });

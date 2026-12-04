@@ -7,7 +7,7 @@ import { aviationHandler } from '../server/worldmonitor/aviation/v1/handler.ts';
 import { createDomainGateway, serverOptions } from '../server/gateway.ts';
 import { __resetRateLimitForTest } from '../server/_shared/rate-limit.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
-import { readLimiterRequest } from './helpers/upstash-limiter-wire.mjs';
+import { readLimiterRequest, isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 import { decodeTfs, loadGoogleFlightsRelay, pageFixture, relayTransport, resultsPage } from './helpers/google-flights-page.mts';
 import { issueSessionToken } from '../api/_session.js';
 import { RpcValidationError, assertToolFetchOk } from '../api/mcp/billing-denial.ts';
@@ -132,7 +132,7 @@ test('cloud policy sends10/min to Redis and rejects the11th request', async () =
     const commands = init?.body ? JSON.parse(String(init.body)) : [];
     if (!Array.isArray(commands[0])) return response;
     const result = await response.json();
-    for (let i = 0; i < commands.length; i++) if (String(commands[i][0]).toUpperCase() === 'EVALSHA') result[i] = { result: [10 - ++admitted, 10] };
+    for (let i = 0; i < commands.length; i++) if (isLimiterCommand(commands[i])) result[i] = { result: [10 - ++admitted, 10] };
     return Response.json(result);
   }) as typeof fetch;
   for (let i = 0; i < 10; i++) assert.equal((await gateway(request())).status, 200);
@@ -204,7 +204,7 @@ async function installMcpFixture(outage = false) {
     if (!Array.isArray(commands[0])) return transport(input, init);
     if (commands.some((command: string[]) => String(command[1]).startsWith('internal-mcp-replay:'))) return Response.json(commands.map(() => ({ result: 'OK' })));
     wire.push({ init });
-    if (commands.some((command: string[]) => command[0].toUpperCase() === 'EVALSHA')) {
+    if (commands.some((command: string[]) => isLimiterCommand(command))) {
       if (outage) throw new Error('Synthetic endpoint limiter outage');
       return Response.json(commands.map(() => ({ result: [10 - ++admissions, 10] })));
     }

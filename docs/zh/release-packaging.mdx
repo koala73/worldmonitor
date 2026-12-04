@@ -48,7 +48,7 @@ env | grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)='
 
 ## 打包命令
 
-打包前，先執行一次 `nvm install "$(cat scripts/bundled-node-version)"` 安裝指定 runtime。repository build 本身仍使用 Node.js 24；只把 bundled-runtime 複製步驟指向該安裝，例如 `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`。打包器只複製已安裝的 runtime，不會下載 Node。
+打包前，先执行一次 `nvm install "$(cat scripts/bundled-node-version)"` 安装指定 runtime。仓库 build 本身仍使用 Node.js 24；只把 bundled-runtime 复制步骤指向该安装，例如 `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`。打包器只复制已安装的 runtime，不会下载 Node。
 
 查看脚本用法/帮助：
 

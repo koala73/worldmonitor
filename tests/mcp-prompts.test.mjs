@@ -86,6 +86,7 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
     const expectedNames = [
       'country-view', 'country-briefing', 'energy-shock-watch', 'market-open-prep',
       'conflict-pulse', 'route-risk-check', 'freshness-audit', 'trade-exposure-check',
+      'investigate-anomaly',
     ];
     assert.equal(body.result.prompts.length, expectedNames.length, `Expected ${expectedNames.length} prompts, got ${body.result.prompts.length}`);
     const actualNames = body.result.prompts.map((p) => p.name);
@@ -602,6 +603,48 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
       cached_at: '2026-08-27T00:00:00.000Z',
       stale: false,
       data: { insights: { topStories: [{ primaryTitle: 'Market alert', primarySource: 'Wire', isAlert: true }] } },
+    }),
+    get_investigation: () => ({
+      investigation: {
+        investigationId: 'inv-suez-ais-2026',
+        title: 'Suez northbound tanker queue divergence',
+        status: 'active',
+        domain: 'maritime',
+        forecastProbability: 0.68,
+        tripwireDeadline: 1796126400000,
+      },
+      tripwire: {
+        investigationId: 'inv-suez-ais-2026',
+        status: 'armed',
+        deadlineAt: 1796126400000,
+        condition: 'Dark AIS transits stay above 30 for 72h.',
+      },
+      sensor: {
+        sensorId: 'suez-berth-queue',
+        sourceDomain: 'feeds.example.org',
+        status: 'active',
+        pollIntervalMin: 30,
+      },
+      voteTallies: {
+        humanSignal: 4,
+        humanSlop: 1,
+        agentSignal: 1,
+        agentSlop: 0,
+      },
+      dataAvailable: true,
+    }),
+    list_investigations: () => ({
+      investigations: [
+        {
+          investigationId: 'inv-suez-ais-2026',
+          title: 'Suez northbound tanker queue divergence',
+          status: 'active',
+          domain: 'maritime',
+          forecastProbability: 0.68,
+          tripwireDeadline: 1796126400000,
+        },
+      ],
+      dataAvailable: true,
     }),
   };
 

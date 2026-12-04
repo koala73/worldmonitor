@@ -149,15 +149,8 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
   // fails for NEW drift, not historic drift. This set should SHRINK over time
   // as feeds get reconciled — not grow.
   const KNOWN_DRIFTS = new Set([
-    'The National',
     'CSIS',
-    'South China Morning Post',
-    'a16z Blog',
-    'EU Startups',
-    'Tech in Asia',
     'SemiAnalysis',
-    'EIA Reports',
-    'Northern Miner',
     // Mixed-locale routing: client uses direct rss() for en+de and a Google
     // News query for es; server uses pure direct for en. The classifier
     // treats any-locale-is-GoogleNews as Google News, so it flags this as a
@@ -173,6 +166,18 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['CNN World', 'https://www.cnn.com/sitemap/news.xml'],
     ['Ukrinform', 'https://www.ukrinform.net/rss/block-lastnews'],
     ['Kyiv Independent', 'https://kyivindependent.com/news-archive/rss/'],
+    ['Haaretz', 'https://www.haaretz.com/news-sitemap-content.xml'],
+    ['CTV News', 'https://www.ctvnews.ca/arc/outboundfeeds/sitemap-news/latest/'],
+    ['CP24', 'https://www.cp24.com/arc/outboundfeeds/sitemap-news/latest/'],
+    ['Montreal Gazette', 'https://montrealgazette.com/news-sitemap.xml'],
+    ['Kathimerini', 'https://www.kathimerini.gr/infeeds/googlenews/nx-googlenews-feed.xml'],
+    ['The Daily Star', 'https://www.thedailystar.net/googlenews.xml'],
+    ['Jakarta Post', 'https://www.thejakartapost.com/sitemap_news.xml'],
+    ['Hromadske', 'https://hromadske.ua/sitemap/news.xml'],
+    ['Hromadske EN', 'https://hromadske.ua/en/sitemap/news.xml'],
+    ['Citi Newsroom', 'https://www.citinewsroom.com/sitemap-news.xml'],
+    ['Arabian Business', 'https://www.arabianbusiness.com/news-sitemap.xml'],
+    ['Kitco News', 'https://www.kitco.com/static-sitemaps/news.xml'],
   ]);
 
   it('every NEW shared feed name uses consistent routing (grandfathered drift snapshot)', () => {
@@ -256,6 +261,9 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['politics:AP News', 'The server digest adds a one-day Google News window.'],
     ['politics:Reuters World', 'The server digest adds a one-day Google News window.'],
     ['us:Reuters US', 'The server digest adds a one-day Google News window.'],
+    ['us:CTV News', 'The digest parses CTV News’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['us:CP24', 'The digest parses CP24’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['us:Montreal Gazette', 'The digest parses Montreal Gazette’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['europe:ANSA', 'The server uses ANSA’s site-wide feed; the client uses its top-news feed.'],
     ['europe:DW News', 'Locale variants intentionally select language-specific DW feeds.'],
     ['europe:France 24', 'Locale variants intentionally select language-specific France 24 feeds.'],
@@ -265,10 +273,13 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['europe:Suspilne', 'Locale variants intentionally select language-specific Suspilne feeds.'],
     ['europe:Ukrinform', 'Locale variants intentionally select language-specific Ukrinform feeds.'],
     ['europe:Kyiv Independent', 'The digest reads the publisher RSS. The browser keeps the Google News search because kyivindependent.com is relay-only (#10937).'],
+    ['europe:Hromadske', 'The digest parses Hromadske’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['europe:Hromadske EN', 'The digest parses Hromadske EN’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['europe:Kathimerini', 'The digest parses Kathimerini’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['middleeast:Al Arabiya', 'Locale variants intentionally select language-specific Al Arabiya feeds.'],
     ['middleeast:Al Jazeera', 'Locale variants intentionally select language-specific Al Jazeera feeds.'],
+    ['middleeast:Haaretz', 'The digest parses Haaretz’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['middleeast:Rudaw', 'The client requests the en edition explicitly; the server relies on the default edition.'],
-    ['middleeast:The National', 'Grandfathered direct-versus-Google-News drift tracked by the routing test.'],
     ['finance:Reuters Business', 'The server digest adds a one-day Google News window.'],
     ['gov:State Dept', 'The server digest narrows the query and adds a one-day window.'],
     ['gov:Treasury', 'The server digest narrows the query and adds a one-day window.'],
@@ -277,8 +288,10 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['thinktanks:CSIS', 'Grandfathered direct-versus-Google-News drift tracked by the routing test.'],
     ['thinktanks:War on the Rocks', 'The two sides differ only by a documented trailing slash.'],
     ['africa:Africanews', 'Locale variants intentionally select language-specific Africanews feeds.'],
+    ['africa:Citi Newsroom', 'The digest parses Citi Newsroom’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['asia:Asia News', 'The client uses a broad Asia query; the server targets AsiaNews.it.'],
-    ['asia:South China Morning Post', 'Grandfathered direct-versus-Google-News drift tracked by the routing test.'],
+    ['asia:Jakarta Post', 'The digest parses Jakarta Post’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['asia:The Daily Star', 'The digest parses The Daily Star’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['asia:The Hindu', 'The client uses the national feed; the server uses the site-wide feed.'],
     ['asia:RFE/RL Central Asia', 'The client spells the phrase; the server URL-encodes a plus in the same phrase.'],
     ['energy:Nuclear Energy', 'The server uses a narrower reactor-focused query.'],

@@ -10,6 +10,7 @@
 // Sheet layout: row 4 holds the "years:" maturity grid on both sheets; data
 // rows follow with an Excel date in column 1 and yields per column.
 
+import { xlsxIndexedRows } from '../../_xlsx-utils.mjs';
 import { collapseCurves } from './model.mjs';
 
 const SPOT_CURVE_SHEET = '4. spot curve';
@@ -60,29 +61,32 @@ function excelDateToIso(cell) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-function sheetTenorColumns(sheet) {
-  const yearsRow = sheet.getRow(4);
+function sheetTenorColumns(rows) {
+  const yearsRow = rows.get(4);
+  if (!yearsRow) return [];
   const columns = [];
-  yearsRow.eachCell({ includeEmpty: false }, (cell, col) => {
-    const years = numericCell(cell.value);
-    if (years == null) return;
+  for (const [col, cell] of yearsRow.entries()) {
+    const years = numericCell(cell);
+    if (years == null) continue;
     const tenor = tenorLabel(years);
     if (tenor) columns.push({ col, tenor });
-  });
+  }
   return columns;
 }
 
 function parseSheet(sheet) {
-  const columns = sheetTenorColumns(sheet);
+  const { rowCount, rows } = xlsxIndexedRows(sheet);
+  const columns = sheetTenorColumns(rows);
   const out = [];
-  for (let n = 5; n <= sheet.rowCount; n += 1) {
-    const row = sheet.getRow(n);
-    const date = excelDateToIso(row.getCell(1).value);
+  for (let n = 5; n <= rowCount; n += 1) {
+    const row = rows.get(n);
+    if (!row) continue;
+    const date = excelDateToIso(row.get(1));
     if (!date) continue;
     const tenors = {};
     for (const { col, tenor } of columns) {
       if (!KEPT_TENORS.has(tenor)) continue;
-      const value = numericCell(row.getCell(col).value);
+      const value = numericCell(row.get(col));
       if (value == null) continue;
       tenors[tenor] = value;
     }
@@ -92,15 +96,16 @@ function parseSheet(sheet) {
 }
 
 function findSheet(workbook, preferredName) {
-  const exact = workbook.getWorksheet?.(preferredName);
-  if (exact) return exact;
+  const sheets = workbook?.Sheets;
+  if (!sheets) return null;
+  if (sheets[preferredName]) return sheets[preferredName];
   // Archive-era naming ("3. nominal spot, short end"). The preferred name is
   // "3. spot, short end" / "4. spot curve"; the archive inserts "nominal ".
   const legacy = preferredName.replace(/^([34]\. )/, '$1nominal ');
-  return workbook.getWorksheet?.(legacy) ?? null;
+  return sheets[legacy] ?? null;
 }
 
-/** Parse one BoE nominal workbook (an ExcelJS Workbook already loaded). */
+/** Parse one BoE nominal workbook (an @e965/xlsx Workbook already loaded). */
 export function parseBoeNominalWorkbook(workbook) {
   const spot = findSheet(workbook, SPOT_CURVE_SHEET);
   const shortEnd = findSheet(workbook, SHORT_END_SHEET);

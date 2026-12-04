@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { discoverReports, giewsCountries, htmlElements, parseSniim, pdfRows } from '../scripts/lib/food-prices.mjs';
 import { pdfPages, readWorkbook, selectOptions } from '../scripts/lib/food-prices-fetch.mjs';
 import { ammanFormState } from '../scripts/lib/food-prices-adapters/amman.mjs';
@@ -73,18 +73,36 @@ test('UCDA title search stays linear when a page repeats an incomplete title pre
 });
 
 test('workbooks with a cell far beyond any real sheet are refused before rows are materialised', async () => {
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet('s').getCell('A1048576').value = 1;
-  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, { A1048576: { t: 'n', v: 1 }, '!ref': 'A1048576:A1048576' }, 's');
+  const bytes = Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   const started = performance.now();
   await assert.rejects(readWorkbook(bytes), /sheet exceeds size limit/);
   assert.ok(performance.now() - started < 3000);
-  const wide = new ExcelJS.Workbook();
-  wide.addWorksheet('s').getCell(1, 16000).value = 1;
-  await assert.rejects(readWorkbook(Buffer.from(await wide.xlsx.writeBuffer())), /sheet exceeds size limit/);
-  const normal = new ExcelJS.Workbook();
-  normal.addWorksheet('s').addRows([['a', 1], ['b', 2]]);
-  assert.deepEqual(await readWorkbook(Buffer.from(await normal.xlsx.writeBuffer())), [[['a', 1], ['b', 2]]]);
+  const wide = XLSX.utils.book_new();
+  const wideCol = XLSX.utils.encode_cell({ r: 0, c: 15999 });
+  XLSX.utils.book_append_sheet(wide, { [wideCol]: { t: 'n', v: 1 }, '!ref': `${wideCol}:${wideCol}` }, 's');
+  await assert.rejects(readWorkbook(Buffer.from(XLSX.write(wide, { type: 'buffer', bookType: 'xlsx', UTC: true }))), /sheet exceeds size limit/);
+  const normal = XLSX.utils.book_new();
+  // A blank row keeps its slot: the PBS parser reads rows by offset from the header.
+  XLSX.utils.book_append_sheet(normal, XLSX.utils.aoa_to_sheet([['a', 1], [], ['b', 2]], { UTC: true }), 's');
+  assert.deepEqual(await readWorkbook(Buffer.from(XLSX.write(normal, { type: 'buffer', bookType: 'xlsx', UTC: true }))), [[['a', 1], [], ['b', 2]]]);
+  const hugeMerge = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(hugeMerge, {
+    A1: { t: 's', v: 'x' },
+    '!ref': 'A1:A1',
+    '!merges': [{ s: { r: 0, c: 0 }, e: { r: 500_000, c: 0 } }],
+  }, 's');
+  await assert.rejects(readWorkbook(Buffer.from(XLSX.write(hugeMerge, { type: 'buffer', bookType: 'xlsx', UTC: true }))), /sheet exceeds size limit/);
+  const { strToU8, zipSync } = await import('fflate');
+  const forgedTruncated = Buffer.from(zipSync({
+    '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    'xl/workbook.xml': strToU8('<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="s" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8('<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A1"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="20002"><c r="A20002"><v>2</v></c></row></sheetData></worksheet>'),
+  }, { level: 6 }));
+  await assert.rejects(readWorkbook(forgedTruncated), /sheet exceeds size limit/);
 });
 
 test('NABC payload references nested past any real page are refused, not a stack overflow', () => {

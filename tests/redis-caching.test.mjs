@@ -2260,7 +2260,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     return { request: new Request(url) };
   }
 
-  function installIntelFetchMock({ store, setKeys, userPrompts, counters, revoked = [], systemPrompts = [], completion }) {
+  function installIntelFetchMock({ store, setKeys, userPrompts, counters, revoked = [], systemPrompts = [], completion, finishReason }) {
     globalThis.fetch = async (url, init = {}) => {
       const raw = String(url);
       if (raw === 'https://llm.example.test') {
@@ -2286,7 +2286,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         const content = title ? JSON.stringify({
           situation: [{ text: title, sources: [1], evidence: [] }], implications: [], risks: [], outlook: [], watch: [],
         }) : `brief-${counters.llmCalls}`;
-        return jsonResponse({ choices: [{ message: { content: completion ?? content } }] });
+        return jsonResponse({ choices: [{ message: { content: completion ?? content }, ...(finishReason ? { finish_reason: finishReason } : {}) }] });
       }
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
@@ -2310,7 +2310,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
   const INTEL_TEST_ENV = {
     LLM_API_URL: 'https://llm.example.test/v1/chat/completions',
     LLM_API_KEY: 'test-key',
-    LLM_MODEL: undefined,
+    LLM_MODEL: 'test-model',
     // The default chain is openrouter-first since #4944; clear these so the
     // generic-only fetch mock deterministically sees the generic endpoint as
     // the first provider regardless of ambient shell env.
@@ -2503,6 +2503,35 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.match(systemPrompts[4], /CUSTOM LENS B/);
       assert.ok(setKeys.slice(0, 2).every(key => key.startsWith('ci-sebuf:v11:FR:fr:')));
       assert.ok(setKeys.slice(2).every(key => key.startsWith('ci-sebuf:v14:FR:en:') && !key.includes(':sources:')));
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  // #11589: the non-English brief has no validate step, so a reply the provider
+  // cut off at max_tokens was served and cached for six hours as complete.
+  it('does not serve or cache a non-English brief the provider cut off at the token limit', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const counters = { llmCalls: 0 };
+    const setKeys = [];
+    const store = new Map();
+    const cutOff = 'La France a signé un accord frontalier avec ses voisins, ce qui';
+    installIntelFetchMock({ store, setKeys, userPrompts: [], counters, completion: cutOff, finishReason: 'length' });
+    const source = 'Source [1]: ' + JSON.stringify({ title: 'France signs border agreement', source: 'Reuters', url: 'https://example.com/fr' });
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=FR&lang=fr&context=${encodeURIComponent(source)}`),
+        { countryCode: 'FR' },
+      );
+      assert.equal(counters.llmCalls, 1);
+      assert.doesNotMatch(JSON.stringify(out), /accord frontalier/);
+      for (const key of setKeys) {
+        assert.equal(JSON.parse(store.get(key)), '__WM_NEG__', `${key} holds only the short negative cache`);
+      }
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();
@@ -3113,7 +3142,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     const restoreEnv = withEnv({
       LLM_API_URL: 'https://llm.example.test/v1/chat/completions',
       LLM_API_KEY: 'test-key',
-      LLM_MODEL: undefined,
+      LLM_MODEL: 'test-model',
       // Deterministic generic-first for this generic-only mock (chain is
       // openrouter-first since #4944).
       OPENROUTER_API_KEY: undefined,

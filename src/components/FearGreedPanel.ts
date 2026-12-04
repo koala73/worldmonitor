@@ -4,6 +4,7 @@ import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getHydratedData } from '@/services/bootstrap';
+import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -44,12 +45,13 @@ interface CategoryData {
 }
 
 function scoreColor(score: number): string {
-  if (score <= 20) return '#e74c3c';
-  if (score <= 40) return '#e67e22';
-  if (score <= 60) return '#f1c40f';
-  if (score <= 80) return '#2ecc71';
-  return '#27ae60';
+  if (score <= 20) return 'var(--semantic-critical)';
+  if (score <= 40) return 'var(--semantic-high)';
+  if (score <= 60) return 'var(--semantic-elevated)';
+  if (score <= 80) return 'var(--semantic-normal)';
+  return 'var(--semantic-positive)';
 }
+
 
 function fmt(v: number | null | undefined, digits = 2): string {
   if (v == null) return 'N/A';
@@ -57,11 +59,11 @@ function fmt(v: number | null | undefined, digits = 2): string {
 }
 
 function getRegimeState(score: number): { state: string; stance: string; color: string } {
-  if (score <= 20) return { state: 'Crisis / Risk-Off',    stance: 'CASH',        color: '#c0392b' };
-  if (score <= 35) return { state: 'Stressed / Defensive', stance: 'DEFENSIVE',   color: '#e67e22' };
-  if (score <= 50) return { state: 'Fragile / Hedged',     stance: 'HEDGED',      color: '#f1c40f' };
-  if (score <= 65) return { state: 'Stable / Normal',      stance: 'NORMAL',      color: '#2ecc71' };
-  return               { state: 'Strong / Risk-On',       stance: 'AGGRESSIVE',  color: '#27ae60' };
+  if (score <= 20) return { state: 'Crisis / Risk-Off',    stance: 'CASH',        color: 'var(--semantic-critical)' };
+  if (score <= 35) return { state: 'Stressed / Defensive', stance: 'DEFENSIVE',   color: 'var(--semantic-high)' };
+  if (score <= 50) return { state: 'Fragile / Hedged',     stance: 'HEDGED',      color: 'var(--semantic-elevated)' };
+  if (score <= 65) return { state: 'Stable / Normal',      stance: 'NORMAL',      color: 'var(--semantic-normal)' };
+  return               { state: 'Strong / Risk-On',       stance: 'AGGRESSIVE',  color: 'var(--semantic-positive)' };
 }
 
 function getDivergenceWarnings(d: FearGreedData): string[] {
@@ -87,15 +89,15 @@ function renderGauge(score: number, label: string, delta: number | null, color: 
   }
 
   const zones = [
-    { a1: 180, a2: 144, fill: '#c0392b' },
-    { a1: 144, a2: 108, fill: '#e67e22' },
-    { a1: 108, a2:  72, fill: '#f1c40f' },
-    { a1:  72, a2:  36, fill: '#2ecc71' },
-    { a1:  36, a2:   0, fill: '#27ae60' },
+    { a1: 180, a2: 144, fill: 'var(--semantic-critical)' },
+    { a1: 144, a2: 108, fill: 'var(--semantic-high)' },
+    { a1: 108, a2:  72, fill: 'var(--semantic-elevated)' },
+    { a1:  72, a2:  36, fill: 'var(--semantic-normal)' },
+    { a1:  36, a2:   0, fill: 'var(--semantic-positive)' },
   ];
 
   const segs = zones.map(z =>
-    `<path d="M${coord(z.a1,R)} A${R},${R} 0 0,0 ${coord(z.a2,R)} L${coord(z.a2,r)} A${r},${r} 0 0,1 ${coord(z.a1,r)} Z" fill="${z.fill}" opacity="0.88"/>`
+    `<path d="M${coord(z.a1,R)} A${R},${R} 0 0,0 ${coord(z.a2,R)} L${coord(z.a2,r)} A${r},${r} 0 0,1 ${coord(z.a1,r)} Z" style="fill:${z.fill}" opacity="0.88"/>`
   ).join('');
 
   const na = ((180 - score * 1.8) * Math.PI) / 180;
@@ -103,20 +105,20 @@ function renderGauge(score: number, label: string, delta: number | null, color: 
   const ny = (cy - 75 * Math.sin(na)).toFixed(1);
 
   const dStr = delta != null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} vs prev` : '';
-  const dFill = delta != null ? (delta >= 0 ? '#2ecc71' : '#e74c3c') : '';
+  const dFill = delta != null ? (delta >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))') : '';
   const deltaLine = dStr
-    ? `<div data-gauge-role="delta" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.25;color:${dFill}">${dStr}</div>`
+    ? `<div data-gauge-role="delta" style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.25;color:${semanticText(dFill)}">${dStr}</div>`
     : '';
 
   return `<div data-gauge-role="root" style="display:flex;flex-direction:column;align-items:center;text-align:center;font-family:system-ui,-apple-system,sans-serif">
     <svg viewBox="0 0 200 115" width="200" height="115" style="display:block;max-width:100%" aria-hidden="true">
       ${segs}
-      <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${color}" stroke-width="2.5" stroke-linecap="round"/>
-      <circle cx="${cx}" cy="${cy}" r="6" fill="${color}"/>
-      <circle cx="${cx}" cy="${cy}" r="3" fill="rgba(8,8,8,0.9)"/>
+      <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" style="stroke:${color}" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="${cx}" cy="${cy}" r="6" style="fill:${color}"/>
+      <circle cx="${cx}" cy="${cy}" r="3" style="fill:var(--panel-bg)"/>
     </svg>
-    <div data-gauge-role="score" style="font-size:calc(26px * var(--wm-panel-effective-scale, 1));font-weight:700;line-height:1;color:${color}">${Math.round(score)}</div>
-    <div data-gauge-role="label" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:600;line-height:1.25;color:${color};letter-spacing:0.07em">${label}</div>
+    <div data-gauge-role="score" style="font-size:calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);line-height:1;color:${semanticText(color)}">${Math.round(score)}</div>
+    <div data-gauge-role="label" style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);line-height:1.25;color:${semanticText(color)};letter-spacing:0.07em">${label}</div>
     ${deltaLine}
   </div>`;
 }
@@ -240,26 +242,26 @@ export class FearGreedPanel extends Panel {
       const s = Math.round(c.score ?? 50);
       const w = Math.round((c.weight ?? 0) * 100);
       const contrib = (c.contribution ?? 0).toFixed(1);
-      const deg = c.degraded ? ' <span style="color:#e67e22;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">degraded</span>' : '';
+      const deg = c.degraded ? ' <span style="color:var(--semantic-high-text, var(--semantic-high));font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">degraded</span>' : '';
       const barColor = scoreColor(s);
       const displayName = CAT_DISPLAY[name] ?? name;
       return `
         <div style="margin:4px 0">
-          <div style="display:flex;justify-content:space-between;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
+          <div style="display:flex;justify-content:space-between;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
             <span>${escapeHtml(displayName)}${deg}</span>
-            <span style="color:${barColor};font-weight:600">${s}</span>
+            <span style="color:${semanticText(barColor)};font-weight:var(--fw-strong)">${s}</span>
           </div>
-          <div style="height:4px;background:rgba(255,255,255,0.1);border-radius:2px;margin:2px 0">
-            <div style="width:${s}%;height:100%;background:${barColor};border-radius:2px;transition:width 0.3s"></div>
+          <div style="height:4px;background:var(--overlay-medium);border-radius:0;margin:2px 0">
+            <div style="width:${s}%;height:100%;background:${barColor};border-radius:0;transition:width 0.3s"></div>
           </div>
-          <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${w}% weight &middot; +${contrib} pts</div>
+          <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${w}% weight &middot; +${contrib} pts</div>
         </div>`;
     }).join('');
 
     const hdrMetric = (lbl: string, val: string) =>
       `<div style="text-align:center;padding:6px 4px">
-        <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(val)}</div>
-        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(lbl)}</div>
+        <div style="font-size:calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text)">${escapeHtml(val)}</div>
+        <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(lbl)}</div>
       </div>`;
 
     const hdr = [
@@ -276,24 +278,24 @@ export class FearGreedPanel extends Panel {
 
     const warningsHtml = warnings.length > 0
       ? `<div style="margin-bottom:10px">
-          ${warnings.map(w => `<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:4px;border:1px solid #e67e22;background:rgba(230,126,34,0.08);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#e67e22">&#9888; ${escapeHtml(w)}</div>`).join('')}
+          ${warnings.map(w => `<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:var(--radius-sm);border:1px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint-weak), transparent);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high))">&#9888; ${escapeHtml(w)}</div>`).join('')}
         </div>`
       : '';
 
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:12px">
-          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${regime.color};letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
+          <div style="text-align:center;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(regime.color)};letter-spacing:var(--tracking-caps);text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
           ${renderGauge(score, label, delta, color)}
           <div style="text-align:center;margin-top:6px;margin-bottom:8px">
-            <span style="display:inline-block;padding:3px 12px;border-radius:999px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:700;color:#fff;background:${regime.color};letter-spacing:0.08em">${escapeHtml(regime.stance)}</span>
+            <span class="wm-badge" style="color:${semanticText(regime.color)};background:color-mix(in srgb, ${regime.color} var(--tint), transparent);border-color:color-mix(in srgb, ${regime.color} var(--tint-line), transparent)">${escapeHtml(regime.stance)}</span>
           </div>
         </div>
         ${warningsHtml}
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:rgba(255,255,255,0.04);border-radius:8px;padding:4px;margin-bottom:12px">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:var(--overlay-light);border-radius:var(--radius-sm);padding:4px;margin-bottom:12px">
           ${hdr}
         </div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Category Breakdown</div>
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:6px">Category Breakdown</div>
         ${catRows}
       </div>`;
 

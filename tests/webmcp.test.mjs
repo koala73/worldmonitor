@@ -2688,6 +2688,7 @@ function runHomepage(providerFactory, navigator = {}) {
   const registered = [];
   const documentListeners = new Map();
   const windowListeners = new Map();
+  const storage = new Map();
   let navigatedTo = null;
   const document = {
     modelContext: providerFactory ? providerFactory(registered) : null,
@@ -2695,6 +2696,10 @@ function runHomepage(providerFactory, navigator = {}) {
   };
   const window = {
     location: { assign: (url) => { navigatedTo = url; } },
+    localStorage: {
+      getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+      setItem: (key, value) => { storage.set(key, String(value)); },
+    },
     addEventListener: (event, listener) => windowListeners.set(event, listener),
   };
   runHomepageInline(window, document, navigator);
@@ -2703,6 +2708,7 @@ function runHomepage(providerFactory, navigator = {}) {
     document,
     documentListeners,
     windowListeners,
+    storage,
     get navigatedTo() { return navigatedTo; },
   };
 }
@@ -2771,6 +2777,14 @@ function homepageProviderViolations(source) {
 }
 
 describe('homepage WebMCP source registration', () => {
+  it('names every homepage tool in snake_case, verb first', () => {
+    // orank grades the homepage set as one surface; mixed camel and snake
+    // names or non-standard leading verbs make tool selection harder (webmcp-naming).
+    for (const name of WEBMCP_HOMEPAGE_TOOL_NAMES) {
+      assert.match(name, /^(?:get|list|start|update)_[a-z0-9]+(?:_[a-z0-9]+)*$/, name);
+    }
+  });
+
 
   it('observes registerTool promises', () => {
     assert.ok(homepageSourceScript);
@@ -2799,27 +2813,44 @@ describe('homepage WebMCP source registration', () => {
   it('registers titled, annotated tools synchronously', () => {
     const result = runHomepage(collectingHomepageProvider);
     assert.deepEqual(result.registered.map((tool) => tool.name), WEBMCP_HOMEPAGE_TOOL_NAMES);
-    assert.equal(result.registered[0].annotations.readOnlyHint, false);
-    assert.ok(result.registered.slice(1).every((tool) => tool.annotations.readOnlyHint === true));
+    const byName = new Map(result.registered.map((tool) => [tool.name, tool]));
+    assert.equal(byName.get('start_dashboard').annotations.readOnlyHint, false);
+    assert.equal(byName.get('update_theme_preference').annotations.readOnlyHint, false);
+    assert.equal(byName.get('get_worldmonitor_mcp_endpoint').annotations.readOnlyHint, true);
+    assert.equal(byName.get('list_country_scorecards').annotations.readOnlyHint, true);
+    assert.equal(byName.get('get_country_scorecard').annotations.readOnlyHint, true);
     assert.ok(result.registered.every((tool) => typeof tool.title === 'string'));
   });
 
   it('returns native values and routes launch requests safely', async () => {
     const finance = runHomepage(collectingHomepageProvider);
-    const launch = finance.registered.find((tool) => tool.name === 'open_dashboard');
+    const launch = finance.registered.find((tool) => tool.name === 'start_dashboard');
     const launchResult = await launch.execute({ monitor: 'finance' });
-    assert.equal(launchResult, 'Opening the finance monitor: https://finance.worldmonitor.app/dashboard');
+    assert.equal(launchResult, 'Starting the finance monitor: https://finance.worldmonitor.app/dashboard');
     assert.equal(finance.navigatedTo, 'https://finance.worldmonitor.app/dashboard');
 
     for (const bad of ['xyz', 'constructor', '__proto__', 'toString', 'valueOf']) {
       const fallback = runHomepage(collectingHomepageProvider);
-      await fallback.registered.find((tool) => tool.name === 'open_dashboard').execute({ monitor: bad });
+      await fallback.registered.find((tool) => tool.name === 'start_dashboard').execute({ monitor: bad });
       assert.equal(fallback.navigatedTo, 'https://www.worldmonitor.app/dashboard');
     }
 
+    const themeRun = runHomepage(collectingHomepageProvider);
+    const updateTheme = themeRun.registered.find((tool) => tool.name === 'update_theme_preference');
+    assert.match(updateTheme.description, /origin/i);
+    assert.match(updateTheme.description, /www\.worldmonitor\.app/);
+    assert.deepEqual(await updateTheme.execute({ theme: 'Light' }), { theme: 'light', saved: true });
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'light');
+    assert.deepEqual(await updateTheme.execute({ theme: 'auto' }), { theme: 'auto', saved: true });
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
+    assert.throws(() => updateTheme.execute({ theme: 'neon' }), /"auto", "dark", or "light"/);
+    await themeRun.registered.find((tool) => tool.name === 'start_dashboard').execute({ monitor: 'world' });
+    assert.equal(themeRun.navigatedTo, 'https://www.worldmonitor.app/dashboard');
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
+
     const endpoint = runHomepage(collectingHomepageProvider);
     const endpointResult = await endpoint.registered
-      .find((tool) => tool.name === 'getWorldMonitorMcpEndpoint')
+      .find((tool) => tool.name === 'get_worldmonitor_mcp_endpoint')
       .execute({});
     assert.equal(endpointResult.endpoint, 'https://worldmonitor.app/mcp');
     assert.equal(endpointResult.transport, 'streamableHttp');
@@ -2839,8 +2870,8 @@ describe('homepage WebMCP source registration', () => {
       return new Response(JSON.stringify(body), { status: 200 });
     });
     const { registered } = runHomepage(collectingHomepageProvider);
-    const list = registered.find((tool) => tool.name === 'listCountryScorecards');
-    const detail = registered.find((tool) => tool.name === 'getCountryScorecard');
+    const list = registered.find((tool) => tool.name === 'list_country_scorecards');
+    const detail = registered.find((tool) => tool.name === 'get_country_scorecard');
 
     const first = await list.execute({});
     assert.equal(first.total, 20);
@@ -2874,7 +2905,7 @@ describe('homepage WebMCP source registration', () => {
     const document = { modelContext: collectingHomepageProvider(registered), addEventListener: () => {} };
     const window = { location: { origin: 'http://localhost:3000', assign: () => {} }, addEventListener: () => {} };
     runHomepageInline(window, document, {});
-    const result = await registered.find((tool) => tool.name === 'getCountryScorecard').execute({ countryCode: 'DE' });
+    const result = await registered.find((tool) => tool.name === 'get_country_scorecard').execute({ countryCode: 'DE' });
     assert.equal(requested[0], 'http://localhost:3000/api/scorecard/v1/get-five-factor-scorecard?countryCode=DE');
     assert.equal(result.evidenceUrl, requested[0]);
     assert.deepEqual(result.pillars[0].sources, [longName.slice(0, 60), 'World Bank']);
@@ -3590,7 +3621,10 @@ describe('legacy WebMCP compatibility', () => {
       result.windowListeners.get('load')();
       assert.deepEqual(registered.map(tool => tool.name), WEBMCP_HOMEPAGE_TOOL_NAMES);
       assert.equal(calls, batch ? 1 : WEBMCP_HOMEPAGE_TOOL_NAMES.length);
-      assert.equal(registered[1].execute({}).endpoint, 'https://worldmonitor.app/mcp');
+      assert.equal(
+        registered.find(tool => tool.name === 'get_worldmonitor_mcp_endpoint').execute({}).endpoint,
+        'https://worldmonitor.app/mcp',
+      );
       await settlePromises();
     });
   }

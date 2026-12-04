@@ -18,7 +18,7 @@ export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1
 import { getCorsHeaders } from './_cors.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
-import { renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
+import { getEntitlements, renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
 import { resolvePremiumCallerIdentity } from '../server/_shared/premium-check';
 import { DESKTOP_KEY_CLIENT_ERROR } from '../server/_shared/desktop-key-principal';
 import { chargeDesktopKeyBudget, desktopKeyBudgetResponse } from '../server/_shared/desktop-key-meter';
@@ -29,6 +29,7 @@ import { reportHighUsageIfCrossed } from '../server/_shared/high-usage-alarm';
 import { assembleAnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context';
 import { buildAnalystMessages, buildAnalystPriceGroundText } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
+import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
 import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
@@ -302,18 +303,43 @@ export default async function handler(req: Request): Promise<Response> {
     const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
+    // Canonical World Monitor product/plan/settings help is derived strictly
+    // from the user's own query and server-authored product facts — never from
+    // untrusted feed text (#3724). This route remains Pro-gated above
+    // (`resolvePremiumCallerIdentity`); serving upgrade/plan help here assists
+    // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
+    // without weakening the frontier-LLM gate for unauthenticated/Free callers.
+    // Billing answers start from the caller's own plan, read alongside the context.
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
+
     // Chat turns are the caller's own text: a restricted account streams only
     // from its allowed providers (ai-routing-policy.ts). The routing lookup
     // reads only the caller, so it runs alongside the context reads instead of
     // adding its round trip before the first streamed token.
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
-    const [context, routingDecision] = await Promise.all([
+    const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
       routingDecisionPromise,
+      productHelpTopic === 'billing' && premiumIdentity.userId
+        ? getEntitlements(premiumIdentity.userId).catch(() => null)
+        : null,
     ]);
+    const productHelp = productHelpTopic
+      ? buildProductHelpContext(
+          productHelpTopic,
+          undefined,
+          entitlements && entitlements.validUntil >= Date.now() ? entitlements.planKey : undefined,
+        )
+      : undefined;
+
+    // Derive dashboard actions from the user's own query before building the
+    // prompt so the model knows what is being applied or offered below its reply
+    // and never contradicts an emitted action (#11637).
+    const actions = buildActionEvents(query);
+
     // Instructions in the system prompt, feed-derived context in the final user
     // turn next to the question: untrusted text never shares the system role.
-    const messages = buildAnalystMessages({ context, domainFocus, history, query });
+    const messages = buildAnalystMessages({ context, domainFocus, history, query, productHelp, actions });
     const routingPolicy = toLlmRoutingPolicy(routingDecision);
     const llmStream = callLlmReasoningStream({
       messages,
@@ -344,12 +370,12 @@ export default async function handler(req: Request): Promise<Response> {
     // the terminal event and is reported here so the miss rate is observable.
     // The quota wrapper stays directly on the provider stream: whether answer
     // content was served is judged on the raw bytes, with no stage in between.
-    const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query });
+    const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query, productHelp });
     const stream = withPriceGrounding(
       prependSseEvents(
         [
           { meta: { sources: context.activeSources, degraded: context.degraded } },
-          ...buildActionEvents(query).map((a) => ({ action: a })),
+          ...actions.map((a) => ({ action: a })),
         ],
         llmStream,
         rollbackUnservedQuota,

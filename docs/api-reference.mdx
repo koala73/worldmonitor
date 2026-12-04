@@ -9,11 +9,13 @@ WorldMonitor exposes its data through a family of versioned REST services. Every
 https://api.worldmonitor.app/api/<service>/v1/<rpc-name>
 ```
 
-`<rpc-name>` is kebab-case (e.g. `list-acled-events`, `get-resilience-ranking`). Auth is the same on every service — pass a user API key such as `X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567`, an operator-issued enterprise key, or use the dashboard's browser session where supported. See [Authentication](/usage-auth) for details.
+`<rpc-name>` is kebab-case (e.g. `list-ucdp-events`, `get-chokepoint-status`, `get-resilience-ranking`). Auth is the same on every service — pass a user API key such as `X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567`, an operator-issued enterprise key, or use the dashboard's browser session where supported. See [Authentication](/usage-auth) for details.
 
 The grouped pages in the left sidebar render OpenAPI specs — request parameters, response schemas, and try-it-out — for the documented service groups. The bundled spec remains the complete machine-readable source.
 
-Prefer the terminal? The official [`worldmonitor` CLI](/cli) hits any of these paths (`worldmonitor get /api/<service>/v1/<rpc-name>`) and lists the live catalog with `worldmonitor list`.
+Prefer an SDK or the terminal? Install the official clients directly (`pip install worldmonitor-sdk` for Python — note that PyPI's `worldmonitor` package is unrelated; `npm install worldmonitor` for the JavaScript library; `gem install worldmonitor`; `go get github.com/koala73/worldmonitor/sdk/go`; `cargo add worldmonitor` — see [Official SDKs](/sdks)), or run the [`worldmonitor` CLI](/cli) with `npm install -g worldmonitor` or `npx worldmonitor` (`worldmonitor get /api/<service>/v1/<rpc-name>`, `worldmonitor list`).
+
+Start with a runnable task snippet (each includes a zero-key sandbox or CC BY 4.0 open-data path): [Armed Conflicts by Country in Python](/armed-conflicts-python) · [Shipping Chokepoint Status API](/chokepoint-status-api).
 
 ## Machine-readable discovery
 

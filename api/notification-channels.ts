@@ -909,7 +909,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         }
         // If quiet hours were disabled or override changed away from batch_on_wake,
         // flush any held events so they're delivered rather than expiring silently.
-        const abandonsBatch = !quietHoursEnabled || quietHoursOverride !== 'batch_on_wake';
+        // An omitted override keeps the stored one, so it abandons nothing.
+        const abandonsBatch = !quietHoursEnabled
+          || (quietHoursOverride !== undefined && quietHoursOverride !== 'batch_on_wake');
         if (abandonsBatch) ctx.waitUntil(publishFlushHeld(session.userId, variant));
         return finish(json({ ok: true }, 200, corsHeaders));
       }

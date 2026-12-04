@@ -38,10 +38,21 @@ function shortName(id: string): string {
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
-  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') return '—';
+  const lm = cp.liveMonitor;
+  const liveTotal = lm ? (Number.isFinite(lm.oil7d) ? lm.oil7d : 0) + (Number.isFinite(lm.bypass7d) ? lm.bypass7d : 0) : 0;
+  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') {
+    if (cp.id === 'hormuz_strait' && liveTotal > 0) {
+      return t('components.chokepointStrip.flow.mbd', { value: liveTotal.toFixed(1) });
+    }
+    return '—';
+  }
   const pct = est.baselineMbd > 0 ? Math.round((est.currentMbd / est.baselineMbd) * 100) : null;
   if (pct == null) return t('components.chokepointStrip.flow.mbd', { value: est.currentMbd.toFixed(1) });
-  return t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  const baseLabel = t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  if (cp.id === 'hormuz_strait' && lm && Number.isFinite(lm.bypass7d) && lm.bypass7d > 0) {
+    return `${baseLabel} (+${lm.bypass7d.toFixed(1)} mb/d bypass)`;
+  }
+  return baseLabel;
 }
 
 export class ChokepointStripPanel extends Panel {
@@ -135,24 +146,24 @@ export class ChokepointStripPanel extends Panel {
       </div>
       ${unsafeRawHtml(ATTRIBUTION_FOOTER_CSS, 'static attribution footer CSS constant')}
       <style>
-        .cp-strip-warning { margin: 0 0 6px; color: var(--warning, #f59e0b); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
+        .cp-strip-warning { margin: 0 0 6px; color: var(--semantic-elevated-text, var(--semantic-elevated)); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
         .cp-strip-wrap { padding: 4px 0; }
         .cp-strip { display: flex; flex-wrap: wrap; gap: 8px; }
         .cp-chip {
           display: flex; align-items: center; gap: 6px;
           padding: 6px 10px;
-          background: rgba(255,255,255,0.04);
-          border: 1px solid rgba(255,255,255,0.08);
-          border-radius: 8px;
+          background: var(--overlay-light);
+          border: 1px solid var(--overlay-medium);
+          border-radius: var(--radius-sm);
           min-width: 120px;
-          font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+          font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
           cursor: default;
         }
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
-        .cp-chip-name { font-weight: 600; color: var(--text, #eee); display: flex; align-items: center; gap: 4px; }
-        .cp-chip-warn { background:#e74c3c;color:#fff;border-radius:9px;padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700; }
-        .cp-chip-flow { color: var(--text-dim, #888); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+        .cp-chip-name { font-weight: var(--fw-strong); color: var(--text); display: flex; align-items: center; gap: 4px; }
+        .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
+        .cp-chip-flow { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
       </style>
     `);
   }

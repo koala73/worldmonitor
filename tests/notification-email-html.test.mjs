@@ -43,6 +43,26 @@ describe('real-time alert email', () => {
     assert.match(out, /border-left: 3px solid #ef4444/);
   });
 
+  // The inbox preview line: with no description it used to repeat the title,
+  // which the subject already shows.
+  it('previews the facts, not the title again, when there is no description', () => {
+    const preview = (o) => /<div style="display: none;[^>]*>([^<]*)<\/div>/.exec(o)?.[1];
+    assert.equal(preview(out), 'Gusts above 30 m/s expected.');
+    const bare = html.buildAlertEmailHtml({ ...ALERT, description: undefined, link: undefined });
+    assert.equal(preview(bare), 'Kazakhstan · WMO SWIC · 3 independent publishers');
+  });
+
+  // 2026-11-28: "URC (Urumqi): Avg 144min delay, 7% delayed" was labelled
+  // "aviation closure"; news alerts read "rss alert".
+  it('labels the event type in plain words', () => {
+    const delay = html.buildAlertEmailHtml({ ...ALERT, eventType: 'aviation_closure' });
+    assert.match(delay, />airport disruption</);
+    assert.doesNotMatch(delay, /aviation closure/);
+    const news = html.buildAlertEmailHtml({ ...ALERT, eventType: 'rss_alert' });
+    assert.match(news, />news report</);
+    assert.doesNotMatch(news, /rss alert/);
+  });
+
   it('names the host of an off-origin link and keeps a dashboard button', () => {
     assert.match(out, /href="https:\/\/reuters\.com\/world\/asia\/x"/);
     assert.match(out, /The report opens on reuters\.com\./);
@@ -251,5 +271,24 @@ describe('notification relay email delivery', () => {
     const [email] = sent;
     assert.match(email.text, /^Source: IRNA · Coverage: 3 independent publishers$/m);
     assert.match(email.html, />3 independent publishers<\/td>/);
+  });
+
+  it('displays primaryCountryCode as the Country row on news alerts without countryCode', async () => {
+    sent.length = 0;
+    await relay.processEvent({
+      eventType: 'rss_alert',
+      severity: 'critical',
+      variant: 'full',
+      payload: {
+        title: 'Strikes hit targets in Ukraine',
+        primaryCountryCode: 'UA',
+        source: 'Reuters',
+        importanceScore: 88,
+        corroborationCount: 1,
+      },
+    });
+    assert.equal(sent.length, 1);
+    const [email] = sent;
+    assert.match(email.html, />Country<\/td>[\s\S]*?>Ukraine \(UA\)<\/td>/);
   });
 });

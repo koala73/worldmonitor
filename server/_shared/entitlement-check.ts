@@ -277,6 +277,11 @@ const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
   // Tier-gated so the gateway resolves the session and stamps the trusted
   // user id the handler reads; an anonymous or keyless caller never reaches it.
   '/api/news/v1/list-sent-alerts': 1,
+  // Account-private living investigation mutations and user state (War Room).
+  '/api/investigations/v1/subscribe-investigation-tripwire': 1,
+  '/api/investigations/v1/vote-investigation': 1,
+  '/api/investigations/v1/pin-investigation': 1,
+  '/api/investigations/v1/get-investigation-user-state': 1,
 };
 
 const CONVEX_INTERNAL_ENTITLEMENTS_PATH = '/api/internal-entitlements';

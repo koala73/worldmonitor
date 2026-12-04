@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Экономика и торговля",
     "panelCatHappyNews": "Хорошие новости",
     "panelCatHappyPlanet": "Планета и благотворительность",
-    "embed": "Встроить"
+    "embed": "Встроить",
+    "searchPlaceholder": "Поиск страны, темы, тикера, панели…",
+    "searchMobilePlaceholder": "Поиск страны, темы…"
   },
   "panels": {
     "liveNews": "Новости в реальном времени",
@@ -462,6 +464,7 @@
     "etfFlows": "Потоки биткоин-фондов",
     "stablecoins": "Стейблкоины",
     "deduction": "Оценка ситуации",
+    "mediaPerspective": "Медийная перспектива",
     "ucdpEvents": "Конфликтные события UCDP",
     "giving": "Глобальная благотворительность",
     "displacement": "Беженцы и перемещение населения",
@@ -532,8 +535,7 @@
     "fx": "Валютные курсы",
     "ukmtoIncidents": "Инциденты UKMTO",
     "reservoirLevels": "Стратегические уровни воды",
-    "gridDisruptionClock": "Хроника отключений электроэнергии в штатах США",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "Хроника отключений электроэнергии в штатах США"
   },
   "commands": {
     "prefixes": {
@@ -684,7 +686,12 @@
       "flightNotFound": "Текущая позиция не найдена для {{callsign}}",
       "addPanel": "Добавить",
       "sentAlerts": "Отправленные вам оповещения",
-      "sentAlertTime": "Отправлено {{time}}"
+      "sentAlertTime": "Отправлено {{time}}",
+      "trySearching": "Попробуйте поискать",
+      "searchAllIntel": "Искать во всех данных",
+      "countryBrief": "Обзор страны",
+      "oilEnergy": "Нефть и энергетика",
+      "popularSearches": "Популярные запросы"
     },
     "signal": {
       "title": "РАЗВЕДЫВАТЕЛЬНОЕ ОБНАРУЖЕНИЕ",
@@ -1296,7 +1303,15 @@
         "conflict": "Зона конфликта",
         "diseaseAlert": "Оповещение о болезни",
         "diseaseWarning": "Предупреждение о болезни",
-        "diseaseWatch": "Наблюдение за болезнью"
+        "diseaseWatch": "Наблюдение за болезнью",
+        "resilienceVeryLow": "Устойчивость: очень низкая",
+        "resilienceLow": "Устойчивость: низкая",
+        "resilienceModerate": "Устойчивость: средняя",
+        "resilienceHigh": "Устойчивость: высокая",
+        "resilienceVeryHigh": "Устойчивость: очень высокая",
+        "breakthrough": "Прорыв",
+        "happyCountry": "Счастливая страна",
+        "instabilityScale": "Шкала нестабильности"
       },
       "layerGuide": "Справочник слоёв",
       "layerWarningTitle": "Уведомление о производительности",
@@ -1368,7 +1383,20 @@
         "canadaAlerts": "Canada Alerts",
         "notamAirspace": "Ограничения воздушного пространства NOTAM",
         "no2Activity": "Промышленная активность",
-        "reservoirLevels": "Уровни воды"
+        "reservoirLevels": "Уровни воды",
+        "radiationWatch": "Мониторинг радиации",
+        "aircraftEmergencies": "Чрезвычайные ситуации в авиации",
+        "resilienceScore": "Устойчивость стран",
+        "sanctions": "Санкции",
+        "miningSites": "Места добычи",
+        "processingPlants": "Перерабатывающие заводы",
+        "commodityPorts": "Сырьевые порты",
+        "webcams": "Веб-камеры онлайн",
+        "diseaseOutbreaks": "Вспышки болезней",
+        "storageFacilities": "Хранилища",
+        "fuelShortages": "Дефицит топлива",
+        "liveTankers": "Текущие позиции танкеров",
+        "hormuzBypass": "Обход Ормуза (STS)"
       },
       "tooltip": {
         "earthquake": "Землетрясение",
@@ -1402,7 +1430,99 @@
         "lastMonth": "в прошлом месяце",
         "sourceUnhcrOdp": "Источник: портал оперативных данных УВКБ ООН",
         "displaced": "перемещённые люди",
-        "sourceIdmc": "Источник: IDMC"
+        "sourceIdmc": "Источник: IDMC",
+        "forecastTrack": "Прогнозная траектория",
+        "pastTrack": "Прошлая траектория",
+        "forecastCone": "Прогнозный конус неопределенности",
+        "notObservedFootprint": "Не наблюдаемая область шторма",
+        "imdCyclone": "Циклон IMD",
+        "forecastWindRadii": "Прогнозный радиус ветра {{threshold}} уз",
+        "imdSource": "Индийское метеорологическое управление · не наблюдаемая область",
+        "vsBaseline": "{{delta}} относительно базовой линии",
+        "notamClosure": "ЗАКРЫТИЕ NOTAM",
+        "noNo2Region": "Нет региона активности NO2",
+        "plantTypes": {
+          "smelter": "Плавильный завод",
+          "refinery": "Рафинировочный завод",
+          "separation": "Разделительный завод",
+          "processing": "Перерабатывающий завод"
+        },
+        "gpsJamming": "Глушение GPS",
+        "trafficAnomaly": "Аномалия трафика",
+        "positiveEvent": "Позитивное событие",
+        "happiness": "Счастье",
+        "noCiiData": "Нет данных о нестабильности страны",
+        "noResilienceData": "Нет данных об устойчивости",
+        "insufficientData": "Недостаточно данных",
+        "lowConfidence": "Низкая достоверность",
+        "outsideHeadlineRanking": "Вне основного рейтинга",
+        "visualBand": "Визуальный уровень",
+        "apiLevel": "Уровень API",
+        "renewable": "Возобновляемая энергия",
+        "resolution": "Разрешение",
+        "webcam": "Веб-камера",
+        "parties": "Стороны",
+        "casualties": "Потери",
+        "escalation": "Эскалация: {{score}}/5",
+        "usniInPort": "в порту, по данным USNI",
+        "usniApprox": "приблизительно, по данным USNI",
+        "activity": "Активность",
+        "ddosTarget": "DDoS-цель: {{country}}",
+        "attackTrafficShare": "{{share}} трафика атаки",
+        "wildfire": "Лесной пожар",
+        "fire": "Пожар",
+        "brightness": "Яркость",
+        "versus": "{{a}} против {{b}}",
+        "displacement": "Перемещение",
+        "refugees": "Беженцы",
+        "level": "Уровень",
+        "launchFrequency": "Частота пусков",
+        "avgDelay": "среднее {{minutes}} мин",
+        "noUcdpData": "Данные UCDP не найдены.",
+        "historyLoadFailed": "Не удалось загрузить историю.",
+        "namedFinancialCenter": "финансовый центр {{name}}",
+        "basesCount_one": "{{value}} база",
+        "basesCount_few": "{{value}} базы",
+        "basesCount_many": "{{value}} баз",
+        "basesCount_other": "{{value}} баз",
+        "cases_one": "{{value}} случай",
+        "cases_few": "{{value}} случая",
+        "cases_many": "{{value}} случаев",
+        "cases_other": "{{value}} случаев",
+        "sourcesReporting_one": "{{value}} источник сообщает",
+        "sourcesReporting_few": "{{value}} источника сообщают",
+        "sourcesReporting_many": "{{value}} источников сообщают",
+        "sourcesReporting_other": "{{value}} источников сообщают",
+        "webcamsCount_one": "{{value}} веб-камера",
+        "webcamsCount_few": "{{value}} веб-камеры",
+        "webcamsCount_many": "{{value}} веб-камер",
+        "webcamsCount_other": "{{value}} веб-камер",
+        "conflictEventsCount_one": "{{value}} событие конфликта",
+        "conflictEventsCount_few": "{{value}} события конфликта",
+        "conflictEventsCount_many": "{{value}} событий конфликта",
+        "conflictEventsCount_other": "{{value}} событий конфликта",
+        "fatalitiesCount_one": "{{value}} жертва",
+        "fatalitiesCount_few": "{{value}} жертвы",
+        "fatalitiesCount_many": "{{value}} жертв",
+        "fatalitiesCount_other": "{{value}} жертв",
+        "climateTypes": {
+          "warm": "Теплая аномалия",
+          "cold": "Холодная аномалия",
+          "wet": "Влажная аномалия",
+          "dry": "Сухая аномалия",
+          "mixed": "Смешанная аномалия"
+        },
+        "renewableTypes": {
+          "solar": "Солнечная",
+          "wind": "Ветровая",
+          "hydro": "Гидроэнергетика",
+          "geothermal": "Геотермальная"
+        },
+        "recoveryStatus": {
+          "recovered": "Восстановлено",
+          "recovering": "Восстанавливается",
+          "stabilized": "Стабилизировано"
+        }
       },
       "layerHelp": {
         "title": "Справочник слоёв карты",
@@ -1505,6 +1625,72 @@
         "exitShort": "Выход",
         "reset": "Сбросить измерение",
         "exit": "Выход из измерения"
+      },
+      "explainLayer": "Объяснить слой {{layer}}",
+      "timeRange": "Временной диапазон",
+      "markerBudget": "{{shown}}/{{total}} маркеров",
+      "markerBudgetHint": "Показано {{shown}} из {{total}} маркеров — наиболее значимые и ближайшие к текущему виду. Карта ограничивает количество маркеров на слое для сохранения отзывчивости; перемещайтесь или масштабируйте, чтобы увидеть остальные.",
+      "webcamMarker": "Маркер",
+      "webcamModeToggle": "Переключить стиль маркера веб-камеры",
+      "webcamIconMode": "режим значков",
+      "webcamEmojiMode": "режим эмодзи",
+      "webcam": {
+        "openOnWindy": "Открыть в Windy ↗",
+        "poweredByWindy": "При поддержке Windy",
+        "previewUnavailable": "Предпросмотр недоступен",
+        "loadingPreview": "Загрузка предпросмотра…",
+        "loadingList": "Загрузка списка…",
+        "listFailed": "Не удалось загрузить список веб-камер",
+        "countLoading_one": "{{value}} веб-камера — загрузка…",
+        "countLoading_few": "{{value}} веб-камеры — загрузка…",
+        "countLoading_many": "{{value}} веб-камер — загрузка…",
+        "countLoading_other": "{{value}} веб-камер — загрузка…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Воздушное пространство закрыто",
+          "tfr": "Временное ограничение полетов",
+          "prohibited": "Запрещенная зона",
+          "restricted": "Ограниченная зона",
+          "danger": "Опасная зона",
+          "military": "Зона военных операций",
+          "reserved": "Резервирование воздушного пространства",
+          "overflight": "Ограничение на пролет"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землей",
+        "anyAltitude": "Любая высота",
+        "andHigher": "{{from}} и выше",
+        "upTo": "До {{to}}",
+        "groundTo": "От земли до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Начинается сегодня в {{time}}",
+        "startsOn": "Начинается {{date}}, {{time}}",
+        "permanent": "Постоянно",
+        "todayAt": "сегодня в {{time}}",
+        "setTimesUntil": "В установленное время до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Усиление",
+          "weakening": "Ослабление",
+          "unchanged": "Без изменений",
+          "pending": "Ожидается базовое значение",
+          "excluded": "Нет данных"
+        },
+        "exclusions": {
+          "requestFailed": "Ошибка при запросе данных",
+          "baselineBackfillPending": "Ожидается дозаполнение базовых данных",
+          "insufficientValidDays": "Недостаточно корректных дней",
+          "insufficientBaselineYears": "Недостаточно базовых лет"
+        },
+        "vsPriorYears": "{{state}} {{change}} по сравнению с предыдущими годами",
+        "industrialCluster": "Промышленный кластер",
+        "country": "Страна",
+        "kindLine": "{{kind}} · активность NO2",
+        "window": "{{start}} – {{end}} · корректных дней: {{days}}"
       }
     },
     "cii": {
@@ -2094,10 +2280,8 @@
       "closePanel": "Закрыть панель",
       "collapsePanel": "Свернуть панель",
       "expandPanel": "Развернуть панель",
-      "addPanel": "Добавить панель"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Подписи на карте пока отображаются на английском для вьетнамского языка."
+      "addPanel": "Добавить панель",
+      "addPanelsMore": "Добавить панели (ещё {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Проверка служб...",
@@ -2654,7 +2838,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Климатические новости</strong> Последние новости об окружающей среде и климате от Carbon Brief, UNEP, NASA, The Guardian и других авторитетных источников. Обновляется каждые 30 минут.",
-      "loadError": "Климатические новости временно недоступны"
+      "loadError": "Климатические новости временно недоступны",
+      "restoreOriginal": "Восстановить исходный текст",
+      "translate": "Перевести"
     },
     "liquidityShifts": {
       "title": "Сдвиги ликвидности",
@@ -3412,45 +3598,68 @@
       "blocked": "Браузер заблокировал открытие новой вкладки.",
       "openLink": "Открыть {{host}}"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "Какие типы изданий освещали каждый сюжет, какие нет, и как издания из каждой страны освещали выбранную страну.",
+      "tabStories": "Сюжеты",
+      "tabCountries": "Страны",
+      "outletCount": "Издания: {{count}}",
+      "headlineCount": "Заголовки: {{count}}",
+      "groups": {
+        "state": "Издания, связанные с государством",
+        "wire": "Информационные агентства",
+        "mainstream": "Крупные новостные издания",
+        "official": "Правительство и официальные источники",
+        "specialist": "Специализированные и аналитические издания",
+        "other": "Прочие или непроверенные издания"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "Загрузка освещения из новостных лент…",
+      "noStories": "Пока ни один сюжет не освещён 3 или более изданиями.",
+      "storyMethodCluster": "Каждый сюжет объединяет заголовки одного новостного кластера. Показываются только сюжеты, которые освещали 3 или более разных издания.",
+      "storyMethodGroups": "Группы изданий взяты из проверенного списка источников WorldMonitor: сначала связь с государством, затем тип издания.",
+      "storyMethodNoCoverage": "«Нет освещения» перечисляет группы, которые освещали другие текущие сюжеты, но не этот.",
+      "storyMethodWording": "«Другая формулировка» отмечает заголовок с несколькими словами, которых не использовало ни одно другое издание для того же сюжета. Сравниваются только заголовки на основном языке сюжета.",
+      "coveredBy": "Освещали",
+      "noCoverageFrom": "Нет освещения от",
+      "differentWording": "Другая формулировка",
+      "uniqueWords": "Слова, которые использовало только это издание: {{terms}}",
+      "chooseCountryPrompt": "Выберите страну, чтобы увидеть, как её освещали издания из каждой страны.",
+      "readingCountry": "Чтение освещения: {{country}}…",
+      "countryUnavailable": "Не удалось прочитать освещение этой страны сейчас.",
+      "tryAgain": "Повторить",
+      "countryCovered": "Освещаемая страна",
+      "chooseCountry": "Выберите страну",
+      "outletsFrom": "Издания из",
+      "allCountries": "Все страны",
+      "partial": "Некоторые ленты не загрузились. Это представление неполное.",
+      "noOutletCovered": "Ни одно издание не освещало {{country}} за этот период.",
+      "framingNotLabelled": "Подача пока не размечена.",
+      "outletCountry": "Страна издания: {{country}}",
+      "notRecorded": "Не указано",
+      "audienceDomestic": "Внутренняя аудитория",
+      "audienceInternational": "Международная аудитория",
+      "audienceUnknown": "Аудитория не указана",
+      "framing": "Подача: {{counts}}",
+      "framingFavorable": "Благожелательная: {{count}}",
+      "framingNeutral": "Нейтральная: {{count}}",
+      "framingCritical": "Критическая: {{count}}",
+      "framingHostile": "Враждебная: {{count}}",
+      "framingUnlabeled": "Не размечено: {{count}}",
+      "noCoverageFromCountries": "Нет освещения от изданий из",
+      "chooseRegionHint": "Выберите, откуда издания, чтобы увидеть, из каких стран не было освещения.",
+      "unattributed": "Заголовки изданий без указанной страны: {{count}}.",
+      "countryMethodScope": "Заголовки за последние {{hours}} ч., упоминающие {{country}}, сгруппированные по стране издания и аудитории, для которой оно пишет.",
+      "countryMethodFeeds": "Прочитано лент: {{cached}} из {{total}}.",
+      "countryMethodLabels": "Разметка подачи: {{method}}.",
+      "countryMethodNoLabels": "Разметка подачи: пока нет.",
+      "howBuilt": "Как построено это представление",
+      "upgrade": "Перейти на Pro",
+      "gateDescription": "Освещение по странам входит в Pro. Узнайте, как издания из каждой страны освещали любую страну и откуда освещения не было.",
+      "noOutletFromRegion": "Ни одно издание из региона {{region}} не освещало {{country}} за этот период.",
+      "intlOrganisations": "Международные организации",
+      "checkingPlan": "Проверяем ваш тариф…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Не удалось открыть Конструктор виджетов. Обновите страницу и попробуйте ещё раз."
     }
   },
   "popups": {
@@ -3969,13 +4178,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦИАЛИЗАЦИЯ"
+      "specialties": "СПЕЦИАЛИЗАЦИЯ",
+      "types": {
+        "global": "Глобальный",
+        "regional": "Региональный",
+        "offshore": "Офшорный"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ"
+      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ",
+      "types": {
+        "exchange": "Биржа",
+        "port": "Порт",
+        "refinery": "НПЗ"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Связанные события"
@@ -4022,13 +4241,16 @@
       "unknown": "Неизвестно",
       "critical": "Критический",
       "high": "Высокий",
+      "veryHigh": "Очень высокий",
       "medium": "Средний",
       "low": "Низкий",
+      "veryLow": "Очень низкий",
       "elevated": "Повышенный",
       "normal": "Обычный",
       "spike": "Всплеск",
       "watch": "Наблюдение",
-      "stable": "Стабильный"
+      "stable": "Стабильный",
+      "confirmed": "Подтверждено"
     },
     "statusValues": {
       "active": "Действует",
@@ -4060,7 +4282,10 @@
       "operational": "Работает",
       "reduced": "Снижена",
       "offline": "Не работает",
-      "disputed": "Спорный"
+      "disputed": "Спорный",
+      "flowing": "Поток идёт",
+      "cancelled": "Отменено",
+      "closed": "Закрыто"
     },
     "aptTactics": {
       "reconnaissance": "Разведка",
@@ -4443,6 +4668,12 @@
         "death": "Гибель",
         "encounter": "Зафиксированные случаи"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Срочные новости",
+      "high": "Высокая активность",
+      "elevated": "Повышенная активность",
+      "recent": "Последние упоминания"
     }
   },
   "signals": {
@@ -5949,7 +6180,65 @@
           "removeSelf": "Вы не можете удалить своё место. Свяжитесь со службой поддержки, чтобы изменить администратора.",
           "tooMany": "Приглашайте не более 10 человек одновременно.",
           "rateLimited": "Вы отправили максимальное количество приглашений в день. Попробуйте завтра."
+        },
+        "ema": {
+          "heading": "Вход через Claude",
+          "statusOn": "Включено",
+          "statusOff": "Отключено",
+          "turnOn": "Включить",
+          "turnOff": "Отключить",
+          "description": "С помощью Enterprise Managed Auth участники вашей организации Claude подключают World Monitor в Claude без отдельного входа. Только входы, выданные Claude; участники получают доступ только для чтения.",
+          "setupGuide": "Руководство по настройке",
+          "tenantId": "ID тенанта",
+          "copy": "Копировать",
+          "copied": "ID тенанта скопирован",
+          "copyFailed": "Не удалось скопировать ID тенанта",
+          "issuersLabel": "Доверенные издатели Claude",
+          "noIssuers": "Издателей ещё нет. Нажмите «Connect» в настройке автоподключения Claude или вставьте сюда URL издателя Claude.",
+          "issuerLabel": "URL издателя Claude",
+          "add": "Добавить",
+          "added": "Издатель добавлен",
+          "removed": "Издатель удалён",
+          "confirmRemove": "Перестать доверять {{issuer}}? Участники, вошедшие через него, сохранят доступ ещё не более часа.",
+          "confirmTurnOff": "Отключить вход через Claude? Участники, которые уже вошли, сохранят доступ ещё не более часа.",
+          "errors": {
+            "invalid": "Введите URL издателя Claude в формате https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Другой аккаунт World Monitor уже доверяет этому издателю. Свяжитесь с поддержкой.",
+            "limit": "Этот аккаунт уже доверяет максимально допустимому числу издателей — 10. Сначала удалите одного.",
+            "failed": "Не удалось обновить вход через Claude. Попробуйте снова.",
+            "loadFailed": "Не удалось загрузить параметры входа через Claude."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Перейти на годовой план",
+        "offerLine": "Чёрная пятница: {{perMonth}} в месяц вместо {{monthly}} при оплате за год. Это на {{percent}}% дешевле, чем платить ежемесячно в первый год. Продлевается за {{renewal}} в год. Отмена в любой момент.",
+        "title": "Перейти на Pro Yearly",
+        "confirm": "Перейти сейчас",
+        "dismiss": "Не сейчас",
+        "previewMoves": "Ваша подписка Pro Monthly сразу переходит на Pro Yearly.",
+        "previewChargeOffer": "Сегодня вы платите {{charge}}: первый год со скидкой {{percent}}% за вычетом неиспользованной части этого месяца.",
+        "previewCharge": "Сегодня вы платите {{charge}} за вычетом неиспользованной части этого месяца.",
+        "previewRestart": "Ваш расчётный период начинается заново сегодня.",
+        "renewsPriceDate": "Подписка продлевается {{date}} за {{price}} в год плюс применимые налоги.",
+        "renewsPrice": "Подписка продлевается за {{price}} в год плюс применимые налоги.",
+        "renewsListDate": "Подписка продлевается {{date}} по цене Pro Yearly.",
+        "renewsList": "Подписка продлевается по цене Pro Yearly.",
+        "previewTerms": "Отмените подписку в любой момент до этого, и повторного списания не будет. Если платёж не пройдёт, вы останетесь на Pro Monthly.",
+        "offerNotApplied": "Предложение недоступно для этого перехода. Вот цена без скидки.",
+        "quoteChanged": "Предложение больше недоступно, а ваш план не изменился. Вот цена без скидки.",
+        "chargeChanged": "Цена изменилась после расчёта, а ваш план не изменился. Вот новая цена.",
+        "successTitle": "Вы перешли на Pro Yearly",
+        "successBody": "Ваш план изменится сразу после подтверждения платежа, обычно в течение минуты.",
+        "done": "Готово",
+        "cancelScheduledTitle": "Сначала возобновите Pro Monthly",
+        "cancelScheduledBody": "Подписка Pro Monthly будет отменена в конце текущего периода. Сначала возобновите её в портале оплаты, а затем перейдите на Pro Yearly.",
+        "openPortal": "Открыть портал оплаты",
+        "failedTitle": "Переход не подтверждён",
+        "failedBody": "Нам не удалось подтвердить переход. Проверьте свой план в портале оплаты, прежде чем повторить попытку, или напишите на support@worldmonitor.app.",
+        "accountChangedTitle": "Аккаунт изменён",
+        "accountChangedBody": "Вы сменили аккаунт после этого расчёта. Начните переход заново из аккаунта, который хотите перевести на Pro Yearly.",
+        "unavailable": "Сейчас не удалось рассчитать цену перехода. Повторите попытку через несколько минут или напишите на support@worldmonitor.app."
       }
     },
     "keywords": {

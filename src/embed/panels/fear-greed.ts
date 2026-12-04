@@ -1,14 +1,16 @@
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
+import { semanticText } from '@/utils/theme-colors';
 
 function scoreColor(score: number): string {
-  if (score <= 20) return '#e74c3c';
-  if (score <= 40) return '#e67e22';
-  if (score <= 60) return '#f1c40f';
-  if (score <= 80) return '#2ecc71';
-  return '#27ae60';
+  if (score <= 20) return 'var(--semantic-critical)';
+  if (score <= 40) return 'var(--semantic-high)';
+  if (score <= 60) return 'var(--semantic-elevated)';
+  if (score <= 80) return 'var(--semantic-normal)';
+  return 'var(--semantic-positive)';
 }
+
 
 function getReferrerHost(): string | null {
   if (!document.referrer) return null;
@@ -39,11 +41,11 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
     return `${(cx + radius * Math.cos(a)).toFixed(2)},${(cy - radius * Math.sin(a)).toFixed(2)}`;
   };
   const zones = [
-    { a1: 180, a2: 144, fill: '#c0392b' },
-    { a1: 144, a2: 108, fill: '#e67e22' },
-    { a1: 108, a2: 72, fill: '#f1c40f' },
-    { a1: 72, a2: 36, fill: '#2ecc71' },
-    { a1: 36, a2: 0, fill: '#27ae60' },
+    { a1: 180, a2: 144, fill: 'var(--semantic-critical)' },
+    { a1: 144, a2: 108, fill: 'var(--semantic-high)' },
+    { a1: 108, a2: 72, fill: 'var(--semantic-elevated)' },
+    { a1: 72, a2: 36, fill: 'var(--semantic-normal)' },
+    { a1: 36, a2: 0, fill: 'var(--semantic-positive)' },
   ];
   for (const zone of zones) {
     const path = document.createElementNS(svgNs, 'path');
@@ -51,7 +53,7 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
       'd',
       `M${coord(zone.a1, R)} A${R},${R} 0 0,0 ${coord(zone.a2, R)} L${coord(zone.a2, r)} A${r},${r} 0 0,1 ${coord(zone.a1, r)} Z`,
     );
-    path.setAttribute('fill', zone.fill);
+    path.style.fill = zone.fill;
     path.setAttribute('opacity', '0.88');
     svg.appendChild(path);
   }
@@ -62,7 +64,7 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
   line.setAttribute('y1', String(cy));
   line.setAttribute('x2', (cx + 75 * Math.cos(na)).toFixed(1));
   line.setAttribute('y2', (cy - 75 * Math.sin(na)).toFixed(1));
-  line.setAttribute('stroke', color);
+  line.style.stroke = color;
   line.setAttribute('stroke-width', '2.5');
   line.setAttribute('stroke-linecap', 'round');
   svg.appendChild(line);
@@ -71,20 +73,20 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
   hub.setAttribute('cx', String(cx));
   hub.setAttribute('cy', String(cy));
   hub.setAttribute('r', '6');
-  hub.setAttribute('fill', color);
+  hub.style.fill = color;
   svg.appendChild(hub);
 
   gauge.appendChild(svg);
 
   const scoreEl = document.createElement('div');
   scoreEl.className = 'wm-embed-fg-score';
-  scoreEl.style.color = color;
+  scoreEl.style.color = semanticText(color);
   scoreEl.textContent = String(Math.round(score));
   gauge.appendChild(scoreEl);
 
   const labelEl = document.createElement('div');
   labelEl.className = 'wm-embed-fg-label';
-  labelEl.style.color = color;
+  labelEl.style.color = semanticText(color);
   labelEl.textContent = label;
   gauge.appendChild(labelEl);
 

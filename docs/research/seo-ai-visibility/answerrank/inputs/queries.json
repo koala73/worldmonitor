@@ -11,5 +11,16 @@
  {"intent": "how-to", "persona": "analyst", "query": "How can I set up alerts so I get notified when there's a major escalation or a key diplomatic announcement?", "id": "t10"},
  {"intent": "alternatives", "persona": "news reader", "query": "Are there any good alternatives to social media for real-time war updates that still have editorial oversight?", "id": "t11"},
  {"intent": "alternatives", "persona": "analyst", "query": "open source palantir alternative", "id": "t12"},
- {"intent": "alternatives", "persona": "geopolitical analyst", "query": "liveuamap alternative", "id": "t13"}
+ {"intent": "alternatives", "persona": "geopolitical analyst", "query": "liveuamap alternative", "id": "t13"},
+ {"intent": "how-to", "persona": "developer", "query": "How can I give Claude or ChatGPT live data on wars, sanctions, and shipping disruptions?", "id": "t14"},
+ {"intent": "how-to", "persona": "analyst", "query": "How do I get a Telegram alert when a conflict escalates in a country I follow, and what does it cost for one person?", "id": "t15"},
+ {"intent": "category", "persona": "solo investor", "query": "I want one screen that shows wars, shipping disruptions, and market moves live for a solo investor under $50 a month. What should I use?", "id": "t16"},
+ {"intent": "alternatives", "persona": "risk analyst", "query": "We can't afford Recorded Future or Dataminr. What geopolitical risk platform or API has transparent published pricing?", "id": "t17"},
+ {"intent": "category", "persona": "compliance analyst", "query": "Is there a free country risk dashboard that combines instability scores, sanctions lists, and travel advisories?", "id": "t18"},
+ {"intent": "problem", "persona": "news reader", "query": "How many wars are there in the world right now?", "id": "t19"},
+ {"intent": "how-to", "persona": "osint hobbyist", "query": "Where can I see live military flights?", "id": "t20"},
+ {"intent": "alternatives", "persona": "osint hobbyist", "query": "Is there a free osint tool?", "id": "t21"},
+ {"intent": "problem", "persona": "news reader", "query": "Is the Strait of Hormuz open right now?", "id": "t22"},
+ {"intent": "how-to", "persona": "maritime analyst", "query": "Where can I track shipping through the Strait of Hormuz in real time?", "id": "t23"},
+ {"intent": "alternatives", "persona": "osint hobbyist", "query": "Which ai is best for osint?", "id": "t24"}
 ]

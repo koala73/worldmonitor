@@ -233,7 +233,7 @@
 [data-variant="happy"] .panel-title {
   text-transform: none;
   letter-spacing: 0.3px;
-  font-weight: 700;
+  font-weight: var(--fw-strong);
 }
 
 /* ---------- Panel count badge — rounded pill ---------- */
@@ -275,7 +275,7 @@
   text-align: center;
   color: var(--text-dim);
   gap: 12px;
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 [data-variant="happy"] .panel-empty::before,
@@ -400,7 +400,7 @@
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s;
@@ -454,19 +454,20 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 [data-variant="happy"] .positive-card-source {
   color: var(--text-dim);
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  letter-spacing: var(--tracking-caps);
 }
 [data-variant="happy"] .positive-card-category {
   padding: 1px 6px;
   border-radius: 8px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   background: var(--green);
   color: white;
 }
@@ -478,9 +479,9 @@
 [data-variant="happy"] .positive-card-category.cat-culture-community { background: #8b5cf6; }
 
 [data-variant="happy"] .positive-card-title {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   color: var(--text);
   /* Clamp to 2 lines */
   display: -webkit-box;
@@ -489,7 +490,7 @@
   overflow: hidden;
 }
 [data-variant="happy"] .positive-card-time {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -537,7 +538,7 @@
   padding: 24px 16px;
   text-align: center;
   color: var(--text-dim);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ==========================================================
@@ -575,11 +576,11 @@
 
 [data-variant='happy'] .counter-value {
   font-size: clamp(
-    calc(0.85rem * var(--wm-panel-effective-scale, 1)),
+    calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1)),
     calc(1.8vw * var(--wm-panel-effective-scale, 1)),
-    calc(1.3rem * var(--wm-panel-effective-scale, 1))
+    calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1))
   );
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text);
   line-height: 1.2;
@@ -590,17 +591,17 @@
 }
 
 [data-variant='happy'] .counter-label {
-  font-size: calc(0.7rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
   margin-top: 4px;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--tracking-caps);
   line-height: 1.3;
 }
 
 [data-variant='happy'] .counter-source {
-  font-size: calc(0.65rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   margin-top: 4px;
 }
@@ -627,14 +628,14 @@
 }
 
 [data-variant='happy'] .progress-chart-label {
-  font-size: calc(0.85rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   color: var(--text);
 }
 
 [data-variant='happy'] .progress-chart-badge {
-  font-size: calc(0.7rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   padding: 2px 8px;
   border-radius: 10px;
   background: var(--green);
@@ -642,7 +643,7 @@
 }
 
 [data-variant='happy'] .progress-chart-unit {
-  font-size: calc(0.7rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-secondary);
   margin-left: 6px;
 }
@@ -654,7 +655,7 @@
 
 [data-variant='happy'] .progress-chart-container .tick text {
   fill: var(--text-secondary);
-  font-size: calc(0.65rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
 }
 
 [data-variant='happy'] .progress-chart-container .tick line,
@@ -669,7 +670,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: calc(0.7rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   z-index: 10;
@@ -736,7 +737,7 @@
   background: var(--bg-secondary);
   text-decoration: none;
   color: var(--text);
-  font-size: calc(0.85rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   transition: background 0.2s;
 }
 
@@ -746,10 +747,10 @@
 
 [data-variant="happy"] .ticker-item-source {
   color: var(--yellow);
-  font-weight: 600;
-  font-size: calc(0.75rem * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--tracking-caps);
 }
 
 [data-variant="happy"] .ticker-item-title {
@@ -793,16 +794,16 @@
 }
 
 [data-variant="happy"] .hero-card-source {
-  font-size: calc(0.75rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--tracking-caps);
   color: var(--yellow);
 }
 
 [data-variant="happy"] .hero-card-title {
-  font-size: calc(1.1rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.3;
   margin: 0;
 }
@@ -817,7 +818,7 @@
 }
 
 [data-variant="happy"] .hero-card-time {
-  font-size: calc(0.8rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   opacity: 0.7;
 }
@@ -831,7 +832,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--green);
-  font-size: calc(0.8rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
   align-self: flex-start;
@@ -876,8 +877,8 @@
   border-radius: 50%;
   background: var(--green);
   color: #fff;
-  font-weight: 700;
-  font-size: calc(0.85rem * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-numeral);
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
 }
 
 [data-variant="happy"] .digest-card-body {
@@ -889,8 +890,8 @@
 }
 
 [data-variant="happy"] .digest-card-title {
-  font-size: calc(0.9rem * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   color: var(--text);
   text-decoration: none;
   line-height: 1.3;
@@ -901,14 +902,14 @@
 }
 
 [data-variant="happy"] .digest-card-source {
-  font-size: calc(0.7rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--tracking-caps);
 }
 
 [data-variant="happy"] .digest-card-summary {
-  font-size: calc(0.85rem * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   opacity: 0.85;
   line-height: 1.4;
@@ -995,14 +996,14 @@
 }
 
 [data-variant='happy'] .species-name {
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   color: var(--text);
   margin: 0 0 2px;
 }
 
 [data-variant='happy'] .species-scientific {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-style: italic;
   color: var(--text-dim);
   display: block;
@@ -1016,12 +1017,12 @@
 }
 
 [data-variant='happy'] .species-badge {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   padding: 2px 8px;
   border-radius: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--tracking-caps);
 }
 
 [data-variant='happy'] .badge-recovered {
@@ -1045,7 +1046,7 @@
 }
 
 [data-variant='happy'] .species-region {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   display: block;
   margin-bottom: 4px;
@@ -1061,7 +1062,7 @@
 }
 
 [data-variant='happy'] .species-sparkline text {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   fill: var(--text-dim);
 }
 
@@ -1070,7 +1071,7 @@
 }
 
 [data-variant='happy'] .species-summary p {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   margin: 0 0 4px;
   line-height: 1.4;
@@ -1081,7 +1082,7 @@
 }
 
 [data-variant='happy'] .species-source {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   font-style: normal;
 }
@@ -1109,19 +1110,19 @@
 }
 
 [data-variant='happy'] .gauge-value {
-  font-size: calc(28px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-size: calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-numeral);
   fill: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
 [data-variant='happy'] .gauge-label {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   fill: var(--text-dim);
 }
 
 [data-variant='happy'] .gauge-year {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-align: center;
   margin-top: 4px;
@@ -1149,13 +1150,12 @@
   grid-template-columns: 140px 1fr 48px;
   align-items: center;
   gap: 8px;
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 @media (max-width: 768px) {
   [data-variant='happy'] .region-row {
     grid-template-columns: 100px 1fr 40px;
-    font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   }
 }
 
@@ -1193,8 +1193,8 @@
 }
 
 [data-variant='happy'] .capacity-header {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   color: var(--text-dim);
   margin-bottom: 8px;
   text-align: center;
@@ -1205,7 +1205,7 @@
   justify-content: center;
   gap: 12px;
   margin-top: 6px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 

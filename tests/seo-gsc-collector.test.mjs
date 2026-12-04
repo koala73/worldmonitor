@@ -16,6 +16,8 @@ import {
   buildQueryPages,
   describeDisagreement,
   buildInventory,
+  buildWatchedPages,
+  parseWatchList,
   BRAND_QUERY_PATTERN,
   isBrandQuery,
   queryCell,
@@ -1322,5 +1324,52 @@ describe('Search Console reviewed-query lookups', () => {
     ]);
     assert.equal(bodies[1].dataState, 'final');
     assert.deepEqual([bodies[1].startDate, bodies[1].endDate], ['2026-08-27', '2026-09-23']);
+  });
+});
+
+describe('watched pages', () => {
+  const inventory = { urls: [{ url: 'https://www.worldmonitor.app/crises/how-many-wars/' }, { url: 'https://www.worldmonitor.app/tools/free-osint-tool/' }] };
+  const records = [{
+    url: 'https://www.worldmonitor.app/crises/how-many-wars/',
+    indexStatus: { verdict: 'PASS', coverageState: 'Submitted and indexed', lastCrawlTime: '2026-11-30T04:39:34Z', googleCanonical: 'https://www.worldmonitor.app/crises/how-many-wars/' },
+    indexStatusReason: null,
+    probe: { status: 200 },
+  }];
+  const performance = (truncationReason) => [{
+    window: { label: '28d' },
+    dimensions: { page: { recorded: true, truncationReason, rows: [{ key: 'https://www.worldmonitor.app/crises/how-many-wars/', clicks: 3, impressions: 120, position: 7.5 }] } },
+  }];
+  const list = parseWatchList({ pages: [
+    { path: '/crises/how-many-wars/', label: 'How many wars', issue: 11509 },
+    { path: '/tools/free-osint-tool/', label: 'Free OSINT tool' },
+    { path: '/tools/not-shipped/', label: 'Not shipped' },
+  ] });
+
+  it('records each watched page with its own state, and no state for a page it could not inspect', () => {
+    const [wars, osint, missing] = buildWatchedPages(list, inventory, records, performance(null));
+    assert.equal(wars.coverageState, 'Submitted and indexed');
+    assert.equal(wars.lastCrawlTime, '2026-11-30T04:39:34Z');
+    assert.deepEqual(wars.windows, [{ label: '28d', clicks: 3, impressions: 120, position: 7.5 }]);
+    assert.equal(osint.inSitemap, true);
+    assert.equal(osint.coverageState, null, 'declared but not inspected is not "not indexed"');
+    assert.match(osint.reason, /not inspected/);
+    assert.equal(missing.inSitemap, false);
+    assert.match(missing.reason, /not declared in any sitemap/);
+  });
+
+  it('counts a page absent from a complete page view as zero and from a truncated one as unmeasured', () => {
+    assert.equal(buildWatchedPages(list, inventory, records, performance(null))[1].windows[0].impressions, 0);
+    assert.equal(buildWatchedPages(list, inventory, records, performance('quota ran out'))[1].windows[0].impressions, null);
+  });
+
+  it('is null without a watch list and rejects a list that is not site paths', () => {
+    assert.equal(buildWatchedPages(null, inventory, records, performance(null)), null);
+    assert.throws(() => parseWatchList({ pages: [{ path: 'https://evil.example/', label: 'x' }] }), /not a site path/);
+    assert.throws(() => parseWatchList({ pages: [{ path: '/a/', label: 'a' }, { path: '/a/', label: 'b' }] }), /listed twice/);
+  });
+
+  it('keeps the committed watch list valid', () => {
+    const committed = parseWatchList(JSON.parse(readFileSync(repoPath('docs/research/seo-ai-visibility/watched-pages.json'), 'utf8')));
+    assert.ok(committed.length > 0);
   });
 });

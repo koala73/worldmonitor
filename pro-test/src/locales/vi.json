@@ -206,7 +206,7 @@
     "q6": "Tại sao giữ nền tảng cốt lõi miễn phí?",
     "a6": "Vì truy cập công cộng là quan trọng. Các gói trả phí tài trợ cho các quy trình làm việc sâu hơn cho người dùng nghiêm túc và tổ chức.",
     "q7": "Tôi vẫn có thể sử dụng khóa API của riêng mình?",
-    "a7": "Có. Mang khóa của riêng bạn luôn hoạt động. Pro đơn giản có nghĩa là bạn không phải đăng ký các dịch vụ riêng biệt.",
+    "a7": "Có. Một bản sao tự lưu trữ hoặc ứng dụng desktop chạy trên khóa của riêng bạn mà không cần gói dịch vụ từ chúng tôi, bao gồm AI của riêng bạn: OpenRouter, Ollama cục bộ, hoặc trên bản sao tự lưu trữ bất kỳ endpoint tương thích OpenAI nào như OpenAI API của riêng bạn. Trên worldmonitor.app, Pro có nghĩa là bạn không phải đăng ký các dịch vụ riêng biệt.",
     "q8": "MCP là gì?",
     "a8": "MCP cho phép các tác nhân AI — Claude, GPT, các LLM tùy chỉnh — sử dụng World Monitor làm công cụ, truy vấn các dịch vụ đã đăng ký. Bao gồm trong Pro. Enterprise thêm các máy chủ MCP riêng và triển khai tùy chỉnh.",
     "q9": "Tôi có thể xây dựng các bảng của riêng mình không?",
@@ -218,7 +218,9 @@
     "q12": "Tốc độ làm mới là bao nhiêu?",
     "a12": "Pro làm mới giá thị trường mỗi 30 giây. Các bộ dữ liệu khác theo nhịp của nguồn. Free giữ nhịp nguồn tiêu chuẩn.",
     "q13": "Dữ liệu của tôi đi đâu?",
-    "a13": "Các kênh thông báo được mã hóa AES-256 ở trạng thái nghỉ. Digest không bao giờ rời khỏi pipeline của chúng tôi mà không được hiệu đính."
+    "a13": "Các kênh thông báo được mã hóa AES-256 ở trạng thái nghỉ. Digest không bao giờ rời khỏi pipeline của chúng tôi mà không được hiệu đính.",
+    "q14": "Tôi đã trả tiền cho ChatGPT hoặc Claude rồi. Pro thêm gì?",
+    "a14": "Dữ liệu mà mô hình của bạn không có. Pro cung cấp các luồng trực tiếp, theo dõi tàu và máy bay, dữ liệu thị trường và xung đột, được tương quan và chấm điểm, cộng với cảnh báo và lịch sử có thể tìm kiếm. Kết nối ChatGPT hoặc Claude của riêng bạn qua MCP và nó hoạt động trên dữ liệu đó. Muốn chạy mọi thứ trên khóa của riêng bạn? Tự lưu trữ World Monitor miễn phí."
   },
   "finalCta": {
     "title": "Làm cách nào tôi bắt đầu với Pro hoặc liên hệ bộ phận bán hàng?",
@@ -258,8 +260,9 @@
           "Bảng điều khiển cốt lõi",
           "Nguồn cấp tin tức toàn cầu",
           "Cảnh báo động đất & thời tiết",
-          "Chế độ xem bản đồ cơ bản",
-          "3 tab bảng điều khiển"
+          "Tất cả các lớp bản đồ trừ Resilience",
+          "3 tab bảng điều khiển",
+          "Mã nguồn mở: tự lưu trữ miễn phí với khóa AI của riêng bạn"
         ],
         "cta": "Bắt đầu"
       },
@@ -272,7 +275,7 @@
           "Bộ nhớ Intel — tìm kiếm lịch sử, dòng thời gian & sự kiện tương tự",
           "Dữ liệu sự phân kỳ kim loại vật lý, tập trung khoáng sản & nợ chủ quyền",
           "Bản tóm tắt AI theo lịch trình + công cụ quy tắc cảnh báo",
-          "Truy cập MCP + SDK cho Claude Desktop & các ứng dụng AI khác (50 lệnh gọi/ngày)",
+          "Dữ liệu World Monitor trực tiếp trong ChatGPT, Claude Desktop & các ứng dụng AI khác (MCP, 50 lệnh gọi/ngày)",
           "Tiện ích tùy chỉnh & 10 bảng điều khiển (so với 3)",
           "Khóa Desktop cho ứng dụng desktop (2 khóa)"
         ],
@@ -338,7 +341,7 @@
           "Sử dụng cho công việc khách hàng, công cụ nội bộ & báo cáo",
           "Xuất dữ liệu — báo cáo CSV, JSON & PDF",
           "25 bảng điều khiển tùy chỉnh (so với 10)",
-          "MCP + SDK: 250 lệnh gọi/ngày (so với 50)",
+          "Dữ liệu trực tiếp trong các ứng dụng AI của bạn: 250 lệnh gọi MCP/ngày (so với 50)",
           "Khóa Desktop cho ứng dụng desktop (3 khóa)",
           "Hỗ trợ ưu tiên",
           "Bản nháp đánh giá rủi ro du lịch trong bảng điều khiển và qua MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Hủy bất kỳ lúc nào. Hủy trước khi năm đầu tiên kết thúc và bạn sẽ không bị tính phí lần nữa.",
       "annualNoteShort": "{{perMonth}}/tháng, thanh toán hàng năm. Sau đó {{listPrice}}/năm.",
       "annualNoteShortYearlyOnly": "Sau đó {{listPrice}}/năm."
+    },
+    "selfHost": {
+      "title": "Chạy riêng của bạn, miễn phí",
+      "body": "World Monitor là mã nguồn mở (AGPL-3.0). Tự lưu trữ dashboard mà không tốn chi phí và kết nối AI của riêng bạn: OpenAI API, OpenRouter, Ollama cục bộ hoặc bất kỳ endpoint tương thích OpenAI nào. Không cần tài khoản hay gói dịch vụ nào. Các tính năng Pro được phục vụ từ đám mây của chúng tôi vẫn cần khóa Pro trên máy tính để bàn.",
+      "link": "Hướng dẫn tự lưu trữ"
     }
   },
   "welcome": {
@@ -408,7 +416,7 @@
       "trustUsers": "2 triệu+ người dùng",
       "trustOpenSource": "Mã nguồn mở · AGPL-3.0",
       "screenshotAlt": "Bảng điều khiển tình báo trực tiếp World Monitor — bản đồ toàn cầu với các lớp xung đột, vận chuyển và thị trường",
-      "plateNote": "Được chụp từ bản đồ trực tiếp — bấm để mở",
+      "plateNote": "Ảnh chụp bảng điều khiển — mở bản đồ trực tiếp",
       "trustBuild": "Xây dựng trên nó:",
       "positioningLink": "World Monitor không phải là Palantir mã nguồn mở",
       "asOf": "Tính đến {{date}}",
@@ -423,7 +431,7 @@
       "subtitle": "Bốn trong số hơn trăm tín hiệu mà World Monitor theo dõi quanh đồng hồ.",
       "liveBadge": "Trực tiếp",
       "pulseBadge": "Pulse được xuất bản {{date}}",
-      "refreshNote": "Bật JavaScript để làm mới — pulse đã xuất bản ở trên vẫn có sẵn mà không cần nó.",
+      "refreshNote": "Bật JavaScript để làm mới — pulse World Monitor đã xuất bản vẫn xem được khi không có JavaScript.",
       "cardHeadlines": "Tín hiệu hàng đầu",
       "cardCii": "Chỉ số bất ổn định",
       "ciiNote": "12 tín hiệu tích hợp trên mỗi quốc gia",
@@ -522,7 +530,7 @@
     "depth": {
       "eyebrow": "Bên dưới",
       "title": "Mô hình dữ liệu World Monitor sâu cỡ nào?",
-      "sub": "Mọi con số dưới đây đều trực tiếp trên bảng điều khiển ngày hôm nay — không phải lộ trình.",
+      "sub": "Mọi số lượng mô hình dữ liệu World Monitor đều hoạt động trực tiếp trong dashboard hôm nay — không phải lộ trình.",
       "s1l": "Loại lớp bản đồ",
       "s2l": "Nguồn cấp tin tức & OSINT",
       "s3l": "Nhà cung cấp được ghi công",
@@ -557,7 +565,7 @@
     "agents": {
       "eyebrow": "Cho những người xây dựng & tác nhân AI",
       "title": "Làm cách nào tôi xây dựng trên World Monitor từ ngăn xếp của riêng tôi?",
-      "sub": "Mọi thứ trên bản đồ cũng là một API. Kết nối nó vào Claude qua MCP với {{mcpTools}} công cụ trực tiếp, gọi các điểm cuối REST từ bất kỳ đâu, hoặc cài đặt ứng dụng khách gốc cho Python, Ruby, Go hoặc JavaScript — mã của bạn nghiên cứu với dữ liệu trực tiếp thay vì bộ nhớ dữ liệu huấn luyện. Truy cập MCP đi kèm với Pro, từ ${{proMonthlyPrice}}/tháng.",
+      "sub": "Mọi thứ trên bản đồ cũng là một API. Kết nối nó vào Claude qua MCP với {{mcpTools}} công cụ trực tiếp, gọi các điểm cuối REST từ bất kỳ đâu, hoặc cài đặt ứng dụng khách gốc cho Python, Ruby, Go hoặc JavaScript — mã của bạn nghiên cứu với dữ liệu trực tiếp thay vì bộ nhớ dữ liệu huấn luyện. Tài khoản miễn phí nhận tối đa 5 lượt gọi MCP từ bộ nhớ đệm mỗi ngày. Pro nâng giới hạn và mở khóa các công cụ dữ liệu trực tiếp, từ ${{proMonthlyPrice}}/tháng.",
       "b1": "{{mcpTools}} công cụ MCP — điểm số rủi ro, điểm thắt cổ chai, xung đột, thị trường, bản tin",
       "b2": "REST API được ghi chép — một thông số kỹ thuật OpenAPI 3.1, một khóa",
       "b3": "SDK chính thức trên npm, PyPI, RubyGems và Go — không phụ thuộc, MCP-first",
@@ -588,7 +596,7 @@
       "freeF3": "Điểm nghẽn, cáp, phân tích tầng vòng",
       "freeF4": "Đường dẫn cảnh báo break & danh sách theo dõi",
       "proTitle": "Gói Pro",
-      "proDesc": "Hành động ngay. Lớp quyết định được sử dụng trong những khoảnh khắc trên:",
+      "proDesc": "Hành động theo tín hiệu trực tiếp với World Monitor Pro:",
       "proF1": "WM Analyst — chat trên các dịch vụ trực tiếp, với trích dẫn",
       "proF2": "Scenario engine & Route Explorer — mô phỏng các sự cố trước khi chúng xảy ra",
       "proF3": "Tóm tắt AI cá nhân — hàng ngày, hai lần mỗi ngày hoặc hàng tuần, gửi đến Slack, Telegram hoặc email",
@@ -602,7 +610,7 @@
       "eyebrow": "Không có điều kiện kèm theo",
       "title": "Các câu hỏi phổ biến về World Monitor là gì?",
       "q1": "World Monitor có thực sự miễn phí không?",
-      "a1": "Có. Bản đồ trực tiếp miễn phí $0 không cần đăng ký và không có thời hạn dùng thử: {{mapLayers}} loại lớp bản đồ, tất cả trừ Resilience, cộng với các feed được lựa chọn, tóm tắt quốc gia, cảnh báo đột phát và các bề mặt giám sát. Pro hỗ trợ các feed: thêm WM Analyst, công cụ kịch bản, Route Explorer, các bản tóm tắt theo lịch, truy cập MCP cho các client AI và lớp bản đồ Resilience. Không có quảng cáo, và không có tài khoản có nghĩa là không có dữ liệu người dùng để bán.",
+      "a1": "Có. Bản đồ trực tiếp miễn phí $0 không cần đăng ký và không có thời hạn dùng thử: {{mapLayers}} loại lớp bản đồ, tất cả trừ Resilience, cộng với các feed được lựa chọn, tóm tắt quốc gia, cảnh báo đột phát và các bề mặt giám sát. Pro hỗ trợ các feed: thêm WM Analyst, công cụ kịch bản, Route Explorer, các bản tóm tắt theo lịch, truy cập MCP với giới hạn cao hơn cho các client AI (tài khoản miễn phí nhận tối đa 5 lượt gọi từ bộ nhớ đệm mỗi ngày) và lớp bản đồ Resilience. Không có quảng cáo, và không có tài khoản có nghĩa là không có dữ liệu người dùng để bán.",
       "q2": "Bảng điều khiển trí tuệ toàn cầu là gì?",
       "a2": "Một chế độ xem trực tiếp duy nhất hợp nhất các tín hiệu mà hầu hết các công cụ giữ riêng: sự kiện xung đột, theo dõi tàu và máy bay, các điểm nghẽn vận chuyển, vệ tinh, cáp dưới biển, đường ống, thị trường và mối đe doạ mạng — trên một bản đồ thế giới thời gian thực, với điểm số AI và tóm tắt ở trên cùng. World Monitor là một cái miễn phí.",
       "q3": "Dữ liệu đến từ đâu?",
@@ -628,8 +636,8 @@
       "a12": "World Monitor là một lựa chọn miễn phí và mã nguồn mở: nó phát trực tiếp {{feeds}} nguồn tin tức và OSINT từ {{providers}} nhà cung cấp được ghi rõ nguồn lên một bản đồ thế giới trực tiếp duy nhất với {{mapLayers}} loại lớp bản đồ, bao quát địa chính trị, thị trường, vận tải biển, hàng không và an ninh mạng. Nó liên kết các nguồn này để những biến động xảy ra đồng thời lộ diện trước khi lên các tiêu đề báo. Để so sánh với các công cụ khác, xem worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Làm cách nào tôi bắt đầu theo dõi bản đồ thế giới?",
-      "subtitle": "Mở worldmonitor.app/dashboard trong bất kỳ trình duyệt nào với $0, không cần tài khoản: {{mapLayers}} loại lớp bản đồ, mỗi loại ngoại trừ Resilience đều có thể bật. Nhấp vào bất kỳ quốc gia nào để xem bản tóm tắt của nó, hoặc nhấn ⌘K / Ctrl-K để mở bảng lệnh. Bản đồ đã tiếp tục cập nhật trong khi bạn đọc trang này.",
+      "title": "Bản đồ thế giới không chờ bạn.",
+      "subtitle": "Trong khi bạn đọc trang này, nó vẫn tiếp tục thay đổi — eo biển, điểm nóng, thị trường, nguồn tin chọn lọc. Một trong số đó sẽ là tin trang nhất ngày mai.",
       "button": "Tìm thấy nó trước",
       "note": "Miễn phí · Không đăng ký · Tải trong vài giây",
       "secondary": "Hoặc xem các gói Pro →"
@@ -660,7 +668,7 @@
     "eyebrow": "Nhật ký vận tải",
     "title": "Có gì mới trong World Monitor",
     "subtitle": "Tính năng mới từ 30 ngày qua — sửa chữa và hạ tầng không được tính.",
-    "proTag": "PRO",
+    "proTag": "Pro",
     "m1": "Góc nhìn truyền thông — báo chí từng nước đưa tin về bất kỳ quốc gia nào ra sao, cho tác tử AI và API",
     "m2": "Mực nước chiến lược — mực nước đo bằng lidar vệ tinh cho 50 hồ chứa và hồ tự nhiên, trên bản đồ và cho tác tử AI",
     "m3": "Số nguồn xác nhận trên cảnh báo, bản tin tổng hợp và cửa sổ bản đồ, cùng trang /trust công khai",

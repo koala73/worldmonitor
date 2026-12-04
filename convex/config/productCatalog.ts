@@ -287,6 +287,13 @@ export interface CatalogEntry {
   // portal that can't upgrade anyone.
   canChangePlanSelfServe?: boolean;
   publicVisible: boolean;
+  /**
+   * Set on a plan sold only inside one channel and never listed publicly.
+   * `"mcp"`: offered in MCP upgrade denials and `start_upgrade`, and accepted
+   * at checkout only with MCP attribution. Such a plan keeps
+   * `publicVisible: false`, so no pricing page or generated public file names it.
+   */
+  offerChannel?: "mcp";
 }
 
 // ---------------------------------------------------------------------------
@@ -535,8 +542,9 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
+      "Open source: self-host it free with your own AI keys",
     ],
     selfServe: false,
     highlighted: false,
@@ -559,7 +567,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Intel memory — historical search, timelines & similar events",
       "Physical metals divergence, minerals concentration & sovereign debt data",
       "Scheduled AI digest + alert rules engine",
-      "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+      "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
       "Custom widgets & 10 dashboards (vs 3)",
       "Desktop key for the desktop app (2 keys)",
     ],
@@ -568,6 +576,25 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     highlighted: true,
     currentForCheckout: true,
     publicVisible: true,
+  },
+
+  // Pro sold at $14.99/month only to free accounts that an MCP client refused
+  // (owner decision 2026-11-27: a price test for agent-first users). Same
+  // features as Pro Monthly; never listed on /pro or any public catalog.
+  pro_monthly_mcp: {
+    dodoProductId: "pdt_0NsrAhTS4KiZl1LQy8DbS",
+    planKey: "pro_monthly_mcp",
+    displayName: "Pro Monthly (MCP)",
+    priceCents: 1499,
+    billingPeriod: "monthly",
+    tierGroup: "pro",
+    features: PRO_FEATURES,
+    marketingFeatures: [],
+    selfServe: true,
+    highlighted: false,
+    currentForCheckout: true,
+    publicVisible: false,
+    offerChannel: "mcp",
   },
 
   pro_annual: {
@@ -600,7 +627,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Use for client work, internal tools & reporting",
       "Data export — CSV, JSON & PDF reports",
       "25 custom dashboards (vs 10)",
-      "MCP + SDK: 250 calls/day (vs 50)",
+      "Live data in your AI clients: 250 MCP calls/day (vs 50)",
       "Desktop key for the desktop app (3 keys)",
       "Priority support",
       "Travel risk assessment drafts in the dashboard and over MCP",
@@ -811,6 +838,7 @@ export const LEGACY_PRODUCT_ALIASES: Record<string, string> = {
  */
 export const PLAN_PRECEDENCE: Record<string, number> = {
   free: 0,
+  pro_monthly_mcp: 9, // same features as pro_monthly; the list-price plan wins a tie
   pro_monthly: 10,
   pro_annual: 11, // longer commitment outranks monthly at same tier
   // Pro Business shares tier 1 with Pro, so these entries are the ONLY thing

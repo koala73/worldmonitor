@@ -206,7 +206,7 @@
     "q6": "¿Por qué mantener gratuita la plataforma principal?",
     "a6": "Porque el acceso público importa. Los planes de pago financian flujos más profundos para usuarios serios y organizaciones.",
     "q7": "¿Puedo seguir usando mis propias claves API?",
-    "a7": "Sí. Las claves propias siempre funcionan. Pro simplemente significa que no tienes que registrarte en servicios separados.",
+    "a7": "Sí. Una copia auto-hospedada o la aplicación de escritorio se ejecuta con tus propias claves sin plan nuestro, incluyendo tu propia IA: OpenRouter, un Ollama local, o en una copia auto-hospedada cualquier endpoint compatible con OpenAI como tu propia API de OpenAI. En worldmonitor.app, Pro significa que no tienes que registrarte en servicios separados.",
     "q8": "¿Qué es MCP?",
     "a8": "MCP permite que agentes IA — Claude, GPT, LLMs personalizados — usen World Monitor como herramienta, consultando servicios registrados. Incluido en Pro. Enterprise añade servidores MCP privados e implementaciones personalizadas.",
     "q9": "¿Puedo construir mis propios paneles?",
@@ -218,7 +218,9 @@
     "q12": "¿Cuál es la tasa de actualización?",
     "a12": "Pro actualiza las cotizaciones de mercado cada 30 segundos. El resto de datos sigue la cadencia de su fuente. Free permanece en la cadencia estándar de la fuente.",
     "q13": "¿A dónde van mis datos?",
-    "a13": "Los canales de notificación están cifrados AES-256 en reposo. Los resúmenes nunca salen de nuestro pipeline sin redactar."
+    "a13": "Los canales de notificación están cifrados AES-256 en reposo. Los resúmenes nunca salen de nuestro pipeline sin redactar.",
+    "q14": "Ya pago por ChatGPT o Claude. ¿Qué agrega Pro?",
+    "a14": "Los datos que tu modelo no tiene. Pro te da feeds en vivo, rastreo de buques y aeronaves, datos de mercados y conflictos, correlacionados y puntuados, además de alertas e historial buscable. Conecta tu propio ChatGPT o Claude vía MCP y funciona con esos datos. ¿Prefieres ejecutar todo con tus propias claves? Auto-hospeda World Monitor gratis."
   },
   "finalCta": {
     "title": "¿Cómo empiezo con Pro o hablo con ventas?",
@@ -258,8 +260,9 @@
           "Paneles del panel de control principal",
           "Feed de noticias global",
           "Alertas de terremotos y clima",
-          "Vista de mapa básica",
-          "3 pestañas de panel"
+          "Todas las capas del mapa excepto Resilience",
+          "3 pestañas de panel",
+          "Código abierto: auto-hospédate gratis con tus propias claves de IA"
         ],
         "cta": "Comenzar"
       },
@@ -272,7 +275,7 @@
           "Memoria de inteligencia — búsqueda histórica, cronogramas y eventos similares",
           "Divergencia de metales físicos, concentración de minerales y datos de deuda soberana",
           "Resumen de IA programado + motor de reglas de alerta",
-          "Acceso a MCP + SDK para Claude Desktop y otros clientes de IA (50 llamadas/día)",
+          "Datos en vivo de World Monitor dentro de ChatGPT, Claude Desktop y otros clientes de IA (MCP, 50 llamadas/día)",
           "Widgets personalizados y 10 dashboards (vs 3)",
           "Clave de escritorio para la app de escritorio (2 claves)"
         ],
@@ -338,7 +341,7 @@
           "Uso para trabajo con clientes, herramientas internas e informes",
           "Exportación de datos — reportes CSV, JSON y PDF",
           "25 paneles personalizados (vs 10)",
-          "MCP + SDK: 250 llamadas/día (vs 50)",
+          "Datos en vivo en tus clientes de IA: 250 llamadas MCP/día (vs 50)",
           "Clave de escritorio para la app de escritorio (3 claves)",
           "Soporte prioritario",
           "Borradores de evaluación de riesgo de viaje en el panel y por MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Cancela en cualquier momento. Cancela antes de que finalice tu primer año y no te volveremos a cobrar.",
       "annualNoteShort": "{{perMonth}}/mes, facturado anualmente. Luego {{listPrice}}/año.",
       "annualNoteShortYearlyOnly": "Luego {{listPrice}}/año."
+    },
+    "selfHost": {
+      "title": "Ejecútalo tú mismo, gratis",
+      "body": "World Monitor es código abierto (AGPL-3.0). Auto-hospeda el dashboard sin costo y conecta tu propia IA: tu API de OpenAI, OpenRouter, un Ollama local o cualquier endpoint compatible con OpenAI. Sin cuenta ni plan requerido. Las funciones Pro servidas desde nuestra nube aún requieren una clave Pro de escritorio.",
+      "link": "Guía de auto-hospedaje"
     }
   },
   "welcome": {
@@ -408,7 +416,7 @@
       "trustUsers": "2M+ usuarios",
       "trustOpenSource": "Código abierto · AGPL-3.0",
       "screenshotAlt": "Panel de inteligencia en vivo de World Monitor — mapa global con capas de conflicto, envío y mercado",
-      "plateNote": "Capturado del mapa en vivo — haz clic para abrirlo",
+      "plateNote": "Captura del panel — abre el mapa en vivo",
       "trustBuild": "Construye sobre él:",
       "positioningLink": "World Monitor no es un Palantir de código abierto",
       "asOf": "A partir del {{date}}",
@@ -423,7 +431,7 @@
       "subtitle": "Cuatro de las cien señales que World Monitor monitorea las 24 horas.",
       "liveBadge": "En vivo",
       "pulseBadge": "Pulse publicado {{date}}",
-      "refreshNote": "Habilita JavaScript para actualizar — el pulse publicado arriba sigue disponible sin él.",
+      "refreshNote": "Habilita JavaScript para actualizar — el pulso publicado de World Monitor permanece disponible sin él.",
       "cardHeadlines": "Principales señales",
       "cardCii": "Índice de inestabilidad",
       "ciiNote": "12 señales fusionadas por país",
@@ -522,7 +530,7 @@
     "depth": {
       "eyebrow": "Bajo el capó",
       "title": "¿Qué tan profundo es el modelo de datos de World Monitor?",
-      "sub": "Cada número abajo está en directo en el panel hoy — no es una hoja de ruta.",
+      "sub": "Cada conteo del modelo de datos de World Monitor está en vivo en el dashboard hoy — no es una hoja de ruta.",
       "s1l": "Tipos de capas del mapa",
       "s2l": "Noticias y fuentes OSINT",
       "s3l": "Proveedores atribuidos",
@@ -557,7 +565,7 @@
     "agents": {
       "eyebrow": "Para creadores y agentes de IA",
       "title": "¿Cómo construyo sobre World Monitor desde mi propio stack?",
-      "sub": "Todo en el mapa también es una API. Intégrala en Claude a través de MCP con {{mcpTools}} herramientas en directo, llama a los endpoints REST desde cualquier lugar, o instala un cliente nativo para Python, Ruby, Go o JavaScript — tu código investiga con datos en directo en lugar de recuerdos de datos de entrenamiento. El acceso a MCP viene con Pro, desde ${{proMonthlyPrice}}/mes.",
+      "sub": "Todo en el mapa también es una API. Intégrala en Claude a través de MCP con {{mcpTools}} herramientas en directo, llama a los endpoints REST desde cualquier lugar, o instala un cliente nativo para Python, Ruby, Go o JavaScript — tu código investiga con datos en directo en lugar de recuerdos de datos de entrenamiento. Una cuenta gratuita obtiene hasta 5 llamadas MCP en caché al día. Pro amplía el límite y desbloquea herramientas de datos en directo, desde ${{proMonthlyPrice}}/mes.",
       "b1": "{{mcpTools}} herramientas MCP — puntuaciones de riesgo, puntos de estrangulamiento, conflictos, mercados, informes",
       "b2": "API REST documentada — una especificación OpenAPI 3.1, una clave",
       "b3": "SDKs oficiales en npm, PyPI, RubyGems y Go — sin dependencias, MCP-first",
@@ -588,7 +596,7 @@
       "freeF3": "Cuellos de botella, cables, análisis en cascada",
       "freeF4": "Pipeline de alertas BREAKING y listas de vigilancia",
       "proTitle": "Plan Pro",
-      "proDesc": "Actúa sobre ello. La capa de decisión utilizada en los momentos anteriores:",
+      "proDesc": "Actúa sobre señales en vivo con World Monitor Pro:",
       "proF1": "WM Analyst — chat en servicios activos, con citas",
       "proF2": "Motor de escenarios y Explorador de rutas — simula interrupciones antes de que ocurran",
       "proF3": "Resumen de IA personal — diario, dos veces al día o semanal, a Slack, Telegram o correo",
@@ -602,7 +610,7 @@
       "eyebrow": "Sin trampa",
       "title": "¿Cuáles son las preguntas comunes sobre World Monitor?",
       "q1": "¿World Monitor es realmente gratuito?",
-      "a1": "Sí. El mapa en vivo cuesta $0 sin registro y sin reloj de prueba: {{mapLayers}} tipos de capas de mapa, todos excepto Resilience, más feeds curados, briefings de país, alertas de breaking y superficies de monitoreo. Pro paga por los feeds: añade WM Analyst, el motor de escenarios, Route Explorer, digests programados, acceso MCP para clientes AI y la capa de mapa Resilience. Sin anuncios, y sin cuenta significa que no hay datos de usuario para vender.",
+      "a1": "Sí. El mapa en vivo cuesta $0 sin registro y sin reloj de prueba: {{mapLayers}} tipos de capas de mapa, todos excepto Resilience, más feeds curados, briefings de país, alertas de breaking y superficies de monitoreo. Pro paga por los feeds: añade WM Analyst, el motor de escenarios, Route Explorer, digests programados, acceso MCP con límites más altos para clientes AI (una cuenta gratuita obtiene hasta 5 llamadas en caché al día) y la capa de mapa Resilience. Sin anuncios, y sin cuenta significa que no hay datos de usuario para vender.",
       "q2": "¿Qué es un panel de inteligencia global?",
       "a2": "Una vista en vivo única que fusiona señales que la mayoría de herramientas mantienen separadas: eventos de conflicto, seguimiento de barcos y aeronaves, cuellos de botella de envío, satélites, cables submarinos, oleoductos, mercados y amenazas cibernéticas — en un mapa mundial en tiempo real, con puntuación de IA y resúmenes incluidos. World Monitor es uno gratuito.",
       "q3": "¿De dónde provienen los datos?",
@@ -628,8 +636,8 @@
       "a12": "World Monitor es una opción gratuita y de código abierto: transmite {{feeds}} fuentes de noticias y OSINT de {{providers}} proveedores identificados en un único mapa mundial en vivo con {{mapLayers}} tipos de capas de mapa, que abarca geopolítica, mercados, transporte marítimo, aviación y ciberseguridad. Las correlaciona para que las disrupciones que coinciden salgan a la luz antes de llegar a los titulares. Para compararlo con otras herramientas, consulta worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "¿Cómo empiezo a monitorear el mapa mundial?",
-      "subtitle": "Abre worldmonitor.app/dashboard en cualquier navegador por $0, sin cuenta: {{mapLayers}} tipos de capas de mapa, todos excepto Resilience son gratuitos para activar. Haz clic en cualquier país para ver su informe, o presiona ⌘K / Ctrl-K para la paleta de comandos. El mapa ha seguido actualizándose mientras leías esta página.",
+      "title": "El mapa mundial no espera por ti.",
+      "subtitle": "Mientras lees esta página, siguió moviéndose — estrechos, puntos críticos, mercados, feeds curados. Uno de ellos es la portada de mañana.",
       "button": "Encuéntralo primero",
       "note": "Gratis · Sin registro · Se carga en segundos",
       "secondary": "O ve los planes Pro →"
@@ -660,7 +668,7 @@
     "eyebrow": "Registro de envíos",
     "title": "Novedades en World Monitor",
     "subtitle": "Nuevas funciones de los últimos 30 días — correcciones e infraestructura no incluidas.",
-    "proTag": "PRO",
+    "proTag": "Pro",
     "m1": "Perspectiva mediática — cómo los medios de cada país cubren a cualquier país, para agentes de IA y la API",
     "m2": "Niveles de agua estratégicos — niveles medidos por lidar satelital en 50 embalses y lagos, en el mapa y para agentes de IA",
     "m3": "Recuento de fuentes que corroboran en alertas, resúmenes y ventanas del mapa, más una página pública /trust",

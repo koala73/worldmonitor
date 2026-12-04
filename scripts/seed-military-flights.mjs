@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, renewLockIfHeld, isSeedLockLostError, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
 import { summarizeMilitaryTheaters, buildMilitarySurges, appendMilitaryHistory } from './_military-surges.mjs';
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { lookupPlaneAlertAircraft } from './_plane-alert-registry.mjs';
@@ -45,6 +45,17 @@ const PROXY_ENABLED = !!OPENSKY_PROXY_AUTH;
 
 // ── Keyless ADS-B Endpoints ───────────────────────────────
 const ADSBLOL_MIL_ENDPOINT = 'https://api.adsb.lol/v2/mil';
+// adsb.lol drops connections on a share of ticks (`TypeError: fetch failed`)
+// and answers on the next try. Up to three attempts share one 40s phase so the
+// waterfall stays inside the 120s run lock. A retry starts only when the phase
+// can still hold the longest wait (the 3s Retry-After cap, above withRetry's
+// 2.5s second backoff) plus a 5s attempt.
+const ADSBLOL_PHASE_BUDGET_MS = 40_000;
+const ADSBLOL_ATTEMPT_TIMEOUT_MS = 20_000;
+const ADSBLOL_MIN_ATTEMPT_MS = 5_000;
+const ADSBLOL_MAX_RETRIES = 2;
+const ADSBLOL_RETRY_BASE_MS = 1_000;
+const ADSBLOL_MAX_RETRY_AFTER_MS = 3_000;
 const AIRPLANES_LIVE_POINT_ENDPOINT = 'https://api.airplanes.live/v2/point';
 const ADSB_FI_POINT_ENDPOINT = 'https://opendata.adsb.fi/api/v3';
 
@@ -1267,17 +1278,33 @@ function convertToStates(aircraft, sourceName, seenIds, allStates, responseNowMs
   return added;
 }
 
-async function fetchAdsbLol() {
-  console.log(`  [adsb.lol] GET ${ADSBLOL_MIL_ENDPOINT}`);
-  const resp = await fetch(ADSBLOL_MIL_ENDPOINT, {
-    headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => '');
-    throw new Error(`adsb.lol HTTP ${resp.status}: ${body.substring(0, 200)}`);
-  }
-  const parsed = parseAircraftResponse(await resp.json(), 'adsb.lol');
+async function fetchAdsbLol({ budgetMs = ADSBLOL_PHASE_BUDGET_MS } = {}) {
+  const deadline = Date.now() + budgetMs;
+  const body = await withRetry(async () => {
+    console.log(`  [adsb.lol] GET ${ADSBLOL_MIL_ENDPOINT}`);
+    try {
+      const resp = await fetch(ADSBLOL_MIL_ENDPOINT, {
+        headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
+        signal: AbortSignal.timeout(Math.min(ADSBLOL_ATTEMPT_TIMEOUT_MS, deadline - Date.now())),
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '');
+        const err = new Error(`adsb.lol HTTP ${resp.status}: ${text.substring(0, 200)}`);
+        if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) err.nonRetryable = true;
+        const retryAfterMs = parseRetryAfterMs(getResponseHeader(resp.headers, 'Retry-After'));
+        if (retryAfterMs != null) {
+          err.retryAfterMs = retryAfterMs;
+          if (retryAfterMs > ADSBLOL_MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+        }
+        throw err;
+      }
+      return await resp.json();
+    } catch (err) {
+      if (deadline - Date.now() < ADSBLOL_MAX_RETRY_AFTER_MS + ADSBLOL_MIN_ATTEMPT_MS) err.nonRetryable = true;
+      throw err;
+    }
+  }, ADSBLOL_MAX_RETRIES, ADSBLOL_RETRY_BASE_MS);
+  const parsed = parseAircraftResponse(body, 'adsb.lol');
   console.log(`  [adsb.lol] ${parsed.aircraft.length} military aircraft globally`);
 
   const states = [];
@@ -1406,7 +1433,8 @@ async function fetchAllStates() {
       console.log(`  [adsb.lol] ${adsbStates.length} unique aircraft loaded`);
     }
   } catch (e) {
-    console.warn(`  [adsb.lol] ${e.message}`);
+    const cause = e.cause ? ` (cause: ${e.cause.code || e.cause.message || e.cause})` : '';
+    console.warn(`  [adsb.lol] ${e.message}${cause}`);
   }
 
   // Tier 2: Wingbits — keyed, regional
@@ -1890,6 +1918,21 @@ async function requestForecastRefreshIfEnabled(runId, assessedAt, source) {
 }
 
 // ── Main ───────────────────────────────────────────────────
+const MILITARY_LOCK_TTL_MS = 120_000;
+
+// The provider waterfall can use up to 105s of the lease, so renew it for the
+// publish. Returns false when another run already holds the lock.
+export async function renewPublishLease(runId) {
+  try {
+    await renewLockIfHeld('military:flights', runId, MILITARY_LOCK_TTL_MS);
+    return true;
+  } catch (err) {
+    if (!isSeedLockLostError(err)) throw err;
+    console.warn(`  SKIPPED publish: ${err.message}`);
+    return false;
+  }
+}
+
 async function main() {
   const startMs = Date.now();
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1898,9 +1941,9 @@ async function main() {
 
   console.log('=== military:flights Seed (OpenSky disabled) ===');
 
-  // The provider waterfall is capped at 80s (20s primary + 15s Wingbits +
-  // optional 45s gap-fill), leaving the rest of this lease for publish work.
-  const lockResult = await acquireLockSafely('military:flights', runId, 120_000, { label: 'military:flights' });
+  // The provider waterfall is capped at 105s (40s adsb.lol phase + 20s Wingbits
+  // + optional 45s gap-fill); renewPublishLease extends the lease before publish.
+  const lockResult = await acquireLockSafely('military:flights', runId, MILITARY_LOCK_TTL_MS, { label: 'military:flights' });
   if (lockResult.skipped) {
     process.exit(0);
   }
@@ -1949,6 +1992,19 @@ async function main() {
     await preserveMilitaryPublicationTtls();
     await releaseLock('military:flights', runId);
     lockReleased = true;
+    process.exit(0);
+  }
+
+  let leaseHeld = false;
+  try {
+    leaseHeld = await renewPublishLease(runId);
+  } catch (err) {
+    console.error(`  LEASE RENEWAL FAILED: ${err.message || err}`);
+  }
+  if (!leaseHeld) {
+    await preserveMilitaryPublicationTtls();
+    await releaseLock('military:flights', runId);
+    console.log(`\n=== Skipped publish (${Math.round(Date.now() - startMs)}ms) ===`);
     process.exit(0);
   }
 

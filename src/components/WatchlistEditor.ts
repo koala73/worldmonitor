@@ -59,15 +59,15 @@ export class WatchlistEditor {
     this.input.placeholder = 'Search ticker or company — e.g. NVDA or Nvidia';
     this.input.setAttribute('aria-label', 'Search ticker or company');
     this.input.style.cssText =
-      'width:100%;box-sizing:border-box;background:rgba(255,255,255,0.04);border:1px solid var(--border);' +
+      'width:100%;box-sizing:border-box;background:var(--overlay-light);border:1px solid var(--border);' +
       'color:var(--text);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:calc(13px * var(--wm-panel-effective-scale, 1));outline:none';
 
     this.dropdown = document.createElement('ul');
     this.dropdown.setAttribute('role', 'listbox');
     this.dropdown.style.cssText =
       'position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;margin:0;padding:4px;list-style:none;' +
-      'max-height:240px;overflow-y:auto;background:var(--bg,#0b0b0b);border:1px solid var(--border);' +
-      'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.5);display:none';
+      'max-height:240px;overflow-y:auto;background:var(--bg);border:1px solid var(--border);' +
+      'border-radius:10px;box-shadow:0 8px 24px var(--darken-heavy);display:none';
 
     searchWrap.append(this.input, this.dropdown);
 
@@ -217,12 +217,12 @@ export class WatchlistEditor {
       const active = idx === this.highlight;
       li.style.cssText =
         'display:flex;align-items:baseline;gap:8px;padding:7px 9px;border-radius:7px;cursor:pointer;' +
-        `font-size:calc(12px * var(--wm-panel-effective-scale, 1));${active ? 'background:rgba(255,255,255,0.08);' : ''}` +
+        `font-size:calc(12px * var(--wm-panel-effective-scale, 1));${active ? 'background:var(--overlay-medium);' : ''}` +
         (added ? 'opacity:0.5;' : '');
       if (active) li.setAttribute('aria-selected', 'true');
       setTrustedHtml(li, trustedHtml(`<span style="font-family:var(--font-mono);font-weight:600;min-width:64px">${escapeHtml(r.display || r.symbol)}</span>` +
         `<span style="color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.name)}</span>` +
-        (added ? `<span style="margin-left:auto;color:var(--semantic-normal);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">added</span>` : ''), "legacy direct innerHTML migration"));
+        (added ? `<span style="margin-left:auto;color:var(--semantic-normal-text, var(--semantic-normal));font-size:calc(11px * var(--wm-panel-effective-scale, 1))">added</span>` : ''), "legacy direct innerHTML migration"));
       this.dropdown.append(li);
     });
   }
@@ -240,7 +240,7 @@ export class WatchlistEditor {
       const chip = document.createElement('span');
       chip.style.cssText =
         'display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 9px;border:1px solid var(--border);' +
-        'border-radius:999px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));background:rgba(255,255,255,0.03)';
+        'border-radius:999px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));background:var(--overlay-subtle)';
       const label = e.name && e.name !== e.symbol ? `${e.display || e.symbol} · ${e.name}` : (e.display || e.symbol);
       setTrustedHtml(chip, trustedHtml(`<span><span style="font-family:var(--font-mono);font-weight:600">${escapeHtml(e.display || e.symbol)}</span>` +
         `${e.name && e.name !== e.symbol ? `<span style="color:var(--text-dim)"> · ${escapeHtml(e.name)}</span>` : ''}</span>` +

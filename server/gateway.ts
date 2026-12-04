@@ -346,6 +346,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/supply-chain/v1/list-fuel-shortages': 'medium',
   '/api/supply-chain/v1/get-fuel-shortage-detail': 'medium',
   '/api/supply-chain/v1/list-energy-disruptions': 'medium',
+  '/api/supply-chain/v1/get-hormuz-monitor': 'fast',
   '/api/economic/v1/get-fred-series': 'static',
   '/api/economic/v1/get-bls-series': 'daily',
   '/api/economic/v1/get-energy-prices': 'static',
@@ -600,6 +601,12 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/company-monitoring/v1/list-company-event-changes': 'no-store',
   '/api/company-monitoring/v1/list-company-event-impacts': 'no-store',
   '/api/company-monitoring/v1/list-monitored-companies': 'no-store',
+
+  '/api/investigations/v1/list-investigations': 'fast',
+  '/api/investigations/v1/get-investigation': 'fast',
+  '/api/investigations/v1/list-zero-day-sensors': 'fast',
+  '/api/investigations/v1/get-sensor-health': 'fast',
+  '/api/investigations/v1/get-investigation-user-state': 'no-store',
 };
 
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
@@ -625,6 +632,10 @@ import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
  */
 export const ACCOUNT_PRIVATE_RPC_PATHS = new Set<string>([
   '/api/news/v1/list-sent-alerts',
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);
 const ACCOUNT_PRIVATE_SESSION_ERROR = 'Sign in to read account data; an API key cannot select the account';
 
@@ -675,6 +686,11 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // RSS caches the digest already writes (no publisher fetch). Free like
   // /verify; bounded by a per-IP limit and the 'fast' CDN tier.
   '/api/news/v1/search-claim-headlines',
+  // Living investigations read-only public index, detail, and sanitized sensor telemetry.
+  '/api/investigations/v1/list-investigations',
+  '/api/investigations/v1/get-investigation',
+  '/api/investigations/v1/list-zero-day-sensors',
+  '/api/investigations/v1/get-sensor-health',
 ]);
 
 // Cacheable, non-premium RPC endpoints the Railway relay periodically warm-pings
@@ -2377,9 +2393,14 @@ export function createDomainGateway(
       return response;
     }
     const isServerSubRequest = subRequestAdmission === 'admitted';
-    // Google searches need their tighter upstream budget even after MCP admission.
-    if (!isServerSubRequest && internalMcpVerified && (pathname === '/api/aviation/v1/search-google-flights'
-      || pathname === '/api/aviation/v1/search-google-dates')) {
+    // Google searches and Living Investigations write RPCs keep their tighter
+    // per-endpoint budget even after verified MCP admission.
+    const enforceMcpEndpointLimit = pathname === '/api/aviation/v1/search-google-flights'
+      || pathname === '/api/aviation/v1/search-google-dates'
+      || pathname === '/api/investigations/v1/subscribe-investigation-tripwire'
+      || pathname === '/api/investigations/v1/pin-investigation'
+      || pathname === '/api/investigations/v1/vote-investigation';
+    if (!isServerSubRequest && internalMcpVerified && enforceMcpEndpointLimit) {
       const endpointRlResponse = await checkEndpointRateLimit(request, pathname, corsHeaders, {
         principalUserId: request.headers.get(TRUSTED_USER_ID_HEADER)!,
         principalScope: 'session',

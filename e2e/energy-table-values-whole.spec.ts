@@ -55,7 +55,7 @@ interface TableFit {
 
 // The `.wm-table` header and cell metrics at 100% text, before the
 // panel-body container query narrows inline padding in columns under 480px.
-const WM_TABLE_TH = { fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.4px', paddingTop: '4px' };
+const WM_TABLE_TH = { fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', paddingTop: '4px' };
 const WM_TABLE_TD = { fontSize: '11px', fontWeight: '400', textTransform: 'none', letterSpacing: 'normal', paddingTop: '5px' };
 
 function measure(page: Page, key: string, valueColumns: readonly number[], words: string, stackEm: number): Promise<TableFit> {

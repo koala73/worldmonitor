@@ -122,6 +122,72 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The publisher supplies the direct news feed and the articles indexed by its existing Google News search.',
     reviewReference: 'Issue #10937',
   }),
+  'the-daily-star': Object.freeze({
+    provider: 'The Daily Star',
+    memberHosts: Object.freeze(['thedailystar.net', 'www.thedailystar.net']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'Issue #10937',
+  }),
+  'arab-news': Object.freeze({
+    provider: 'Arab News',
+    memberHosts: Object.freeze(['arabnews.com', 'www.arabnews.com']),
+    reason: 'The publisher supplies the direct RSS feed and the articles indexed by its GCC Google News query.',
+    reviewReference: 'PR #11522',
+  }),
+  'citi-newsroom': Object.freeze({
+    provider: 'Citi Newsroom',
+    memberHosts: Object.freeze(['citinewsroom.com', 'www.citinewsroom.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  cp24: Object.freeze({
+    provider: 'CP24',
+    memberHosts: Object.freeze(['cp24.com', 'www.cp24.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'ctv-news': Object.freeze({
+    provider: 'CTV News',
+    memberHosts: Object.freeze(['ctvnews.ca', 'www.ctvnews.ca']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  haaretz: Object.freeze({
+    provider: 'Haaretz',
+    memberHosts: Object.freeze(['haaretz.com', 'www.haaretz.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'jakarta-post': Object.freeze({
+    provider: 'Jakarta Post',
+    memberHosts: Object.freeze(['thejakartapost.com', 'www.thejakartapost.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  kathimerini: Object.freeze({
+    provider: 'Kathimerini',
+    memberHosts: Object.freeze(['kathimerini.gr', 'www.kathimerini.gr']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'arabian-business': Object.freeze({
+    provider: 'Arabian Business',
+    memberHosts: Object.freeze(['arabianbusiness.com', 'www.arabianbusiness.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11525',
+  }),
+  bloomberg: Object.freeze({
+    provider: 'Bloomberg',
+    memberHosts: Object.freeze(['bloomberg.com', 'www.bloomberg.com']),
+    reason: 'The publisher supplies the direct Markets and Crypto RSS feeds and the articles indexed by its remaining Google News topic searches.',
+    reviewReference: 'PR #11525',
+  }),
+  kitco: Object.freeze({
+    provider: 'Kitco',
+    memberHosts: Object.freeze(['kitco.com', 'www.kitco.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its Google News fallback and gold queries.',
+    reviewReference: 'PR #11525',
+  }),
   'world-bank-open-data': Object.freeze({
     provider: 'World Bank Open Data',
     memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
@@ -282,6 +348,11 @@ const PROVIDER_OVERRIDES = {
     attribution: "Credit Secretaría de Energía de la Nación (Argentina), Precios en surtidor - Resolución 314/2016, and link to https://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17; medians across stations and USD conversions are derived values.",
     status: 'reviewed',
   },
+  'www.osinergmin.gob.pe': {
+    license: 'Unconfirmed (no licence stated on the SCOP daily price register CSV; checked 2026-11-30)',
+    attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
+    status: 'reviewed',
+  },
   'transparency.ems.rs': {
     license: "All rights reserved (AD Elektromreža Srbije site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
     attribution: "Credit Elektromreža Srbije (EMS) transparency platform and link to https://transparency.ems.rs/; hour placement in UTC is derived.",
@@ -392,6 +463,13 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit the Oficina de Estudios y Políticas Agrarias (ODEPA), Ministry of Agriculture of Chile, and link the consumer prices dataset on datos.odepa.gob.cl.',
     status: 'reviewed',
   },
+  // Food-price publisher (#11558).
+  'www.stats.gov.sa': {
+    provider: 'www.stats.gov.sa',
+    license: 'GASTAT Use Policy section 1.2.2: open data may be reused with attribution to GASTAT as the official source, and any modification marked (read 2026-11-30)',
+    attribution: 'Credit the General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, as the official source, link stats.gov.sa, and note that item labels and units were tidied.',
+    status: 'reviewed',
+  },
   // IBGE SIDRA table page and its API host are one publisher (#10837); the licence is unverified, so terms-review stays.
   'sidra.ibge.gov.br': { provider: 'sidra.ibge.gov.br', identityGroup: 'ibge' },
   'apisidra.ibge.gov.br': { provider: 'sidra.ibge.gov.br', identityGroup: 'ibge' },
@@ -401,6 +479,13 @@ const PROVIDER_OVERRIDES = {
   'd24qbtp4vooyzi.cloudfront.net': { provider: 'doe.gov.ph', identityGroup: 'doe-ph' },
   'api.gdeltproject.org': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
   'storage.googleapis.com': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
+  // Vertical direct publisher feeds (Batch 2): deduplicate direct www. feed/sitemap hosts with surviving apex Google News hosts; terms-review stays.
+  'arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'www.arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'www.bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
+  'www.kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
   'www.sonabhy.bf': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
   'king-prawn-app-6bsvl.ondigitalocean.app': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
   'api.adsb.lol': { provider: 'adsb.lol' },
@@ -499,7 +584,7 @@ const PROVIDER_OVERRIDES = {
   'www.interfax.ru': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
   'www.bbc.com': { provider: 'BBC', identityGroup: 'bbc' },
   'interfax.com': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
-  'prnewswire.com': licensedPublisherFeed('PR Newswire'),
+  'www.prnewswire.com': licensedPublisherFeed('PR Newswire'),
   'coinbase.com': licensedPublisherFeed('Coinbase'),
   'binance.com': licensedPublisherFeed('Binance'),
   'jin10.com': licensedPublisherFeed('Jin10'),
@@ -519,7 +604,7 @@ const PROVIDER_OVERRIDES = {
   'annahar.com': publisherMetadataFeed('Annahar'),
   'pap.pl': publisherMetadataFeed('PAP'),
   'wyborcza.pl': publisherMetadataFeed('Gazeta Wyborcza'),
-  'polityka.pl': publisherMetadataFeed('Polityka'),
+  'www.polityka.pl': publisherMetadataFeed('Polityka'),
   'wiadomosci.onet.pl': publisherMetadataFeed('Onet'),
   'oko.press': publisherMetadataFeed('OKO.press'),
   'tvp.info': publisherMetadataFeed('TVP Info'),
@@ -534,8 +619,24 @@ const PROVIDER_OVERRIDES = {
   'libyaherald.com': publisherMetadataFeed('Libya Herald'),
   'www.egyptindependent.com': publisherMetadataFeed('Egypt Independent'),
   'madamasr.com': publisherMetadataFeed('Mada Masr'),
-  'thedailystar.net': publisherMetadataFeed('The Daily Star'),
-  'dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
+  'thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  'www.thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  // PR #11522: deduplicate direct www. feed/sitemap hosts with surviving apex Google News fallback/query hosts; terms-review stays.
+  'arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'www.arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'www.citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'www.cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'www.ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'www.haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'www.thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
+  'www.kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
+  'www.dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
   // Major publishers after the 2026-10-16 Google News World audit; Google News site: feeds.
   'cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
   'www.cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
@@ -555,7 +656,7 @@ const PROVIDER_OVERRIDES = {
   'english.nv.ua': publisherMetadataFeed('The New Voice of Ukraine'),
   'timesofisrael.com': publisherMetadataFeed('Times of Israel'),
   'middleeasteye.net': publisherMetadataFeed('Middle East Eye'),
-  'japantimes.co.jp': publisherMetadataFeed('Japan Times'),
+  'www.japantimes.co.jp': publisherMetadataFeed('Japan Times'),
   'nation.africa': publisherMetadataFeed('Daily Nation'),
   'theguardianpostcameroon.com': publisherMetadataFeed('The Guardian Post'),
   'tchadinfos.com': publisherMetadataFeed('Tchadinfos'),
@@ -1265,8 +1366,19 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
+  // 2026-11-29 (PR #11525): group Batch 2 direct www. vertical feed/sitemap
+  // hosts with surviving apex Google News hosts (Arabian Business, Bloomberg,
+  // Kitco; terms review unchanged).
+  // 2026-11-29 (PR #11522): migrate Batch 1 publishers (PR Newswire, Polityka,
+  // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
+  // to direct publisher RSS feeds and news sitemaps, and group each surviving
+  // apex Google News host with its direct www. feed host for Arab News, Citi
+  // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
+  // review unchanged).
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: '24fc088cb3e432fbf4036441830a14fee2e1fbe5d9d0a170dd1693ee1a10911f',
+  sha256: 'e9487370d77918e4fcb17948ffd5c54afdf7fb0bbf324e4c2a3b47da417f45fd',
+  // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
+  // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
   // one Brazil food-price publisher; its licence stays under terms review.
   // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price
@@ -1305,12 +1417,12 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // stated terms of stat.uz (CC BY 4.0), SIMA Niger and Amman Central Market.
   // 2026-10-24: added Shanghai Financial Portal as a distinct official M2
   // republisher; PBOC source credit is preserved under /BQSM/index.html section 2.
-  reason: 'Group the NVD documentation and API hosts as one NVD (NIST) provider with its attribution sentence (#9385). Preserve all reviewed provider identities, including Shanghai Financial Portal with PBOC source attribution (2026-10-24 review). Add the Uzbekistan Statistics Agency as one identity across stat.uz and api.siat.stat.uz, with its CC BY 4.0 terms, and record the citation and reserved-rights terms that SIMA Niger and Greater Amman Municipality state on their sites (#9892). Add the Algerian Ministry of Agriculture (madr.gov.dz) and the National Statistics Office of Mongolia data host (data.1212.mn) as food-price publishers in terms review (#10050). Add the ODEPA open-data portal of Chile (datos.odepa.gob.cl) as a reviewed CC BY food-price publisher (#11153). Add the Philippine Department of Energy as one identity across doe.gov.ph and its CloudFront media host, and SONABHY as one identity across www.sonabhy.bf and the Strapi CMS its tariff page reads (#10051). Move Ember electricity data to files.ember-energy.org, where Ember now publishes its monthly release; storage.googleapis.com now serves only GDELT bulk files and joins api.gdeltproject.org as one GDELT identity (2026-11-03). Add NASA Earthdata CMR, SlideRule Earth (API and site hosts as one identity) and nsidc.org under the existing NSIDC identity for the ICESat-2 ATL13 reservoir levels (2026-11-11). Add Microsoft Planetary Computer, NASA GIBS and EUMETSAT EUMETView as the satellite image archives the point lookup calls from the browser (2026-11-13). Group the IBGE SIDRA table page and API host of Brazil as one food-price publisher under terms review (#10837).',
+  reason: 'Group the NVD documentation and API hosts as one NVD (NIST) provider with its attribution sentence (#9385). Preserve all reviewed provider identities, including Shanghai Financial Portal with PBOC source attribution (2026-10-24 review). Add the Uzbekistan Statistics Agency as one identity across stat.uz and api.siat.stat.uz, with its CC BY 4.0 terms, and record the citation and reserved-rights terms that SIMA Niger and Greater Amman Municipality state on their sites (#9892). Add the Algerian Ministry of Agriculture (madr.gov.dz) and the National Statistics Office of Mongolia data host (data.1212.mn) as food-price publishers in terms review (#10050). Add the ODEPA open-data portal of Chile (datos.odepa.gob.cl) as a reviewed CC BY food-price publisher (#11153). Add the Philippine Department of Energy as one identity across doe.gov.ph and its CloudFront media host, and SONABHY as one identity across www.sonabhy.bf and the Strapi CMS its tariff page reads (#10051). Move Ember electricity data to files.ember-energy.org, where Ember now publishes its monthly release; storage.googleapis.com now serves only GDELT bulk files and joins api.gdeltproject.org as one GDELT identity (2026-11-03). Add NASA Earthdata CMR, SlideRule Earth (API and site hosts as one identity) and nsidc.org under the existing NSIDC identity for the ICESat-2 ATL13 reservoir levels (2026-11-11). Add Microsoft Planetary Computer, NASA GIBS and EUMETSAT EUMETView as the satellite image archives the point lookup calls from the browser (2026-11-13). Group the IBGE SIDRA table page and API host of Brazil as one food-price publisher under terms review (#10837). Add the Saudi General Authority for Statistics (www.stats.gov.sa) as a reviewed food-price publisher under its Use Policy (#11558).',
   // A URL cited here is scanned like any other: this file sits inside
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {
@@ -1378,6 +1490,9 @@ const EXCLUDED_HOSTS = new Set([
   'searchadvisor.naver.com',
   'www.bing.com',
   'ssl.bing.com',
+  // DataForSEO Labs measures our own Google AI Overview citations for weekly
+  // SEO reporting (scripts/seo-aio-collect.mjs); not an ingested product dataset.
+  'api.dataforseo.com',
   // Search Console reports our own property back to us. The OAuth token
   // endpoint and the scope namespace are control surfaces on the way to it.
   // None of them is an ingested upstream dataset, so they belong with the
@@ -1541,6 +1656,10 @@ function walkSourceFiles(rootDir) {
     }
   };
   for (const root of SOURCE_ROOTS) visit(root);
+  // Shared modules outside SOURCE_ROOTS that construct outbound URLs.
+  for (const path of ['shared/country-coverage-rules.ts']) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
   // The feed catalog is data under shared/, outside the code roots.
   for (const path of FEED_DECLARATION_FILES) {
     if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);

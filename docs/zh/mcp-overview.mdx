@@ -31,6 +31,7 @@ Pro 订阅者无需粘贴任何 API key 即可接入 Claude Desktop / Cursor / c
 | `https://api.worldmonitor.app/api/oauth/register` | 动态客户端注册（RFC 7591） |
 | `https://api.worldmonitor.app/api/oauth/authorize` | OAuth 2.1 授权端点（要求 PKCE） |
 | `https://api.worldmonitor.app/api/oauth/token` | Token 端点（authorization_code + refresh_token） |
+| `https://api.worldmonitor.app/api/oauth/revoke` | 令牌撤销（RFC 7009）。撤销 refresh token 会终止整个授权；见 [OAuth 2.1 服务器](/zh/api-oauth) |
 | `https://api.worldmonitor.app/.well-known/oauth-authorization-server` | AS 元数据（RFC 8414） |
 | `https://www.worldmonitor.app/docs/mcp` | 独立的匿名**文档** MCP 服务器（文档搜索 + 只读文档文件系统）——卡片位于 `/.well-known/mcp/docs-server-card.json`；参见[智能体发现](/zh/agent-discovery) |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | MCP 端点的资源服务器元数据（RFC 9728），其 `resource` 为 `https://worldmonitor.app/mcp`；`401` 质询即指向此文档 |
@@ -94,7 +95,7 @@ OAuth bearer 请求在分发之前会重新检查解析出的 MCP token、用户
 | Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`、`https://enterprise.perplexity.ai/rest/connections/oauth_callback`（[Perplexity 帮助中心](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors)） |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` |
 | Devin | `https://api.devin.ai/mcp/oauth/callback`（[Devin MCP 文档](https://docs.devin.ai/work-with-devin/mcp)） |
-| Google Antigravity | `https://antigravity.google/oauth-callback`（[Antigravity MCP 文档](https://antigravity.google/docs/mcp)） |
+| Google Antigravity | `https://antigravity.google/oauth-callback`（[Antigravity MCP 文档](https://antigravity.google/docs/mcp)、[客户端元数据](https://antigravity.google/oauth/client-metadata.json)） |
 | Gemini（Connected Apps 与自定义应用） | `https://oauth-redirect.googleusercontent.com`、`https://oauth-redirect-sandbox.googleusercontent.com` 或 `https://oauth-redirect-test.googleusercontent.com` 上 `/r/` 或 `/a/` 下的任意路径，其余路径由 Google 为每个应用或用户生成；不允许查询参数、片段、端口或百分号编码（[Google OAuth 指南](https://developers.google.com/connected-apps/mcp/oauth)） |
 | Vercel Connect | `https://connect.vercel.com/callback`（[Vercel Connect 提供方文档](https://vercel.com/docs/connect/providers)） |
 | Glama | `https://glama.ai/api/app/mcp/oauth/callback`（连接器与测试配置）、`https://glama.ai/mcp/inspector/oauth/callback`（[Glama MCP Inspector](https://glama.ai/mcp/inspector)） |
@@ -204,7 +205,7 @@ Claude、Cursor 与 VS Code 可一键连接：[MCP 快速入门](/zh/mcp-quickst
 - 名称：`WorldMonitor`
 - URL：`https://worldmonitor.app/mcp`
 
-保留自动检测到的登录设置并点击 **Add**，然后登录。连接器属于你的 Claude 账户，因此 Claude 网页版、Claude Desktop 与移动应用共用同一个连接器。在 Team 与 Enterprise 上，需先由所有者在 **Organization settings → Connectors** 中添加。Claude Desktop 的 `claude_desktop_config.json` 只启动本地（stdio）服务器，在其中写入远程 `url` 条目并不是受支持的连接方式；请使用连接器，或下文的 `mcp-remote` 桥接。
+保留自动检测到的登录设置并点击 **Add**，然后登录。连接器属于你的 Claude 账户，因此 Claude 网页版、Claude Desktop 与移动应用共用同一个连接器。在 Team 与 Enterprise 上，需先由所有者在 **Organization settings → Connectors** 中添加；World Monitor 企业账户管理员还可启用 [Enterprise Managed Auth（从 Claude 登录）](/zh/enterprise-managed-auth)，让 Claude 为有效席位成员自动登录而无需单独登录。Claude Desktop 的 `claude_desktop_config.json` 只启动本地（stdio）服务器，在其中写入远程 `url` 条目并不是受支持的连接方式；请使用连接器，或下文的 `mcp-remote` 桥接。
 
 ### `mcp-remote` 桥接（仅支持 stdio 的客户端）
 
@@ -339,7 +340,7 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 | 工具 | 描述 |
 |------|-------------|
 | `search_intel_history` | 对存储的历史事件进行语义搜索，按与自由文本查询的相似度排序。可选 domain、country 及 `occurredAt` 时间窗。由 embeddings 支撑。 |
-| `get_intel_timeline` | 按时间倒序读取存储的历史。`domain` 与 `country` 至少需提供一个 —— 它们是仅有的两个索引范围。无嵌入、无排序。 |
+| `get_intel_timeline` | 按时间倒序读取存储的历史。`domain`、`country` 与 `region` 至少需提供一个（`region` 为最多 25 个国家的联合国 M49 次区域或宏观区域，合并为一页返回）。无嵌入、无排序。 |
 | `get_similar_events` | 为你描述的情境查找历史先例。相同的向量搜索但输入更长；结果集较小，按先例清单阅读。 |
 
 ### 移动与基础设施
@@ -653,7 +654,6 @@ MCP handler 在三个独立层次上发出失败信号 —— **HTTP 状态**、
 - [认证概览](/zh/authentication) —— 浏览器 vs bearer vs OAuth
 - [API 参考](/zh/api-reference) —— 通过 REST 获取同样的数据
 - [Pro 功能](https://www.worldmonitor.app/pro)
-
 
 ## 自然灾害面板请求
 

@@ -11,6 +11,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  emailVerified?: boolean;
   image?: string | null;
   role: 'free' | 'pro';
 }
@@ -35,6 +36,7 @@ function snapshotSession(): AuthSession {
       id: cu.id,
       name: cu.name,
       email: cu.email,
+      emailVerified: cu.emailVerified,
       image: cu.image,
       role: cu.plan,
     },

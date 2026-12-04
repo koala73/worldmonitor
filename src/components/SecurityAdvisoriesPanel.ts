@@ -23,7 +23,6 @@ export class SecurityAdvisoriesPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.securityAdvisories.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });
     this.showLoading(t('components.securityAdvisories.loading'));
@@ -166,29 +165,29 @@ export class SecurityAdvisoriesPanel extends Panel {
 
     const summaryHtml = `
       <div class="sa-summary">
-        <div class="sa-summary-item sa-level-dnt">
-          <span class="sa-summary-count">${dntCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.doNotTravel')}</span>
+        <div class="sa-summary-item panel-stat sa-level-dnt">
+          <span class="sa-summary-count panel-stat-value">${dntCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.doNotTravel')}</span>
         </div>
-        <div class="sa-summary-item sa-level-reconsider">
-          <span class="sa-summary-count">${reconsiderCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.reconsider')}</span>
+        <div class="sa-summary-item panel-stat sa-level-reconsider">
+          <span class="sa-summary-count panel-stat-value">${reconsiderCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.reconsider')}</span>
         </div>
-        <div class="sa-summary-item sa-level-caution">
-          <span class="sa-summary-count">${cautionCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.caution')}</span>
+        <div class="sa-summary-item panel-stat sa-level-caution">
+          <span class="sa-summary-count panel-stat-value">${cautionCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.caution')}</span>
         </div>
       </div>
     `;
 
     const filtersHtml = `
-      <div class="sa-filters">
-        <button class="sa-filter ${this.activeFilter === 'all' ? 'sa-filter-active' : ''}" data-filter="all">${t('common.all')}</button>
-        <button class="sa-filter ${this.activeFilter === 'critical' ? 'sa-filter-active' : ''}" data-filter="critical">${t('components.securityAdvisories.critical')}</button>
-        <button class="sa-filter ${this.activeFilter === 'US' ? 'sa-filter-active' : ''}" data-filter="US">\u{1F1FA}\u{1F1F8} US</button>
-        <button class="sa-filter ${this.activeFilter === 'AU' ? 'sa-filter-active' : ''}" data-filter="AU">\u{1F1E6}\u{1F1FA} AU</button>
-        <button class="sa-filter ${this.activeFilter === 'UK' ? 'sa-filter-active' : ''}" data-filter="UK">\u{1F1EC}\u{1F1E7} UK</button>
-        <button class="sa-filter ${this.activeFilter === 'health' ? 'sa-filter-active' : ''}" data-filter="health">\u{1F3E5} ${t('components.securityAdvisories.health')}</button>
+      <div class="panel-filters sa-filters">
+        <button class="panel-filter sa-filter ${this.activeFilter === 'all' ? 'sa-filter-active' : ''}" data-filter="all">${t('common.all')}</button>
+        <button class="panel-filter sa-filter ${this.activeFilter === 'critical' ? 'sa-filter-active' : ''}" data-filter="critical">${t('components.securityAdvisories.critical')}</button>
+        <button class="panel-filter sa-filter ${this.activeFilter === 'US' ? 'sa-filter-active' : ''}" data-filter="US">\u{1F1FA}\u{1F1F8} US</button>
+        <button class="panel-filter sa-filter ${this.activeFilter === 'AU' ? 'sa-filter-active' : ''}" data-filter="AU">\u{1F1E6}\u{1F1FA} AU</button>
+        <button class="panel-filter sa-filter ${this.activeFilter === 'UK' ? 'sa-filter-active' : ''}" data-filter="UK">\u{1F1EC}\u{1F1E7} UK</button>
+        <button class="panel-filter sa-filter ${this.activeFilter === 'health' ? 'sa-filter-active' : ''}" data-filter="health">\u{1F3E5} ${t('components.securityAdvisories.health')}</button>
       </div>
     `;
 

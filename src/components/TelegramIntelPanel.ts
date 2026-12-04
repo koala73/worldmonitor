@@ -115,7 +115,6 @@ export class TelegramIntelPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.telegramIntel.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.createTabs();
     this.createControls();
@@ -144,7 +143,7 @@ export class TelegramIntelPanel extends Panel {
 
   private createControls(): void {
     this.inputEl = h('input', {
-      className: 'telegram-intel-input',
+      className: 'telegram-intel-input panel-input',
       type: 'text',
       disabled: true,
       placeholder: t('components.telegramIntel.watchlistPlaceholder'),

@@ -29,6 +29,7 @@ import { buildOverviewState, type OverviewState } from './_energy-risk-overview-
 import { oilTapeObservationLabel } from './_oil-tape-observation';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { HORMUZ_CRISIS_START_DATE } from '../../shared/hormuz-crisis.js';
+import { semanticText } from '@/utils/theme-colors';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -56,10 +57,10 @@ const CRISIS_START_MS = Date.parse(`${CRISIS_START_DATE}T00:00:00Z`);
 // NOT 'normal'/'reduced'/'critical' — that triplet was a misread in earlier
 // drafts and would silently render as undefined.
 const HORMUZ_STATUS_COLOR: Record<HormuzTrackerData['status'], string> = {
-  closed:     '#e74c3c', // red — passage closed
-  disrupted:  '#e74c3c', // red — significant disruption
-  restricted: '#f39c12', // amber — partial constraints
-  open:       '#27ae60', // green — flowing normally
+  closed:     'var(--semantic-critical-text, var(--semantic-critical))', // red — passage closed
+  disrupted:  'var(--semantic-critical-text, var(--semantic-critical))', // red — significant disruption
+  restricted: 'var(--semantic-elevated-text, var(--semantic-elevated))', // amber — partial constraints
+  open:       'var(--semantic-positive-text, var(--semantic-normal))', // green — flowing normally
 };
 const HORMUZ_STATUS_LABEL: Record<HormuzTrackerData['status'], string> = {
   closed:     'Closed',
@@ -153,13 +154,13 @@ export class EnergyRiskOverviewPanel extends Panel {
   private renderHormuzTile(): string {
     const t = this.state.hormuz;
     if (t.status !== 'fulfilled' || !t.value) {
-      return tileHtml('Hormuz', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('Hormuz', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     // After extracting state-builder into a Vite-free module, the Hormuz
     // tile's value.status is typed as plain string (not the enum literal
     // union). Cast at use site so the lookup tables index correctly.
     const status = t.value.status as HormuzTrackerData['status'];
-    const color = HORMUZ_STATUS_COLOR[status] ?? '#7f8c8d';
+    const color = HORMUZ_STATUS_COLOR[status] ?? 'var(--text-dim)';
     const label = HORMUZ_STATUS_LABEL[status] ?? t.value.status;
     return tileHtml('Hormuz', label, color);
   }
@@ -167,18 +168,18 @@ export class EnergyRiskOverviewPanel extends Panel {
   private renderEuGasTile(): string {
     const t = this.state.euGas;
     if (t.status !== 'fulfilled' || !t.value) {
-      return tileHtml('EU Gas', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('EU Gas', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     const fill = t.value.fillPct.toFixed(0);
     // Below 30% during refill season is critical; below 50% is amber.
-    const color = t.value.fillPct < 30 ? '#e74c3c' : t.value.fillPct < 50 ? '#f39c12' : '#27ae60';
+    const color = t.value.fillPct < 30 ? 'var(--semantic-critical-text, var(--semantic-critical))' : t.value.fillPct < 50 ? 'var(--semantic-elevated-text, var(--semantic-elevated))' : 'var(--semantic-positive-text, var(--semantic-normal))';
     return tileHtml('EU Gas', `${fill}%`, color);
   }
 
   private renderBrentTile(): string {
     const t = this.state.brent;
     if (t.status !== 'fulfilled' || !t.value) {
-      return tileHtml('Brent', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('Brent', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     const price = `$${t.value.price.toFixed(2)}`;
     const change = t.value.change;
@@ -186,17 +187,17 @@ export class EnergyRiskOverviewPanel extends Panel {
     const deltaText = `${sign}${change.toFixed(2)}%`;
     // Oil price up = bad for energy importers (the dominant Atlas reader).
     // Up = red. Down = green. Inverted from a usual market panel.
-    const color = change >= 0 ? '#e74c3c' : '#27ae60';
+    const color = change >= 0 ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--semantic-positive-text, var(--semantic-positive))';
     return tileHtml('Brent', price, color, '', deltaText, oilTapeObservationLabel(t.value));
   }
 
   private renderActiveDisruptionsTile(): string {
     const t = this.state.activeDisruptions;
     if (t.status !== 'fulfilled' || !t.value) {
-      return tileHtml('Active disruptions', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('Active disruptions', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     const n = t.value.count;
-    const color = n === 0 ? '#27ae60' : n < 5 ? '#f39c12' : '#e74c3c';
+    const color = n === 0 ? 'var(--semantic-positive-text, var(--semantic-normal))' : n < 5 ? 'var(--semantic-elevated-text, var(--semantic-elevated))' : 'var(--semantic-critical-text, var(--semantic-critical))';
     return tileHtml('Active disruptions', String(n), color);
   }
 
@@ -207,35 +208,35 @@ export class EnergyRiskOverviewPanel extends Panel {
       .map(t => t.fetchedAt)
       .filter((v): v is number => typeof v === 'number');
     if (fetchedAts.length === 0) {
-      return tileHtml('Updated', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('Updated', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     const youngest = Math.max(...fetchedAts);
     const ageMin = Math.floor((Date.now() - youngest) / 60_000);
     const label = ageMin <= 0 ? 'just now' : ageMin === 1 ? '1 min ago' : `${ageMin} min ago`;
-    return tileHtml('Updated', label, '#7f8c8d');
+    return tileHtml('Updated', label, 'var(--text-dim)');
   }
 
   private renderCrisisDayTile(): string {
     if (!Number.isFinite(CRISIS_START_MS)) {
       // Mis-configured env (Date.parse returned NaN). Fail loudly via "—"
       // rather than rendering "Day NaN" or "Day -50".
-      return tileHtml('Hormuz crisis', '—', '#7f8c8d', 'data-degraded="true"');
+      return tileHtml('Hormuz crisis', '—', 'var(--text-dim)', 'data-degraded="true"');
     }
     const days = Math.floor((Date.now() - CRISIS_START_MS) / 86_400_000);
     if (days < 0) {
       // Future-dated start: still render but with a sentinel value.
-      return tileHtml('Hormuz crisis', 'pending', '#7f8c8d');
+      return tileHtml('Hormuz crisis', 'pending', 'var(--text-dim)');
     }
-    return tileHtml('Hormuz crisis', `Day ${days}`, '#7f8c8d');
+    return tileHtml('Hormuz crisis', `Day ${days}`, 'var(--text-dim)');
   }
 }
 
 function tileHtml(label: string, value: string, color: string, attrs = '', sub = '', observation = ''): string {
-  const subHtml = sub ? `<div class="ero-tile__sub" style="color:${color}">${escapeHtml(sub)}</div>` : '';
+  const subHtml = sub ? `<div class="ero-tile__sub" style="color:${semanticText(color)}">${escapeHtml(sub)}</div>` : '';
   return `
-    <div class="ero-tile" ${attrs}>
-      <div class="ero-tile__label">${escapeHtml(label)}</div>
-      <div class="ero-tile__value" style="color:${color}">${escapeHtml(value)}</div>
+    <div class="ero-tile panel-stat" ${attrs}>
+      <div class="ero-tile__label panel-stat-label">${escapeHtml(label)}</div>
+      <div class="ero-tile__value panel-stat-value" style="color:${semanticText(color)}">${escapeHtml(value)}</div>
       ${subHtml}
       ${observation ? `<div class="indicator-date">${escapeHtml(observation)}</div>` : ''}
     </div>
@@ -265,29 +266,14 @@ const RISK_OVERVIEW_CSS = `
     padding: 8px 0;
   }
   .ero-tile {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
-    padding: 10px 12px;
     min-height: 64px;
-    display: flex;
-    flex-direction: column;
     justify-content: center;
   }
   .ero-tile__label {
-    font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: rgba(255, 255, 255, 0.55);
     margin-bottom: 4px;
   }
-  .ero-tile__value {
-    font-size: calc(18px * var(--wm-panel-effective-scale, 1));
-    font-weight: 600;
-    line-height: 1.1;
-  }
   .ero-tile__sub {
-    font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+    font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
     margin-top: 2px;
   }
 `;

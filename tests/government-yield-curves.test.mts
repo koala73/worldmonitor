@@ -88,6 +88,13 @@ describe('yield-curve model helpers', () => {
     assert.equal(normalizeDateLabel('2026-13-45'), null);
   });
 
+  it('rejects a day the month does not have instead of rolling it forward', () => {
+    assert.equal(normalizeDateLabel('2024/2/29'), '2024-02-29');
+    for (const label of ['2026/2/30', '2026-02-30', '2025-02-29', '2026/4/31']) {
+      assert.equal(normalizeDateLabel(label), null, label);
+    }
+  });
+
   it('coerces European decimal commas and treats missing markers as null', () => {
     assert.equal(parseYieldNumber('3,52'), 3.52);
     assert.equal(parseYieldNumber('3.52'), 3.52);
@@ -182,13 +189,15 @@ describe('per-source parsers (captured fixtures)', () => {
   });
 
   it('parses the BoE nominal workbook: spot grid plus short-end months', async () => {
-    const { default: JSZip } = await import('jszip');
-    const { default: ExcelJS } = await import('exceljs');
-    const zip = await JSZip.loadAsync(readFileSync(new URL('./fixtures/yield-curves/boe-latest.zip', import.meta.url)));
-    const name = Object.keys(zip.files).find((n) => /GLC Nominal daily data/i.test(n));
+    const { unzipSync } = await import('fflate');
+    const { readXlsxWorkbook } = await import('../scripts/_xlsx-utils.mjs');
+    const zipBytes = readFileSync(new URL('./fixtures/yield-curves/boe-latest.zip', import.meta.url));
+    const files = unzipSync(new Uint8Array(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength), {
+      filter: (file) => /GLC Nominal daily data/i.test(file.name),
+    });
+    const name = Object.keys(files).find((n) => /GLC Nominal daily data/i.test(n));
     assert.ok(name);
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await zip.file(name!).async('nodebuffer'));
+    const workbook = readXlsxWorkbook(files[name]!);
     const curves = parseBoeNominalWorkbook(workbook);
     assert.equal(curves.length, 15);
     const first = curves[0];
@@ -255,6 +264,13 @@ describe('per-source parsers (captured fixtures)', () => {
     assert.equal(curves[0].tenors['10y'], 1.6791);
     assert.equal(curves[0].tenors['30y'], 2.111);
     assert.ok(!Object.keys(curves[0].tenors).includes('2.5y'), 'fractional maturities are not keys');
+  });
+
+  it('drops a ChinaBond curve whose worktime is not a real calendar day', () => {
+    const doc = JSON.parse(fixture('chinabond-search.json'));
+    assert.ok(Array.isArray(doc) && doc.length > 0);
+    for (const entry of doc) entry.worktime = '2026-02-30';
+    assert.deepEqual(parseChinaBondSearch(doc), []);
   });
 
   it('parses FRED OECD CSV and builds the per-market payload', () => {
@@ -339,16 +355,19 @@ describe('seeder wiring', () => {
 
 describe('BoE month rollover recovery', () => {
   async function zipFor(date: string) {
-    const { default: JSZip } = await import('jszip');
-    const { default: ExcelJS } = await import('exceljs');
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('4. spot curve');
-    sheet.getCell('B4').value = 1;
-    sheet.getCell('A5').value = new Date(`${date}T00:00:00Z`);
-    sheet.getCell('B5').value = 4.2;
-    const zip = new JSZip();
-    zip.file('GLC Nominal daily data.xlsx', await workbook.xlsx.writeBuffer());
-    return zip.generateAsync({ type: 'nodebuffer' });
+    const { zipSync } = await import('fflate');
+    const XLSX = await import('@e965/xlsx');
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      [],
+      [],
+      [],
+      [null, 1],
+      [new Date(`${date}T00:00:00Z`), 4.2],
+    ], { UTC: true });
+    XLSX.utils.book_append_sheet(workbook, sheet, '4. spot curve');
+    const xlsxBytes = new Uint8Array(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', UTC: true }));
+    return Buffer.from(zipSync({ 'GLC Nominal daily data.xlsx': xlsxBytes }));
   }
 
   async function mockSource(lastDate: string, archiveFails = false) {
@@ -550,5 +569,14 @@ describe('GetGovernmentYieldCurve handler', () => {
     assert.deepEqual(govYieldCurvesFromShards([null, undefined, {}]), []);
     assert.deepEqual(govYieldCurveFromLatest({ curves: [{ date: '2026-01-05', tenors: { '1y': 1 } }] }).length, 1);
     assert.deepEqual(govYieldCurveFromLatest(null), []);
+  });
+
+  it('drops a stored curve dated on a day that does not exist', () => {
+    const history = govYieldCurvesFromShards([{ curves: [
+      { date: '2024-02-29', tenors: { '1y': 1 } },
+      { date: '2026-02-30', tenors: { '1y': 9 } },
+      { date: '2026-04-31', tenors: { '1y': 9 } },
+    ] }]);
+    assert.deepEqual(history.map((c) => new Date(c.date).toISOString().slice(0, 10)), ['2024-02-29']);
   });
 });

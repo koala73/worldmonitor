@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import {
   authedGet,
   buildBriefContext,
+  captureMilitaryAir,
   COUNTRY_DIGEST_VARIANTS,
   freezeCrawlableLivePulse,
   evidenceGateVerdict,
@@ -117,6 +118,36 @@ function jsonResponse(body) {
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 }
 
+// The get_global_air_activity tool result. `wrapped` nests the data once more,
+// as an attribution rider does.
+function airActivityResponse({
+  coverage = 'global', total = 52, stale = false, cachedAt = new Date().toISOString(), wrapped = false,
+} = {}) {
+  const data = {
+    coverage,
+    partial: coverage !== 'global',
+    total_military_aircraft: total,
+    by_aircraft_type: { transport: 20, unknown: 14, tanker: 8, reconnaissance: 6, fighter: 4 },
+    theaters: [
+      { theater_id: 'iran-theater', theater_name: 'Iran Theater', short_name: 'IRAN', total_aircraft: 9, fighters: 2, tankers: 3 },
+      { theater_id: 'baltic-theater', theater_name: 'Baltic Theater', short_name: 'BALTIC', total_aircraft: 14, fighters: 1, tankers: 2 },
+    ],
+    outside_theater_count: 31,
+  };
+  return jsonResponse({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: '{}' }],
+      structuredContent: {
+        cached_at: cachedAt,
+        stale,
+        data: wrapped ? { data, attribution: { providers: ['adsb.lol'] } } : data,
+      },
+    },
+  });
+}
+
 // Last month's state-based fighting: 40 deaths in Ukraine, 12 in Mali.
 function ucdpPayload(candidateVersion = '26.0.9') {
   const now = new Date();
@@ -126,6 +157,7 @@ function ucdpPayload(candidateVersion = '26.0.9') {
     dateStart: lastMonth,
     dateEnd: lastMonth,
     country,
+    location: country === 'Ukraine' ? { latitude: 48.5, longitude: 37.5 } : undefined,
     sideA: 'Government of Russia (Soviet Union)',
     sideB: 'Government of Ukraine',
     deathsBest,
@@ -369,6 +401,8 @@ function countryPayload() {
     // MCP horizon grades (#9057): 'ok' | 'fail' | 'tool-error'.
     horizonGradesStatus = 'ok',
     horizonGradesGeneratedAt = SCORECARD_GENERATED_AT,
+    // MCP get_global_air_activity (#11509): one response per call.
+    militaryAirResponse = () => airActivityResponse(),
     // 'ok' | 'empty' (the handler's answer on a Redis miss) | 'partial' | 'fail'.
     ucdpStatus = 'ok',
     scorecardGeneratedAt = SCORECARD_GENERATED_AT,
@@ -425,6 +459,9 @@ function countryPayload() {
         if (scorecardStatus === 'undated') return jsonResponse(scorecardPayload({ generatedAt: 0 }));
         if (scorecardStatus === 'degraded') return jsonResponse(scorecardPayload({ degraded: true }));
         return jsonResponse(scorecardPayload({ generatedAt: scorecardGeneratedAt }));
+      }
+      if (href.endsWith('/mcp') && JSON.parse(options.body).params.name === 'get_global_air_activity') {
+        return militaryAirResponse();
       }
       if (href.endsWith('/mcp')) {
         if (horizonGradesStatus === 'fail') return { ok: false, status: 503, text: async () => '{}' };
@@ -529,6 +566,148 @@ function countryPayload() {
 // headline-matched set it became a 90% demand on a stochastic upstream: a real
 // run capturing 41 of 51 threw and wrote NO snapshot, discarding the country,
 // chokepoint and crisis captures with it and arming the corpus staleness fuse.
+// The seeder writes a regional snapshot whenever its adsb.lol read fails, and
+// the count moves through the day, so a reading is kept only when it is global,
+// current and dated, and a failed week carries a recent one forward.
+describe('military air capture (#11509)', () => {
+  const originalFetch = globalThis.fetch;
+  const scratchRoots = [];
+  const NOW = Date.parse('2026-12-07T04:41:00.000Z');
+  const minutesAgo = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
+  const daysAgo = (days) => new Date(NOW - days * 86_400_000).toISOString();
+
+  afterEach(async () => {
+    globalThis.fetch = originalFetch;
+    await Promise.all(scratchRoots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function rootWith(previous = []) {
+    const dir = await mkdtemp(join(tmpdir(), 'military-air-'));
+    await mkdir(join(dir, 'docs', 'snapshots'), { recursive: true });
+    for (const [date, militaryAir] of previous) {
+      await writeFile(join(dir, 'docs', 'snapshots', `crawlable-live-pulse-${date}.json`), JSON.stringify({ capturedAt: date, militaryAir }));
+    }
+    scratchRoots.push(dir);
+    return dir;
+  }
+
+  function serve(responses) {
+    const calls = [];
+    globalThis.fetch = async (url, options = {}) => {
+      calls.push({ href: String(url), body: JSON.parse(options.body) });
+      const next = responses[Math.min(calls.length - 1, responses.length - 1)];
+      return typeof next === 'function' ? next() : next;
+    };
+    return calls;
+  }
+
+  async function capture({ rootDir, serviceKey = 'test-key', retryGapMs = 0 } = {}) {
+    const errors = [];
+    const militaryAir = await captureMilitaryAir({
+      serviceKey, rootDir: rootDir ?? await rootWith(), errors, retryGapMs, now: () => NOW,
+    });
+    return { militaryAir, errors };
+  }
+
+  const globalReading = (capturedAt, total = 61) => ({
+    attemptedAt: capturedAt, capturedAt, coverage: 'global', total, byType: { transport: total },
+    theaters: [{ id: 'baltic-theater', name: 'Baltic Theater', total: 3 }], failureCode: '', retained: false,
+  });
+
+  it('keeps a current global reading from either payload shape, dated by the tool', async () => {
+    for (const wrapped of [false, true]) {
+      serve([airActivityResponse({ cachedAt: minutesAgo(2), wrapped })]);
+      const { militaryAir, errors } = await capture();
+      assert.equal(militaryAir.capturedAt, minutesAgo(2), `wrapped=${wrapped}`);
+      assert.equal(militaryAir.attemptedAt, new Date(NOW).toISOString());
+      assert.equal(militaryAir.total, 52);
+      assert.equal(militaryAir.coverage, 'global');
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  it('retries a regional, stale, old, undated or empty reading on a later tick, then keeps the global one', async () => {
+    for (const [failure, code] of [
+      [airActivityResponse({ coverage: 'regional', total: 24, cachedAt: minutesAgo(1) }), 'not-global'],
+      [airActivityResponse({ coverage: 'unknown', cachedAt: minutesAgo(1) }), 'not-global'],
+      [airActivityResponse({ stale: true, cachedAt: minutesAgo(1) }), 'stale-reading'],
+      [airActivityResponse({ cachedAt: minutesAgo(31) }), 'stale-reading'],
+      [airActivityResponse({ cachedAt: 'not a time' }), 'stale-reading'],
+      [airActivityResponse({ total: 0, cachedAt: minutesAgo(1) }), 'no-aircraft'],
+      [airActivityResponse({ total: 3.5, cachedAt: minutesAgo(1) }), 'no-aircraft'],
+      [jsonResponse({ jsonrpc: '2.0', id: 1, result: { isError: true, content: [] } }), 'malformed-response'],
+      [{ ok: false, status: 503, text: async () => '{}' }, 'http-error'],
+    ]) {
+      const calls = serve([failure, failure, airActivityResponse({ cachedAt: minutesAgo(0), total: 77 })]);
+      const { militaryAir, errors } = await capture();
+      assert.equal(calls.length, 3, code);
+      assert.equal(militaryAir.total, 77, code);
+      assert.equal(militaryAir.failureCode, '', code);
+      assert.deepEqual(errors.map((entry) => entry.code), [code, code], code);
+    }
+  });
+
+  it('spaces its attempts by the retry gap so each lands on a later seeder tick', async () => {
+    const calls = serve([airActivityResponse({ coverage: 'regional', cachedAt: minutesAgo(1) })]);
+    const started = performance.now();
+    await capture({ retryGapMs: 40 });
+    assert.equal(calls.length, 3, 'three attempts in all');
+    assert.ok(performance.now() - started >= 80, 'two gaps between three attempts');
+  });
+
+  it('carries the newest earlier global reading forward, with its own time, when every attempt fails', async () => {
+    const rootDir = await rootWith([
+      ['2026-11-23', globalReading(daysAgo(14))],
+      ['2026-11-30', globalReading(daysAgo(7), 88)],
+    ]);
+    serve([airActivityResponse({ coverage: 'regional', total: 24, cachedAt: minutesAgo(1) })]);
+    const { militaryAir } = await capture({ rootDir });
+    assert.equal(militaryAir.retained, true);
+    assert.equal(militaryAir.total, 88);
+    assert.equal(militaryAir.capturedAt, daysAgo(7));
+    assert.equal(militaryAir.failureCode, 'not-global');
+    assert.equal(militaryAir.attemptedAt, new Date(NOW).toISOString());
+  });
+
+  it('carries a reading exactly 14 days old and drops one older than that', async () => {
+    serve([{ ok: false, status: 503, text: async () => '{}' }]);
+    const edge = (await capture({ rootDir: await rootWith([['2026-11-23', globalReading(daysAgo(14))]]) })).militaryAir;
+    assert.equal(edge.retained, true);
+    const old = (await capture({ rootDir: await rootWith([['2026-11-23', globalReading(new Date(NOW - 14 * 86_400_000 - 1).toISOString())]]) })).militaryAir;
+    assert.deepEqual(old, {
+      attemptedAt: new Date(NOW).toISOString(),
+      capturedAt: null,
+      coverage: null,
+      total: null,
+      byType: null,
+      theaters: null,
+      failureCode: 'http-error',
+      retained: false,
+    });
+  });
+
+  it('never carries forward a regional or empty earlier reading', async () => {
+    serve([{ ok: false, status: 503, text: async () => '{}' }]);
+    const rootDir = await rootWith([
+      ['2026-11-30', { ...globalReading(daysAgo(7)), coverage: 'regional' }],
+      ['2026-12-01', { ...globalReading(daysAgo(6)), total: 0 }],
+      ['2026-12-02', { ...globalReading(daysAgo(5)), total: null, capturedAt: null, failureCode: 'http-error' }],
+    ]);
+    assert.equal((await capture({ rootDir })).militaryAir.total, null);
+  });
+
+  it('records a keyless run without a request or a wait', async () => {
+    const calls = serve([airActivityResponse()]);
+    const started = performance.now();
+    const { militaryAir, errors } = await capture({ serviceKey: '', retryGapMs: 60_000 });
+    assert.equal(calls.length, 0);
+    assert.ok(performance.now() - started < 1_000);
+    assert.equal(militaryAir.failureCode, 'no-service-key');
+    assert.equal(militaryAir.total, null);
+    assert.deepEqual(errors.map((entry) => entry.code), ['no-service-key']);
+  });
+});
+
 describe('brief capture tolerance', () => {
   it('scales with the matched set instead of a fixed allowance', () => {
     // A real run: 51 matched, 10 LLM rejections. Must publish.
@@ -621,6 +800,8 @@ describe('freeze crawlable live pulse coverage gates', () => {
     assert.equal(snapshot.activeWars.candidateVersion, '26.0.9');
     assert.equal(snapshot.coverage.activeWarsCaptured, true);
     assert.deepEqual(snapshot.errors.activeWars, []);
+    assert.equal(snapshot.crisisMaps['ukraine-war'].eventCount, 2, 'the Ukraine map reads the same release (#11513)');
+    assert.equal(snapshot.crisisMaps['ukraine-war'].candidateVersion, '26.0.9');
   });
 
   for (const [ucdpStatus, reason, message] of [
@@ -643,6 +824,8 @@ describe('freeze crawlable live pulse coverage gates', () => {
       assert.equal(snapshot.coverage.activeWarsCaptured, false);
       assert.equal(snapshot.coverage.activeWarsRetained, true);
       assert.match(snapshot.errors.activeWars[0].message, message);
+      assert.deepEqual(snapshot.crisisMaps['ukraine-war'], good.snapshot.crisisMaps['ukraine-war'], 'the map is carried too');
+      assert.ok(snapshot.coverage.crisisMapsRetained.includes('ukraine-war'));
     });
   }
 
@@ -1007,7 +1190,8 @@ describe('freeze crawlable live pulse coverage gates', () => {
     const requests = [];
     stubFetch({ onRequest: (href, options) => requests.push({ href, options }) });
     const { snapshot } = await runFreeze({ serviceKey: 'test-key' });
-    const mcp = requests.filter(({ href }) => href.endsWith('/mcp'));
+    const mcp = requests.filter(({ href, options }) => href.endsWith('/mcp')
+      && JSON.parse(options.body).params.name === 'get_forecast_scorecard');
     assert.equal(mcp.length, 1);
     // The tool call targets the canonical endpoint, never the API_BASE the
     // weekly workflow sets: retired aliases answer 410 before auth, and the
@@ -1078,6 +1262,49 @@ describe('freeze crawlable live pulse coverage gates', () => {
     } finally {
       await rm(rootDir, { recursive: true, force: true });
     }
+  });
+
+  it('captures the global military air count with its exact time from the MCP air activity tool (#11509)', async () => {
+    const requests = [];
+    stubFetch({ onRequest: (href, options) => requests.push({ href, options }) });
+    const { snapshot } = await runFreeze({ serviceKey: 'test-key' });
+    const calls = requests.filter(({ href, options }) => href.endsWith('/mcp')
+      && JSON.parse(options.body).params.name === 'get_global_air_activity');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].href, MCP_CANONICAL_ENDPOINT);
+    assert.equal(calls[0].options.headers['X-WorldMonitor-Key'], 'test-key');
+    const air = snapshot.militaryAir;
+    assert.equal(air.coverage, 'global');
+    assert.equal(air.total, 52);
+    assert.deepEqual(air.byType, { transport: 20, unknown: 14, tanker: 8, reconnaissance: 6, fighter: 4 });
+    assert.deepEqual(air.theaters, [
+      { id: 'baltic-theater', name: 'Baltic Theater', total: 14 },
+      { id: 'iran-theater', name: 'Iran Theater', total: 9 },
+    ]);
+    assert.match(air.capturedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.ok(Date.parse(air.capturedAt) >= snapshot.capturedAtMs, 'the reading is dated by the tool, not the freeze start');
+    assert.equal(air.failureCode, '');
+    assert.equal(air.retained, false);
+    assert.equal(snapshot.coverage.militaryAirCaptured, true);
+    assert.equal(snapshot.coverage.militaryAirTotal, 52);
+    assert.deepEqual(snapshot.errors.militaryAir, []);
+
+    stubFetch();
+    const keyless = (await runFreeze({ serviceKey: '' })).snapshot;
+    assert.equal(keyless.militaryAir.failureCode, 'no-service-key');
+    assert.equal(keyless.militaryAir.total, null);
+    assert.equal(keyless.coverage.militaryAirCaptured, false);
+    assert.equal(keyless.coverage.militaryAirFailureCode, 'no-service-key');
+  });
+
+  it('records the military air failure without touching the other captures (#11509)', async () => {
+    stubFetch({ militaryAirResponse: () => ({ ok: false, status: 503, text: async () => '{}' }) });
+    const { snapshot } = await runFreeze({ serviceKey: 'test-key', militaryAirRetryGapMs: 0 });
+    assert.equal(snapshot.militaryAir.failureCode, 'http-error');
+    assert.equal(snapshot.militaryAir.total, null);
+    assert.equal(snapshot.errors.militaryAir.length, 3, 'one error per attempt');
+    assert.equal(snapshot.forecastScorecard.horizonGrades.failureCode, '', 'the scorecard tool still answers');
+    assert.equal(snapshot.coverage.countryCount > 0, true);
   });
 
   it('records a scorecard outage as a coded failure instead of discarding the freeze', async () => {

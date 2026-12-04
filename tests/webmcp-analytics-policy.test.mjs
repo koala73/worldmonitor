@@ -365,7 +365,7 @@ describe('WebMCP analytics privacy policy', () => {
       collected.find(({ event }) => event === 'webmcp-registered'),
       {
         event: 'webmcp-registered',
-        data: { toolCount: 32, pageSurface: 'dashboard', api: 'document-current' },
+        data: { toolCount: 36, pageSurface: 'dashboard', api: 'document-current' },
       },
     );
     assert.deepEqual(

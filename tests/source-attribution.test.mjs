@@ -24,6 +24,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { catalogProviderIdentities } from '../scripts/source-catalog-identity.mjs';
+import { dataSourcesPagePaths } from './helpers/data-sources-docs.mjs';
 import { rawCatalogProviderNames, rawManifestActiveEntries } from './helpers/raw-catalog-providers.mjs';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,7 +36,7 @@ const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 function makeFixtureCheckout() {
   const dir = mkdtempSync(join(tmpdir(), 'source-attribution-'));
-  for (const root of ['scripts', 'server', 'api', 'src', 'shared', 'docs']) {
+  for (const root of ['scripts', 'scripts/shared', 'server', 'api', 'src', 'shared', 'docs']) {
     mkdirSync(join(dir, root), { recursive: true });
   }
   writeFileSync(
@@ -96,10 +97,9 @@ test('source inventory has complete metadata and matches the generated catalog',
   // Mintlify parses these pages as MDX v3, which rejects `<!--` with
   // "Unexpected character `!` (U+0021) before name" and fails the whole
   // deployment. Nothing repo-side catches that, so pin it here.
-  const dataSourcesDocs = readFileSync(join(rootDir, 'docs/data-sources.mdx'), 'utf8');
   for (const [path, text] of [
     ['docs/source-attribution.mdx', docs],
-    ['docs/data-sources.mdx', dataSourcesDocs],
+    ...dataSourcesPagePaths().map((pagePath) => [pagePath, readFileSync(join(rootDir, pagePath), 'utf8')]),
   ]) {
     assert.equal(
       text.includes('<!--'),
@@ -137,7 +137,7 @@ test('source inventory has complete metadata and matches the generated catalog',
   assert.equal(byHost.get('ecs-api.wingbits.com')?.provider, 'wingbits.com');
 });
 
-const NEWS_CATALOG_PATH = 'shared/news-catalog.json';
+const NEWS_CATALOG_PATH = 'scripts/shared/news-catalog.json';
 
 function loadNewsCatalog() {
   return JSON.parse(readFileSync(join(rootDir, NEWS_CATALOG_PATH), 'utf8'));
@@ -175,7 +175,7 @@ test('Google News site feeds account for both the editorial host and Google News
     ['annahar.com', 'Annahar'],
     ['pap.pl', 'PAP'],
     ['wyborcza.pl', 'Gazeta Wyborcza'],
-    ['polityka.pl', 'Polityka'],
+    ['www.polityka.pl', 'Polityka'],
     ['wiadomosci.onet.pl', 'Onet'],
     ['oko.press', 'OKO.press'],
     ['tvp.info', 'TVP Info'],
@@ -592,7 +592,7 @@ function writeUrlModule(path, host) {
 test('catalog Google News URLs count their site: publisher; a retired query quoted in notes does not', () => {
   const fixture = makeFixtureCheckout();
   try {
-    writeFileSync(join(fixture.dir, 'shared/news-catalog.json'), `${JSON.stringify({
+    writeFileSync(join(fixture.dir, 'scripts/shared/news-catalog.json'), `${JSON.stringify({
       feeds: [{
         name: 'Native',
         url: 'https://native.example/rss',
@@ -616,7 +616,7 @@ test('catalog Google News URLs count their site: publisher; a retired query quot
 test('a note whose text equals an active catalog URL does not hide that URL', () => {
   const fixture = makeFixtureCheckout();
   try {
-    writeFileSync(join(fixture.dir, 'shared/news-catalog.json'), `${JSON.stringify({
+    writeFileSync(join(fixture.dir, 'scripts/shared/news-catalog.json'), `${JSON.stringify({
       feeds: [
         {
           name: 'Active',

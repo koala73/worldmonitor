@@ -1,5 +1,5 @@
 ---
-title: "WorldMonitor MCP server: connect Claude, Cursor, and agents"
+title: "MCP server: connect Claude, Cursor & agents"
 description: "Connect Claude or Cursor to WorldMonitor MCP for country risk, markets, conflicts, chokepoints, current US duties, and historical tariff schedules."
 ---
 
@@ -33,12 +33,13 @@ Pro subscribers can connect Claude Desktop / Cursor / claude.ai without ever pas
 | `https://worldmonitor.app/oauth/register` | Dynamic Client Registration (RFC 7591). Clients on the [trusted list](#client-id-metadata-documents) can skip it and use their Client ID Metadata Document URL as `client_id` |
 | `https://worldmonitor.app/oauth/authorize` | OAuth 2.1 authorization endpoint (PKCE required) |
 | `https://worldmonitor.app/oauth/token` | Token endpoint (authorization_code + refresh_token) |
+| `https://worldmonitor.app/oauth/revoke` | Token revocation (RFC 7009). Revoking a refresh token ends the whole grant; see [OAuth 2.1 Server](/api-oauth) |
 | `https://worldmonitor.app/.well-known/oauth-authorization-server` | AS metadata (RFC 8414; the endpoints it advertises mirror the request host, so the `api.` subdomain works too) |
 | `https://www.worldmonitor.app/docs/mcp` | Separate anonymous **documentation** MCP server (docs search + read-only docs filesystem) — card at `/.well-known/mcp/docs-server-card.json`; see [Agent Discovery](/agent-discovery#agent-front-doors) |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | Resource server metadata for the MCP endpoint (RFC 9728), naming `https://worldmonitor.app/mcp`. This is where the `401` challenge points |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | Resource server metadata for the origin (RFC 9728), kept for clients that discovered it before the path-scoped document existed |
 
-Server identifier: `worldmonitor` v1.32.0.
+Server identifier: `worldmonitor` v1.60.0.
 
 Registry listings: the server is published in the [official MCP registry](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) as `app.worldmonitor/mcp` — a domain-verified namespace, so clients that resolve servers through the registry get the same endpoint and metadata as the server card above — and listed on [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp), [mcp.so](https://mcp.so/server/world-monitor) and the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba).
 
@@ -96,7 +97,7 @@ Dynamic Client Registration is **not** open to arbitrary redirects. A `redirect_
 | Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors)) |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` |
 | Devin | `https://api.devin.ai/mcp/oauth/callback` ([Devin MCP docs](https://docs.devin.ai/work-with-devin/mcp)) |
-| Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp)) |
+| Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp), [client metadata](https://antigravity.google/oauth/client-metadata.json)) |
 | Gemini (Connected Apps and custom apps) | Any path under `/r/` or `/a/` on `https://oauth-redirect.googleusercontent.com`, `https://oauth-redirect-sandbox.googleusercontent.com`, or `https://oauth-redirect-test.googleusercontent.com`. Google generates the rest of the path for each app or user. No query, fragment, port, or percent-encoding ([Google OAuth guide](https://developers.google.com/connected-apps/mcp/oauth)) |
 | Vercel Connect | `https://connect.vercel.com/callback` ([Vercel Connect provider docs](https://vercel.com/docs/connect/providers)) |
 | Glama | `https://glama.ai/api/app/mcp/oauth/callback` (connectors and test profiles), `https://glama.ai/mcp/inspector/oauth/callback` ([Glama MCP Inspector](https://glama.ai/mcp/inspector)) |
@@ -136,6 +137,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Cursor | `https://cursor.com/oauth/mcp-client.json` |
 | Grok | `https://grok.com/oauth/mcp-client.json` |
 | VS Code | `https://vscode.dev/oauth/client-metadata.json` |
+| Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` ([Antigravity MCP docs](https://antigravity.google/docs/mcp#oauth)) |
 | goose | `https://goose-docs.ai/oauth/client-metadata.json` |
 | Notion | `https://www.notion.so/oauth/mcp-client-metadata.json`, `https://app.notion.com/oauth/mcp-client-metadata.json` |
 | Linear | `https://linear.app/.well-known/oauth-client-metadata/mcp.json` |
@@ -191,7 +193,7 @@ If you'd rather paste an API key (Starter+ / scripted clients), expand "Use API 
 - Hitting the cap returns JSON-RPC error `-32029` plus HTTP `429` with a `Retry-After` header pointing at the next UTC midnight.
 - The cap is hard. Concurrent `tools/call` or `resources/read` requests near the boundary use an atomic Redis reservation, so exactly the call that crosses the limit rejects.
 
-Need higher-volume scripted access? **API Starter** and **API Business** add a `wm_…` key option plus a much larger daily budget (1,000 and 10,000 units/day) that their MCP calls and REST requests share, at 60 and 300 requests/minute/user. A cached MCP read costs 1 unit and a live downstream fetch costs 2, `get_country_brief` costs 3, and `get_airspace` costs 5, so batch workloads still go further over REST. Enterprise has a default of 10,000 units/day shared with REST. On an Enterprise contract account, calls past the contract allowance are served and billed as overage until the account's daily safety limit. See [Plans & limits](#plans-&-limits).
+Need higher-volume scripted access? **API Starter** and **API Business** add a `wm_…` key option plus a much larger daily budget (1,000 and 10,000 units/day) that their MCP calls and REST requests share, at 60 and 300 requests/minute/user. A cached MCP read costs 1 unit and a live downstream fetch costs 2, `get_country_brief` costs 3, and `get_airspace` costs 5, so batch workloads still go further over REST. An account that holds Pro or Pro Business and an API plan at once keeps every feature of both, but its MCP calls draw on the API plan's daily allowance rather than the Pro allowance. Enterprise has a default of 10,000 units/day shared with REST. On an Enterprise contract account, calls past the contract allowance are served and billed as overage until the account's daily safety limit. See [Plans & limits](#plans-&-limits).
 
 ### Connected MCP clients
 
@@ -242,7 +244,7 @@ Add via **Customize → Connectors → + Add → Add custom connector**:
 - Name: `WorldMonitor`
 - URL: `https://worldmonitor.app/mcp`
 
-Keep the detected sign-in settings and click **Add**, then sign in. Connectors belong to your Claude account, so Claude web, Claude Desktop and the mobile apps use the same one. On Team and Enterprise, an owner adds it first under **Organization settings → Connectors**. Claude Desktop's `claude_desktop_config.json` launches local (stdio) servers only, so a remote `url` entry there is not a supported way to connect; use the connector, or the `mcp-remote` bridge below.
+Keep the detected sign-in settings and click **Add**, then sign in. Connectors belong to your Claude account, so Claude web, Claude Desktop and the mobile apps use the same one. On Team and Enterprise, an owner adds it first under **Organization settings → Connectors**, and World Monitor Enterprise admins can enable [Enterprise Managed Auth](/enterprise-managed-auth) so Claude connects active members automatically without a separate sign-in. Claude Desktop's `claude_desktop_config.json` launches local (stdio) servers only, so a remote `url` entry there is not a supported way to connect; use the connector, or the `mcp-remote` bridge below.
 
 ### The `mcp-remote` bridge (stdio-only clients)
 
@@ -307,7 +309,7 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 ## Tool catalog
 
-The server exposes a registry of tools. Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. One (`describe_tool`, added v1.5.0) returns the complete definition of any other tool by name — the same entry `tools/list` ships, for re-reading one tool without re-listing the catalog; exempt from the Pro daily quota.
+The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. One (`describe_tool`, added v1.5.0) returns the complete definition of any other tool by name — the same entry `tools/list` ships, for re-reading one tool without re-listing the catalog; exempt from the Pro daily quota.
 
 Tools that were merged or retired keep answering under their old names, so a client that hard-coded one keeps working. A call to a merged name returns a `deprecation` notice naming the tool that ran; a retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
 
@@ -363,10 +365,10 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | Tool | Description |
 |------|-------------|
 | `get_conflict_events` | Active UCDP/Iran conflicts, unrest w/ geo-coords, country risk scores. |
-| `get_country_risk` | CII score 0-100, component breakdown, travel advisory and OFAC exposure. Paid reads share the country's panel allocation and replay accepted originals. No LLM. |
+| `get_country_risk` | CII score 0-100, component breakdown, travel advisory, and sanctions exposure (OFAC + Canada SEMA). Paid reads share the country's panel allocation and replay accepted originals. No LLM. |
 | `get_military_posture` | Theater posture + military risk scores. |
 | `get_cyber_threats` | URLhaus/Feodotracker malware IOCs, CISA KEV catalog, active C2 infra. |
-| `get_sanctions_data` | OFAC SDN entities + sanctions pressure scores by country. |
+| `get_sanctions_data` | Screen 13 US and Canadian lists — OFAC SDN, OFAC Consolidated, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history. Does not cover EU, UK, or UN lists. |
 | `get_news_intelligence` | AI-classified threat news, GDELT signals, cross-source intel. |
 | `get_positive_events` | Diplomatic agreements, humanitarian aid, peace initiatives. |
 | `get_social_velocity` | Reddit r/worldnews + r/geopolitics top 30 posts ranked by velocity score. |
@@ -404,7 +406,7 @@ Every record's `title`, `summary` and `sourceUrl` are verbatim third-party feed 
 | Tool | Description |
 |------|-------------|
 | `search_intel_history` | Semantic search over stored past events, ranked by similarity to a free-text query. Optional domain, country, and `occurredAt` window. Embeddings-backed. |
-| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain` or `country` — the two indexed scopes. No embedding, no ranking. |
+| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
 | `get_similar_events` | Historical precedents for a situation you describe. Same vector search over a longer input; small result set, read as a precedent list. |
 
 ### Movement & infrastructure
@@ -608,7 +610,7 @@ The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/b
 
 | UI resource URI | Linked tool | Renders |
 |-----------------|-------------|---------|
-| `ui://worldmonitor/country-risk-v3.html` | `get_country_risk` | CII score, unrest/conflict/security/news component breakdown, travel-advisory level, and OFAC sanctions exposure. |
+| `ui://worldmonitor/country-risk-v3.html` | `get_country_risk` | CII score, unrest/conflict/security/news component breakdown, travel-advisory level, and sanctions exposure (OFAC + Canada SEMA). |
 | `ui://worldmonitor/world-brief-v2.html` | `get_world_brief` | The precomputed, citation-grounded global intelligence brief as readable paragraphs, plus grounding headlines and source articles. |
 | `ui://worldmonitor/country-brief-v3.html` | `get_country_brief` | The AI-synthesised per-country brief as paragraphs, with the analytical framework lens and grounding sources. |
 | `ui://worldmonitor/market-radar-v3.html` | `get_market_data` | Fear & Greed plus all loaded equity, commodity, crypto, Gulf and sector quotes, asset names and expandable intraday charts. |
@@ -618,8 +620,8 @@ The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/b
 | `ui://worldmonitor/natural-disasters-v3.html` | `get_natural_disasters` | Recent M4.5+ earthquakes (USGS and Earthquakes Canada / NRCan: magnitude, place, time, source) and active wildfires (NASA FIRMS), grouped. |
 | `ui://worldmonitor/prediction-markets-v3.html` | `get_prediction_markets` | Active event-contract odds grouped by category (geopolitical, tech, finance) with a probability bar per market. Full-envelope projections and summary samples preserve loaded contracts and snapshot metadata. Missing or malformed categories and unknown freshness remain explicit. |
 | `ui://worldmonitor/forecasts-v4.html` | `get_forecast_predictions` | Loaded forecast cards and local filters, with original case evidence read under the same signed opening allocation. |
-| `ui://worldmonitor/news-dashboard-v4.html` | `open_news_dashboard` | Dashboard news panels and interactive map. |
-| `ui://worldmonitor/country-view-v4.html` | `open_country_brief` | Shared country sections, topics, evidence and exports. |
+| `ui://worldmonitor/news-dashboard-v5.html` | `open_news_dashboard` | Dashboard news panels and interactive map. |
+| `ui://worldmonitor/country-view-v5.html` | `open_country_brief` | Shared country sections, topics, evidence and exports. |
 
 Country Risk v2 preserves supplied original and projected objects, including nested CII components and upstream availability. Missing or malformed advisory values remain unknown; an explicit empty native string still means no advisory. Result replacement clears prior risk details. The original `ui://worldmonitor/country-risk.html` remains a private read alias for installed metadata and can be removed when that metadata is retired.
 
@@ -730,7 +732,6 @@ Triage from the outside in: HTTP status → JSON-RPC code → soft envelope. The
 - [Authentication overview](/authentication) — browser vs bearer vs OAuth
 - [API Reference](/api-reference) — the same data via REST
 - [Pro features](https://www.worldmonitor.app/pro)
-
 
 ## Natural Disasters Panel Requests
 

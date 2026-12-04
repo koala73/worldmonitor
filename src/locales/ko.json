@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "경제 & 무역",
     "panelCatHappyNews": "좋은 소식",
     "panelCatHappyPlanet": "지구 & 기부",
-    "embed": "삽입"
+    "embed": "삽입",
+    "searchPlaceholder": "국가, 주제, 티커, 패널 검색…",
+    "searchMobilePlaceholder": "국가, 주제 검색…"
   },
   "panels": {
     "liveNews": "실시간 뉴스",
@@ -456,6 +458,7 @@
     "etfFlows": "비트코인 펀드 플로우",
     "stablecoins": "스테이블코인",
     "deduction": "상황 추론",
+    "mediaPerspective": "미디어 관점",
     "ucdpEvents": "UCDP 분쟁 사건",
     "giving": "글로벌 기부",
     "displacement": "난민 및 국내실향민",
@@ -526,8 +529,7 @@
     "fx": "외환 환율",
     "ukmtoIncidents": "UKMTO 사건",
     "reservoirLevels": "전략 수위",
-    "gridDisruptionClock": "미국 주별 전력망 정전 현황",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "미국 주별 전력망 정전 현황"
   },
   "commands": {
     "prefixes": {
@@ -675,7 +677,12 @@
       "flightNotFound": "{{callsign}}의 실시간 위치를 찾을 수 없음",
       "addPanel": "추가",
       "sentAlerts": "나에게 전송된 알림",
-      "sentAlertTime": "{{time}}에 전송됨"
+      "sentAlertTime": "{{time}}에 전송됨",
+      "trySearching": "추천 검색어",
+      "searchAllIntel": "전체 정보 검색",
+      "countryBrief": "국가 개요",
+      "oilEnergy": "석유·에너지",
+      "popularSearches": "인기 검색어"
     },
     "signal": {
       "title": "정보 발견",
@@ -1284,7 +1291,15 @@
         "conflict": "분쟁 지역",
         "diseaseAlert": "질병 경보",
         "diseaseWarning": "질병 경고",
-        "diseaseWatch": "질병 관찰"
+        "diseaseWatch": "질병 관찰",
+        "resilienceVeryLow": "회복력: 매우 낮음",
+        "resilienceLow": "회복력: 낮음",
+        "resilienceModerate": "회복력: 중간",
+        "resilienceHigh": "회복력: 높음",
+        "resilienceVeryHigh": "회복력: 매우 높음",
+        "breakthrough": "획기적 진전",
+        "happyCountry": "행복한 국가",
+        "instabilityScale": "불안정성 척도"
       },
       "layerGuide": "레이어 가이드",
       "layerWarningTitle": "성능 안내",
@@ -1356,7 +1371,20 @@
         "canadaAlerts": "캐나다 경보",
         "notamAirspace": "NOTAM 공역 제한",
         "no2Activity": "산업 활동",
-        "reservoirLevels": "수위"
+        "reservoirLevels": "수위",
+        "radiationWatch": "방사능 감시",
+        "aircraftEmergencies": "항공기 긴급 상황",
+        "resilienceScore": "국가 회복력",
+        "sanctions": "제재",
+        "miningSites": "채광 지역",
+        "processingPlants": "가공 시설",
+        "commodityPorts": "원자재 항구",
+        "webcams": "실시간 웹캠",
+        "diseaseOutbreaks": "질병 발생",
+        "storageFacilities": "저장 시설",
+        "fuelShortages": "연료 부족",
+        "liveTankers": "실시간 유조선 위치",
+        "hormuzBypass": "호르무즈 우회 STS"
       },
       "tooltip": {
         "earthquake": "지진",
@@ -1390,7 +1418,81 @@
         "lastMonth": "지난달",
         "sourceUnhcrOdp": "출처: UNHCR 운영 데이터 포털",
         "displaced": "실향민",
-        "sourceIdmc": "출처: IDMC"
+        "sourceIdmc": "출처: IDMC",
+        "forecastTrack": "예상 경로",
+        "pastTrack": "과거 경로",
+        "forecastCone": "예상 불확실성 범위",
+        "notObservedFootprint": "관측된 태풍 범위 아님",
+        "imdCyclone": "IMD 사이클론",
+        "forecastWindRadii": "예상 풍속 반경 {{threshold}} kt",
+        "imdSource": "인도 기상청 · 관측된 범위 아님",
+        "vsBaseline": "기준선 대비 {{delta}}",
+        "notamClosure": "NOTAM 폐쇄",
+        "noNo2Region": "NO2 활동 지역 아님",
+        "plantTypes": {
+          "smelter": "제련소",
+          "refinery": "정제소",
+          "separation": "분리 시설",
+          "processing": "처리 시설"
+        },
+        "gpsJamming": "GPS 재밍",
+        "trafficAnomaly": "교통 이상",
+        "positiveEvent": "긍정적 사건",
+        "happiness": "행복도",
+        "noCiiData": "국가 불안정성 데이터 없음",
+        "noResilienceData": "회복력 데이터 없음",
+        "insufficientData": "데이터 부족",
+        "lowConfidence": "낮은 신뢰도",
+        "outsideHeadlineRanking": "주요 순위 밖",
+        "visualBand": "시각 등급",
+        "apiLevel": "API 수준",
+        "renewable": "재생에너지",
+        "resolution": "해상도",
+        "webcam": "웹캠",
+        "parties": "당사자",
+        "casualties": "사상자",
+        "escalation": "에스컬레이션: {{score}}/5",
+        "usniInPort": "항구 내, USNI 기준",
+        "usniApprox": "근사치, USNI 기준",
+        "activity": "활동",
+        "ddosTarget": "DDoS 대상: {{country}}",
+        "attackTrafficShare": "공격 트래픽의 {{share}}",
+        "wildfire": "산불",
+        "fire": "화재",
+        "brightness": "밝기",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "실향민",
+        "refugees": "난민",
+        "level": "수준",
+        "launchFrequency": "발사 빈도",
+        "avgDelay": "평균 {{minutes}}분",
+        "noUcdpData": "UCDP 데이터를 찾을 수 없습니다.",
+        "historyLoadFailed": "기록을 불러올 수 없습니다.",
+        "namedFinancialCenter": "{{name}} 금융 중심지",
+        "basesCount_other": "{{value}}개 기지",
+        "cases_other": "{{value}}건의 사례",
+        "sourcesReporting_other": "{{value}}개 출처 보고",
+        "webcamsCount_other": "{{value}}개 웹캠",
+        "conflictEventsCount_other": "{{value}}건의 분쟁 사건",
+        "fatalitiesCount_other": "{{value}}명의 사망자",
+        "climateTypes": {
+          "warm": "고온 이상",
+          "cold": "저온 이상",
+          "wet": "습윤 이상",
+          "dry": "건조 이상",
+          "mixed": "혼합 이상"
+        },
+        "renewableTypes": {
+          "solar": "태양광",
+          "wind": "풍력",
+          "hydro": "수력",
+          "geothermal": "지열"
+        },
+        "recoveryStatus": {
+          "recovered": "회복됨",
+          "recovering": "회복 중",
+          "stabilized": "안정화됨"
+        }
       },
       "layerHelp": {
         "title": "지도 레이어 가이드",
@@ -1493,6 +1595,69 @@
         "exitShort": "종료",
         "reset": "측정 초기화",
         "exit": "측정 종료"
+      },
+      "explainLayer": "{{layer}} 레이어 설명",
+      "timeRange": "시간 범위",
+      "markerBudget": "{{shown}}/{{total}} 마커",
+      "markerBudgetHint": "{{shown}}개의 마커를 표시 중입니다(전체 {{total}}개) — 가장 중요한 항목 및 현재 보기 근처의 항목을 표시합니다. 지도는 상호작용 반응성을 유지하기 위해 레이어당 마커 수를 제한합니다. 팬 또는 줌으로 다른 항목을 표시할 수 있습니다.",
+      "webcamMarker": "마커",
+      "webcamModeToggle": "웹캠 마커 스타일 토글",
+      "webcamIconMode": "아이콘 모드",
+      "webcamEmojiMode": "이모지 모드",
+      "webcam": {
+        "openOnWindy": "Windy에서 열기 ↗",
+        "poweredByWindy": "Windy 제공",
+        "previewUnavailable": "미리보기를 사용할 수 없습니다",
+        "loadingPreview": "미리보기 로드 중…",
+        "loadingList": "목록 로드 중…",
+        "listFailed": "웹캠 목록을 불러올 수 없습니다",
+        "countLoading_other": "{{value}}개 웹캠 — 로드 중…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "공역 폐쇄",
+          "tfr": "임시 비행 제한",
+          "prohibited": "금지 구역",
+          "restricted": "제한 구역",
+          "danger": "위험 구역",
+          "military": "군사 작전 구역",
+          "reserved": "공역 예약",
+          "overflight": "상공 통과 제한"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "지면 {{value}} ft 상공",
+        "anyAltitude": "모든 고도",
+        "andHigher": "{{from}} 이상",
+        "upTo": "{{to}}까지",
+        "groundTo": "지면에서 {{to}}까지",
+        "range": "{{from}}에서 {{to}}까지",
+        "at": "{{at}}에서",
+        "startsToday": "오늘 {{time}}에 시작",
+        "startsOn": "{{date}}, {{time}}에 시작",
+        "permanent": "상시",
+        "todayAt": "오늘 {{time}}",
+        "setTimesUntil": "정해진 시간에 {{until}}까지",
+        "until": "{{until}}까지"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "강화 중",
+          "weakening": "약화 중",
+          "unchanged": "변화 없음",
+          "pending": "기준선 대기 중",
+          "excluded": "측정값 없음"
+        },
+        "exclusions": {
+          "requestFailed": "소스 요청 실패",
+          "baselineBackfillPending": "기준선 보충 대기 중",
+          "insufficientValidDays": "유효 일수 부족",
+          "insufficientBaselineYears": "기준선 연도 부족"
+        },
+        "vsPriorYears": "{{state}} {{change}}(예년 대비)",
+        "industrialCluster": "산업 클러스터",
+        "country": "국가",
+        "kindLine": "{{kind}} · NO2 활동",
+        "window": "{{start}}~{{end}} · 유효 {{days}}일"
       }
     },
     "cii": {
@@ -2076,10 +2241,8 @@
       "closePanel": "패널 닫기",
       "collapsePanel": "패널 축소",
       "expandPanel": "패널 확장",
-      "addPanel": "패널 추가"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "베트남어 지도 라벨은 현재 영어로 대체됩니다."
+      "addPanel": "패널 추가",
+      "addPanelsMore": "패널 추가 ({{count}}개 더 보기)"
     },
     "serviceStatus": {
       "checkingServices": "서비스 확인 중...",
@@ -2618,7 +2781,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>기후 뉴스</strong> Carbon Brief, UNEP, NASA, The Guardian 및 기타 신뢰할 수 있는 출처의 최신 환경 및 기후 정보입니다. 30분마다 업데이트됩니다.",
-      "loadError": "기후 뉴스를 일시적으로 사용할 수 없습니다"
+      "loadError": "기후 뉴스를 일시적으로 사용할 수 없습니다",
+      "restoreOriginal": "원문으로 되돌리기",
+      "translate": "번역"
     },
     "liquidityShifts": {
       "title": "유동성 변화",
@@ -3346,45 +3511,68 @@
       "blocked": "브라우저가 새 탭을 차단했습니다.",
       "openLink": "{{host}} 열기"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "어떤 종류의 매체가 각 소식을 보도했고 어떤 매체가 보도하지 않았는지, 그리고 각 나라의 매체가 선택한 나라를 어떻게 보도했는지 보여줍니다.",
+      "tabStories": "소식",
+      "tabCountries": "국가",
+      "outletCount": "매체: {{count}}",
+      "headlineCount": "헤드라인: {{count}}",
+      "groups": {
+        "state": "국가 연계 매체",
+        "wire": "통신사",
+        "mainstream": "주요 언론사",
+        "official": "정부 및 공식 출처",
+        "specialist": "전문·분석 매체",
+        "other": "기타 또는 미검토 매체"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "뉴스 피드에서 보도를 불러오는 중…",
+      "noStories": "아직 3개 이상의 매체가 보도한 소식이 없습니다.",
+      "storyMethodCluster": "각 소식은 하나의 뉴스 클러스터에 속한 헤드라인을 묶습니다. 서로 다른 매체 3곳 이상이 보도한 소식만 표시됩니다.",
+      "storyMethodGroups": "매체 그룹은 WorldMonitor의 검토된 출처 목록을 따릅니다. 먼저 국가 연계 여부, 다음으로 매체 유형으로 나눕니다.",
+      "storyMethodNoCoverage": "'보도 없음'은 다른 최신 소식은 보도했지만 이 소식은 보도하지 않은 그룹을 나열합니다.",
+      "storyMethodWording": "'다른 표현'은 같은 소식에 대해 다른 어떤 매체도 쓰지 않은 단어를 여러 개 사용한 헤드라인을 표시합니다. 소식의 주 언어로 된 헤드라인만 비교합니다.",
+      "coveredBy": "보도한 매체",
+      "noCoverageFrom": "보도 없음:",
+      "differentWording": "다른 표현",
+      "uniqueWords": "이 매체만 사용한 단어: {{terms}}",
+      "chooseCountryPrompt": "국가를 선택하면 각 나라의 매체가 그 나라를 어떻게 보도했는지 볼 수 있습니다.",
+      "readingCountry": "{{country}} 보도를 읽는 중…",
+      "countryUnavailable": "지금은 이 국가의 보도를 읽을 수 없습니다.",
+      "tryAgain": "다시 시도",
+      "countryCovered": "보도 대상 국가",
+      "chooseCountry": "국가 선택",
+      "outletsFrom": "매체 소재지",
+      "allCountries": "모든 국가",
+      "partial": "일부 피드를 불러오지 못했습니다. 이 화면은 일부만 표시합니다.",
+      "noOutletCovered": "이 기간에 {{country}}을(를) 보도한 매체가 없습니다.",
+      "framingNotLabelled": "논조는 아직 분류되지 않았습니다.",
+      "outletCountry": "매체 국가: {{country}}",
+      "notRecorded": "기록 없음",
+      "audienceDomestic": "국내 독자",
+      "audienceInternational": "해외 독자",
+      "audienceUnknown": "독자층 기록 없음",
+      "framing": "논조: {{counts}}",
+      "framingFavorable": "우호적: {{count}}",
+      "framingNeutral": "중립: {{count}}",
+      "framingCritical": "비판적: {{count}}",
+      "framingHostile": "적대적: {{count}}",
+      "framingUnlabeled": "미분류: {{count}}",
+      "noCoverageFromCountries": "보도가 없었던 국가의 매체:",
+      "chooseRegionHint": "매체 소재지를 선택하면 보도가 없었던 국가를 볼 수 있습니다.",
+      "unattributed": "본국이 기록되지 않은 매체의 헤드라인: {{count}}.",
+      "countryMethodScope": "지난 {{hours}}시간 동안 {{country}}을(를) 언급한 헤드라인을 매체의 본국과 대상 독자별로 묶었습니다.",
+      "countryMethodFeeds": "읽은 피드: {{total}}개 중 {{cached}}개.",
+      "countryMethodLabels": "논조 분류: {{method}}.",
+      "countryMethodNoLabels": "논조 분류: 아직 없음.",
+      "howBuilt": "이 화면을 만드는 방법",
+      "upgrade": "Pro로 업그레이드",
+      "gateDescription": "국가별 보도는 Pro 기능입니다. 각 나라의 매체가 어떤 나라를 어떻게 보도했는지, 어디에서 보도가 없었는지 확인하세요.",
+      "noOutletFromRegion": "이 기간에 {{region}} 매체 중 {{country}}을(를) 보도한 곳이 없습니다.",
+      "intlOrganisations": "국제기구",
+      "checkingPlan": "요금제를 확인하는 중…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "위젯 빌더를 열지 못했습니다. 페이지를 새로고침한 후 다시 시도해 주세요."
     }
   },
   "popups": {
@@ -3903,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI 순위",
-      "specialties": "전문 분야"
+      "specialties": "전문 분야",
+      "types": {
+        "global": "글로벌",
+        "regional": "지역",
+        "offshore": "역외"
+      }
     },
     "centralBank": {
       "currency": "통화"
     },
     "commodityHub": {
-      "commodities": "원자재"
+      "commodities": "원자재",
+      "types": {
+        "exchange": "거래소",
+        "port": "항만",
+        "refinery": "정유소"
+      }
     },
     "iranEvent": {
       "relatedEvents": "관련 사건"
@@ -3956,13 +4154,16 @@
       "unknown": "알 수 없음",
       "critical": "위급",
       "high": "높음",
+      "veryHigh": "매우 높음",
       "medium": "중간",
       "low": "낮음",
+      "veryLow": "매우 낮음",
       "elevated": "상승",
       "normal": "정상",
       "spike": "급증",
       "watch": "주의",
-      "stable": "안정"
+      "stable": "안정",
+      "confirmed": "확인됨"
     },
     "statusValues": {
       "active": "가동 중",
@@ -3994,7 +4195,10 @@
       "operational": "가동 중",
       "reduced": "축소",
       "offline": "가동 중단",
-      "disputed": "분쟁 중"
+      "disputed": "분쟁 중",
+      "flowing": "운송 중",
+      "cancelled": "취소됨",
+      "closed": "종료됨"
     },
     "aptTactics": {
       "reconnaissance": "정찰",
@@ -4374,6 +4578,12 @@
         "death": "사망",
         "encounter": "국경 기록 건수"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "속보",
+      "high": "높은 활동",
+      "elevated": "활동 증가",
+      "recent": "최근 언급"
     }
   },
   "signals": {
@@ -5838,7 +6048,65 @@
           "removeSelf": "자신의 시트는 제거할 수 없습니다. 관리자를 변경하려면 지원팀에 문의하세요.",
           "tooMany": "한 번에 최대 10명까지 초대할 수 있습니다.",
           "rateLimited": "하루 최대 초대 수에 도달했습니다. 내일 다시 시도하세요."
+        },
+        "ema": {
+          "heading": "Claude에서 로그인",
+          "statusOn": "켜짐",
+          "statusOff": "꺼짐",
+          "turnOn": "켜기",
+          "turnOff": "끄기",
+          "description": "Enterprise Managed Auth를 사용하면 Claude 조직의 멤버가 별도의 로그인 없이 Claude에서 World Monitor를 연결할 수 있습니다. Claude에서 발급한 로그인만 허용되며, 멤버에게는 읽기 전용 액세스 권한이 부여됩니다.",
+          "setupGuide": "설정 가이드",
+          "tenantId": "테넌트 ID",
+          "copy": "복사",
+          "copied": "테넌트 ID 복사됨",
+          "copyFailed": "테넌트 ID를 복사할 수 없습니다",
+          "issuersLabel": "신뢰할 수 있는 Claude 발급자",
+          "noIssuers": "아직 발급자가 없습니다. Claude의 자동 연결 설정에서 'Connect'를 클릭하거나 Claude 발급자 URL을 여기에 붙여넣으세요.",
+          "issuerLabel": "Claude 발급자 URL",
+          "add": "추가",
+          "added": "발급자 추가됨",
+          "removed": "발급자 제거됨",
+          "confirmRemove": "{{issuer}}을(를) 더 이상 신뢰하지 않으시겠습니까? 이 발급자를 통해 로그인한 멤버는 최대 1시간 동안 액세스를 유지합니다.",
+          "confirmTurnOff": "Claude에서의 로그인을 끄시겠습니까? 이미 로그인한 멤버는 최대 1시간 동안 액세스를 유지합니다.",
+          "errors": {
+            "invalid": "https://identity.anthropic.com/issuers/<issuer-id> 형식의 Claude 발급자 URL을 입력하세요.",
+            "inUse": "다른 World Monitor 계정이 이미 이 발급자를 신뢰합니다. 지원팀에 문의하세요.",
+            "limit": "이 계정은 이미 최대 10개의 발급자를 신뢰합니다. 먼저 하나를 제거하세요.",
+            "failed": "Claude에서의 로그인을 업데이트할 수 없습니다. 다시 시도하세요.",
+            "loadFailed": "Claude에서의 로그인 설정을 로드할 수 없습니다."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "연간 결제로 전환",
+        "offerLine": "블랙 프라이데이: 월 {{monthly}} 대신 월 {{perMonth}}, 연간 청구. 첫 해에는 월간 결제보다 {{percent}}% 저렴합니다. 이후 연 {{renewal}}에 갱신됩니다. 언제든지 취소할 수 있습니다.",
+        "title": "Pro 연간 요금제로 전환",
+        "confirm": "지금 전환",
+        "dismiss": "나중에",
+        "previewMoves": "Pro 월간 구독이 지금 Pro 연간 요금제로 변경됩니다.",
+        "previewChargeOffer": "오늘 결제 금액은 {{charge}}입니다. 첫 해 {{percent}}% 할인 가격에서 이번 달 미사용분을 차감한 금액입니다.",
+        "previewCharge": "오늘 결제 금액은 {{charge}}입니다. 이번 달 미사용분을 차감한 금액입니다.",
+        "previewRestart": "결제 주기가 오늘부터 새로 시작됩니다.",
+        "renewsPriceDate": "{{date}}에 연 {{price}}(세금 별도)로 갱신됩니다.",
+        "renewsPrice": "연 {{price}}(세금 별도)로 갱신됩니다.",
+        "renewsListDate": "{{date}}에 Pro 연간 요금제 가격으로 갱신됩니다.",
+        "renewsList": "Pro 연간 요금제 가격으로 갱신됩니다.",
+        "previewTerms": "그 전에 언제든지 취소하면 더 이상 결제되지 않습니다. 결제에 실패하면 Pro 월간 요금제가 유지됩니다.",
+        "offerNotApplied": "이번 전환에는 오퍼가 적용되지 않습니다. 오퍼를 적용하지 않은 가격입니다.",
+        "quoteChanged": "오퍼가 종료되었으며 요금제는 변경되지 않았습니다. 오퍼를 적용하지 않은 가격입니다.",
+        "chargeChanged": "견적 이후 가격이 변경되었으며 요금제는 변경되지 않았습니다. 변경된 가격입니다.",
+        "successTitle": "Pro 연간 요금제로 전환됨",
+        "successBody": "결제가 확인되는 즉시 요금제가 변경됩니다. 보통 1분 이내에 완료됩니다.",
+        "done": "완료",
+        "cancelScheduledTitle": "먼저 Pro 월간 요금제를 재개하세요",
+        "cancelScheduledBody": "Pro 월간 구독이 이번 결제 기간이 끝나면 취소되도록 설정되어 있습니다. 먼저 결제 포털에서 구독을 재개한 다음 Pro 연간 요금제로 전환하세요.",
+        "openPortal": "결제 포털 열기",
+        "failedTitle": "전환을 확인하지 못함",
+        "failedBody": "전환을 확인할 수 없습니다. 다시 시도하기 전에 결제 포털에서 요금제를 확인하거나 support@worldmonitor.app으로 이메일을 보내세요.",
+        "accountChangedTitle": "계정 변경됨",
+        "accountChangedBody": "견적을 받은 후 계정이 전환되었습니다. Pro 연간 요금제로 전환할 계정에서 다시 시작하세요.",
+        "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요."
       }
     },
     "keywords": {

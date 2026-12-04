@@ -118,3 +118,56 @@ test('legacy partner identity is consistent in lane and top-product fields', asy
   assert.equal(result.topStrategicProducts[0]?.topExporterIso2, 'US');
   assert.equal(result.topStrategicProducts[0]?.topExporterShare, 0.392);
 });
+
+test('getRouteImpact returns comtradeSource=unavailable across repeated and concurrent calls when lazy fallback times out', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  try {
+    const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-route-impact', {
+      headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
+    });
+    const [first, concurrent] = await Promise.all([
+      routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' }),
+      routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' }),
+    ]);
+    const repeated = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' });
+    assert.equal(first.comtradeSource, 'unavailable');
+    assert.equal(concurrent.comtradeSource, 'unavailable');
+    assert.equal(repeated.comtradeSource, 'unavailable');
+    assert.equal(first.laneValueUsd, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('getRouteImpact treats legacy __WM_NEG__ sentinel as unavailable instead of spreading string', async () => {
+  sidecarCacheSet(ROUTE_IMPACT_KEY('US', 'HN', '27'), '__WM_NEG__', 120);
+  const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-route-impact', {
+    headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
+  });
+  const result = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'HN', hs2: '27' });
+  assert.equal(result.comtradeSource, 'unavailable');
+  assert.equal(result.laneValueUsd, 0);
+  assert.deepEqual(result.topStrategicProducts, []);
+});
+
+test('getCountryChokepointIndex returns empty exposures when bilateral products are unavailable', async () => {
+  const { getCountryChokepointIndex } = await import('../server/worldmonitor/supply-chain/v1/get-country-chokepoint-index.js');
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  try {
+    const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-country-chokepoint-index', {
+      headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
+    });
+    const result = await getCountryChokepointIndex({ request } as never, { iso2: 'PA', hs2: '27' });
+    assert.deepEqual(result.exposures, []);
+    assert.equal(result.vulnerabilityIndex, 0);
+    assert.equal(result.primaryChokepointId, '');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

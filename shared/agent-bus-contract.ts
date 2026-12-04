@@ -22,8 +22,30 @@ export const DASHBOARD_TIME_RANGES = [
 // 2D/3D; storage still uses the internal flat/globe preference.
 export const DASHBOARD_MAP_MODES = ['2d', '3d'] as const;
 
+// Canonical Settings sections (parity with SETTINGS_SECTION_IDS in
+// src/config/settings-sections.ts; verified by tests/agent-bus-actions.test.mts).
+export const DASHBOARD_SETTINGS_SECTIONS = [
+  'account',
+  'panels',
+  'sources',
+  'notifications',
+  'display',
+  'map',
+  'ai',
+  'video',
+  'api-keys',
+  'embeds',
+  'mcp-clients',
+  'sync',
+  'about',
+] as const;
+
+export const DASHBOARD_BILLING_INTENTS = ['upgrade', 'manage'] as const;
+
 export type DashboardTimeRange = (typeof DASHBOARD_TIME_RANGES)[number];
 export type DashboardMapMode = (typeof DASHBOARD_MAP_MODES)[number];
+export type DashboardSettingsSection = (typeof DASHBOARD_SETTINGS_SECTIONS)[number];
+export type DashboardBillingIntent = (typeof DASHBOARD_BILLING_INTENTS)[number];
 
 export const DASHBOARD_COUNTRY_CODE_PATTERN = '^[A-Z]{2}$';
 

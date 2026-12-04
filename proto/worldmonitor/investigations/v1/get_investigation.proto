@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package worldmonitor.investigations.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+import "worldmonitor/investigations/v1/list_investigations.proto";
+import "worldmonitor/investigations/v1/investigation_actions.proto";
+
+// InvestigationTripwireSummary exposes the falsifiable deadline and status
+// bound to an investigation.
+message InvestigationTripwireSummary {
+  string investigation_id = 1;
+  int64 deadline_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string condition = 3;
+  string status = 4;
+  string coalesce_key = 5;
+  int32 deferral_count = 6;
+  int64 last_checked_at = 7 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 updated_at = 8 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// ZeroDaySensorSummary reports sanitized operational telemetry for a
+// declarative zero-day sensor without leaking raw endpoints or traces.
+message ZeroDaySensorSummary {
+  string sensor_id = 1;
+  string source_domain = 2;
+  string format = 3;
+  string status = 4;
+  int32 poll_interval_min = 5;
+  int32 consecutive_failures = 6;
+  string quarantine_reason = 7;
+  int64 last_run_at = 8 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 last_success_at = 9 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string last_error_code = 10;
+  int64 updated_at = 11 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// GetInvestigationRequest fetches one investigation by its public identifier.
+message GetInvestigationRequest {
+  // Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
+  string investigation_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 128,
+    (sebuf.http.query) = {name: "investigationId"}
+  ];
+}
+
+// GetInvestigationResponse returns an investigation with optional tripwire and
+// sensor summaries when present.
+message GetInvestigationResponse {
+  InvestigationRecord investigation = 1;
+  InvestigationTripwireSummary tripwire = 2;
+  ZeroDaySensorSummary sensor = 3;
+  bool data_available = 4;
+  bool unavailable = 5;
+  InvestigationVoteTallies vote_tallies = 6;
+}

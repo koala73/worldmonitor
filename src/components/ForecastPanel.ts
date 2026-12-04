@@ -9,6 +9,7 @@ import { mergeCachedCaseFiles, needsCaseFileRefetch, shouldFetchCaseFile } from 
 import { accuracyAuditOverride, type ForecastAccuracyAudit } from '../../shared/forecast-accuracy-audit';
 import { panelAccuracyAudit, projectFamilyHistory, projectForecastRecord, projectReliability, renderForecastRecord, renderReliabilityBadge, renderResolutionChips, type FamilyHistory, type ForecastRecord, type ReliabilityTable } from './forecast-record';
 import { bindActivationKeys } from '@/utils/activation';
+import { semanticText } from '@/utils/theme-colors';
 
 const DOMAINS = ['all', 'conflict', 'market', 'supply_chain', 'political', 'military', 'cyber', 'infrastructure'] as const;
 const PANEL_MIN_PROBABILITY = 0.1;
@@ -53,13 +54,13 @@ const DOMAIN_LABELS: Record<string, string> = {
 };
 
 const DOMAIN_COLORS: Record<string, string> = {
-  conflict:       '#e05252',
-  market:         '#d29922',
-  supply_chain:   '#58a6ff',
+  conflict:       'var(--semantic-critical)',
+  market:         'var(--semantic-elevated)',
+  supply_chain:   'var(--semantic-info)',
   political:      '#bc8cff',
-  military:       '#f85149',
+  military:       'var(--semantic-critical)',
   cyber:          '#bc8cff',
-  infrastructure: '#3fb950',
+  infrastructure: 'var(--semantic-normal)',
 };
 
 // Derived from stateKind — maps to a domain color bucket for the theater card accent
@@ -118,18 +119,16 @@ function injectStyles(): void {
   _styleInjected = true;
   const style = document.createElement('style');
   style.textContent = `
-    .fc-panel { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); }
-    .fc-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border-color, #333); }
-    .fc-filter { background: transparent; border: 1px solid var(--border-color, #444); color: var(--text-secondary, #aaa); padding: 2px 8px; border-radius: 3px; cursor: pointer; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-family: inherit; }
-    .fc-filter.fc-active { background: var(--accent-color, #3b82f6); color: #fff; border-color: var(--accent-color, #3b82f6); }
+    .fc-panel { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
+    .fc-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border-color); }
 
     /* ── NEXUS: theater grid ─────────────────────────────────────────────── */
     .fc-nexus { padding: 8px 0; }
     .fc-theater-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-bottom: 10px; }
     .fc-theater-card {
-      background: var(--panel-bg, #161b22);
-      border: 1px solid var(--border-color, #30363d);
-      border-radius: 8px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
       padding: 18px 16px;
       cursor: pointer;
       transition: all 0.2s;
@@ -141,74 +140,74 @@ function injectStyles(): void {
       position: absolute;
       top: 0; left: 0; right: 0;
       height: 2px;
-      background: var(--fc-theater-color, #58a6ff);
+      background: var(--fc-theater-color, var(--semantic-info));
     }
-    .fc-theater-card:hover { border-color: #40464f; transform: translateY(-1px); }
-    .fc-theater-card.fc-theater-selected { border-color: var(--accent-color, #58a6ff); background: rgba(88,166,255,0.04); }
+    .fc-theater-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .fc-theater-card.fc-theater-selected { border-color: var(--semantic-info); background: color-mix(in srgb, var(--semantic-info) var(--tint-weak), transparent); }
     .fc-theater-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
-    .fc-theater-name { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; line-height: 1.3; color: var(--text-primary, #e6edf3); flex: 1; padding-right: 8px; }
+    .fc-theater-name { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); line-height: 1.3; color: var(--text-primary); flex: 1; padding-right: 8px; }
     .fc-gauge-wrap { position: relative; width: 38px; height: 38px; flex-shrink: 0; }
     .fc-gauge-svg { width: 38px; height: 38px; transform: rotate(-90deg); }
-    .fc-gauge-bg { fill: none; stroke: var(--border-color, #30363d); stroke-width: 4; }
+    .fc-gauge-bg { fill: none; stroke: var(--border-color); stroke-width: 4; }
     .fc-gauge-fill { fill: none; stroke-width: 4; stroke-linecap: round; }
-    .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; }
-    .fc-theater-path { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); line-height: 1.4; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-    .fc-path-type { font-size: calc(8px * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: 600; letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
-    .fc-path-type-escalation    { background: rgba(224,82,82,0.2); color: #e05252; border: 1px solid rgba(224,82,82,0.3); }
-    .fc-path-type-containment   { background: rgba(63,185,80,0.15); color: #3fb950; border: 1px solid rgba(63,185,80,0.25); }
-    .fc-path-type-market_cascade { background: rgba(210,153,34,0.15); color: #d29922; border: 1px solid rgba(210,153,34,0.25); }
+    .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); }
+    .fc-theater-path { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: var(--radius-sm); font-weight: var(--fw-strong); letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
+    .fc-path-type-escalation    { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
+    .fc-path-type-containment   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent); color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
+    .fc-path-type-market_cascade { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
     .fc-cat-tag {
-      font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: 3px; white-space: nowrap;
-      flex-shrink: 0; font-weight: 500; display: inline-block;
+      font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: var(--radius-sm); white-space: nowrap;
+      flex-shrink: 0; font-weight: var(--fw-strong); display: inline-block;
     }
 
     /* ── NEXUS: expanded theater detail ─────────────────────────────────── */
     .fc-theater-detail {
-      background: var(--panel-bg, #161b22);
-      border: 1px solid var(--border-color, #30363d);
-      border-radius: 5px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
       margin-bottom: 10px;
       overflow: hidden;
     }
-    .fc-theater-detail-hdr { padding: 10px 12px; border-bottom: 1px solid var(--border-color, #30363d); display: flex; align-items: center; gap: 8px; }
-    .fc-theater-detail-name { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: var(--text-primary, #e6edf3); }
+    .fc-theater-detail-hdr { padding: 10px 12px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
+    .fc-theater-detail-name { font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); }
     .fc-theater-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; }
     @media (max-width: 480px) { .fc-theater-paths { grid-template-columns: 1fr; } }
-    .fc-path-card { background: rgba(0,0,0,0.25); border: 1px solid var(--border-color, #30363d); border-radius: 4px; padding: 9px 10px; }
-    .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: var(--text-primary, #e6edf3); margin-bottom: 2px; }
-    .fc-path-conf { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); margin-bottom: 5px; }
-    .fc-path-bar { height: 2px; border-radius: 1px; margin: 4px 0; }
-    .fc-path-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); line-height: 1.5; }
+    .fc-path-card { background: var(--overlay-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 9px 10px; }
+    .fc-path-label { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); margin-bottom: 2px; }
+    .fc-path-conf { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-bottom: 5px; }
+    .fc-path-bar { height: 2px; border-radius: 0; margin: 4px 0; }
+    .fc-path-summary { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
     .fc-path-actors { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
-    .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color, #30363d); border-radius: 2px; color: var(--text-secondary, #7d8590); background: rgba(255,255,255,0.02); }
-    .fc-theater-footer { padding: 8px 12px; border-top: 1px solid var(--border-color, #30363d); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .fc-actor-chip { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--overlay-subtle); }
+    .fc-theater-footer { padding: 8px 12px; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .fc-theater-footer-section { }
-    .fc-footer-title { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 5px; }
-    .fc-footer-item { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); padding: 2px 0; line-height: 1.4; }
+    .fc-footer-title { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 5px; }
+    .fc-footer-item { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); padding: 2px 0; line-height: 1.4; }
     .fc-footer-item::before { content: '›'; margin-right: 4px; }
-    .fc-stab-item::before { color: #3fb950; }
-    .fc-inval-item::before { color: #e05252; }
-    .fc-react-item::before { color: #58a6ff; }
+    .fc-stab-item::before { color: var(--semantic-positive-text, var(--semantic-positive)); }
+    .fc-inval-item::before { color: var(--semantic-critical-text, var(--semantic-critical)); }
+    .fc-react-item::before { color: var(--semantic-low-text, var(--semantic-info)); }
 
     /* ── Section label ───────────────────────────────────────────────────── */
-    .fc-section-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary, #7d8590); padding: 6px 8px 4px; }
+    .fc-section-label { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--text-secondary); padding: 6px 8px 4px; }
 
     /* ── Forecast probability table ──────────────────────────────────────── */
-    .fc-prob-table { border: 1px solid var(--border-color, #30363d); border-radius: 4px; overflow: hidden; margin: 0 8px 8px; }
-    .fc-prob-hdr { display: grid; grid-template-columns: 1fr 80px 100px 60px; padding: 8px 14px; border-bottom: 1px solid var(--border-color, #30363d); }
-    .fc-prob-hdr span { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); text-transform: uppercase; letter-spacing: 0.08em; }
-    .fc-prob-item { border-bottom: 1px solid var(--border-color, #30363d); }
+    .fc-prob-table { border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; margin: 0 8px 8px; }
+    .fc-prob-hdr { display: grid; grid-template-columns: 1fr 80px 100px 60px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); }
+    .fc-prob-hdr span { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+    .fc-prob-item { border-bottom: 1px solid var(--border-color); }
     .fc-prob-item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
     .fc-prob-item:last-child { border-bottom: none; }
     .fc-prob-row { display: grid; grid-template-columns: 1fr 80px 100px 60px; align-items: center; padding: 9px 14px; cursor: pointer; transition: background 0.1s; }
-    .fc-prob-item:hover .fc-prob-row { background: rgba(255,255,255,0.02); }
-    .fc-prob-label { min-width: 0; container-type: inline-size; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); line-height: 1.4; }
+    .fc-prob-item:hover .fc-prob-row { background: var(--overlay-subtle); }
+    .fc-prob-label { min-width: 0; container-type: inline-size; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; }
     .fc-bar-wrap { display: flex; align-items: center; gap: 8px; }
-    .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color, #30363d); border-radius: 2px; overflow: hidden; min-width: 40px; }
-    .fc-prob-bar-fill { height: 100%; border-radius: 2px; }
-    .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; min-width: 30px; text-align: right; }
-    .fc-trend-text { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
-    .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color); border-radius: 0; overflow: hidden; min-width: 40px; }
+    .fc-prob-bar-fill { height: 100%; border-radius: 0; }
+    .fc-prob-pct { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); min-width: 30px; text-align: right; }
+    .fc-trend-text { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
+    .fc-domain-tag { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* The four-column row needs 278px of fixed width beside the label, and the card meta goes single-line at 160px (see the 159px query below). Below 440px of table width the row stacks: title block on top, data on one wrapping line beneath (#8984). */
     .fc-prob-table { container: fc-table / inline-size; }
     @container fc-table (max-width: 439px) {
@@ -232,67 +231,67 @@ function injectStyles(): void {
     .fc-prob-item:hover .fc-toggle-row,
     .fc-prob-item:focus-within .fc-toggle-row { display: flex; }
     .fc-toggle:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
-    .fc-toggle { cursor: pointer; color: var(--text-secondary, #7d8590); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
-    .fc-toggle:hover { color: var(--text-primary, #e6edf3); }
-    .fc-detail { padding: 8px 14px 4px; border-top: 1px solid var(--border-color, #2a2a2a); }
+    .fc-toggle { cursor: pointer; color: var(--text-secondary); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+    .fc-toggle:hover { color: var(--text-primary); }
+    .fc-detail { padding: 8px 14px 4px; border-top: 1px solid var(--border-color); }
     .fc-detail-grid { display: grid; gap: 8px; }
     .fc-section { display: grid; gap: 4px; }
-    .fc-section-title { color: var(--text-secondary, #888); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; }
-    .fc-section-copy { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-primary, #d3d3d3); line-height: 1.45; }
+    .fc-section-title { color: var(--text-secondary); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+    .fc-section-copy { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); color: var(--text-primary); line-height: 1.45; }
     .fc-list-block { display: grid; gap: 4px; }
-    .fc-list-item { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #a0a0a0); line-height: 1.4; }
-    .fc-list-item::before { content: ''; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary, #666); margin-right: 6px; vertical-align: middle; }
+    .fc-list-item { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; }
+    .fc-list-item::before { content: ''; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary); margin-right: 6px; vertical-align: middle; }
     .fc-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .fc-chip { border: 1px solid var(--border-color, #363636); border-radius: 999px; padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #9a9a9a); background: rgba(255,255,255,0.02); }
+    .fc-chip { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 2px 8px; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-perspectives { margin-top: 2px; }
-    .fc-perspective { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #999); padding: 2px 0; line-height: 1.4; }
-    .fc-perspective strong { color: var(--text-primary, #ccc); font-weight: 600; }
+    .fc-perspective { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); padding: 2px 0; line-height: 1.4; }
+    .fc-perspective strong { color: var(--text-primary); font-weight: var(--fw-strong); }
     .fc-scenario { font-style: italic; }
-    .fc-signals { padding: 8px 14px 4px; border-top: 1px solid var(--border-color, #2a2a2a); }
-    .fc-signals-title { color: var(--text-secondary, #888); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
-    .fc-signal { color: var(--text-secondary, #a0a0a0); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); padding: 3px 0 3px 12px; line-height: 1.45; position: relative; margin-top: 2px; }
-    .fc-signal::before { content: ''; position: absolute; left: 0; top: 9px; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary, #555); }
-    .fc-empty { padding: 20px; text-align: center; color: var(--text-secondary, #888); }
-    .fc-source-notice { margin: 6px 8px 0; padding: 6px 8px; border: 1px solid rgba(210,153,34,0.35); border-radius: 4px; color: #d29922; background: rgba(210,153,34,0.08); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.35; }
+    .fc-signals { padding: 8px 14px 4px; border-top: 1px solid var(--border-color); }
+    .fc-signals-title { color: var(--text-secondary); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 4px; }
+    .fc-signal { color: var(--text-secondary); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); padding: 3px 0 3px 12px; line-height: 1.45; position: relative; margin-top: 2px; }
+    .fc-signal::before { content: ''; position: absolute; left: 0; top: 9px; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary); }
+    .fc-empty { padding: 20px; text-align: center; color: var(--text-secondary); }
+    .fc-source-notice { margin: 6px 8px 0; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: var(--radius-sm); color: var(--semantic-elevated-text, var(--semantic-elevated)); background: color-mix(in srgb, var(--semantic-elevated) var(--tint-weak), transparent); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); line-height: 1.35; }
 
     /* ── Simulation confidence sub-bar (Option D) ────────────────────────── */
     /* Thin colored underbar below the forecast title. Width encodes sim       */
     /* path confidence. At rest: barely visible. On row hover: full opacity   */
     /* + text label reveals below the bar. Zero extra columns needed.         */
     .fc-sim-bar-wrap { margin-top: 4px; }
-    .fc-sim-bar { height: 2px; border-radius: 1px; opacity: 0.45; transition: opacity 0.15s; }
+    .fc-sim-bar { height: 2px; border-radius: 0; opacity: 0.45; transition: opacity 0.15s; }
     .fc-prob-item:hover .fc-sim-bar { opacity: 0.9; }
-    .fc-sim-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); display: none; margin-top: 2px; line-height: 1.2; }
+    .fc-sim-label { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); display: none; margin-top: 2px; line-height: 1.2; }
     .fc-prob-item:hover .fc-sim-label { display: block; }
 
     /* ── Simulation verdict chip ─────────────────────────────────────────── */
-    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 3px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 600; letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
+    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: var(--radius-sm); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
     .fc-sim-chip::before { content: ''; display: inline-block; width: 4px; height: 4px; border-radius: 50%; flex-shrink: 0; }
-    .fc-sim-chip--backed   { background: rgba(63,185,80,0.12);  color: #3fb950; border: 1px solid rgba(63,185,80,0.28); }
-    .fc-sim-chip--backed::before   { background: #3fb950; }
-    .fc-sim-chip--flagged  { background: rgba(210,153,34,0.12); color: #d29922; border: 1px solid rgba(210,153,34,0.28); }
-    .fc-sim-chip--flagged::before  { background: #d29922; }
-    .fc-sim-chip--skeptical { background: rgba(224,82,82,0.10); color: #e05252; border: 1px solid rgba(224,82,82,0.28); }
-    .fc-sim-chip--skeptical::before { background: #e05252; }
+    .fc-sim-chip--backed   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent);  color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
+    .fc-sim-chip--backed::before   { background: var(--semantic-normal); }
+    .fc-sim-chip--flagged  { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
+    .fc-sim-chip--flagged::before  { background: var(--semantic-elevated); }
+    .fc-sim-chip--skeptical { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
+    .fc-sim-chip--skeptical::before { background: var(--semantic-critical); }
     .fc-label-inner { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .fc-forecast-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fc-forecast-title { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* ── Track record strip (#7074) ──────────────────────────────────────── */
-    .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color, #30363d); border-radius: 4px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary, #7d8590); }
-    .fc-record-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap; }
+    .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
+    .fc-record-label { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-label[title] { cursor: help; }
-    .fc-record-item { color: var(--text-primary, #e6edf3); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-    .fc-record-stale { color: #d29922; border: 1px solid rgba(210,153,34,0.35); border-radius: 3px; padding: 0 5px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+    .fc-record-item { color: var(--text-primary); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+    .fc-record-stale { color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: var(--radius-sm); padding: 0 5px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-stale[title] { cursor: help; }
-    .fc-reliability, .fc-reliability-placeholder { display: block; margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); text-decoration: underline dotted; text-underline-offset: 2px; }
+    .fc-reliability, .fc-reliability-placeholder { display: block; margin-top: 2px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-decoration: underline dotted; text-underline-offset: 2px; }
     .fc-reliability { width: fit-content; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fc-reliability-placeholder { visibility: hidden; }
     .fc-card-meta { display: flex; align-items: baseline; column-gap: 6px; min-width: 0; contain: inline-size; }
     .fc-card-meta .fc-reliability { flex: 1 1 5em; min-width: 0; max-width: max-content; }
     .fc-res-slot { display: contents; }
-    .fc-res-chip, .fc-res-history, .fc-res-gap { flex: 0 1 auto; min-width: 0; overflow: hidden; margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); white-space: nowrap; }
+    .fc-res-chip, .fc-res-history, .fc-res-gap { flex: 0 1 auto; min-width: 0; overflow: hidden; margin-top: 2px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); white-space: nowrap; }
     .fc-res-gap { display: none; visibility: hidden; }
-    .fc-res-chip { box-sizing: border-box; text-overflow: ellipsis; padding: 0 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--border-color, #30363d); color: var(--text-primary, #e6edf3); }
+    .fc-res-chip { box-sizing: border-box; text-overflow: ellipsis; padding: 0 5px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-color); color: var(--text-primary); }
     .fc-res-void { flex: 0 1 auto; min-width: 0; }
     .fc-res-void > summary { display: flex; align-items: baseline; column-gap: 6px; min-width: 0; list-style: none; cursor: pointer; }
     .fc-res-void > summary::-webkit-details-marker { display: none; }
@@ -311,19 +310,19 @@ function injectStyles(): void {
       .fc-res-slot, .fc-res-void > summary { flex-direction: column; align-items: flex-start; }
       .fc-res-slot > *, .fc-res-void > summary > * { max-width: 100%; }
     }
-    .fc-res-reasons { margin: 2px 0 0; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); white-space: normal; }
-    .fc-res-chip[data-outcome="YES"], .fc-res-mark[data-outcome="YES"] { color: #3fb950; }
-    .fc-res-chip[data-outcome="NO"], .fc-res-mark[data-outcome="NO"] { color: #e05252; }
-    .fc-res-chip[data-outcome="VOID"], .fc-res-mark[data-outcome="VOID"] { color: var(--text-secondary, #7d8590); }
-    .fc-res-slot[data-unverified] .fc-res-chip, .fc-res-slot[data-unverified] .fc-res-mark { color: var(--text-secondary, #7d8590); }
+    .fc-res-reasons { margin: 2px 0 0; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); white-space: normal; }
+    .fc-res-chip[data-outcome="YES"], .fc-res-mark[data-outcome="YES"] { color: var(--semantic-positive-text, var(--semantic-positive)); }
+    .fc-res-chip[data-outcome="NO"], .fc-res-mark[data-outcome="NO"] { color: var(--semantic-critical-text, var(--semantic-critical)); }
+    .fc-res-chip[data-outcome="VOID"], .fc-res-mark[data-outcome="VOID"] { color: var(--text-secondary); }
+    .fc-res-slot[data-unverified] .fc-res-chip, .fc-res-slot[data-unverified] .fc-res-mark { color: var(--text-secondary); }
     .fc-res-history { display: inline-flex; gap: 2px; letter-spacing: 0.02em; }
     .fc-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-    .fc-horizons { margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary, #7d8590); }
+    .fc-horizons { margin-top: 2px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
     .fc-horizons > summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style: none; text-decoration: underline dotted; text-underline-offset: 2px; }
     .fc-horizons > summary::-webkit-details-marker { display: none; }
-    .fc-horizons-hint { margin: 2px 0 0; white-space: normal; line-height: 1.4; }
-    .fc-reliability:hover { color: var(--accent-color, #58a6ff); }
-    .fc-record-link { margin-left: auto; color: var(--accent-color, #58a6ff); text-decoration: none; white-space: nowrap; }
+    .fc-horizons-hint { margin: 2px 0 0; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); white-space: normal; line-height: 1.4; }
+    .fc-reliability:hover { color: var(--semantic-low-text, var(--semantic-info)); }
+    .fc-record-link { margin-left: auto; color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; white-space: nowrap; }
     .fc-record-link:hover, .fc-record-link:focus-visible { text-decoration: underline; }
   `;
   document.head.appendChild(style);
@@ -626,10 +625,10 @@ export class ForecastPanel extends Panel {
   private render(): void {
     const visibleForecasts = this.getVisibleForecasts();
     const filtersHtml = DOMAINS.map(d =>
-      `<button class="fc-filter${d === this.activeDomain ? ' fc-active' : ''}" data-fc-domain="${d}">${DOMAIN_LABELS[d]}</button>`
+      `<button class="panel-filter fc-filter${d === this.activeDomain ? ' fc-active' : ''}" data-fc-domain="${d}">${DOMAIN_LABELS[d]}</button>`
     ).join('');
     const regionsHtml = FORECAST_REGIONS.map(r =>
-      `<button class="fc-filter${r.id === this.selectedRegion ? ' fc-active' : ''}" data-fc-region="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`
+      `<button class="panel-filter fc-filter${r.id === this.selectedRegion ? ' fc-active' : ''}" data-fc-region="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`
     ).join('');
 
     if (visibleForecasts.length === 0) {
@@ -709,12 +708,12 @@ export class ForecastPanel extends Panel {
 
   private renderTheaterCard(t: SimulationTheater): string {
     const domain = STATE_KIND_DOMAIN[t.stateKind] || 'supply_chain';
-    const color = DOMAIN_COLORS[domain] || '#58a6ff';
+    const color = DOMAIN_COLORS[domain] || 'var(--semantic-info)';
     const catLabel = DOMAIN_LABELS[domain] || domain;
     const dominantPath = t.topPaths[0];
     const conf = dominantPath?.confidence ?? 0;
     const confPct = Math.round(conf * 100);
-    const confColor = conf >= 0.65 ? '#3fb950' : conf >= 0.45 ? '#d29922' : '#e05252';
+    const confColor = conf >= 0.65 ? 'var(--semantic-positive)' : conf >= 0.45 ? 'var(--semantic-elevated)' : 'var(--semantic-critical)';
     const isSelected = this.expandedTheaterId === t.theaterId;
 
     // SVG gauge: circumference for r=15 is 94.25; stroke-dashoffset = circ * (1 - conf)
@@ -732,14 +731,14 @@ export class ForecastPanel extends Panel {
             <svg class="fc-gauge-svg" viewBox="0 0 34 34">
               <circle class="fc-gauge-bg" cx="17" cy="17" r="${r}"/>
               <circle class="fc-gauge-fill" cx="17" cy="17" r="${r}"
-                stroke="${confColor}"
+                style="stroke:${confColor}"
                 stroke-dasharray="${circ.toFixed(1)}"
                 stroke-dashoffset="${offset.toFixed(1)}"/>
             </svg>
-            <span class="fc-gauge-label" style="color:${confColor}">${conf > 0 ? confPct + '%' : '—'}</span>
+            <span class="fc-gauge-label" style="color:${semanticText(confColor)}">${conf > 0 ? confPct + '%' : '—'}</span>
           </div>
         </div>
-        <span class="fc-cat-tag" style="background:${color}1f;color:${color};border:1px solid ${color}47">${escapeHtml(catLabel)}</span>
+        <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${semanticText(color)};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
         ${dominantPath ? `<div class="fc-theater-path">${dominantPath.pathId ? `<span class="fc-path-type fc-path-type-${escapeHtml(dominantPath.pathId)}">${escapeHtml(PATH_ID_LABELS[dominantPath.pathId] ?? dominantPath.pathId)}</span>` : ''}${escapeHtml(dominantPath.label)}</div>` : ''}
       </div>
     `;
@@ -748,11 +747,11 @@ export class ForecastPanel extends Panel {
   private renderTheaterDetail(t: SimulationTheater | null): string {
     if (!t) return '';
     const domain = STATE_KIND_DOMAIN[t.stateKind] || 'supply_chain';
-    const color = DOMAIN_COLORS[domain] || '#58a6ff';
+    const color = DOMAIN_COLORS[domain] || 'var(--semantic-info)';
     const catLabel = DOMAIN_LABELS[domain] || domain;
 
     const pathsHtml = t.topPaths.map(p => {
-      const pctColor = p.confidence >= 0.65 ? '#3fb950' : p.confidence >= 0.45 ? '#d29922' : '#e05252';
+      const pctColor = p.confidence >= 0.65 ? 'var(--semantic-positive)' : p.confidence >= 0.45 ? 'var(--semantic-elevated)' : 'var(--semantic-critical)';
       const actors = p.keyActors.map(a => `<span class="fc-actor-chip">${escapeHtml(a)}</span>`).join('');
       const typeTag = p.pathId ? `<span class="fc-path-type fc-path-type-${escapeHtml(p.pathId)}">${escapeHtml(PATH_ID_LABELS[p.pathId] ?? p.pathId)}</span>` : '';
       const confText = p.confidence > 0 ? `${Math.round(p.confidence * 100)}% confidence` : '—';
@@ -781,7 +780,7 @@ export class ForecastPanel extends Panel {
       <div class="fc-theater-detail">
         <div class="fc-theater-detail-hdr">
           <span class="fc-theater-detail-name">${escapeHtml(t.theaterLabel)}</span>
-          <span class="fc-cat-tag" style="background:${color}1f;color:${color};border:1px solid ${color}47">${escapeHtml(catLabel)}</span>
+          <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${semanticText(color)};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
         </div>
         <div class="fc-theater-paths">${pathsHtml}</div>
         ${reactions || stabilizers || invalidators ? `
@@ -820,13 +819,13 @@ export class ForecastPanel extends Panel {
   private renderProbRow(f: Forecast): string {
     const pct      = Math.round((f.probability || 0) * 100);
     const domain   = f.domain || 'conflict';
-    const catColor = DOMAIN_COLORS[domain] || '#7d8590';
+    const catColor = DOMAIN_COLORS[domain] || 'var(--text-dim)';
     const catLabel = DOMAIN_LABELS[domain] || domain;
     // An overridden audit needs no scorecard data (#8990); any other badge waits for the request.
     const badgePending = this.record.kind === 'loading' && !this.audit;
-    const probColor = pct >= 60 ? '#3fb950' : pct >= 40 ? '#d29922' : '#e05252';
+    const probColor = pct >= 60 ? 'var(--semantic-positive)' : pct >= 40 ? 'var(--semantic-elevated)' : 'var(--semantic-critical)';
     const trendText  = f.trend === 'rising' ? '↑ rising' : f.trend === 'falling' ? '↓ falling' : '→ stable';
-    const trendColor = f.trend === 'rising' ? '#3fb950' : f.trend === 'falling' ? '#e05252' : '#7d8590';
+    const trendColor = f.trend === 'rising' ? 'var(--semantic-positive-text, var(--semantic-positive))' : f.trend === 'falling' ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--text-dim)';
 
     const sigs = f.signals || [];
     const signalsHtml = sigs.length > 0
@@ -843,7 +842,7 @@ export class ForecastPanel extends Panel {
       <div class="fc-prob-item" tabindex="0">
         <div class="fc-prob-row"${demoted ? ' style="opacity:0.5"' : ''}>
           <div class="fc-prob-label"
-               style="border-left:2px solid ${catColor}47;padding-left:6px">
+               style="border-left:2px solid color-mix(in srgb, ${catColor} var(--tint-line), transparent);padding-left:6px">
             <div class="fc-label-inner">
               <span class="fc-forecast-title">${escapeHtml(f.title)}</span>
               ${simChipHtml}
@@ -856,11 +855,11 @@ export class ForecastPanel extends Panel {
             <div class="fc-prob-bar-track">
               <div class="fc-prob-bar-fill" style="background:${probColor};width:${pct}%"></div>
             </div>
-            <span class="fc-prob-pct" style="color:${probColor}">${pct}%</span>
+            <span class="fc-prob-pct" style="color:${semanticText(probColor)}">${pct}%</span>
           </div>
-          <span class="fc-trend-text" style="color:${trendColor}">${trendText}</span>
+          <span class="fc-trend-text" style="color:${semanticText(trendColor)}">${trendText}</span>
           <span class="fc-domain-tag"
-                style="background:${catColor}1f;color:${catColor};border:1px solid ${catColor}33">
+                style="background:color-mix(in srgb, ${catColor} var(--tint), transparent);color:${semanticText(catColor)};border:1px solid color-mix(in srgb, ${catColor} var(--tint-line), transparent)">
             ${escapeHtml(catLabel)}
           </span>
         </div>
@@ -904,13 +903,13 @@ export class ForecastPanel extends Panel {
     let labelText: string;
 
     if (demoted) {
-      barColor = '#e05252';
+      barColor = 'var(--semantic-critical)';
       labelText = `AI flag: dropped · −${adjPct}%`;
     } else if (adj > 0) {
-      barColor = conf >= 0.70 ? '#3fb950' : '#d29922';
+      barColor = conf >= 0.70 ? 'var(--semantic-positive)' : 'var(--semantic-elevated)';
       labelText = conf < 0.70 ? `AI signal (moderate) · +${adjPct}%` : `AI signal · +${adjPct}%`;
     } else {
-      barColor = '#ea580c';
+      barColor = 'var(--semantic-high)';
       labelText = `AI caution · −${adjPct}%`;
     }
 
@@ -920,7 +919,7 @@ export class ForecastPanel extends Panel {
 
     return `<div class="fc-sim-bar-wrap">
       <div class="fc-sim-bar" style="width:${barWidthPct}%;background:${barColor}"></div>
-      <span class="fc-sim-label" style="color:${barColor}">${escapeHtml(labelText)}</span>
+      <span class="fc-sim-label" style="color:${semanticText(barColor)}">${escapeHtml(labelText)}</span>
     </div>`;
   }
 

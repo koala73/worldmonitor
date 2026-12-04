@@ -36,6 +36,7 @@ is added.
 | EMS | RS | Hourly system load: today's provisional operational values and the newest consolidated day (MW) | 1 hour |
 | NOS BiH | BA | Hourly actual production and consumption for yesterday and today (MW) | 1 hour |
 | MEPSO | MK | Daily metered output by source (hydro, thermal, gas, wind, solar), energy delivered to consumers and net cross-border flow (MWh) | 6 hours |
+| Osinergmin | PE | Retail-distributor (minorista) midpoint price medians for Diesel B5 S-50, Diesel B5 and industrial fuel oils No. 6 and No. 500 (PEN/gal) | 12 hours |
 
 These are bounded source slices, not a mirror of every provider dataset. PGCB's
 demand and load-shedding cells are commented out in the source and are omitted.
@@ -52,6 +53,18 @@ sources from that issue are not collected: Kenya's EPRA pump-price page timed
 out on every connection on 2026-11-02, directly and through the US relay
 (Cloudflare 522 from the origin), and Honduras's SEN publishes its weekly price
 cards only as images. Kenya still timed out on 2026-11-26.
+
+Peru's Osinergmin SCOP daily retail-distributor register (#11559) publishes each
+registered distributor's minimum and maximum prices in soles per gallon
+(`PEN/gal`), not station pump prices. The file is semicolon-separated with space-padded cells (~27
+MB for ~1,300 rows) and includes a few service-station rows; the parser keeps
+only `DISTRIBUIDORES MINORISTAS DE COMBUSTIBLE LIQUIDOS` rows, retains each
+distributor's newest registration per product, and publishes the midpoint median
+over registrations within 30 days of the newest registration in Peru time
+(UTC-5). Fewer than 10 Diesel B5 S-50 distributors, a changed unit, missing
+columns, or more than 5% unreadable rows fail the run. The fuel-price panel
+shows the Diesel B5 S-50 distributor median converted to PEN/l under "Peru
+(distributor)" for 14 days after its date (gasoline is omitted).
 
 The issue's three Western Balkan grid feeds follow the fuel-price batch. All
 three operators publish local clock hours (Central European Time, UTC+1 in
@@ -158,11 +171,22 @@ with the wrong number of cells) fails the run, and last-good data
 is kept. CNG is priced per cubic metre and is not collected. The
 fuel-price panel shows the super and grade 2 medians for 14 days after their
 date, and only with a live ARS quote: the peso moves too fast for the static
-shared fallback rate. The provider host was unreachable from every vantage
-point tested on 2026-11-23 and 2026-11-26, so the parser was built from the
-2024-02-06 Internet Archive capture of the same file. The regional bundle runs
-in us-east4, which reaches CAMMESA; the 12-hour poll retries an outage on the
-next due tick.
+shared fallback rate. The parser was built from the 2024-02-06 Internet
+Archive capture of the same file.
+
+The feed is parked (`parkedIssue` in `scripts/shared/regional-energy-feeds.json`):
+it has no bundle section and no health entry, and the country profile does not
+list it. Its host, `datos.energia.gob.ar`, has not answered from any vantage
+tested on 2026-11-23, 2026-11-26 and 2026-11-27. On 2026-11-27, every
+regional bundle tick logged a TCP connect timeout to port 443. Ports 80 and 443
+also timed out from another Railway service and from a laptop, while
+`apis.datos.gob.ar` answered at once from that same Railway service. Cloudflare
+returned 522 for the Secretaría's `se.gob.ar` hosts, which means its edge
+cannot reach that origin either. The national catalogue, `datos.gob.ar`, links
+its download back to the same host, and no mirror was found. To re-land the feed, first get a 200 for the
+CSV from the Railway region. Then restore its section in
+`scripts/seed-bundle-regional-energy.mjs` and its `regionalEnergySearg` health
+entries, and remove `parkedIssue`.
 
 Taiwan's county surveys (#10113) come from the MOEA Energy Administration's
 oil111 site, whose open-data declaration licenses its data for free reuse with

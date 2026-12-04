@@ -14,9 +14,16 @@ compatibility_flags = ["enable_request_signal"]
 pattern = "api.worldmonitor.app/*"
 zone_name = "worldmonitor.app"
 
-# Observability: surface Worker errors in CF dashboard logs.
+# Observability: surface Worker errors/warnings in CF dashboard logs without
+# persisting ~5.5 kB invocation logs for every api.worldmonitor.app request
+# (Cloudflare Observability volume-based pricing bills over 50 GB/mo).
 [observability]
 enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1
 
 # Bootstrap tier objects on Workers KV — read-only, for the U-K2 shadow measurement (#5338).
 # The publisher (Railway) writes these keys; here the Worker only reads them to time the read

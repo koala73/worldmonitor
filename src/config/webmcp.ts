@@ -9,10 +9,11 @@ import type { SiteVariant } from './variant';
  * while the entitled, visible panel has settled data.
  */
 export const WEBMCP_HOMEPAGE_TOOL_NAMES = [
-  'open_dashboard',
-  'getWorldMonitorMcpEndpoint',
-  'listCountryScorecards',
-  'getCountryScorecard',
+  'start_dashboard',
+  'update_theme_preference',
+  'get_worldmonitor_mcp_endpoint',
+  'list_country_scorecards',
+  'get_country_scorecard',
 ] as const;
 
 export const WEBMCP_SPA_TOOL = Object.freeze({
@@ -49,6 +50,10 @@ export const WEBMCP_SPA_TOOL = Object.freeze({
   setCountryFollowed: 'set_country_followed',
   getAccessContext: 'get_access_context',
   openSignIn: 'open_sign_in',
+  openInvestigation: 'open_investigation',
+  pinInvestigationPanel: 'pin_investigation_panel',
+  setInvestigationTripwireSubscription: 'set_investigation_tripwire',
+  voteInvestigation: 'vote_investigation',
 } as const);
 
 export const WEBMCP_SPA_TOOL_NAMES = [
@@ -85,6 +90,10 @@ export const WEBMCP_SPA_TOOL_NAMES = [
   WEBMCP_SPA_TOOL.setCountryFollowed,
   WEBMCP_SPA_TOOL.getAccessContext,
   WEBMCP_SPA_TOOL.openSignIn,
+  WEBMCP_SPA_TOOL.openInvestigation,
+  WEBMCP_SPA_TOOL.pinInvestigationPanel,
+  WEBMCP_SPA_TOOL.setInvestigationTripwireSubscription,
+  WEBMCP_SPA_TOOL.voteInvestigation,
 ] as const;
 
 /**
@@ -144,7 +153,7 @@ function variantInventory(hasDefaultProcurement: boolean): WebMcpVariantInventor
 }
 
 export const WEBMCP_VARIANT_INVENTORIES = Object.freeze({
-  full: variantInventory(true),
+  full: variantInventory(false),
   tech: variantInventory(true),
   finance: variantInventory(true),
   happy: variantInventory(false),

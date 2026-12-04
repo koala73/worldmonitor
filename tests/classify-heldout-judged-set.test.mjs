@@ -77,9 +77,12 @@ describe('held-out judged set', () => {
     assert.deepEqual(pick(score('relay-after-rerun')), { missed: 5, falseAlerts: 6 });
     assert.deepEqual(pick(score('rpc-before')), { missed: 0, falseAlerts: 58 });
     assert.deepEqual(pick(score('rpc-after')), { missed: 3, falseAlerts: 11 });
-    // The 2026-11-21 prompt (closures that have taken effect, #11103) on the relay.
-    assert.deepEqual(pick(score('relay-current')), { missed: 2, falseAlerts: 5 });
-    assert.deepEqual(pick(score('relay-current-rerun')), { missed: 5, falseAlerts: 6 });
+    // The #11432 prompt (critical needs the event to have happened) recorded 8 missed and
+    // 4 false alerts on both runs. Requiring a specific new event (not an ongoing-campaign
+    // feature, cumulative toll, aftermath follow-up, or reaction) records 7/2 and 5/3, with
+    // 0 missed and 0 false alerts on the 131 clear-cut titles in both runs.
+    assert.deepEqual(pick(score('relay-current')), { missed: 7, falseAlerts: 2 });
+    assert.deepEqual(pick(score('relay-current-rerun')), { missed: 5, falseAlerts: 3 });
     // The old relay model returned no valid label for 11 titles; production skips those.
     assert.equal(score('relay-before').unlabelled, 11);
     assert.equal(score('relay-after').unlabelled, 0);

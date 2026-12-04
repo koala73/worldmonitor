@@ -1,7 +1,7 @@
 'use strict';
 
 const { gateRelayStoryLink } = require('./publisher-link-relay-gate.cjs');
-const NEWS_CATALOG = require('../../shared/news-catalog.json');
+const NEWS_CATALOG = require('../shared/news-catalog.json');
 const { headlineInOtherLanguage } = require('./headline-language.cjs');
 
 // The relay classifies the English digest, which also carries local-language
@@ -19,6 +19,17 @@ const OTHER_LANGUAGE_FEEDS = (() => {
   for (const feed of NEWS_CATALOG.feeds) (inEnglish(feed) ? english : other).add(feed.name);
   return new Set([...other].filter(name => !english.has(name)));
 })();
+
+/**
+ * True for a candidate that must not alert: the feed is tagged with another
+ * language or the headline reads as one. The pre-classifier loss audit
+ * (scripts/audit-alert-preclassifier-loss.mjs) applies the same rule.
+ * @param {string} source the feed name the digest stamps on its items
+ * @param {string} title
+ */
+function isOtherLanguageCandidate(source, title) {
+  return OTHER_LANGUAGE_FEEDS.has(source) || headlineInOtherLanguage(title);
+}
 
 // #7084: should the relay's digest-derived candidates participate in this
 // classification pass?
@@ -90,7 +101,7 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
       // A copy that can alert replaces one that cannot. A served headline
       // stays served, so it keeps its label key and its place in the summary.
       // The feed tag can be missing or wrong, and a wire feed mixes languages.
-      const otherLanguage = OTHER_LANGUAGE_FEEDS.has(item.source) || headlineInOtherLanguage(item.title);
+      const otherLanguage = isOtherLanguageCandidate(item.source, item.title);
       const prior = candidates.get(item.title);
       if (!prior || (prior.otherLanguage && !otherLanguage)) {
         candidates.set(item.title, {
@@ -100,7 +111,7 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
           // Middle East" for a BBC Hausa story). The alert shows the name the
           // aggregator gave, as the dashboard does.
           sourceLabel: (item.originPublisher && item.publisherName) || item.originPublisher || item.source || variant,
-          publishedAt: item.publishedAt ?? now,
+          publishedAt: Math.min(item.publishedAt ?? now, now),
           corroborationCount: item.corroborationCount ?? 1,
           // #8398: relay-emitted rss_alert events must not carry a link
           // outside the item's registered publisher set. An unverified
@@ -133,4 +144,4 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
   return candidates;
 }
 
-module.exports = { buildClassifyCandidateMap, isStaleDigestReplay, candidateLinkFor };
+module.exports = { buildClassifyCandidateMap, isStaleDigestReplay, candidateLinkFor, isOtherLanguageCandidate };

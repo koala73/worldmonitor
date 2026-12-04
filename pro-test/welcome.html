@@ -25,7 +25,7 @@
          tools read the public, credential-free five-factor scorecard routes
          (PUBLIC_NO_AUTH_RPC_PATHS in server/gateway.ts) on the page's origin. The MCP
          server is the remote HTTP (Streamable HTTP) transport at
-         https://worldmonitor.app/mcp — getWorldMonitorMcpEndpoint hands agents
+         https://worldmonitor.app/mcp — get_worldmonitor_mcp_endpoint hands agents
          that endpoint. The nonce is added by Vite (html.cspNonce) at build time,
          so this inline script needs no CSP script-src hash (deploy-config.test). -->
     <script>
@@ -55,17 +55,17 @@
         // registerTool on a provider read straight from document.modelContext
         // (navigator.modelContext only as the trailing fallback), which is the
         // shape static WebMCP readers such as ora.ai can trace.
-        var OPEN_DASHBOARD_TOOL = {
-          name: 'open_dashboard',
-          title: 'Open World Monitor Dashboard',
-          description: 'Open the live World Monitor intelligence dashboard in this tab. Optionally choose a specialized monitor variant (world, tech, finance, commodity, energy, happy). Navigates to the real-time map — conflicts, markets, shipping chokepoints, flights and cyber on one surface.',
+        var START_DASHBOARD_TOOL = {
+          name: 'start_dashboard',
+          title: 'Start World Monitor Dashboard',
+          description: 'Start the live World Monitor intelligence dashboard in this tab. Optionally choose a specialized monitor variant (world, tech, finance, commodity, energy, happy). Navigates to the real-time map — conflicts, markets, shipping chokepoints, flights and cyber on one surface.',
           inputSchema: {
             type: 'object',
             properties: {
               monitor: {
                 type: 'string',
                 enum: ['world', 'tech', 'finance', 'commodity', 'energy', 'happy'],
-                description: 'Which monitor to open. Defaults to "world".'
+                description: 'Which monitor to start. Defaults to "world".'
               }
             },
             additionalProperties: false
@@ -82,13 +82,47 @@
             try {
               window.location.assign(url);
             } catch (e) {
-              throw new Error('World Monitor could not open the dashboard.');
+              throw new Error('World Monitor could not start the dashboard.');
             }
-            return 'Opening the ' + key + ' monitor: ' + url;
+            return 'Starting the ' + key + ' monitor: ' + url;
+          }
+        };
+        var UPDATE_THEME_PREFERENCE_TOOL = {
+          name: 'update_theme_preference',
+          title: 'Update Theme Preference',
+          description: 'Update the saved World Monitor theme preference (auto, dark, or light) in this origin\'s browser storage. Applies to the World dashboard on www.worldmonitor.app; separate monitor subdomains keep their own storage unless signed-in sync applies.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              theme: {
+                type: 'string',
+                enum: ['auto', 'dark', 'light'],
+                description: 'Theme preference to save for World Monitor ("auto", "dark", or "light").'
+              }
+            },
+            required: ['theme'],
+            additionalProperties: false
+          },
+          annotations: { readOnlyHint: false },
+          execute: function (args) {
+            var theme = args && typeof args.theme === 'string' ? args.theme.toLowerCase() : '';
+            if (theme !== 'auto' && theme !== 'dark' && theme !== 'light') {
+              throw new Error('theme must be one of "auto", "dark", or "light".');
+            }
+            var saved = false;
+            try {
+              if (typeof window !== 'undefined' && window.localStorage) {
+                window.localStorage.setItem('worldmonitor-theme', theme);
+                saved = true;
+              }
+            } catch (e) {
+              saved = false;
+            }
+            return { theme: theme, saved: saved };
           }
         };
         var MCP_ENDPOINT_TOOL = {
-          name: 'getWorldMonitorMcpEndpoint',
+          name: 'get_worldmonitor_mcp_endpoint',
           title: 'Get World Monitor MCP Endpoint',
           description: "Return connection details for World Monitor's remote MCP server so an agent can pull live geopolitical, market, maritime, aviation, cyber and economic intelligence directly. Includes the Streamable HTTP endpoint, the discovery server card, and supported auth modes.",
           inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -106,9 +140,9 @@
           }
         };
         var LIST_SCORECARDS_TOOL = {
-          name: 'listCountryScorecards',
+          name: 'list_country_scorecards',
           title: 'List Country Scorecards',
-          description: 'Browse five-factor capability scorecards (food, energy, demographics, technology, defense) for ranked countries, 1-5 per pillar, in pages of up to 15 countries. A null score means too little data. No account needed. Use getCountryScorecard for one country in detail.',
+          description: 'Browse five-factor capability scorecards (food, energy, demographics, technology, defense) for ranked countries, 1-5 per pillar, in pages of up to 15 countries. A null score means too little data. No account needed. Use get_country_scorecard for one country in detail.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -177,7 +211,7 @@
           }
         };
         var GET_SCORECARD_TOOL = {
-          name: 'getCountryScorecard',
+          name: 'get_country_scorecard',
           title: 'Get Country Scorecard',
           description: "Read one country's five-factor capability scorecard: each pillar's 1-5 score, band, input coverage and data sources, plus a link to the full evidence JSON. No account needed.",
           inputSchema: {
@@ -254,7 +288,8 @@
           var results = [];
           if (current && typeof current.registerTool === 'function') {
             registrationStarted = true;
-            try { results.push(current.registerTool(OPEN_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(current.registerTool(START_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(current.registerTool(UPDATE_THEME_PREFERENCE_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(MCP_ENDPOINT_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(LIST_SCORECARDS_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(GET_SCORECARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
@@ -272,7 +307,8 @@
           if (!legacy) return;
           if (typeof legacy.registerTool === 'function') {
             registrationStarted = true;
-            try { results.push(legacy.registerTool(OPEN_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(legacy.registerTool(START_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(legacy.registerTool(UPDATE_THEME_PREFERENCE_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(MCP_ENDPOINT_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(LIST_SCORECARDS_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(GET_SCORECARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
@@ -282,7 +318,7 @@
           if (typeof legacy.provideContext !== 'function') return;
           registrationStarted = true;
           try {
-            Promise.resolve(legacy.provideContext({ tools: [OPEN_DASHBOARD_TOOL, MCP_ENDPOINT_TOOL, LIST_SCORECARDS_TOOL, GET_SCORECARD_TOOL] })).then(
+            Promise.resolve(legacy.provideContext({ tools: [START_DASHBOARD_TOOL, UPDATE_THEME_PREFERENCE_TOOL, MCP_ENDPOINT_TOOL, LIST_SCORECARDS_TOOL, GET_SCORECARD_TOOL] })).then(
               function () { registered = true; },
               function () { registered = false; }
             );
@@ -341,7 +377,7 @@
     <script async defer src="https://abacus.worldmonitor.app/script.js" data-website-id="e8800335-c853-46a8-8497-c993ed2f58bc" data-domains="worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app" data-before-send="__wmUmamiBeforeSend" nonce="wm-static-bootstrap"></script>
     <title>World Monitor: Free Live Geopolitical Intelligence Dashboard</title>
     <meta name="description" content="Monitor the situation live: World Monitor is a free real-time map of wars and conflicts, shipping, flights, markets and cyber, with an API and MCP server." />
-    <meta name="lastmod" content="2026-11-24" />
+    <meta name="lastmod" content="2026-11-30" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="keywords" content="global intelligence dashboard, real-time world map, geopolitical monitoring, conflict tracking, OSINT dashboard, market monitoring, shipping chokepoints, satellite tracking, situational awareness, free intelligence platform, world news dashboard, AI news analysis" />
     <link rel="canonical" href="https://www.worldmonitor.app/" />
@@ -466,7 +502,7 @@
       },
       "screenshot": "https://www.worldmonitor.app/favico/og-image.png",
       "datePublished": "2026-01",
-      "dateModified": "2026-11-24",
+      "dateModified": "2026-11-30",
       "offers": [
         {
           "@type": "Offer",
@@ -475,7 +511,7 @@
           "priceCurrency": "USD",
           "availability": "https://schema.org/InStock",
           "url": "https://www.worldmonitor.app/pro#pricing",
-          "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Basic map view, 3 dashboard tabs"
+          "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Every map layer except Resilience, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
         },
         {
           "@type": "Offer",
@@ -484,7 +520,7 @@
           "priceCurrency": "USD",
           "availability": "https://schema.org/InStock",
           "url": "https://www.worldmonitor.app/pro#pricing",
-          "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, MCP + SDK access for Claude Desktop & other AI clients (50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user",
+          "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user",
           "priceSpecification": {
             "@type": "UnitPriceSpecification",
             "price": "39.99",
@@ -499,7 +535,7 @@
           "priceCurrency": "USD",
           "availability": "https://schema.org/InStock",
           "url": "https://www.worldmonitor.app/pro#pricing",
-          "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, MCP + SDK access for Claude Desktop & other AI clients (50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user",
+          "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user",
           "priceSpecification": {
             "@type": "UnitPriceSpecification",
             "price": "359.99",
@@ -568,7 +604,7 @@
         {
           "@type": "Question",
           "name": "Is World Monitor really free?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, MCP access for AI clients and the Resilience map layer. No ads, and no account means there's no user data to sell." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, higher-limit MCP access for AI clients (a free account gets up to 5 cached calls a day) and the Resilience map layer. No ads, and no account means there's no user data to sell." }
         },
         {
           "@type": "Question",

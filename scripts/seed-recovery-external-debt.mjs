@@ -9,7 +9,7 @@ loadEnvFile(import.meta.url);
 const WB_BASE = 'https://api.worldbank.org/v2';
 const _proxyAuth = resolveProxyForConnect();
 const CANONICAL_KEY = 'resilience:recovery:external-debt:v1';
-const CACHE_TTL = 35 * 24 * 3600;
+const CACHE_TTL = 95 * 24 * 3600;
 // Content-age budget — World Bank IDS is annual and lags ~2 years. 48 months
 // clears that lag plus a publication cycle; STALE_CONTENT fires only when WB
 // stops publishing for 2+ annual cycles. See issue #3845.

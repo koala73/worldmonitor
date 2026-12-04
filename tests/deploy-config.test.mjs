@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { MACHINE_READABLE_URLS } from '../scripts/build-sitemap.mjs';
 import { nonDefaultLandingLocales } from '../shared/indexable-landing-locales.ts';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 function readFileSync(path, options) {
   const content = originalReadFileSync(path, options);
   if (typeof content === 'string') {
@@ -751,6 +752,8 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.ok(vercelIgnoreSource.includes("'docs/snapshots/'"));
     for (const path of [
       'docs/docs.json',
+      'scripts/shared/',
+      ':(exclude)scripts/shared/data-test-durations.json',
       'scripts/build-comparison-pages.mjs',
       'scripts/comparison-page-narratives.mjs',
       'scripts/comparison-shortlist.mjs',
@@ -879,6 +882,10 @@ describe('crawlable content corpus deployment contracts', () => {
       const expected = [];
       for (const { paths, status } of [
         { paths: ['scripts/shared/prediction-country-language.json', 'tests/prediction-country-index.test.mjs', 'tests/prediction-country-markets-pools.test.mts'], status: 1 },
+        { paths: ['scripts/shared/news-catalog.json'], status: 1 },
+        { paths: ['scripts/shared/story-identity.js'], status: 1 },
+        { paths: ['scripts/shared/orbital/pass-geometry.js'], status: 1 },
+        { paths: ['scripts/shared/data-test-durations.json'], status: 0 },
         { paths: ['scripts/seed-unrelated.mjs'], status: 0 },
         { paths: ['tests/unrelated.test.mjs'], status: 0 },
       ]) {
@@ -1551,7 +1558,8 @@ describe('deploy/cache configuration guardrails', () => {
   }
 
   function assertPwaPrecache(manifest) {
-    const urls = Array.from(manifest, ({ url }) => url);
+    // Skew-protected builds precache shell assets as `assets/<file>?dpl=<id>`.
+    const urls = Array.from(manifest, ({ url }) => url.replace(/\?dpl=[A-Za-z0-9_-]+$/, ''));
     assert.ok(urls.length <= 32, `PWA precache has ${urls.length} entries; budget is 32`);
     let totalBytes = 0;
     const dist = dirname(swPath);
@@ -1604,7 +1612,7 @@ describe('deploy/cache configuration guardrails', () => {
       assert.ok(asset, `missing built chunk for negative test: ${prefix}`);
       const polluted = [...manifest, { url: `assets/${asset}`, revision: null }];
       assert.ok(polluted.length <= 32, 'negative test must stay within the entry budget');
-      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url)).size, 0);
+      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url.split('?', 1)[0])).size, 0);
       assert.ok(bytes <= 2 * 1024 * 1024, 'negative test must stay within the byte budget');
       assert.throws(() => assertPwaPrecache(polluted), /Optional chunk must stay out of precache/);
     }
@@ -2003,6 +2011,19 @@ describe('welcome landing page routing', () => {
       assert.ok(apiRedirect, `expected a redirect for ${source}`);
       assert.equal(apiRedirect.destination, '/docs/api-reference');
       assert.equal(apiRedirect.permanent, false);
+    }
+  });
+
+  it('sends /chatgpt to the ChatGPT plugin listing with a temporary redirect', () => {
+    const listing = 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba';
+    for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
+      for (const path of ['/chatgpt', '/chatgpt/']) {
+        const redirect = firstRedirectFor({ host, path });
+        assert.ok(redirect, `expected a redirect for ${host}${path}`);
+        assert.equal(redirect.destination, listing);
+        // Temporary: OpenAI assigns the listing ID, so a cached 308 would outlive a re-listing.
+        assert.equal(redirect.permanent, false);
+      }
     }
   });
 
@@ -2420,9 +2441,9 @@ describe('docker runtime dependency guardrails', () => {
   it('installs runtime node_modules from a minimal dependency stage', () => {
     assert.match(dockerfileSource, /^FROM\s+node:\d+-alpine@sha256:[a-f0-9]{64}\s+AS\s+runtime-deps$/m);
     assert.match(dockerfileSource, /npm ci --omit=dev --omit=optional --ignore-scripts/);
-    assert.match(dockerfileSource, /COPY --from=runtime-deps \/app\/node_modules \.\/node_modules/);
+    assert.match(dockerfileSource, /COPY --from=runtime-deps (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
     assert.doesNotMatch(dockerfileSource, /npm prune --omit=dev/);
-    assert.doesNotMatch(dockerfileSource, /COPY --from=builder \/app\/node_modules \.\/node_modules/);
+    assert.doesNotMatch(dockerfileSource, /COPY (?:--\S+ )*--from=builder (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
   });
 
   it('keeps raw JS handler packages without copying the full app dependency graph', () => {
@@ -3959,6 +3980,20 @@ describe('agent readiness: api-catalog + openapi build', () => {
     assert.equal(getHeaderValueForSource('/docs/mcp/server-card', 'Access-Control-Allow-Origin'), '*');
   });
 
+  it('publishes the product server card at <server URL>/server-card', () => {
+    // The server-card extension's per-server location. Scanners that reach the
+    // transport on www (orank probes the scanned origin's /mcp) look here, and
+    // the card they find names the canonical apex transport.
+    const rewrite = vercelConfig.rewrites.find((r) => r.source === '/mcp/server-card');
+    assert.ok(rewrite, 'missing /mcp/server-card rewrite');
+    assert.equal(rewrite.destination, '/.well-known/mcp/server-card.json');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Content-Type'), 'application/json; charset=utf-8');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Access-Control-Allow-Origin'), '*');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Cache-Control'), 'public, max-age=3600');
+    const card = JSON.parse(readFileSync(resolve(__dirname, '../public/.well-known/mcp/server-card.json'), 'utf-8'));
+    assert.deepEqual(card.remotes.map((r) => r.url), ['https://worldmonitor.app/mcp']);
+  });
+
   it('the api host root has its own context object', () => {
     assert.ok(apiEntry, 'linkset must contain a context object anchored at https://api.worldmonitor.app/');
   });
@@ -4229,7 +4264,7 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.resource, `https://${host}`, `resource matches ${host}`);
       assert.deepEqual(json.authorization_servers, [`https://${host}`], `auth_servers match ${host}`);
       assert.deepEqual(json.bearer_methods_supported, ['header']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write']);
     }
   });
 
@@ -4319,10 +4354,12 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.registration_endpoint, `https://${host}/oauth/register`);
       assert.deepEqual(json.code_challenge_methods_supported, ['S256']);
       assert.deepEqual(json.token_endpoint_auth_methods_supported, ['none']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write', 'ema_issuer:manage']);
+      // Enterprise Managed Auth: Claude exchanges an identity assertion here.
+      assert.ok(json.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:jwt-bearer'));
 
       // WorkOS auth.md agent_auth discovery block (only `anonymous` is honest —
-      // WM has no ID-JAG identity endpoint, so identity_assertion is not advertised).
+      // WM has no auth.md identity endpoint, so identity_assertion is not advertised).
       assert.ok(json.agent_auth, `agent_auth block present for ${host}`);
       // ora.ai compares skill with the /auth.md published on the scanned domain,
       // so every host names the apex copy. The apex serves it because /auth.md
@@ -6328,6 +6365,36 @@ describe('Google Connected Apps verification route', () => {
   it('would catch a wildcard rule that does not name the file', () => {
     for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
       assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// @vercel/node compiles each TypeScript function with the nearest tsconfig.json.
+// api/tsconfig.json keeps that build off the root browser config (which
+// type-checks all of src/ per function) without changing emitted code.
+describe('Vercel function TypeScript config', () => {
+  const rawCompilerOptions = (path) => {
+    const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
+    assert.equal(error, undefined, `${path} must parse`);
+    return config;
+  };
+
+  it('compiles functions without type checking or the browser program', () => {
+    const config = rawCompilerOptions('api/tsconfig.json');
+    assert.equal(config.extends, '../tsconfig.json');
+    assert.equal(config.compilerOptions.noCheck, true);
+    assert.deepEqual(config.files, []);
+    assert.deepEqual(config.include, []);
+  });
+
+  it('pins the emit options the builder would otherwise default', () => {
+    // The builder reads these before resolving `extends`; a missing one becomes
+    // ES2021 or NodeNext and changes the deployed function code.
+    const api = rawCompilerOptions('api/tsconfig.json').compilerOptions;
+    const root = rawCompilerOptions('tsconfig.json').compilerOptions;
+    for (const option of ['target', 'module', 'esModuleInterop']) {
+      assert.notEqual(api[option], undefined, `api/tsconfig.json must set ${option}`);
+      assert.equal(api[option], root[option], `api/tsconfig.json ${option} must match tsconfig.json`);
     }
   });
 });

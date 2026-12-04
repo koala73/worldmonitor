@@ -18,8 +18,10 @@ const COMPONENTS_DIR = 'src/components';
 // Posture tooltip, corrected to the real thresholds and the vessel cap, adds 128.
 // The Pro strip's promotion variant (badge, headline, tagline, CTA) adds 381;
 // it renders on first paint, so its strings ship in the shell. Naming the
-// monthly price its saving is measured against adds 23.
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23;
+// monthly price its saving is measured against adds 23. The Media Perspective
+// panel title adds 45. Desktop and mobile header search placeholders add 125 (#11544).
+// The "+ Add panels (N more)" footer bar label adds 54 (#11543).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

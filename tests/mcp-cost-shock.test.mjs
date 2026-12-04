@@ -8,6 +8,7 @@ import { getMultiSectorCostShock } from '../server/worldmonitor/supply-chain/v1/
 import { getCountryCostShock } from '../server/worldmonitor/supply-chain/v1/get-country-cost-shock.ts';
 import { getKeyPrefix, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { computeMultiSectorShocks } from '../server/worldmonitor/supply-chain/v1/_multi-sector-shock.ts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -72,7 +73,7 @@ const dispatchThroughRealRoutes = async args => {
     const pipelineKinds = rateLimitRequests.map(body => {
       const commands = JSON.parse(String(body));
       assert.equal(commands.length, 1);
-      if (commands[0][0] === 'evalsha') {
+      if (isLimiterCommand(commands[0])) {
         assert.match(commands[0][3], /^rl:mcp:key:/);
         return 'per-minute';
       }

@@ -109,7 +109,7 @@ export function renderChinaActivityNowcastView(
           <p>${escapeHtml(`${response.comparisonWindow.days}-day comparison window`)} · No forward-fill · no interpolation</p>
         </div>
         <div class="china-nowcast-confidence">
-          <span>${escapeHtml(response.confidence.level)}</span>
+          <span class="wm-badge wm-badge--neutral">${escapeHtml(response.confidence.level)}</span>
           <strong>${escapeHtml(`${response.confidence.eligibleFamilies}/${response.confidence.totalFamilies} proxy families eligible`)}</strong>
           <small>${escapeHtml(response.confidence.reason)}</small>
         </div>

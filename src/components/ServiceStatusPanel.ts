@@ -137,17 +137,17 @@ export class ServiceStatusPanel extends Panel {
     const outage = services.filter(s => s.status === 'outage').length;
 
     return h('div', { className: 'service-status-summary' },
-      h('div', { className: 'summary-item operational' },
-        h('span', { className: 'summary-count' }, String(operational)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.ok')),
+      h('div', { className: 'summary-item panel-stat operational' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(operational)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.ok')),
       ),
-      h('div', { className: 'summary-item degraded' },
-        h('span', { className: 'summary-count' }, String(degraded)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.degraded')),
+      h('div', { className: 'summary-item panel-stat degraded' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(degraded)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.degraded')),
       ),
-      h('div', { className: 'summary-item outage' },
-        h('span', { className: 'summary-count' }, String(outage)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.outage')),
+      h('div', { className: 'summary-item panel-stat outage' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(outage)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.outage')),
       ),
     );
   }
@@ -155,10 +155,10 @@ export class ServiceStatusPanel extends Panel {
 
   private buildFilters(): HTMLElement {
     const categories: CategoryFilter[] = ['all', 'cloud', 'dev', 'comm', 'ai', 'saas'];
-    return h('div', { className: 'service-status-filters' },
+    return h('div', { className: 'panel-filters service-status-filters' },
       ...categories.map(key =>
         h('button', {
-          className: `status-filter-btn ${this.filter === key ? 'active' : ''}`,
+          className: `panel-filter status-filter-btn ${this.filter === key ? 'active' : ''}`,
           dataset: { filter: key },
           onClick: () => this.setFilter(key),
         }, getCategoryLabel(key)),

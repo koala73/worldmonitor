@@ -598,6 +598,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/oauth/revoke.ts",
+      "category": "external-protocol",
+      "reason": "OAuth 2.0 token revocation endpoint (RFC 7009). application/x-www-form-urlencoded request body and empty HTTP 200 response; shape fixed by the spec.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/oauth/ema-trusted-issuer.ts",
+      "category": "external-protocol",
+      "reason": "Claude Enterprise Managed Auth express setup endpoint. Claude PUTs {ema_issuer} with a single-use setup bearer token and reads {aud_tenant}; request and response shapes are fixed by Claude's connector protocol.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/oauth/authorize-pro.ts",
       "category": "external-protocol",
       "reason": "OAuth 2.0 bounce-back from the apex /mcp-grant Clerk-protected consent flow (plan 2026-05-10-001 U5). GET-only edge handler that HMAC-verifies the signed grant, atomically consumes both `mcp-grant:<n>` and `oauth:nonce:<n>` Redis one-shots, issues a Convex `mcpProTokens` row, writes `oauth:code:<code>` with `{kind:'pro', userId, mcpTokenId, ...}`, and 302s to the registered redirect_uri. Response shape (HTML error pages + 302 redirect) is dictated by RFC 6749 — same external-protocol constraint as api/oauth/authorize.js.",
@@ -899,6 +913,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/internal/mcp.ts",
+      "category": "internal-helper",
+      "reason": "Owner-only read-only Streamable HTTP MCP server exposing experiment/acceptance readouts, daily digest archive, and typed admin diagnostics (entitlements, Sentry, seed health, Resend) behind dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth. Intentionally isolated from the public /mcp server and never part of the versioned public API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/internal/mcp-grant-mint.ts",
       "category": "internal-helper",
       "reason": "Apex-domain bridge endpoint for the cross-subdomain Pro MCP authorization flow (plan 2026-05-10-001 U3). POST {nonce} from the Clerk-protected /mcp-grant SPA on worldmonitor.app; returns a fixed-host redirect URL with a HMAC-signed grant token to api.worldmonitor.app/oauth/authorize-pro. Shape is an implementation detail of the bounce-via-apex consent flow — exposing it as a versioned product API would publish internal OAuth plumbing.",
@@ -1056,6 +1077,20 @@
       "path": "api/pro-business-upgrade.ts",
       "category": "deferred",
       "reason": "Previews or applies the in-place Pro to Pro Business Dodo plan change for /pro. Paired with create-checkout.ts and customer-portal.ts; migrate together.",
+      "owner": "@SebastienMelki",
+      "removal_issue": "TBD"
+    },
+    {
+      "path": "api/pro-annual-switch.ts",
+      "category": "deferred",
+      "reason": "Previews or applies the in-place Pro Monthly to Pro Yearly Dodo plan change for /pro, on its own route so a deployment that predates it answers 404. Paired with pro-business-upgrade.ts, create-checkout.ts and customer-portal.ts; migrate together.",
+      "owner": "@SebastienMelki",
+      "removal_issue": "TBD"
+    },
+    {
+      "path": "api/api-starter-switch.ts",
+      "category": "deferred",
+      "reason": "Previews or applies the in-place individual Pro to API Starter Dodo plan change for /pro and MCP, on its own route so a deployment that predates it answers 404. Paired with pro-business-upgrade.ts, pro-annual-switch.ts, create-checkout.ts and customer-portal.ts; migrate together.",
       "owner": "@SebastienMelki",
       "removal_issue": "TBD"
     },

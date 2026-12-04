@@ -29,7 +29,7 @@ export class MonitorPanel extends Panel {
   private onMonitorsChange?: (monitors: Monitor[]) => void;
   private readonly input = h('input', {
     type: 'text',
-    className: 'monitor-input',
+    className: 'monitor-input panel-input',
     id: 'monitorKeywords',
     placeholder: t('components.monitor.placeholder'),
     onKeypress: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') this.addMonitor(); },
@@ -102,7 +102,7 @@ export class MonitorPanel extends Panel {
 
     if (this.monitors.length === 0) {
       replaceChildren(results,
-        h('div', { style: 'color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-top: 12px;' },
+        h('div', { style: 'color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-top: 12px;' },
           t('components.monitor.addKeywords'),
         ),
       );
@@ -135,7 +135,7 @@ export class MonitorPanel extends Panel {
 
     if (unique.length === 0) {
       replaceChildren(results,
-        h('div', { style: 'color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-top: 12px;' },
+        h('div', { style: 'color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-top: 12px;' },
           t('components.monitor.noMatches', { count: String(news.length) }),
         ),
       );
@@ -147,7 +147,7 @@ export class MonitorPanel extends Panel {
       : `${unique.length} ${unique.length === 1 ? t('components.monitor.match') : t('components.monitor.matches')}`;
 
     replaceChildren(results,
-      h('div', { style: 'color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin: 12px 0 8px;' }, countText),
+      h('div', { style: 'color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin: 12px 0 8px;' }, countText),
       ...unique.slice(0, 10).map((item) =>
         h('div', {
           className: 'item',

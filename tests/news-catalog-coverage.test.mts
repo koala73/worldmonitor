@@ -28,7 +28,7 @@ import {
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), 'utf8'));
 
-const catalog = readJson('shared/news-catalog.json') as {
+const catalog = readJson('scripts/shared/news-catalog.json') as {
   feeds: CoverageFeed[];
   layout: { server: Record<string, string[]> };
 };
@@ -187,11 +187,13 @@ describe('digests serve the categories that used to need per-feed browser fetche
     const trending = catalog.feeds.find(f => f.name === 'GitHub Trending') as { channelDated?: boolean; linkHosts?: string[] } | undefined;
     assert.equal(trending?.channelDated, true);
     assert.deepEqual(trending?.linkHosts, ['github.com']);
-    for (const name of ['FAS', 'New Scientist', 'Ransomware.live']) {
+    for (const name of ['FAS', 'New Scientist']) {
       const feed = catalog.feeds.find(f => f.name === name);
       assert.match(feed?.url ?? '', /^https:\/\/news\.google\.com\/rss\/search\?q=site:[^&]+\+when:\d+d&/,
         `${name} reads a dated Google News site: query`);
     }
+    const ransomwareLive = catalog.feeds.find(f => f.name === 'Ransomware.live');
+    assert.equal(ransomwareLive?.url, 'https://ransomware.live/rss.xml', 'Ransomware.live reads its direct RSS feed');
   });
 
   it('a Spanish outlet the browser shows in every language builds only in the Spanish digest', () => {

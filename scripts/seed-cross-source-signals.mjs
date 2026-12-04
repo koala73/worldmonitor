@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from 'node:url';
+import { calendarIsoDate } from './_calendar-date.mjs';
 import { loadEnvFile, runSeed, getRedisCredentials } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { CII_RISK_SCORE_CACHE_KEYS } from './_cii-risk-cache-keys.mjs';
@@ -769,14 +770,15 @@ function extractInternalDisplacementSurge(d) {
   if (!Array.isArray(countries)) return [];
   return countries.flatMap(c => {
     const iso2 = iso3ToIso2[c?.countryCode];
-    const detectedAt = Date.parse(`${c?.latestDisplacementDate}T00:00:00Z`);
+    const latestDisplacementDate = calendarIsoDate(c?.latestDisplacementDate);
+    const detectedAt = Date.parse(`${latestDisplacementDate}T00:00:00Z`);
     if (c?.surge !== true || !iso2 || !Number.isFinite(detectedAt) || detectedAt > Date.now()
       || !(safeNum(c.displaced30d) >= 5000)) return [];
     const multiple = safeNum(c.baselineMonthly) > 0 ? ` (${(c.displaced30d / c.baselineMonthly).toFixed(1)}x its monthly average)` : '';
     return [{ id: `displacement-idu:${c.countryCode}`, type: 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE',
       theater: weatherTheaterForCountry(iso2), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
       severityScore: BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE,
-      summary: `${c.countryName || c.countryCode}: ${Math.round(c.displaced30d).toLocaleString('en-US')} people displaced inside the country in 30 days${multiple}, latest ${c.latestDisplacementDate} (IDMC, published with a lag of weeks)`,
+      summary: `${c.countryName || c.countryCode}: ${Math.round(c.displaced30d).toLocaleString('en-US')} people displaced inside the country in 30 days${multiple}, latest ${latestDisplacementDate} (IDMC, published with a lag of weeks)`,
       detectedAt, contributingTypes: [], signalCount: 0, displaced30d: safeNum(c.displaced30d) }];
   }).sort((a, b) => b.displaced30d - a.displaced30d || a.id.localeCompare(b.id))
     .slice(0, IDU_SURGE_LIMIT)

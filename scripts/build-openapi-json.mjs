@@ -314,6 +314,7 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/cyber/v1/get-network-info': 'Budget: the optional cyber popup enrichment (#10186) puts the scanner bundle 1,793 bytes over its cap. The endpoint remains served and fully documented in the CyberService spec and YAML bundle.',
   '/api/economic/v1/get-food-prices': 'Budget: the dashboard food-price card (#9841) puts the scanner bundle 2,983 bytes over its cap. The endpoint remains served and fully documented in the EconomicService spec and YAML bundle.',
   '/api/maritime/v1/list-ukmto-incidents': 'Budget: the optional UKMTO dashboard dataset puts the scanner bundle 2,045 bytes over its cap. The endpoint remains served and fully documented in the MaritimeService spec and YAML bundle; worker activation is tracked in #9831.',
+  '/api/supply-chain/v1/get-hormuz-monitor': 'Budget: the live Fujairah bypass, Gulf of Oman STS, and dark-gap crossing overlay (#11725) would push the scanner bundle over its 950 KB cap. Served and fully documented in the SupplyChainService spec and YAML bundle.',
   '/api/intelligence/v1/get-country-signal-observations': 'Internal country panel observation carrier; documented in the IntelligenceService spec and YAML bundle.',
   '/api/news/v1/list-label-changes': 'Label history read by the /trust page (#9093); documented in the NewsService spec.',
   '/api/news/v1/submit-error-report': 'The /trust page "Report an error" form (#9093); documented in the NewsService spec.',
@@ -333,6 +334,14 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/infrastructure/v1/search-place': 'Place-name search for the satellite pass lookup sheet; the bundle had about 25 bytes of headroom. Served and documented in the InfrastructureService spec and the YAML bundle.',
   '/api/trade/v1/get-monthly-sitc-trade': 'Budget: Malaysia\'s DOSM monthly trade by SITC section costs about 4.8 KB when 97 bytes were free, and its unit and index-gap field documentation is kept rather than trimmed. Served and documented in the TradeService spec and the YAML bundle.',
   '/api/orbital/v1/list-imaging-satellites': 'Budget: the imaging-satellite catalog read by the point lookup carries the full OMM element schema and puts the scanner bundle 5,552 bytes over its cap. Served and documented in the OrbitalService spec and the YAML bundle.',
+  '/api/investigations/v1/list-investigations': 'Budget: shadow-mode living investigations list (PR1; War Room UI gated to PR2) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-investigation': 'Budget: shadow-mode living investigation dossier read (PR1; War Room UI gated to PR2) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/list-zero-day-sensors': 'Budget: shadow-mode zero-day sensor catalog and quarantine telemetry (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-sensor-health': 'Budget: shadow-mode sensor probe and Brier calibration health summary (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/subscribe-investigation-tripwire': 'Budget: account-private War Room tripwire subscription mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/vote-investigation': 'Budget: account-private War Room Signal-vs-Slop vote mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/pin-investigation': 'Budget: account-private War Room workspace pin mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-investigation-user-state': 'Budget: account-private War Room bootstrap user state read would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
 });
 
 /**

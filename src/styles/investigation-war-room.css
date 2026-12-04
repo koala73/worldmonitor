@@ -1,0 +1,349 @@
+/* ============================================================
+   Living Investigations War Room Panel
+   Dense, utilitarian intelligence layout using shared tokens.
+   ============================================================ */
+
+.iwr-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.45;
+  color: var(--text-primary, #e8e8e8);
+}
+
+.iwr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle, #1f1f1f);
+}
+
+.iwr-switcher {
+  flex: 1 1 180px;
+  min-width: 0;
+  background: var(--bg-secondary, #111);
+  color: var(--text-primary, #e8e8e8);
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-family: inherit;
+}
+
+.iwr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border, #2a2a2a);
+  background: var(--surface, #141414);
+  color: var(--text-primary, #e8e8e8);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.iwr-btn:hover:not(:disabled) {
+  background: var(--surface-hover, #1e1e1e);
+  border-color: var(--border-strong, #444);
+}
+
+.iwr-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.iwr-btn--active {
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
+  color: var(--semantic-low-text, var(--semantic-low));
+}
+
+.iwr-btn--signal-active {
+  border-color: color-mix(in srgb, var(--semantic-positive) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-positive) var(--tint), transparent);
+  color: var(--semantic-positive-text, var(--semantic-positive));
+}
+
+.iwr-btn--slop-active {
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+.iwr-btn--exit {
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+}
+
+.iwr-banner {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border, #2a2a2a);
+  background: var(--overlay-subtle, rgba(255, 255, 255, 0.03));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-secondary, #ccc);
+}
+
+.iwr-banner--readonly {
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
+}
+
+.iwr-banner--warn {
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+}
+
+.iwr-banner--error {
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+.iwr-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iwr-title {
+  margin: 0;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  color: var(--text-primary, #e8e8e8);
+}
+
+.iwr-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.iwr-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  border: 1px solid var(--border, #2a2a2a);
+  background: var(--bg-secondary, #111);
+  color: var(--text-secondary, #ccc);
+}
+
+.iwr-pill--active {
+  border-color: color-mix(in srgb, var(--semantic-positive) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-positive) var(--tint), transparent);
+  color: var(--semantic-positive-text, var(--semantic-positive));
+}
+
+.iwr-pill--triggered {
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+}
+
+.iwr-pill--deferred,
+.iwr-pill--quarantined {
+  border-color: color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent);
+  color: var(--semantic-high-text, var(--semantic-high));
+}
+
+.iwr-pill--retracted,
+.iwr-pill--resolved-false {
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+.iwr-pill--resolved-true {
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
+  color: var(--semantic-low-text, var(--semantic-low));
+}
+
+.iwr-hypotheses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.iwr-card {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border, #2a2a2a);
+  background: var(--bg-secondary, #111);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.iwr-card--thesis {
+  border-left: 2px solid var(--semantic-low);
+}
+
+.iwr-card--null {
+  border-left: 2px solid var(--text-muted);
+}
+
+.iwr-card-label {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  color: var(--text-muted, #838383);
+}
+
+.iwr-card-body {
+  margin: 0;
+  color: var(--text-primary, #e8e8e8);
+  word-break: break-word;
+}
+
+.iwr-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.iwr-metric-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.iwr-metric-key {
+  color: var(--text-muted, #838383);
+}
+
+.iwr-metric-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-numeral);
+  color: var(--text-primary, #e8e8e8);
+}
+
+.iwr-section-title {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  color: var(--text-muted, #838383);
+  margin: 0 0 6px;
+}
+
+.iwr-evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iwr-evidence-item {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle, #1f1f1f);
+  background: var(--surface, #141414);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.iwr-evidence-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.iwr-evidence-val {
+  font-weight: var(--fw-numeral);
+  font-variant-numeric: tabular-nums;
+  color: var(--semantic-low-text, var(--semantic-low));
+}
+
+.iwr-evidence-fact {
+  margin: 0;
+  color: var(--text-secondary, #ccc);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.iwr-evidence-link {
+  color: var(--semantic-low-text, var(--semantic-low));
+  text-decoration: underline;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  align-self: flex-start;
+  word-break: break-all;
+}
+
+.iwr-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle, #1f1f1f);
+}
+
+.iwr-vote-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.iwr-tallies-meta {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted, #838383);
+  font-variant-numeric: tabular-nums;
+}
+
+.iwr-empty {
+  padding: 14px 10px;
+  border: 1px dashed var(--border, #2a2a2a);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.iwr-empty-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+@media (max-width: 640px) {
+  .iwr-hypotheses,
+  .iwr-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .iwr-vote-group {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .iwr-vote-group .iwr-btn {
+    flex: 1 1 0;
+  }
+}

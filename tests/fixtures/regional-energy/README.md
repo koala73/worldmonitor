@@ -16,7 +16,9 @@ constructed inline with the actual national workbook headers and units.
 
 Batch 2 fixtures (`evn-*`, `korem.json`, `coes.json`, `iccc-*`,
 `fccc-*`) were captured on 2026-10-31 with the WorldMonitor User-Agent, except
-`iccc-post-2026-11.json`, captured on 2026-11-07. The ICCC
+`iccc-post-2026-11.json`, captured on 2026-11-07, and
+`fccc-items-2026-12.json`, captured on 2026-12-02 from the December release,
+whose LPG heading reads "DECEMEBER". The ICCC
 responses are unmodified. The EVN pages are trimmed to the bulletin list and
 bulletin body; each starts with a comment naming its source URL and capture
 time. `coes.json` wraps the unmodified response with its capture time and POST
@@ -81,3 +83,14 @@ at 2024-02-06 12:00 UTC.
 national and county means (92: 31.11 national, 31.2 Taipei; 95: 32.54; diesel:
 29.74; LPG: 768.01 national, 844 Taipei, 1000 Lienchiang) were computed from the
 JSON independently with Python, weighting groups by surveyed stations.
+
+`osinergmin-dmin-2026-11-29.csv` (#11559) is an excerpt of Osinergmin's SCOP
+daily retail-distributor price register
+(`https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv`)
+as read on 2026-11-30: the header, every row within 30 days of the newest
+registration (2026-11-29), five older distributor rows and three service-station
+rows, with fixed-width trailing cell padding shortened from ~20 KB per row to
+two spaces. Its expected per-distributor midpoint medians for 2026-11-29
+(Diesel B5 S-50: 23.55, DIESEL B5: 22.98, PETRÓLEO INDUSTRIAL Nº 6: 15.63,
+PETRÓLEO INDUSTRIAL Nº 500: 15.36 PEN/gal) were computed independently from the
+full live file.

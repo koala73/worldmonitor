@@ -49,7 +49,7 @@ const telegramChannels = JSON.parse(
   readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8'),
 );
 const sourceTiers = JSON.parse(
-  readFileSync(join(repoRoot, 'shared/source-tiers.json'), 'utf8'),
+  readFileSync(join(repoRoot, 'scripts/shared/source-tiers.json'), 'utf8'),
 );
 const aisRelaySrc = readFileSync(join(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');
 
@@ -185,10 +185,6 @@ describe('Telegram alert-tier policy (#6600)', () => {
     assert.match(
       aisRelaySrc,
       /shouldDropRelaySourceForTier\(RELAY_GATES_READY, meta\.source, RELAY_TIER4_SOURCES\)/,
-    );
-    assert.equal(
-      readFileSync(join(repoRoot, 'scripts/shared/source-tier-policy.cjs'), 'utf8'),
-      readFileSync(sourceTierPolicyPath, 'utf8'),
     );
   });
 

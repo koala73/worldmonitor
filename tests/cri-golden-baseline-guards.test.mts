@@ -182,7 +182,7 @@ describe('CRI golden baseline generator guards', () => {
       const dependencies = [
         'server/_shared/resilience-stats.ts',
         'server/_shared/resilience-freshness.ts',
-        'shared/iso2-to-iso3.json',
+        'scripts/shared/iso2-to-iso3.json',
         'tsconfig.json',
       ];
       const output = 'tests/fixtures/resilience-cri-golden-baseline-2026-08-13.json';

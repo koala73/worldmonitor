@@ -7,9 +7,9 @@
  */
 export function chokepointStatusColor(status: string | undefined): string {
   switch ((status || '').toLowerCase()) {
-    case 'red': return '#e74c3c';
-    case 'yellow': return '#f39c12';
-    case 'green': return '#2ecc71';
-    default: return '#7f8c8d';
+    case 'red': return 'var(--semantic-critical)';
+    case 'yellow': return 'var(--semantic-elevated)';
+    case 'green': return 'var(--semantic-normal)';
+    default: return 'var(--text-dim)';
   }
 }

@@ -281,11 +281,11 @@ describe('get_intel_timeline local scope guard (WORLDMONITOR-10Y)', () => {
     assert.deepEqual(body.error?.data?.violations, [
       {
         field: 'domain',
-        description: 'Required unless country is set. One of conflict, military, energy, unrest, cyber, maritime, natural, or aviation.',
+        description: 'Required unless country or region is set. One of conflict, military, energy, unrest, cyber, maritime, natural, or aviation.',
       },
       {
         field: 'country',
-        description: 'Required unless domain is set. ISO 3166-1 alpha-2, uppercase (e.g. UA).',
+        description: 'Required unless domain or region is set. ISO 3166-1 alpha-2, uppercase (e.g. UA).',
       },
     ]);
     assert.equal(body.result, undefined);

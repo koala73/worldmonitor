@@ -527,5 +527,18 @@
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 30000,
     "attribution": "Instituto Brasileiro de Geografia e Estatística (IBGE), SIDRA table 7060, IPCA. National monthly and 12-month changes for food and drink, food at home and food away from home. Index changes, not market prices."
+  },
+  {
+    "id": "gastat",
+    "name": "Saudi Arabia GASTAT monthly average prices",
+    "country": "Saudi Arabia",
+    "countryCode": "SA",
+    "url": "https://www.stats.gov.sa/en/w/average-prices-of-goods-and-services",
+    "cadence": "monthly",
+    "contextOnly": true,
+    "maxFetchAgeDays": 45,
+    "maxContentAgeDays": 100,
+    "fetchBudgetMs": 45000,
+    "attribution": "General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, monthly average prices of goods and services, food and beverages. Official source credited under the GASTAT Use Policy; WorldMonitor tidies item labels and units. Kingdom-wide averages in SAR; some items are named brands."
   }
 ]

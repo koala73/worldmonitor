@@ -292,10 +292,23 @@ function paymentsPerYearFromInterval(
   return 365.25 / medianGapDays;
 }
 
-function computeDividendCagr(annualTotals: Map<number, number>): number {
+const DAY_MS = 24 * 3600 * 1000;
+
+// First calendar year the chart window covers in full. `range=5y` is a rolling
+// window whose first monthly bar is five years before today, so its oldest
+// year only holds the payments after that bar; that year counts only when the
+// window starts on January 1. The one-day tolerance covers a bar stamped at
+// midnight in the exchange's time zone rather than ours.
+function firstFullDividendYear(windowStartMs: number): number {
+  const year = new Date(windowStartMs + DAY_MS).getFullYear();
+  return windowStartMs <= new Date(year, 0, 1).getTime() + DAY_MS ? year : year + 1;
+}
+
+function computeDividendCagr(annualTotals: Map<number, number>, windowStartMs: number): number {
   if (annualTotals.size < 2) return 0;
   const years = [...annualTotals.keys()].sort((a, b) => a - b);
   const currentYear = new Date().getFullYear();
+  const firstFullYear = firstFullDividendYear(windowStartMs);
 
   // Treat any year strictly earlier than the current calendar year as
   // complete — all scheduled dividends for that year have been paid.
@@ -303,8 +316,10 @@ function computeDividendCagr(annualTotals: Map<number, number>): number {
   // payments that haven't landed yet. Month-count gating (the previous
   // approach) silently dropped the first/last year for every non-monthly
   // payer (quarterly = 4 months, semiannual = 2, annual = 1), collapsing
-  // CAGR to 0 for most ordinary dividend stocks.
-  const fullYears = years.filter(y => y < currentYear);
+  // CAGR to 0 for most ordinary dividend stocks. Also exclude the window's
+  // truncated first year: as the growth base it inflates CAGR (a flat
+  // quarterly payer would report ~19-41% depending on the date).
+  const fullYears = years.filter(y => y >= firstFullYear && y < currentYear);
 
   if (fullYears.length < 2) return 0;
   const earliest = annualTotals.get(fullYears[0]!) ?? 0;
@@ -436,7 +451,16 @@ export async function fetchDividendProfile(symbol: string, currentPrice: number)
     const latestEntry = entries[entries.length - 1]!;
     const exDividendDate = (latestEntry.date ?? 0) * 1000;
 
-    const cagr = computeDividendCagr(annualTotals);
+    // The 5y window starts five years ago, or at the chart's first bar when
+    // that is later (a listing younger than five years). A monthly bar is
+    // stamped at the start of its month, so it can predate the dividends: in
+    // January it reads January 1 while payments before the five-year cutoff
+    // are missing. Never start earlier than five years ago.
+    const fiveYearsAgo = new Date(now);
+    fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
+    const firstBarSec = result?.timestamp?.find((t) => Number.isFinite(t));
+    const windowStartMs = Math.max(fiveYearsAgo.getTime(), firstBarSec !== undefined ? firstBarSec * 1000 : -Infinity);
+    const cagr = computeDividendCagr(annualTotals, windowStartMs);
 
     return {
       dividendYield: round(dividendYield),

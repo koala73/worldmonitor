@@ -7,6 +7,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from "../_generated/server";
+import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
 import {
@@ -50,7 +51,16 @@ export const PERSONAL_DELETE_TABLES = [
   "enterpriseMembers",
   "proBusinessUpgradeAdmissions",
   "alertScopeNotices",
+  "userDashboardTabs",
+  "userDashboardTabVersionFloors",
+  "emailEngagementEvents",
+  "checkoutRecoveryEmails",
   "users",
+  "investigationVotes",
+  "investigationSubscriptions",
+  "digestTrials",
+  "lifecycleEnrollments",
+  "lifecycleEmails",
 ] as const;
 
 type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -100,6 +110,26 @@ async function takePersonalRows(
       return ctx.db
         .query("alertRules")
         .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "userDashboardTabs":
+      return ctx.db
+        .query("userDashboardTabs")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "userDashboardTabVersionFloors":
+      return ctx.db
+        .query("userDashboardTabVersionFloors")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "emailEngagementEvents":
+      return ctx.db
+        .query("emailEngagementEvents")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "checkoutRecoveryEmails":
+      return ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_user_episode", (q) => q.eq("userId", userId))
         .take(limit);
     case "alertScopeNotices":
       return ctx.db
@@ -190,6 +220,31 @@ async function takePersonalRows(
       return ctx.db
         .query("users")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationVotes":
+      return ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationSubscriptions":
+      return ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "digestTrials":
+      return ctx.db
+        .query("digestTrials")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "lifecycleEnrollments":
+      return ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "lifecycleEmails":
+      return ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
         .take(limit);
     default: {
       const exhaustive: never = table;
@@ -316,7 +371,10 @@ async function erasePersonal(
     const table = PERSONAL_DELETE_TABLES[tableIndex];
     if (!table) break;
     const remaining = budget - writes;
-    const rows = await takePersonalRows(ctx, table, deletion.userId, remaining);
+    const takeLimit = table === "investigationVotes"
+      ? Math.max(1, Math.floor(remaining / 2))
+      : remaining;
+    const rows = await takePersonalRows(ctx, table, deletion.userId, takeLimit);
     if (table === "userApiKeys") {
       writes += await mergeDeletionStrings(
         ctx,
@@ -339,11 +397,46 @@ async function erasePersonal(
         rows.map((row) => String(row._id)),
       );
     }
+    const voteDecrements = table === "investigationVotes"
+      ? new Map<string, { humanSignal: number; humanSlop: number; agentSignal: number; agentSlop: number }>()
+      : null;
     for (const row of rows) {
+      if (voteDecrements) {
+        const vote = row as Doc<"investigationVotes">;
+        const entry = voteDecrements.get(vote.investigationId) ?? {
+          humanSignal: 0,
+          humanSlop: 0,
+          agentSignal: 0,
+          agentSlop: 0,
+        };
+        if (vote.voterKind === "agent") {
+          if (vote.verdict === "signal") entry.agentSignal += 1;
+          else if (vote.verdict === "slop") entry.agentSlop += 1;
+        } else if (vote.verdict === "signal") {
+          entry.humanSignal += 1;
+        } else if (vote.verdict === "slop") {
+          entry.humanSlop += 1;
+        }
+        voteDecrements.set(vote.investigationId, entry);
+      }
       await ctx.db.delete(row._id);
       writes += 1;
     }
-    if (rows.length < remaining) {
+    if (voteDecrements && voteDecrements.size > 0) {
+      for (const [investigationId, dec] of voteDecrements) {
+        const inv = await ctx.db
+          .query("investigations")
+          .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+          .first();
+        if (inv?.voteTallies) {
+          await ctx.db.patch(inv._id, {
+            voteTallies: subtractVoteTallies(inv.voteTallies, dec),
+          });
+          writes += 1;
+        }
+      }
+    }
+    if (rows.length < takeLimit) {
       tableIndex += 1;
     } else {
       break;

@@ -443,7 +443,7 @@ describe('digest cron Teams dispatch', () => {
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
       digestWindowStartMs: () => 0,
       buildDigest: async () => [{ title: 'Synthetic digest story - Reuters', severity: 'critical', sources: ['Reuters'] }],
       selectDigestChannelContent,

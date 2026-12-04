@@ -206,7 +206,7 @@
     "q6": "De ce menții platforma de bază gratuită?",
     "a6": "Pentru că accesul public contează. Planurile plătite finanțează fluxuri mai profunde pentru utilizatori serioși și organizații.",
     "q7": "Pot folosi în continuare propriile chei API?",
-    "a7": "Da. Cheile proprii funcționează mereu. Pro înseamnă pur și simplu că nu trebuie să te înregistrezi la serviciile separate.",
+    "a7": "Da. O copie auto-găzduită sau aplicația desktop se execută pe propriile tale chei fără plan de la noi, inclusiv IA proprie: OpenRouter, un Ollama local, sau pe o copie auto-găzduită orice punct final compatibil cu OpenAI, cum ar fi propriul tău API OpenAI. Pe worldmonitor.app, Pro înseamnă că nu trebuie să te înregistrezi pentru servicii separate.",
     "q8": "Ce este MCP?",
     "a8": "MCP permite agenților AI — Claude, GPT, LLM-uri personalizate — să folosească World Monitor ca instrument, interogând serviciile înregistrate. Inclus în Pro. Enterprise adaugă servere MCP private și implementări personalizate.",
     "q9": "Pot construi propriile panouri?",
@@ -218,7 +218,9 @@
     "q12": "Care este rata de refresh?",
     "a12": "Pro reîmprospătează cotațiile de piață la fiecare 30 de secunde. Celelalte date urmează cadența sursei lor. Free rămâne la cadența standard a sursei.",
     "q13": "Unde ajung datele mele?",
-    "a13": "Canalele de notificare sunt criptate AES-256 în repaus. Digesturile nu părăsesc niciodată pipeline-ul nostru neredactate."
+    "a13": "Canalele de notificare sunt criptate AES-256 în repaus. Digesturile nu părăsesc niciodată pipeline-ul nostru neredactate.",
+    "q14": "Plătesc deja pentru ChatGPT sau Claude. Ce adaugă Pro?",
+    "a14": "Datele pe care modelul tău nu le are. Pro îți oferă feed-uri live, monitorizare de nave și aeronave, date de piețe și conflicte, corelate și notate, plus alerte și istoric în care se poate căuta. Conectează propria ta ChatGPT sau Claude prin MCP și funcționează pe acele date. Preferi să rulezi totul pe propriile tale chei? Auto-găzduiești World Monitor gratuit."
   },
   "finalCta": {
     "title": "Cum încep cu Pro sau vorbesc cu echipa comercială?",
@@ -258,8 +260,9 @@
           "Panouri de bază ale tabloului de bord",
           "Flux de știri global",
           "Alerte pentru cutremure și vreme",
-          "Vizualizare hartă de bază",
-          "3 file de tablou de bord"
+          "Toate straturile hărții, cu excepția Resilience",
+          "3 file de tablou de bord",
+          "Open source: auto-găzduiești gratuit cu propriile tale chei AI"
         ],
         "cta": "Începeți"
       },
@@ -272,7 +275,7 @@
           "Memorie Intel — căutare istorică, cronologii și evenimente similare",
           "Divergență metale fizice, concentrație minerale și date datorii suverane",
           "Digest AI programat + motor reguli de alertare",
-          "Acces MCP + SDK pentru Claude Desktop și alți clienți AI (50 apeluri/zi)",
+          "Date World Monitor live în ChatGPT, Claude Desktop și alți clienți AI (MCP, 50 apeluri/zi)",
           "Widgeturi personalizate și 10 dashboard-uri (vs 3)",
           "Cheie desktop pentru aplicația desktop (2 chei)"
         ],
@@ -338,7 +341,7 @@
           "Utilizați pentru lucrări cu clienți, instrumente interne și rapoarte",
           "Export de date — rapoarte CSV, JSON și PDF",
           "25 de tablouri de bord personalizate (vs 10)",
-          "MCP + SDK: 250 apeluri/zi (vs 50)",
+          "Date live în clienții tăi AI: 250 apeluri MCP/zi (vs 50)",
           "Cheie desktop pentru aplicația desktop (3 chei)",
           "Suport prioritar",
           "Schițe de evaluare a riscului de călătorie în tabloul de bord și prin MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Anulează oricând. Anulează înainte ca primul an să se încheie și nu vei mai fi taxat.",
       "annualNoteShort": "{{perMonth}}/lună, facturare anuală. Apoi {{listPrice}}/an.",
       "annualNoteShortYearlyOnly": "Apoi {{listPrice}}/an."
+    },
+    "selfHost": {
+      "title": "Rulează-l singur, gratuit",
+      "body": "World Monitor este open source (AGPL-3.0). Găzduiește dashboard-ul gratuit pe propriul server și conectează propria ta IA: API-ul tău OpenAI, OpenRouter, un Ollama local sau orice punct final compatibil cu OpenAI. Nu este nevoie de cont sau plan. Funcțiile Pro servite din cloud-ul nostru necesită încă o cheie Pro desktop.",
+      "link": "Ghid auto-găzduire"
     }
   },
   "welcome": {
@@ -408,7 +416,7 @@
       "trustUsers": "2M+ utilizatori",
       "trustOpenSource": "Sursă deschisă · AGPL-3.0",
       "screenshotAlt": "Tabloul de bord de inteligență live World Monitor — hartă globală cu straturi de conflict, transport și piață",
-      "plateNote": "Capturat din harta în direct — faceți clic pentru a o deschide",
+      "plateNote": "Instantaneu al tabloului de bord — deschideți harta în direct",
       "trustBuild": "Construiți pe ea:",
       "positioningLink": "World Monitor nu este un Palantir open-source",
       "asOf": "Din {{date}}",
@@ -423,7 +431,7 @@
       "subtitle": "Patru din peste o sută de semnale pe care World Monitor le monitorizează în permanență.",
       "liveBadge": "Live",
       "pulseBadge": "Puls publicat {{date}}",
-      "refreshNote": "Activează JavaScript pentru a reîncărca — pulsul publicat mai sus rămâne disponibil și fără el.",
+      "refreshNote": "Activează JavaScript pentru a reîmprospăta — pulsul World Monitor publicat rămâne disponibil fără el.",
       "cardHeadlines": "Semnale de top",
       "cardCii": "Indicele de instabilitate",
       "ciiNote": "12 semnale fuzionate pe țară",
@@ -522,7 +530,7 @@
     "depth": {
       "eyebrow": "Sub capotă",
       "title": "Cât de detaliat este modelul de date World Monitor?",
-      "sub": "Fiecare cifră de mai jos este în direct în tabloul de bord astazi — nu o hartă de drum.",
+      "sub": "Fiecare număr din modelul de date World Monitor este live în dashboard astăzi — nu o foaie de parcurs.",
       "s1l": "Tipuri de straturi pe hartă",
       "s2l": "Fluxuri de știri și OSINT",
       "s3l": "Furnizori atribuiți",
@@ -557,7 +565,7 @@
     "agents": {
       "eyebrow": "Pentru constructori și agenți AI",
       "title": "Cum construiesc pe World Monitor din propriul meu stack?",
-      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Accesul MCP vine cu Pro, de la ${{proMonthlyPrice}}/lună.",
+      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
       "b1": "{{mcpTools}} instrumente MCP — scoruri de risc, puncte vulnerabile, conflicte, piețe, scurte rapoarte",
       "b2": "REST API documentat — o specificație OpenAPI 3.1, o cheie",
       "b3": "SDK-uri oficiale pe npm, PyPI, RubyGems și Go — fără dependințe, MCP-first",
@@ -588,7 +596,7 @@
       "freeF3": "Puncte critice, cabluri, analiză în cascadă",
       "freeF4": "Pipeline de alerte breaking și liste de monitorizare",
       "proTitle": "Planul Pro",
-      "proDesc": "Acționează. Stratul decizional folosit în momentele de mai sus:",
+      "proDesc": "Acționați pe baza semnalelor live cu World Monitor Pro:",
       "proF1": "WM Analyst — chat pe serviciile live, cu citări",
       "proF2": "Scenario engine & Route Explorer — simulează perturbații înainte ca acestea să se producă",
       "proF3": "Digest AI personal — zilnic, de două ori pe zi sau săptămânal, pe Slack, Telegram sau email",
@@ -602,7 +610,7 @@
       "eyebrow": "Fără surprize",
       "title": "Care sunt întrebările frecvente despre World Monitor?",
       "q1": "Este World Monitor cu adevărat gratuit?",
-      "a1": "Da. Harta live costă 0$ fără înregistrare și fără trial: {{mapLayers}} tipuri de straturi de hartă, toate cu excepția Resilience, plus feed-uri curate, scurte informative pe țări, alerte breaking și suprafețe de monitorizare. Pro plătește pentru feed-uri: adaugă WM Analyst, motorul de scenarii, Route Explorer, digest-uri programate, acces MCP pentru clienți AI și stratul de hartă Resilience. Fără reclame și fără cont înseamnă că nu există date de utilizator de vândut.",
+      "a1": "Da. Harta live costă 0$ fără înregistrare și fără trial: {{mapLayers}} tipuri de straturi de hartă, toate cu excepția Resilience, plus feed-uri curate, scurte informative pe țări, alerte breaking și suprafețe de monitorizare. Pro plătește pentru feed-uri: adaugă WM Analyst, motorul de scenarii, Route Explorer, digest-uri programate, acces MCP cu limite mai mari pentru clienți AI (un cont gratuit primește până la 5 apeluri din cache pe zi) și stratul de hartă Resilience. Fără reclame și fără cont înseamnă că nu există date de utilizator de vândut.",
       "q2": "Ce este un tablou de bord de informații globale?",
       "a2": "O viziune live unică care fuzionează semnale pe care majoritatea instrumentelor le păstrează separate: evenimente de conflict, urmărirea navelor și aeronavelor, puncte de strângulare maritimă, sateliți, cabluri subsalinie, conducte, piețe și amenințări cibernetice — pe o hartă mondială în timp real, cu scoruri AI și rezumate în partea de sus. World Monitor este una gratuită.",
       "q3": "De unde provin datele?",
@@ -628,8 +636,8 @@
       "a12": "World Monitor este o opțiune gratuită și open source: transmite {{feeds}} fluxuri de știri și OSINT de la {{providers}} furnizori identificați pe o singură hartă live a lumii cu {{mapLayers}} tipuri de straturi de hartă, acoperind geopolitică, piețe, transport maritim, aviație și securitate cibernetică. Le corelează astfel încât perturbările care coincid să iasă la iveală înainte să ajungă în titluri. Pentru a o compara cu alte instrumente, consultați worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Cum încep să monitorizez harta lumii?",
-      "subtitle": "Deschide worldmonitor.app/dashboard în orice browser pentru $0, fără cont: {{mapLayers}} tipuri de straturi de hartă, fiecare cu excepția Resilience gratuit pentru activare. Dă clic pe orice țară pentru brieful ei, sau apasă ⌘K / Ctrl-K pentru paleta de comenzi. Harta a continuat să se actualizeze în timp ce ai citit această pagină.",
+      "title": "Harta mondială nu te așteaptă.",
+      "subtitle": "În timp ce citești această pagină, aceasta a continuat să se miște — strâmtori, zone critice, piețe, feed-uri curate. Unul din ele va fi prima pagină de mâine.",
       "button": "Găsește-l primul",
       "note": "Gratuit · Fără înregistrare · Se încarcă în secunde",
       "secondary": "Sau vezi planuri Pro →"
@@ -660,7 +668,7 @@
     "eyebrow": "Jurnal transport maritim",
     "title": "Ce e nou în World Monitor",
     "subtitle": "Funcții noi din ultimele 30 de zile — corecții și lucrări de infrastructură nu incluse.",
-    "proTag": "PRO",
+    "proTag": "Pro",
     "m1": "Perspectiva media — cum relatează presa din fiecare țară despre orice țară, pentru agenți AI și API",
     "m2": "Niveluri strategice ale apei — niveluri măsurate prin lidar din satelit pentru 50 de lacuri de acumulare și lacuri naturale, pe hartă și pentru agenți AI",
     "m3": "Numărul surselor care confirmă în alerte, rezumate și ferestrele hărții, plus o pagină publică /trust",

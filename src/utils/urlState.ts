@@ -19,6 +19,7 @@ export interface ParsedMapUrlState {
   country?: string;
   expanded?: boolean;
   chokepoint?: string;
+  investigation?: string;
 }
 
 /**
@@ -110,6 +111,11 @@ export function parseMapUrlState(
     ? chokepointParam.trim().toLowerCase()
     : undefined;
 
+  const investigationParam = params.get('investigation');
+  const investigation = investigationParam && /^[a-z0-9][a-z0-9_-]{2,127}$/i.test(investigationParam.trim())
+    ? investigationParam.trim().toLowerCase()
+    : undefined;
+
   const layersParam = params.get('layers');
   let layers: MapLayers | undefined;
   if (layersParam !== null) {
@@ -146,6 +152,7 @@ export function parseMapUrlState(
     country,
     expanded,
     chokepoint,
+    investigation,
   };
 }
 
@@ -160,6 +167,7 @@ export function buildMapUrl(
     country?: string;
     expanded?: boolean;
     chokepoint?: string;
+    investigation?: string;
   }
 ): string {
   let url: URL;
@@ -193,6 +201,10 @@ export function buildMapUrl(
 
   if (state.chokepoint) {
     params.set('chokepoint', state.chokepoint);
+  }
+
+  if (state.investigation) {
+    params.set('investigation', state.investigation);
   }
 
   url.search = params.toString();

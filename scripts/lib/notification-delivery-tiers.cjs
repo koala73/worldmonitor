@@ -16,7 +16,7 @@
  *    events, a member country of its region). A rule with no countries gets
  *    none, and an event with no resolvable country goes nowhere.
  *  - opt_in: the type's own scope decides (tickers, chokepoints, watched
- *    sites, reservoirs); country scope does not apply.
+ *    sites, reservoirs, intelligence findings); country scope does not apply.
  *
  * An event type missing from the table is local, so a new publisher cannot
  * broadcast worldwide by default; tests/notification-delivery-tiers.test.mjs
@@ -62,6 +62,8 @@ const EVENT_TIERS = Object.freeze({
   orbital_imaging_window: TIER_OPT_IN,
   orbital_site_change: TIER_OPT_IN,
   reservoir_level_alert: TIER_OPT_IN,
+  intelligence_finding: TIER_OPT_IN,
+  investigation_tripwire_triggered: TIER_OPT_IN,
 });
 
 // Template-literal types (china-decision-alerts.mjs `china_${domain}_decision_signal`).

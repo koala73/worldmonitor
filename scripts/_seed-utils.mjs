@@ -261,8 +261,8 @@ export const SHARED_FX_FALLBACKS = {
   HUF: 0.0028, RON: 0.2200, PHP: 0.0173, VND: 0.000040, MYR: 0.2250,
   PKR: 0.0036, ILS: 0.2750, ARS: 0.00084, COP: 0.000240, CLP: 0.00108,
   UAH: 0.0240, NGN: 0.00062, KES: 0.0077,
-  // Fuel-price countries (#10051); XOF is pegged at 655.957 per EUR.
-  ZMW: 0.0495, GHS: 0.0860, XOF: 0.00165, UYU: 0.0249,
+  // Fuel-price countries (#10051, #11559); XOF is pegged at 655.957 per EUR.
+  ZMW: 0.0495, GHS: 0.0860, XOF: 0.00165, UYU: 0.0249, PEN: 0.2670,
   AED: 0.2723, SAR: 0.2666, QAR: 0.2747, KWD: 3.2520,
   BHD: 2.6525, OMR: 2.5974, JOD: 1.4104, EGP: 0.0192, LBP: 0.0000112,
 };
@@ -1006,14 +1006,12 @@ async function readSeedMetaAgeMin(metaKey) {
 export const PUBLISH_BLOCKED_EXIT_CODE = 76;
 
 // Cap upstream Retry-After hints so a stuck/abusive header can't park the
-// bundle past its section timeoutMs. Mirrors _yahoo-fetch.mjs convention.
-const MAX_RETRY_AFTER_MS = 60_000;
+// bundle past its section timeoutMs.
+export const MAX_RETRY_AFTER_MS = 60_000;
 
 /**
  * Parse `Retry-After` header value (seconds OR HTTP-date). Returns null
  * when missing/unparseable so callers can fall back to default backoff.
- * Duplicates exist in _yahoo-fetch / _gdelt-fetch / _open-meteo-archive —
- * those predate this helper; consolidating them is a separate refactor.
  */
 export function parseRetryAfterMs(value) {
   const parsed = parseRetryAfterUncappedMs(value);
@@ -1039,6 +1037,12 @@ function parseRetryAfterUncappedMs(value) {
   const retryAt = Date.parse(value);
   if (Number.isFinite(retryAt)) return Math.max(retryAt - Date.now(), 1000);
   return null;
+}
+
+/** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
+export function retryAfterExceedsCap(value) {
+  const retryAfterMs = parseRetryAfterUncappedMs(value);
+  return retryAfterMs != null && retryAfterMs > MAX_RETRY_AFTER_MS;
 }
 
 export async function withRetry(fn, maxRetries = 3, delayMs = 1000) {

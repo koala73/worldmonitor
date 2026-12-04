@@ -232,8 +232,20 @@ export class MapContainer {
   private rendererInitToken = 0;
   private viewportActionToken = 0;
   private humanViewportInteractionToken = 0;
+  private mapSurfaceGestureToken = 0;
+  private surfacePointerStart: { x: number; y: number } | null = null;
   private readonly invalidateViewportAuthority = (): void => {
     this.markHumanViewportInteraction();
+  };
+  private readonly trackSurfacePointerDown = (event: PointerEvent): void => {
+    this.surfacePointerStart = (event.target as Element | null)?.tagName === 'CANVAS'
+      ? { x: event.clientX, y: event.clientY }
+      : null;
+  };
+  private readonly trackSurfacePointerUp = (event: PointerEvent): void => {
+    const start = this.surfacePointerStart;
+    this.surfacePointerStart = null;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) this.mapSurfaceGestureToken += 1;
   };
   private rendererReady = false;
   private rendererInitError: Error | null = null;
@@ -364,6 +376,9 @@ export class MapContainer {
     this.container.addEventListener('wheel', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('touchstart', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.addEventListener('pointerdown', this.trackSurfacePointerDown, { passive: true });
+    this.container.addEventListener('pointerup', this.trackSurfacePointerUp, { passive: true });
+    this.container.addEventListener('pointercancel', this.trackSurfacePointerUp, { passive: true });
 
     if (this.initialState.layers) {
       const layers = sanitizeResilienceScoreForRenderer(this.initialState.layers, this.useDeckGL);
@@ -463,6 +478,11 @@ export class MapContainer {
 
   private hasActiveRenderer(): boolean {
     return Boolean(this.globeMap || this.deckGLMap || this.svgMap);
+  }
+
+  /** True while the last renderer initialization ended without any loaded renderer. */
+  public hasRendererFailed(): boolean {
+    return this.rendererInitError !== null && !this.hasActiveRenderer();
   }
 
   private isChokepointRendererReady(): boolean {
@@ -729,7 +749,8 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken);
+    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
   }
 
   private handleDeckGLRuntimeFailure(token: number, error: unknown): void {
@@ -748,22 +769,30 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken).catch((error: unknown) => {
-      if (!this.isCurrentRendererInit(fallbackToken)) return;
-      this.rendererInitError = error instanceof Error ? error : new Error(String(error));
-      console.warn('[MapContainer] SVG fallback initialization failed', this.rendererInitError);
-      try {
-        this.svgMap?.destroy();
-      } catch (destroyError) {
-        console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
-      }
-      this.svgMap = null;
-      this.prepareRendererDom('svg-mode');
-      this.container.textContent = t('common.unavailable');
-      const waiters = Array.from(this.rendererReadyWaiters);
-      this.rendererReadyWaiters.clear();
-      for (const waiter of waiters) waiter.reject(this.rendererInitError);
-    });
+    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
+  }
+
+  /**
+   * The SVG map is the last renderer: when it cannot load (its chunk fetch
+   * failed), show the unavailable state and settle readiness callers instead
+   * of leaving the shell up and the rejection unhandled.
+   */
+  private failSvgRendererInit(token: number, error: unknown): void {
+    if (!this.isCurrentRendererInit(token)) return;
+    this.rendererInitError = error instanceof Error ? error : new Error(String(error));
+    console.warn('[MapContainer] SVG map initialization failed', this.rendererInitError);
+    try {
+      this.svgMap?.destroy();
+    } catch (destroyError) {
+      console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
+    }
+    this.svgMap = null;
+    this.prepareRendererDom('svg-mode');
+    this.container.textContent = t('common.unavailable');
+    const waiters = Array.from(this.rendererReadyWaiters);
+    this.rendererReadyWaiters.clear();
+    for (const waiter of waiters) waiter.reject(this.rendererInitError);
   }
 
   private async createDeckGLMap(token: number): Promise<void> {
@@ -810,6 +839,14 @@ export class MapContainer {
 
   private async init(): Promise<void> {
     const token = ++this.rendererInitToken;
+    try {
+      await this.initRenderer(token);
+    } catch (error) {
+      this.failSvgRendererInit(token, error);
+    }
+  }
+
+  private async initRenderer(token: number): Promise<void> {
     this.rendererInitError = null;
     this.rendererReady = false;
     this.showRendererShell(this.getPendingRendererKind());
@@ -1008,8 +1045,18 @@ export class MapContainer {
     return this.humanViewportInteractionToken;
   }
 
+  /** Counts drags across the map surface; taps and in-map control clicks leave it unchanged. */
+  public getMapSurfaceGestureToken(): number {
+    return this.mapSurfaceGestureToken;
+  }
+
   private markHumanViewportInteraction(): void {
     this.humanViewportInteractionToken += 1;
+  }
+
+  /** The latest programmatic move's token. Renderer settling and auto-rotation do not change it. */
+  public getViewportActionToken(): number {
+    return this.viewportActionToken;
   }
 
   /** False once a later programmatic move (search, panel link, agent) has superseded the one that returned `viewportActionToken`. */
@@ -1985,6 +2032,7 @@ export class MapContainer {
   }
 
   public fitCountry(code: string): void {
+    ++this.viewportActionToken;
     if (this.useGlobe) { this.globeMap?.fitCountry(code); return; }
     if (this.useDeckGL) {
       this.deckGLMap?.fitCountry(code);
@@ -2230,6 +2278,9 @@ export class MapContainer {
     this.container.removeEventListener('wheel', this.invalidateViewportAuthority);
     this.container.removeEventListener('touchstart', this.invalidateViewportAuthority);
     this.container.removeEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.removeEventListener('pointerdown', this.trackSurfacePointerDown);
+    this.container.removeEventListener('pointerup', this.trackSurfacePointerUp);
+    this.container.removeEventListener('pointercancel', this.trackSurfacePointerUp);
     this.rendererReady = false;
     const rendererReadyWaiters = Array.from(this.rendererReadyWaiters);
     this.rendererReadyWaiters.clear();

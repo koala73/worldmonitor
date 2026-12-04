@@ -13,7 +13,7 @@ const CANONICAL_KEY = 'resilience:recovery:import-hhi:v1';
 // Separate checkpoint key so partial writes cannot overwrite the canonical
 // key out of order. runSeed publishes the final authoritative snapshot at end.
 const CHECKPOINT_KEY = 'resilience:recovery:import-hhi:checkpoint:v1';
-const CACHE_TTL = 90 * 24 * 3600;
+const CACHE_TTL = 95 * 24 * 3600;
 const CHECKPOINT_TTL = 45 * 24 * 3600;
 // Resume TTL must outlive the bundle-runner freshness gate (intervalMs * 0.8
 // ≈ 24 days for a 30-day interval), otherwise consecutive partial runs cannot

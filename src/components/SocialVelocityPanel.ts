@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { fetchSocialVelocity, type SocialVelocityPost } from '@/services/social-velocity';
+import { semanticText } from '@/utils/theme-colors';
 
 function relativeTime(ms: number): string {
   if (!ms) return '';
@@ -14,10 +15,10 @@ function relativeTime(ms: number): string {
 }
 
 function velocityColor(score: number): string {
-  if (score >= 80) return '#e74c3c';
-  if (score >= 50) return '#e67e22';
-  if (score >= 25) return '#f1c40f';
-  return '#27ae60';
+  if (score >= 80) return 'var(--semantic-critical)';
+  if (score >= 50) return 'var(--semantic-high)';
+  if (score >= 25) return 'var(--semantic-elevated)';
+  return 'var(--semantic-normal)';
 }
 
 function formatScore(n: number): string {
@@ -66,21 +67,21 @@ export class SocialVelocityPanel extends Panel {
 
       return `<div style="border-bottom:1px solid var(--border);padding:8px 0">
         <div style="display:flex;gap:8px;align-items:flex-start">
-          <span style="flex-shrink:0;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:700;color:var(--text-dim);min-width:18px;text-align:right;margin-top:2px">${i + 1}</span>
+          <span style="flex-shrink:0;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--text-dim);min-width:18px;text-align:right;margin-top:2px">${i + 1}</span>
           <div style="flex:1;min-width:0">
-            <a href="${escapeHtml(sanitizeUrl(p.url))}" target="_blank" rel="noopener noreferrer" style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:500;color:var(--text);text-decoration:none;line-height:1.35;display:block">${escapeHtml(p.title)}</a>
+            <a href="${escapeHtml(sanitizeUrl(p.url))}" target="_blank" rel="noopener noreferrer" style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);text-decoration:none;line-height:1.35;display:block">${escapeHtml(p.title)}</a>
             <div style="display:flex;gap:8px;margin-top:4px;align-items:center;flex-wrap:wrap">
-              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.06);color:var(--text-dim)">r/${escapeHtml(p.subreddit)}</span>
-              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#9650; ${escapeHtml(formatScore(p.score))}</span>
-              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#128172; ${escapeHtml(formatScore(p.numComments))}</span>
-              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${ratio}% up</span>
-              ${age ? `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(age)}</span>` : ''}
+              <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 6px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-dim)">r/${escapeHtml(p.subreddit)}</span>
+              <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#9650; ${escapeHtml(formatScore(p.score))}</span>
+              <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#128172; ${escapeHtml(formatScore(p.numComments))}</span>
+              <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${ratio}% up</span>
+              ${age ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(age)}</span>` : ''}
             </div>
           </div>
           <div style="flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:2px">
-            <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${vColor}">${Math.round(p.velocityScore)}</span>
-            <div style="width:32px;height:3px;border-radius:2px;background:rgba(255,255,255,0.08)">
-              <div style="height:100%;width:${barWidth}%;max-width:100%;border-radius:2px;background:${vColor}"></div>
+            <span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(vColor)}">${Math.round(p.velocityScore)}</span>
+            <div style="width:32px;height:3px;border-radius:0;background:var(--overlay-medium)">
+              <div style="height:100%;width:${barWidth}%;max-width:100%;border-radius:0;background:${vColor}"></div>
             </div>
           </div>
         </div>
@@ -89,9 +90,9 @@ export class SocialVelocityPanel extends Panel {
 
     this.setSafeContent(unsafeRawHtml(`
       <div>
-        ${rows || '<div style="padding:16px;text-align:center;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">No signals</div>'}
+        ${rows || '<div style="padding:16px;text-align:center;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">No signals</div>'}
       </div>
-      <div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Reddit · velocity = net votes (log scale) × % upvoted × recency</div>
+      <div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Reddit · velocity = net votes (log scale) × % upvoted × recency</div>
     `, 'legacy Panel.setContent() migration'));
   }
 }

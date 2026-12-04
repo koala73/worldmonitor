@@ -58,14 +58,14 @@ export class DeductionPanel extends Panel {
         this.getLatestNews = getLatestNews;
 
         this.inputEl = h('textarea', {
-            className: 'deduction-input',
+            className: 'deduction-input panel-input',
             placeholder: 'E.g., What will possibly happen in the next 24 hours in Middle East?',
             required: true,
             rows: 3,
         }) as HTMLTextAreaElement;
 
         this.geoInputEl = h('textarea', {
-            className: 'deduction-geo-input',
+            className: 'deduction-geo-input panel-input',
             rows: 2,
             placeholder: 'Geographic or situation context (optional)...',
         }) as HTMLTextAreaElement;
@@ -112,7 +112,7 @@ export class DeductionPanel extends Panel {
             this.show();
 
             this.element.animate([
-                { backgroundColor: 'var(--overlay-heavy, rgba(255,255,255,.2))' },
+                { backgroundColor: 'var(--overlay-heavy)' },
                 { backgroundColor: 'transparent' }
             ], { duration: 800, easing: 'ease-out' });
 
@@ -210,7 +210,7 @@ export class DeductionPanel extends Panel {
                 labelEl.textContent = group.label;
                 if (timeMatch) {
                     const timeSpan = document.createElement('span');
-                    timeSpan.style.cssText = 'font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:400;text-transform:none;letter-spacing:0';
+                    timeSpan.style.cssText = 'font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:400;text-transform:none;letter-spacing:0';
                     timeSpan.textContent = timeMatch[1] ?? '';
                     labelEl.appendChild(timeSpan);
                 }

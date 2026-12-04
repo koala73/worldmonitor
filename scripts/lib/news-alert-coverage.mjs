@@ -1,7 +1,8 @@
 // Read by the notification worker only. The coverage history changes the
 // coverage line and nothing else; the rewrite check below can skip users who
 // already had an alert for the same development. Neither changes scoring or rules.
-import { NEWS_PUBLISHER_COVERAGE_PREFIX, newsPublisherCoverageKey } from '../shared/story-identity.js';
+import { NEWS_PUBLISHER_COVERAGE_PREFIX, newsPublisherCoverageKey, newsPublisherReprintsKey } from '../shared/story-identity.js';
+import { WIRE_FAMILIES } from '../shared/publisher-families.js';
 import storyKeys from './news-story-key.cjs';
 import coverageText from './corroboration-text.cjs';
 import { defaultRedisPipeline } from './_upstash-pipeline.mjs';
@@ -25,13 +26,22 @@ export async function refreshPublisherCounts(events, now = Date.now(), pipeline 
     reads.get(key).push(event);
   }
   if (!reads.size) return;
-  const commands = [...reads.keys()].map(key => ['ZRANGEBYSCORE', key, `(${now - DAY}`, now]);
+  // Each headline's families, then the families a wire-aware build folded
+  // into a wire there (#11434), which an edition without the wire wrote back.
+  // The record lives while builds keep carrying the wire, so it is read whole.
+  const keys = [...reads.keys()];
+  const commands = [
+    ...keys.map(key => ['ZRANGEBYSCORE', key, `(${now - DAY}`, now]),
+    ...keys.map(key => ['ZRANGEBYSCORE', newsPublisherReprintsKey(key), '-inf', '+inf']),
+  ];
   const rows = await pipeline(commands, { timeoutMs: 500 });
   let i = 0;
   for (const group of reads.values()) {
+    const reprints = rows?.[keys.length + i]?.result;
+    const folded = new Set(Array.isArray(reprints) ? reprints : []);
     const families = rows?.[i++]?.result;
     if (!Array.isArray(families) || !families.length) continue;
-    const historyCount = countRecordedPublisherFamilies(families);
+    const historyCount = countRecordedPublisherFamilies(families.filter(family => !folded.has(family)));
     // The producer's count spans every wording of the story; the history spans
     // this one headline across builds. Neither contains the other, so keep the
     // larger: one family on this wording must not relabel a covered story.
@@ -189,12 +199,36 @@ const hoursAgo = (at, now) => {
   return h < 1 ? 'under an hour earlier' : `${h} hour${h === 1 ? '' : 's'} earlier`;
 };
 
+// A closing "as Moscow claims to capture village" made the judge call a repeated
+// death toll new, since its prompt calls any separate event new (2026-11-29).
+// Each prompt wording tried against that moved verdicts on unrelated headlines,
+// so the judge is not shown the clause. Only an unnamed village at the end of a
+// headline that still states a death count is dropped. Only a capitalised publisher
+// name may follow it, and that name stays.
+const UNNAMED_VILLAGE_CLAIM = /\s+(?:as|while)\s+(?:Moscow|Russia|Kyiv|Ukraine)\s+(?:claims\s+(?:the\s+)?(?:capture|seizure)\s+of|(?:claims|says)\s+(?:to\s+(?:have\s+)?(?:captured?|seized?|taken?)|(?:it|its\s+forces)\s+(?:(?:has|have)\s+)?(?:captured|seized|took|taken)))\s+(?:(?:a|another)\s+)?(?:new\s+)?village\b/i;
+const PUBLISHER_SUFFIX = /^\s+[-|\u2013]\s+\p{Lu}[\p{L}\p{N}.'&]*(?:\s+(?:(?:of|the|and)\s+)?\p{Lu}[\p{L}\p{N}.'&]*){0,5}$/u;
+// A death word is not enough: "No one killed" has one. "one" is not a count
+// here, because it is also how a headline says nobody died.
+const DEATH_COUNT = '(?:[1-9][\\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozens|scores)';
+const STATED_DEATH_TOLL = new RegExp(`\\b(?:kill(?:s|ed|ing)?\\s+(?:(?:at\\s+least|more\\s+than|over)\\s+)?${DEATH_COUNT}\\b|${DEATH_COUNT}\\s+(?:(?:people|civilians|others)\\s+)?(?:(?:are|were|have\\s+been)\\s+)?(?:killed|dead|dies?|died)\\b)`, 'i');
+
+/** The new headline as the repeat judge is shown it. */
+export function judgedHeadline(title) {
+  const text = promptTitle(title);
+  const claim = UNNAMED_VILLAGE_CLAIM.exec(text);
+  if (!claim) return text;
+  const after = text.slice(claim.index + claim[0].length);
+  if (after && !PUBLISHER_SUFFIX.test(after)) return text;
+  const rest = text.slice(0, claim.index) + after;
+  return STATED_DEATH_TOLL.test(rest) ? rest : text;
+}
+
 /** The judge's prompt for a new headline and its ranked candidates. */
 export function rewriteJudgePrompt(title, candidates, now = Date.now()) {
   const earlier = candidates
     .map((c, i) => `${i + 1}. ${Number.isFinite(c.at) ? `(${hoursAgo(c.at, now)}) ` : ''}${promptTitle(c.title)}`)
     .join('\n');
-  return `EARLIER:\n${earlier}\n\nNEW:\n${promptTitle(title)}`;
+  return `EARLIER:\n${earlier}\n\nNEW:\n${judgedHeadline(title)}`;
 }
 
 /**
@@ -215,7 +249,8 @@ export function parseRewriteVerdict(text, candidateCount) {
 /** The production judge call; tests/helpers/record-alert-replay-matches.mts records its replies. */
 export async function defaultRewriteJudge(systemPrompt, userPrompt, { deadlineAt } = {}) {
   const { default: chain } = await import('./llm-chain.cjs');
-  return chain.callLLM(systemPrompt, userPrompt, {
+  let cutAtDeadline = false;
+  const reply = await chain.callLLM(systemPrompt, userPrompt, {
     maxTokens: JUDGE_MAX_TOKENS, temperature: 0, timeoutMs: JUDGE_TIMEOUT_MS,
     // A failed OpenRouter call (402, 5xx) returns at once, which leaves the
     // direct call most of the check's 10 s deadline. Past the deadline no
@@ -224,7 +259,12 @@ export async function defaultRewriteJudge(systemPrompt, userPrompt, { deadlineAt
     allowedProviders: ['openrouter', 'anthropic'],
     modelOverrides: { openrouter: REWRITE_JUDGE_MODEL, anthropic: REWRITE_JUDGE_DIRECT_MODEL },
     extraBody: JUDGE_REQUEST, jsonSchema: VERDICT_SCHEMA, stage: 'news-alert-rewrite',
+    onAttempt: ({ reason }) => { if (reason === 'deadline') cutAtDeadline = true; },
   });
+  // The chain can stop at the deadline a moment before Date.now() reaches it,
+  // so the check's clock comparison would call this empty reply the judge's.
+  if (reply == null && cutAtDeadline) throw new Error('deadline');
+  return reply;
 }
 
 /**
@@ -344,26 +384,71 @@ export async function usersAlertedFor(anchorIds, userIds, { now = Date.now(), pi
   }
 }
 
+// One script, so the copy filters against the records as they are when it
+// writes: a digest build that folds a reprint between a read and a write
+// would otherwise have the merge copy it back. Only members in the readers'
+// window are copied. A wire copied in renews the target's record, which must
+// outlive the wire sighting it excludes. The target's record is never
+// cleared: a family it holds counts there only through a reprint, so it
+// stays folded there even when it wrote the other wording itself.
+// KEYS: anchor coverage, own coverage, anchor reprints, own reprints.
+// ARGV: window start (exclusive), now, coverage TTL in seconds, then the wire families.
+export const MERGE_STORY_COVERAGE_SCRIPT = `
+local unpack = unpack or table.unpack
+local function live(source, reprints)
+  local rows = redis.call('ZRANGEBYSCORE', source, '(' .. ARGV[1], ARGV[2], 'WITHSCORES')
+  local copied = {}
+  for i = 1, #rows, 2 do
+    if not redis.call('ZSCORE', reprints, rows[i]) then
+      copied[#copied + 1] = rows[i + 1]
+      copied[#copied + 1] = rows[i]
+    end
+  end
+  return copied
+end
+local wires = {}
+for i = 4, #ARGV do wires[ARGV[i]] = true end
+local function put(target, reprints, copied)
+  if #copied == 0 then return end
+  redis.call('ZADD', target, 'GT', unpack(copied))
+  for i = 2, #copied, 2 do
+    if wires[copied[i]] then
+      redis.call('EXPIRE', reprints, ARGV[3])
+      return
+    end
+  end
+end
+local toAnchor = live(KEYS[2], KEYS[4])
+local toOwn = live(KEYS[1], KEYS[3])
+put(KEYS[1], KEYS[3], toAnchor)
+put(KEYS[2], KEYS[4], toOwn)
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+redis.call('EXPIRE', KEYS[2], ARGV[3])
+return (#toAnchor + #toOwn) / 2
+`;
+
 /**
  * One story told in two wordings: give each wording's publisher history the
  * union of both, so the coverage line counts every outlet that carried it.
  * Members are publisher families scored by when they were last seen (the
- * digest writes them with ZADD GT), so MAX keeps the latest sighting and the
- * reader's 24-hour window still applies. Best effort.
+ * digest writes them with ZADD GT), so the copy keeps the latest sighting and
+ * the reader's 24-hour window still applies. Each wording's reprint record
+ * stays on its own key (#11434): a family the digest folded into the wire on
+ * one wording is not copied to the other, and stays folded on its own. An
+ * outlet that also wrote the other wording counts there, from its own
+ * sighting. Best effort.
  */
-export async function mergeStoryCoverage(event, anchorId, pipeline = defaultRedisPipeline) {
+export async function mergeStoryCoverage(event, anchorId, pipeline = defaultRedisPipeline, now = Date.now()) {
   const own = rewriteCheckApplies(event) ? newsPublisherCoverageKey(event.payload.title) : '';
   if (!own || typeof anchorId !== 'string' || !anchorId.startsWith(`${event.variant}:`)) return false;
   const anchor = `${NEWS_PUBLISHER_COVERAGE_PREFIX}${anchorId.slice(event.variant.length + 1)}`;
   if (anchor === own) return false;
+  const keys = [anchor, own, newsPublisherReprintsKey(anchor), newsPublisherReprintsKey(own)];
   try {
     const rows = await pipeline([
-      ['ZUNIONSTORE', anchor, 2, anchor, own, 'AGGREGATE', 'MAX'],
-      ['ZUNIONSTORE', own, 2, anchor, own, 'AGGREGATE', 'MAX'],
-      ['EXPIRE', anchor, DAY / 1000],
-      ['EXPIRE', own, DAY / 1000],
+      ['EVAL', MERGE_STORY_COVERAGE_SCRIPT, keys.length, ...keys, now - DAY, now, DAY / 1000, ...WIRE_FAMILIES],
     ], { timeoutMs: 1_000 });
-    return Array.isArray(rows) && rows.every(row => row && !row.error);
+    return Array.isArray(rows) && rows.length === 1 && !!rows[0] && !rows[0].error;
   } catch {
     return false;
   }

@@ -6,7 +6,7 @@ const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { Resend } = require('resend');
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
 const { buildAlertEmailHtml, buildHeldAlertsEmailHtml, buildWelcomeEmailHtml } = require('./lib/notification-email-html.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
 const { decrypt } = require('./lib/crypto.cjs');
@@ -44,6 +44,9 @@ const {
 const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { ORBITAL_SITE_EVENT_TYPES } = require('./lib/orbital-site-alerts.cjs');
 const { RESERVOIR_ALERT_EVENT_TYPE, reservoirAlertDecision } = require('./lib/reservoir-level-alerts.cjs');
+// Mirrors INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts.
+const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
+const { buildTripwireAlertContent, fetchTripwireSubscribers } = require('./lib/investigation-tripwire-relay.cjs');
 const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
 const {
   parseSuppressionEntries,
@@ -671,7 +674,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
-      body: JSON.stringify({ userId, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
+      body: JSON.stringify({ userId, forAlerts: true, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
       signal: AbortSignal.timeout(10000),
     });
     if (chRes.ok) channels = await chRes.json();
@@ -742,7 +745,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
         const unsubscribeUrl = unsubscribeUrlFor(ch, 'alerts');
         const html = buildHeldAlertsEmailHtml(heldEmailItems(events));
         const batchKey = createHash('sha256').update(JSON.stringify([userId, variant, ch.email, subject, text, html, unsubscribeUrl])).digest('hex');
-        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html);
+        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html, engagementTagsFor(ch, 'digest'));
       }
       else if (ch.channelType === 'webhook' && ch.webhookEnvelope) ok = await sendWebhook(userId, ch.webhookEnvelope, {
         eventType: 'quiet_hours_batch',
@@ -1072,7 +1075,7 @@ function heldEmailItems(events) {
 
 /** The shaped fields every rich sink (Teams card, email) lays out for a realtime event. */
 function alertFieldsForEvent(event, impact, channel) {
-  const rawCountry = event.payload?.countryCode ?? event.payload?.country ?? event.country;
+  const rawCountry = event.payload?.countryCode ?? event.payload?.primaryCountryCode ?? event.payload?.country ?? event.country;
   return {
     title: formatEventTitle(event),
     severity: event.severity ?? 'high',
@@ -1093,7 +1096,7 @@ function alertFieldsForEvent(event, impact, channel) {
  * `text` stays as the plain-text part. The footer of the HTML always gets a
  * visible unsubscribe link, or a Settings link when there is no one-click URL.
  */
-async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html) {
+async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html, tags = undefined) {
   const payload = { from: RESEND_FROM, to: email, subject, text };
   if (unsubscribeUrl !== undefined) {
     payload.text = appendUnsubscribeText(text, unsubscribeUrl, 'Unsubscribe from alert emails');
@@ -1102,6 +1105,7 @@ async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, h
   if (typeof html === 'string' && html) {
     payload.html = injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from alert emails');
   }
+  if (tags) payload.tags = tags;
   const result = await sendResendEmail(resend, payload, { logPrefix: '[relay]', idempotencyKey });
   return result.ok;
 }
@@ -1382,6 +1386,8 @@ function normalizeEventCountryCode(raw) {
 //    (eventMatchesOrbitalSiteScope) and opt-in only.
 //  - reservoir_level_alert: scoped by the rule's own reservoir list and
 //    threshold (eventMatchesReservoirScope) and opt-in only.
+//  - intelligence_finding: a correlation finding the rule opted into; it is
+//    raised once for everyone, and its country, when known, is metadata only.
 const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'rss_alert',
   'keyword_spike',
@@ -1391,6 +1397,7 @@ const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'chokepoint_disruption',
   ...ORBITAL_SITE_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function isPermissiveUnattributedEvent(event) {
@@ -1546,6 +1553,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   ...ORBITAL_SITE_EVENT_TYPES,
   // Same opt-in contract: the rule lists the type, its reservoirs and its criterion.
   RESERVOIR_ALERT_EVENT_TYPE,
+  // The "Intelligence findings" row: only rules that list the type receive findings.
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1625,7 +1634,8 @@ function webPushTagFor(event, userId) {
   const subject = event?.eventType === CHOKEPOINT_DISRUPTION_EVENT_TYPE ? event?.payload?.chokepointId
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
-        : null;
+        : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
+          : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;
@@ -2006,7 +2016,9 @@ const IMPORTANCE_SCORE_MIN = Number(process.env.IMPORTANCE_SCORE_MIN ?? 40);
 // backward-compat reading but is no longer written. See
 // docs/internal/scoringDiagnostic.md §5 and §9 Step 4.
 const SHADOW_SCORE_LOG_KEY = 'shadow:score-log:v5';
-const SHADOW_LOG_TTL = 7 * 24 * 3600; // 7 days
+// 8 days: the weekly alert-quality readout reads a 7-day window ending 15
+// minutes back, so a 7-day prune would drop its oldest rows before read time.
+const SHADOW_LOG_TTL = 8 * 24 * 3600;
 
 // Score-log write; reports failures and never throws. Activation depends on
 // v5 filling with clean data, so a silent write failure would leave operators
@@ -2356,9 +2368,252 @@ async function processEvent(event) {
   return withDeliveryReports(() => withSentAlertLog(() => processEventDelivery(event)));
 }
 
+async function processTripwireTriggeredEvent(event, deps = {}) {
+  // Queue events carrying userId were submitted via /api/notify (caller-controlled).
+  // Unlike deliverToRules (which enforces `other_user` per-user isolation), tripwire
+  // alerts fan out across investigation subscribers, so refuse any caller-submitted event.
+  if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+    return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+  }
+  const content = buildTripwireAlertContent(event);
+  if (!content.investigationId) return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+
+  let subscribers;
+  if (deps.subscribers !== undefined) {
+    subscribers = deps.subscribers;
+  } else {
+    const fetchSubscribersFn = deps.fetchTripwireSubscribers ?? fetchTripwireSubscribers;
+    try {
+      subscribers = await fetchSubscribersFn({
+        convexSiteUrl: CONVEX_SITE_URL,
+        relaySecret: RELAY_SECRET,
+        investigationId: content.investigationId,
+      });
+    } catch (err) {
+      const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+      await requeueFn(event, err, {
+        counterField: 'tripwireSubscribersFetchAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Failed to fetch tripwire subscribers for ${content.investigationId}`,
+        dropReason: 'tripwire-subscriber fetch failures',
+      });
+      return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0, requeued: true };
+    }
+  }
+  if (!Array.isArray(subscribers) || subscribers.length === 0) {
+    return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+  }
+
+  const getTierFn = deps.getUserTier ?? getUserTier;
+  const checkDedupFn = deps.checkDedup ?? checkDedup;
+  const releaseClaimFn = deps.releaseRealtimeClaim ?? releaseRealtimeClaim;
+  const holdEventFn = deps.holdEvent ?? holdEvent;
+  const resolveQuietFn = deps.resolveQuietAction ?? resolveQuietAction;
+  const sendEmailFn = deps.sendEmail ?? sendEmail;
+  const sendTelegramFn = deps.sendTelegram ?? sendTelegram;
+  const sendSlackFn = deps.sendSlack ?? sendSlack;
+  const sendDiscordFn = deps.sendDiscord ?? sendDiscord;
+  const sendTeamsFn = deps.sendTeams ?? sendTeams;
+  const sendWebhookFn = deps.sendWebhook ?? sendWebhook;
+  const sendWebPushFn = deps.sendWebPush ?? sendWebPush;
+  const eventSeverity = event?.severity ?? 'high';
+
+  let sent = 0;
+  let deduped = 0;
+  let skippedFree = 0;
+  let failed = 0;
+  let quietSuppressed = 0;
+  let quietHeld = 0;
+
+  for (const sub of subscribers) {
+    const userId = sub?.userId;
+    if (typeof userId !== 'string' || !userId) continue;
+    const tier = await getTierFn(userId);
+    if (tier < 1) {
+      skippedFree += 1;
+      continue;
+    }
+
+    if (sub.quietPolicy) {
+      const quietAction = resolveQuietFn(sub.quietPolicy, eventSeverity);
+      if (quietAction === 'suppress') {
+        quietSuppressed += 1;
+        continue;
+      }
+      if (quietAction === 'hold') {
+        const holdClaim = {
+          key: dedupKeyFor(userId, 'investigation_tripwire_triggered', content.subject, content.coalesceKey),
+          token: randomUUID(),
+          fallbackKey: `held:tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+        };
+        const heldDedupResult = await checkDedupFn(
+          userId,
+          'investigation_tripwire_triggered',
+          content.subject,
+          content.coalesceKey,
+          holdClaim.token,
+        );
+        const heldDecision = recordDedupOutcome(heldDedupResult, {
+          surface: 'notification-relay-held',
+          eventType: 'investigation_tripwire_triggered',
+          severity: eventSeverity,
+          fallbackKey: holdClaim.fallbackKey,
+          fallbackTtlSeconds: DEDUP_TTL_SECONDS,
+          emitTelemetry: ({ line }) => console.warn(line),
+        });
+        if (!heldDecision.shouldPublish) {
+          deduped += 1;
+          continue;
+        }
+        const heldVariant = sub.quietPolicy.variant ?? 'full';
+        const heldPayload = JSON.stringify({
+          ...event,
+          payload: {
+            ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+            url: content.warRoomUrl,
+            link: content.warRoomUrl,
+          },
+        });
+        let heldOk = false;
+        try {
+          heldOk = Boolean(await holdEventFn(userId, heldVariant, heldPayload));
+        } catch (err) {
+          console.warn(`[relay] Tripwire hold error for ${userId}:`, err instanceof Error ? err.message : String(err));
+        }
+        if (heldOk) {
+          quietHeld += 1;
+        } else {
+          await releaseClaimFn(heldDecision, holdClaim);
+          failed += 1;
+        }
+        continue;
+      }
+    }
+
+    const claim = {
+      key: dedupKeyFor(userId, 'investigation_tripwire_triggered', content.subject, content.coalesceKey),
+      token: randomUUID(),
+      fallbackKey: `tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+    };
+    const dedupResult = await checkDedupFn(
+      userId,
+      'investigation_tripwire_triggered',
+      content.subject,
+      content.coalesceKey,
+      claim.token,
+    );
+    const dedupDecision = recordDedupOutcome(dedupResult, {
+      surface: 'notification-relay-tripwire',
+      eventType: 'investigation_tripwire_triggered',
+      severity: eventSeverity,
+      fallbackKey: claim.fallbackKey,
+      fallbackTtlSeconds: DEDUP_TTL_SECONDS,
+      emitTelemetry: ({ line }) => console.warn(line),
+    });
+    if (!dedupDecision.shouldPublish) {
+      deduped += 1;
+      continue;
+    }
+
+    const channels = Array.isArray(sub.channels) ? sub.channels : [];
+    const deliveredChannels = [];
+    for (const ch of channels) {
+      if (!ch || !ch.verified) continue;
+      if (ch.channelType === 'email' && (sub.emailOptedOut === true || ch.emailOwnership !== 'verified_account')) continue;
+      if (ch.channelType === 'telegram' && ch.telegramOwnership !== 'verified_callback') continue;
+      try {
+        let ok = false;
+        if (ch.channelType === 'email' && ch.email) {
+          ok = await sendEmailFn(
+            ch.email,
+            content.subject,
+            content.text,
+            unsubscribeUrlFor(ch, 'alerts'),
+            `tripwire-${userId}-${content.coalesceKey}`,
+            content.html,
+            engagementTagsFor(ch, 'alert'),
+          );
+        } else if (ch.channelType === 'telegram' && ch.chatId) {
+          ok = await sendTelegramFn(userId, ch.chatId, content.text);
+        } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
+          ok = await sendSlackFn(userId, ch.webhookEnvelope, content.text, ch);
+        } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
+          ok = await sendDiscordFn(userId, ch.webhookEnvelope, content.text, 0, ch);
+        } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
+          ok = await sendTeamsFn(
+            userId,
+            ch.webhookEnvelope,
+            buildTeamsNoticePayload({ title: content.subject, lines: [content.text], link: content.warRoomUrl, linkTitle: 'Open War Room' }),
+            ch,
+          );
+        } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
+          ok = await sendWebhookFn(userId, ch.webhookEnvelope, {
+            eventType: 'investigation_tripwire_triggered',
+            severity: eventSeverity,
+            publishedAt: event?.publishedAt,
+            payload: {
+              ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+              investigationId: content.investigationId,
+              title: content.title,
+              condition: content.condition,
+              domain: content.domain,
+              countryCode: content.countryCode,
+              coalesceKey: content.coalesceKey,
+              warRoomUrl: content.warRoomUrl,
+            },
+          }, ch.webhookSecret, ch);
+        } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
+          ok = await sendWebPushFn(userId, ch, {
+            title: content.subject,
+            body: content.text,
+            url: content.warRoomUrl,
+            tag: `tripwire:${content.investigationId}`,
+            eventType: 'investigation_tripwire_triggered',
+          });
+        }
+        if (ok) deliveredChannels.push(ch.channelType);
+      } catch (err) {
+        console.warn(`[relay] Tripwire alert error for ${userId}/${ch?.channelType}:`, err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    if (deliveredChannels.length > 0) {
+      sent += 1;
+    } else {
+      failed += 1;
+      await releaseClaimFn(dedupDecision, claim);
+    }
+  }
+
+  let requeued = false;
+  if (failed > 0 && (deps.subscribers === undefined || typeof deps.requeueAfterFetchFailure === 'function')) {
+    const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+    requeued = await requeueFn(
+      event,
+      new Error(`${failed} subscriber tripwire delivery/hold failure(s)`),
+      {
+        counterField: 'tripwireDeliveryRetryAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Tripwire delivery had ${failed} failed subscriber(s) for ${content.investigationId}`,
+        dropReason: 'tripwire delivery failures',
+      },
+    );
+  }
+
+  return { matched: subscribers.length, sent, deduped, skippedFree, failed, quietSuppressed, quietHeld, requeued };
+}
+
 async function processEventDelivery(event) {
   if (event.eventType === 'channel_welcome') { await processWelcome(event); return; }
   if (event.eventType === 'flush_quiet_held') { await processFlushQuietHeld(event); return; }
+  if (event.eventType === 'investigation_tripwire_triggered') {
+    if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+      console.log('[relay] Dropped caller-submitted tripwire event');
+      return;
+    }
+    await processTripwireTriggeredEvent(event);
+    return;
+  }
   const eventLog = JSON.stringify({ eventType: event.eventType, severity: event.severity ?? 'high' })
     .replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
   console.log('[relay] Processing event:', eventLog);
@@ -2627,7 +2882,7 @@ async function deliverToRules(event, outcome) {
         } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
           sent = await sendTeams(rule.userId, ch.webhookEnvelope, buildTeamsAlertForEvent(event, impactText), ch);
         } else if (ch.channelType === 'email' && ch.email) {
-          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText));
+          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText), engagementTagsFor(ch, 'alert'));
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
           sent = await sendWebhook(rule.userId, ch.webhookEnvelope, shapeEventForWebhook(event), ch.webhookSecret, ch);
         } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
@@ -2834,4 +3089,5 @@ module.exports = {
   CHANNELS_FETCH_RETRY_MAX,
   RULES_FETCH_RETRY_MAX,
   EVENT_QUEUE_KEY,
+  processTripwireTriggeredEvent,
 };

@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "經濟與貿易",
     "panelCatHappyNews": "好訊息",
     "panelCatHappyPlanet": "地球與慈善",
-    "embed": "嵌入"
+    "embed": "嵌入",
+    "searchPlaceholder": "搜尋國家、主題、股票、面板…",
+    "searchMobilePlaceholder": "搜尋國家、主題…"
   },
   "panels": {
     "liveNews": "即時新聞",
@@ -456,6 +458,7 @@
     "etfFlows": "比特幣基金流入流出",
     "stablecoins": "穩定幣",
     "deduction": "推斷局勢",
+    "mediaPerspective": "媒體視角",
     "ucdpEvents": "UCDP衝突事件",
     "giving": "全球捐贈",
     "displacement": "難民與流離失所人口",
@@ -526,8 +529,7 @@
     "fx": "外匯匯率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "戰略水位",
-    "gridDisruptionClock": "美國各州電網停電時鐘",
-    "openwatchAlerts": "OpenWatch 警示"
+    "gridDisruptionClock": "美國各州電網停電時鐘"
   },
   "commands": {
     "prefixes": {
@@ -675,7 +677,12 @@
       "flightNotFound": "未找到 {{callsign}} 的即時位置",
       "addPanel": "新增",
       "sentAlerts": "傳送給您的警報",
-      "sentAlertTime": "傳送於 {{time}}"
+      "sentAlertTime": "傳送於 {{time}}",
+      "trySearching": "嘗試搜尋",
+      "searchAllIntel": "搜尋全部情報",
+      "countryBrief": "國家簡報",
+      "oilEnergy": "石油與能源",
+      "popularSearches": "熱門搜尋"
     },
     "signal": {
       "title": "情報發現",
@@ -1284,7 +1291,15 @@
         "conflict": "衝突區域",
         "diseaseAlert": "疾病警報",
         "diseaseWarning": "疾病預警",
-        "diseaseWatch": "疾病監測"
+        "diseaseWatch": "疾病監測",
+        "resilienceVeryLow": "韌性：極低",
+        "resilienceLow": "韌性：低",
+        "resilienceModerate": "韌性：中等",
+        "resilienceHigh": "韌性：高",
+        "resilienceVeryHigh": "韌性：極高",
+        "breakthrough": "突破",
+        "happyCountry": "幸福國家",
+        "instabilityScale": "不穩定程度"
       },
       "layerGuide": "圖層指南",
       "layerWarningTitle": "效能提示",
@@ -1356,7 +1371,20 @@
         "canadaAlerts": "加拿大警報",
         "notamAirspace": "NOTAM 空域限制",
         "no2Activity": "工業活動",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "輻射監測",
+        "aircraftEmergencies": "航空器緊急情況",
+        "resilienceScore": "國家韌性",
+        "sanctions": "制裁",
+        "miningSites": "礦場",
+        "processingPlants": "加工廠",
+        "commodityPorts": "大宗商品港口",
+        "webcams": "即時網路攝影機",
+        "diseaseOutbreaks": "疾病爆發",
+        "storageFacilities": "儲存設施",
+        "fuelShortages": "燃料短缺",
+        "liveTankers": "油輪即時位置",
+        "hormuzBypass": "霍爾木茲繞行與過駁"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1390,7 +1418,81 @@
         "lastMonth": "上月",
         "sourceUnhcrOdp": "來源：聯合國難民署業務資料門戶",
         "displaced": "人流離失所",
-        "sourceIdmc": "來源：IDMC"
+        "sourceIdmc": "來源：IDMC",
+        "forecastTrack": "預報軌跡",
+        "pastTrack": "過往軌跡",
+        "forecastCone": "預報不確定性範圍",
+        "notObservedFootprint": "非觀測風暴足跡",
+        "imdCyclone": "IMD氣旋",
+        "forecastWindRadii": "預報風速半徑 {{threshold}} kt",
+        "imdSource": "印度氣象部 · 非觀測足跡",
+        "vsBaseline": "相比基準值 {{delta}}",
+        "notamClosure": "NOTAM關閉",
+        "noNo2Region": "無NO2活動監測區域",
+        "plantTypes": {
+          "smelter": "冶煉廠",
+          "refinery": "精煉廠",
+          "separation": "分離廠",
+          "processing": "加工廠"
+        },
+        "gpsJamming": "GPS干擾",
+        "trafficAnomaly": "交通異常",
+        "positiveEvent": "積極事件",
+        "happiness": "幸福度",
+        "noCiiData": "無國家不穩定性資料",
+        "noResilienceData": "無韌性資料",
+        "insufficientData": "資料不足",
+        "lowConfidence": "置信度低",
+        "outsideHeadlineRanking": "未進入主排行",
+        "visualBand": "視覺等級",
+        "apiLevel": "API級別",
+        "renewable": "可再生能源",
+        "resolution": "解析度",
+        "webcam": "網路攝影機",
+        "parties": "參與方",
+        "casualties": "傷亡人數",
+        "escalation": "升級：{{score}}/5",
+        "usniInPort": "在港，根據USNI",
+        "usniApprox": "約略位置，根據USNI",
+        "activity": "活動",
+        "ddosTarget": "DDoS目標：{{country}}",
+        "attackTrafficShare": "攻擊流量的 {{share}}",
+        "wildfire": "野火",
+        "fire": "火災",
+        "brightness": "亮度",
+        "versus": "{{a}} 對比 {{b}}",
+        "displacement": "流離失所",
+        "refugees": "難民",
+        "level": "級別",
+        "launchFrequency": "發射頻率",
+        "avgDelay": "平均 {{minutes}} 分鐘",
+        "noUcdpData": "未找到 UCDP 資料。",
+        "historyLoadFailed": "無法載入歷史記錄。",
+        "namedFinancialCenter": "{{name}} 金融中心",
+        "basesCount_other": "{{value}} 個基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 個資訊源報告",
+        "webcamsCount_other": "{{value}} 個網路攝影機",
+        "conflictEventsCount_other": "{{value}} 起衝突事件",
+        "fatalitiesCount_other": "{{value}} 人喪生",
+        "climateTypes": {
+          "warm": "溫暖異常",
+          "cold": "寒冷異常",
+          "wet": "潮溼異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽能",
+          "wind": "風能",
+          "hydro": "水力發電",
+          "geothermal": "地熱能"
+        },
+        "recoveryStatus": {
+          "recovered": "已恢復",
+          "recovering": "恢復中",
+          "stabilized": "已穩定"
+        }
       },
       "layerHelp": {
         "title": "地圖圖層指南",
@@ -1493,6 +1595,69 @@
         "exitShort": "退出",
         "reset": "重置測量",
         "exit": "退出測量"
+      },
+      "explainLayer": "解釋 {{layer}} 圖層",
+      "timeRange": "時間範圍",
+      "markerBudget": "{{shown}}/{{total}} 標記",
+      "markerBudgetHint": "顯示 {{shown}} 個標記，共 {{total}} 個 — 顯示最重要的標記及當前檢視附近的標記。地圖對每個圖層的標記數量進行了限制以保持互動響應；平移或縮放地圖可顯示其他標記。",
+      "webcamMarker": "標記",
+      "webcamModeToggle": "切換網路攝影機標記樣式",
+      "webcamIconMode": "圖示模式",
+      "webcamEmojiMode": "表情符號模式",
+      "webcam": {
+        "openOnWindy": "在 Windy 上開啟 ↗",
+        "poweredByWindy": "由 Windy 提供",
+        "previewUnavailable": "預覽不可用",
+        "loadingPreview": "載入預覽…",
+        "loadingList": "載入列表…",
+        "listFailed": "載入網路攝影機列表失敗",
+        "countLoading_other": "{{value}} 個網路攝影機 — 載入中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域關閉",
+          "tfr": "臨時飛行限制",
+          "prohibited": "禁區",
+          "restricted": "限制區",
+          "danger": "危險區",
+          "military": "軍事活動區",
+          "reserved": "空域預留",
+          "overflight": "飛越限制"
+        },
+        "feet": "{{value}} 英尺",
+        "feetAboveGround": "地面以上 {{value}} 英尺",
+        "anyAltitude": "任何高度",
+        "andHigher": "{{from}} 及以上",
+        "upTo": "至 {{to}}",
+        "groundTo": "地面至 {{to}}",
+        "range": "{{from}} 至 {{to}}",
+        "at": "在 {{at}}",
+        "startsToday": "今天 {{time}} 開始",
+        "startsOn": "{{date}} {{time}} 開始",
+        "permanent": "永久",
+        "todayAt": "今天 {{time}}",
+        "setTimesUntil": "按設定時間至 {{until}}",
+        "until": "至 {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "增強",
+          "weakening": "減弱",
+          "unchanged": "未變化",
+          "pending": "基準待定",
+          "excluded": "無讀數"
+        },
+        "exclusions": {
+          "requestFailed": "源請求失敗",
+          "baselineBackfillPending": "基準回填待定",
+          "insufficientValidDays": "有效天數不足",
+          "insufficientBaselineYears": "基準年份不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（較往年）",
+        "industrialCluster": "工業叢集",
+        "country": "國家",
+        "kindLine": "{{kind}} · NO2 活動",
+        "window": "{{start}} 至 {{end}} · 有效 {{days}} 天"
       }
     },
     "cii": {
@@ -2076,10 +2241,8 @@
       "closePanel": "關閉面板",
       "collapsePanel": "摺疊面板",
       "expandPanel": "展開面板",
-      "addPanel": "新增面板"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "越南語地圖示籤目前回退為英語顯示。"
+      "addPanel": "新增面板",
+      "addPanelsMore": "新增面板（還有 {{count}} 個）"
     },
     "serviceStatus": {
       "checkingServices": "正在檢查服務...",
@@ -2618,7 +2781,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>氣候新聞</strong>來自Carbon Brief、UNEP、NASA、The Guardian等權威來源的最新環境和氣候資訊。每30分鐘更新一次。",
-      "loadError": "氣候新聞暫時無法獲取"
+      "loadError": "氣候新聞暫時無法獲取",
+      "restoreOriginal": "恢復原文",
+      "translate": "翻譯"
     },
     "liquidityShifts": {
       "title": "流動性變化",
@@ -3050,46 +3215,6 @@
       "rubPerUnit": "每單位盧布",
       "sourceCbr": "來源：俄羅斯央行"
     },
-    "openwatchAlerts": {
-      "loadError": "預警資料來源暫不可用，正在重試。",
-      "rules": "預警規則",
-      "earthquake": "地震",
-      "crypto": "加密貨幣 24 小時波動",
-      "fx": "外匯日波動",
-      "service": "服務狀態",
-      "news": "新聞關鍵詞",
-      "minMagnitude": "最低震級",
-      "minPercent": "最低百分比",
-      "keywords": "關鍵詞",
-      "keywordsPlaceholder": "制裁，網路攻擊",
-      "markAllRead": "全部標為已讀",
-      "unreadCount": "{{unread}} 則未讀",
-      "empty": "目前沒有符合規則的預警。",
-      "readLabel": "已讀",
-      "unreadLabel": "未讀",
-      "details": "詳情",
-      "detailLabels": {
-        "depth": "深度",
-        "coordinates": "座標",
-        "concernLevel": "關注等級",
-        "concernScore": "關注評分",
-        "name": "名稱",
-        "price": "價格",
-        "rate": "匯率",
-        "date": "日期",
-        "category": "類別",
-        "description": "描述",
-        "location": "地點",
-        "threat": "威脅等級",
-        "corroboration": "交叉印證",
-        "snippet": "摘要"
-      },
-      "severity": {
-        "critical": "嚴重",
-        "high": "高",
-        "info": "提示"
-      }
-    },
     "passkeyOffer": {
       "title": "儲存通行金鑰？",
       "body": "下次登入時使用指紋、面容或裝置PIN即可——無需記住密碼。",
@@ -3385,6 +3510,69 @@
     "externalNavigation": {
       "blocked": "瀏覽器阻止了新標籤頁的開啟。",
       "openLink": "開啟 {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "哪些型別的媒體報道了每條新聞，哪些沒有報道，以及各國媒體如何報道所選國家。",
+      "tabStories": "新聞",
+      "tabCountries": "國家",
+      "outletCount": "媒體：{{count}}",
+      "headlineCount": "標題：{{count}}",
+      "groups": {
+        "state": "國家關聯媒體",
+        "wire": "通訊社",
+        "mainstream": "主流新聞媒體",
+        "official": "政府和官方來源",
+        "specialist": "專業和分析媒體",
+        "other": "其他或未稽核媒體"
+      },
+      "loadingStories": "正在從新聞源載入報道…",
+      "noStories": "目前還沒有被 3 家或更多媒體報道的新聞。",
+      "storyMethodCluster": "每條新聞彙集同一新聞聚類中的標題。只顯示被 3 家或更多不同媒體報道的新聞。",
+      "storyMethodGroups": "媒體分組來自 WorldMonitor 稽核過的來源列表：先看國家關聯，再看媒體型別。",
+      "storyMethodNoCoverage": "“未報道”列出報道了其他當前新聞但沒有報道這條新聞的分組。",
+      "storyMethodWording": "“措辭不同”標記使用了多個其他媒體在同一新聞中都沒用過的詞的標題。只比較新聞主要語言的標題。",
+      "coveredBy": "報道媒體",
+      "noCoverageFrom": "未報道：",
+      "differentWording": "措辭不同",
+      "uniqueWords": "僅此媒體使用的詞：{{terms}}",
+      "chooseCountryPrompt": "選擇一個國家，檢視各國媒體如何報道它。",
+      "readingCountry": "正在讀取{{country}}的報道…",
+      "countryUnavailable": "目前無法讀取該國的報道。",
+      "tryAgain": "重試",
+      "countryCovered": "被報道國家",
+      "chooseCountry": "選擇國家",
+      "outletsFrom": "媒體所在地",
+      "allCountries": "所有國家",
+      "partial": "部分新聞源未載入。此檢視不完整。",
+      "noOutletCovered": "此期間沒有媒體報道{{country}}。",
+      "framingNotLabelled": "報道框架尚未標註。",
+      "outletCountry": "媒體所在國：{{country}}",
+      "notRecorded": "未記錄",
+      "audienceDomestic": "國內受眾",
+      "audienceInternational": "國際受眾",
+      "audienceUnknown": "受眾未記錄",
+      "framing": "報道框架：{{counts}}",
+      "framingFavorable": "正面：{{count}}",
+      "framingNeutral": "中立：{{count}}",
+      "framingCritical": "批評：{{count}}",
+      "framingHostile": "敵對：{{count}}",
+      "framingUnlabeled": "未標註：{{count}}",
+      "noCoverageFromCountries": "以下國家的媒體未報道：",
+      "chooseRegionHint": "選擇媒體所在地，檢視哪些國家沒有報道。",
+      "unattributed": "來自未記錄所在國的媒體的標題：{{count}}。",
+      "countryMethodScope": "過去 {{hours}} 小時內提及{{country}}的標題，按媒體所在國及其面向的受眾分組。",
+      "countryMethodFeeds": "已讀取新聞源：{{cached}} / {{total}}。",
+      "countryMethodLabels": "報道框架標註：{{method}}。",
+      "countryMethodNoLabels": "報道框架標註：暫無。",
+      "howBuilt": "此檢視的構建方式",
+      "upgrade": "升級到 Pro",
+      "gateDescription": "按國家檢視報道是 Pro 功能。檢視各國媒體如何報道任意國家，以及哪些地方沒有報道。",
+      "noOutletFromRegion": "此期間沒有來自{{region}}的媒體報道{{country}}。",
+      "intlOrganisations": "國際組織",
+      "checkingPlan": "正在檢查你的套餐…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "無法開啟小工具生成器。請重新整理頁面後重試。"
     }
   },
   "popups": {
@@ -3903,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI排名",
-      "specialties": "專業領域"
+      "specialties": "專業領域",
+      "types": {
+        "global": "全球",
+        "regional": "區域",
+        "offshore": "離岸"
+      }
     },
     "centralBank": {
       "currency": "貨幣"
     },
     "commodityHub": {
-      "commodities": "大宗商品"
+      "commodities": "大宗商品",
+      "types": {
+        "exchange": "交易所",
+        "port": "港口",
+        "refinery": "煉油廠"
+      }
     },
     "iranEvent": {
       "relatedEvents": "相關事件"
@@ -3956,13 +4154,16 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",
       "watch": "關注",
-      "stable": "穩定"
+      "stable": "穩定",
+      "confirmed": "已確認"
     },
     "statusValues": {
       "active": "執行中",
@@ -3994,7 +4195,10 @@
       "operational": "執行中",
       "reduced": "減量執行",
       "offline": "停運",
-      "disputed": "有爭議"
+      "disputed": "有爭議",
+      "flowing": "輸送中",
+      "cancelled": "已取消",
+      "closed": "已關閉"
     },
     "aptTactics": {
       "reconnaissance": "偵察",
@@ -4374,6 +4578,12 @@
         "death": "死亡",
         "encounter": "邊境遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "突發新聞",
+      "high": "高活躍度",
+      "elevated": "活躍度上升",
+      "recent": "最近提及"
     }
   },
   "signals": {
@@ -5838,7 +6048,65 @@
           "removeSelf": "您無法移除自己的席位。請聯絡支援團隊更換管理員。",
           "tooMany": "一次最多邀請10個人。",
           "rateLimited": "您今天傳送的邀請已達上限。請明天再試。"
+        },
+        "ema": {
+          "heading": "從 Claude 登入",
+          "statusOn": "已啟用",
+          "statusOff": "已禁用",
+          "turnOn": "啟用",
+          "turnOff": "禁用",
+          "description": "藉助 Enterprise Managed Auth，您的 Claude 組織成員無需單獨登入即可在 Claude 中連線 World Monitor。僅支援 Claude 頒發的登入；成員獲得只讀存取權限。",
+          "setupGuide": "設定指南",
+          "tenantId": "租戶 ID",
+          "copy": "複製",
+          "copied": "租戶 ID 已複製",
+          "copyFailed": "無法複製租戶 ID",
+          "issuersLabel": "受信任的 Claude 頒發者",
+          "noIssuers": "暫無頒發者。在 Claude 的自動連線設定中點選“Connect”，或在此貼上 Claude 頒發者 URL。",
+          "issuerLabel": "Claude 頒發者 URL",
+          "add": "新增",
+          "added": "頒發者已新增",
+          "removed": "頒發者已移除",
+          "confirmRemove": "停止信任 {{issuer}}？透過該頒發者登入的成員可保持存取權限長達一小時。",
+          "confirmTurnOff": "禁用從 Claude 登入？已登入的成員可保持存取權限長達一小時。",
+          "errors": {
+            "invalid": "請輸入格式為 https://identity.anthropic.com/issuers/<issuer-id> 的 Claude 頒發者 URL。",
+            "inUse": "另一個 World Monitor 帳戶已信任此頒發者。請聯絡支援。",
+            "limit": "此帳戶已信任最多 10 個頒發者。請先移除一個。",
+            "failed": "無法更新“從 Claude 登入”設定。請重試。",
+            "loadFailed": "無法載入“從 Claude 登入”設定。"
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "切換為年付",
+        "offerLine": "黑色星期五：每月{{perMonth}}，而非{{monthly}}，按年計費。首年比按月付費立省{{percent}}%。之後按每年{{renewal}}續費。隨時取消。",
+        "title": "切換到 Pro 年度版",
+        "confirm": "立即切換",
+        "dismiss": "以後再說",
+        "previewMoves": "您的 Pro 月度版訂閱將立即轉為 Pro 年度版。",
+        "previewChargeOffer": "您今天需支付{{charge}}，即首年立省{{percent}}%後的價格，再扣除本月未使用部分的費用。",
+        "previewCharge": "您今天需支付{{charge}}，已扣除本月未使用部分的費用。",
+        "previewRestart": "您的計費週期從今天重新開始。",
+        "renewsPriceDate": "將於{{date}}按每年{{price}}續費，另加適用稅費。",
+        "renewsPrice": "續費價格為每年{{price}}，另加適用稅費。",
+        "renewsListDate": "將於{{date}}按 Pro 年度版價格續費。",
+        "renewsList": "將按 Pro 年度版價格續費。",
+        "previewTerms": "在此之前隨時取消，將不會再次收費。如果付款失敗，您將繼續使用 Pro 月度版。",
+        "offerNotApplied": "此次切換不適用該優惠。以下是不含優惠的價格。",
+        "quoteChanged": "該優惠已不再提供，您的套餐未作更改。以下是不含優惠的價格。",
+        "chargeChanged": "自報價後價格已變動，您的套餐未作更改。以下是新價格。",
+        "successTitle": "已切換到 Pro 年度版",
+        "successBody": "付款確認後，您的套餐即會變更，通常在一分鐘內完成。",
+        "done": "完成",
+        "cancelScheduledTitle": "請先恢復 Pro 月度版",
+        "cancelScheduledBody": "您的 Pro 月度版訂閱已設定為在本計費週期結束時取消。請先在計費門戶中恢復訂閱，再切換到 Pro 年度版。",
+        "openPortal": "開啟計費門戶",
+        "failedTitle": "未能確認切換",
+        "failedBody": "我們無法確認此次切換。重試前請先在計費門戶中檢視您的套餐，或傳送郵件至 support@worldmonitor.app。",
+        "accountChangedTitle": "帳戶已更改",
+        "accountChangedBody": "您在獲取此報價後切換了帳戶。請在要切換到 Pro 年度版的帳戶中重新開始切換。",
+        "unavailable": "我們目前無法計算此次切換的價格。請幾分鐘後重試，或傳送郵件至 support@worldmonitor.app。"
       }
     },
     "keywords": {

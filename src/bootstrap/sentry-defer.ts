@@ -48,7 +48,11 @@
 
 import { markSentryChunkClaim } from './chunk-reload';
 
-type SentryNs = typeof import('@sentry/browser');
+export type SentryClient = Pick<
+  typeof import('@sentry/browser'),
+  'addBreadcrumb' | 'captureEvent' | 'captureException' | 'captureMessage' | 'init' | 'setUser'
+>;
+type SentryNs = SentryClient;
 type SentryCall = (s: SentryNs) => void;
 type SentryEvent = Parameters<SentryNs['captureEvent']>[0];
 type SentryLoader = () => Promise<SentryNs>;

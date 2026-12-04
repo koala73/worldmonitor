@@ -288,6 +288,7 @@ export async function deleteAccountRedisKeys(args: {
 }): Promise<void> {
   const keys = [
     entitlementKey(args.userId),
+    `relay:digest-trial:${args.userId}`,
     // Alerts delivered to the account (scripts/lib/sent-alert-history.cjs).
     `wm:notif:sent:v1:${args.userId}`,
     ...args.keyHashes.flatMap((hash) => [

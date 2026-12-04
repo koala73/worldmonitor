@@ -206,12 +206,12 @@ function get(port, requestPath) {
 
 // Every bin of the UTC days from..to holds the same ordinary OpenSky point, the
 // detector's four weeks of history.
-function historyHashes(from, to, point) {
+function historyHashes(from, to, point, prefix = 'aviation:traffic:history:v1') {
   const hashes = new Map();
   for (let day = Date.parse(`${from}T00:00:00Z`); day <= Date.parse(`${to}T00:00:00Z`); day += 86_400_000) {
     const bins = new Map();
     for (let t = day; t < day + 86_400_000; t += 300_000) bins.set(String(t), JSON.stringify({ t, status: 'ok', ...point }));
-    hashes.set(`aviation:traffic:history:v1:${new Date(day).toISOString().slice(0, 10)}`, bins);
+    hashes.set(`${prefix}:${new Date(day).toISOString().slice(0, 10)}`, bins);
   }
   return hashes;
 }
@@ -680,4 +680,66 @@ test('lane 30: a UK departure collapse queues one critical alert scoped to GB, a
     assert.equal(states.US.state, 'normal');
     assert.equal(redis.points('2026-11-13')[1].markets.GB.dep, 4);
   }, { seedHashes });
+});
+
+// OpenSky loses most US receivers: departures look ordinary, but the national
+// count falls under the coverage floor, so the US cannot be judged.
+const US_COVERAGE_LOST = [
+  ...repeat(200, () => row(35, -100)),
+  ...repeat(50, () => row(35, -100, { alt: 1000, vr: 5 })),
+  ...repeat(150, () => row(35, -100, { alt: 1000, vr: 5, callsign: 'DAL123  ' })),
+  ...repeat(300, () => row(ATL.lat, ATL.lon, { ground: true, alt: null })),
+  ...repeat(2000, () => row(50, 10)),
+  ...repeat(6500, () => row(-20, 130)),
+];
+
+test('lane 32: each run writes a detector heartbeat counting the markets that can still judge', async () => {
+  const seedHashes = historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY);
+  await lane([GLOBAL_SNAPSHOT], {}, async ({ redis, relay }) => {
+    await relay.waitFor(() => redis.get('seed-meta:aviation:traffic-detector'), 'the detector heartbeat');
+    const meta = JSON.parse(redis.get('seed-meta:aviation:traffic-detector'));
+    assert.equal(meta.recordCount, 6);
+    assert.deepEqual(meta.blind, []);
+    assert.ok(meta.fetchedAt > 0);
+    assert.equal(redis.get('seed-activated:aviation:traffic-detector'), '1');
+  }, { seedHashes });
+});
+
+test('lane 33: a market blind for an hour of busy bins drops out of the heartbeat count', async () => {
+  const seedHashes = historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY);
+  const blinded = { state: 'normal', run: 0, onset: null, lastT: Date.parse('2026-11-13T20:25:00Z'), prior: null, verdict: 'blocked-coverage', blindBins: 11 };
+  await lane([US_COVERAGE_LOST], {}, async ({ redis, relay }) => {
+    const meta = () => JSON.parse(redis.get('seed-meta:aviation:traffic-detector') || 'null');
+    await relay.waitFor(() => meta(), 'the detector heartbeat');
+    assert.match(relay.output(), /market=US verdict=blocked-coverage/);
+    assert.equal(meta().recordCount, 5);
+    assert.deepEqual(meta().blind.map((b) => b.market), ['US']);
+  }, { seedHashes, seedStrings: [['aviation:traffic:detector:v2', JSON.stringify({ US: blinded })]] });
+});
+
+test('lane 34: a Wingbits point written after the OpenSky tick still judges coverage against Wingbits', async () => {
+  // Wingbits saw 2 of the US aircraft OpenSky saw 1,500 of, live and in four
+  // weeks of history, so the share holds at 1.00.
+  const seedHashes = new Map([
+    ...historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY),
+    ...historyHashes('2026-10-14', '2026-11-08', { usSeen: 2, euAirborne: 1 }, WINGBITS_PREFIX),
+  ]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingbits-race-'));
+  const file = path.join(dir, 'flights.json');
+  fs.writeFileSync(file, JSON.stringify(WINGBITS_FLIGHTS));
+  try {
+    await lane([GLOBAL_SNAPSHOT], {
+      RELAY_TEST_WINGBITS_TRAFFIC_LOOP: 'true',
+      RELAY_TEST_WINGBITS_TRAFFIC_FILE: file,
+      WINGBITS_API_KEY: 'test-wingbits-key',
+      // 18 simulated seconds: the Wingbits point lands well after the OpenSky one.
+      RELAY_TEST_WINGBITS_TRAFFIC_FIRST_DELAY_MS: '60',
+    }, async ({ relay }) => {
+      const line = () => relay.output().split('\n').find((l) => l.startsWith('[AirTrafficDetector] t=2026-11-13T20:30:00.000Z market=US '));
+      await relay.waitFor(() => line(), 'the 20:30 US verdict');
+      assert.match(line(), /verdict=normal .* coverage=1\.00\(wingbits\)$/, relay.output());
+    }, { seedHashes });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

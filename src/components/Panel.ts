@@ -7,6 +7,7 @@ import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/serv
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { getSecretState } from '@/services/runtime-config';
 import { PanelGateReason } from '@/services/panel-gating';
+import { getPanelNaturalFootprint } from '@/config/panel-footprints';
 import { lockSvg, upgradeSvg } from '@/components/gate-icons';
 import { dataFreshness, type PanelFreshnessSummary } from '@/services/data-freshness';
 import { formatPanelFreshnessDisplay } from '@/services/panel-freshness-display';
@@ -233,8 +234,16 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.panelId = options.id;
+    const naturalFootprint = getPanelNaturalFootprint(options.id);
+    const classParts = [
+      'panel',
+      ...(options.className ? options.className.split(/\s+/).filter(Boolean) : []),
+    ];
+    if (naturalFootprint?.className && !classParts.includes(naturalFootprint.className)) {
+      classParts.push(naturalFootprint.className);
+    }
     this.element = document.createElement('div');
-    this.element.className = `panel ${options.className || ''}`;
+    this.element.className = classParts.join(' ');
     this.element.dataset.panel = options.id;
 
     this.header = document.createElement('div');
@@ -367,9 +376,10 @@ export class Panel {
     this.setupColResizeHandlers();
 
     // Apply default row span (before restore, so saved preferences win)
-    this.defaultRowSpan = options.defaultRowSpan && options.defaultRowSpan > 1 ? options.defaultRowSpan : null;
-    if (options.defaultRowSpan && options.defaultRowSpan > 1) {
-      this.element.classList.add(`span-${options.defaultRowSpan}`);
+    const defaultRowSpan = options.defaultRowSpan ?? naturalFootprint?.rowSpan;
+    this.defaultRowSpan = defaultRowSpan && defaultRowSpan > 1 ? defaultRowSpan : null;
+    if (defaultRowSpan && defaultRowSpan > 1) {
+      this.element.classList.add(`span-${defaultRowSpan}`);
     }
 
     // Restore saved span (overrides default)
@@ -901,15 +911,25 @@ export class Panel {
    * Apply collapse/expand through the visible control path and persist it.
    * Persist first so a quota/private-mode failure leaves the live DOM unchanged.
    */
-  public setCollapsed(collapsed: boolean): { ok: boolean; persisted: boolean } {
+  public setCollapsed(
+    collapsed: boolean,
+    options: { persist?: boolean } = {},
+  ): { ok: boolean; persisted: boolean } {
     if (!this._collapseBtn) return { ok: false, persisted: true };
-    if (this._collapsed === collapsed) return { ok: true, persisted: true };
-    if (!savePanelCollapsed(this.panelId, collapsed)) {
+    const shouldPersist = options.persist !== false;
+    const stateChanged = this._collapsed !== collapsed;
+    const needsPersist = shouldPersist && (stateChanged || Boolean(loadPanelCollapsed()[this.panelId]) !== collapsed);
+    if (!stateChanged && !needsPersist) {
+      return { ok: true, persisted: shouldPersist };
+    }
+    if (needsPersist && !savePanelCollapsed(this.panelId, collapsed)) {
       return { ok: false, persisted: false };
     }
-    this._applyCollapsed(this._collapseBtn, collapsed);
-    this.onCollapsedChange(collapsed);
-    return { ok: true, persisted: true };
+    if (stateChanged) {
+      this._applyCollapsed(this._collapseBtn, collapsed);
+      this.onCollapsedChange(collapsed);
+    }
+    return { ok: true, persisted: shouldPersist };
   }
 
   /**

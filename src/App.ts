@@ -4,7 +4,6 @@ import {
   isStockResearchPath,
   stockResearchSymbolFromPath,
 } from '@/features/stock-research/stock-research-route';
-import { openStockResearchOverlay } from '@/features/stock-research/stock-research-overlay';
 import { openExternalUrl } from '@/services/external-navigation';
 import { normalizeExclusiveChoropleths } from '@/components/resilience-choropleth-utils';
 import type { AppContext } from '@/app/app-context';
@@ -71,7 +70,9 @@ import {
 } from '@/utils';
 import { clearPanelSpans, invalidatePanelStorageCacheForKeys } from '@/utils/panel-storage';
 import type { OrbitalShareLink } from '@/utils/urlState';
+import { isMissionPromptUrlEligible } from '@/services/mission-presets';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
+import { openStockDeepLink } from '@/app/stock-deep-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
@@ -95,10 +96,10 @@ import type { GroceryBasketPanel } from '@/components/GroceryBasketPanel';
 import type { BigMacPanel } from '@/components/BigMacPanel';
 import type { FuelPricesPanel } from '@/components/FuelPricesPanel';
 import type { FxPanel } from '@/components/FxPanel';
-import type { OpenWatchAlertsPanel } from '@/components/OpenWatchAlertsPanel';
 import type { FaoFoodPriceIndexPanel } from '@/components/FaoFoodPriceIndexPanel';
 import type { OilInventoriesPanel } from '@/components/OilInventoriesPanel';
 import type { PipelineStatusPanel } from '@/components/PipelineStatusPanel';
+import type { InvestigationWarRoomPanel } from '@/components/InvestigationWarRoomPanel';
 import type { StorageFacilityMapPanel } from '@/components/StorageFacilityMapPanel';
 import type { FuelShortagePanel } from '@/components/FuelShortagePanel';
 import type { EnergyDisruptionsPanel } from '@/components/EnergyDisruptionsPanel';
@@ -122,6 +123,7 @@ import type { NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelat
 import type { PositioningPanel } from '@/components/PositioningPanel';
 import type { GoldIntelligencePanel } from '@/components/GoldIntelligencePanel';
 import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
+import { cancelPrimedNewsDigest, primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
 import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics, trackMapViewChange } from '@/services/analytics';
@@ -198,6 +200,10 @@ import {
   getWebMcpMapLayerCatalogSnapshot,
   listWebMcpDashboardPanels,
   listWebMcpMissionPresets,
+  openWebMcpInvestigation,
+  runWebMcpPinInvestigation,
+  runWebMcpTripwireSubscription,
+  runWebMcpVoteInvestigation,
   WEBMCP_UI_READY_TIMEOUT_MS,
   waitForWebMcpUiReady,
 } from '@/app/webmcp-dashboard';
@@ -233,11 +239,22 @@ import {
   getSyncVersion,
   hasPendingCloudPrefsRetry,
   install as installCloudPrefsSync,
+  isCloudSyncEnabled,
   onSignIn as cloudPrefsSignIn,
   onSignOut as cloudPrefsSignOut,
+  setCloudBlobApplyExclusions,
+  dropSkippedCloudBlobValues,
   type CloudPrefsAppliedDetail,
   type CloudPrefsSignInTerminalDetail,
 } from '@/utils/cloud-prefs-sync';
+import { prepareTabSyncSignIn, signOutTabSync, startTabSync, stopTabSync } from '@/services/tab-cloud-sync';
+
+/**
+ * Preference-blob keys that hold the active tab's panels. While tab records
+ * sync (#11141) they own that state, so a blob from another device must not
+ * overwrite the tab on screen. Uploads are unchanged.
+ */
+const TAB_SYNCED_BLOB_KEYS = ['worldmonitor-panels', 'panel-order', 'panel-order-bottom-set'] as const;
 import {
   migrateFrontlineEuropeDefaultsV3,
   migrateStrategicDefaultsV4,
@@ -280,6 +297,18 @@ import {
   captureBillingPortalIntentFromUrl,
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
+import { createAccountSettingsIntent } from '@/services/settings-account-intent';
+import {
+  createDigestTrialIntent,
+  isCheckoutOrProFlow,
+  startDigestTrialForUser,
+} from '@/services/signup-lifecycle';
+import {
+  bindPromptToAccount,
+  reserveD0Prompt,
+  type D0PromptReservation,
+} from '@/services/onboarding-prompt';
+import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
   WM_FOLLOWED_COUNTRIES_CAP_DROP,
@@ -337,6 +366,68 @@ export class App {
       openPortal: () => openBillingPortal(),
       notify: (message) => showToast(message),
     }, capturedThisLoad);
+  }
+
+  // /dashboard?settings=account: opens Settings on Account once the session settles.
+  private readonly accountSettingsIntent = createAccountSettingsIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    canSignIn: () => isClerkAuthEnabled(),
+    openAccount: () => this.state.unifiedSettings?.open('account'),
+    openSettings: () => this.state.unifiedSettings?.open(),
+    openSignIn: () => this.state.authModal?.open(),
+  });
+  private unsubAccountSettingsIntent: (() => void) | null = null;
+
+  private readonly digestTrialIntent = createDigestTrialIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    openSignIn: () => this.state.authModal?.open(),
+    openTrialConfirm: (userId) => {
+      void this.openDigestTrialConfirm(userId);
+    },
+  });
+  private unsubDigestTrialIntent: (() => void) | null = null;
+  private disposeDigestTrialOverlay: (() => void) | null = null;
+  private digestTrialD0Reservation: D0PromptReservation | null = null;
+
+  private async openDigestTrialConfirm(userId: string): Promise<void> {
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+    try {
+      ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
+    } catch (err) {
+      console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
+      this.digestTrialIntent.restore();
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    const emailVerified = getAuthState().user?.emailVerified === true;
+    const overlay = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified,
+      deps: {
+        startTrial: (source) => startDigestTrialForUser(userId, source),
+        openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
+      },
+    });
+    this.digestTrialD0Reservation = null;
+    this.disposeDigestTrialOverlay?.();
+    this.disposeDigestTrialOverlay = bindPromptToAccount(overlay, userId, subscribeAuthState);
   }
 
   private pendingDeepLinkCountry: string | null = null;
@@ -872,10 +963,6 @@ export class App {
       const panel = this.state.panels['fx'] as FxPanel | undefined;
       if (panel) primeTask('fx', () => panel.fetchData());
     }
-    if (shouldPrime('openwatch-alerts')) {
-      const panel = this.state.panels['openwatch-alerts'] as OpenWatchAlertsPanel | undefined;
-      if (panel) primeTask('openwatch-alerts', () => panel.fetchData());
-    }
     if (shouldPrime('fao-food-price-index')) {
       const panel = this.state.panels['fao-food-price-index'] as FaoFoodPriceIndexPanel | undefined;
       if (panel) primeTask('fao-food-price-index', () => panel.fetchData());
@@ -894,6 +981,10 @@ export class App {
     if (shouldPrime('pipeline-status')) {
       const panel = this.state.panels['pipeline-status'] as PipelineStatusPanel | undefined;
       if (panel) primeTask('pipeline-status', () => panel.fetchData());
+    }
+    if (shouldPrime('investigation-war-room')) {
+      const panel = this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel | undefined;
+      if (panel && !panel.hasStartedFetch()) primeTask('investigation-war-room', () => panel.fetchData());
     }
     if (shouldPrime('storage-facility-map')) {
       const panel = this.state.panels['storage-facility-map'] as StorageFacilityMapPanel | undefined;
@@ -1767,8 +1858,16 @@ export class App {
       clustersSettled: false,
       resolvedLocation: 'global',
       activeChokepoint: initialUrlState.chokepoint ?? null,
+      activeInvestigationOverlayId: initialUrlState.investigation ?? null,
       pendingCountryBrief: null,
       initialUrlState,
+      // Capture arrival URL eligibility before PanelLayoutManager (checkout return)
+      // and Phase 3 URL-intent helpers strip query params or #orbital fragments.
+      initialMissionPromptUrlEligible: isMissionPromptUrlEligible(window.location.search, {
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+      }),
+      initialCheckoutOrProFlow: isCheckoutOrProFlow(window.location),
       PANEL_ORDER_KEY,
       PANEL_SPANS_KEY,
     };
@@ -1812,7 +1911,9 @@ export class App {
       loadSecurityAdvisories: () => this.dataLoader.loadSecurityAdvisories(),
       loadTelegramIntel: () => this.dataLoader.loadTelegramIntel(),
       applyMapLayerChange: (layer, enabled, source) => this.eventHandlers.applyMapLayerChange(layer, enabled, source),
+      setPanelEnabled: (panelId, enabled) => this.eventHandlers.setPanelEnabledById(panelId, enabled),
       syncUrlState: () => this.eventHandlers.syncUrlStateIfStarted(),
+      syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });
 
@@ -1831,9 +1932,23 @@ export class App {
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
+      openInvestigation: (investigationId, options) => this.panelLayout.openInvestigationWarRoom(investigationId, options),
+      exitInvestigationOverlay: () => this.panelLayout.exitInvestigationOverlay(),
+      promoteInvestigationOverlayToPinned: (pinnedInvestigationId) => this.panelLayout.promoteInvestigationOverlayToPinned(pinnedInvestigationId),
+      getActiveTabId: () => this.panelLayout.getActiveTabId(),
+      pinInvestigation: async (investigationId) => {
+        const { setInvestigationPinned } = await import('@/services/investigations');
+        return setInvestigationPinned(investigationId, true, SITE_VARIANT);
+      },
       canUseFocus: () => this.panelLayout.canFocus(),
       promptForFocus: () => this.panelLayout.promptForFocus(),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
+      openCountryBrief: (code, name) => {
+        const resolvedName = name || getCountryNameByCode(code) || code;
+        void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
+          console.error('[CountryBrief] Failed to open country brief:', err);
+        });
+      },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });
@@ -2599,7 +2714,50 @@ export class App {
         }
         return openWebMcpSignIn(execution?.signal);
       },
+      openInvestigation: async (investigationId, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return openWebMcpInvestigation(this.state, investigationId, (id, opts) => {
+          this.panelLayout.openInvestigationWarRoom(id, opts);
+        });
+      },
+      pinInvestigationPanel: async (investigationId, pinned, confirmed, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpPinInvestigation(this.state, investigationId, pinned, confirmed, SITE_VARIANT, execution?.signal);
+      },
+      setInvestigationTripwireSubscription: async (investigationId, subscribed, confirmed, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpTripwireSubscription(this.state, investigationId, subscribed, confirmed, execution?.signal);
+      },
+      voteInvestigation: async (investigationId, verdict, confirmed, reasonCode, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpVoteInvestigation(this.state, investigationId, verdict, confirmed, reasonCode, execution?.signal);
+      },
     };
+  }
+
+  /** Sync dashboard tabs with the signed-in account (#11141). */
+  private startDashboardTabSync(userId: string): void {
+    // Runs on a sign-in, before cloud-prefs records it: panel values skipped
+    // for the previous account must not be applied when the exclusions lift.
+    dropSkippedCloudBlobValues();
+    const { willSync } = prepareTabSyncSignIn(userId, isCloudSyncEnabled(), this.panelLayout.getTabSyncHost());
+    if (!willSync) {
+      stopTabSync();
+      setCloudBlobApplyExclusions([]);
+      return;
+    }
+    setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS);
+    // When tab sync stops for good (no deployment, an error), the blob's
+    // panel keys go back to cloud-prefs so panel sync keeps working.
+    startTabSync(userId, this.panelLayout.getTabSyncHost(), () => setCloudBlobApplyExclusions([]));
   }
 
   public async init(webMcpController: AbortController | null): Promise<void> {
@@ -2626,6 +2784,10 @@ export class App {
     // A failed load is still thrown below, where it is awaited.
     const i18nReady = initI18n();
     i18nReady.catch(() => {});
+    // initI18n() sets the language synchronously, so the digest the data
+    // loader will ask for is known now. Starting it here means the first news
+    // panel no longer waits for its own chunk before requesting it.
+    primeNewsDigest();
     await openStorageForBoot();
     startFlightHistoryCleanup();
     // Re-arm the lazy vessel runtime (a no-op on first boot; matters on a
@@ -2835,6 +2997,8 @@ export class App {
     this.enforceFreeTierLimits();
 
     let _prevUserId: string | null = null;
+    // Whether the first settled auth state was seen (tab sync, #11141).
+    let _authSettledOnce = false;
     let _convexWatchHandoffGeneration = 0;
     // Track the last-seen PRO entitlement so we can re-fire PRO-gated loaders
     // on a false→true transition or an account change while still premium.
@@ -2929,6 +3093,10 @@ export class App {
           () => hasPendingCloudPrefsRetry(),
         );
         this.pendingPreferenceHandoffGeneration = preferenceHandoffGeneration;
+
+        // Before cloud-prefs records this sign-in: tab sync reads which
+        // account this browser's tabs came from.
+        this.startDashboardTabSync(userId);
 
         // Rebind Convex watches to the real Clerk userId (was bound to anon UUID at init)
         // destroyEntitlementSubscription deliberately PRESERVES the last
@@ -3099,12 +3267,23 @@ export class App {
         _convexWatchHandoffGeneration++;
         destroyEntitlementSubscription();
         destroySubscriptionWatch();
+        signOutTabSync(this.panelLayout.getTabSyncHost(), _prevUserId);
+        // After sign-out drops the panel values tab sync skipped, so lifting
+        // the exclusion does not apply the departing account's layout.
         cloudPrefsSignOut();
+        setCloudBlobApplyExclusions([]);
         resetEntitlementState();
         resetEntitlementVerification();
         this.tierPreferenceHandoff.clear();
         this.pendingPreferenceHandoffGeneration = undefined;
       }
+      if (userId === null && _prevUserId === null && !session.isPending && !_authSettledOnce) {
+        // The page loaded signed out: a session that ended with no page open
+        // to see it (expiry, a sign-out elsewhere) is a departure too, so tab
+        // changes made from here on are not filed under that account.
+        signOutTabSync(this.panelLayout.getTabSyncHost());
+      }
+      if (!session.isPending) _authSettledOnce = true;
       _prevUserId = userId;
       // Run after account handoff/reset so this pass cannot enforce the
       // previous user's entitlement against the new user's panels.
@@ -3242,6 +3421,41 @@ export class App {
     const earlyParams = new URLSearchParams(window.location.search);
     if (earlyParams.get('settings') === 'notifications') {
       void this.state.unifiedSettings?.open('notifications');
+    }
+    // ?settings=account, or an intent stored before a sign-in redirect. It
+    // waits for the session (Clerk loads on idle), so act on every auth
+    // emission until it opens.
+    this.accountSettingsIntent.capture();
+    if (this.accountSettingsIntent.isPending()) {
+      this.unsubAccountSettingsIntent = subscribeAuthState(() => {
+        if (this.accountSettingsIntent.resume() !== 'opened') return;
+        // subscribeAuthState emits synchronously, before the assignment below.
+        queueMicrotask(() => {
+          this.unsubAccountSettingsIntent?.();
+          this.unsubAccountSettingsIntent = null;
+        });
+      });
+    }
+    this.digestTrialIntent.capture();
+    if (this.digestTrialIntent.isPending()) {
+      this.digestTrialD0Reservation = reserveD0Prompt();
+      this.unsubDigestTrialIntent = subscribeAuthState(() => {
+        const outcome = this.digestTrialIntent.resume();
+        if (outcome === 'none') {
+          this.digestTrialD0Reservation?.release();
+          this.digestTrialD0Reservation = null;
+          queueMicrotask(() => {
+            this.unsubDigestTrialIntent?.();
+            this.unsubDigestTrialIntent = null;
+          });
+          return;
+        }
+        if (outcome !== 'opened') return;
+        queueMicrotask(() => {
+          this.unsubDigestTrialIntent?.();
+          this.unsubDigestTrialIntent = null;
+        });
+      });
     }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
@@ -3852,11 +4066,13 @@ export class App {
     this.webMcpController = null;
     this.tierPreferenceHandoff.clear();
     this.pendingPreferenceHandoffGeneration = undefined;
+    stopTabSync();
     this.viewportHydrationReady = false;
     this.viewportHydrationReadyAt = 0;
     this.viewportTriggersArmed = false;
     this.slowTierWaitTimedOut = false;
     cancelBootstrapSlowTier();
+    cancelPrimedNewsDigest();
     window.removeEventListener('scroll', this.handleViewportPrime, { capture: true });
     window.removeEventListener('resize', this.handleViewportPrime);
     window.removeEventListener('online', this.handleConnectivityChange);
@@ -3897,6 +4113,13 @@ export class App {
       // Clean up subscriptions, map, AIS, and breaking news
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
+      this.unsubAccountSettingsIntent?.();
+      this.unsubDigestTrialIntent?.();
+      this.unsubDigestTrialIntent = null;
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      this.disposeDigestTrialOverlay?.();
+      this.disposeDigestTrialOverlay = null;
       this.unsubEntitlementPremiumLoaders?.();
       this.unsubWidgetAccessPremiumLoaders?.();
       this.unsubDesktopCloudAccess?.();
@@ -4099,7 +4322,7 @@ export class App {
         this.stockDeepLinkTimer = window.setTimeout(() => {
           this.stockDeepLinkTimer = null;
           if (this.state.isDestroyed) return;
-          void openStockResearchOverlay(stockSymbol);
+          void openStockDeepLink(stockSymbol, () => this.state.isDestroyed, showToast);
         }, DEEP_LINK_INITIAL_DELAY_MS);
         return;
       }
@@ -4432,13 +4655,6 @@ export class App {
     );
 
     this.refreshScheduler.scheduleRefresh(
-      'openwatch-alerts',
-      () => (this.state.panels['openwatch-alerts'] as OpenWatchAlertsPanel).fetchData(),
-      REFRESH_INTERVALS.openwatchAlerts,
-      () => this.isPanelNearViewport('openwatch-alerts')
-    );
-
-    this.refreshScheduler.scheduleRefresh(
       'fao-food-price-index',
       () => (this.state.panels['fao-food-price-index'] as FaoFoodPriceIndexPanel).fetchData(),
       REFRESH_INTERVALS.faoFoodPriceIndex,
@@ -4457,6 +4673,13 @@ export class App {
       () => (this.state.panels['pipeline-status'] as PipelineStatusPanel).fetchData(),
       REFRESH_INTERVALS.pipelineStatus,
       () => this.isPanelNearViewport('pipeline-status')
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'investigation-war-room',
+      () => (this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel).fetchData(),
+      5 * 60 * 1000,
+      () => this.isPanelNearViewport('investigation-war-room')
     );
 
     this.refreshScheduler.scheduleRefresh(

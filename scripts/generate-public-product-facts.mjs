@@ -245,7 +245,24 @@ const catalogBundle = {
 };
 
 emit('shared/product-facts.generated.json', json(facts));
-emit('scripts/shared/product-facts.generated.json', json(facts));
+// Plans sold only inside the MCP upgrade flow. Kept out of every public bundle
+// above; api/mcp/checkout.ts is the one reader.
+const mcpOfferPlans = json({
+  _generated: facts._generated,
+  plans: Object.entries(PRODUCT_CATALOG)
+    .filter(([, entry]) => entry.offerChannel === 'mcp' && !entry.publicVisible && entry.dodoProductId)
+    .map(([planKey, entry]) => ({
+      planKey,
+      dodoProductId: entry.dodoProductId,
+      displayName: entry.displayName,
+      tierGroup: entry.tierGroup,
+      billingPeriod: entry.billingPeriod,
+      priceCents: entry.priceCents,
+      selfServe: entry.selfServe,
+      currentForCheckout: entry.currentForCheckout,
+    })),
+});
+emit('shared/mcp-offer-plans.generated.json', mcpOfferPlans);
 // Slim homepage proof numerals. Hero.tsx imports this file — not the full
 // facts bundle — so the welcome JS payload grows by bytes, not kilobytes.
 emit('pro-test/src/generated/hero-stats.json', json(facts.heroProofStats));
@@ -262,7 +279,6 @@ emit('pro-test/src/generated/copy-stats.json', json({
   resilienceRankedPct: Math.round((resilience.ranked / resilience.universe) * 100),
 }));
 emit('shared/product-catalog.generated.json', json(catalogBundle));
-emit('scripts/shared/product-catalog.generated.json', json(catalogBundle));
 
 const edgeModule = `// AUTO-GENERATED from convex/config/productCatalog.ts.
 // Do not edit manually. Run: npm run product:facts
@@ -368,7 +384,7 @@ const RESTATED_FACT_PHRASES = new Map([
 const RESTATED_FACT_VALUES = {
   ...facts.depthProofStats,
   sourceHosts: sourceAttribution.activeHosts,
-  crisisTrackers: readJson('shared/crawlable-crises.json').length,
+  crisisTrackers: readJson('scripts/shared/crawlable-crises.json').length,
 };
 
 function restateFacts(path, source) {

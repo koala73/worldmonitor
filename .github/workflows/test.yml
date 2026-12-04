@@ -223,7 +223,7 @@ jobs:
           echo "code=$( [ "$CODE" -gt 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
           ZAPIER=$(printf '%s\n' "$FILES" | awk '
             /^integrations\/zapier\// { count++; next }
-            /^shared\/event-triggers\.json$/ { count++; next }
+            /^scripts\/shared\/event-triggers\.json$/ { count++; next }
             /^tests\/package-test-command-paths\.test\.mjs$/ { count++; next }
             /^\.github\/workflows\/test\.yml$/ { count++; next }
             /^\.github\/scripts\/deploy-gate\.sh$/ { count++; next }
@@ -318,6 +318,9 @@ jobs:
             /^scripts\/fetch-with-retry\.sh$/ { count++; next }
             /^scripts\/check-desktop-build-env\.mjs$/ { count++; next }
             /^scripts\/sync-desktop-version\.mjs$/ { count++; next }
+            /^scripts\/check-changelog-release\.mjs$/ { count++; next }
+            /^CHANGELOG\.md$/ { count++; next }
+            /^docs\/(zh\/)?changelog\.mdx$/ { count++; next }
             /^scripts\/check-rust-security-floors\.mjs$/ { count++; next }
             /^scripts\/bundle-node-runtime\.mjs$/ { count++; next }
             /^scripts\/bundled-node-version$/ { count++; next }
@@ -335,14 +338,16 @@ jobs:
             END { print count + 0 }
           ')
           echo "desktop_rust=$( [ "$DESKTOP_RUST" -gt 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
-      # A squash merge whose PR head already contained main's previous tip has
-      # the same tree that PR's runs tested (18 of the last 100 merges on
-      # 2026-11-17, 15% of main-push Test job-minutes). Same tree, same verdict:
-      # the script switches off the unit and browser groups a green
-      # pull_request run on that head passed within 24 h. It never reuses when
-      # a lockfile, .npmrc, vendor/, .github/ or the bundled runtime inputs
-      # changed (main saves the shared caches those key), only trusts runs of
-      # that PR against main, and any lookup doubt or error leaves every job on.
+      # Main pushes skip suites their pull requests already ran. The browser
+      # group is off when every commit since the last successful main run
+      # merged a PR whose newest green run into main (within 24 h) passed it or
+      # had no browser change: those smokes failed 14 times in 400 main runs,
+      # all flakes. The unit group is off only when the squash commit's tree
+      # is the tree that PR run tested (18 of the last 100 merges on
+      # 2026-11-17), because unit tests catch two green PRs that break main
+      # together. Neither is reused when a lockfile, .npmrc, vendor/, .github/
+      # or the bundled runtime inputs changed (main saves the shared caches
+      # those key), and any lookup doubt or error leaves every job on.
       - name: Check out the verdict reuse script
         if: github.event_name == 'push'
         continue-on-error: true
@@ -984,6 +989,10 @@ jobs:
             echo '::error::Desktop versions out of sync — run `npm run version:sync` and commit the result.'
             exit 1
           }
+      - name: Changelog heading for the package.json version (#11511)
+        # A version bump without a dated heading left 2.6.2 to 2.11.9 under
+        # "Unreleased" for eight months. Fails the bump PR, before the tag.
+        run: node scripts/check-changelog-release.mjs
       - name: Linux AppImage build scripts parse
         run: |
           bash -n scripts/repack-linux-appimage.sh
@@ -1159,7 +1168,7 @@ jobs:
         # measured test-seconds (history in docs/solutions/performance-issues/
         # ci-runners-are-cpu-bound-shard-before-parallel-steps.md). Re-balance
         # them with `node scripts/balance-smoke-shards.mjs --write`, which packs
-        # the specs from per-test durations in recent main runs, when a spec is
+        # the specs from per-test durations in recent PR runs, when a spec is
         # added or grows.
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     timeout-minutes: 20
@@ -1177,12 +1186,17 @@ jobs:
       - name: Use Ubuntu repositories for browser OS libraries
         # Playwright needs Ubuntu libraries. Unrelated Chrome repository index
         # failures must not prevent their installation on this disposable runner.
+        # Some runner images (e.g. AWS ubuntu-26.04) omit ubuntu.sources; skip
+        # apt source isolation there instead of failing before install-deps runs.
         run: |
-          test -s /etc/apt/sources.list.d/ubuntu.sources
-          printf '%s\n' \
-            'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
-            'Dir::Etc::sourceparts "-";' \
-            | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            printf '%s\n' \
+              'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
+              'Dir::Etc::sourceparts "-";' \
+              | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          else
+            echo "No /etc/apt/sources.list.d/ubuntu.sources on this runner image; skipping apt source isolation."
+          fi
       # The dependency restore and the font install run side by side. Neither
       # reads the other's output.
       - parallel:
@@ -1388,12 +1402,17 @@ jobs:
       - name: Use Ubuntu repositories for browser OS libraries
         # Playwright needs Ubuntu libraries. Unrelated Chrome repository index
         # failures must not prevent their installation on this disposable runner.
+        # Some runner images (e.g. AWS ubuntu-26.04) omit ubuntu.sources; skip
+        # apt source isolation there instead of failing before install-deps runs.
         run: |
-          test -s /etc/apt/sources.list.d/ubuntu.sources
-          printf '%s\n' \
-            'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
-            'Dir::Etc::sourceparts "-";' \
-            | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            printf '%s\n' \
+              'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
+              'Dir::Etc::sourceparts "-";' \
+              | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          else
+            echo "No /etc/apt/sources.list.d/ubuntu.sources on this runner image; skipping apt source isolation."
+          fi
       - run: npx playwright install chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
       # The cache restores only browser binaries (~/.cache/ms-playwright), not

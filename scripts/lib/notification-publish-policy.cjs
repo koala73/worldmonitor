@@ -36,7 +36,11 @@ const CRYPTO_MOVE_DEDUP_TTL_SECONDS = DAY_SECONDS;
 // re-sent at most once a day.
 const STATE_BAND_DEDUP_TTL_SECONDS = DAY_SECONDS;
 
-const VOLATILITY_SYMBOLS = new Set(['^VIX', 'VIX']);
+// Every volatility gauge in the catalogs (shared/commodities.json, shared/stocks.json).
+const VOLATILITY_SYMBOLS = new Set(['^VIX', 'VIX', '^VXN', 'VXN']);
+// Careted catalog symbols that are rates, not equity indexes: a 10% move in
+// the 10-year yield is 40 basis points, not a market crash.
+const CARETED_RATE_SYMBOLS = new Set(['^TNX']);
 // Catalog symbols (shared/stocks.json) that track a whole market but have no
 // caret: uncareted indexes, an index future, and index or country ETFs.
 const UNCARETED_EQUITY_INDEXES = new Set(['000001.SS', 'FTSEMIB.MI', 'DFMGI.AE', 'NQ=F', 'QQQ', 'QAT', 'UAE']);
@@ -54,7 +58,7 @@ function isVolatilitySymbol(symbol) {
 function isEquityIndexSymbol(symbol) {
   const s = normalizedSymbol(symbol);
   if (UNCARETED_EQUITY_INDEXES.has(s)) return true;
-  return s.startsWith('^') && !isVolatilitySymbol(s);
+  return s.startsWith('^') && !isVolatilitySymbol(s) && !CARETED_RATE_SYMBOLS.has(s);
 }
 
 /**

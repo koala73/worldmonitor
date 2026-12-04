@@ -11,7 +11,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "google/gemini-2.5-flash",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-26"
+        "on": "2026-11-29"
       },
       "wordings": [
         {
@@ -183,7 +183,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "google/gemini-2.5-flash",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-26"
+        "on": "2026-11-29"
       },
       "wordings": [
         {
@@ -353,7 +353,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "google/gemini-2.5-flash",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-26"
+        "on": "2026-11-29"
       },
       "wordings": [
         {
@@ -428,13 +428,13 @@
         {
           "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
           "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
-          "similarity": 0.6506645949397529,
+          "similarity": 0.650737862362447,
           "same": false
         },
         {
           "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
           "earlier": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
-          "similarity": 0.5793279146067505
+          "similarity": 0.5793481890950627
         },
         {
           "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
@@ -501,7 +501,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "google/gemini-2.5-flash",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-26"
+        "on": "2026-11-29"
       },
       "wordings": [
         {
@@ -602,6 +602,67 @@
           "observedScore": 73,
           "scoreNow": 73,
           "reaches": "none"
+        }
+      ]
+    },
+    {
+      "id": "ukraine-daily-toll-with-village-claim",
+      "date": "2026-11-29",
+      "summary": "AP's and Al Jazeera's reports of the same three deaths reached every subscriber 62 minutes apart. Al Jazeera's headline adds Moscow's claim to have captured a village. The repeat check put the pair to the judge (cosine 0.60) and its two replies split 1 and 0, which keeps the alert. Asked again about this pair under that prompt, the judge called it a repeat in 1 of 20 replies, and in 20 of 20 with the village clause removed.",
+      "evidence": "shadow:score-log:v5 rows at 2026-11-29T10:06:10Z and 11:07:54Z; notification-relay [news-alert-rewrite] records at 10:06:56Z and 11:08:41Z",
+      "expected": "alert",
+      "wordings": [
+        {
+          "source": "AP News",
+          "originPublisher": "AP News",
+          "originPublisherFrom": "title-suffix",
+          "title": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-11-29T09:05:00.000Z",
+          "seenAt": "2026-11-29T10:06:10.771Z",
+          "observedScore": 88,
+          "scoreNow": 88,
+          "reaches": "realtime"
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-11-29T10:50:38.000Z",
+          "seenAt": "2026-11-29T11:07:54.699Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "realtime",
+          "repeatOf": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "earlier": [
+            "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "google/gemini-2.5-flash",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-11-29"
+      },
+      "matches": [
+        {
+          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "earlier": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
+          "similarity": 0.60021762337225
         }
       ]
     }

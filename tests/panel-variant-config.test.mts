@@ -63,7 +63,11 @@ describe('variant panel config resolution', () => {
     const forecast = getEffectivePanelConfig('forecast', 'happy');
 
     assert.equal(forecast.name, 'AI Forecasts');
-    assert.equal(forecast.enabled, true);
+    assert.equal(forecast.enabled, false);
+
+    const politics = getEffectivePanelConfig('politics', 'happy');
+    assert.equal(politics.name, 'World News');
+    assert.equal(politics.enabled, true);
   });
 
   it('applies variant overrides on top of the variant-specific base config', () => {
@@ -74,12 +78,12 @@ describe('variant panel config resolution', () => {
     assert.equal(financeMap.priority, 1);
   });
 
-  it('keeps the global map available when free-tier defaults are clamped', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+  it('keeps the global map available when over-cap free-tier layouts are clamped', () => {
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
 
-    const clamped = enforceFreePanelLimit(fullDefaults, false);
+    const clamped = enforceFreePanelLimit(allFullEnabled, false);
 
     assert.equal(clamped.map?.enabled, true);
     assert.equal(countFreePanelCapUsage(clamped), FREE_MAX_PANELS);
@@ -131,25 +135,27 @@ describe('variant panel config resolution', () => {
     };
     assert.equal(countFreePanelCapUsage(mixed), 3);
 
-    // enforceFreePanelLimit(FULL_PANELS, false) keeps 40 genuinely free panels enabled
-    // (not 32 free + 8 locked) and leaves locked teaser panels untouched without proGated.
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+    // enforceFreePanelLimit on an over-cap full layout keeps 40 genuinely free panels
+    // enabled (not 32 free + 8 locked) and leaves locked teaser panels untouched without proGated.
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
-    const clamped = enforceFreePanelLimit(fullDefaults, false, 'full');
+    const clamped = enforceFreePanelLimit(allFullEnabled, false, 'full');
     const enabledFreePanels = Object.entries(clamped).filter(([key, cfg]) =>
-      cfg.enabled && key !== 'map' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'full').premium !== 'locked'
+      cfg.enabled && key !== 'map' && key !== 'investigation-war-room' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'full').premium !== 'locked'
     );
     assert.equal(enabledFreePanels.length, FREE_MAX_PANELS);
     assert.equal(countFreePanelCapUsage(clamped, 'full'), FREE_MAX_PANELS);
+    assert.equal(clamped['investigation-war-room']?.enabled, true);
+    assert.equal(clamped['investigation-war-room']?.proGated, undefined);
 
     for (const key of lockedCatalogKeys) {
-      const defaultCfg = fullDefaults[key];
+      const defaultCfg = allFullEnabled[key];
       if (!defaultCfg) continue;
       assert.equal(
         clamped[key]?.enabled,
         defaultCfg.enabled,
-        `locked teaser ${key} must keep its default enabled state under free cap`,
+        `locked teaser ${key} must keep its enabled state under free cap`,
       );
       assert.equal(
         clamped[key]?.proGated,
@@ -173,12 +179,12 @@ describe('variant panel config resolution', () => {
   });
 
   it('restores stale over-cap free layouts where the cap disabled the map', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
-    const stale = enforceFreePanelLimit(fullDefaults, false);
+    const stale = enforceFreePanelLimit(allFullEnabled, false);
     stale.map = { ...stale.map!, enabled: false };
-    const disabledCapPanel = Object.entries(fullDefaults).find(([key, panel]) =>
+    const disabledCapPanel = Object.entries(allFullEnabled).find(([key, panel]) =>
       isFreePanelCapCounted(key) && panel.enabled && !stale[key]?.enabled
     );
     assert.ok(disabledCapPanel, 'fixture should include a disabled over-cap panel');
@@ -192,10 +198,10 @@ describe('variant panel config resolution', () => {
   });
 
   it('does not force-enable a manually hidden map when the free layout is exactly at cap', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
-    const atCap = enforceFreePanelLimit(fullDefaults, false);
+    const atCap = enforceFreePanelLimit(allFullEnabled, false);
     atCap.map = { ...atCap.map!, enabled: false };
 
     const restored = restoreFreeMapPanelAccess(atCap);

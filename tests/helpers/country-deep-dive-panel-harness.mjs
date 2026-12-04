@@ -312,6 +312,15 @@ async function loadCountryDeepDivePanel(options = {}) {
           error.body = '';
           throw error;
         }
+        // A 403 the gateway never produced: the hosting platform refused the
+        // request upstream of our code and answered with its own HTML page.
+        if (scorecardMode === 'platform-blocked') {
+          const error = new Error('Request failed with status 403');
+          error.name = 'ApiError';
+          error.statusCode = 403;
+          error.body = '<!DOCTYPE html><html lang="en"><head><title>Synthetic block page</title></head></html>';
+          throw error;
+        }
         if (scorecardMode === 'timeout') {
           await new Promise((resolve) => setTimeout(resolve, 10));
           const error = new Error('synthetic scorecard timeout');

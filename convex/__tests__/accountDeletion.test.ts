@@ -196,6 +196,17 @@ async function seedPersonalRow(
       updatedAt: now,
       syncVersion: 1,
     });
+    await ctx.db.insert("userDashboardTabs", {
+      userId,
+      variant: "full",
+      tabId: "tab-abc-def",
+      version: 1,
+      deleted: false,
+      record: { name: "Markets", panels: [{ key: "markets", on: true }] },
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.insert("userDashboardTabVersionFloors", { userId, variant: "full", version: 3, updatedAt: now });
     await ctx.db.insert("notificationChannels", {
       userId,
       channelType: "email",
@@ -306,6 +317,8 @@ async function rowsForUser(
   table:
     | "users"
     | "userPreferences"
+    | "userDashboardTabs"
+    | "userDashboardTabVersionFloors"
     | "notificationChannels"
     | "userApiKeys"
     | "entitlements"
@@ -323,6 +336,16 @@ async function rowsForUser(
       case "userPreferences":
         return ctx.db
           .query("userPreferences")
+          .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+          .collect();
+      case "userDashboardTabs":
+        return ctx.db
+          .query("userDashboardTabs")
+          .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+          .collect();
+      case "userDashboardTabVersionFloors":
+        return ctx.db
+          .query("userDashboardTabVersionFloors")
           .withIndex("by_user_variant", (q) => q.eq("userId", userId))
           .collect();
       case "notificationChannels":
@@ -422,6 +445,16 @@ const PERSONAL_ROW_SEEDERS: Record<
   userPreferenceWriteRateLimits: (ctx, userId, _email, now) => ctx.db.insert("userPreferenceWriteRateLimits", {
     userId, windowStart: now, count: 1, updatedAt: now,
   }),
+  userDashboardTabs: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabs", {
+    userId, variant: "coverage", tabId: "tab-cov-erage", version: 1, deleted: false,
+    record: { name: "Coverage", panels: [{ key: "markets", on: true }] }, createdAt: now, updatedAt: now,
+  }),
+  userDashboardTabVersionFloors: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabVersionFloors", {
+    userId, variant: "coverage", version: 1, updatedAt: now,
+  }),
+  emailEngagementEvents: (ctx, userId, _email, now) => ctx.db.insert("emailEngagementEvents", {
+    webhookEventId: `msg-${userId}`, userId, kind: "brief", eventType: "email.clicked", occurredAt: now,
+  }),
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
   }),
@@ -472,6 +505,9 @@ const PERSONAL_ROW_SEEDERS: Record<
   checkoutSessionEvents: (ctx, userId, _email, now) => ctx.db.insert("checkoutSessionEvents", {
     userId, productId: "pdt_coverage", anonymous: false, occurredAt: now,
   }),
+  checkoutRecoveryEmails: (ctx, userId, _email, now) => ctx.db.insert("checkoutRecoveryEmails", {
+    userId, step: "d1", episodeAt: now, productId: "pdt_coverage", status: "sent", claimedAt: now, sentAt: now,
+  }),
   followedCountriesUserMeta: (ctx, userId, _email, now) => ctx.db.insert("followedCountriesUserMeta", {
     userId, count: 1, updatedAt: now,
   }),
@@ -508,6 +544,47 @@ const PERSONAL_ROW_SEEDERS: Record<
       emailStatus: "pending",
     });
   },
+  investigationVotes: (ctx, userId, _email, now) => ctx.db.insert("investigationVotes", {
+    investigationId: "inv_deletion_test",
+    userId,
+    principalKey: `human:${userId}`,
+    voterKind: "human",
+    verdict: "signal",
+    clientRequestId: `req_del_${userId}`,
+    createdAt: now,
+    updatedAt: now,
+  }),
+  investigationSubscriptions: (ctx, userId, _email, now) => ctx.db.insert("investigationSubscriptions", {
+    investigationId: "inv_deletion_test",
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  }),
+  digestTrials: (ctx, userId, _email, now) => ctx.db.insert("digestTrials", {
+    userId,
+    startedAt: now,
+    endsAt: now + 7 * 24 * 60 * 60 * 1000,
+    source: "d0",
+  }),
+  lifecycleEnrollments: (ctx, userId, _email, now) => ctx.db.insert("lifecycleEnrollments", {
+    userId,
+    cohort: "treatment",
+    enrolledAt: now,
+    emailVerifiedAt: now,
+  }),
+  lifecycleEmails: (ctx, userId, email, now) => ctx.db.insert("lifecycleEmails", {
+    userId,
+    stage: "s0",
+    status: "claimed",
+    claimedAt: now,
+    payload: {
+      to: email,
+      subject: "Welcome to WorldMonitor",
+      html: "<p>Welcome</p>",
+      text: "Welcome",
+      unsubscribeUrl: null,
+    },
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");
@@ -618,6 +695,8 @@ describe("account deletion — Convex cascade", () => {
 
     expect(await rowsForUser(t, "users", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "userPreferences", USER_A.subject)).toHaveLength(0);
+    expect(await rowsForUser(t, "userDashboardTabs", USER_A.subject)).toHaveLength(0);
+    expect(await rowsForUser(t, "userDashboardTabVersionFloors", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "notificationChannels", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "userApiKeys", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "entitlements", USER_A.subject)).toHaveLength(0);
@@ -629,6 +708,8 @@ describe("account deletion — Convex cascade", () => {
 
     expect(await rowsForUser(t, "users", USER_B.subject)).toHaveLength(1);
     expect(await rowsForUser(t, "userPreferences", USER_B.subject)).toHaveLength(1);
+    expect(await rowsForUser(t, "userDashboardTabs", USER_B.subject)).toHaveLength(1);
+    expect(await rowsForUser(t, "userDashboardTabVersionFloors", USER_B.subject)).toHaveLength(1);
     expect(await rowsForUser(t, "followedCountries", USER_B.subject)).toHaveLength(1);
     expect(await rawCountryCount(t, "US")).toBe(1);
 

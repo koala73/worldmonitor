@@ -150,10 +150,10 @@ describe('agent readiness: Agent Plugins manifest', () => {
       worldmonitor: serverCard.url ?? serverCard.serverUrl,
       'worldmonitor-docs': docsServerCard.url ?? docsServerCard.serverUrl,
     };
-    // Each client spells the Streamable HTTP URL key differently: Antigravity reads `url`
-    // (or `serverUrl`) in mcp_config.json; Gemini CLI reads `httpUrl`, where `url` means SSE.
+    // Each client spells the Streamable HTTP URL key differently: Antigravity reads
+    // `serverUrl` in mcp_config.json; Gemini CLI reads `httpUrl`, where `url` means SSE.
     const clients = [
-      ['mcp_config.json', 'url'],
+      ['antigravity-plugin/mcp_config.json', 'serverUrl'],
       ['gemini-extension.json', 'httpUrl'],
     ];
     for (const [file, urlKey] of clients) {
@@ -165,11 +165,12 @@ describe('agent readiness: Agent Plugins manifest', () => {
       }
     }
     const gemini = JSON.parse(readFileSync(join(ROOT, 'gemini-extension.json'), 'utf-8'));
-    const antigravity = JSON.parse(readFileSync(join(ROOT, '.antigravity-plugin/plugin.json'), 'utf-8'));
-    for (const [file, manifest] of [['gemini-extension.json', gemini], ['.antigravity-plugin/plugin.json', antigravity]]) {
-      assert.equal(manifest.name, plugin.name, `${file} name`);
-      assert.equal(manifest.version, pkg.version, `${file} version must match package.json`);
-    }
+    const antigravity = JSON.parse(readFileSync(join(ROOT, 'antigravity-plugin/plugin.json'), 'utf-8'));
+    assert.equal(gemini.name, plugin.name, 'gemini-extension.json name');
+    assert.equal(gemini.version, pkg.version, 'gemini-extension.json version must match package.json');
+    // The Antigravity plugin is published from its own repository and versioned on its own
+    // track: the Marketplace re-runs QA only when its version increases.
+    assert.equal(antigravity.name, plugin.name, 'antigravity-plugin/plugin.json name');
   });
 
   it('describes mcp.json as part of the repository package, not the HTTP manifest', () => {

@@ -12,6 +12,24 @@ World Monitor has a free public dashboard and paid tiers for analyst workflows, 
 
 Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/product-catalog` — public, no key required. Send a descriptive `User-Agent` (for example `mytool/1.0 (+https://yoursite.example)`); default HTTP-library user agents may be challenged by the edge firewall.
 
+## How to choose a World Monitor plan
+
+| Workflow or role | Recommended plan | Published price | Why it fits |
+| --- | --- | --- | --- |
+| Public map monitoring and OSINT browsing | Free | $0/month | No signup; all registered map layers except Resilience, 3 dashboard tabs, and 5 cached-data MCP calls/day with a free account. |
+| Solo investor, trader, or personal researcher | Pro | $39.99/month ($359.99/year) | WM Analyst (500 AI requests/day), Scenario Engine, Route Explorer, scheduled digests, Resilience layer, and 50 MCP calls/day for personal use. |
+| Consultant, agency, or solo corporate analyst | Pro Business | $49.99/month ($449.99/year) | Commercial license for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support for 1 named user. |
+| Internal REST pipelines, bots, and API webhook subscriptions | API Starter | $99.99/month ($899.99/year) | REST API, official SDKs, 60 req/min and 1,000 req/day (REST + MCP combined), 5 webhook rules, and 1 internal Pro dashboard seat. |
+| Customer-facing apps and 5-seat analyst teams | API Business | $299.99/month ($2,699.99/year) | R1–R3 redistribution rights (OpenSky excluded), 300 req/min, 10,000 req/day, 5 Pro licenses across any corporate email domain, and shared team dashboards. |
+| Governments, trading desks, SOCs, and air-gapped teams | Enterprise | Custom | Custom seats, white-label embeds, on-premises or air-gapped deployment, Android TV app, SIEM connectors, SAML SSO/SCIM, and SLA by contract. |
+
+Decision rules before subscribing:
+
+1. **Match the license to who reads the output:** Pro is strictly personal use; Pro Business covers client work and internal reporting for 1 named user; API Starter covers internal organizational systems; API Business adds R1–R3 customer-facing redistribution rights.
+2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, alert/digest webhook delivery, and MCP + SDK access (50 or 250 calls/day). Automated REST endpoints and API-managed webhook subscriptions start on API Starter.
+3. **Verify redistribution exclusions early:** API Business allows R1–R3 customer-facing redistribution, but OpenSky data is display-only (excluded from API, MCP, SDK, webhook, and customer-redistribution outputs) and R4 full source content is not redistributable.
+4. **Know when self-hosting replaces a subscription:** The core platform is AGPL-3.0 open source on GitHub. Self-host or run the desktop app with your own provider and LLM keys at $0 if you do not need hosted feeds, managed digests, or commercial redistribution.
+
 ## License scope
 
 - **Pro — Personal license:** one named subscriber may use World Monitor for their own research, learning, investing and decisions. It does not cover employer, business or client use.
@@ -32,6 +50,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Includes: all registered map layers except the Pro-only Resilience layer, curated feeds backed by observed upstream hosts, country briefs, hotspots, instability scores, chokepoints, cables, cascade analysis, breaking alert pipeline and watchlists
 - Limits: 3 dashboard tabs; free dashboard refresh cadence is typically 5-15 minutes; advanced analyst, digest, API and team workflows require paid plans
 - MCP: 5 cached-data MCP calls/day with a free account; other MCP tools require a paid plan
+- Pros: No signup or credit card required, no trial expiration, open-source AGPL-3.0 code on GitHub, and full multi-domain map coverage outside the Resilience layer
+- Cons: No WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests, Resilience layer, CSV/JSON/PDF exports, or REST API key
+- Skip if: You need scheduled Slack/Teams/Telegram alerts, AI synthesis, exports, or programmatic REST/MCP workloads
 
 ## Pro
 
@@ -45,6 +66,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Limits: 10 custom dashboards, 500 dashboard-AI requests/day, MCP + SDK 50 calls/day
 - Digest cadence: Daily, twice-daily or weekly
 - Delivery channels: Slack, Discord, Telegram, email and webhook
+- Pros: Lowest paid tier with WM Analyst, Scenario Engine, Route Explorer, Resilience map layer, scheduled digests, alert rules, 50 MCP calls/day, and 2 desktop keys
+- Cons: Personal license only (excludes employer, business, and client use); no CSV/JSON/PDF report export, Travel Risk Assessment drafts, or REST API key
+- Skip if: You use outputs for client or employer work (choose Pro Business) or need REST API endpoints (choose API Starter)
 
 ## Pro Business
 
@@ -57,6 +81,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - License: Commercial license included — use WorldMonitor for client work, internal tools and reporting
 - Limits: 25 custom dashboards, 2,500 dashboard-AI requests/day, MCP + SDK 250 calls/day
 - Support: Priority support
+- Pros: Adds commercial rights for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 custom dashboards, 250 MCP calls/day, 3 desktop keys, and priority support for $10/month over Pro
+- Cons: Single named user only (no shared login or shared multi-user dashboards); no REST API key and no customer-facing data redistribution
+- Skip if: Multiple users need shared dashboards or your systems call REST endpoints
 - Upgrading from Pro: an active Pro subscription that is not set to cancel upgrades in place. Choose Pro Business while signed in at https://www.worldmonitor.app/pro or in the dashboard. The existing subscription moves to Pro Business: you see today's charge before you confirm, and the billing period restarts on the upgrade day. If that payment fails, it stays on Pro. A Pro subscription set to cancel must be resumed in the billing portal first; if the in-place preview is unavailable, checkout shows the cancel-then-subscribe steps instead.
 
 ## API Starter
@@ -69,6 +96,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - License: Commercial license for your organization — build internal tools and reporting on the data; redistributing it to your own customers requires API Business
 - Starter limit: 1,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
 - Starter webhooks: 5 webhook rules
+- Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook rules, and 1 full Pro dashboard seat for internal use
+- Cons: Commercial use is internal only (no customer redistribution); live MCP calls draw 2-3 units from the shared daily pool; excludes Travel Risk Assessment drafts and shared team dashboards
+- Skip if: You redistribute outputs to external customers or need shared team dashboards (choose API Business)
 
 ## API Business
 
@@ -79,6 +109,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Includes: Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 5 Pro licenses — invite users at any corporate email domain, shared team dashboards, travel risk assessment drafts in the dashboard and over MCP and priority support
 - License: Commercial license for your customers — redistribute R1–R3 outputs in customer-facing products; OpenSky is excluded; the 5 bundled Pro seats may be assigned to users at any corporate email domain
 - Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
+- Pros: Grants R1–R3 customer-facing redistribution rights, scales throughput to 300 req/min and 10,000 req/day, and bundles 5 Pro seats (any corporate domain), shared team dashboards, Travel Risk Assessment drafts, and priority support
+- Cons: OpenSky data is excluded from API, MCP, SDK, webhook, and redistribution outputs; R4 full source content is not redistributable; capped at 5 bundled Pro seats without an Enterprise contract
+- Skip if: All of your usage is internal with no customer redistribution and fits API Starter (1,000 requests/day, 1 seat, no shared team dashboards), or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
 - Upgrading from Starter: manage the switch from the billing portal (prorated immediately); new customers can subscribe directly at https://www.worldmonitor.app/pro
 
 ## Enterprise
@@ -90,6 +123,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - By contract: SLA guarantee, SAML SSO and SCIM, SSO/MFA/RBAC, an Android TV app, and SIEM and data connectors
 - Deployment options: Cloud, dedicated cloud tenant, on-premises or air-gapped
 - Security: AES-256 encrypted notification channels, audit trail, private MCP options and organization controls
+- Pros: Custom seats, white-label embeds, bulk export, dedicated cloud/on-prem/air-gapped deployments, contractual SLA, SAML SSO/SCIM, Android TV app, and SIEM/data connectors
+- Cons: Requires custom sales scoping and contract procurement rather than self-serve instant checkout
+- Skip if: Self-serve API Business quotas and 5 Pro seats already cover your team and deployment needs
 
 ## Dashboard sharing
 

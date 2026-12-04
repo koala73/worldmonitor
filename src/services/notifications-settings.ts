@@ -50,6 +50,7 @@ import {
   RESERVOIR_ALERT_BELOW_PERCENT_MAX,
   RESERVOIR_ALERT_BELOW_PERCENT_MIN,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
   RESERVOIR_ALERT_RESERVOIRS_MAX,
   type ReservoirAlertSettings,
   type RuleEnabledIntent,
@@ -318,7 +319,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
   const verificationStatus = signedIn ? getEntitlementVerificationStatus() : 'idle';
   const entitlementsUnavailable = verificationStatus === 'unavailable';
   const entitlementsPending = signedIn && (verificationStatus === 'pending' || entitlementsUnavailable);
-  const caps = resolveAlertCapabilities(signedIn ? (getEntitlementState()?.features ?? null) : null);
+  const entState = signedIn ? getEntitlementState() : null;
+  const trialEndsAt = typeof entState?.digestTrialEndsAt === 'number' ? entState.digestTrialEndsAt : null;
+  const activeDigestTrial = !isPro && trialEndsAt !== null && Date.now() < trialEndsAt;
+  const effectiveFeatures = entState?.features
+    ? (!isPro && trialEndsAt !== null && Date.now() >= trialEndsAt
+        ? { ...entState.features, alertDigestModes: undefined, aiDigestAccess: false, allowUnscopedDigest: false }
+        : entState.features)
+    : null;
+  const caps = resolveAlertCapabilities(effectiveFeatures);
   const preselectCountry = normalizePreselectCountry(host.preselectCountry);
 
   let html = '';
@@ -326,7 +335,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
     html += `<div class="wm-pref-group-content wm-notif-tab-content">`;
     if (!isPro && !entitlementsPending) {
       html += `<div class="us-notif-ladder-banner">`;
-      html += `<div class="us-notif-ladder-banner-text">Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.</div>`;
+      html += `<div class="us-notif-ladder-banner-text">${activeDigestTrial
+        ? `7-day Pro digest trial active: daily AI digest is unlocked alongside critical alerts for up to ${caps.maxCountries} countries.${entState?.digestTrialPausedRealtime === true ? ' Your real-time alerts are paused while the trial digest runs and switch back on when it ends.' : ''} Upgrade to keep digests after the trial and unlock Slack, Discord, Telegram, Teams, webhooks, all sensitivities and worldwide scope.`
+        : `Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.`}</div>`;
       html += `<button type="button" class="panel-locked-cta us-notif-ladder-cta" data-ladder-upgrade>Upgrade</button>`;
       html += `</div>`;
     }
@@ -424,14 +435,22 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // reads optionally, and settle the subscription up after it returns —
       // a `const` self-reference would throw a ReferenceError in that replay.
       let offEntitlement: (() => void) | null = null;
-      const onEntitlementFlip = (): void => {
+      const rerenderOnCapabilityChange = (reason: string): void => {
         if (replacementCleanup !== null || signal.aborted) return;
-        if ((signedIn && hasTier(1)) === isPro) return;
         offEntitlement?.();
         release();
         const next = renderNotificationsSettings(host);
-        setTrustedHtml(container, trustedHtml(next.html, 'entitlement flip re-render (#4273)'));
+        setTrustedHtml(container, trustedHtml(next.html, reason));
         replacementCleanup = next.attach(container);
+      };
+      const onEntitlementFlip = (): void => {
+        if (replacementCleanup !== null || signal.aborted) return;
+        const nextIsPro = signedIn && hasTier(1);
+        const nextState = signedIn ? getEntitlementState() : null;
+        const nextTrialEndsAt = typeof nextState?.digestTrialEndsAt === 'number' ? nextState.digestTrialEndsAt : null;
+        const nextActiveTrial = !nextIsPro && nextTrialEndsAt !== null && Date.now() < nextTrialEndsAt;
+        if (nextIsPro === isPro && nextActiveTrial === activeDigestTrial) return;
+        rerenderOnCapabilityChange('entitlement flip re-render (#4273)');
       };
       offEntitlement = onEntitlementChange(onEntitlementFlip);
       if (signal.aborted) {
@@ -441,6 +460,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         offEntitlement();
       } else {
         signal.addEventListener('abort', offEntitlement);
+      }
+
+      // Live open-tab expiry: Convex queries do not re-emit when wall-clock time
+      // crosses digestTrialEndsAt, so schedule a bounded timer to lock the UI
+      // immediately when an active trial expires while the settings tab stays open.
+      if (activeDigestTrial && trialEndsAt !== null && !signal.aborted) {
+        const remainingMs = Math.max(0, trialEndsAt - Date.now());
+        if (remainingMs <= 2_147_483_647) {
+          const trialExpiryTimer = setTimeout(() => {
+            rerenderOnCapabilityChange('digest trial expiry re-render (#11548)');
+          }, remainingMs);
+          signal.addEventListener('abort', () => clearTimeout(trialExpiryTimer));
+        }
       }
 
       // Every locked rung routes here — the per-rung CTA is the upsell.
@@ -737,7 +769,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const aiDigestEnabled = alertRule?.aiDigestEnabled ?? true;
         const chokepointAlertsOn = alertRule?.eventTypes?.includes(CHOKEPOINT_DISRUPTION_EVENT_TYPE) ?? false;
         const chokepointScope = alertRule?.chokepoints ?? [];
-        // #4273: watched-site and reservoir alerts are Pro-only; free renders
+        // #4273: watched-site, reservoir and finding alerts are Pro-only; free renders
         // their toggles off and disabled whatever a downgraded row stores.
         const proOnlyLock = isPro ? '' : ' disabled';
         const proOnlyMark = isPro ? '' : ' (Pro)';
@@ -745,6 +777,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalChangesOn = isPro && (alertRule?.eventTypes?.includes(ORBITAL_CHANGE_EVENT_TYPE) ?? false);
         const orbitalSites = alertRule?.orbitalSites ?? [];
         const reservoirAlertOn = isPro && (alertRule?.eventTypes?.includes(RESERVOIR_ALERT_EVENT_TYPE) ?? false);
+        const findingAlertsOn = isPro && (alertRule?.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE) ?? false);
         const reservoirSettings: ReservoirAlertSettings = alertRule?.reservoirAlert ?? { reservoirs: [] };
 
         const hourOptions = Array.from({ length: 24 }, (_, h) => {
@@ -788,7 +821,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         // an upgrade CTA, and a legacy digest-mode row presents as realtime
         // (the write path narrows it on the next save; the relay already
         // delivers it as critical-realtime).
-        const digestLocked = !caps.digestModes.has('daily');
+        const dailyLocked = !caps.digestModes.has('daily');
+        const twiceDailyLocked = !caps.digestModes.has('twice_daily');
+        const weeklyLocked = !caps.digestModes.has('weekly');
+        const digestLocked = dailyLocked;
         const sensitivityLocked = !caps.sensitivities.has('all');
         const scopeRequired = caps.requireCountryScope;
 
@@ -801,9 +837,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           ${!DIGEST_CRON_ENABLED ? '<div class="ai-flow-toggle-desc" style="margin-bottom:4px">Digest delivery is not yet active.</div>' : ''}
           <select class="unified-settings-select" id="usDigestMode" aria-label="Delivery mode"${!DIGEST_CRON_ENABLED ? ' disabled' : ''}>
             <option value="realtime"${isRealtime ? ' selected' : ''}>Real-time (immediate)</option>
-            ${DIGEST_CRON_ENABLED ? `<option value="daily"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'daily' ? ' selected' : ''}>Daily digest${digestLocked ? ' (Pro)' : ''}</option>
-            <option value="twice_daily"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'twice_daily' ? ' selected' : ''}>Twice daily${digestLocked ? ' (Pro)' : ''}</option>
-            <option value="weekly"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'weekly' ? ' selected' : ''}>Weekly digest${digestLocked ? ' (Pro)' : ''}</option>` : ''}
+            ${DIGEST_CRON_ENABLED ? `<option value="daily"${dailyLocked ? ' disabled' : ''}${!dailyLocked && digestMode === 'daily' ? ' selected' : ''}>Daily digest${dailyLocked ? ' (Pro)' : ''}</option>
+            <option value="twice_daily"${twiceDailyLocked ? ' disabled' : ''}${!twiceDailyLocked && digestMode === 'twice_daily' ? ' selected' : ''}>Twice daily${twiceDailyLocked ? ' (Pro)' : ''}</option>
+            <option value="weekly"${weeklyLocked ? ' disabled' : ''}${!weeklyLocked && digestMode === 'weekly' ? ' selected' : ''}>Weekly digest${weeklyLocked ? ' (Pro)' : ''}</option>` : ''}
           </select>
           ${digestLocked && DIGEST_CRON_ENABLED ? `<div class="ai-flow-toggle-desc" style="margin-top:4px">Digest delivery is available on Pro. <button type="button" class="us-notif-ch-btn us-notif-ladder-chip" data-ladder-upgrade>Upgrade</button></div>` : ''}
           <!--
@@ -886,6 +922,16 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 `<button type="button" class="us-notif-country-chip us-notif-country-chip-on" data-orbital-site-id="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(id)}">${escapeHtml(id)} ×</button>`).join('')}</div>
               <input type="search" id="usOrbitalSiteSearch" class="us-notif-country-add-input" list="usOrbitalSiteOptions" placeholder="Add a site by name" aria-label="Add a watched site" autocomplete="off" style="margin-top:6px;width:100%;box-sizing:border-box"${orbitalSites.length >= ORBITAL_ALERT_SITES_MAX ? ' disabled' : ''}>
               <datalist id="usOrbitalSiteOptions"></datalist>
+            </div>
+            <div class="ai-flow-toggle-row">
+              <div class="ai-flow-toggle-label-wrap">
+                <div class="ai-flow-toggle-label">Intelligence findings${proOnlyMark}</div>
+                <div class="ai-flow-toggle-desc">Alert when several kinds of sources report the same story, or coverage of a topic surges, even when no dashboard tab is open. Follows your sensitivity and quiet hours.</div>
+              </div>
+              <label class="ai-flow-switch">
+                <input type="checkbox" id="usFindingAlerts" aria-label="Intelligence findings"${findingAlertsOn ? ' checked' : ''}${proOnlyLock}>
+                <span class="ai-flow-slider"></span>
+              </label>
             </div>
             <div class="ai-flow-toggle-row">
               <div class="ai-flow-toggle-label-wrap">
@@ -1248,8 +1294,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
             const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
+            const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
-            if (warn) warn.hidden = !empty;
+            if (warn) warn.hidden = !empty || (caps.requireCountryScope && unscopedDigestAllowed);
           };
           countryPicker = mountCountryChipPicker(pickerRoot, {
             initial,
@@ -1335,6 +1383,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalWindowsEl = container.querySelector<HTMLInputElement>('#usOrbitalWindowAlerts');
         const orbitalChangesEl = container.querySelector<HTMLInputElement>('#usOrbitalChangeAlerts');
         const reservoirEl = container.querySelector<HTMLInputElement>('#usReservoirAlerts');
+        const findingEl = container.querySelector<HTMLInputElement>('#usFindingAlerts');
         const connectedChannelTypes = Array.from(
           container.querySelectorAll<HTMLElement>('[data-channel-type]'),
         )
@@ -1368,8 +1417,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalChangesOn = isPro && (orbitalChangesEl?.checked ?? false);
         // Reservoir level alert: the toggle is the opt-in; OFF clears the reservoir list.
         const reservoirOn = isPro && (reservoirEl?.checked ?? false);
+        const findingsOn = isPro && (findingEl?.checked ?? false);
         const eventTypes = [
           ...(reservoirOn ? [RESERVOIR_ALERT_EVENT_TYPE] : []),
+          ...(findingsOn ? [INTELLIGENCE_FINDING_EVENT_TYPE] : []),
           ...(watchlistOn ? [WATCHLIST_STORY_EVENT_TYPE] : []),
           ...(chokepointOn ? [CHOKEPOINT_DISRUPTION_EVENT_TYPE] : []),
           ...(orbitalWindowsOn ? [ORBITAL_WINDOW_EVENT_TYPE] : []),
@@ -1381,7 +1432,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         // while the panel says "alerts are paused". Persist the pause instead:
         // a disabled rule with countries [] passes the gate, and picking a
         // country re-enables because the toggle still reads on.
+        const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
+        const unscopedDigestAllowed = caps.allowUnscopedDigest
+          && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
         const scopeEmptyOnFreePlan = caps.requireCountryScope
+          && !unscopedDigestAllowed
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
@@ -1641,7 +1696,37 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         row.querySelector('.us-notif-error')?.prepend(retry);
       }
 
+      // A window that starts and ends at the same hour is no window: the
+      // server refuses it (Sentry WORLDMONITOR-16T), so say so here and send
+      // nothing until the hours differ. Turning quiet hours off still saves.
+      const quietHoursSameHour = (): boolean => {
+        const enabled = container.querySelector<HTMLInputElement>('#usQhEnabled')?.checked ?? false;
+        const start = container.querySelector<HTMLSelectElement>('#usQhStart');
+        const end = container.querySelector<HTMLSelectElement>('#usQhEnd');
+        const row = start?.parentElement;
+        const same = enabled && !!start && !!end && start.value === end.value;
+        if (same && row) {
+          appendNotificationError(row, "Choose a different end hour. Quiet hours can't start and end at the same time.");
+          const error = row.querySelector('.us-notif-error');
+          if (error) error.id = 'usQhError';
+        } else {
+          row?.querySelector('.us-notif-error')?.remove();
+        }
+        for (const select of [start, end]) {
+          if (!select) continue;
+          if (same) {
+            select.setAttribute('aria-invalid', 'true');
+            select.setAttribute('aria-describedby', 'usQhError');
+          } else {
+            select.removeAttribute('aria-invalid');
+            select.removeAttribute('aria-describedby');
+          }
+        }
+        return same;
+      };
+
       const sendQuietHoursNow = (flush = false): void => {
+        if (quietHoursSameHour()) return;
         const enabledEl = container.querySelector<HTMLInputElement>('#usQhEnabled');
         const startEl = container.querySelector<HTMLSelectElement>('#usQhStart');
         const endEl = container.querySelector<HTMLSelectElement>('#usQhEnd');
@@ -1660,6 +1745,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
       const saveQuietHours = () => {
         if (qhDebounceTimer) clearTimeout(qhDebounceTimer);
+        qhDebounceTimer = null;
+        if (quietHoursSameHour()) return;
         qhDebounceTimer = setTimeout(() => {
           qhDebounceTimer = null;
           sendQuietHoursNow();
@@ -1761,13 +1848,26 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const highOption = sensitivityEl?.querySelector<HTMLOptionElement>('option[value="high"]');
           // Tightened rule: realtime is for Critical only — disable BOTH `all`
           // and `high` options when realtime, only `critical` is allowed.
+          const allLocked = isRt || !caps.sensitivities.has('all');
+          const highLocked = isRt || !caps.sensitivities.has('high');
           if (allOption) {
-            allOption.disabled = isRt;
-            allOption.textContent = isRt ? 'All events (digest only)' : 'All events';
+            allOption.disabled = allLocked;
+            allOption.textContent = !caps.sensitivities.has('all')
+              ? 'All events (Pro)'
+              : isRt ? 'All events (digest only)' : 'All events';
           }
           if (highOption) {
-            highOption.disabled = isRt;
-            highOption.textContent = isRt ? 'High & critical (digest only)' : 'High & critical';
+            highOption.disabled = highLocked;
+            highOption.textContent = !caps.sensitivities.has('high')
+              ? 'High & critical (Pro)'
+              : isRt ? 'High & critical (digest only)' : 'High & critical';
+          }
+          // Refresh the empty-country scope warning when switching between
+          // realtime (country scope required) and daily digest (unscoped trial allowed).
+          const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
+          if (scopeWarnEl && caps.requireCountryScope) {
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical
           // options are disabled); hide it in digest mode.
@@ -1893,7 +1993,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           target.dataset.userSet = '';
           container.querySelector<HTMLElement>('#usNotifEnabledNote')?.toggleAttribute('hidden', true);
         }
-        if (target.id === 'usNotifEnabled' || target.id === 'usNotifSensitivity' || target.id === 'usWatchlistAlerts' || target.id === 'usChokepointAlerts' || target.id === 'usOrbitalWindowAlerts' || target.id === 'usOrbitalChangeAlerts' || target.id === 'usReservoirAlerts' || target.id === 'usReservoirBelowPercent' || target.id === 'usReservoirSeasonal') {
+        if (target.id === 'usNotifEnabled' || target.id === 'usNotifSensitivity' || target.id === 'usWatchlistAlerts' || target.id === 'usChokepointAlerts' || target.id === 'usOrbitalWindowAlerts' || target.id === 'usOrbitalChangeAlerts' || target.id === 'usReservoirAlerts' || target.id === 'usFindingAlerts' || target.id === 'usReservoirBelowPercent' || target.id === 'usReservoirSeasonal') {
           if (alertRuleDebounceTimer) clearTimeout(alertRuleDebounceTimer);
           alertRuleDebounceTimer = setTimeout(() => {
             alertRuleDebounceTimer = null;

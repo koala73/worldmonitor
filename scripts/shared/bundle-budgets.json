@@ -7,23 +7,23 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 457991
+    "raw": 428786
   },
   "chunks": {
     "analytics": {
-      "raw": 52678,
+      "raw": 58772,
       "files": 1
     },
     "auth-state": {
-      "raw": 542,
+      "raw": 645,
       "files": 1
     },
     "clerk": {
-      "raw": 26884,
+      "raw": 29398,
       "files": 1
     },
     "convex-client": {
-      "raw": 6934,
+      "raw": 7436,
       "files": 1
     },
     "debugbear-rum": {
@@ -31,7 +31,7 @@
       "files": 1
     },
     "dom-utils": {
-      "raw": 3039,
+      "raw": 3046,
       "files": 1
     },
     "entitlements": {
@@ -46,16 +46,12 @@
       "raw": 541,
       "files": 1
     },
-    "i18n": {
-      "raw": 51437,
-      "files": 1
-    },
     "i18n-url": {
       "raw": 488,
       "files": 1
     },
     "main": {
-      "raw": 144748,
+      "raw": 151728,
       "files": 1
     },
     "map-layer-definitions": {
@@ -63,11 +59,11 @@
       "files": 1
     },
     "panels": {
-      "raw": 38361,
+      "raw": 39580,
       "files": 1
     },
     "runtime-config": {
-      "raw": 10371,
+      "raw": 10344,
       "files": 1
     },
     "safe-storage": {
@@ -79,7 +75,7 @@
       "files": 1
     },
     "tab-store": {
-      "raw": 14621,
+      "raw": 15703,
       "files": 1
     },
     "tauri-bridge": {
@@ -87,7 +83,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 72826,
+      "raw": 76584,
       "files": 1
     },
     "theme-manager": {
@@ -101,19 +97,19 @@
   },
   "deferred": {
     "total": {
-      "raw": 1881520
+      "raw": 1816646
     },
     "chunks": {
       "App": {
-        "raw": 1037967,
+        "raw": 1071371,
         "files": 1
       },
       "ai-flow-settings": {
-        "raw": 2186,
+        "raw": 2159,
         "files": 1
       },
       "analysis-framework-store": {
-        "raw": 9782,
+        "raw": 9755,
         "files": 1
       },
       "audience-profile": {
@@ -125,27 +121,23 @@
         "files": 1
       },
       "cached-risk-scores": {
-        "raw": 20148,
+        "raw": 20181,
         "files": 1
       },
       "checkout": {
-        "raw": 15402,
+        "raw": 17565,
+        "files": 1
+      },
+      "cloud-prefs-events": {
+        "raw": 163,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 6992,
-        "files": 1
-      },
-      "continuous": {
-        "raw": 4623,
+        "raw": 7726,
         "files": 1
       },
       "corroboration": {
-        "raw": 46530,
-        "files": 1
-      },
-      "country-names": {
-        "raw": 5498,
+        "raw": 46595,
         "files": 1
       },
       "cross-domain-storage": {
@@ -157,19 +149,19 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1565,
+        "raw": 1582,
         "files": 1
       },
       "feeds": {
-        "raw": 194576,
+        "raw": 191035,
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196349,
+        "raw": 107900,
         "files": 1
       },
       "index": {
-        "raw": 40661,
+        "raw": 40622,
         "files": 2
       },
       "layout-batch": {
@@ -177,7 +169,7 @@
         "files": 1
       },
       "markets": {
-        "raw": 9623,
+        "raw": 10035,
         "files": 1
       },
       "news-credibility": {
@@ -185,11 +177,11 @@
         "files": 1
       },
       "panel-display-name": {
-        "raw": 533,
+        "raw": 313,
         "files": 1
       },
       "panel-gating": {
-        "raw": 6314,
+        "raw": 6558,
         "files": 1
       },
       "panel-storage": {
@@ -197,7 +189,7 @@
         "files": 1
       },
       "persistent-cache": {
-        "raw": 3967,
+        "raw": 3940,
         "files": 1
       },
       "pinned-webcams": {
@@ -216,20 +208,16 @@
         "raw": 2512,
         "files": 1
       },
-      "select": {
-        "raw": 463,
-        "files": 1
-      },
       "settings-persistence": {
-        "raw": 8200,
+        "raw": 8617,
         "files": 1
       },
       "source-provenance": {
-        "raw": 190688,
+        "raw": 190897,
         "files": 1
       },
       "storage-facility-registry-store": {
-        "raw": 15403,
+        "raw": 15571,
         "files": 1
       },
       "storage-quota": {
@@ -241,7 +229,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28269,
+        "raw": 28280,
         "files": 1
       }
     }

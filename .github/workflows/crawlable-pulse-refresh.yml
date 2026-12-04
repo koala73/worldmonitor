@@ -91,7 +91,7 @@ jobs:
               --base main \
               --head "$branch" \
               --title "chore(corpus): refresh crawlable live pulse ${period}" \
-              --body "Weekly crawlable live-pulse refresh. Rebuilds the crawlable corpus, root sitemap, llms-full forecast-accuracy section, and the homepage welcome-teaser strip (#7608, #8070). Recovered from a branch whose run did not open its PR, so this run cannot tell whether that capture passed verification. Check CI, then mark it ready." \
+              --body "Weekly crawlable live-pulse refresh. Rebuilds the crawlable corpus, root sitemap, llms-full forecast-accuracy section, llms.txt current figures, and the homepage welcome-teaser strip (#7608, #8070, #11509). Recovered from a branch whose run did not open its PR, so this run cannot tell whether that capture passed verification. Check CI, then mark it ready." \
               --draft
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -152,9 +152,9 @@ jobs:
           # publishing headlines and scores this freeze has already superseded —
           # the drift that produced #7608 — and red the unit gate on this PR.
           npm run teasers:welcome
-          # The Forecast accuracy section in llms-full is derived from this
-          # snapshot (#8070). Skipping the rebuild would leave the corpus quoting
-          # last week's Brier after /accuracy/ had already moved.
+          # The Forecast accuracy section in llms-full (#8070) and the Current
+          # figures in llms.txt (#11509) are derived from this snapshot. Skipping
+          # the rebuild would leave both quoting last week after the pages moved.
           npm run build:llms-full
       - name: Prune superseded pulse snapshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -173,6 +173,10 @@ jobs:
         # freshness monitor reports, but the PR below opens anyway as a draft
         # carrying the capture, so the fix lands in that branch instead of
         # costing a re-freeze.
+        # llms-txt-mcp-tools holds the llms.txt this job rewrites to its
+        # Markdown contract: the first capture with a military air reading put
+        # a bare URL there, no listed test checked it, and the PR went red on
+        # unit-shards instead (#11545).
         if: steps.reconcile.outputs.skip != 'true'
         run: |
           node --import tsx --test --test-concurrency=1 \
@@ -188,7 +192,8 @@ jobs:
             tests/freeze-crawlable-live-pulse.test.mjs \
             tests/welcome-teasers.test.mjs \
             tests/sitemap-generation.test.mjs \
-            tests/country-corpus-slugs-freshness.test.mjs
+            tests/country-corpus-slugs-freshness.test.mjs \
+            tests/llms-txt-mcp-tools.test.mjs
       - name: Open the weekly pulse PR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -203,22 +208,30 @@ jobs:
           git switch -c "$BRANCH_NAME"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # build:crawlable-corpus above also rewrites the country slug map that
-          # api/story.js canonicalises share stubs against. The pulse snapshot
-          # is not its input, so it normally shows no diff — but staging it here
-          # means a map that is stale for any other reason self-heals with the
-          # pulse instead of waiting for the monthly snapshot PR (#8604).
-          git add "$snapshot_path" public/sitemap.xml public/sitemap-main.xml public/llms-full.txt pro-test/src/generated/teasers.json pro-test/welcome.html pro-test/index.html public/home.md api/_country-corpus-slugs.generated.js
+          # Commit the new capture plus every tracked file the rebuild rewrote
+          # or the prune step removed, not a hand-kept list that misses the
+          # next generator output (#11629). That includes the country slug map
+          # (#8604): the pulse is not its input, but a map that is stale for any
+          # other reason self-heals here instead of waiting for the monthly PR.
+          git add "$snapshot_path"
+          git add --update
           git commit -m "chore(corpus): refresh crawlable live pulse ${snapshot_date}"
           # Route lastmod dates come from committed material sources.
           npm run build:sitemap
-          git add public/sitemap.xml public/sitemap-main.xml
+          git add --update
           if ! git diff --cached --quiet; then
             git commit -m "chore(corpus): align pulse sitemap dates ${snapshot_date}"
           fi
           node --import tsx scripts/build-sitemap.mjs --check
+          # --update cannot stage a file the rebuild created. Stop before
+          # pushing a branch that differs from the verified tree.
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error title=Rebuild left uncommitted output::Stage these files in this step or gitignore them."
+            git status --porcelain
+            exit 1
+          fi
           git push --set-upstream origin "$BRANCH_NAME"
-          body="Weekly crawlable live-pulse refresh. Rebuilds the crawlable corpus, root sitemap, llms-full forecast-accuracy section, and the homepage welcome-teaser strip (#7608, #8070)."
+          body="Weekly crawlable live-pulse refresh. Rebuilds the crawlable corpus, root sitemap, llms-full forecast-accuracy section, llms.txt current figures, and the homepage welcome-teaser strip (#7608, #8070, #11509)."
           draft=()
           if [ "$VERIFY_OUTCOME" != "success" ]; then
             draft=(--draft)

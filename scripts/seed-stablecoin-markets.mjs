@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { loadEnvFile, loadSharedConfig, runSeed, fetchCoinPaprikaTickersById, coingeckoEndpoint, fetchCoinGeckoWithRetryBudget } from './_seed-utils.mjs';
 // scripts/shared/ mirror (NOT ../shared/): this seeder deploys via Railway
 // rootDirectory=scripts, where the repo-root shared/ folder does not exist.
-// The mirror is byte-locked to shared/ by tests/scripts-shared-mirror.test.mjs.
+// It is the canonical copy; shared/ re-exports it (tests/edge-functions.test.mjs).
 import { classifyStablecoin } from './shared/stablecoin-classifier.cjs';
 
 const stablecoinConfig = loadSharedConfig('stablecoins.json');

@@ -38,7 +38,6 @@ export class DisplacementPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.displacement.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderContent() });
     this.showLoading(t('common.loadingDisplacement'));
@@ -231,9 +230,9 @@ export class DisplacementPanel extends Panel {
       { label: t('components.displacement.total'), value: formatPopulation(g.total), cls: 'disp-stat-total' },
     ];
     return stats.map(s =>
-      `<div class="disp-stat-box ${s.cls}">
-        <span class="disp-stat-value">${s.value}</span>
-        <span class="disp-stat-label">${s.label}</span>
+      `<div class="disp-stat-box panel-stat ${s.cls}">
+        <span class="disp-stat-value panel-stat-value">${s.value}</span>
+        <span class="disp-stat-label panel-stat-label">${s.label}</span>
       </div>`
     ).join('');
   }

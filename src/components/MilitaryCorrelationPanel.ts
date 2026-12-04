@@ -58,18 +58,18 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
     if (!model) return null;
     const children: HTMLElement[] = [
       h('div', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline;' },
-        h('strong', { style: 'font-size:calc(11px * var(--wm-panel-effective-scale, 1));' }, model.heading),
-        h('span', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.6;text-align:right;' }, model.coverageLabel),
+        h('strong', { style: 'font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));' }, model.heading),
+        h('span', { style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:0.6;text-align:right;' }, model.coverageLabel),
       ),
       h('div', {
-        style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.35;opacity:0.72;margin:4px 0 8px;',
+        style: 'font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));line-height:1.35;opacity:0.72;margin:4px 0 8px;',
       }, model.disclaimer),
     ];
 
     if (model.sourceHealth) {
       children.push(h('div', {
         role: 'status',
-        style: 'font-size:calc(8px * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid #ff9800;background:rgba(255,152,0,0.10);',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);',
       },
       h('strong', {}, crossStraitSourceHealthHeading(model.sourceHealth.state)),
       h('div', { style: 'opacity:0.82;' }, model.sourceHealth.summary),
@@ -80,22 +80,22 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     if (model.mnd) {
       children.push(
-        h('div', { style: 'font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-bottom:5px;' },
+        h('div', { style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));margin-bottom:5px;' },
           officialSourceLabel(model.mnd.publisher, model.mnd.sourceUrl),
-          h('div', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.65;' }, model.mnd.reportingLabel),
+          h('div', { style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:0.65;' }, model.mnd.reportingLabel),
         ),
       );
       children.push(h('div', {
         style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:8px;',
       }, ...model.mnd.categories.map((category) =>
         h('div', {
-          style: 'padding:5px;border:1px solid rgba(255,255,255,0.08);border-radius:4px;',
+          style: 'padding:5px;border:1px solid var(--border);border-radius:var(--radius-sm);',
         },
-        h('div', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.7;' }, category.label),
-        h('div', { style: 'font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:700;' }, category.current),
+        h('div', { style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:0.7;' }, category.label),
+        h('div', { style: 'font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);' }, category.current),
         ...category.comparisons.map((comparison) =>
           h('div', {
-            style: `font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:${comparison.state === 'sufficient' ? '0.72' : '0.5'};`,
+            style: `font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:${comparison.state === 'sufficient' ? '0.72' : '0.5'};`,
           }, `${comparison.label} · ${comparison.coverage}`),
         )),
       )));
@@ -104,16 +104,16 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
     if (model.japanCoverageLabel) {
       children.push(h('div', {
         className: 'cross-strait-japan-coverage',
-        style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.4;margin:5px 0;opacity:0.8;',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.4;margin:5px 0;opacity:0.8;',
       }, model.japanCoverageLabel));
     }
     if (model.japan.length > 0) {
       children.push(h('div', {
-        style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;margin:5px 0 3px;',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);margin:5px 0 3px;',
       }, 'Reviewed Japan MOD regional augmentation'));
       for (const record of model.japan) {
         children.push(h('div', {
-          style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.35;margin-bottom:4px;opacity:0.75;',
+          style: 'font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.35;margin-bottom:4px;opacity:0.75;',
         },
         officialSourceLabel(record.label, record.sourceUrl),
         h('span', {}, ` · ${record.reportingLabel} · ${record.summary}`)));
@@ -122,7 +122,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     const mapButton = h('button', {
       type: 'button',
-      style: 'margin-top:5px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:3px;background:transparent;color:inherit;cursor:pointer;',
+      style: 'margin-top:5px;padding:3px 8px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
     }, 'View Taiwan Strait');
     mapButton.addEventListener('click', () => {
       const hub = getGeoHubById('taiwan-strait');
@@ -132,7 +132,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     return h('section', {
       className: 'cross-strait-official-activity',
-      style: 'padding:8px;margin-bottom:8px;border:1px solid rgba(100,150,255,0.2);border-radius:6px;background:rgba(100,150,255,0.05);',
+      style: 'padding:8px;margin-bottom:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle);',
     }, ...children);
   }
 

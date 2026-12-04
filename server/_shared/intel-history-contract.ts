@@ -67,7 +67,8 @@ export function validateHistoryText(value: unknown, name: string, min: number, m
   return value;
 }
 
-async function opaqueCacheKey(kind: string, normalizedInputs: Record<string, unknown>): Promise<string> {
+/** Redis key for a history read: the normalized inputs are hashed, never stored raw. */
+export async function opaqueCacheKey(kind: string, normalizedInputs: Record<string, unknown>): Promise<string> {
   const canonical = JSON.stringify(normalizedInputs);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
   const hash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');

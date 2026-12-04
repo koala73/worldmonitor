@@ -1,13 +1,16 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { UnifiedSettings } from '@/components/UnifiedSettings';
-import { PANEL_CATEGORY_MAP } from '@/config/panels';
+import { getInitialPanelSettingsForVariant, PANEL_CATEGORY_MAP } from '@/config/panels';
 import { SITE_VARIANT } from '@/config/variant';
+import type { PanelConfig } from '@/types';
 import { initTestI18n } from './helpers/i18n.mts';
 
-function createSettings(): UnifiedSettings {
+function createSettings(
+  panelSettings: Record<string, PanelConfig> = { markets: { name: 'Markets', enabled: true, priority: 1 } },
+): UnifiedSettings {
   return new UnifiedSettings({
-    getPanelSettings: () => ({ markets: { name: 'Markets', enabled: true, priority: 1 } }),
+    getPanelSettings: () => panelSettings,
     savePanelSettings: () => {},
     getDisabledSources: () => new Set<string>(),
     toggleSource: () => {},
@@ -61,5 +64,36 @@ describe('UnifiedSettings panel categories follow the active variant', () => {
     // A stale or injected out-of-variant category lists nothing.
     expect(selectCategory('techMarkets')).toEqual([]);
     settings.close();
+  });
+
+  it('surfaces opt-in-only categories on default full settings and keeps missing opt-in panels unchecked on partial saved settings', () => {
+    const defaultSettings = createSettings(getInitialPanelSettingsForVariant('full'));
+    defaultSettings.open('panels');
+
+    // Correlation/topical/dataTracking panels are opt-in by default on `full`,
+    // yet their category pills remain visible and list disabled panels as unchecked.
+    expect(pillKeys()).toContain('correlation');
+    expect(pillKeys()).toContain('topical');
+    expect(pillKeys()).toContain('dataTracking');
+
+    const correlationPanels = selectCategory('correlation');
+    expect(correlationPanels).toContain('military-correlation');
+
+    const militaryToggle = document.querySelector<HTMLElement>(
+      '#usPanelToggles .panel-toggle-item[data-panel="military-correlation"]',
+    );
+    expect(militaryToggle).not.toBeNull();
+    expect(militaryToggle?.classList.contains('active')).toBe(false);
+    defaultSettings.close();
+
+    // Partial saved settings must also keep missing opt-in variant panels unchecked.
+    const partialSettings = createSettings({ markets: { name: 'Markets', enabled: true, priority: 1 } });
+    partialSettings.open('panels');
+    const partialMilitary = document.querySelector<HTMLElement>(
+      '#usPanelToggles .panel-toggle-item[data-panel="military-correlation"]',
+    );
+    expect(partialMilitary).not.toBeNull();
+    expect(partialMilitary?.classList.contains('active')).toBe(false);
+    partialSettings.close();
   });
 });

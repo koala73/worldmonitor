@@ -5,6 +5,12 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeBriefFromDigestStories } from '../scripts/lib/brief-compose.mjs';
 import { computeImportanceScore } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../shared/country-opt-in-alert-cap.js';
+import { publisherFamilyFor } from '../shared/publisher-families.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -20,7 +26,15 @@ const relaySrc = readFileSync(
 // Shared source of truth: both sides load this JSON at runtime.
 // The test uses it as the oracle for tier lookups.
 const sharedSourceTiers = JSON.parse(
-  readFileSync(resolve(repoRoot, 'shared/source-tiers.json'), 'utf-8'),
+  readFileSync(resolve(repoRoot, 'scripts/shared/source-tiers.json'), 'utf-8'),
+);
+const sharedCountryOptIns = JSON.parse(
+  readFileSync(resolve(repoRoot, 'shared/country-news-opt-ins.json'), 'utf-8'),
+);
+const sharedLocalOptInSources = createLocalOptInSourceSet(
+  sharedSourceTiers,
+  sharedCountryOptIns,
+  publisherFamilyFor,
 );
 
 // Canonical diplomacy/flashpoint keyword set. As of the centralization
@@ -30,7 +44,7 @@ const sharedSourceTiers = JSON.parse(
 // its own copy — drift between the canonical JSON and the relay literal
 // is asserted further below.
 const sharedDiplomacyKeywords = JSON.parse(
-  readFileSync(resolve(repoRoot, 'shared/diplomacy-keywords.json'), 'utf-8'),
+  readFileSync(resolve(repoRoot, 'scripts/shared/diplomacy-keywords.json'), 'utf-8'),
 );
 
 // ── Extract constants from source files ──────────────────────────────────────
@@ -146,6 +160,9 @@ const relayScoreSource = [
 
 const relayComputeImportanceScore = new Function(
   'RELAY_SOURCE_TIERS',
+  'RELAY_LOCAL_OPT_IN_SOURCES',
+  'relayEffectiveImportanceTier',
+  'relayCapUncorroboratedLocalOptInScore',
   'RELAY_SEVERITY_SCORES',
   'RELAY_SCORE_WEIGHTS',
   'RELAY_DIPLOMACY_KEYWORDS',
@@ -156,6 +173,9 @@ const relayComputeImportanceScore = new Function(
   relayScoreSource + '\nreturn relayComputeImportanceScore;',
 )(
   sharedSourceTiers,
+  sharedLocalOptInSources,
+  effectiveImportanceTier,
+  capUncorroboratedLocalOptInScore,
   relaySeverityScores,
   relayScoreWeights,
   relayDiplomacyKeywords,
@@ -229,6 +249,11 @@ describe('computeImportanceScore parity (digest ↔ relay)', () => {
     ['critical', 'BBC World',        3, {}],
     ['critical', 'Defense One',      1, {}],
     ['critical', 'Hacker News',      1, {}],
+    ['critical', 'Jordan News',      1, {}],
+    ['critical', 'Jordan News',      2, {}],
+    ['critical', 'Jordan News',      1, { title: 'Iran ceasefire talks collapse' }],
+    ['critical', 'AP — Bahrain',     1, {}],
+    ['critical', 'BBC Korean',       1, {}],
     ['high',     'AP News',          2, {}],
     ['high',     'Al Jazeera',       4, {}],
     ['high',     'unknown-source',   1, {}],   // unknown source defaults to tier 4
@@ -305,6 +330,18 @@ describe('computeImportanceScore parity (digest ↔ relay)', () => {
       { title: 'Apple closes deal for new supplier contract' },
     );
     assert.equal(appleDeal, baseline);
+  });
+
+  it('clamps future publishedAt so recency cannot exceed 100 on either scorer', () => {
+    const now = Date.now();
+    const future = now + 55 * 60_000;
+    const digestNow = digestScore('critical', 'Jordan News', 1, now);
+    const digestFuture = digestScore('critical', 'Jordan News', 1, future);
+    const relayNow = relayScore('critical', 'Jordan News', 1, now);
+    const relayFuture = relayScore('critical', 'Jordan News', 1, future);
+    assert.equal(digestFuture, digestNow);
+    assert.equal(relayFuture, relayNow);
+    assert.equal(relayFuture, digestFuture);
   });
 
   it('scheduled digest regression: scored US-Iran deal stories outrank stale conflict and survive composeBriefFromDigestStories', () => {

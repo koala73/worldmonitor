@@ -32,6 +32,8 @@ import {
   WEBMCP_UNSUPPORTED_CANCELLATION_MESSAGE,
 } from '../src/services/webmcp.ts';
 import { withTimeout } from '../src/utils/with-timeout.ts';
+import { timeRangeCutoff } from '../src/utils/time-range.ts';
+import { effectivePubDateMs } from '../src/services/feed-date.ts';
 import { HeadlineHistorySearch } from '../src/app/headline-history-search.ts';
 import { headlineTitleKey } from '../src/shared/headline-title-key.ts';
 
@@ -226,6 +228,12 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     'headlineTitleKey',
     'getCurrentLanguage',
     'formatTime',
+    'MARKET_SYMBOLS',
+    'COMMODITIES',
+    'CRYPTO_MAP',
+    'normalizeSearchText',
+    'timeRangeCutoff',
+    'effectivePubDateMs',
   ];
   // Regular `function`s, not arrow functions: the receiver check below only
   // reflects how the caller invoked us (arrow functions ignore call-site
@@ -358,6 +366,12 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     headlineTitleKey,
     () => 'en',
     () => '1h ago',
+    [],
+    [],
+    {},
+    (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'"),
+    timeRangeCutoff,
+    effectivePubDateMs,
   ];
 
   // eslint-disable-next-line no-new-func
@@ -2076,6 +2090,311 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
     assert.deepEqual(opened, { ok: true, status: 'opened', type: 'news' });
     assert.deepEqual(scenario.calls.scrolledPanels, ['enabled']);
     assert.deepEqual(itemScrolls, ['enabled']);
+  });
+
+  it('mounts and scrolls to a deferred news panel when a person selects a loaded news item before scrolling down', async () => {
+    const link = 'https://www.reuters.com/world/deferred-story';
+    const news = resultMatch('news', link, 'Needle deferred story', {
+      link, title: 'Needle deferred story', source: 'Reuters', pubDate: new Date(),
+    });
+    const scenario = makeScenario([news]);
+    const itemScrolls: string[] = [];
+    const shell = { dataset: { panel: 'politics' }, isConnected: true };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      querySelectorAll: (selector: string) => (selector.includes('data-deferred-panel') ? [shell] : []),
+    } as unknown as Document;
+
+    try {
+      scenario.ctx.panelSettings.politics = { enabled: true };
+      scenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      scenario.ctx.newsByCategory = { politics: [news.result.data] };
+      scenario.ctx.newsPanels = {};
+
+      // Simulate PanelLayoutManager mounting the deferred NewsPanel when scrolled into view.
+      scenario.manager.searchSelection.scrollToPanelWhenReady = async (panelId: string) => {
+        scenario.calls.scrolledPanels.push(panelId);
+        scenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+        scenario.ctx.newsPanels.politics = {
+          hasNewsItem: (candidate: string) => candidate === link,
+          scrollToNewsItem: (candidate: string) => itemScrolls.push(candidate),
+        };
+        return true;
+      };
+
+      const selected = await scenario.manager.searchSelection.handleSearchResult(news.result);
+      assert.equal(selected, true);
+      assert.deepEqual(scenario.calls.scrolledPanels, ['politics']);
+      assert.deepEqual(itemScrolls, [link]);
+      assert.deepEqual(scenario.runtime.openedArticles, []);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('falls back to opening the article for a human when no enabled news panel holds the story, while keeping agent selection denied', () => {
+    const link = 'https://www.reuters.com/world/hidden-panel-story';
+    const news = resultMatch('news', link, 'Needle disabled panel story', {
+      link, title: 'Needle disabled panel story', source: 'Reuters', pubDate: new Date(),
+    });
+    const scenario = makeScenario([news]);
+    scenario.ctx.panelSettings.politics = { enabled: false };
+    scenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+    scenario.ctx.newsByCategory = { politics: [news.result.data] };
+    scenario.ctx.newsPanels = {};
+
+    // Programmatic agent selection never leaves the dashboard.
+    assert.equal(scenario.manager.isSearchResultExecutable(news.result), false);
+
+    // Human selection opens the actual article in a new tab instead of doing nothing.
+    const selected = scenario.manager.searchSelection.handleSearchResult(news.result);
+    assert.equal(selected, true);
+    assert.deepEqual(scenario.runtime.openedArticles, [link]);
+    assert.deepEqual(scenario.calls.scrolledPanels, []);
+  });
+
+  it('resolves remapped *-news panels via newsCategoryPanelKeys instead of colliding data panel keys', async () => {
+    const link = 'https://www.reuters.com/markets/remapped-story';
+    const news = resultMatch('news', link, 'Needle market headline', {
+      link, title: 'Needle market headline', source: 'Reuters', pubDate: new Date(),
+    });
+    const scenario = makeScenario([news]);
+    const itemScrolls: string[] = [];
+    scenario.ctx.panelSettings.markets = { enabled: false };
+    scenario.ctx.panelSettings['markets-news'] = { enabled: true };
+    scenario.ctx.newsCategoryPanelKeys = new Map([['markets', 'markets-news']]);
+    scenario.ctx.panels['markets-news'] = { getElement: () => ({ isConnected: true }) };
+    scenario.ctx.newsPanels = {
+      markets: {
+        hasNewsItem: (candidate: string) => candidate === link,
+        scrollToNewsItem: (candidate: string) => itemScrolls.push(candidate),
+      },
+    };
+
+    const { opened } = await searchThenOpen(scenario);
+    assert.deepEqual(opened, { ok: true, status: 'opened', type: 'news' });
+    assert.deepEqual(scenario.calls.scrolledPanels, ['markets-news']);
+    assert.deepEqual(itemScrolls, [link]);
+  });
+
+  it('opens the article directly for a human when a deferred panel story is outside the active time range', () => {
+    const link = 'https://www.reuters.com/world/older-story';
+    const oldDate = new Date(Date.now() - 12 * 60 * 60 * 1000);
+    const news = resultMatch('news', link, 'Needle old story', {
+      link, title: 'Needle old story', source: 'Reuters', pubDate: oldDate,
+    });
+    const scenario = makeScenario([news]);
+    const shell = { dataset: { panel: 'politics' }, isConnected: true };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      querySelectorAll: (selector: string) => (selector.includes('data-deferred-panel') ? [shell] : []),
+    } as unknown as Document;
+
+    try {
+      scenario.ctx.currentTimeRange = '1h';
+      scenario.ctx.panelSettings.politics = { enabled: true };
+      scenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      scenario.ctx.newsByCategory = { politics: [news.result.data] };
+      scenario.ctx.newsPanels = {};
+
+      assert.equal(scenario.manager.isSearchResultExecutable(news.result), false);
+      assert.equal(scenario.manager.searchSelection.handleSearchResult(news.result), true);
+      assert.deepEqual(scenario.runtime.openedArticles, [link]);
+      assert.deepEqual(scenario.calls.scrolledPanels, []);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('falls back to opening the article when a mounted deferred news panel filters out the story under focus, and never opens externally for agents', async () => {
+    const link = 'https://www.reuters.com/world/focus-filtered-story';
+    const news = resultMatch('news', link, 'Needle focus filtered story', {
+      link, title: 'Needle focus filtered story', source: 'Reuters', pubDate: new Date(),
+    });
+    const shell = { dataset: { panel: 'politics' }, isConnected: true };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      querySelectorAll: (selector: string) => (selector.includes('data-deferred-panel') ? [shell] : []),
+    } as unknown as Document;
+
+    try {
+      // Human flow: panel mounts, focus filter hides story -> falls back to openArticle.
+      const humanScenario = makeScenario([news]);
+      humanScenario.ctx.panelSettings.politics = { enabled: true };
+      humanScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      humanScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      humanScenario.ctx.newsPanels = {};
+      humanScenario.manager.searchSelection.scrollToPanelWhenReady = async (panelId: string) => {
+        humanScenario.calls.scrolledPanels.push(panelId);
+        humanScenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+        humanScenario.ctx.newsPanels.politics = {
+          hasNewsItem: () => false,
+          scrollToNewsItem: () => {},
+        };
+        return true;
+      };
+      assert.equal(await humanScenario.manager.searchSelection.handleSearchResult(news.result), true);
+      assert.deepEqual(humanScenario.runtime.openedArticles, [link]);
+
+      // Agent flow: panel mounts, story missing -> returns denied without opening external URL.
+      const agentScenario = makeScenario([news]);
+      agentScenario.ctx.panelSettings.politics = { enabled: true };
+      agentScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      agentScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      agentScenario.ctx.newsPanels = {};
+      agentScenario.manager.searchSelection.scrollToPanelWhenReady = async (panelId: string) => {
+        agentScenario.calls.scrolledPanels.push(panelId);
+        agentScenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+        agentScenario.ctx.newsPanels.politics = {
+          hasNewsItem: () => false,
+          scrollToNewsItem: () => {},
+        };
+        return true;
+      };
+      const { opened } = await searchThenOpen(agentScenario);
+      assert.equal(opened.ok, false);
+      assert.deepEqual(agentScenario.runtime.openedArticles, []);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('expands a collapsed mounted news panel when a human selects one of its stories', async () => {
+    const link = 'https://www.reuters.com/world/collapsed-panel-story';
+    const news = resultMatch('news', link, 'Needle collapsed story', { link });
+    const scenario = makeScenario([news]);
+    const collapsedStates: boolean[] = [];
+    const itemScrolls: string[] = [];
+    scenario.ctx.panelSettings.politics = { enabled: true };
+    scenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+    scenario.ctx.newsPanels = {
+      politics: {
+        isCollapsed: () => true,
+        setCollapsed: (collapsed: boolean) => collapsedStates.push(collapsed),
+        hasNewsItem: (candidate: string) => candidate === link,
+        scrollToNewsItem: (candidate: string) => itemScrolls.push(candidate),
+      },
+    };
+
+    const selected = scenario.manager.searchSelection.handleSearchResult(news.result);
+    assert.equal(selected, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(collapsedStates, [false]);
+    assert.deepEqual(scenario.calls.scrolledPanels, ['politics']);
+    assert.deepEqual(itemScrolls, [link]);
+  });
+
+  it('dispatches wm:reveal-panel before scrolling a panel so mobile category filters and deferred mounts respond', () => {
+    const link = 'https://www.reuters.com/world/mobile-reveal-story';
+    const news = resultMatch('news', link, 'Needle mobile story', { link });
+    const scenario = makeScenario([news]);
+    const events: string[] = [];
+    const scrolled: string[] = [];
+    const originalWindow = globalThis.window;
+    const originalDocument = globalThis.document;
+    const panelEl = {
+      isConnected: true,
+      classList: { remove: () => {}, add: () => {} },
+      scrollIntoView: () => scrolled.push('politics'),
+    };
+    globalThis.window = {
+      dispatchEvent: (event: Event) => {
+        if (event.type === 'wm:reveal-panel') {
+          events.push((event as CustomEvent<{ panelId?: string }>).detail?.panelId ?? '');
+        }
+        return true;
+      },
+    } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      querySelector: (selector: string) => (selector === '[data-panel="politics"]' ? panelEl : null),
+    } as unknown as Document;
+
+    try {
+      // Restore the real scrollToPanel on this scenario so we exercise dispatchRevealPanel.
+      delete scenario.manager.searchSelection.scrollToPanel;
+      scenario.ctx.panelSettings.politics = { enabled: true };
+      scenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+      scenario.ctx.newsPanels = {
+        politics: {
+          hasNewsItem: (candidate: string) => candidate === link,
+          scrollToNewsItem: () => {},
+        },
+      };
+
+      assert.equal(scenario.manager.searchSelection.handleSearchResult(news.result), true);
+      assert.deepEqual(events, ['politics']);
+      assert.deepEqual(scrolled, ['politics']);
+    } finally {
+      globalThis.window = originalWindow;
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('falls back to opening the article when a deferred news panel fails to mount, unless superseded or destroyed', async () => {
+    const link = 'https://www.reuters.com/world/failed-mount-story';
+    const news = resultMatch('news', link, 'Needle failed mount story', {
+      link, title: 'Needle failed mount story', source: 'Reuters', pubDate: new Date(),
+    });
+    const shell = { dataset: { panel: 'politics' }, isConnected: true };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      getElementById: () => null,
+      querySelectorAll: (selector: string) => (selector.includes('data-deferred-panel') ? [shell] : []),
+    } as unknown as Document;
+
+    try {
+      // Uncancelled mount failure -> opens the article as recovery for a human.
+      const failedScenario = makeScenario([news]);
+      failedScenario.ctx.panelSettings.politics = { enabled: true };
+      failedScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      failedScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      failedScenario.ctx.newsPanels = {};
+      failedScenario.manager.searchSelection.scrollToPanelWhenReady = async () => false;
+      assert.equal(await failedScenario.manager.searchSelection.handleSearchResult(news.result), true);
+      assert.deepEqual(failedScenario.runtime.openedArticles, [link]);
+
+      // Superseded by a newer human selection while waiting -> does NOT open the old article.
+      const supersededScenario = makeScenario([news]);
+      supersededScenario.ctx.panelSettings.politics = { enabled: true };
+      supersededScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      supersededScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      supersededScenario.ctx.newsPanels = {};
+      let finishWait: ((presented: boolean) => void) | null = null;
+      supersededScenario.manager.searchSelection.scrollToPanelWhenReady = () => new Promise<boolean>((resolve) => {
+        finishWait = resolve;
+      });
+      const pending = supersededScenario.manager.searchSelection.handleSearchResult(news.result);
+      supersededScenario.manager.searchSelection.handleCommand({ id: 'nav:global', label: 'Global', category: 'navigate', icon: '', keywords: [] });
+      finishWait!(false);
+      assert.equal(await pending, false);
+      assert.deepEqual(supersededScenario.runtime.openedArticles, []);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('cancels a pending 300ms human news highlight timer on destroy or a newer selection so stale articles never open', () => {
+    const link = 'https://www.reuters.com/world/stale-timer-story';
+    const news = resultMatch('news', link, 'Needle stale timer story', { link });
+    const scenario = makeScenario([news]);
+    scenario.runtime.deferTimers = true;
+    scenario.ctx.panelSettings.politics = { enabled: true };
+    scenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+    scenario.ctx.newsPanels = {
+      politics: {
+        hasNewsItem: (candidate: string) => candidate === link,
+        scrollToNewsItem: () => {},
+      },
+    };
+
+    assert.equal(scenario.manager.searchSelection.handleSearchResult(news.result), true);
+    assert.equal(scenario.runtime.pendingTimers.size, 1);
+
+    // Tear down before the 300ms timer fires; clearTimeout must remove the timer and never open the article.
+    scenario.ctx.newsPanels = {};
+    scenario.manager.searchSelection.destroy();
+    assert.equal(scenario.runtime.pendingTimers.size, 0);
+    assert.deepEqual(scenario.runtime.openedArticles, []);
   });
 
   it('keeps alerts sent to the user out of agent search, and opens the article for a human', async () => {

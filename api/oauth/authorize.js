@@ -8,6 +8,7 @@ import { checkBootstrapUserApiKeyRateLimit, validateBootstrapUserApiKey } from '
 import { isAllowedRedirectUri, redirectDisplayHost } from './_redirect-uri.js';
 import { clientAllowsRedirectUri, clientDisplayInfo, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
 import { isHostedAppOrigin } from '../_cors.js';
+import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from './_ema-issuer.js';
 import {
   hashOAuthBindValue,
   OAUTH_BIND_COOKIE,
@@ -162,13 +163,28 @@ function htmlError(title, detail) {
 //   2. When the URL fragment is `#api-key` — Starter+ users can bookmark
 //      `…/oauth/authorize?…#api-key` to skip the disclosure click.
 export function consentPage(params, nonce, errorMsg = '') {
-  const { client_name, redirect_uri, client_host, localhost_redirect } = params;
+  const { client_name, redirect_uri, client_host, localhost_redirect, requested_scope } = params;
+  const requestsWrite = typeof requested_scope === 'string'
+    && requested_scope.trim().split(/\s+/).includes('mcp:write');
   const redirectHost = redirectDisplayHost(redirect_uri);
   // CIMD clients also show the host that published their metadata document,
   // since the document's client_name is the vendor's own claim.
   const clientHostLine = client_host ? `<div class="client-host">client ID from ${escapeHtml(client_host)}</div>` : '';
   const localhostWarn = localhost_redirect
     ? '<p class="client-warn">This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>'
+    : '';
+  const emaSetup = requested_scope === EMA_SETUP_SCOPE;
+  const scopeLabel = emaSetup ? 'Enterprise admin setup' : requestsWrite ? 'Read access to' : 'Read-only access to';
+  const writeScopeSection = requestsWrite
+    ? `\n<p class="scope-label" style="margin-top:1rem;color:#d97706">Write access requested (mcp:write)</p>
+<ul class="scope-list">
+<li>Pin or unpin Living Investigations in your workspace</li>
+<li>Follow or unfollow investigation tripwire alerts</li>
+<li>Submit Signal vs. Slop investigation votes</li>
+</ul>`
+    : '';
+  const writeOptInField = requestsWrite
+    ? '\n<label class="write-optin" for="approve_write" style="display:flex;align-items:flex-start;gap:.5rem;margin-top:.85rem;text-transform:none;letter-spacing:0;font-size:.78rem;color:#e8e8e8;cursor:pointer"><input type="checkbox" id="approve_write" name="approve_write" value="1" style="margin-top:.15rem"><span>Allow account write actions (<code>mcp:write</code>) for this client</span></label>'
     : '';
   // U3 contract: bridge URL is apex (no www, no return_to). Apex page reads
   // oauth:nonce:<nonce> itself to recover client metadata + mint a grant.
@@ -177,7 +193,20 @@ export function consentPage(params, nonce, errorMsg = '') {
   // the grant page's copy; it carries no client data.
   const chatgpt = redirectHost === 'chatgpt.com';
   const proCtaHref = `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}`;
-  const ctaNote = chatgpt ? 'A free account works.' : 'A free account works. Pro raises the daily allowance.';
+  const ctaNote = emaSetup
+    ? 'Only an admin of your World Monitor Enterprise account can approve.'
+    : chatgpt ? 'A free account works.' : 'A free account works. Pro raises the daily allowance.';
+  const headline = emaSetup ? `${client_name} wants to set up Enterprise Managed Auth` : `${client_name} wants access`;
+  const scopeItems = emaSetup
+    ? `<li>Turn on Enterprise Managed Auth for your Enterprise account</li>
+<li>Let your Claude organization sign members in to World Monitor without a separate sign-in</li>
+<li>Replace any Claude issuers your account trusts today</li>`
+    : `<li>Intelligence data from 1364 attributed providers</li>
+<li>Real-time news &amp; events</li>
+<li>Live flight tracking &amp; AIS vessel positions</li>
+<li>Weather alerts, earthquakes &amp; natural disasters</li>
+<li>Geopolitical risk indicators &amp; conflict data</li>
+<li>Markets: stocks, commodities, crypto &amp; FX</li>`;
   const keyHint = chatgpt ? '' : '\n<p class="hint">No key? <a href="https://www.worldmonitor.app/pro" target="_blank" rel="noopener">Get one at worldmonitor.app/pro &#x2192;</a></p>';
   const footerKeyLink = chatgpt ? '' : ' &middot; <a href="https://www.worldmonitor.app/pro" target="_blank" rel="noopener">Get an API key &#x2192;</a>';
   return new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -223,32 +252,27 @@ button:disabled{opacity:.5;cursor:default}
 <a href="https://www.worldmonitor.app" class="wm-logo" target="_blank" rel="noopener">${GLOBE_SVG}<span class="wm-logo-text">WorldMonitor MCP</span></a>
 <div class="card">
 <div class="client-hd">
-<div class="client-name">${escapeHtml(client_name)} wants access</div>
+<div class="client-name">${escapeHtml(headline)}</div>
 <div class="client-host">via ${escapeHtml(redirectHost)}</div>
 ${clientHostLine}${localhostWarn}
 </div>
 <hr>
-<p class="scope-label">Read-only access to</p>
+<p class="scope-label">${scopeLabel}</p>
 <ul class="scope-list">
-<li>Intelligence data from 1365 attributed providers</li>
-<li>Real-time news &amp; events</li>
-<li>Live flight tracking &amp; AIS vessel positions</li>
-<li>Weather alerts, earthquakes &amp; natural disasters</li>
-<li>Geopolitical risk indicators &amp; conflict data</li>
-<li>Markets: stocks, commodities, crypto &amp; FX</li>
-</ul>
+${scopeItems}
+</ul>${writeScopeSection}
 <hr>
 <a id="pc" class="pro-cta" href="${escapeHtml(proCtaHref)}">Sign in to World Monitor</a>
-<p class="cta-note">${ctaNote}</p>
+<p class="cta-note">${ctaNote}</p>${emaSetup ? '' : `
 <div class="disclosure" id="dt"><a id="tk" role="button" tabindex="0">Use API key instead</a></div>
 <form id="cf" method="POST" action="https://api.worldmonitor.app/oauth/authorize" style="display:none;margin-top:1.25rem">
 <input type="hidden" name="_nonce" id="nn" value="${escapeHtml(nonce)}">
 <input type="hidden" name="_js" id="jf" value="">
 <label for="api_key">API Key</label>
-<input type="password" id="api_key" name="api_key" placeholder="wm_&#8230;" autocomplete="current-password">${keyHint}
+<input type="password" id="api_key" name="api_key" placeholder="wm_&#8230;" autocomplete="current-password">${keyHint}${writeOptInField}
 <p class="error" id="ke"${errorMsg ? '' : ' style="display:none"'}>${errorMsg ? escapeHtml(errorMsg) : ''}</p>
 <button type="submit" id="ab">Authorize</button>
-</form>
+</form>`}
 </div>
 <p class="footer"><a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a>${footerKeyLink}</p>
 <script>(function(){function showForm(){var f=document.getElementById('cf');if(f)f.style.display='';var d=document.getElementById('dt');if(d)d.style.display='none';var k=document.getElementById('api_key');if(k){k.required=true;try{k.focus();}catch(e){}}}var em=document.getElementById('ke');if(em&&em.textContent&&em.textContent.length>0){showForm();}if(window.location.hash==='#api-key'){showForm();}var tk=document.getElementById('tk');if(tk){tk.addEventListener('click',function(e){e.preventDefault();showForm();});tk.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();showForm();}});}var cf=document.getElementById('cf');if(cf){cf.addEventListener('submit',function(e){e.preventDefault();var jf=document.getElementById('jf');if(jf)jf.value='1';var b=document.getElementById('ab');b.disabled=true;b.textContent='Authorizing…';var d=new URLSearchParams(new FormData(e.target));fetch('/oauth/authorize',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:d}).then(function(r){var c=r.headers.get('Content-Type')||'';if(c.indexOf('json')>=0)return r.json().then(function(j){if(j.location){window.location.replace(j.location);return;}if(j.error==='invalid_key'||j.error==='temporarily_unavailable'){var n=document.getElementById('nn');if(n)n.value=j.nonce||'';var em2=document.getElementById('ke');if(em2){em2.textContent=j.message||'Invalid API key. Please check and try again.';em2.style.display='';}showForm();}b.disabled=false;b.textContent='Authorize';});return r.text().then(function(h){document.open();document.write(h);document.close();});}).catch(function(){b.disabled=false;b.textContent='Authorize';});});}})();</script>
@@ -318,6 +342,14 @@ export default async function handler(req) {
     const code_challenge = p.get('code_challenge');
     const code_challenge_method = p.get('code_challenge_method');
     const state = p.get('state') ?? '';
+    const requestedScopes = (p.get('scope') ?? '').trim().split(/\s+/).filter(Boolean);
+    // Enterprise Managed Auth express setup is a request for `ema_issuer:manage`
+    // alone. Mixed with other scopes it is dropped like any unknown scope, so a
+    // client that echoes scopes_supported still gets an ordinary sign-in.
+    const emaSetup = requestedScopes.length === 1 && requestedScopes[0] === EMA_SETUP_SCOPE;
+    const requested_scope = emaSetup
+      ? EMA_SETUP_SCOPE
+      : requestedScopes.includes('mcp:write') ? 'mcp mcp:write' : 'mcp';
 
     if (!client_id || !redirect_uri || response_type !== 'code' || !code_challenge || code_challenge_method !== 'S256') {
       return htmlError('Invalid Authorization Request', 'Missing or invalid required parameters (client_id, redirect_uri, response_type=code, code_challenge, code_challenge_method=S256).');
@@ -326,6 +358,12 @@ export default async function handler(req) {
     // Validate code_challenge format: 43-char base64url
     if (code_challenge.length !== 43 || !/^[A-Za-z0-9\-_]+$/.test(code_challenge)) {
       return htmlError('Invalid Request', 'code_challenge must be a 43-character base64url string.');
+    }
+
+    // The setup scope is granted only to Claude's connector, matching its
+    // client ID and redirect URI in full.
+    if (emaSetup && (client_id !== CLAUDE_MCP_CLIENT_ID || redirect_uri !== CLAUDE_MCP_REDIRECT_URI)) {
+      return htmlError('Scope Not Allowed', 'The ema_issuer:manage scope is available only to Claude\'s Enterprise Managed Auth setup.');
     }
 
     const resolved = await resolveClient(client_id);
@@ -348,7 +386,7 @@ export default async function handler(req) {
     const bind_cookie = `${OAUTH_BIND_COOKIE}_${nonce}`;
     const bindValue = resolveOAuthBindValue(req, bind_cookie);
     const bind_hash = await hashOAuthBindValue(bindValue);
-    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, bind_cookie, bind_hash, created_at: Date.now() }, 600);
+    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, created_at: Date.now() }, 600);
     if (!nonceStored) {
       return htmlError('Service Unavailable', 'Authorization service is temporarily unavailable. Please try again shortly.');
     }
@@ -356,7 +394,7 @@ export default async function handler(req) {
     const page = consentPage({
       ...clientDisplayInfo(client, redirect_uri),
       client_name: client.client_name ?? 'Unknown Client',
-      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state,
+      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope,
     }, nonce);
     page.headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
     return page;
@@ -395,6 +433,12 @@ export default async function handler(req) {
     // The nonce is already consumed, so a mismatched browser cannot retry it.
     if (!(await requestMatchesOAuthBinding(req, nonceData))) {
       return htmlError('Session Mismatch', 'This authorization was started in a different browser. Please start over from your MCP client in this browser.');
+    }
+
+    // Express setup needs an admin's World Monitor sign-in (/mcp-grant); an API
+    // key proves no account role.
+    if (nonceData.requested_scope === EMA_SETUP_SCOPE) {
+      return htmlError('Sign-In Required', 'Enterprise Managed Auth setup needs an Enterprise account admin to sign in. Start setup again from Claude.');
     }
 
     // Authoritative values come exclusively from server-stored nonce.
@@ -442,14 +486,19 @@ export default async function handler(req) {
       });
     }
 
-    // Issue authorization code — all fields sourced from nonceData
+    // Issue authorization code — all fields sourced from nonceData, and
+    // mcp:write requires explicit opt-in consent from the authorization form.
     const code = crypto.randomUUID();
+    const approvedWrite = params.get('approve_write') === '1';
+    const grantedScope = !enterpriseKey && nonceData.requested_scope === 'mcp mcp:write' && approvedWrite
+      ? 'mcp mcp:write'
+      : 'mcp';
     const codeData = {
       ...(!enterpriseKey ? { kind: 'user_key' } : {}),
       client_id,
       redirect_uri,
       code_challenge,
-      scope: 'mcp',
+      scope: grantedScope,
       api_key_hash: await sha256Hex(api_key),
     };
     const stored = await redisSet(`oauth:code:${code}`, codeData, CODE_TTL_SECONDS);

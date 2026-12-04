@@ -35,7 +35,7 @@ export class FoodPricesCard {
   }
 
   private selector(title: string, values: { value: string; text: string }[], value: string, change: (value: string) => void): HTMLElement {
-    const select = h('select', { 'aria-label': title, onchange: (event: Event) => {
+    const select = h('select', { className: 'panel-select', 'aria-label': title, onchange: (event: Event) => {
       change((event.target as HTMLSelectElement).value);
       Array.from(this.host.querySelectorAll('select')).find(select => select.getAttribute('aria-label') === title)?.focus({ preventScroll: true });
     } },

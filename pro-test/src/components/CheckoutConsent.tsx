@@ -25,13 +25,13 @@ import {
  * Root-relative paths: /pro is served from the same origin as /docs.
  */
 export const CheckoutConsent = () => (
-  <p data-checkout-consent="" className="mb-2.5 text-xs leading-relaxed text-wm-muted/80 text-center font-mono">
+  <p data-checkout-consent="" className="mb-3 text-xs leading-relaxed text-wm-muted text-center">
     {CHECKOUT_CONSENT_LEAD}{' '}
-    <a href={EULA_PATH} className="underline hover:text-wm-text transition-colors">
+    <a href={EULA_PATH} className="underline underline-offset-2 hover:text-wm-text transition-colors">
       {CHECKOUT_CONSENT_LICENSE_LABEL}
     </a>{' '}
     {CHECKOUT_CONSENT_CONJUNCTION}{' '}
-    <a href={PRIVACY_PATH} className="underline hover:text-wm-text transition-colors">
+    <a href={PRIVACY_PATH} className="underline underline-offset-2 hover:text-wm-text transition-colors">
       {CHECKOUT_CONSENT_PRIVACY_LABEL}
     </a>
     .

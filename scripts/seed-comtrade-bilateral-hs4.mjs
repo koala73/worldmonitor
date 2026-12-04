@@ -40,6 +40,10 @@ const WORLD_EXPORTS_KEY = 'comtrade:world-exports-hs4:v1';
 // before the crisis and in current flows, read by the energy shock model.
 const LNG_KEY = LNG_HORMUZ_SHARE_KEY;
 const TTL_SECONDS = 3456000; // 40d: monthly cadence + 9d deploy/missed-tick slack
+// Mirror-only economies have no on-demand fallback, so a mirror outlives three
+// monthly intervals from its write. Its TTL is never extended: the write time
+// alone bounds a stale mirror's life, whatever the run metadata remembers.
+const MIRROR_TTL_SECONDS = 93 * 86_400;
 const LOCK_DOMAIN = 'comtrade:bilateral-hs4';
 const LOCK_TTL_MS = 30 * 60 * 1000; // 30 min
 
@@ -179,6 +183,40 @@ const COUNTRY_PORT_CLUSTERS = require('./shared/country-port-clusters.json');
 const UN_TO_ISO2 = require('./shared/un-to-iso2.json');
 /** @type {Record<string, string>} */
 const COMTRADE_REPORTER_OVERRIDES = require('./shared/comtrade-reporter-overrides.json');
+const REPORTER_COVERAGE = require('./shared/comtrade-reporter-coverage.json');
+
+/**
+ * Coverage for a registry economy no reporter request can answer (#11663): a
+ * customs-union member whose trade the union partner files, or an economy
+ * Comtrade does not list. Either way the request is guaranteed `no_records`,
+ * so the seeders record why and spend no call on it.
+ * @param {string} iso2
+ * @returns {{state: 'customs_union', unionWith: string} | {state: 'not_reported'} | null}
+ */
+export function nonReporterCoverage(iso2) {
+  const unionWith = REPORTER_COVERAGE.customsUnion[iso2];
+  if (unionWith) return { state: 'customs_union', unionWith };
+  if (REPORTER_COVERAGE.notReporter.includes(iso2)) return { state: 'not_reported' };
+  return null;
+}
+
+/** Listed reporters that file nothing: their imports come only from the mirror. */
+export const MIRROR_ONLY_REPORTERS = new Set(REPORTER_COVERAGE.mirrorOnly);
+export const MIRROR_KEY_PREFIX = 'comtrade:bilateral-hs4-mirror:';
+
+/**
+ * Partner-reported exports to one economy, re-keyed as that economy's imports:
+ * each row's exporter becomes the partner. Values stay FOB as the exporter
+ * declared them, and the origin is the exporter's attribution, so a
+ * transshipment hub can appear where the reporter would have named the
+ * producer.
+ * @param {Array<{reporterCode?: string, partnerCode: string}>} records
+ */
+export function mirrorRecords(records) {
+  return records
+    .filter(r => r.reporterCode && Number(r.reporterCode) !== 0)
+    .map(({ reporterCode, ...r }) => ({ ...r, partnerCode: PARTNER_CODE_BY_REPORTER[reporterCode] ?? reporterCode }));
+}
 
 const ISO2_TO_UN = Object.fromEntries(
   Object.entries(UN_TO_ISO2).map(([un, iso2]) => [iso2, un]),
@@ -187,6 +225,14 @@ const ISO2_TO_UN = Object.fromEntries(
 // reporter, "Other Asia, nes" as a partner).
 const ISO2_BY_REPORTER_OVERRIDE = Object.fromEntries(
   Object.entries(COMTRADE_REPORTER_OVERRIDES).map(([iso2, un]) => [un, iso2]),
+);
+// A reporter code whose partner reading names a different economy (490 files
+// Taiwan's returns but reads as "Other Asia, nes"), mapped to the economy's
+// standard partner code so a mirror exporter keeps its identity.
+const PARTNER_CODE_BY_REPORTER = Object.fromEntries(
+  Object.entries(COMTRADE_REPORTER_OVERRIDES)
+    .filter(([iso2, un]) => normalizeComtradePartner(un).iso2 !== iso2 && ISO2_TO_UN[iso2])
+    .map(([iso2, un]) => [un, ISO2_TO_UN[iso2]]),
 );
 /** @param {string} code */
 const lngReporterIso2 = (code) => ISO2_BY_REPORTER_OVERRIDE[code] ?? normalizeComtradePartner(code).iso2;
@@ -279,7 +325,7 @@ export async function readPriorRun() {
 
 // Coverage states that mean the previous run refreshed the country: it wrote a
 // payload, or Comtrade validly answered that the reporter filed nothing.
-const REFRESHED_STATES = new Set(['observed', 'no_records']);
+const REFRESHED_STATES = new Set(['observed', 'no_records', 'mirror_observed', 'customs_union', 'not_reported']);
 
 /**
  * The order this run fetches reporters in.
@@ -320,6 +366,11 @@ export function orderCountriesForRun(countries, prior) {
 // the snapshot and the panel shows missing countries for a full cycle.
 export function isTransientComtrade(status) {
   return status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+/** @param {unknown} err */
+export function isTimeoutError(err) {
+  return err instanceof Error && err.name === 'TimeoutError';
 }
 
 // Circuit breaker for an exhausted quota. fetchBilateral waits 60s on the first
@@ -387,14 +438,15 @@ async function fetchBilateralOnce(url, timeoutMs, reserveRequest) {
  * @param {'M' | 'X'} [flowCode] 'M' is the per-reporter import pull; 'X' with
  *   partnerCode=0 is each reporter's exports of the heading to the World.
  */
-function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', frequency = 'A') {
+function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', frequency = 'A', partnerCode = '0') {
   const url = new URL(frequency === 'M' ? COMTRADE_FETCH_URL.replace('/C/A/', '/C/M/') : COMTRADE_FETCH_URL);
   if (reporterCode) url.searchParams.set('reporterCode', reporterCode);
   url.searchParams.set('cmdCode', hs4Batch.join(','));
   url.searchParams.set('flowCode', flowCode);
   // Pinning the partner to World is what turns an all-reporter export request
   // into one row per reporter instead of one row per corridor.
-  if (flowCode === 'X') url.searchParams.set('partnerCode', '0');
+  // A mirror request pins the partner to the importer instead.
+  if (flowCode === 'X') url.searchParams.set('partnerCode', partnerCode);
   url.searchParams.set('period', period);
   // Aggregate-only rows, mirroring seed-recovery-import-hhi.mjs. Without these
   // Comtrade returns one row per partner x second partner x transport mode x
@@ -428,57 +480,70 @@ function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', freq
  *   LNG origin requests use the monthly route and their own HS6 row parser.
  * @returns {Promise<Array<any>>}
  */
-export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequest, onRawRowCount, flowCode = 'M', { frequency = 'A', parse = parseRecords } = {}) {
+export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequest, onRawRowCount, flowCode = 'M', { frequency = 'A', parse = parseRecords, partnerCode = '0' } = {}) {
   period = period ?? recentPeriod();
   let rateLimitedOnce = false;
   let transientRetries = 0;
+  let timeoutRetries = 0;
   const MAX_TRANSIENT_RETRIES = 2;
+  const MAX_TIMEOUT_RETRIES = 1;
+  const FETCH_TIMEOUT_MS = 90_000;
   // A world-exports request has no reporter to name in the logs.
   const label = reporterCode || 'world exports';
 
   let resp;
+  let data;
   while (true) {
-    resp = await fetchBilateralOnce(
-      buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency),
-      45_000,
-      reserveRequest,
-    );
+    try {
+      resp = await fetchBilateralOnce(
+        buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency, partnerCode),
+        FETCH_TIMEOUT_MS,
+        reserveRequest,
+      );
 
-    if (resp.status === 429 && !rateLimitedOnce) {
-      console.warn(`  429 rate-limited for reporter ${label}, waiting 60s...`);
-      await _retrySleep(60_000);
-      rateLimitedOnce = true;
-      continue;
+      if (resp.status === 429 && !rateLimitedOnce) {
+        console.warn(`  429 rate-limited for reporter ${label}, waiting 60s...`);
+        await _retrySleep(60_000);
+        rateLimitedOnce = true;
+        continue;
+      }
+
+      if (isTransientComtrade(resp.status) && transientRetries < MAX_TRANSIENT_RETRIES) {
+        const delay = transientRetries === 0 ? 5_000 : 15_000;
+        console.warn(`    transient HTTP ${resp.status} for reporter ${label}, retrying in ${delay / 1000}s...`);
+        await _retrySleep(delay);
+        transientRetries++;
+        continue;
+      }
+
+      if (!resp.ok) {
+        const tag = (rateLimitedOnce || transientRetries > 0) ? ' (after retries)' : '';
+        // The refusal body names the cause (an exhausted quota says when it
+        // replenishes); without it the October 2026 tail failures were unattributable
+        // once Railway's log retention lapsed. Bounded, and it carries no key.
+        const detail = await resp.text().then(t => t.replace(/\s+/g, ' ').slice(0, 200)).catch(() => '');
+        console.warn(`    HTTP ${resp.status} for reporter ${label}${tag}${detail ? `: ${detail}` : ''}`);
+        // 401 and 403 count with 429: Comtrade refuses an exhausted subscription
+        // quota or an invalid key on every later request too, so the breaker should
+        // end the run rather than spend one request per remaining reporter.
+        if (isQuotaRefusal(resp.status)) consecutiveRateLimited++;
+        throw new Error(`Comtrade upstream HTTP ${resp.status}`);
+      }
+
+      data = await resp.json();
+      break;
+    } catch (err) {
+      if (isTimeoutError(err) && timeoutRetries < MAX_TIMEOUT_RETRIES) {
+        console.warn(`    timeout after ${FETCH_TIMEOUT_MS / 1000}s for reporter ${label}, retrying in 5s...`);
+        await _retrySleep(5_000);
+        timeoutRetries++;
+        continue;
+      }
+      throw err;
     }
-
-    if (isTransientComtrade(resp.status) && transientRetries < MAX_TRANSIENT_RETRIES) {
-      const delay = transientRetries === 0 ? 5_000 : 15_000;
-      console.warn(`    transient HTTP ${resp.status} for reporter ${label}, retrying in ${delay / 1000}s...`);
-      await _retrySleep(delay);
-      transientRetries++;
-      continue;
-    }
-
-    break;
-  }
-
-  if (!resp.ok) {
-    const tag = (rateLimitedOnce || transientRetries > 0) ? ' (after retries)' : '';
-    // The refusal body names the cause (an exhausted quota says when it
-    // replenishes); without it the October 2026 tail failures were unattributable
-    // once Railway's log retention lapsed. Bounded, and it carries no key.
-    const detail = await resp.text().then(t => t.replace(/\s+/g, ' ').slice(0, 200)).catch(() => '');
-    console.warn(`    HTTP ${resp.status} for reporter ${label}${tag}${detail ? `: ${detail}` : ''}`);
-    // 401 and 403 count with 429: Comtrade refuses an exhausted subscription
-    // quota or an invalid key on every later request too, so the breaker should
-    // end the run rather than spend one request per remaining reporter.
-    if (isQuotaRefusal(resp.status)) consecutiveRateLimited++;
-    throw new Error(`Comtrade upstream HTTP ${resp.status}`);
   }
 
   consecutiveRateLimited = 0;
-
-  const data = await resp.json();
   // Report the count before parseRecords, which drops zero-value rows and
   // throws outright on a capped response — the one case where knowing how many
   // rows arrived matters most.
@@ -493,9 +558,9 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
 
 
 /**
- * @param {{ requestBudget?: number }} [options]
+ * @param {{ requestBudget?: number, usePublicApi?: boolean }} [options]
  */
-export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
+export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: routeUsePublicApi = usePublicApi } = {}) {
   const startedAt = Date.now();
   const runId = `${LOCK_DOMAIN}:${startedAt}`;
   const effectiveRequestBudget = Number.isFinite(requestBudget) && requestBudget > 0
@@ -519,7 +584,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
 
   const lock = await acquireLockSafely(LOCK_DOMAIN, runId, LOCK_TTL_MS, { label: LOCK_DOMAIN });
 
-  const PERIODS = periodCandidates(usePublicApi);
+  const PERIODS = periodCandidates(routeUsePublicApi);
   const prior = await readPriorRun();
   const priorStreaks = prior.streaks;
   const countries = orderCountriesForRun(
@@ -528,6 +593,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
   );
   const canonicalKey = (iso2) => `${KEY_PREFIX}${iso2}:v1`;
   const partnersKey = (iso2) => `${PARTNERS_KEY_PREFIX}${iso2}:v1`;
+  const mirrorKey = (iso2) => `${MIRROR_KEY_PREFIX}${iso2}:v1`;
   // Both keys of every country. They describe one observation, so every
   // lifetime decision below — TTL extension, preservation, expiry — covers the
   // pair; a sibling left behind would outlive the payload it details.
@@ -568,6 +634,9 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
     const writtenKeys = new Set();
     let writtenCount = 0;
     let failedCount = 0;
+    let mirroredCount = 0;
+    /** Economies whose mirror was requested this run, for TTL preservation. */
+    const mirrorAttempted = new Set();
     let requestCount = 0;
     let requestBudgetExhausted = false;
     const reserveRequest = () => {
@@ -582,8 +651,8 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
     // 50-command flush alone would post multi-megabyte bodies. Track the payload
     // bytes queued and flush on whichever ceiling is reached first.
     let pendingBytes = 0;
-    const queueWrite = (key, payload) => {
-      commands.push(['SET', key, payload, 'EX', String(TTL_SECONDS)]);
+    const queueWrite = (key, payload, ttlSeconds = TTL_SECONDS) => {
+      commands.push(['SET', key, payload, 'EX', String(ttlSeconds)]);
       pendingBytes += payload.length;
       writtenKeys.add(key);
     };
@@ -682,18 +751,66 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
       lngOrigin = { state: comtradeFailureState(err), attemptedAt: new Date().toISOString() };
     }
 
+    // Mirror imports (#11663): every partner's exports to a registered
+    // mirror-only economy, in one all-reporter request per catalogue batch.
+    // Only the registry list is mirrored, so an empty spell across direct
+    // reporters cannot double the run's request count. They go
+    // to their own key, never the canonical one, so the derived scorers keep
+    // reading reporter-declared imports only. A provider failure throws to the
+    // reporter's catch, which preserves the previous mirror.
+    const seedMirror = async (iso2, unCode, recordRowCount) => {
+      const batches = routeUsePublicApi ? HS4_BATCHES : [HS4_CODES];
+      if (requestCount + batches.length > effectiveRequestBudget) {
+        requestBudgetExhausted = true;
+        return { state: 'not_attempted', attemptedAt: new Date().toISOString() };
+      }
+      mirrorAttempted.add(iso2);
+      const period = PERIODS[0];
+      const rows = [];
+      for (const batch of batches) {
+        if (requestCount > 0) await _paceSleep(INTER_REQUEST_DELAY_MS);
+        rows.push(...await fetchBilateral('', batch, period, reserveRequest, recordRowCount, 'X', { partnerCode: unCode }));
+      }
+      const products = groupByProduct(mirrorRecords(rows), Number(String(period).split(',')[0]));
+      const attemptedAt = new Date().toISOString();
+      const missingHs4s = HS4_CODES.filter(code => !products.some(p => p.hs4 === code));
+      if (products.length === 0) {
+        console.warn(`    ${iso2}: no partner-reported exports either, skipping write`);
+        return { state: 'no_records', basis: 'partner_mirror', attemptedAt, missingHs4s };
+      }
+      queueWrite(mirrorKey(iso2), JSON.stringify({
+        iso2,
+        fetchedAt: attemptedAt,
+        source: `${usePublicApi ? 'UN Comtrade public preview' : 'UN Comtrade data API'} (partner-reported exports)`,
+        basis: 'partner_mirror',
+        valuation: 'FOB',
+        requestedHs4s: HS4_CODES,
+        products: products.map(toPartnersProduct),
+      }), MIRROR_TTL_SECONDS);
+      mirroredCount++;
+      console.log(`    ${iso2}: ${products.length} mirror products from ${rows.length} partner-reported records`);
+      return { state: 'mirror_observed', basis: 'partner_mirror', attemptedAt, missingHs4s };
+    };
+
     for (let i = 0; i < countries.length; i++) {
       const [iso2] = countries[i];
+      const nonReporter = nonReporterCoverage(iso2);
+      if (nonReporter) {
+        countryCoverage[iso2] = { ...nonReporter, attemptedAt: new Date().toISOString() };
+        console.log(`  ${iso2}: ${nonReporter.state}${nonReporter.unionWith ? ` (reported by ${nonReporter.unionWith})` : ''}, no request`);
+        continue;
+      }
       const unCode = COMTRADE_REPORTER_OVERRIDES[iso2] ?? ISO2_TO_UN[iso2];
       if (!unCode) {
         console.warn(`  ${iso2}: no UN code, skipping`);
         continue;
       }
 
-      // A complete reporter needs two batch requests. Avoid starting one when
-      // the remaining budget cannot cover both; reserveRequest is the hard
-      // backstop when retries consume the remaining slack mid-reporter.
-      if (requestCount + 2 > effectiveRequestBudget) {
+      // Public preview requires 2 split batches (500-row cap); authenticated
+      // route fits all 36 headings in 1 request (~13k max rows vs 100k cap),
+      // falling back to split batches only if a single request times out.
+      const minReporterCalls = routeUsePublicApi ? HS4_BATCHES.length : 1;
+      if (requestCount + minReporterCalls > effectiveRequestBudget) {
         requestBudgetExhausted = true;
         console.warn(`[bilateral-hs4] Request budget reached (${requestCount}/${effectiveRequestBudget}) before ${iso2}; writing the partial result.`);
         break;
@@ -708,30 +825,63 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
       let rowCounts = [];
       const recordRowCount = n => rowCounts.push(n);
 
+      if (MIRROR_ONLY_REPORTERS.has(iso2)) {
+        try {
+          countryCoverage[iso2] = { ...await seedMirror(iso2, unCode, recordRowCount), rowCounts };
+        } catch (err) {
+          console.warn(`  [bilateral-hs4] ${iso2}: mirror fetch failed, preserving existing data: ${err.message}`);
+          countryCoverage[iso2] = { state: comtradeFailureState(err), basis: 'partner_mirror', attemptedAt: new Date().toISOString(), rowCounts };
+          failedCount++;
+        }
+        await flushIfFull();
+        if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES || requestBudgetExhausted) break;
+        continue;
+      }
+
       try {
         let batch1 = [];
         let batch2 = [];
         let usedPeriod = PERIODS[0];
 
+        const fetchSplitBatches = async (periodStr) => {
+          rowCounts = [];
+          console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 1/${HS4_BATCHES.length} (period ${periodStr})...`);
+          const b1 = await fetchBilateral(unCode, BATCH_1, periodStr, reserveRequest, recordRowCount);
+          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) return [b1, []];
+          let b2 = [];
+          if (BATCH_2.length > 0) {
+            await _paceSleep(INTER_REQUEST_DELAY_MS);
+            console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 2/${HS4_BATCHES.length} (period ${periodStr})...`);
+            b2 = await fetchBilateral(unCode, BATCH_2, periodStr, reserveRequest, recordRowCount);
+          }
+          return [b1, b2];
+        };
+
         for (let p = 0; p < PERIODS.length; p++) {
-          if (p > 0 && requestCount + 2 > effectiveRequestBudget) {
+          if (p > 0 && requestCount + minReporterCalls > effectiveRequestBudget) {
             console.warn(`    ${iso2}: skipping fallback period ${PERIODS[p]} — request budget reached (${requestCount}/${effectiveRequestBudget})`);
             break;
           }
           usedPeriod = PERIODS[p];
           rowCounts = [];
 
-          console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 1/2 (period ${usedPeriod})...`);
-          batch1 = await fetchBilateral(unCode, BATCH_1, usedPeriod, reserveRequest, recordRowCount);
-          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
-
-          if (BATCH_2.length > 0) {
-            await _paceSleep(INTER_REQUEST_DELAY_MS);
-
-            console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 2/2 (period ${usedPeriod})...`);
-            batch2 = await fetchBilateral(unCode, BATCH_2, usedPeriod, reserveRequest, recordRowCount);
-            if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
+          if (routeUsePublicApi) {
+            [batch1, batch2] = await fetchSplitBatches(usedPeriod);
+          } else {
+            try {
+              console.log(`  [${i + 1}/${countries.length}] ${iso2} 1/1 (period ${usedPeriod}, ${HS4_CODES.length} headings)...`);
+              batch1 = await fetchBilateral(unCode, HS4_CODES, usedPeriod, reserveRequest, recordRowCount);
+              batch2 = [];
+            } catch (err) {
+              if (!isTimeoutError(err) || BATCH_2.length === 0 || requestCount + HS4_BATCHES.length > effectiveRequestBudget) {
+                throw err;
+              }
+              console.warn(`    ${iso2}: single-batch timed out, falling back to ${HS4_BATCHES.length} split batches...`);
+              await _paceSleep(INTER_REQUEST_DELAY_MS);
+              [batch1, batch2] = await fetchSplitBatches(usedPeriod);
+            }
           }
+          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
 
           if (batch1.length > 0 || batch2.length > 0) break;
           if (p < PERIODS.length - 1) {
@@ -847,6 +997,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
     logSeedResult('comtrade:bilateral-hs4', writtenCount, Date.now() - startedAt, {
       countries: countries.length,
       failed: failedCount,
+      mirrored: mirroredCount,
       hs4Codes: HS4_CODES.length,
       requests: requestCount,
       ttlH: TTL_SECONDS / 3600,

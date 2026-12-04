@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n, restoreEnglish, useCatalogue } from './helpers/i18n.mts';
 import en from '@/locales/en.json';
@@ -296,12 +296,12 @@ describe('UnifiedSettings opened before the full English catalogue loads', () =>
   const rawKeysIn = (root: Element) => (root.textContent ?? '').match(RAW_KEY) ?? [];
 
   beforeEach(() => {
-    i18next.removeResourceBundle('en', 'translation');
-    i18next.addResourceBundle('en', 'translation', enShell as Record<string, unknown>, true, true);
+    i18nEngine.removeResourceBundle('en');
+    i18nEngine.addResourceBundle('en', enShell as Record<string, unknown>, true, true);
   });
 
   afterEach(() => {
-    i18next.addResourceBundle('en', 'translation', en as Record<string, unknown>, true, true);
+    i18nEngine.addResourceBundle('en', en as Record<string, unknown>, true, true);
   });
 
   it('replaces raw keys on the open Account page and the home rows once the catalogue arrives', async () => {
@@ -311,7 +311,7 @@ describe('UnifiedSettings opened before the full English catalogue loads', () =>
     const page = overlay.querySelector<HTMLElement>('[data-settings-page="account"]')!;
     expect(rawKeysIn(overlay).length).toBeGreaterThan(0);
 
-    i18next.addResourceBundle('en', 'translation', en as Record<string, unknown>, true, true);
+    i18nEngine.addResourceBundle('en', en as Record<string, unknown>, true, true);
     window.dispatchEvent(new CustomEvent(I18N_RESOURCES_LOADED_EVENT, { detail: { language: 'en' } }));
 
     expect(rawKeysIn(overlay)).toEqual([]);
@@ -330,7 +330,7 @@ describe('UnifiedSettings opened before the full English catalogue loads', () =>
     phrase.value = 'DEL';
     expect(rawKeysIn(dialog).length).toBeGreaterThan(0);
 
-    i18next.addResourceBundle('en', 'translation', en as Record<string, unknown>, true, true);
+    i18nEngine.addResourceBundle('en', en as Record<string, unknown>, true, true);
     window.dispatchEvent(new CustomEvent(I18N_RESOURCES_LOADED_EVENT, { detail: { language: 'en' } }));
 
     const renewsOn = new Date(mockSubscription!.currentPeriodEnd!).toLocaleDateString();

@@ -14,8 +14,22 @@ import { getOutletProfile, INTERNATIONAL_HOME, OUTLET_AUDIENCES, type OutletProf
 import { getSourcePropagandaRisk } from '../../../../shared/source-provenance';
 import { countryMentionTerms, localizedCountryNames, mentionsCountry, mentionsLocalizedCountry } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
-import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
 import { UN_M49_REGION_IDS, unM49RegionCountries } from '../../../_shared/un-m49-regions';
+import {
+  framingTitleHash,
+  framingUrlHash,
+  healthyFeedCacheEntry,
+  isAttributableOutletProfile,
+  isFramingLabel,
+  isValidStoredFramingLabel,
+  MEDIA_FRAMING_PROMPT_VERSION,
+  mediaFramingKey,
+  parsePerspectiveFeedRow,
+  type FramingLabel,
+  type PerspectiveFeedRow,
+  type StoredFraming,
+  type StoredFramingLabel,
+} from '../../../../shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
@@ -71,42 +85,16 @@ export function mediaPerspectiveCacheKey(query: Pick<Query, 'subject' | 'windowH
   return [MEDIA_PERSPECTIVE_CACHE_PREFIX, query.subject, query.windowHours].join(':');
 }
 
-interface Row {
-  publisher: string;
-  title: string;
-  link: string;
-  publishedAt: number;
-  lang: string | null;
-}
-
-function rowFromCache(value: unknown, source: string, now: number, cutoff: number, revoked: ReadonlySet<string>): Row | null {
+/** Labels the seeder stored for this subject under the current prompt; anything else reads as unlabeled. */
+function framingLabels(value: unknown): { method: string; labels: Record<string, StoredFramingLabel> } | null {
   if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
-  if (row.source !== source || typeof row.title !== 'string' || typeof row.link !== 'string') return null;
-  const publisher = row.originPublisherTrusted === true
-    ? (typeof row.originPublisher === 'string' ? row.originPublisher.trim() : '')
-    : source;
-  if (!publisher || publisher.length > 200) return null;
-  const title = row.title.replace(/\s+/g, ' ').trim();
-  if (!title || title.length > 1000 || row.link.length > 2048) return null;
-  if (typeof row.publishedAt !== 'number' || !Number.isFinite(row.publishedAt)
-    || row.publishedAt < cutoff || row.publishedAt > now + FUTURE_DATE_TOLERANCE_MS) return null;
-  try {
-    const url = new URL(row.link);
-    if (!isVerifiableArticleUrl(url.href) || url.username || url.password || revoked.has(row.link) || revoked.has(url.href)) return null;
-    const lang = typeof row.lang === 'string' && /^[a-z]{2}$/.test(row.lang) ? row.lang : null;
-    return { publisher, title, link: url.href, publishedAt: row.publishedAt, lang };
-  } catch {
-    return null;
-  }
+  const stored = value as Partial<StoredFraming>;
+  if (stored.promptVersion !== MEDIA_FRAMING_PROMPT_VERSION || typeof stored.method !== 'string' || !stored.method.trim()
+    || !stored.labels || typeof stored.labels !== 'object') return null;
+  return { method: stored.method, labels: stored.labels };
 }
 
-/** A multi-publisher search (a Google News topic query) has no single home country to group under. */
-function isAttributable(profile: OutletProfile | null): profile is OutletProfile {
-  return profile !== null && !(profile.country === INTERNATIONAL_HOME && profile.ownershipClass === 'unreviewed');
-}
-
-function headlineFor(row: Row, profile: OutletProfile): MediaPerspectiveHeadline {
+function headlineFor(row: PerspectiveFeedRow, profile: OutletProfile, label: StoredFramingLabel | null): MediaPerspectiveHeadline {
   const risk = getSourcePropagandaRisk(row.publisher);
   const titleLanguage = profile.language || row.lang || 'en';
   return {
@@ -119,7 +107,7 @@ function headlineFor(row: Row, profile: OutletProfile): MediaPerspectiveHeadline
     ownershipClass: profile.ownershipClass,
     stateAffiliated: risk.stateAffiliated ?? '',
     propagandaRisk: risk.risk,
-    framing: '',
+    framing: label?.framing ?? '',
     publishedAt: row.publishedAt,
     link: row.link,
   };
@@ -140,14 +128,39 @@ function selectHeadlines(items: MediaPerspectiveHeadline[]): MediaPerspectiveHea
   return [...first, ...rest].slice(0, GROUP_HEADLINE_LIMIT);
 }
 
-function buildGroup(homeCountry: string, audience: string, items: MediaPerspectiveHeadline[]): MediaPerspectiveGroup {
-  items.sort((a, b) => b.publishedAt - a.publishedAt || a.link.localeCompare(b.link));
+interface GroupItem {
+  headline: MediaPerspectiveHeadline;
+  model: string;
+}
+
+function framingCounts(items: GroupItem[], method: string): MediaPerspectiveGroup['framing'] {
+  const counts: Record<FramingLabel, number> = { favorable: 0, neutral: 0, critical: 0, hostile: 0 };
+  const models = new Set<string>();
+  for (const item of items) {
+    const label = item.headline.framing;
+    if (!isFramingLabel(label)) continue;
+    counts[label]++;
+    models.add(item.model);
+  }
+  const labelled = counts.favorable + counts.neutral + counts.critical + counts.hostile;
+  return {
+    ...counts,
+    unlabeled: items.length - labelled,
+    method: labelled ? method : '',
+    model: [...models].sort().join(','),
+    promptVersion: labelled ? MEDIA_FRAMING_PROMPT_VERSION : '',
+  };
+}
+
+function buildGroup(homeCountry: string, audience: string, groupItems: GroupItem[], method: string): MediaPerspectiveGroup {
+  groupItems.sort((a, b) => b.headline.publishedAt - a.headline.publishedAt || a.headline.link.localeCompare(b.headline.link));
+  const items = groupItems.map(item => item.headline);
   return {
     homeCountry,
     audience,
     outletCount: new Set(items.map(item => item.publisherFamily)).size,
     headlineCount: items.length,
-    framing: { favorable: 0, neutral: 0, critical: 0, hostile: 0, unlabeled: items.length, method: '', model: '', promptVersion: '' },
+    framing: framingCounts(groupItems, method),
     headlines: selectHeadlines(items),
   };
 }
@@ -180,14 +193,6 @@ function countryKeys(feed: CatalogFeed): string[] {
   return feed.keys.includes(rssFeedCacheKey('full', feed.url)) ? [rssFeedCountryCacheKey('full', feed.url)] : [];
 }
 
-/** A cached parse; a fetch that failed is cached as `items: []` with `attempt.failure` set. */
-function healthyEntry(value: unknown): { items: unknown[] } | null {
-  if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)) return null;
-  const attempt = 'attempt' in value ? value.attempt : null;
-  if (attempt && typeof attempt === 'object' && 'failure' in attempt && attempt.failure) return null;
-  return value as { items: unknown[] };
-}
-
 function cachedLinks(response: ListMediaPerspectiveResponse): string[] {
   return response.groups.flatMap(group => group.headlines.map(headline => headline.link));
 }
@@ -206,7 +211,12 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
     feedCached: 0,
     readAt: new Date(now).toISOString(),
   };
-  const [cached, revoked] = await Promise.all([getCachedJsonBatch(feeds.flatMap(feed => [...feed.keys, ...countryKeys(feed)])), readRevokedUrlSet()]);
+  const [cached, revoked, storedFraming] = await Promise.all([
+    getCachedJsonBatch(feeds.flatMap(feed => [...feed.keys, ...countryKeys(feed)])),
+    readRevokedUrlSet(),
+    getCachedJson(mediaFramingKey(query.subject), true),
+  ]);
+  const framing = framingLabels(storedFraming);
   if (!revoked.readable) return { response, revocationsReadable: false };
 
   const cutoff = now - Math.min(query.windowHours * 3600_000, resolveMaxAgeMs());
@@ -222,11 +232,11 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
     }
     return mentionsLocalizedCountry(title, names, language);
   };
-  const grouped = new Map<string, { homeCountry: string; audience: string; items: MediaPerspectiveHeadline[]; links: Set<string> }>();
+  const grouped = new Map<string, { homeCountry: string; audience: string; items: GroupItem[]; links: Set<string> }>();
   const unattributed = new Set<string>();
   for (const feed of feeds) {
-    const key = feed.keys.find(candidate => healthyEntry(cached.get(candidate)) !== null);
-    const entry = key ? healthyEntry(cached.get(key)) : null;
+    const key = feed.keys.find(candidate => healthyFeedCacheEntry(cached.get(candidate)) !== null);
+    const entry = key ? healthyFeedCacheEntry(cached.get(key)) : null;
     if (!key || !entry) continue;
     response.feedCached++;
     const values = feedRowsWithCountryItems(
@@ -234,12 +244,12 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
       key === rssFeedCacheKey('full', feed.url) ? cached.get(rssFeedCountryCacheKey('full', feed.url)) : null,
     );
     for (const value of values) {
-      const row = rowFromCache(value, feed.name, now, cutoff, revoked.urls);
+      const row = parsePerspectiveFeedRow(value, feed.name, now, cutoff, revoked.urls, FUTURE_DATE_TOLERANCE_MS);
       if (!row) continue;
       const profile = getOutletProfile(row.publisher);
       const language = profile?.language || row.lang || 'en';
       if (!mentionsSubject(row.title, language)) continue;
-      if (!isAttributable(profile)) {
+      if (!isAttributableOutletProfile(profile)) {
         unattributed.add(row.link);
         continue;
       }
@@ -253,13 +263,16 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
       }
       if (group.links.has(row.link)) continue;
       group.links.add(row.link);
-      group.items.push(headlineFor(row, profile));
+      const stored = framing?.labels[framingUrlHash(row.link)];
+      const label = isValidStoredFramingLabel(stored)
+        && stored.link === row.link && stored.titleHash === framingTitleHash(row.title) ? stored : null;
+      group.items.push({ headline: headlineFor(row, profile, label), model: label?.model ?? '' });
     }
   }
 
   response.unattributedCount = unattributed.size;
   response.groups = [...grouped.values()]
-    .map(group => buildGroup(group.homeCountry, group.audience, group.items))
+    .map(group => buildGroup(group.homeCountry, group.audience, group.items, framing?.method ?? ''))
     .sort((a, b) => b.headlineCount - a.headlineCount
       || a.homeCountry.localeCompare(b.homeCountry) || a.audience.localeCompare(b.audience));
   response.state = response.feedCached === feeds.length ? 'complete' : response.feedCached > 0 ? 'partial' : 'unavailable';

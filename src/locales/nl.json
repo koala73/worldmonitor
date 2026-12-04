@@ -50,6 +50,7 @@
     "serviceStatus": "Servicestatus",
     "stablecoins": "Stabiele munten",
     "deduction": "Situatie afleiden",
+    "mediaPerspective": "Mediaperspectief",
     "events": "Technische evenementen",
     "techHubs": "Hottech-hubs",
     "techReadiness": "Tech Readiness-index",
@@ -110,8 +111,7 @@
     "fx": "Wisselkoersen",
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
-    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten"
   },
   "commands": {
     "prefixes": {
@@ -260,7 +260,12 @@
       "flightNotFound": "Geen live positie gevonden voor {{callsign}}",
       "addPanel": "Toevoegen",
       "sentAlerts": "Meldingen die naar u zijn verzonden",
-      "sentAlertTime": "Verzonden {{time}}"
+      "sentAlertTime": "Verzonden {{time}}",
+      "trySearching": "Probeer te zoeken",
+      "searchAllIntel": "Zoek in alle intel",
+      "countryBrief": "Landenoverzicht",
+      "oilEnergy": "Olie en energie",
+      "popularSearches": "Populaire zoekopdrachten"
     },
     "signal": {
       "source": "Source",
@@ -544,7 +549,15 @@
         "conflict": "Conflictzone",
         "diseaseAlert": "Ziekte-waarschuwing",
         "diseaseWarning": "Ziekte-alarm",
-        "diseaseWatch": "Ziektetoezicht"
+        "diseaseWatch": "Ziektetoezicht",
+        "resilienceVeryLow": "Veerkracht: Zeer laag",
+        "resilienceLow": "Veerkracht: Laag",
+        "resilienceModerate": "Veerkracht: Gemiddeld",
+        "resilienceHigh": "Veerkracht: Hoog",
+        "resilienceVeryHigh": "Veerkracht: Zeer hoog",
+        "breakthrough": "Doorbraak",
+        "happyCountry": "Gelukkig land",
+        "instabilityScale": "Instabiliteitsschaal"
       },
       "timeAll": "Alle",
       "layers": {
@@ -599,7 +612,20 @@
         "canadaAlerts": "Canadese waarschuwingen",
         "notamAirspace": "NOTAM-luchtruimbeperkingen",
         "no2Activity": "Industriële activiteit",
-        "reservoirLevels": "Waterstanden"
+        "reservoirLevels": "Waterstanden",
+        "radiationWatch": "Stralingsmonitor",
+        "aircraftEmergencies": "Noodsituaties vliegtuigen",
+        "resilienceScore": "Veerkracht per land",
+        "sanctions": "Sancties",
+        "miningSites": "Mijnbouwlocaties",
+        "processingPlants": "Verwerkingsfabrieken",
+        "commodityPorts": "Grondstoffenhavens",
+        "webcams": "Live webcams",
+        "diseaseOutbreaks": "Ziekte-uitbraken",
+        "storageFacilities": "Opslagfaciliteiten",
+        "fuelShortages": "Brandstoftekort",
+        "liveTankers": "Live tankerposities",
+        "hormuzBypass": "Hormuz-omleiding STS"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
@@ -640,7 +666,87 @@
         "lastMonth": "vorige maand",
         "sourceUnhcrOdp": "Bron: UNHCR Operational Data Portal",
         "displaced": "ontheemd",
-        "sourceIdmc": "Bron: IDMC"
+        "sourceIdmc": "Bron: IDMC",
+        "forecastTrack": "Voorspelde koers",
+        "pastTrack": "Eerdere koers",
+        "forecastCone": "Voorspellingskegel van onzekerheid",
+        "notObservedFootprint": "Geen waargenomen stormvoetafdruk",
+        "imdCyclone": "IMD-cycloon",
+        "forecastWindRadii": "Voorspelde windradii {{threshold}} kt",
+        "imdSource": "India Meteorological Department · geen waargenomen voetafdruk",
+        "vsBaseline": "{{delta}} versus referentie",
+        "notamClosure": "NOTAM-SLUITING",
+        "noNo2Region": "Geen NO2-activiteitsregio",
+        "plantTypes": {
+          "smelter": "Smelterij",
+          "refinery": "Raffinaderij",
+          "separation": "Scheidingsinstallatie",
+          "processing": "Verwerkingsinstallatie"
+        },
+        "gpsJamming": "GPS-storing",
+        "trafficAnomaly": "Verkeersafwijking",
+        "positiveEvent": "Positieve gebeurtenis",
+        "happiness": "Geluk",
+        "noCiiData": "Geen gegevens landinstabiliteit",
+        "noResilienceData": "Geen veerkrachtgegevens",
+        "insufficientData": "Onvoldoende gegevens",
+        "lowConfidence": "Lage betrouwbaarheid",
+        "outsideHeadlineRanking": "Buiten de hoofdranglijst",
+        "visualBand": "Visuele klasse",
+        "apiLevel": "API-niveau",
+        "renewable": "Hernieuwbaar",
+        "resolution": "Resolutie",
+        "webcam": "Webcam",
+        "parties": "Partijen",
+        "casualties": "Slachtoffers",
+        "escalation": "Escalatie: {{score}}/5",
+        "usniInPort": "in haven, volgens USNI",
+        "usniApprox": "bij benadering, volgens USNI",
+        "activity": "Activiteit",
+        "ddosTarget": "DDoS-doel: {{country}}",
+        "attackTrafficShare": "{{share}} van het aanvalsverkeer",
+        "wildfire": "Bosbrand",
+        "fire": "Brand",
+        "brightness": "Helderheid",
+        "versus": "{{a}} versus {{b}}",
+        "displacement": "Ontheemding",
+        "refugees": "Vluchtelingen",
+        "level": "Niveau",
+        "launchFrequency": "Lanceerfrequentie",
+        "avgDelay": "gem. {{minutes}} min",
+        "noUcdpData": "Geen UCDP-gegevens gevonden.",
+        "historyLoadFailed": "Geschiedenis kon niet worden geladen.",
+        "namedFinancialCenter": "Financieel centrum {{name}}",
+        "basesCount_one": "{{value}} basis",
+        "basesCount_other": "{{value}} bases",
+        "cases_one": "{{value}} geval",
+        "cases_other": "{{value}} gevallen",
+        "sourcesReporting_one": "{{value}} bron rapporteert",
+        "sourcesReporting_other": "{{value}} bronnen rapporteren",
+        "webcamsCount_one": "{{value}} webcam",
+        "webcamsCount_other": "{{value}} webcams",
+        "conflictEventsCount_one": "{{value}} conflictgebeurtenis",
+        "conflictEventsCount_other": "{{value}} conflictgebeurtenissen",
+        "fatalitiesCount_one": "{{value}} dodelijk slachtoffer",
+        "fatalitiesCount_other": "{{value}} dodelijke slachtoffers",
+        "climateTypes": {
+          "warm": "Warmte-anomalie",
+          "cold": "Koudeanomalie",
+          "wet": "Natte anomalie",
+          "dry": "Droge anomalie",
+          "mixed": "Gemengde anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Zonne-energie",
+          "wind": "Wind",
+          "hydro": "Waterkracht",
+          "geothermal": "Geothermisch"
+        },
+        "recoveryStatus": {
+          "recovered": "Hersteld",
+          "recovering": "Aan het herstellen",
+          "stabilized": "Gestabiliseerd"
+        }
       },
       "layerHelp": {
         "title": "Gids voor kaartlagen",
@@ -743,6 +849,70 @@
         "exitShort": "Afsluiten",
         "reset": "Meting opnieuw instellen",
         "exit": "Meting afsluiten"
+      },
+      "explainLayer": "Laag {{layer}} uitleggen",
+      "timeRange": "Tijdsbereik",
+      "markerBudget": "{{shown}}/{{total}} markeringen",
+      "markerBudgetHint": "{{shown}} van {{total}} markeringen worden getoond — de belangrijkste en die het dichtst bij de huidige weergave. De kaart beperkt markeringen per laag om de interactie vlot te houden; verschuif of zoom om andere in beeld te brengen.",
+      "webcamMarker": "Markering",
+      "webcamModeToggle": "Webcammarkering-stijl schakelen",
+      "webcamIconMode": "pictogrammodus",
+      "webcamEmojiMode": "emojimodus",
+      "webcam": {
+        "openOnWindy": "Openen op Windy ↗",
+        "poweredByWindy": "Mogelijk gemaakt door Windy",
+        "previewUnavailable": "Voorbeeld niet beschikbaar",
+        "loadingPreview": "Voorbeeld laden…",
+        "loadingList": "Lijst laden…",
+        "listFailed": "Webcamlijst kon niet worden geladen",
+        "countLoading_one": "{{value}} webcam — laden…",
+        "countLoading_other": "{{value}} webcams — laden…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luchtruim gesloten",
+          "tfr": "Tijdelijke vluchtbeperking",
+          "prohibited": "Verboden gebied",
+          "restricted": "Beperkt gebied",
+          "danger": "Gevaargebied",
+          "military": "Militair operatiegebied",
+          "reserved": "Luchtruimreservering",
+          "overflight": "Overvliegbeperking"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft boven de grond",
+        "anyAltitude": "Elke hoogte",
+        "andHigher": "{{from}} en hoger",
+        "upTo": "Tot {{to}}",
+        "groundTo": "Grond tot {{to}}",
+        "range": "{{from}} tot {{to}}",
+        "at": "Op {{at}}",
+        "startsToday": "Begint vandaag om {{time}}",
+        "startsOn": "Start {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "vandaag om {{time}}",
+        "setTimesUntil": "Op ingestelde tijden tot {{until}}",
+        "until": "Tot {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Versterking",
+          "weakening": "Verzwakking",
+          "unchanged": "Onveranderd",
+          "pending": "Baseline in afwachting",
+          "excluded": "Geen meting"
+        },
+        "exclusions": {
+          "requestFailed": "Bronverzoek mislukt",
+          "baselineBackfillPending": "Baseline backfill in afwachting",
+          "insufficientValidDays": "Onvoldoende geldige dagen",
+          "insufficientBaselineYears": "Onvoldoende baseline jaren"
+        },
+        "vsPriorYears": "{{state}} {{change}} vergeleken met vorige jaren",
+        "industrialCluster": "Industrieel cluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-activiteit",
+        "window": "{{start}} tot {{end}} · {{days}} geldige dagen"
       }
     },
     "climate": {
@@ -1515,10 +1685,8 @@
       "closePanel": "Paneel sluiten",
       "collapsePanel": "Paneel samenvouwen",
       "expandPanel": "Paneel uitvouwen",
-      "addPanel": "Paneel toevoegen"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kaartlabels vallen momenteel terug op Engels voor Vietnamees."
+      "addPanel": "Paneel toevoegen",
+      "addPanelsMore": "Panelen toevoegen (nog {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Diensten controleren...",
@@ -2212,7 +2380,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Klimaatnieuws</strong> Laatste milieu- en klimaatintelligentie van Carbon Brief, UNEP, NASA, The Guardian en andere betrouwbare bronnen. Elke 30 minuten bijgewerkt.",
-      "loadError": "Klimaatnieuws tijdelijk niet beschikbaar"
+      "loadError": "Klimaatnieuws tijdelijk niet beschikbaar",
+      "restoreOriginal": "Oorspronkelijke tekst herstellen",
+      "translate": "Vertalen"
     },
     "liquidityShifts": {
       "title": "Liquiditeitsshifts",
@@ -2950,45 +3120,68 @@
       "blocked": "Uw browser heeft het nieuwe tabblad geblokkeerd.",
       "openLink": "{{host}} openen"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "Welke soorten media elk verhaal hebben gebracht, welke niet, en hoe media uit elk land over een gekozen land berichtten.",
+      "tabStories": "Verhalen",
+      "tabCountries": "Landen",
+      "outletCount": "Media: {{count}}",
+      "headlineCount": "Koppen: {{count}}",
+      "groups": {
+        "state": "Staatsgelieerde media",
+        "wire": "Persbureaus",
+        "mainstream": "Grote nieuwsmedia",
+        "official": "Overheid en officiële bronnen",
+        "specialist": "Gespecialiseerde en analysemedia",
+        "other": "Overige of niet-beoordeelde media"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "Berichtgeving uit de nieuwsfeeds laden…",
+      "noStories": "Nog geen verhaal is door 3 of meer media gebracht.",
+      "storyMethodCluster": "Elk verhaal groepeert de koppen uit één nieuwscluster. Alleen verhalen die door 3 of meer verschillende media zijn gebracht, verschijnen.",
+      "storyMethodGroups": "Mediagroepen komen uit de beoordeelde bronnenlijst van WorldMonitor: eerst staatsbinding, dan het type medium.",
+      "storyMethodNoCoverage": "\"Geen berichtgeving\" toont groepen die over andere actuele verhalen berichtten, maar niet over dit verhaal.",
+      "storyMethodWording": "\"Andere bewoording\" markeert een kop met meerdere woorden die geen ander medium voor hetzelfde verhaal gebruikte. Alleen koppen in de hoofdtaal van het verhaal worden vergeleken.",
+      "coveredBy": "Gebracht door",
+      "noCoverageFrom": "Geen berichtgeving van",
+      "differentWording": "Andere bewoording",
+      "uniqueWords": "Woorden die alleen dit medium gebruikte: {{terms}}",
+      "chooseCountryPrompt": "Kies een land om te zien hoe media uit elk land erover berichtten.",
+      "readingCountry": "Berichtgeving over {{country}} lezen…",
+      "countryUnavailable": "De berichtgeving over dit land kon nu niet worden gelezen.",
+      "tryAgain": "Opnieuw proberen",
+      "countryCovered": "Land in het nieuws",
+      "chooseCountry": "Kies een land",
+      "outletsFrom": "Media uit",
+      "allCountries": "Alle landen",
+      "partial": "Sommige feeds zijn niet geladen. Deze weergave is onvolledig.",
+      "noOutletCovered": "Geen enkel medium berichtte in deze periode over {{country}}.",
+      "framingNotLabelled": "De framing is nog niet gelabeld.",
+      "outletCountry": "Land van het medium: {{country}}",
+      "notRecorded": "Niet vastgelegd",
+      "audienceDomestic": "Binnenlands publiek",
+      "audienceInternational": "Internationaal publiek",
+      "audienceUnknown": "Publiek niet vastgelegd",
+      "framing": "Framing: {{counts}}",
+      "framingFavorable": "Positief: {{count}}",
+      "framingNeutral": "Neutraal: {{count}}",
+      "framingCritical": "Kritisch: {{count}}",
+      "framingHostile": "Vijandig: {{count}}",
+      "framingUnlabeled": "Niet gelabeld: {{count}}",
+      "noCoverageFromCountries": "Geen berichtgeving van media uit",
+      "chooseRegionHint": "Kies waar de media vandaan komen om te zien welke landen geen berichtgeving hadden.",
+      "unattributed": "Koppen van media zonder vastgelegd thuisland: {{count}}.",
+      "countryMethodScope": "Koppen uit de laatste {{hours}} uur die {{country}} noemen, gegroepeerd op het thuisland van het medium en het publiek waarvoor het schrijft.",
+      "countryMethodFeeds": "Gelezen feeds: {{cached}} van {{total}}.",
+      "countryMethodLabels": "Framinglabels: {{method}}.",
+      "countryMethodNoLabels": "Framinglabels: nog geen.",
+      "howBuilt": "Zo is deze weergave opgebouwd",
+      "upgrade": "Upgraden naar Pro",
+      "gateDescription": "Landenberichtgeving is onderdeel van Pro. Zie hoe media uit elk land over elk land berichtten, en waar geen berichtgeving vandaan kwam.",
+      "noOutletFromRegion": "Geen enkel medium uit {{region}} berichtte in deze periode over {{country}}.",
+      "intlOrganisations": "Internationale organisaties",
+      "checkingPlan": "Je abonnement wordt gecontroleerd…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
     }
   },
   "popups": {
@@ -3499,13 +3692,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANK",
-      "specialties": "SPECIALITEITEN"
+      "specialties": "SPECIALITEITEN",
+      "types": {
+        "global": "Wereldwijd",
+        "regional": "Regionaal",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MUNTEENHEID"
     },
     "commodityHub": {
-      "commodities": "GRONDSTOFFEN"
+      "commodities": "GRONDSTOFFEN",
+      "types": {
+        "exchange": "Beurs",
+        "port": "Haven",
+        "refinery": "Raffinaderij"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Conflictzone",
@@ -3560,13 +3763,16 @@
       "unknown": "Onbekend",
       "critical": "Kritiek",
       "high": "Hoog",
+      "veryHigh": "Zeer hoog",
       "medium": "Gemiddeld",
       "low": "Laag",
+      "veryLow": "Zeer laag",
       "elevated": "Verhoogd",
       "normal": "Normaal",
       "spike": "Piek",
       "watch": "Waakzaamheid",
-      "stable": "Stabiel"
+      "stable": "Stabiel",
+      "confirmed": "Bevestigd"
     },
     "statusValues": {
       "active": "Actief",
@@ -3598,7 +3804,10 @@
       "operational": "Operationeel",
       "reduced": "Verminderd",
       "offline": "Buiten gebruik",
-      "disputed": "Betwist"
+      "disputed": "Betwist",
+      "flowing": "Stroomt",
+      "cancelled": "Geannuleerd",
+      "closed": "Gesloten"
     },
     "aptTactics": {
       "reconnaissance": "Verkenning",
@@ -3979,6 +4188,12 @@
         "death": "Doden",
         "encounter": "Grensregistraties"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Laatste nieuws",
+      "high": "Hoge activiteit",
+      "elevated": "Verhoogde activiteit",
+      "recent": "Recente meldingen"
     }
   },
   "signals": {
@@ -4245,7 +4460,9 @@
     "panelCatCommodityEcon": "Economie & Handel",
     "panelCatHappyNews": "Goed Nieuws",
     "panelCatHappyPlanet": "Planeet & Geven",
-    "embed": "Insluiten"
+    "embed": "Insluiten",
+    "searchPlaceholder": "Zoek land, onderwerp, ticker, paneel…",
+    "searchMobilePlaceholder": "Zoek land, onderwerp…"
   },
   "countryBrief": {
     "identifying": "Land identificeren...",
@@ -5875,7 +6092,65 @@
           "removeSelf": "U kunt uw eigen seat niet verwijderen. Neem contact op met support om de beheerder te wijzigen.",
           "tooMany": "Nodig maximaal 10 personen tegelijk uit.",
           "rateLimited": "U hebt het maximum aantal uitnodigingen per dag verzonden. Probeer het morgen opnieuw."
+        },
+        "ema": {
+          "heading": "Aanmelden via Claude",
+          "statusOn": "Aan",
+          "statusOff": "Uit",
+          "turnOn": "Aanzetten",
+          "turnOff": "Uitzetten",
+          "description": "Met Enterprise Managed Auth kunnen leden van uw Claude-organisatie World Monitor in Claude verbinden zonder aparte aanmelding. Alleen Claude-uitgegeven aanmeldingen; leden krijgen alleen-lezen toegang.",
+          "setupGuide": "Configuratiehandleiding",
+          "tenantId": "Tenant-ID",
+          "copy": "Kopiëren",
+          "copied": "Tenant-ID gekopieerd",
+          "copyFailed": "Kon de tenant-ID niet kopiëren",
+          "issuersLabel": "Vertrouwde Claude-uitgevers",
+          "noIssuers": "Nog geen uitgevers. Klik op ‘Connect’ in de instellingen voor automatisch verbinden van Claude, of plak hier de URL van de Claude-uitgever.",
+          "issuerLabel": "URL van Claude-uitgever",
+          "add": "Toevoegen",
+          "added": "Uitgever toegevoegd",
+          "removed": "Uitgever verwijderd",
+          "confirmRemove": "{{issuer}} niet meer vertrouwen? Leden die zich daarmee hebben aangemeld, behouden maximaal een uur toegang.",
+          "confirmTurnOff": "Aanmelden via Claude uitzetten? Leden die zich al hebben aangemeld, behouden maximaal een uur toegang.",
+          "errors": {
+            "invalid": "Voer een URL van een Claude-uitgever in met de indeling https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Een ander World Monitor-account vertrouwt deze uitgever al. Neem contact op met ondersteuning.",
+            "limit": "Dit account vertrouwt al het maximum van 10 uitgevers. Verwijder er eerst een.",
+            "failed": "Kon aanmelden via Claude niet bijwerken. Probeer het opnieuw.",
+            "loadFailed": "Kon de instellingen voor aanmelden via Claude niet laden."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Overstappen naar jaarlijks",
+        "offerLine": "Black Friday: {{perMonth}} per maand in plaats van {{monthly}}, jaarlijks gefactureerd. Dat is {{percent}}% minder dan maandelijks betalen in uw eerste jaar. Wordt verlengd voor {{renewal}} per jaar. Op elk moment opzegbaar.",
+        "title": "Overstappen naar Pro Jaarlijks",
+        "confirm": "Nu overstappen",
+        "dismiss": "Nu niet",
+        "previewMoves": "Uw Pro Maandelijks-abonnement wordt nu omgezet naar Pro Jaarlijks.",
+        "previewChargeOffer": "U betaalt vandaag {{charge}}: uw eerste jaar met {{percent}}% korting, minus het ongebruikte deel van deze maand.",
+        "previewCharge": "U betaalt vandaag {{charge}}, minus het ongebruikte deel van deze maand.",
+        "previewRestart": "Uw factureringsperiode begint vandaag opnieuw.",
+        "renewsPriceDate": "Op {{date}} wordt het verlengd voor {{price}} per jaar, plus eventuele belasting.",
+        "renewsPrice": "Het wordt verlengd voor {{price}} per jaar, plus eventuele belasting.",
+        "renewsListDate": "Op {{date}} wordt het verlengd tegen de prijs van Pro Jaarlijks.",
+        "renewsList": "Het wordt verlengd tegen de prijs van Pro Jaarlijks.",
+        "previewTerms": "Zegt u vóór die tijd op, dan wordt u niets meer in rekening gebracht. Als de betaling mislukt, blijft u op Pro Maandelijks.",
+        "offerNotApplied": "Dit aanbod is niet beschikbaar voor deze overstap. Hier is de prijs zonder het aanbod.",
+        "quoteChanged": "Het aanbod is niet meer beschikbaar en uw plan is niet gewijzigd. Hier is de prijs zonder het aanbod.",
+        "chargeChanged": "De prijs is gewijzigd sinds uw offerte en uw plan is niet gewijzigd. Hier is de nieuwe prijs.",
+        "successTitle": "Overgestapt naar Pro Jaarlijks",
+        "successBody": "Uw plan wordt gewijzigd zodra de betaling is bevestigd, meestal binnen een minuut.",
+        "done": "Gereed",
+        "cancelScheduledTitle": "Hervat eerst Pro Maandelijks",
+        "cancelScheduledBody": "Voor uw Pro Maandelijks-abonnement is annulering gepland aan het einde van deze periode. Hervat het eerst in de factureringsportal en stap daarna over naar Pro Jaarlijks.",
+        "openPortal": "Factureringsportal openen",
+        "failedTitle": "Overstap niet bevestigd",
+        "failedBody": "We konden de overstap niet bevestigen. Controleer uw plan in de factureringsportal voordat u het opnieuw probeert, of e-mail support@worldmonitor.app.",
+        "accountChangedTitle": "Account gewijzigd",
+        "accountChangedBody": "U bent na deze offerte van account gewisseld. Start de overstap opnieuw vanuit het account dat u naar Pro Jaarlijks wilt overzetten.",
+        "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app."
       }
     },
     "keywords": {

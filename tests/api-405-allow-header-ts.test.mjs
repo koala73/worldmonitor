@@ -31,6 +31,8 @@ const CASES = [
   { name: 'notify', path: '/api/notify', module: '../api/notify.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'create-checkout', path: '/api/create-checkout', module: '../api/create-checkout.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'pro-business-upgrade', path: '/api/pro-business-upgrade', module: '../api/pro-business-upgrade.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
+  { name: 'pro-annual-switch', path: '/api/pro-annual-switch', module: '../api/pro-annual-switch.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
+  { name: 'api-starter-switch', path: '/api/api-starter-switch', module: '../api/api-starter-switch.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'widget-agent', path: '/api/widget-agent', module: '../api/widget-agent.ts', allow: 'GET, POST, OPTIONS', refused: 'PUT', preflight: true, headers: { 'X-Widget-Key': process.env.WIDGET_AGENT_KEY } },
   { name: 'symbol-search', path: '/api/symbol-search', module: '../api/symbol-search.ts', allow: 'GET, OPTIONS', refused: 'POST', preflight: true },
   {
@@ -43,6 +45,7 @@ const CASES = [
   },
   { name: 'referral/me', path: '/api/referral/me', module: '../api/referral/me.ts', allow: 'GET, OPTIONS', refused: 'POST', preflight: true },
   { name: 'oauth/token', path: '/oauth/token', module: '../api/oauth/token.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
+  { name: 'oauth/revoke', path: '/oauth/revoke', module: '../api/oauth/revoke.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'internal/brief-why-matters', path: '/api/internal/brief-why-matters', module: '../api/internal/brief-why-matters.ts', allow: 'POST', refused: 'GET', preflight: false },
   { name: 'brief/share-url', path: '/api/brief/share-url', module: '../api/brief/share-url.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'skills/fetch-agentskills', path: '/api/skills/fetch-agentskills', module: '../api/skills/fetch-agentskills.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: false },

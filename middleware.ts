@@ -13,8 +13,11 @@ import agentRequestPolicy from './shared/agent-request-policy.json';
 import { isMcpProductionAliasPath, normalizeMcpHost } from './shared/mcp-host-policy';
 import { chokepointStatusViewModel } from './scripts/crawlable-live-tools.mjs';
 import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  chokepointAnswerHead,
   chokepointPulseRecord,
   renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
@@ -46,6 +49,11 @@ function userAgentTokenPattern(tokens: readonly string[]): RegExp {
 }
 
 const AGENT_UA = userAgentTokenPattern(agentRequestPolicy.userAgents);
+
+// Assistants that fetch a page for a person (orank `agent-ua-markdown`). They
+// get the Markdown homepage when they accept any format, and HTML when their
+// Accept header names text/html ahead of Markdown.
+const USER_FETCHER_UA = userAgentTokenPattern(agentRequestPolicy.userFetchers);
 
 // AI crawlers and assistant fetchers allowed to read `/api/**/*.md` twins past
 // the bot gate. The shared agent list plus the tokens it does not carry; that
@@ -102,6 +110,7 @@ const PUBLIC_API_PATHS = new Set([
   '/api/health',
   '/api/seed-contract-probe',
   '/api/internal/brief-why-matters',
+  '/api/internal/mcp',
   '/api/llms.txt',
   '/api/product-catalog',
   '/api/download.md',
@@ -334,13 +343,18 @@ function route(request: Request) {
   const markdownQuality = acceptQuality(accept, 'text/markdown') ?? 0;
   const wantsHomepageMarkdown = /(?:^|,)\s*text\/markdown\s*(?:;|,|$)/i.test(accept ?? '') &&
     markdownQuality > 0 && markdownQuality >= (acceptQuality(accept, 'text/html', true) ?? 0);
+  // Wildcards count for both types (RFC 9110 §12.5.1): `*/*` alone ties and
+  // picks Markdown, while `text/markdown;q=0` refuses it whatever else follows.
+  const fetcherMarkdownQuality = accept ? (acceptQuality(accept, 'text/markdown', true) ?? 0) : 1;
+  const userFetcherWantsMarkdown = USER_FETCHER_UA.test(ua) && fetcherMarkdownQuality > 0 &&
+    fetcherMarkdownQuality >= (acceptQuality(accept, 'text/html', true) ?? 0);
 
   if (
     path === '/' &&
     (host === 'www.worldmonitor.app' || host === 'worldmonitor.app') &&
     (request.method === 'GET' || request.method === 'HEAD') &&
     url.searchParams.get('mode') !== 'agent' &&
-    (AGENT_UA.test(ua) || wantsHomepageMarkdown)
+    (AGENT_UA.test(ua) || userFetcherWantsMarkdown || wantsHomepageMarkdown)
   ) {
     return new Response(null, {
       headers: {
@@ -589,12 +603,21 @@ function liveChokepointPage(url: URL): Promise<Response> {
     // Missing row, stale snapshot, or out-of-range score: the view model throws
     // rather than return a reading it cannot vouch for.
     const view = chokepointStatusViewModel(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), id);
+    const pulse = chokepointPulseRecord(view);
+    const answerHead = sectionAttribute(html, CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE) === 'true';
+    // The built head states the built reading. When the live reading cannot
+    // fill the head, the built page is served whole so head and answer agree.
+    const head = answerHead ? chokepointAnswerHead({ displayName, pulse }) : null;
+    if (answerHead && head === null) return null;
     const section = renderChokepointLiveSection({
       chokepoint: { id, displayName },
-      pulse: chokepointPulseRecord(view),
+      pulse,
       live: true,
+      answerHead,
     });
-    return replaceChokepointLiveSection(html, section);
+    const live = replaceChokepointLiveSection(html, section);
+    if (live === null || head === null) return live;
+    return replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
   });
 }
 

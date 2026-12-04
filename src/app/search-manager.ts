@@ -4,6 +4,7 @@ import {
   type SearchMatch,
   type SearchResult,
 } from '@/components/search-types';
+import { normalizeSearchText } from '@/components/search-engine';
 import type { NewsItem, MapLayers, MilitaryBase, MilitaryFlight } from '@/types';
 import type { Command } from '@/config/commands';
 import { SearchModal } from '@/components/SearchModal';
@@ -25,6 +26,8 @@ import {
 } from '@/config/map-layer-definitions';
 import type { MapVariant, RendererKind } from '@/config/map-layer-definitions';
 import { LAYER_PRESETS, LAYER_KEY_MAP } from '@/config/commands';
+import { CURATED_COUNTRIES } from '@/config/countries';
+import { MARKET_SYMBOLS, COMMODITIES, CRYPTO_MAP } from '@/config/markets';
 import { TIER1_COUNTRIES } from '@/services/country-instability';
 import { getCachedCountryScores } from '@/services/cached-risk-scores';
 import { getCountryBbox } from '@/services/country-geometry';
@@ -42,7 +45,9 @@ import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } fro
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
 import { getCurrentLanguage, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
+import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { CountryIntelManager } from '@/app/country-intel';
 import type { PositionSample } from '@/services/aviation';
 import { fetchAircraftPositions } from '@/services/aviation';
@@ -259,9 +264,10 @@ export class SearchManager implements AppModule {
         this.ctx.searchModal?.registerSource('headline', items, { updateVisibleMetrics: false });
         if (refresh) this.ctx.searchModal?.refreshResultsInBackground();
       },
-      isLoadedMatch: (titleKey, query) => (
-        this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(query)) ?? false
-      ),
+      isLoadedMatch: (titleKey, query) => {
+        const normalizedQuery = normalizeSearchText(query);
+        return this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery)) ?? false;
+      },
       isOpenable: isOpenableExternalUrl,
       formatAge: formatTime,
       setPending: (pending) => {
@@ -511,6 +517,9 @@ export class SearchManager implements AppModule {
     }
 
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems());
+    if (this.ctx.panelSettings.markets) {
+      this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems());
+    }
 
     this.syncPanelSearchIndex();
     // Filter CMD+K layer commands by (a) variant-allowed, (b) renderer-kind
@@ -791,16 +800,45 @@ export class SearchManager implements AppModule {
       .some((element) => element.dataset.panel === panelId);
   }
 
+  private hasDeferredPanelTarget(panelId: string): boolean {
+    if (typeof document === 'undefined') return false;
+    return [...document.querySelectorAll<HTMLElement>('[data-panel][data-deferred-panel]')]
+      .some((element) => element.dataset.panel === panelId);
+  }
+
+  private isNewsItemInCurrentTimeRange(item: NewsItem): boolean {
+    const range = this.ctx.currentTimeRange;
+    if (!range || range === 'all') return true;
+    const cutoff = timeRangeCutoff(range);
+    return cutoff === null || effectivePubDateMs(item) >= cutoff;
+  }
+
   private resolveExecutableNewsPanel(
     link: string,
-  ): [string, AppContext['newsPanels'][string]] | null {
-    for (const [panelId, panel] of Object.entries(this.ctx.newsPanels)) {
+  ): [string, AppContext['newsPanels'][string] | null] | null {
+    const categoryMap = this.ctx.newsCategoryPanelKeys;
+    for (const [categoryKey, panel] of Object.entries(this.ctx.newsPanels)) {
+      const panelId = categoryMap?.get(categoryKey) ?? categoryKey;
       if (
         this.ctx.panelSettings[panelId]?.enabled === true
         && this.hasLivePanelTarget(panelId)
         && panel.hasNewsItem(link)
       ) {
         return [panelId, panel];
+      }
+    }
+    for (const [categoryKey, items] of Object.entries(this.ctx.newsByCategory ?? {})) {
+      if (this.ctx.newsPanels[categoryKey]) continue;
+      if (!Array.isArray(items)) continue;
+      const matchingItem = items.find((item) => item.link === link && this.isNewsItemInCurrentTimeRange(item));
+      if (!matchingItem) continue;
+      const panelId = categoryMap ? categoryMap.get(categoryKey) : categoryKey;
+      if (!panelId) continue;
+      if (
+        this.ctx.panelSettings[panelId]?.enabled === true
+        && this.hasDeferredPanelTarget(panelId)
+      ) {
+        return [panelId, null];
       }
     }
     return null;
@@ -1002,7 +1040,7 @@ export class SearchManager implements AppModule {
       const titleKey = headlineTitleKey(item.title);
       const texts = loadedNewsSearchText.get(titleKey) ?? [];
       // Title and publisher on separate lines: a query never spans both.
-      texts.push(`${item.title}\n${item.subtitle ?? ''}`.toLowerCase());
+      texts.push(normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`));
       loadedNewsSearchText.set(titleKey, texts);
     }
     this.loadedNewsSearchText = loadedNewsSearchText;
@@ -1016,12 +1054,7 @@ export class SearchManager implements AppModule {
       data: p,
     })), sourceOptions);
 
-    this.ctx.searchModal.registerSource('market', this.ctx.latestMarkets.map(m => ({
-      id: m.symbol,
-      title: `${m.symbol} - ${m.name}`,
-      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
-      data: m,
-    })), sourceOptions);
+    this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems(), sourceOptions);
 
     if (SITE_VARIANT === 'tech') {
       this.ctx.searchModal.registerSource('techevent', this.ctx.latestTechEvents.map((e) => ({
@@ -1059,7 +1092,61 @@ export class SearchManager implements AppModule {
     );
   }
 
-  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; data: { code: string; name: string } }[] {
+  private buildMarketSearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] {
+    const liveItems = this.ctx.latestMarkets.map((m) => ({
+      id: m.symbol,
+      title: `${m.symbol} - ${m.name}`,
+      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
+      data: m as unknown,
+    }));
+    if (this.ctx.panelSettings.markets?.enabled !== true) return liveItems;
+
+    const seen = new Set(liveItems.map((item) => item.id.toUpperCase()));
+    const staticItems: { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] = [];
+    // searchText keeps the English category so it still matches under a translated subtitle.
+    const marketsLabel = t('panels.markets', { defaultValue: 'Markets' });
+    const commoditiesLabel = t('header.panelCatCommodities', { defaultValue: 'Commodities' });
+    const cryptoLabel = t('panels.crypto', { defaultValue: 'Crypto' });
+    for (const sym of MARKET_SYMBOLS) {
+      const key = sym.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: sym.symbol,
+        title: `${sym.display} - ${sym.name}`,
+        subtitle: marketsLabel,
+        searchText: `${sym.symbol} ${sym.display} ${sym.name} Markets`,
+        data: { symbol: sym.symbol, name: sym.name },
+      });
+    }
+    for (const comm of COMMODITIES) {
+      const key = comm.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: comm.symbol,
+        title: `${comm.display} - ${comm.name}`,
+        subtitle: commoditiesLabel,
+        searchText: `${comm.symbol} ${comm.display} ${comm.name} Commodities`,
+        data: { symbol: comm.symbol, name: comm.name },
+      });
+    }
+    for (const [id, meta] of Object.entries(CRYPTO_MAP)) {
+      const key = meta.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: meta.symbol,
+        title: `${meta.symbol} - ${meta.name}`,
+        subtitle: cryptoLabel,
+        searchText: `${id} ${meta.symbol} ${meta.name} Crypto`,
+        data: { symbol: meta.symbol, name: meta.name },
+      });
+    }
+    return [...liveItems, ...staticItems];
+  }
+
+  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: { code: string; name: string } }[] {
     const cachedScores = getCachedCountryScores();
     const panelScores = (this.ctx.panels.cii as CIIPanel | undefined)?.getScores() ?? [];
     const scores = cachedScores.length > 0
@@ -1068,10 +1155,15 @@ export class SearchManager implements AppModule {
     const ciiByCode = new Map(scores.map((score) => [score.code, score]));
     return Object.entries(TIER1_COUNTRIES).map(([code, name]) => {
       const score = ciiByCode.get(code);
+      const aliases = CURATED_COUNTRIES[code]?.searchAliases
+        .map((alias) => alias.trim())
+        .filter(Boolean)
+        .join(' ');
       return {
         id: code,
         title: `${CountryIntelManager.toFlagEmoji(code)} ${name}`,
         subtitle: score ? `Country instability: ${score.score}/100 • ${score.level}` : 'Country Brief',
+        ...(aliases ? { searchText: aliases } : {}),
         data: { code, name },
       };
     });

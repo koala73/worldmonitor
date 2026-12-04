@@ -2,12 +2,15 @@ import { expect, test, type Page } from '@playwright/test';
 import { evidenceScreenshot } from './evidence-screenshot';
 
 const PRESET_KEY = 'worldmonitor-mission-preset-v1';
+const DISMISSED_KEY = 'worldmonitor-mission-preset-dismissed-v1';
 const STORAGE_READ_TIMEOUT_MS = 1_500;
 const STORAGE_READ_TIMEOUT = '__wm_storage_read_timeout__';
 const ACTIVE_VARIANT = process.env.VITE_VARIANT || 'full';
-// full adds protective-travel (#10512) and finance adds nq-day-trader; other variants offer 8.
-const MISSION_CARD_COUNT = ACTIVE_VARIANT === 'finance' || ACTIVE_VARIANT === 'full' ? 9 : 8;
+// Signed-out/free visitors do not see focus-locked protective-travel on full (#11542);
+// finance adds nq-day-trader (9), all other variants offer 8.
+const MISSION_CARD_COUNT = ACTIVE_VARIANT === 'finance' ? 9 : 8;
 const DEFAULT_TRADE_ROUTES = ACTIVE_VARIANT === 'finance' || ACTIVE_VARIANT === 'energy' || ACTIVE_VARIANT === 'commodity';
+const DEFAULT_FIRST_PANEL = ACTIVE_VARIANT === 'full' ? 'politics' : 'live-news';
 
 async function installLocalOnlyNetwork(page: Page): Promise<void> {
   await page.route(/^https?:\/\/(?!(127\.0\.0\.1:4173|localhost:4173)(?:\/|$)).*/i, (route) => {
@@ -109,12 +112,16 @@ async function waitForEventHandlers(page: Page): Promise<void> {
   await page.waitForFunction(() => document.documentElement.dataset.wmEventHandlersReady === 'true');
 }
 
-async function setupMissionPage(page: Page, viewport: { width: number; height: number }): Promise<void> {
+async function setupMissionPage(
+  page: Page,
+  viewport: { width: number; height: number },
+  path = '/',
+): Promise<void> {
   await page.setViewportSize(viewport);
   await seedFreshVariant(page);
   await installLocalOnlyNetwork(page);
 
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto(path, { waitUntil: 'domcontentloaded' });
   await waitForEventHandlers(page);
 }
 
@@ -125,8 +132,20 @@ async function waitForMobileMenuSettled(page: Page): Promise<void> {
   });
 }
 
+async function ensureMissionCardVisible(page: Page, missionId: string): Promise<void> {
+  const card = page.locator(`[data-mission-id="${missionId}"]`);
+  if (!(await card.isVisible().catch(() => false))) {
+    const moreToggle = page.locator('[data-mission-more-toggle]');
+    if (await moreToggle.isVisible().catch(() => false)) {
+      await moreToggle.click();
+    }
+  }
+  await expect(card).toBeVisible();
+}
+
 async function applyMission(page: Page, missionId: string, label: string): Promise<void> {
   await openMissionPopover(page);
+  await ensureMissionCardVisible(page, missionId);
   await page.locator(`[data-mission-id="${missionId}"]`).click();
   await expect.poll(() => readLocalStorage(page, PRESET_KEY)).toBe(missionId);
   await expect(page.locator('#missionPresetBtn')).toContainText(label);
@@ -189,6 +208,8 @@ test.describe('mission presets', () => {
     await expect(page.locator('#missionPresetBtn')).toBeVisible({ timeout: 30_000 });
     await openMissionPopover(page);
 
+    await expect(page.locator('.mission-preset-popover')).toContainText('What do you want to watch?');
+    await expect(page.locator('[data-mission-id="protective-travel"]')).toHaveCount(0);
     await expect(page.locator('.mission-preset-card')).toHaveCount(MISSION_CARD_COUNT);
     if (ACTIVE_VARIANT === 'finance') {
       await expect(page.locator('[data-mission-id="nq-day-trader"]')).toContainText('NQ Day Trader');
@@ -280,7 +301,7 @@ test.describe('mission presets', () => {
     await expectFreeMissionPanelLimit(page);
     await expect
       .poll(() => readJsonLocalStorage<string[]>(page, 'panel-order').then((order) => order?.[0]))
-      .toBe('live-news');
+      .toBe(DEFAULT_FIRST_PANEL);
     await expect
       .poll(() => readJsonLocalStorage<Record<string, boolean>>(page, 'worldmonitor-layers').then((layers) => layers?.tradeRoutes ?? false))
       .toBe(DEFAULT_TRADE_ROUTES);
@@ -335,5 +356,91 @@ test.describe('mission presets', () => {
       return !menu || menu.getBoundingClientRect().right <= 0;
     });
     await evidenceScreenshot(page, { path: testInfo.outputPath('mobile-mission-reset-capped.png') });
+  });
+
+  test('UTM arrival auto-opens plain-language prompt, outside click does not permanently dismiss, and explicit Keep default view persists', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    await holdIdleCallbacks(page);
+    await setupMissionPage(page, { width: 1440, height: 900 }, '/?utm_source=newsletter&lang=en');
+    await expect(page.locator('#missionPresetBtn')).toBeVisible({ timeout: 30_000 });
+
+    await releaseIdleCallbacks(page);
+    const popover = page.locator('.mission-preset-popover');
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText('What do you want to watch?');
+    await expect(popover.locator('[data-mission-id="osint-newsroom"]')).toContainText('Breaking World News');
+    await expect(popover.locator('[data-mission-id="macro-market-watch"]')).toContainText('Markets & Macro');
+    await expect(popover.locator('[data-mission-id="crisis-desk"]')).toContainText('Crisis & Security');
+    await expect(popover.locator('[data-mission-id="country-watcher"]')).toContainText('Track a Country');
+    await expect(popover.locator('[data-mission-more-list]')).toBeHidden();
+    await evidenceScreenshot(page, { path: testInfo.outputPath('desktop-first-visit-prompt.png') });
+
+    // Accidental outside click closes popover without permanently suppressing auto-open.
+    await page.mouse.click(1200, 300);
+    await expect(popover).toHaveCount(0);
+    await expect.poll(() => readLocalStorage(page, DISMISSED_KEY)).toBeNull();
+    await expect(page.locator('#missionPresetBtn')).toHaveClass(/mission-preset-button--suggested/);
+
+    // Explicit "Keep default view" persists dismissal.
+    await page.locator('#missionPresetBtn').click();
+    await expect(popover).toBeVisible();
+    await popover.locator('[data-mission-keep-default]').click();
+    await expect(popover).toHaveCount(0);
+    await expect.poll(() => readLocalStorage(page, DISMISSED_KEY)).toBe('1');
+  });
+
+  test('mobile first-visit auto-opens a non-blocking bottom sheet with 1-tap quick country jump', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    await holdIdleCallbacks(page);
+    await setupMissionPage(page, { width: 390, height: 844 }, '/?utm_source=social');
+    await expect(page.locator('#mobileTabBar')).toBeVisible({ timeout: 30_000 });
+
+    await releaseIdleCallbacks(page);
+    const popover = page.locator('.mission-preset-popover');
+    await expect(popover).toBeVisible();
+    await expect(popover).toHaveClass(/mission-preset-popover--mobile-auto/);
+    await expect(popover).toContainText('What do you want to watch?');
+
+    const sheetBox = await popover.boundingBox();
+    const tabBox = await page.locator('#mobileTabBar').boundingBox();
+    const zoomBox = await page.locator('#mapSection [data-action="zoom-in"]').boundingBox();
+    const layersBox = await page.locator('#mapSection .layer-toggles-toggle, #mapSection button:has-text("Layers")').first().boundingBox();
+    expect(sheetBox).not.toBeNull();
+    expect(tabBox).not.toBeNull();
+    expect(sheetBox!.x).toBeGreaterThanOrEqual(0);
+    expect(sheetBox!.x + sheetBox!.width).toBeLessThanOrEqual(390);
+    expect(sheetBox!.y + sheetBox!.height).toBeLessThanOrEqual(tabBox!.y + 2);
+    if (zoomBox) {
+      expect(sheetBox!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height - 2);
+    }
+    if (layersBox) {
+      expect(sheetBox!.y).toBeGreaterThanOrEqual(layersBox.y + layersBox.height - 2);
+    }
+    await evidenceScreenshot(page, { path: testInfo.outputPath('mobile-first-visit-prompt.png') });
+
+    // Short landscape viewport (740x390) keeps right-aligned map controls unobstructed.
+    await page.setViewportSize({ width: 740, height: 390 });
+    const landscapeSheet = await popover.boundingBox();
+    const landscapeTab = await page.locator('#mobileTabBar').boundingBox();
+    const landscapeControls = await page.locator('#mapSection .map-controls').first().boundingBox();
+    expect(landscapeSheet).not.toBeNull();
+    expect(landscapeTab).not.toBeNull();
+    expect(landscapeSheet!.y + landscapeSheet!.height).toBeLessThanOrEqual(landscapeTab!.y + 2);
+    if (landscapeControls) {
+      const overlapsControls =
+        landscapeSheet!.x < landscapeControls.x + landscapeControls.width - 2 &&
+        landscapeSheet!.x + landscapeSheet!.width > landscapeControls.x + 2 &&
+        landscapeSheet!.y < landscapeControls.y + landscapeControls.height - 2 &&
+        landscapeSheet!.y + landscapeSheet!.height > landscapeControls.y + 2;
+      expect(overlapsControls).toBe(false);
+    }
+
+    // Restore portrait viewport for the 1-tap quick country jump check.
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // One-tap quick country jump opens Country Brief without needing Pro Business focus.
+    await popover.locator('[data-mission-country="UA"]').click();
+    await expect(popover).toHaveCount(0);
+    await expect(page.locator('#country-deep-dive-panel')).toBeVisible({ timeout: 20_000 });
   });
 });

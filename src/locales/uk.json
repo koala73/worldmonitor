@@ -488,7 +488,9 @@
     "panelCatMining": "Видобування і ланцюги поставок",
     "panelCatCommodityEcon": "Економіка та торгівля",
     "panelCatHappyNews": "Хорошi новини",
-    "panelCatHappyPlanet": "Планета та благодійність"
+    "panelCatHappyPlanet": "Планета та благодійність",
+    "searchPlaceholder": "Пошук країни, теми, тікера, панелі…",
+    "searchMobilePlaceholder": "Пошук країни, теми…"
   },
   "panels": {
     "liveNews": "Прямі новини",
@@ -536,6 +538,7 @@
     "etfFlows": "Потоки Bitcoin фондів",
     "stablecoins": "Стейблкоїни",
     "deduction": "Дедуктивна ситуація",
+    "mediaPerspective": "Медійна перспектива",
     "wsbTickerScanner": "Сканер тікерів WallStreetBets",
     "ucdpEvents": "Події збройних конфліктів",
     "giving": "Global Giving",
@@ -601,8 +604,7 @@
     "fx": "Курси іноземних валют",
     "ukmtoIncidents": "Інциденти UKMTO",
     "reservoirLevels": "Стратегічні рівні води",
-    "gridDisruptionClock": "Хроніка відключень електроенергії у штатах США",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "Хроніка відключень електроенергії у штатах США"
   },
   "commands": {
     "prefixes": {
@@ -753,7 +755,12 @@
       "flightSearchHint": "Натисніть Enter або клацніть, щоб перевірити живу позицію",
       "flightNotFound": "Живу позицію для {{callsign}} не знайдено",
       "sentAlerts": "Сповіщення, надіслані вам",
-      "sentAlertTime": "Надіслано {{time}}"
+      "sentAlertTime": "Надіслано {{time}}",
+      "trySearching": "Спробуйте пошукати",
+      "searchAllIntel": "Шукати в усіх даних",
+      "countryBrief": "Огляд країни",
+      "oilEnergy": "Нафта та енергетика",
+      "popularSearches": "Популярні запити"
     },
     "signal": {
       "title": "РОЗВІДУВАЛЬНА ЗНАХІДКА",
@@ -1448,7 +1455,15 @@
         "conflict": "Зона конфлікту",
         "diseaseAlert": "Оповіщення про хворобу",
         "diseaseWarning": "Попередження про хворобу",
-        "diseaseWatch": "Моніторинг хвороби"
+        "diseaseWatch": "Моніторинг хвороби",
+        "resilienceVeryLow": "Стійкість: Дуже низька",
+        "resilienceLow": "Стійкість: Низька",
+        "resilienceModerate": "Стійкість: Помірна",
+        "resilienceHigh": "Стійкість: Висока",
+        "resilienceVeryHigh": "Стійкість: Дуже висока",
+        "breakthrough": "Прорив",
+        "happyCountry": "Щаслива країна",
+        "instabilityScale": "Шкала нестабільності"
       },
       "layerGuide": "Путівник шарів",
       "layerWarningTitle": "Сповіщення про продуктивність",
@@ -1520,7 +1535,20 @@
         "canadaAlerts": "Сповіщення Канади",
         "notamAirspace": "Обмеження повітряного простору NOTAM",
         "no2Activity": "Промислова активність",
-        "reservoirLevels": "Рівні води"
+        "reservoirLevels": "Рівні води",
+        "radiationWatch": "Моніторинг радіації",
+        "aircraftEmergencies": "Аварійні ситуації в авіації",
+        "resilienceScore": "Стійкість країни",
+        "sanctions": "Санкції",
+        "miningSites": "Місця видобутку",
+        "processingPlants": "Переробні заводи",
+        "commodityPorts": "Сировинні порти",
+        "webcams": "Вебкамери онлайн",
+        "diseaseOutbreaks": "Спалахи хвороб",
+        "storageFacilities": "Сховища",
+        "fuelShortages": "Дефіцит палива",
+        "liveTankers": "Поточні позиції танкерів",
+        "hormuzBypass": "Обхід Ормуза (STS)"
       },
       "tooltip": {
         "earthquake": "Землетрус",
@@ -1554,7 +1582,99 @@
         "lastMonth": "минулого місяця",
         "sourceUnhcrOdp": "Джерело: портал оперативних даних УВКБ ООН",
         "displaced": "переміщені особи",
-        "sourceIdmc": "Джерело: IDMC"
+        "sourceIdmc": "Джерело: IDMC",
+        "forecastTrack": "Прогнозована траєкторія",
+        "pastTrack": "Минула траєкторія",
+        "forecastCone": "Прогнозований конус невизначеності",
+        "notObservedFootprint": "Не спостережений слід шторму",
+        "imdCyclone": "Циклон IMD",
+        "forecastWindRadii": "Прогнозований радіус вітру {{threshold}} вуз.",
+        "imdSource": "Індійський метеорологічний департамент · не спостережений слід",
+        "vsBaseline": "{{delta}} порівняно з базовим рівнем",
+        "notamClosure": "ЗАКРИТТЯ NOTAM",
+        "noNo2Region": "Немає регіону активності NO2",
+        "plantTypes": {
+          "smelter": "Плавильня",
+          "refinery": "Рафінувальний завод",
+          "separation": "Розділувальна установка",
+          "processing": "Переробна установка"
+        },
+        "gpsJamming": "Глушення GPS",
+        "trafficAnomaly": "Аномалія трафіку",
+        "positiveEvent": "Позитивна подія",
+        "happiness": "Щастя",
+        "noCiiData": "Немає даних про нестабільність країни",
+        "noResilienceData": "Немає даних про стійкість",
+        "insufficientData": "Недостатньо даних",
+        "lowConfidence": "Низька впевненість",
+        "outsideHeadlineRanking": "Поза основним рейтингом",
+        "visualBand": "Візуальний рівень",
+        "apiLevel": "Рівень API",
+        "renewable": "Відновлювальна енергія",
+        "resolution": "Роздільна здатність",
+        "webcam": "Веб-камера",
+        "parties": "Сторони",
+        "casualties": "Втрати",
+        "escalation": "Ескалація: {{score}}/5",
+        "usniInPort": "у порту, за даними USNI",
+        "usniApprox": "приблизно, за даними USNI",
+        "activity": "Активність",
+        "ddosTarget": "Ціль DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} трафіку атаки",
+        "wildfire": "Лісова пожежа",
+        "fire": "Пожежа",
+        "brightness": "Яскравість",
+        "versus": "{{a}} проти {{b}}",
+        "displacement": "Переміщення",
+        "refugees": "Біженці",
+        "level": "Рівень",
+        "launchFrequency": "Частота запусків",
+        "avgDelay": "середньо {{minutes}} хв",
+        "noUcdpData": "Дані UCDP не знайдені.",
+        "historyLoadFailed": "Не вдалося завантажити історію.",
+        "namedFinancialCenter": "фінансовий центр {{name}}",
+        "basesCount_one": "{{value}} база",
+        "basesCount_few": "{{value}} бази",
+        "basesCount_many": "{{value}} баз",
+        "basesCount_other": "{{value}} баз",
+        "cases_one": "{{value}} випадок",
+        "cases_few": "{{value}} випадки",
+        "cases_many": "{{value}} випадків",
+        "cases_other": "{{value}} випадків",
+        "sourcesReporting_one": "{{value}} джерело повідомляє",
+        "sourcesReporting_few": "{{value}} джерела повідомляють",
+        "sourcesReporting_many": "{{value}} джерел повідомляють",
+        "sourcesReporting_other": "{{value}} джерел повідомляють",
+        "webcamsCount_one": "{{value}} вебкамера",
+        "webcamsCount_few": "{{value}} вебкамери",
+        "webcamsCount_many": "{{value}} вебкамер",
+        "webcamsCount_other": "{{value}} вебкамер",
+        "conflictEventsCount_one": "{{value}} подія конфлікту",
+        "conflictEventsCount_few": "{{value}} події конфлікту",
+        "conflictEventsCount_many": "{{value}} подій конфлікту",
+        "conflictEventsCount_other": "{{value}} подій конфлікту",
+        "fatalitiesCount_one": "{{value}} загиблий",
+        "fatalitiesCount_few": "{{value}} загиблих",
+        "fatalitiesCount_many": "{{value}} загиблих",
+        "fatalitiesCount_other": "{{value}} загиблих",
+        "climateTypes": {
+          "warm": "Теплова аномалія",
+          "cold": "Холодна аномалія",
+          "wet": "Вологісна аномалія",
+          "dry": "Суха аномалія",
+          "mixed": "Змішана аномалія"
+        },
+        "renewableTypes": {
+          "solar": "Сонячна",
+          "wind": "Вітрова",
+          "hydro": "Гідроенергетика",
+          "geothermal": "Геотермальна"
+        },
+        "recoveryStatus": {
+          "recovered": "Відновлено",
+          "recovering": "Відновлюється",
+          "stabilized": "Стабілізовано"
+        }
       },
       "layerHelp": {
         "title": "Довідник шарів карти",
@@ -1657,6 +1777,72 @@
         "exitShort": "Вихід",
         "reset": "Скинути вимірювання",
         "exit": "Завершити вимірювання"
+      },
+      "explainLayer": "Пояснити шар {{layer}}",
+      "timeRange": "Період часу",
+      "markerBudget": "{{shown}}/{{total}} маркерів",
+      "markerBudgetHint": "Показано {{shown}} з {{total}} маркерів — найважливіші та найближчі до поточного виду. Карта обмежує кількість маркерів на шар, щоб взаємодія залишалася швидкою; перемістіть карту або змініть масштаб, щоб побачити інші.",
+      "webcamMarker": "Маркер",
+      "webcamModeToggle": "Змінити стиль маркера вебкамери",
+      "webcamIconMode": "режим значків",
+      "webcamEmojiMode": "режим емодзі",
+      "webcam": {
+        "openOnWindy": "Відкрити в Windy ↗",
+        "poweredByWindy": "Надано Windy",
+        "previewUnavailable": "Попередній перегляд недоступний",
+        "loadingPreview": "Завантаження попереднього перегляду…",
+        "loadingList": "Завантаження списку…",
+        "listFailed": "Не вдалося завантажити список вебкамер",
+        "countLoading_one": "{{value}} вебкамера — завантаження…",
+        "countLoading_few": "{{value}} вебкамери — завантаження…",
+        "countLoading_many": "{{value}} вебкамер — завантаження…",
+        "countLoading_other": "{{value}} вебкамер — завантаження…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Повітряний простір закритий",
+          "tfr": "Тимчасове обмеження польотів",
+          "prohibited": "Заборонена зона",
+          "restricted": "Обмежена зона",
+          "danger": "Небезпечна зона",
+          "military": "Зона військових операцій",
+          "reserved": "Резервування повітряного простору",
+          "overflight": "Обмеження прольоту"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землею",
+        "anyAltitude": "Будь-яка висота",
+        "andHigher": "{{from}} і вище",
+        "upTo": "До {{to}}",
+        "groundTo": "Від землі до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Починається сьогодні о {{time}}",
+        "startsOn": "Починається {{date}}, {{time}}",
+        "permanent": "Постійно",
+        "todayAt": "сьогодні о {{time}}",
+        "setTimesUntil": "У встановлені часи до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Посилюється",
+          "weakening": "Послаблюється",
+          "unchanged": "Без змін",
+          "pending": "Базовий рівень очікує розрахунку",
+          "excluded": "Немає даних"
+        },
+        "exclusions": {
+          "requestFailed": "Помилка запиту до джерела",
+          "baselineBackfillPending": "Заповнення базових даних у процесі",
+          "insufficientValidDays": "Недостатньо коректних днів",
+          "insufficientBaselineYears": "Недостатньо років базових даних"
+        },
+        "vsPriorYears": "{{state}} {{change}} порівняно з попередніми роками",
+        "industrialCluster": "Промисловий кластер",
+        "country": "Країна",
+        "kindLine": "{{kind}} · активність NO2",
+        "window": "{{start}} – {{end}} · коректних днів: {{days}}"
       }
     },
     "cii": {
@@ -2435,10 +2621,8 @@
       "closePanel": "Закрити панель",
       "collapsePanel": "Згорнути панель",
       "expandPanel": "Розгорнути панель",
-      "addPanel": "Додати панель"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Позначки на карті поки що відображаються англійською мовою для в'єтнамської."
+      "addPanel": "Додати панель",
+      "addPanelsMore": "Додати панелі (ще {{count}})"
     },
     "internetDisruptions": {
       "noOutages": "Активних відключень не виявлено",
@@ -2547,7 +2731,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Новини клімату</strong> Останні новини про навколишнє середовище та клімат від Carbon Brief, UNEP, NASA, The Guardian та інших авторитетних джерел. Оновлюється кожні 30 хвилин.",
-      "loadError": "Новини клімату тимчасово недоступні"
+      "loadError": "Новини клімату тимчасово недоступні",
+      "restoreOriginal": "Відновити оригінальний текст",
+      "translate": "Перекласти"
     },
     "chatAnalyst": {
       "infoTooltip": "<strong>Аналітик WM</strong> Аналітик AI з живим контекстом у геополітичній, ринковій, військовій та економічній сферах. На основі Claude з інжекцією даних реального часу з активних фідів World Monitor."
@@ -3481,45 +3667,68 @@
       "blocked": "Ваш браузер заблокував нову вкладку.",
       "openLink": "Відкрити {{host}}"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "Які типи видань висвітлювали кожен сюжет, які ні, і як видання з кожної країни висвітлювали обрану країну.",
+      "tabStories": "Сюжети",
+      "tabCountries": "Країни",
+      "outletCount": "Видання: {{count}}",
+      "headlineCount": "Заголовки: {{count}}",
+      "groups": {
+        "state": "Видання, пов'язані з державою",
+        "wire": "Інформаційні агентства",
+        "mainstream": "Великі новинні видання",
+        "official": "Уряд та офіційні джерела",
+        "specialist": "Спеціалізовані й аналітичні видання",
+        "other": "Інші або неперевірені видання"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "Завантаження висвітлення з новинних стрічок…",
+      "noStories": "Поки жоден сюжет не висвітлили 3 або більше видань.",
+      "storyMethodCluster": "Кожен сюжет об'єднує заголовки одного новинного кластера. Показуються лише сюжети, які висвітлили 3 або більше різних видань.",
+      "storyMethodGroups": "Групи видань узято з перевіреного списку джерел WorldMonitor: спершу зв'язок із державою, потім тип видання.",
+      "storyMethodNoCoverage": "«Немає висвітлення» перелічує групи, які висвітлювали інші поточні сюжети, але не цей.",
+      "storyMethodWording": "«Інше формулювання» позначає заголовок із кількома словами, яких не вжило жодне інше видання для того самого сюжету. Порівнюються лише заголовки основною мовою сюжету.",
+      "coveredBy": "Висвітлювали",
+      "noCoverageFrom": "Немає висвітлення від",
+      "differentWording": "Інше формулювання",
+      "uniqueWords": "Слова, які вжило лише це видання: {{terms}}",
+      "chooseCountryPrompt": "Оберіть країну, щоб побачити, як її висвітлювали видання з кожної країни.",
+      "readingCountry": "Читання висвітлення: {{country}}…",
+      "countryUnavailable": "Не вдалося прочитати висвітлення цієї країни зараз.",
+      "tryAgain": "Спробувати ще раз",
+      "countryCovered": "Країна, що висвітлюється",
+      "chooseCountry": "Оберіть країну",
+      "outletsFrom": "Видання з",
+      "allCountries": "Усі країни",
+      "partial": "Деякі стрічки не завантажилися. Це подання неповне.",
+      "noOutletCovered": "Жодне видання не висвітлювало {{country}} за цей період.",
+      "framingNotLabelled": "Подачу ще не розмічено.",
+      "outletCountry": "Країна видання: {{country}}",
+      "notRecorded": "Не зазначено",
+      "audienceDomestic": "Внутрішня аудиторія",
+      "audienceInternational": "Міжнародна аудиторія",
+      "audienceUnknown": "Аудиторію не зазначено",
+      "framing": "Подача: {{counts}}",
+      "framingFavorable": "Прихильна: {{count}}",
+      "framingNeutral": "Нейтральна: {{count}}",
+      "framingCritical": "Критична: {{count}}",
+      "framingHostile": "Ворожа: {{count}}",
+      "framingUnlabeled": "Не розмічено: {{count}}",
+      "noCoverageFromCountries": "Немає висвітлення від видань із",
+      "chooseRegionHint": "Оберіть, звідки видання, щоб побачити, з яких країн не було висвітлення.",
+      "unattributed": "Заголовки видань без зазначеної країни: {{count}}.",
+      "countryMethodScope": "Заголовки за останні {{hours}} год., що згадують {{country}}, згруповані за країною видання та аудиторією, для якої воно пише.",
+      "countryMethodFeeds": "Прочитано стрічок: {{cached}} з {{total}}.",
+      "countryMethodLabels": "Розмітка подачі: {{method}}.",
+      "countryMethodNoLabels": "Розмітка подачі: поки немає.",
+      "howBuilt": "Як побудовано це подання",
+      "upgrade": "Перейти на Pro",
+      "gateDescription": "Висвітлення за країнами входить до Pro. Дізнайтеся, як видання з кожної країни висвітлювали будь-яку країну і звідки висвітлення не було.",
+      "noOutletFromRegion": "Жодне видання з регіону {{region}} не висвітлювало {{country}} за цей період.",
+      "intlOrganisations": "Міжнародні організації",
+      "checkingPlan": "Перевіряємо ваш тариф…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Не вдалося відкрити Конструктор віджетів. Перезавантажте сторінку та спробуйте ще раз."
     }
   },
   "popups": {
@@ -4038,13 +4247,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦІАЛІЗАЦІЯ"
+      "specialties": "СПЕЦІАЛІЗАЦІЯ",
+      "types": {
+        "global": "Глобальний",
+        "regional": "Регіональний",
+        "offshore": "Офшорний"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "ТОВАРИ"
+      "commodities": "ТОВАРИ",
+      "types": {
+        "exchange": "Біржа",
+        "port": "Порт",
+        "refinery": "Нафтопереробний завод"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Пов'язані події"
@@ -4091,13 +4310,16 @@
       "unknown": "Невідомо",
       "critical": "Критичний",
       "high": "Високий",
+      "veryHigh": "Дуже високий",
       "medium": "Середній",
       "low": "Низький",
+      "veryLow": "Дуже низький",
       "elevated": "Підвищений",
       "normal": "Звичайний",
       "spike": "Сплеск",
       "watch": "Спостереження",
-      "stable": "Стабільний"
+      "stable": "Стабільний",
+      "confirmed": "Підтверджено"
     },
     "statusValues": {
       "active": "Діє",
@@ -4129,7 +4351,10 @@
       "operational": "Працює",
       "reduced": "Знижена",
       "offline": "Не працює",
-      "disputed": "Спірний"
+      "disputed": "Спірний",
+      "flowing": "Потік триває",
+      "cancelled": "Скасовано",
+      "closed": "Закрито"
     },
     "aptTactics": {
       "reconnaissance": "Розвідка",
@@ -4512,6 +4737,12 @@
         "death": "Загибель",
         "encounter": "Зафіксовані випадки"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Останні новини",
+      "high": "Висока активність",
+      "elevated": "Підвищена активність",
+      "recent": "Останні згадування"
     }
   },
   "signals": {
@@ -5949,7 +6180,65 @@
           "removeSelf": "Ви не можете видалити своє місце. Зв'яжіться з підтримкою, щоб змінити адміністратора.",
           "tooMany": "Запросіть не більше 10 осіб одразу.",
           "rateLimited": "Ви надіслали максимум дозволених запрошень за день. Спробуйте завтра."
+        },
+        "ema": {
+          "heading": "Вхід через Claude",
+          "statusOn": "Увімкнено",
+          "statusOff": "Вимкнено",
+          "turnOn": "Увімкнути",
+          "turnOff": "Вимкнути",
+          "description": "З Enterprise Managed Auth учасники вашої організації Claude підключають World Monitor у Claude без окремого входу. Лише входи, видані Claude; учасники отримують доступ лише для читання.",
+          "setupGuide": "Посібник із налаштування",
+          "tenantId": "ID тенанта",
+          "copy": "Копіювати",
+          "copied": "ID тенанта скопійовано",
+          "copyFailed": "Не вдалося скопіювати ID тенанта",
+          "issuersLabel": "Довірені видавці Claude",
+          "noIssuers": "Видавців ще немає. Натисніть «Connect» у налаштуваннях автоматичного підключення Claude або вставте сюди URL видавця Claude.",
+          "issuerLabel": "URL видавця Claude",
+          "add": "Додати",
+          "added": "Видавця додано",
+          "removed": "Видавця видалено",
+          "confirmRemove": "Припинити довіряти {{issuer}}? Учасники, які увійшли через нього, збережуть доступ ще не довше ніж годину.",
+          "confirmTurnOff": "Вимкнути вхід через Claude? Учасники, які вже увійшли, збережуть доступ ще не довше ніж годину.",
+          "errors": {
+            "invalid": "Введіть URL видавця Claude у форматі https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Інший обліковий запис World Monitor уже довіряє цьому видавцю. Зверніться до служби підтримки.",
+            "limit": "Цей обліковий запис уже довіряє максимально допустимій кількості видавців — 10. Спочатку видаліть одного.",
+            "failed": "Не вдалося оновити вхід через Claude. Спробуйте ще раз.",
+            "loadFailed": "Не вдалося завантажити параметри входу через Claude."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Перейти на річну підписку",
+        "offerLine": "Чорна п'ятниця: {{perMonth}} на місяць замість {{monthly}}, оплата щороку. Це на {{percent}}% менше, ніж платити щомісяця протягом першого року. Поновлюється за {{renewal}} на рік. Скасуйте будь-коли.",
+        "title": "Перейти на Pro Щорічно",
+        "confirm": "Перейти зараз",
+        "dismiss": "Не зараз",
+        "previewMoves": "Ваша підписка Pro Щомісячно одразу переходить на Pro Щорічно.",
+        "previewChargeOffer": "Сьогодні ви сплачуєте {{charge}}: перший рік зі знижкою {{percent}}% за вирахуванням невикористаної частини цього місяця.",
+        "previewCharge": "Сьогодні ви сплачуєте {{charge}} за вирахуванням невикористаної частини цього місяця.",
+        "previewRestart": "Ваш розрахунковий період починається заново сьогодні.",
+        "renewsPriceDate": "Підписка поновлюється {{date}} за {{price}} на рік плюс можливі податки.",
+        "renewsPrice": "Підписка поновлюється за {{price}} на рік плюс можливі податки.",
+        "renewsListDate": "Підписка поновлюється {{date}} за ціною Pro Щорічно.",
+        "renewsList": "Підписка поновлюється за ціною Pro Щорічно.",
+        "previewTerms": "Скасуйте будь-коли до цього, і повторного списання не буде. Якщо платіж не пройде, ви залишитеся на Pro Щомісячно.",
+        "offerNotApplied": "Пропозиція недоступна для цього переходу. Ось ціна без неї.",
+        "quoteChanged": "Пропозиція більше недоступна, а ваш план не змінився. Ось ціна без неї.",
+        "chargeChanged": "Ціна змінилася після розрахунку, а ваш план не змінився. Ось нова ціна.",
+        "successTitle": "Ви перейшли на Pro Щорічно",
+        "successBody": "Ваш план змінюється одразу після підтвердження платежу, зазвичай протягом хвилини.",
+        "done": "Готово",
+        "cancelScheduledTitle": "Спочатку відновіть Pro Щомісячно",
+        "cancelScheduledBody": "Вашу підписку Pro Щомісячно заплановано скасувати наприкінці цього періоду. Спочатку відновіть її в порталі платежів, а потім перейдіть на Pro Щорічно.",
+        "openPortal": "Відкрити портал платежів",
+        "failedTitle": "Перехід не підтверджено",
+        "failedBody": "Нам не вдалося підтвердити перехід. Перевірте свій план у порталі платежів, перш ніж спробувати ще раз, або напишіть на support@worldmonitor.app.",
+        "accountChangedTitle": "Акаунт змінено",
+        "accountChangedBody": "Ви змінили акаунт після цього розрахунку. Почніть перехід заново з акаунта, який хочете перевести на Pro Щорічно.",
+        "unavailable": "Зараз не вдалося розрахувати ціну переходу. Спробуйте ще раз за кілька хвилин або напишіть на support@worldmonitor.app."
       }
     },
     "keywords": {

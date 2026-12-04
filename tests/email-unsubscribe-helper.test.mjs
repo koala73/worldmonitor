@@ -15,6 +15,7 @@ const {
   SETTINGS_URL,
   UNSUBSCRIBE_SLOT,
   appendUnsubscribeText,
+  engagementTagsFor,
   injectUnsubscribeFooterHtml,
   listUnsubscribeHeaders,
   unsubscribeUrlFor,
@@ -64,6 +65,22 @@ describe('scripts/lib/email-unsubscribe.cjs', () => {
   });
 });
 
+describe('per-user send tags (#11506)', () => {
+  it('tags a send with the user and kind whenever the channel names its user', () => {
+    const ch = { channelType: 'email', userId: 'user_2abc', unsubscribeUrls: { brief: URL_OK, alerts: URL_OK } };
+    assert.deepEqual(engagementTagsFor(ch, 'brief'), [
+      { name: 'wm_uid', value: 'user_2abc' },
+      { name: 'wm_kind', value: 'brief' },
+    ]);
+    assert.deepEqual(engagementTagsFor({ ...ch, unsubscribeUrls: undefined }, 'alert'), [
+      { name: 'wm_uid', value: 'user_2abc' },
+      { name: 'wm_kind', value: 'alert' },
+    ]);
+    assert.equal(engagementTagsFor({ ...ch, userId: undefined }, 'alert'), undefined);
+    assert.equal(engagementTagsFor(null, 'alert'), undefined);
+  });
+});
+
 describe('workers wire the unsubscribe URL into recurring mail', () => {
   it('digest email passes the brief URL and the template has the footer slot', () => {
     const src = readFileSync(join(root, 'scripts/seed-digest-notifications.mjs'), 'utf8');
@@ -82,7 +99,7 @@ describe('workers wire the unsubscribe URL into recurring mail', () => {
 
   it('relay alert emails (real-time and held batches) pass the alerts URL', () => {
     const src = readFileSync(join(root, 'scripts/notification-relay.cjs'), 'utf8');
-    const realtime = src.match(/sendEmail\(ch\.email, subject, deliveryTextFor\('email'\), unsubscribeUrlFor\(ch, 'alerts'\), undefined, buildAlertEmailForEvent\(event, impactText\)\)/g) ?? [];
+    const realtime = src.match(/sendEmail\(ch\.email, subject, deliveryTextFor\('email'\), unsubscribeUrlFor\(ch, 'alerts'\), undefined, buildAlertEmailForEvent\(event, impactText\), engagementTagsFor\(ch, 'alert'\)\)/g) ?? [];
     assert.equal(realtime.length, 1, 'real-time alerts pass the alerts URL');
     // Held batches hoist the URL so the idempotency key hashes the exact payload sent.
     assert.match(src, /const unsubscribeUrl = unsubscribeUrlFor\(ch, 'alerts'\);/);
@@ -91,7 +108,7 @@ describe('workers wire the unsubscribe URL into recurring mail', () => {
       /createHash\('sha256'\)\.update\(JSON\.stringify\(\[userId, variant, ch\.email, subject, text, html, unsubscribeUrl\]\)\)/,
       'the held-batch key covers subject, text, HTML and unsubscribe URL so a changed payload gets a new key',
     );
-    assert.match(src, /sendEmail\(ch\.email, subject, text, unsubscribeUrl, `quiet-held-\$\{batchKey\}`, html\)/, 'held batches keep their idempotency key');
+    assert.match(src, /sendEmail\(ch\.email, subject, text, unsubscribeUrl, `quiet-held-\$\{batchKey\}`, html, engagementTagsFor\(ch, 'digest'\)\)/, 'held batches keep their idempotency key');
     assert.match(src, /payload\.headers = listUnsubscribeHeaders\(unsubscribeUrl\)/);
   });
 });

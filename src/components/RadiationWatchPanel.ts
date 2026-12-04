@@ -131,29 +131,29 @@ export class RadiationWatchPanel extends Panel {
 
     const summary = `
       <div class="radiation-summary">
-        <div class="radiation-summary-card">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.anomalies'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.anomalyCount}</span>
+        <div class="radiation-summary-card panel-stat">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.anomalies'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.anomalyCount}</span>
         </div>
-        <div class="radiation-summary-card">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.elevated'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.elevatedCount}</span>
+        <div class="radiation-summary-card panel-stat">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.elevated'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.elevatedCount}</span>
         </div>
-        <div class="radiation-summary-card radiation-summary-card-confirmed">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.confirmed'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.corroboratedCount}</span>
+        <div class="radiation-summary-card panel-stat panel-stat--positive">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.confirmed'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.corroboratedCount}</span>
         </div>
-        <div class="radiation-summary-card radiation-summary-card-low-confidence">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.lowConfidence'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.lowConfidenceCount}</span>
+        <div class="radiation-summary-card panel-stat panel-stat--caution">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.lowConfidence'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.lowConfidenceCount}</span>
         </div>
-        <div class="radiation-summary-card radiation-summary-card-conflict">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.conflicts'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.conflictingCount}</span>
+        <div class="radiation-summary-card panel-stat panel-stat--info">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.conflicts'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.conflictingCount}</span>
         </div>
-        <div class="radiation-summary-card radiation-summary-card-spike">
-          <span class="radiation-summary-label">${escapeHtml(t('components.radiationWatch.summary.spikes'))}</span>
-          <span class="radiation-summary-value">${summaryCounts.spikeCount}</span>
+        <div class="radiation-summary-card panel-stat panel-stat--critical">
+          <span class="radiation-summary-label panel-stat-label">${escapeHtml(t('components.radiationWatch.summary.spikes'))}</span>
+          <span class="radiation-summary-value panel-stat-value">${summaryCounts.spikeCount}</span>
         </div>
       </div>
     `;

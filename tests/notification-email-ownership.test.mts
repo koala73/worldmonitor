@@ -11,7 +11,7 @@ import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared
 import { truncateForDisplay } from '../shared/brief-text.js';
 
 const require = createRequire(import.meta.url);
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 const originalFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
 afterEach(() => {
@@ -123,7 +123,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
     const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
       Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {} }, console: { log() {}, warn() {} },
-      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor,
+      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
       appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
@@ -132,13 +132,13 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['email'] }]);
         assert.ok(url.endsWith('/relay/channels'));
         channelReads++;
-        return Response.json([{ channelType: 'email', email: 'owner@example.com', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
+        return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
       },
       parseDigestOnlyUser: () => ({ kind: 'unset' }),
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
       digestWindowStartMs: () => 0, buildDigest: async () => stories,
       shouldExitOnBriefFailures: () => false,
       AI_DIGEST_ENABLED: false,

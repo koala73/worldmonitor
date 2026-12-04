@@ -141,7 +141,7 @@ describe('published resilience snapshot freshness', () => {
     assert.match(workflow, /npm run build:crawlable-corpus/);
     assert.match(workflow, /npm run build:sitemap/);
     assert.match(workflow, /npm run build:llms-full/);
-    assert.match(workflow, /git add "\$snapshot_path" public\/sitemap\.xml public\/sitemap-main\.xml public\/llms-full\.txt/);
+    assert.match(workflow, /git add "\$snapshot_path"\n\s+git add --update\n/);
     assert.match(workflow, /gh pr list --state all/);
     assert.match(workflow, /gh pr create/);
     assert.doesNotMatch(workflow, /push --force/);

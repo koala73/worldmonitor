@@ -16,7 +16,7 @@ import { truncateForDisplay } from '../shared/brief-text.js';
 // send now fails on its own.
 
 const require = createRequire(import.meta.url);
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 
 const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
 const mainSource = source.slice(source.indexOf('async function main() {'), source.lastIndexOf('\nmain().catch'));
@@ -48,6 +48,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
   const formatLangs: string[] = [];
   const formatLangsByUser = new Map<string, string[]>();
   const emailHtmlByUser = new Map<string, string>();
+  const emailMessages: any[] = [];
   let sendingUser = '';
   const stories = [{
     severity: 'critical', phase: 'developing', title: 'Synthetic alert', description: 'Synthetic details.',
@@ -62,7 +63,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
       if (exitError) throw exitError;
     } },
     console: { log() {}, warn: (...args: unknown[]) => { warnings.push(args.join(' ')); }, error() {} },
-    DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor,
+    DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
     appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
     CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
     scanAndEnqueueWatchlistStoryEvents: async () => {},
@@ -72,7 +73,9 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
       }
       assert.ok(url.endsWith('/relay/channels'));
       const { userId } = JSON.parse(String(init.body));
-      return Response.json([{ channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account' }]);
+      return Response.json([{
+        userId, channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account',
+      }]);
     },
     parseDigestOnlyUser: () => ({ kind: 'unset' }),
     fetchBriefOnlyUserIds: async () => briefOnlyUserIds, buildBriefOnlyRules, orderBriefOnlyRulesByStaleness,
@@ -95,7 +98,8 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     },
     selectCanonicalSendRule: (_brief: unknown, userRules: unknown[]) => userRules[0] ?? null,
     readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-    getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+    getLastSentAt: async () => 0, isDue: () => true,
+    getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
     digestWindowStartMs: () => 0,
     buildDigest: async (rule: { userId: string }) => {
       if (failingUsers.has(rule.userId)) throw timeoutError();
@@ -119,6 +123,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     emitCooldownShadowLog: () => {}, upstashRest: async () => 'OK',
     sendResendEmail: async (_client: unknown, message: { to: string; html: string }, options: { idempotencyKey?: string }) => {
       delivered.push(message.to);
+      emailMessages.push(message);
       emailHtmlByUser.set(message.to.split('@')[0]!, message.html);
       idempotencyKeys.push(options.idempotencyKey ?? '');
       lifecycle.push('deliver');
@@ -126,7 +131,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     },
     writeDigestLastRunMeta: async (meta: unknown) => { metadata.push(meta); lifecycle.push('metadata'); },
   });
-  return { run, delivered, metadata, exits, warnings, lifecycle, composedRules, idempotencyKeys, formatLangs, formatLangsByUser, emailHtmlByUser };
+  return { run, delivered, metadata, exits, warnings, lifecycle, composedRules, idempotencyKeys, formatLangs, formatLangsByUser, emailHtmlByUser, emailMessages };
 }
 
 // A paid user with no digest rule got no brief, and the dashboard said
@@ -280,6 +285,18 @@ test('a localized brief sends in its language, and the next user still gets Engl
   for (const user of ['first', 'third']) {
     assert.ok(emailHtmlByUser.get(user)?.includes('Open Dashboard'), `${user} gets English email chrome`);
     assert.ok(!emailHtmlByUser.get(user)?.includes(french), `${user} must not get French email chrome`);
+  }
+});
+
+test('every brief is tagged with its user and carries no recording notice', async () => {
+  const harness = runDigest({ failingUsers: new Set(), localizedLangByUser: new Map([['first', 'fr']]) });
+  await harness.run();
+  assert.equal(harness.emailMessages.length, 3);
+  for (const message of harness.emailMessages) {
+    const user = message.to.split('@')[0];
+    assert.deepEqual(Array.from(message.tags, (t: any) => [t.name, t.value]), [['wm_uid', user], ['wm_kind', 'brief']]);
+    assert.ok(!message.html.includes('We record'));
+    assert.ok(!message.text.includes('We record'));
   }
 });
 

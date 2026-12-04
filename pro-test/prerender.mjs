@@ -79,7 +79,7 @@ const CRITICAL_CSS = [
   // that pushes <main> down, then vanishes (0.0375 CLS on /). `:not(:focus)`
   // leaves the focused state to Tailwind's layered `focus:not-sr-only`.
   'a[href="#main-content"]:not(:focus){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border-width:0}',
-  '#root,#root>div{min-height:100vh}.glass-panel{background:rgba(17,17,17,.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222}.text-glow{text-shadow:0 0 20px rgba(74,222,128,.3)}.border-glow{box-shadow:0 0 20px rgba(74,222,128,.1)}',
+  '#root,#root>div{min-height:100vh}.glass-panel{background:rgba(17,17,17,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222}',
   // Every rule here is scoped to `nav[data-wm-nav]` — the sticky header — and
   // never to the bare `nav` element. This CSS is unlayered, so a bare type
   // selector would pin EVERY nav landmark on the page to the top of the
@@ -87,7 +87,7 @@ const CRITICAL_CSS = [
   // legal footer row (#6982) shipped exactly that, painted across the header
   // and over the Launch CTA on both / and /pro. deploy-config.test.mjs proves
   // the containment against the prerendered welcome page.
-  'nav[data-wm-nav]{position:fixed;top:0;left:0;right:0;z-index:50;background:rgba(17,17,17,.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222;border-inline-width:0;border-bottom-width:0}nav[data-wm-nav]>div{max-width:80rem;margin-inline:auto;padding-inline:1rem;height:4rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem}nav[data-wm-nav] a{display:flex;align-items:center;gap:.5rem}nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]{min-width:0;background:#4ade80;color:#050505;min-height:2.25rem;padding:.5rem .75rem;border-radius:.375rem;font:500 .75rem/1rem var(--font-sans);text-align:center}',
+  'nav[data-wm-nav]{position:fixed;top:0;left:0;right:0;z-index:50;background:rgba(17,17,17,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222;border-inline-width:0;border-bottom-width:0}nav[data-wm-nav]>div{max-width:80rem;margin-inline:auto;padding-inline:1rem;height:4rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem}nav[data-wm-nav] a{display:flex;align-items:center;gap:.5rem}nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]{min-width:0;background:#4ade80;color:#050505;min-height:2.25rem;padding:.5rem .75rem;border-radius:.375rem;font:500 .75rem/1rem var(--font-sans);text-align:center}',
   // The nav's lucide icons ship literal width="24" height="24" attributes and
   // are resized purely by `w-*`/`h-*` utilities, so without these mirrors every
   // one of them paints at 24px and snaps to 12/16/20/24/32px when the deferred
@@ -127,7 +127,7 @@ const CRITICAL_CSS = [
   '@media (min-width:640px){nav[data-wm-nav] [class~="sm:not-sr-only"]{clip-path:none;white-space:normal;width:auto;height:auto;margin:0;padding:0;position:static;overflow:visible}nav[data-wm-nav] [class~="sm:block"]{display:block}nav[data-wm-nav] #welcome-tablet-navigation>summary{padding-inline:.75rem}nav[data-wm-nav]>div{padding-inline:1.5rem}nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]{flex-shrink:0;padding-inline:1rem;font-size:.875rem;line-height:1.25rem}main [class~="sm:flex-row"]{flex-direction:row}main [class~="sm:items-center"]{align-items:center}main [class~="sm:w-auto"]{width:auto}main [class~="sm:grid-cols-4"]{grid-template-columns:repeat(4,minmax(0,1fr))}main [class~="sm:max-w-3xl"]{max-width:48rem}main [class~="sm:max-w-none"]{max-width:none}main [class~="sm:px-4"]{padding-inline:1rem}main [class~="sm:px-6"]{padding-inline:1.5rem}main [class~="sm:px-8"]{padding-inline:2rem}main [class~="sm:tracking-wider"]{letter-spacing:.05em}main [class~="sm:block"]{display:block}}',
   '@media (min-width:768px){main [class~="md:text-lg"]{font-size:1.125rem;line-height:1.75rem}main [class~="md:block"]{display:block}nav[data-wm-nav] [class~="md:block"]{display:block}nav[data-wm-nav] [class~="md:flex"]{display:flex}}',
   '@media (min-width:1024px){nav[data-wm-nav] [class~="lg:flex"]{display:flex}nav[data-wm-nav] [class~="lg:hidden"]{display:none}nav[data-wm-nav] [class~="lg:ms-0"]{margin-inline-start:0}}',
-  '@media (min-width:1280px){main [class~="xl:block"]{display:block}nav[data-wm-nav] [class~="xl:inline"]{display:inline}nav[data-wm-nav] [class~="xl:hidden"]{display:none}}',
+  '@media (min-width:1280px){main [class~="xl:block"]{display:block}main [class~="xl:text-[1.75rem]"]{font-size:1.75rem}nav[data-wm-nav] [class~="xl:inline"]{display:inline}nav[data-wm-nav] [class~="xl:hidden"]{display:none}}',
 ].join('');
 
 // /pro-only mirrors for the prerendered nav + hero (pro-first-viewport-prerender.tsx),
@@ -142,19 +142,19 @@ const PRO_CRITICAL_CSS = [
   '@layer base{button{font:inherit;letter-spacing:inherit;color:inherit;background-color:transparent;border-radius:0;opacity:1}}',
   '@layer utilities{',
   '.sr-only{clip-path:inset(50%);white-space:nowrap;border-width:0;width:1px;height:1px;margin:-1px;padding:0;position:absolute;overflow:hidden}',
-  '.flex{display:flex}.inline-flex{display:inline-flex}.flex-col{flex-direction:column}.flex-1{flex:1}.items-center{align-items:center}.items-end{align-items:flex-end}.justify-center{justify-content:center}',
-  '.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-8{gap:2rem}.gap-\\[3px\\]{gap:3px}',
-  '.mx-3{margin-inline:.75rem}.-mx-6{margin-inline:-1.5rem}.my-4{margin-block:1rem}.mt-4{margin-top:1rem}.mt-8{margin-top:2rem}.mb-4{margin-bottom:1rem}',
-  '.px-3{padding-inline:.75rem}.px-4{padding-inline:1rem}.px-6{padding-inline:1.5rem}.py-1\\.5{padding-block:.375rem}.py-2{padding-block:.5rem}.py-3{padding-block:.75rem}',
-  '.w-full{width:100%}.w-3{width:.75rem}.h-3{height:.75rem}.w-4{width:1rem}.h-4{height:1rem}.w-64{width:16rem}.h-28{height:7rem}.h-40{height:10rem}.max-w-2{max-width:.5rem}',
-  '.border{border-style:solid;border-width:1px}.border-wm-border{border-color:#222}.rounded-sm{border-radius:.25rem}.rounded-full{border-radius:3.40282e38px}',
-  '.font-mono{font-family:var(--font-mono)}.font-bold{font-weight:700}.font-light{font-weight:300}.uppercase{text-transform:uppercase}.tracking-wider{letter-spacing:.05em}.text-xs{font-size:.75rem;line-height:var(--tw-leading,calc(1/.75))}.text-sm{font-size:.875rem;line-height:var(--tw-leading,calc(1.25/.875))}',
-  '.text-wm-text{color:#f3f4f6}.text-wm-muted{color:#9ca3af}.text-wm-green{color:#4ade80}.text-wm-bg{color:#050505}.text-transparent{color:#0000}',
-  '.text-wm-muted\\/40{color:color-mix(in oklab,#9ca3af 40%,transparent)}.text-wm-border\\/50{color:color-mix(in oklab,#222 50%,transparent)}',
-  '.bg-wm-green{background-color:#4ade80}.bg-wm-card{background-color:#111}.bg-wm-card\\/50{background-color:color-mix(in oklab,#111 50%,transparent)}.bg-wm-green\\/8{background-color:color-mix(in oklab,#4ade80 8%,transparent)}.bg-wm-muted\\/20{background-color:color-mix(in oklab,#9ca3af 20%,transparent)}',
-  '.bg-clip-text{-webkit-background-clip:text;background-clip:text}.bg-gradient-to-r.from-wm-green.to-emerald-300{background-image:linear-gradient(to right in oklab,#4ade80 0%,oklch(84.5% .143 164.978) 100%)}.blur-\\[80px\\]{filter:blur(80px)}',
-  '@media (min-width:640px){.sm\\:flex-row{flex-direction:row}}',
-  '@media (min-width:768px){.md\\:mx-5{margin-inline:1.25rem}.md\\:my-8{margin-block:2rem}.md\\:gap-1{gap:.25rem}.md\\:w-96{width:24rem}.md\\:h-44{height:11rem}.md\\:h-56{height:14rem}.md\\:max-w-3{max-width:.75rem}}',
+  '.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.flex-col{flex-direction:column}.items-center{align-items:center}.items-stretch{align-items:stretch}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.shrink-0{flex-shrink:0}.min-w-0{min-width:0}.overflow-hidden{overflow:hidden}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}',
+  '.gap-1\\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-6{gap:1.5rem}',
+  '.mx-auto{margin-inline:auto}.mx-2{margin-inline:.5rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-8{margin-top:2rem}.mt-10{margin-top:2.5rem}.mb-2\\.5{margin-bottom:.625rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}',
+  '.p-5{padding:1.25rem}.px-2{padding-inline:.5rem}.px-3\\.5{padding-inline:.875rem}.px-4{padding-inline:1rem}.px-5{padding-inline:1.25rem}.px-6{padding-inline:1.5rem}.py-2{padding-block:.5rem}.py-2\\.5{padding-block:.625rem}.py-3{padding-block:.75rem}',
+  '.h-10{height:2.5rem}.min-h-12{min-height:3rem}.max-w-\\[22rem\\]{max-width:22rem}.max-w-xl{max-width:36rem}.max-w-4xl{max-width:56rem}.max-w-5xl{max-width:64rem}',
+  '.border{border-style:solid;border-width:1px}.border-b{border-bottom-style:solid;border-bottom-width:1px}.border-wm-border{border-color:#222}.rounded-md{border-radius:.375rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}.rounded-full{border-radius:3.40282e38px}',
+  '.divide-y>:not(:last-child){border-bottom:1px solid #222}.space-y-1\\.5>:not(:last-child){margin-bottom:.375rem}.space-y-2\\.5>:not(:last-child){margin-bottom:.625rem}',
+  '.font-mono{font-family:var(--font-mono)}.font-medium{font-weight:500}.tabular-nums{font-variant-numeric:tabular-nums}.leading-snug{line-height:1.375}.leading-relaxed{line-height:1.625}.text-xs{font-size:.75rem;line-height:var(--tw-leading,calc(1/.75))}.text-sm{font-size:.875rem;line-height:var(--tw-leading,calc(1.25/.875))}.text-base{font-size:1rem;line-height:1.5}',
+  '.text-wm-text{color:#f3f4f6}.text-wm-muted{color:#9ca3af}.text-wm-green{color:#4ade80}.text-wm-bg{color:#050505}',
+  '.text-wm-muted\\/40{color:color-mix(in oklab,#9ca3af 40%,transparent)}',
+  '.bg-wm-bg{background-color:#050505}.bg-wm-card{background-color:#111}.bg-wm-raised{background-color:#19191b}.bg-wm-green{background-color:#4ade80}.bg-wm-muted{background-color:#9ca3af}.bg-\\[\\#febc2e\\]{background-color:#febc2e}',
+  '@media (min-width:640px){.sm\\:flex-row{flex-direction:row}.sm\\:items-center{align-items:center}.sm\\:gap-4{gap:1rem}.sm\\:mx-3{margin-inline:.75rem}.sm\\:mt-12{margin-top:3rem}.sm\\:p-6{padding:1.5rem}.sm\\:px-4{padding-inline:1rem}.sm\\:px-6{padding-inline:1.5rem}.sm\\:max-w-none{max-width:none}.sm\\:text-sm{font-size:.875rem;line-height:1.25rem}.sm\\:text-lg{font-size:1.125rem;line-height:1.75rem}}',
+  '@media (min-width:768px){.md\\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.md\\:divide-y-0>:not(:last-child){border-bottom-width:0}.md\\:divide-x>:not(:last-child){border-right:1px solid #222}}',
   '}',
 ].join('');
 
@@ -163,15 +163,12 @@ const PRO_CRITICAL_CSS = [
 // deferred sheet lands: each value must equal what Tailwind resolves for the
 // hero's classes, or the swap reflows the first viewport.
 //
-// /pro: the original rules in their original cascade order. The h1 and p
-// rules are scoped with :where(), which keeps their (0,0,2) specificity: h1 to
-// the hero, p to the hero and the no-script #pro-overview fallback, whose
-// classless paragraphs need the spacing. Unscoped, they restyled every
-// paragraph on the page, the pricing strip and card notes included.
+// /pro: scoped to section[data-wm-hero=pro] and the no-script #pro-overview
+// fallback so the Enterprise hero and pricing paragraphs stay untouched.
 const PRO_HERO_CRITICAL_CSS = [
-  'main>section:first-child{position:relative;overflow:hidden;padding:7rem 1rem 4rem}main>section:first-child>div:first-child{position:absolute;inset:0;background:radial-gradient(circle at 50% 0%,rgba(74,222,128,.10) 0%,transparent 55%);pointer-events:none}main>section:first-child>div:nth-child(2){position:relative;z-index:10;max-width:64rem;margin-inline:auto;text-align:center}main>:where(section:first-child) h1{font-family:var(--font-display);font-weight:700;font-size:2.25rem;line-height:1.08;letter-spacing:-.025em}main>:where(section:first-child,#pro-overview) p{margin:1.5rem auto 0;max-width:42rem;color:#9ca3af;font-size:1rem;line-height:1.5}',
-  '@media (min-width:640px){main>section:first-child{padding-top:8rem;padding-inline:1.5rem}main>:where(section:first-child) h1{font-size:3rem;line-height:1.05}}',
-  '@media (min-width:768px){main>:where(section:first-child) h1{font-size:4.5rem}main>:where(section:first-child,#pro-overview) p{font-size:1.125rem;line-height:1.75rem}}',
+  'main>section[data-wm-hero=pro]{position:relative;padding:7rem 1rem 4rem}main>:where(section[data-wm-hero=pro]) h1{font-family:var(--font-display);font-weight:500;font-size:3rem;line-height:1.04;letter-spacing:-.025em}main>:where(section[data-wm-hero=pro]) p[data-wm-hero-sub]{margin:1.25rem auto 0;max-width:36rem;color:#9ca3af;font-size:1rem;line-height:1.625}main>#pro-overview p{margin:1.5rem auto 0;max-width:42rem;color:#9ca3af;font-size:1rem;line-height:1.5}',
+  '@media (min-width:640px){main>section[data-wm-hero=pro]{padding-top:8rem;padding-inline:1.5rem}main>:where(section[data-wm-hero=pro]) h1{font-size:3.75rem}main>:where(section[data-wm-hero=pro]) p[data-wm-hero-sub]{font-size:1.125rem;line-height:1.625}}',
+  '@media (min-width:768px){main>:where(section[data-wm-hero=pro]) h1{font-size:4.5rem}main>#pro-overview p{font-size:1.125rem;line-height:1.75rem}}',
 ].join('');
 
 // / (welcome/Hero.tsx): no wash layer and no blanket `main p` rule; every hero

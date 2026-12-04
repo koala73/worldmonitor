@@ -82,7 +82,15 @@ test('forecast rows keep titles readable and data inside the row at every panel 
   for (const size of SIZES) {
     const context = await browser.newContext({ viewport: { width: size.width, height: 900 }, colorScheme: 'dark' });
     const page = await context.newPage();
-    await seedAnonymousDashboard(page, 'full', size.colSpan ? { localStorage: { 'worldmonitor-panel-col-spans': JSON.stringify({ forecast: size.colSpan }) } } : {});
+    await seedAnonymousDashboard(page, 'full', {
+      localStorage: {
+        'worldmonitor-panel-layout-variant': 'full',
+        'worldmonitor-panels': JSON.stringify({
+          forecast: { name: 'AI Forecasts', enabled: true, priority: 1 },
+        }),
+        ...(size.colSpan ? { 'worldmonitor-panel-col-spans': JSON.stringify({ forecast: size.colSpan }) } : {}),
+      },
+    });
     await page.route(/^https?:\/\/(?!(127\.0\.0\.1:4173|localhost:4173)(?:\/|$)).*/i, (route) => route.abort());
     await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
     await page.route('**/api/bootstrap*', (route) => route.fulfill({ json: { missing: [], data: { forecasts: { predictions: FORECASTS, generatedAt: Date.now() } } } }));

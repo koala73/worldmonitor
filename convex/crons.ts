@@ -23,6 +23,17 @@ crons.hourly(
   {},
 );
 
+// Sign-up collapse alarm (#11546). Counts new accounts in the last 6 whole
+// hours against the same hours of the previous 7 days and emails the owner
+// when they fall below 30% (thresholds in convex/signupHealth.ts). Minute 3
+// so the window it reads, cut at the top of the hour, is complete.
+crons.hourly(
+  "signup-collapse-check",
+  { minuteUTC: 3 },
+  internal.signupHealth.checkSignupCollapse,
+  {},
+);
+
 // Bounded recovery for account deletions whose scheduled continuation was
 // dropped. Without it the by_status_updatedAt index has no reader, and a user
 // whose erase stalled sits write-fenced and already anonymized while their
@@ -242,6 +253,68 @@ crons.daily(
   "billing-dunning-scan",
   { hourUTC: 14, minuteUTC: 30 },
   internal.payments.subscriptionEmails.runDunningScan,
+  {},
+);
+
+// Checkout recovery (#4815): mails a buyer who started a Dodo checkout and
+// left before paying, 45 minutes after their last session (D1) and once more
+// 24 hours after that email (D2). Every 15 minutes so D1 lands 45 to 60 minutes after the
+// session. Sending is on unless CHECKOUT_RECOVERY_EMAILS_DISABLED is "true";
+// with it off the scan only counts what it would send. Overlapping ticks are
+// safe: the scan claims the ledger row in the transaction that schedules the
+// send.
+crons.interval(
+  "checkout-recovery-scan",
+  { minutes: 15 },
+  internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan,
+  {},
+);
+
+// Signup lifecycle emails (#11549): scans due S0 fallback, S1 (+24h setup
+// nudge), S2 (trial day 6), S3 (on/after trial expiry), and S4 (day 14
+// followed-country update) for post-launch treatment accounts. Ships gated
+// OFF by default unless LIFECYCLE_EMAILS_ENABLED === "true" and past the
+// 2026-12-04T21:45:00Z floor.
+crons.interval(
+  "lifecycle-email-scan",
+  { minutes: 15 },
+  internal.lifecycle.scan.scanLifecycleEmails,
+  {},
+);
+
+// Generic experiment & acceptance readout system (replaces standalone weekly
+// lifecycle, sign-up escape, alert quality, pre-classifier, and SEO emails):
+// - Daily 02:00 UTC (06:00 GST): evaluate all due specs concurrently, fire immediate red
+//   alerts when guardrails breach, and deliver one idempotent daily digest.
+// - Daily 03:30 UTC (07:30 GST): independent watchdog checking that today's digest reached
+//   status="sent", updating seed-meta:readout:digest, logging to Sentry, and
+//   attempting a fallback alert on failure.
+// - Daily 04:52 UTC: prune raw HTML/text blobs older than 90 days (keeping renderedData).
+crons.daily(
+  "readout-blob-prune",
+  { hourUTC: 4, minuteUTC: 52 },
+  internal.readouts.ledger.pruneOldReadoutBlobs,
+  {},
+);
+
+crons.daily(
+  "internal-mcp-audit-prune",
+  { hourUTC: 4, minuteUTC: 55 },
+  internal.admin.mcpReads.pruneOldMcpAuditLogs,
+  {},
+);
+
+crons.daily(
+  "readout-daily-dispatch",
+  { hourUTC: 2, minuteUTC: 0 },
+  internal.readouts.dispatch.dispatchDailyReadout,
+  {},
+);
+
+crons.daily(
+  "readout-digest-watchdog",
+  { hourUTC: 3, minuteUTC: 30 },
+  internal.readouts.watchdog.checkDailyDigestDelivery,
   {},
 );
 

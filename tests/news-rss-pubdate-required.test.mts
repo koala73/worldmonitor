@@ -170,8 +170,9 @@ describe('parseRssXml — date-required gate (R2)', () => {
     assert.equal(result!.droppedUndated, 1);
   });
 
-  it('keeps an item dated within the future tolerance window', () => {
-    const justAhead = new Date(Date.now() + (FUTURE_DATE_TOLERANCE_MS - 60_000)).toISOString();
+  it('keeps an item dated within the future tolerance window and clamps publishedAt to now', () => {
+    const before = Date.now();
+    const justAhead = new Date(before + (FUTURE_DATE_TOLERANCE_MS - 60_000)).toISOString();
     const xml = wrapRss(`
       <item>
         <title>Edge title</title>
@@ -180,8 +181,11 @@ describe('parseRssXml — date-required gate (R2)', () => {
       </item>
     `);
     const result = parseRssXml(xml, FEED, 'full');
+    const after = Date.now();
     assert.ok(result, 'parseRssXml returned null at the boundary');
     assert.equal(result!.items.length, 1);
+    assert.ok(result!.items[0]!.publishedAt >= before && result!.items[0]!.publishedAt <= after,
+      `expected future publishedAt to be clamped to [${before}, ${after}], got ${result!.items[0]!.publishedAt}`);
   });
 });
 

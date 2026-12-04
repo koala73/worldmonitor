@@ -284,6 +284,10 @@ describe('resilience runtime manifest gateway auth', () => {
         '/api/news/v1/review-error-report',
         '/api/news/v1/search-fact-checks',
         '/api/news/v1/search-claim-headlines',
+        '/api/investigations/v1/list-investigations',
+        '/api/investigations/v1/get-investigation',
+        '/api/investigations/v1/list-zero-day-sensors',
+        '/api/investigations/v1/get-sensor-health',
       ],
     );
     assert.equal(PREMIUM_RPC_PATHS.has('/api/resilience/v1/get-runtime-manifest'), false);

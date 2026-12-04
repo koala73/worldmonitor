@@ -86,23 +86,26 @@ async function loadBundledModule<T>(options: BundledModuleOptions): Promise<T> {
 
 async function loadRealChangeLanguage(): Promise<ChangeLanguage> {
   const stubs = new Map<string, string>([
-    ['i18next', `
-      const i18next = {
-        language: 'en',
-        isInitialized: false,
-        hasResourceBundle(){ return false; },
-        addResourceBundle(language){ globalThis.__settingsAddedBundles.push(language); },
-        async changeLanguage(language){
-          globalThis.__settingsChangedLanguages.push(language);
-          i18next.language = language;
-        },
-        use(){ return i18next; },
-        async init(){},
-        t(key){ return key; },
-      };
-      export default i18next;
+    ['../../shared/i18n-engine', `
+      export function createI18nEngine() {
+        const engine = {
+          language: 'en',
+          isInitialized: false,
+          hasResourceBundle(){ return false; },
+          addResourceBundle(language){ globalThis.__settingsAddedBundles.push(language); },
+          changeLanguage(language){
+            globalThis.__settingsChangedLanguages.push(language);
+            engine.language = language;
+          },
+          init(){},
+          t(key){ return key; },
+          tRaw(key){ return key; },
+        };
+        return engine;
+      }
+      export function detectNavigatorLanguage(){ return 'en'; }
+      export function pickSupportedLanguage(){ return null; }
     `],
-    ['i18next-browser-languagedetector', 'export default class LanguageDetector { addDetector(){} }'],
     ['@/bootstrap/sentry-defer', 'export function enqueueSentryCall(){}'],
     ['@/shared/language-tags', 'export function resolveLanguageTag(value){ return value; }'],
     ['@/utils/i18n-url', 'export const EXPLICIT_LOCALE_KEY = "wm-locale-explicit"; export function readQueryLanguage(){} export function stripQueryLanguage(value){ return value; }'],

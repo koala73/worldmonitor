@@ -101,6 +101,18 @@ A Pro rule receives `reservoir_level_alert` only when its `eventTypes` lists it.
 
 `POST /api/notify` rejects this event type: only the reservoir seeder publishes it.
 
+## Intelligence finding alerts
+
+A Pro rule receives `intelligence_finding` only when its `eventTypes` lists it. In Settings this is the **Intelligence findings** toggle. A rule with an empty `eventTypes` list does not receive it, and listing it does not narrow the rule's other alerts. Findings are raised on World Monitor's servers, so they arrive on every channel the rule lists even when no dashboard tab is open.
+
+- **When it fires**: every 5 minutes, World Monitor runs the dashboard's correlation detectors over each edition's news digest and over the military flight snapshot. A finding is one of five types: `convergence` (several kinds of sources report the same story), `triangulation` (independent sources corroborate a story with a report from the last 60 minutes), `velocity_spike` (coverage of a topic surges), `military_surge` (unusual military air activity in a theater) and `foreign_presence` (foreign military aircraft concentrated in a region). Military findings come from the `full` edition. A rule receives findings from its own edition.
+- **Repeats**: an ongoing story, a topic that keeps spiking, or an active surge keeps the same `findingId`, so it alerts once. A finding alerts again only when its severity rises above every severity it was already sent at, for example when it turns `critical`. A surge that lapses and returns is a new finding.
+- **Severity**: news findings take their severity from the detector's confidence: `critical` at 0.9 or above, `high` at 0.75 or above, otherwise `medium`. Military findings keep the severity the dashboard shows for them. Findings follow the rule's sensitivity and quiet hours like other alerts, so a real-time rule, which takes critical events only, receives critical findings only. They are delivered to real-time rules only, not digests.
+- **Scope**: a `countries` scope does not filter this event. Asking for the event type needs a Pro entitlement, and an account that is no longer Pro stops receiving findings on a rule it already has.
+- **Payload**: `title`, `description`, `source` (`WorldMonitor correlation engine`), `findingId`, `findingType`, `confidence` (0 to 1, two decimals), and `coalesceKey`, which equals `findingId` and stays the same if the relay re-sends it. `link`, the story's primary article, is present when the finding is about a story. `countryCode`, the operator's country for a foreign presence finding, is present when known.
+
+`POST /api/notify` rejects this event type: only the findings seeder publishes it.
+
 ## National air traffic collapse alerts
 
 `aviation_traffic_collapse` tells a user that airline departures have collapsed across a country, as in a national ground stop or an air traffic control system failure, and again when they recover. It covers the US, the UK, France, Germany, Spain and Italy. It is a broadcast type: a rule whose `eventTypes` is empty receives it, and a rule that lists event types receives it only when the list includes it. It is a global event (see [Realtime delivery scope](#realtime-delivery-scope)), so it reaches every realtime rule whatever its `countries` list.

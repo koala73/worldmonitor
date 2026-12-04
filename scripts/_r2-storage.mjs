@@ -1,33 +1,30 @@
 #!/usr/bin/env node
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
-let _S3Client, _PutObjectCommand, _GetObjectCommand;
-async function loadS3SDK() {
-  if (!_S3Client) {
-    const sdk = await import('@aws-sdk/client-s3');
-    _S3Client = sdk.S3Client;
-    _PutObjectCommand = sdk.PutObjectCommand;
-    _GetObjectCommand = sdk.GetObjectCommand;
-  }
-  return { S3Client: _S3Client, PutObjectCommand: _PutObjectCommand, GetObjectCommand: _GetObjectCommand };
+// Minimal command wrappers used only when a unit test injects a fake SDK-style
+// client via __setS3ClientForTests(). Production S3 traffic uses signed fetch().
+class PutObjectCommand {
+  constructor(input) { this.input = input; }
+}
+class GetObjectCommand {
+  constructor(input) { this.input = input; }
 }
 
 // ── S3-mode timeout guards (issue #4786) ─────────────────────────────────
-// The Cloudflare-R2-API branches below bound every request with
-// AbortSignal.timeout(30_000). The S3-SDK branches historically did NOT: a
-// stalled `client.send`, or a `Body.transformToString()` whose socket is
-// silently reaped by the keep-alive agent, leaves a promise that NEVER
-// settles — no rejection for a try/catch to catch, and no open handle to
-// keep the event loop alive. In a seeder that awaits R2 at the top level
-// (e.g. seed-forecasts reading prior trace state) that drains the loop and
-// Node exits 13 with "Detected unsettled top-level await" — a red Railway
-// badge that is neither a graceful skip nor a catchable failure.
+// Bound both the HTTP round-trip and body reads with AbortSignal.timeout AND
+// withSettleTimeout so a stalled socket or never-settling stream rejects
+// cleanly instead of draining the event loop (Node exit 13).
 const R2_S3_TIMEOUT_MS = 30_000;
+const R2_USER_AGENT = 'worldmonitor-r2/1.0';
+const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+
 let _s3TimeoutMs = R2_S3_TIMEOUT_MS;   // overridable in tests
 let _s3ClientOverride = null;          // test hook: inject a fake S3 client
+let _s3FetchOverride = null;           // test hook: inject a fake S3 fetch
 
 function __setS3ClientForTests(client) { _s3ClientOverride = client; }
+function __setS3FetchForTests(fn) { _s3FetchOverride = fn; }
 function __setR2S3TimeoutForTests(ms) { _s3TimeoutMs = ms == null ? R2_S3_TIMEOUT_MS : ms; }
 
 // Guarantees the returned promise settles: rejects if `promise` has not
@@ -86,7 +83,19 @@ function isRetryableApiStatus(status) {
 
 function isRetryableR2Error(err, depth = 0) {
   if (depth > 4) return false;
-  if (['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'ENETUNREACH', 'EAI_AGAIN'].includes(err?.code)) return true;
+  if ([
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'EPIPE',
+    'ETIMEDOUT',
+    'ENETUNREACH',
+    'EAI_AGAIN',
+    'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT',
+    'UND_ERR_ABORTED',
+  ].includes(err?.code)) return true;
   const status = err?.status;
   if (typeof status === 'number') return isRetryableApiStatus(status);
 
@@ -96,6 +105,7 @@ function isRetryableR2Error(err, depth = 0) {
     message.includes('timeout') ||
     message.includes('econnreset') ||
     message.includes('socket hang up') ||
+    message.includes('other side closed') ||
     message.includes('temporarily unavailable') ||
     message.includes('internalerror') ||
     message.includes('service unavailable') ||
@@ -180,34 +190,181 @@ function resolveR2StorageConfig(env = process.env, options = {}) {
   return null;
 }
 
-const CLIENT_CACHE = new Map();
+function awsUriEncode(value) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
 
-async function getR2StorageClient(config) {
-  if (_s3ClientOverride) return _s3ClientOverride;
-  const cacheKey = JSON.stringify({
-    endpoint: config.endpoint,
-    region: config.region,
-    bucket: config.bucket,
-    accessKeyId: config.credentials.accessKeyId,
-    forcePathStyle: config.forcePathStyle,
-  });
-  let client = CLIENT_CACHE.get(cacheKey);
-  if (!client) {
-    const { S3Client } = await loadS3SDK();
-    client = new S3Client({
-      endpoint: config.endpoint,
-      region: config.region,
-      credentials: config.credentials,
-      forcePathStyle: config.forcePathStyle,
-      // withR2Retry owns the three-attempt budget; do not nest SDK retries.
-      maxAttempts: 1,
-      // Bound connection + socket-inactivity so a stalled R2 socket fails
-      // fast (→ withR2Retry → caller fallback) rather than hanging the run.
-      requestHandler: { requestTimeout: R2_S3_TIMEOUT_MS, connectionTimeout: 10_000 },
-    });
-    CLIENT_CACHE.set(cacheKey, client);
+function encodeS3Key(key) {
+  return String(key).split('/').map(awsUriEncode).join('/');
+}
+
+function hmacSha256(key, data) {
+  return createHmac('sha256', key).update(data, 'utf8').digest();
+}
+
+function signS3Request(config, {
+  method,
+  key = '',
+  query = {},
+  headers = {},
+  body = '',
+  now = new Date(),
+}) {
+  const base = new URL(config.endpoint);
+  const basePath = base.pathname.replace(/\/+$/, '');
+  const forcePathStyle = config.forcePathStyle !== false;
+  const host = forcePathStyle ? base.host : `${config.bucket}.${base.host}`;
+  const encodedKey = key ? encodeS3Key(key) : '';
+  const canonicalUri = forcePathStyle
+    ? `${basePath}/${awsUriEncode(config.bucket)}${encodedKey ? `/${encodedKey}` : ''}`
+    : `${basePath}/${encodedKey}`;
+
+  const queryPairs = Object.entries(query)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .map(([k, v]) => [awsUriEncode(k), awsUriEncode(String(v))])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const canonicalQueryString = queryPairs.map(([k, v]) => `${k}=${v}`).join('&');
+
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const region = config.region || 'auto';
+  const payloadHash = body ? sha256Hex(body) : EMPTY_SHA256;
+
+  const signedHeaderMap = new Map();
+  signedHeaderMap.set('host', host);
+  signedHeaderMap.set('x-amz-content-sha256', payloadHash);
+  signedHeaderMap.set('x-amz-date', amzDate);
+  if (config.credentials?.sessionToken) {
+    signedHeaderMap.set('x-amz-security-token', String(config.credentials.sessionToken));
   }
-  return client;
+  for (const [rawName, rawValue] of Object.entries(headers)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    signedHeaderMap.set(rawName.toLowerCase(), String(rawValue).trim().replace(/\s+/g, ' '));
+  }
+
+  const sortedNames = [...signedHeaderMap.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const canonicalHeaders = sortedNames.map((name) => `${name}:${signedHeaderMap.get(name)}\n`).join('');
+  const signedHeaders = sortedNames.join(';');
+
+  const canonicalRequest = [
+    method,
+    canonicalUri,
+    canonicalQueryString,
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const kDate = hmacSha256(`AWS4${config.credentials.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, 's3');
+  const kSigning = hmacSha256(kService, 'aws4_request');
+  const signature = createHmac('sha256', kSigning).update(stringToSign, 'utf8').digest('hex');
+
+  const requestHeaders = {
+    'User-Agent': R2_USER_AGENT,
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${config.credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  };
+  if (config.credentials?.sessionToken) {
+    requestHeaders['x-amz-security-token'] = String(config.credentials.sessionToken);
+  }
+  for (const [rawName, rawValue] of Object.entries(headers)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    requestHeaders[rawName] = String(rawValue);
+  }
+
+  const url = `${base.protocol}//${host}${canonicalUri}${canonicalQueryString ? `?${canonicalQueryString}` : ''}`;
+  return { url, headers: requestHeaders };
+}
+
+// The request and the body read each get the full timeout, as the SDK's send()
+// and transformToString() did. One AbortSignal.timeout on the fetch would
+// span both, because aborting the signal also cancels the body stream.
+async function s3Fetch(config, request, label) {
+  const { url, headers } = signS3Request(config, request);
+  const fetchFn = _s3FetchOverride ?? ((...args) => globalThis.fetch(...args));
+  const controller = new AbortController();
+  const startDeadline = () => {
+    const timer = setTimeout(
+      () => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+      _s3TimeoutMs,
+    );
+    timer.unref?.();
+    return timer;
+  };
+  const requestTimer = startDeadline();
+  const response = await withSettleTimeout(
+    fetchFn(url, {
+      method: request.method,
+      headers,
+      ...(request.body !== undefined ? { body: request.body } : {}),
+      signal: controller.signal,
+    }),
+    _s3TimeoutMs,
+    label,
+  ).finally(() => clearTimeout(requestTimer));
+  // Callers bound the body read with withSettleTimeout; this deadline also
+  // cancels the stream when that read stalls.
+  startDeadline();
+  return response;
+}
+
+const XML_ENTITIES = Object.freeze({
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+});
+
+function decodeXmlEntities(text) {
+  return text.replace(/&(?:(amp|lt|gt|quot|apos)|#x([0-9a-fA-F]+)|#(\d+));/g, (match, named, hex, dec) => {
+    if (named) return XML_ENTITIES[named];
+    const cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+  });
+}
+
+function parseListObjectsV2Xml(xml) {
+  const envelopeMatch = /<ListBucketResult\b[^>]*>([\s\S]*)<\/ListBucketResult>/i.exec(xml);
+  if (!envelopeMatch) {
+    throw new Error('R2 S3 list returned malformed ListBucketResult XML');
+  }
+  const body = envelopeMatch[1];
+  const truncatedMatch = /<IsTruncated>\s*(true|false)\s*<\/IsTruncated>/i.exec(body);
+  if (!truncatedMatch) {
+    throw new Error('R2 S3 list response missing valid <IsTruncated> flag');
+  }
+  const isTruncated = truncatedMatch[1].toLowerCase() === 'true';
+  const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/i.exec(body);
+  const nextContinuationToken = tokenMatch ? decodeXmlEntities(tokenMatch[1]) : undefined;
+  if (isTruncated && !nextContinuationToken) {
+    throw new Error('R2 S3 list response truncated without <NextContinuationToken>');
+  }
+  const commonPrefixes = [];
+  for (const match of body.matchAll(/<CommonPrefixes>\s*<Prefix>([\s\S]*?)<\/Prefix>\s*<\/CommonPrefixes>/g)) {
+    commonPrefixes.push(decodeXmlEntities(match[1]));
+  }
+  // A block the pattern cannot read would otherwise vanish from the listing.
+  const blockCount = body.match(/<CommonPrefixes\b/g)?.length ?? 0;
+  if (blockCount !== commonPrefixes.length) {
+    throw new Error(`R2 S3 list response has ${blockCount} <CommonPrefixes> blocks but ${commonPrefixes.length} parse`);
+  }
+  return {
+    commonPrefixes,
+    isTruncated,
+    nextContinuationToken,
+  };
 }
 
 // The exact bytes putR2JsonObject writes. A reader that parses an object and
@@ -237,6 +394,7 @@ async function putR2JsonBody(config, key, body, metadata = {}) {
         headers: {
           Authorization: `Bearer ${config.apiToken}`,
           'Content-Type': 'application/json; charset=utf-8',
+          'User-Agent': R2_USER_AGENT,
         },
         body,
         signal: AbortSignal.timeout(30_000),
@@ -255,20 +413,41 @@ async function putR2JsonBody(config, key, body, metadata = {}) {
   }
 
   return withR2Retry(async () => {
-    const { PutObjectCommand } = await loadS3SDK();
-    const client = await getR2StorageClient(config);
-    await withSettleTimeout(
-      client.send(new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: key,
-        Body: body,
-        ContentType: 'application/json; charset=utf-8',
-        CacheControl: 'no-store',
-        Metadata: metadata,
-      }), { abortSignal: AbortSignal.timeout(_s3TimeoutMs) }),
-      _s3TimeoutMs,
-      `R2 s3 put ${key}`,
-    );
+    if (_s3ClientOverride) {
+      await withSettleTimeout(
+        _s3ClientOverride.send(new PutObjectCommand({
+          Bucket: config.bucket,
+          Key: key,
+          Body: body,
+          ContentType: 'application/json; charset=utf-8',
+          CacheControl: 'no-store',
+          Metadata: metadata,
+        }), { abortSignal: AbortSignal.timeout(_s3TimeoutMs) }),
+        _s3TimeoutMs,
+        `R2 s3 put ${key}`,
+      );
+      return { bucket: config.bucket, key, bytes: Buffer.byteLength(body, 'utf8'), sha256 };
+    }
+
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    };
+    for (const [metaKey, metaValue] of Object.entries(metadata || {})) {
+      if (metaValue !== undefined && metaValue !== null) {
+        headers[`x-amz-meta-${String(metaKey).toLowerCase()}`] = String(metaValue);
+      }
+    }
+
+    const resp = await s3Fetch(config, { method: 'PUT', key, headers, body }, `R2 s3 put ${key}`);
+    if (!resp.ok) {
+      const text = await withSettleTimeout(resp.text().catch(() => ''), _s3TimeoutMs, `R2 s3 put ${key} error body`);
+      const error = new Error(`R2 S3 upload failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+      error.status = resp.status;
+      error.$metadata = { httpStatusCode: resp.status };
+      throw error;
+    }
+    await resp.body?.cancel?.().catch?.(() => {});
     return { bucket: config.bucket, key, bytes: Buffer.byteLength(body, 'utf8'), sha256 };
   }, {
     op: 'put',
@@ -284,6 +463,7 @@ async function getR2JsonObject(config, key) {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${config.apiToken}`,
+          'User-Agent': R2_USER_AGENT,
         },
         signal: AbortSignal.timeout(30_000),
       });
@@ -302,41 +482,98 @@ async function getR2JsonObject(config, key) {
   }
 
   return withR2Retry(async () => {
-    const { GetObjectCommand } = await loadS3SDK();
-    const client = await getR2StorageClient(config);
-    try {
-      const response = await withSettleTimeout(
-        client.send(new GetObjectCommand({
-          Bucket: config.bucket,
-          Key: key,
-        }), { abortSignal: AbortSignal.timeout(_s3TimeoutMs) }),
-        _s3TimeoutMs,
-        `R2 s3 get ${key} send`,
-      );
-      const body = response.Body
-        ? await withSettleTimeout(response.Body.transformToString(), _s3TimeoutMs, `R2 s3 get ${key} body`)
-        : null;
-      if (!body) return null;
-      return JSON.parse(body);
-    } catch (err) {
-      if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NoSuchKey') return null;
-      throw err;
+    if (_s3ClientOverride) {
+      try {
+        const response = await withSettleTimeout(
+          _s3ClientOverride.send(new GetObjectCommand({
+            Bucket: config.bucket,
+            Key: key,
+          }), { abortSignal: AbortSignal.timeout(_s3TimeoutMs) }),
+          _s3TimeoutMs,
+          `R2 s3 get ${key} send`,
+        );
+        const body = response.Body
+          ? await withSettleTimeout(response.Body.transformToString(), _s3TimeoutMs, `R2 s3 get ${key} body`)
+          : null;
+        if (!body) return null;
+        return JSON.parse(body);
+      } catch (err) {
+        if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NoSuchKey') return null;
+        throw err;
+      }
     }
+
+    const resp = await s3Fetch(config, { method: 'GET', key }, `R2 s3 get ${key} send`);
+    if (resp.status === 404) {
+      await resp.body?.cancel?.().catch?.(() => {});
+      return null;
+    }
+    if (!resp.ok) {
+      const text = await withSettleTimeout(resp.text().catch(() => ''), _s3TimeoutMs, `R2 s3 get ${key} error body`);
+      const error = new Error(`R2 S3 download failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+      error.status = resp.status;
+      error.$metadata = { httpStatusCode: resp.status };
+      throw error;
+    }
+    const body = await withSettleTimeout(resp.text(), _s3TimeoutMs, `R2 s3 get ${key} body`);
+    if (!body) return null;
+    return JSON.parse(body);
   }, {
     op: 'get',
     key,
   });
 }
 
+async function listR2CommonPrefixes(config, prefix, delimiter = '/') {
+  if (config.mode !== 's3') {
+    throw new Error('listing R2 common prefixes requires S3 credentials');
+  }
+  const prefixes = [];
+  let continuationToken;
+  do {
+    const page = await withR2Retry(async () => {
+      const resp = await s3Fetch(
+        config,
+        {
+          method: 'GET',
+          query: {
+            'list-type': '2',
+            prefix,
+            delimiter,
+            ...(continuationToken ? { 'continuation-token': continuationToken } : {}),
+          },
+        },
+        `R2 s3 list ${prefix}`,
+      );
+      const text = await withSettleTimeout(resp.text(), _s3TimeoutMs, `R2 s3 list ${prefix} body`);
+      if (!resp.ok) {
+        const error = new Error(`R2 S3 list failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+        error.status = resp.status;
+        error.$metadata = { httpStatusCode: resp.status };
+        throw error;
+      }
+      return parseListObjectsV2Xml(text);
+    }, {
+      op: 'list',
+      key: prefix,
+    });
+    prefixes.push(...page.commonPrefixes);
+    continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
+  } while (continuationToken);
+  return prefixes;
+}
+
 export {
   resolveR2StorageConfig,
-  getR2StorageClient,
   getR2JsonObject,
   putR2JsonObject,
   putR2JsonBody,
+  listR2CommonPrefixes,
+  signS3Request,
   serializeR2JsonBody,
   sha256Hex,
   withSettleTimeout,
   __setS3ClientForTests,
+  __setS3FetchForTests,
   __setR2S3TimeoutForTests,
 };

@@ -53,7 +53,8 @@ test('map tooltip external values remain text', async ({ page }) => {
   });
 
   expect(labels.empty).toBe('');
-  expect(labels.disease[0]).toContain('&lt;img');
+  expect(labels.disease[0]).not.toContain('img');
+  expect(labels.disease[0]).toContain('— cases</span>');
   expect(labels.disease[1]).toContain('1 case</span>');
   expect(labels.disease[2]).toContain('42 cases</span>');
   expect(labels.disease[3]).not.toContain(' case');

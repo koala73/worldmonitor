@@ -621,8 +621,18 @@ export type ProBusinessUpgradeResponse =
       renewalCurrency: string | null;
       renewalDate: string | null;
       billingPeriod: 'monthly' | 'annual';
+      /** The quote carries the running offer's code; the Pro Yearly confirm echoes it. Optional across a mixed deploy. */
+      discounted?: boolean;
+      /** Dodo's whole percent off the first period on a discounted quote, else null. */
+      percentOff?: number | null;
+      /** Pro Yearly quotes: the server takes listPrice and the accepted charge. */
+      acceptsQuoteGuards?: boolean;
+      /** The offer runs, but this quote is at list price. */
+      offerNotApplied?: boolean;
     }
-  | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string };
+  | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string }
+  /** API Starter previews: no Pro to switch, so API Starter is bought as a new plan. */
+  | { kind: 'not_switchable'; reason: 'NO_UPGRADEABLE_PRO' | 'ALREADY_API_PLAN' | 'ACCOUNT_DELETION_IN_PROGRESS' };
 
 /**
  * Preview (confirm=false) or apply (confirm=true) the in-place Pro → Pro
@@ -640,6 +650,56 @@ export async function requestProBusinessUpgrade(confirm: boolean): Promise<ProBu
     userId,
     'upgrading to Pro Business',
     () => client.action(api.payments.billing.upgradeToProBusiness, { confirm }),
+  );
+}
+
+/**
+ * Preview or apply the in-place Pro Monthly → Pro Yearly switch. The confirm
+ * passes the quote's `discounted` flag, and the quote's charge when the server
+ * checks it; the server refuses with PROMO_ENDED, PROMO_CODE_REJECTED or
+ * CHARGE_CHANGED when that price no longer holds, and with
+ * PLAN_CHANGE_QUOTE_REQUIRED when the flag is missing.
+ */
+export async function requestProAnnualSwitch(
+  request:
+    | { confirm: false; listPrice?: true }
+    | { confirm: true; discounted: boolean; acceptedChargeAmount?: number; acceptedChargeCurrency?: string },
+): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('switch to Pro Yearly');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'switching to Pro Yearly');
+  return settleAccountOperation(
+    userId,
+    'switching to Pro Yearly',
+    // Its own action: a Convex deployment that predates the switch has none,
+    // so the call fails instead of running a Pro Business upgrade.
+    () => client.action(api.payments.billing.switchToProAnnual, request),
+  );
+}
+
+/**
+ * Preview or apply the in-place individual Pro → API Starter switch. Every
+ * confirm names the charge the quote showed; the server refuses a higher one
+ * with CHARGE_CHANGED. A preview for an account with no Pro to switch resolves
+ * { kind: 'not_switchable' }; a Convex deployed before that answer throws
+ * NO_UPGRADEABLE_PRO or ALREADY_API_PLAN instead.
+ */
+export async function requestApiStarterSwitch(
+  request:
+    | { confirm: false }
+    | { confirm: true; acceptedChargeAmount: number; acceptedChargeCurrency: string },
+): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('switch to API Starter');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'switching to API Starter');
+  return settleAccountOperation(
+    userId,
+    'switching to API Starter',
+    // Its own action: a Convex deployment that predates the switch has none,
+    // so the call fails and the caller continues to the normal checkout.
+    () => client.action(api.payments.billing.switchToApiStarter, request),
   );
 }
 
@@ -714,6 +774,70 @@ export async function removeEnterpriseMember(
       api.enterpriseSeats.removeMember,
       { memberId: memberId as Id<'enterpriseMembers'> },
     ),
+  );
+}
+
+/** Enterprise Managed Auth settings, shown to the Enterprise account admin only. */
+export interface EnterpriseEmaSettings {
+  /** The tenant ID Claude puts in assertions (`aud_tenant`): the account id. */
+  tenantId: string;
+  enabled: boolean;
+  issuers: Array<{ issuer: string; createdAt: number }>;
+}
+
+/** The admin's Enterprise Managed Auth settings, or null for anyone else. */
+export async function getEnterpriseEmaSettings(): Promise<EnterpriseEmaSettings | null> {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId) return null;
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) return null;
+  if (!await waitForConvexAuthForUser(userId)) {
+    assertAccountStillCurrent(userId, 'loading Enterprise Managed Auth settings');
+    throw new Error('Authentication unavailable while loading Enterprise Managed Auth settings. Try again.');
+  }
+  return settleAccountOperation(
+    userId,
+    'loading Enterprise Managed Auth settings',
+    () => client.query(api.enterpriseSeats.getMyEmaSettings, {}),
+  );
+}
+
+/** Admin-only: turn Enterprise Managed Auth on or off for the account. */
+export async function setEnterpriseEmaEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
+  const userId = requireSignedInUserId('change Enterprise Managed Auth');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'changing Enterprise Managed Auth');
+  return settleAccountOperation(
+    userId,
+    'changing Enterprise Managed Auth',
+    () => client.mutation(api.enterpriseSeats.setEmaEnabled, { enabled }),
+  );
+}
+
+/** Admin-only: trust a Claude issuer URL for Enterprise Managed Auth. */
+export async function addEnterpriseEmaIssuer(issuer: string): Promise<{ status: 'added' | 'already_added' }> {
+  const userId = requireSignedInUserId('add a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'adding a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'adding a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.addEmaIssuer, { issuer }),
+  );
+}
+
+/** Admin-only: stop trusting a Claude issuer URL. */
+export async function removeEnterpriseEmaIssuer(issuer: string): Promise<{ removed: boolean }> {
+  const userId = requireSignedInUserId('remove a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'removing a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'removing a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.removeEmaIssuer, { issuer }),
   );
 }
 

@@ -1493,7 +1493,7 @@ entries.
 |---|---|
 | **Service name** | `seed-bundle-resilience-recovery` |
 | **Start command** | `node scripts/seed-bundle-resilience-recovery.mjs` |
-| **Cron schedule** | Monthly recovery cadence; use the active Railway schedule for the existing service |
+| **Cron schedule** | `0 6 5 * *` (monthly on the 5th at 06:00 UTC — staggered off the 1st `seed-comtrade-bilateral-hs4` and 15th `seed-comtrade-bilateral-hs4-ext` so they do not share the 500/day Comtrade quota) |
 | **Watch paths** | `scripts/**`, `shared/**` |
 | **Purpose** | Dedicated Country Resilience recovery inputs bundle |
 | **Members** | Fiscal Space, Reserve Adequacy, External Debt, Import HHI, Fuel Stocks, Re-export Share, Sovereign Wealth |
@@ -1553,7 +1553,7 @@ regional host retries only on this service's ticks.
 | **Start command** | `node seed-bundle-regional-energy.mjs` (root directory `scripts`) |
 | **Cron schedule** | `*/15 * * * *` (every fifteen minutes) |
 | **Service ID** | `441a7f0d-b3a7-464a-8328-9638c00c226c` (provisioned 2026-10-31; 2 vCPU, 2 GB; asia-southeast1) |
-| **Members** | PGCB, Petrobangla, NISO, Eskom, CAMMESA, GSE, ONS and ANP (#9842); EVN, KOREM, COES, ICCC, FCCC and MEM (#9893); QatarEnergy, ERB, NPA, SONABHY, ZERA, DOE, ANP Timor-Leste, CREG and URSEA (#10051); FuelWatch (#10838); Secretaría de Energía, Argentina (#11154); MOEA oil111 (#10113); EMS, NOS BiH and MEPSO (#10051). Each keeps its own interval gate from `scripts/shared/regional-energy-feeds.json`. |
+| **Members** | PGCB, Petrobangla, NISO, Eskom, CAMMESA, GSE, ONS and ANP (#9842); EVN, KOREM, COES, ICCC, FCCC and MEM (#9893); QatarEnergy, ERB, NPA, SONABHY, ZERA, DOE, ANP Timor-Leste, CREG and URSEA (#10051); FuelWatch (#10838); Secretaría de Energía, Argentina (#11154, parked with no section while its host is unreachable); MOEA oil111 (#10113); EMS, NOS BiH and MEPSO (#10051). Each keeps its own interval gate from `scripts/shared/regional-energy-feeds.json`. |
 | **Wall-time budget** | `maxBundleMs: 570_000`; each member reserves 120 s plus kill grace |
 | **Required variable** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
 | **Heartbeat** | `bundle:heartbeat:regional-energy` |
@@ -1965,3 +1965,24 @@ logs for `UKMTO seed failed`, invalid-field errors and non-200 responses. Repeat
 failures or a stale retrieval time require investigation of the upstream contract.
 Stop the worker if it causes load or repeated access errors at the publisher.
 Last-good data must retain its original age during recovery.
+
+## Hormuz monitor
+
+`seed-hormuz-monitor.mjs` runs as a 30-minute member section inside
+`seed-bundle-relay-backup` (`*/30 * * * *`), using the shared
+`UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` variables. No source
+credential or proxy is required.
+
+The collector polls the documented CC BY 4.0 JSON endpoints on
+`https://hormuz.data-tracking.net` (with direct operator permission) once every
+30 minutes: Strait of Hormuz crossings, oil/gas/dry-cargo estimates, Fujairah
+bypass loadings, Gulf of Oman STS transfers, and Bab el-Mandeb transits. It
+intentionally omits `/api/sanctioned_vessels` (OpenSanctions CC BY-NC 4.0) and
+screens vessel names/IMOs against WorldMonitor's own `sanctions:entities:v1`
+index instead.
+
+On success it publishes `supply_chain:hormuz_monitor:v1` (24h TTL) and
+`seed-meta:supply_chain:hormuz_monitor`, then sets the permanent marker
+`seed-activated:supply-chain:hormuz-monitor`. The `hormuzMonitor` health probe
+stays pending before that marker and becomes strict (`maxStaleMin: 120`, `maxContentAgeMin: 360`) after it.
+Last-good data retains its original timestamp on upstream errors.

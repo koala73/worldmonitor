@@ -88,7 +88,7 @@ it('consents a dashboard key and resolves its bearer as a metered user', async (
   }));
   assert.equal(exchange.status, 200);
   const tokens = await exchange.json();
-  assert.deepEqual(await resolveBearerToContext(tokens.access_token), { kind: 'user_key', userId: 'user_dashboard' });
+  assert.deepEqual(await resolveBearerToContext(tokens.access_token), { kind: 'user_key', userId: 'user_dashboard', scope: 'mcp' });
   assert.ok(!JSON.stringify([...store]).includes(key));
 });
 
@@ -172,4 +172,104 @@ it('rejects a dashboard bearer from a revoked refresh family before key validati
   store.set('oauth:famrev:family', JSON.stringify(true));
   assert.equal(await resolveBearerToContext('bearer'), null);
   assert.equal(convexCalls, 0);
+});
+
+it('defaults legacy user_key OAuth bearers lacking a stored scope to read-only mcp', async () => {
+  store.set('oauth:token:legacy-bearer', JSON.stringify({ kind: 'user_key', api_key_hash: await sha256Hex(key) }));
+  assert.deepEqual(await resolveBearerToContext('legacy-bearer'), {
+    kind: 'user_key',
+    userId: 'user_dashboard',
+    scope: 'mcp',
+  });
+});
+
+it('grants mcp:write on user_key OAuth only when requested and explicitly opted in, never for enterprise keys', async () => {
+  const challenge = Buffer.from(await sha256Hex('a'.repeat(64)), 'hex').toString('base64url');
+  const bindHash = await hashOAuthBindValue(BIND_VALUE);
+  store.set('oauth:client:client', JSON.stringify({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }));
+  store.set('oauth:nonce:write-nonce', JSON.stringify({
+    client_id: 'client',
+    redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+    code_challenge: challenge,
+    state: 's-write',
+    requested_scope: 'mcp mcp:write',
+    bind_hash: bindHash,
+  }));
+  // Unchecked approve_write stays read-only
+  const noOptIn = await handler(new Request('https://api.worldmonitor.app/oauth/authorize', {
+    method: 'POST',
+    headers: { cookie: BIND_COOKIE_HEADER },
+    body: new URLSearchParams({ _nonce: 'write-nonce', _js: '1', api_key: key }),
+  }));
+  assert.equal(noOptIn.status, 200);
+  const readCode = new URL((await noOptIn.json()).location).searchParams.get('code');
+  assert.equal(JSON.parse(store.get(`oauth:code:${readCode}`)).scope, 'mcp');
+
+  // Explicit approve_write=1 with user_key grants mcp mcp:write and round-trips through token + refresh
+  store.set('oauth:nonce:write-nonce-2', JSON.stringify({
+    client_id: 'client',
+    redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+    code_challenge: challenge,
+    state: 's-write-2',
+    requested_scope: 'mcp mcp:write',
+    bind_hash: bindHash,
+  }));
+  const optedIn = await handler(new Request('https://api.worldmonitor.app/oauth/authorize', {
+    method: 'POST',
+    headers: { cookie: BIND_COOKIE_HEADER },
+    body: new URLSearchParams({ _nonce: 'write-nonce-2', _js: '1', api_key: key, approve_write: '1' }),
+  }));
+  assert.equal(optedIn.status, 200);
+  const writeCode = new URL((await optedIn.json()).location).searchParams.get('code');
+  assert.equal(JSON.parse(store.get(`oauth:code:${writeCode}`)).scope, 'mcp mcp:write');
+
+  const exchange = await tokenEndpoint(new Request('https://api.worldmonitor.app/oauth/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: writeCode,
+      code_verifier: 'a'.repeat(64),
+      client_id: 'client',
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+    }),
+  }));
+  assert.equal(exchange.status, 200);
+  const tokens = await exchange.json();
+  assert.equal(tokens.scope, 'mcp mcp:write');
+  assert.deepEqual(await resolveBearerToContext(tokens.access_token), {
+    kind: 'user_key',
+    userId: 'user_dashboard',
+    scope: 'mcp mcp:write',
+  });
+
+  // Enterprise key never receives mcp:write even when requested + checked
+  store.set('oauth:nonce:write-nonce-ent', JSON.stringify({
+    client_id: 'client',
+    redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+    code_challenge: challenge,
+    state: 's-ent',
+    requested_scope: 'mcp mcp:write',
+    bind_hash: bindHash,
+  }));
+  const entRes = await handler(new Request('https://api.worldmonitor.app/oauth/authorize', {
+    method: 'POST',
+    headers: { cookie: BIND_COOKIE_HEADER },
+    body: new URLSearchParams({ _nonce: 'write-nonce-ent', _js: '1', api_key: 'enterprise-test-key', approve_write: '1' }),
+  }));
+  assert.equal(entRes.status, 200);
+  const entCode = new URL((await entRes.json()).location).searchParams.get('code');
+  assert.equal(JSON.parse(store.get(`oauth:code:${entCode}`)).scope, 'mcp');
+});
+
+it('consent GET page discloses write access and opt-in checkbox when scope includes mcp:write', async () => {
+  const challenge = Buffer.from(await sha256Hex('a'.repeat(64)), 'hex').toString('base64url');
+  store.set('oauth:client:client', JSON.stringify({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }));
+  const res = await handler(new Request(
+    `https://api.worldmonitor.app/oauth/authorize?client_id=client&redirect_uri=${encodeURIComponent('https://claude.ai/api/mcp/auth_callback')}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&scope=${encodeURIComponent('mcp mcp:write')}`,
+  ));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(!html.includes('Read-only access to'), 'must not claim Read-only when mcp:write is requested');
+  assert.ok(html.includes('Write access requested (mcp:write)'));
+  assert.ok(html.includes('name="approve_write"'));
 });

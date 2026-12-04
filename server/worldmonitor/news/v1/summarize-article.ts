@@ -30,9 +30,14 @@ import {
   markUnservedLlmResponse,
   setResponseHeader,
 } from '../../../_shared/response-headers';
-import { callLlm, isDefaultChainProvider, resolveProviderChain, stripThinkingTags } from '../../../_shared/llm';
+import { callLlm, isDefaultChainProvider, isLengthLimitedCompletion, resolveProviderChain, stripThinkingTags } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 import { buildLlmCallEvent, deliverUsageEvents } from '../../../_shared/usage';
+import { isFreeAlertTranslation } from '../../../../src/utils/free-translation';
+
+// Output budget for every mode. A reply that reaches it is refused, not
+// served: it stopped mid-sentence and would be cached as complete (#11589).
+const SUMMARY_MAX_TOKENS = 100;
 
 // Best-effort llm_call telemetry (#4895). This handler bypasses callLlm (the
 // client picks the provider), so it emits its own events.
@@ -53,7 +58,7 @@ async function emitSummarizeLlmEvent(p: {
       tokensPrompt: p.usage?.prompt_tokens ?? 0,
       tokensCompletion: p.usage?.completion_tokens ?? 0,
       promptChars: p.promptChars,
-      maxTokens: 100,
+      maxTokens: SUMMARY_MAX_TOKENS,
       fallbackIndex: 0,
       reason: p.reason,
     })]);
@@ -80,11 +85,11 @@ export function describesHeadlines(text: string): boolean {
   return HEADLINE_COMMENTARY_RE.test(text);
 }
 
-// Translate mode is free and skips the gateway's direct-LLM quota, and its
-// `variant` is the target language interpolated into the prompt. Accept only
-// the dashboard's UI languages (the digest set plus Traditional Chinese, which
-// the digest folds into `zh`) so an anonymous caller cannot turn translate into
-// an unmetered general-purpose prompt with a cache-busting key.
+// Translate mode skips the gateway's direct-LLM quota, and its `variant` is
+// the target language interpolated into the prompt. Accept only the
+// dashboard's UI languages (the digest set plus Traditional Chinese, which the
+// digest folds into `zh`) so translate cannot become an unmetered
+// general-purpose prompt with a cache-busting key.
 export const TRANSLATE_TARGET_LANGUAGES: ReadonlySet<string> = SUMMARY_OUTPUT_LANGUAGES;
 
 // Translate reads one headline; longer text is refused rather than silently
@@ -93,12 +98,14 @@ export const MAX_TRANSLATE_INPUT_LEN = 500;
 
 // A translation is about as long as its source. An answer far longer than any
 // translation of the input is the model doing something else; it is neither
-// served nor cached. max_tokens (100) bounds the absolute size regardless.
+// served nor cached. A reply that reaches max_tokens is refused as cut off.
 export function maxTranslateOutputChars(inputChars: number): number {
   return inputChars * 4 + 120;
 }
 
-// Anonymous translate spends provider tokens with no account behind it and
+// Translation requires Pro, except Hebrew alerts into English
+// (isFreeAlertTranslation) and the desktop app's local model. That free alert
+// translation spends provider tokens with no account behind it and
 // skips the gateway's direct-LLM quota, so each provider call it causes (a
 // cache miss) is charged against a daily per-IP budget and a global daily
 // ceiling. Cache hits are free. Sized from Axiom wm_api_usage, 2026-09-27 to
@@ -192,8 +199,9 @@ export async function summarizeArticle(
   // never reached (ai-routing-policy.ts). An unrestricted caller may name only
   // a default-chain provider: opt-in providers (anthropic) are reachable
   // through a policy, never on a request's say-so.
-  // Translate mode is free, so the gateway may not have resolved a Clerk
-  // session; the identity this handler resolved covers that case.
+  // Translate mode skips the gateway's direct-LLM quota, so the gateway may not
+  // have resolved a Clerk session; the identity this handler resolved covers
+  // that case.
   const aiRouting = await resolveAiRouting(ctx.request, premiumIdentity.userId);
   const routingPolicy = toLlmRoutingPolicy(aiRouting);
   const policyChain = routingPolicy ? resolveProviderChain({ routingPolicy }) : null;
@@ -207,7 +215,13 @@ export async function summarizeArticle(
   // free text that the sanitizer scans and the system prompt carries.
   const MAX_SYSTEM_APPEND_LEN = 2000;
   const systemAppend = isPremium && typeof req.systemAppend === 'string' ? req.systemAppend.slice(0, MAX_SYSTEM_APPEND_LEN) : '';
+  // Translate is Pro too, but whether a translate request qualifies for the
+  // free alert path depends on the sanitized text, so it is decided below.
   const requiresPremium = mode !== 'translate';
+  // The desktop sidecar's local Ollama spends no shared provider budget.
+  const isDesktopLocalTranslation = mode === 'translate'
+    && process.env.LOCAL_API_MODE === 'tauri-sidecar'
+    && provider === 'ollama';
   // Every empty-summary envelope below (denied, skipped, rejected, failed)
   // serves no LLM output; the gateway reserved a daily-quota slot for this
   // call and releases it on this marker. The served and cached paths do not
@@ -217,8 +231,8 @@ export async function summarizeArticle(
     return payload;
   };
 
-  if (requiresPremium && !isPremium) {
-    const billingDenial = premiumIdentity.billingDenial;
+  const denyWithoutPremium = (): SummarizeArticleResponse => {
+    const billingDenial = premiumIdentity.isPremium ? undefined : premiumIdentity.billingDenial;
     if (billingDenial) {
       if (billingDenial.retryable) {
         markRetryableResponse(ctx.request);
@@ -248,7 +262,9 @@ export async function summarizeArticle(
       status: 'SUMMARIZE_STATUS_ERROR',
       statusDetail: 'Pro subscription required',
     });
-  }
+  };
+
+  if (requiresPremium && !isPremium) return denyWithoutPremium();
 
   if (mode === 'translate' && !TRANSLATE_TARGET_LANGUAGES.has(variant)) {
     return unserved({
@@ -389,6 +405,21 @@ export async function summarizeArticle(
     });
   }
 
+  // Translation is Pro. The free alert rule classifies exactly the text the
+  // prompt sends: headlines[0], the first entry that survived light
+  // sanitization, after the prompt's full sanitization (which drops whole
+  // role-prefixed lines, Hebrew included). Decided before the cache read, so
+  // a free caller is not served a cached Pro translation either.
+  if (mode === 'translate' && !isPremium && !isDesktopLocalTranslation
+    && !isFreeAlertTranslation(neutralizeTranslateText(sanitizeForPromptLine(headlines[0] ?? '')), variant)) {
+    return denyWithoutPremium();
+  }
+  // A free caller let through by the desktop exemption stays on the local
+  // model: an account policy chain must not fall through to a cloud provider.
+  const llmRoutingPolicy = routingPolicy && !isPremium && isDesktopLocalTranslation
+    ? { allowedProviders: ['ollama'] }
+    : routingPolicy;
+
   try {
     const cacheKey = `${await getCacheKey(headlines, mode, sanitizedGeoContext, variant, lang, systemAppend || undefined, bodies)}${aiRoutingCacheSuffix(aiRouting)}`;
 
@@ -502,11 +533,12 @@ export async function summarizeArticle(
               { role: 'system', content: effectiveSystemPrompt },
               { role: 'user', content: userPrompt },
             ],
-            maxTokens: 100,
+            maxTokens: SUMMARY_MAX_TOKENS,
             timeoutMs: 25_000,
-            routingPolicy,
+            routingPolicy: llmRoutingPolicy,
             stage: 'summarize-article',
             validate: (text) => !rejectsSummary(cleanAnswer(text)),
+            retryOnLengthLimit: true,
           });
           return result
             ? { summary: cleanAnswer(result.content), model: result.model, tokens: result.tokens, provider: result.provider }
@@ -525,7 +557,7 @@ export async function summarizeArticle(
               { role: 'user', content: userPrompt },
             ],
             temperature: 0.3,
-            max_tokens: 100,
+            max_tokens: SUMMARY_MAX_TOKENS,
             top_p: 0.9,
             ...extraBody,
           }),
@@ -551,6 +583,15 @@ export async function summarizeArticle(
         const message = data.choices?.[0]?.message;
         const rawText = typeof message?.content === 'string' ? message.content.trim() : '';
         const rawContent = cleanAnswer(stripThinkingTags(rawText));
+
+        // A reply that stopped at the token limit reads like a finished one
+        // and would be cached for every caller with the same headlines.
+        const finishReason = typeof data.choices?.[0]?.finish_reason === 'string' ? data.choices[0].finish_reason : null;
+        if (isLengthLimitedCompletion(finishReason, usage?.completion_tokens ?? 0, SUMMARY_MAX_TOKENS)) {
+          console.warn(`[SummarizeArticle:${provider}] Reply stopped at the token limit, rejecting`);
+          await emitSummarizeLlmEvent({ provider, model, mode, ok: false, durationMs: Date.now() - llmStartMs, promptChars: llmPromptChars, usage, reason: 'length' });
+          return null;
+        }
 
         if (['brief', 'analysis', 'article'].includes(mode) && rawContent.length < 20) {
           console.warn(`[SummarizeArticle:${provider}] Output too short after stripping (${rawContent.length} chars), rejecting`);

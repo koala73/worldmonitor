@@ -2487,33 +2487,29 @@ export const UNDERSEA_CABLES: UnderseaCable[] = [
 
 export const NUCLEAR_FACILITIES: NuclearFacility[] = NUCLEAR_FACILITIES_DATA;
 
+type SanctionLevel = 'severe' | 'high' | 'moderate';
+
+const SANCTIONED_COUNTRY_ENTRIES: ReadonlyArray<readonly [numericId: number, alpha2: string, level: SanctionLevel]> = [
+  [408, 'KP', 'severe'],   // North Korea
+  [728, 'SS', 'severe'],   // South Sudan
+  [760, 'SY', 'severe'],   // Syria
+  [364, 'IR', 'high'],     // Iran
+  [643, 'RU', 'high'],     // Russia
+  [112, 'BY', 'high'],     // Belarus
+  [862, 'VE', 'moderate'], // Venezuela
+  [104, 'MM', 'moderate'], // Myanmar
+  [178, 'CD', 'moderate'], // Congo DRC
+];
+
 // Used by Map.ts (2D SVG) which looks up countries via TopoJSON numeric IDs.
-// Keep in sync with SANCTIONED_COUNTRIES_ALPHA2 below.
-export const SANCTIONED_COUNTRIES: Record<number, 'severe' | 'high' | 'moderate'> = {
-  408: 'severe',   // North Korea (KP)
-  728: 'severe',   // South Sudan (SS)
-  760: 'severe',   // Syria (SY)
-  364: 'high',     // Iran (IR)
-  643: 'high',     // Russia (RU)
-  112: 'high',     // Belarus (BY)
-  862: 'moderate', // Venezuela (VE)
-  104: 'moderate', // Myanmar (MM)
-  178: 'moderate', // Congo DRC (CD)
-};
+export const SANCTIONED_COUNTRIES: Record<number, SanctionLevel> = Object.fromEntries(
+  SANCTIONED_COUNTRY_ENTRIES.map(([numericId, , level]) => [numericId, level]),
+);
 
 // Used by DeckGLMap.ts which looks up countries via ISO3166-1-Alpha-2 codes.
-// Keep in sync with SANCTIONED_COUNTRIES above.
-export const SANCTIONED_COUNTRIES_ALPHA2: Record<string, 'severe' | 'high' | 'moderate'> = {
-  KP: 'severe', // North Korea (408)
-  SS: 'severe', // South Sudan (728)
-  SY: 'severe', // Syria (760)
-  IR: 'high',   // Iran (364)
-  RU: 'high',   // Russia (643)
-  BY: 'high',   // Belarus (112)
-  VE: 'moderate', // Venezuela (862)
-  MM: 'moderate', // Myanmar (104)
-  CD: 'moderate', // Congo DRC (178)
-};
+export const SANCTIONED_COUNTRIES_ALPHA2: Record<string, SanctionLevel> = Object.fromEntries(
+  SANCTIONED_COUNTRY_ENTRIES.map(([, alpha2, level]) => [alpha2, level]),
+);
 
 export const MAP_URLS = {
   world: '/data/countries-50m.json',

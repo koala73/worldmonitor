@@ -105,8 +105,15 @@ describe('a leading "The" names the same publisher (#10977)', () => {
   });
 
   it('the article folds both ways: "Jordan Times" resolves to the key "The Jordan Times"', () => {
-    assert.equal(servedFromTopicFeed('Jordan Times').served.originPublisher, 'The Jordan Times');
-    assert.equal(relayScoreForLoneCriticalCopy('Jordan Times'), 83);
+    const served = servedFromTopicFeed('Jordan Times').served;
+    assert.equal(served.originPublisher, 'The Jordan Times');
+    assert.equal(relay.tier(relaySourceFor(served)), 2);
+    // "The Jordan Times" is a local country-coverage opt-in, so an uncorroborated
+    // copy stays at 78 (local tier) until a second publisher lifts it to 86.
+    assert.equal(relayScoreForLoneCriticalCopy('Jordan Times'), 78);
+    assert.equal(relay.score('critical', relaySourceFor(served), 2, Date.now(), {
+      title: TITLE, classSource: 'llm', entityCorroborationCount: 0,
+    }), 86);
   });
 
   it('the digest credits "The Times of India" with the credibility of "Times of India"', () => {

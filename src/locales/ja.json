@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "経済・貿易",
     "panelCatHappyNews": "ニュース",
     "panelCatHappyPlanet": "地球・社会貢献",
-    "embed": "埋め込む"
+    "embed": "埋め込む",
+    "searchPlaceholder": "国・トピック・銘柄・パネルを検索…",
+    "searchMobilePlaceholder": "国・トピックを検索…"
   },
   "panels": {
     "liveNews": "ライブニュース",
@@ -456,6 +458,7 @@
     "etfFlows": "ビットコイン投信フロー",
     "stablecoins": "ステーブルコイン",
     "deduction": "状況推定",
+    "mediaPerspective": "メディアの視点",
     "ucdpEvents": "UCDP紛争イベント",
     "giving": "グローバル寄付",
     "displacement": "難民と避難民",
@@ -526,8 +529,7 @@
     "fx": "外国為替レート",
     "ukmtoIncidents": "UKMTO事案",
     "reservoirLevels": "戦略的水位",
-    "gridDisruptionClock": "米国各州の停電時計",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "米国各州の停電時計"
   },
   "commands": {
     "prefixes": {
@@ -675,7 +677,12 @@
       "flightNotFound": "{{callsign}} のライブ位置が見つかりません",
       "addPanel": "追加",
       "sentAlerts": "あなたに送信されたアラート",
-      "sentAlertTime": "{{time}}に送信"
+      "sentAlertTime": "{{time}}に送信",
+      "trySearching": "検索候補",
+      "searchAllIntel": "すべての情報を検索",
+      "countryBrief": "国の概要",
+      "oilEnergy": "石油・エネルギー",
+      "popularSearches": "人気の検索"
     },
     "signal": {
       "title": "インテリジェンス所見",
@@ -1284,7 +1291,15 @@
         "conflict": "紛争地帯",
         "diseaseAlert": "疾病警報",
         "diseaseWarning": "疾病警告",
-        "diseaseWatch": "疾病監視"
+        "diseaseWatch": "疾病監視",
+        "resilienceVeryLow": "レジリエンス: 非常に低い",
+        "resilienceLow": "レジリエンス: 低い",
+        "resilienceModerate": "レジリエンス: 中程度",
+        "resilienceHigh": "レジリエンス: 高い",
+        "resilienceVeryHigh": "レジリエンス: 非常に高い",
+        "breakthrough": "ブレークスルー",
+        "happyCountry": "幸福度の高い国",
+        "instabilityScale": "不安定性スケール"
       },
       "layerGuide": "レイヤーガイド",
       "layerWarningTitle": "パフォーマンスに関するお知らせ",
@@ -1356,7 +1371,20 @@
         "canadaAlerts": "カナダ警報",
         "notamAirspace": "NOTAM飛行制限空域",
         "no2Activity": "産業活動",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "放射線監視",
+        "aircraftEmergencies": "航空機緊急事態",
+        "resilienceScore": "国家レジリエンス",
+        "sanctions": "制裁",
+        "miningSites": "鉱山",
+        "processingPlants": "加工施設",
+        "commodityPorts": "コモディティ港",
+        "webcams": "ライブウェブカメラ",
+        "diseaseOutbreaks": "感染症の流行",
+        "storageFacilities": "保管施設",
+        "fuelShortages": "燃料不足",
+        "liveTankers": "タンカーのライブ位置情報",
+        "hormuzBypass": "ホルムズ迂回・瀬取り"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1390,7 +1418,81 @@
         "lastMonth": "先月",
         "sourceUnhcrOdp": "出典：UNHCR運用データポータル",
         "displaced": "避難民",
-        "sourceIdmc": "出典: IDMC"
+        "sourceIdmc": "出典: IDMC",
+        "forecastTrack": "予想進路",
+        "pastTrack": "過去の進路",
+        "forecastCone": "予想誤差円錐",
+        "notObservedFootprint": "観測された暴風域ではありません",
+        "imdCyclone": "IMDサイクロン",
+        "forecastWindRadii": "予想風速半径 {{threshold}} kt",
+        "imdSource": "インド気象局 · 観測された範囲ではありません",
+        "vsBaseline": "基準値比 {{delta}}",
+        "notamClosure": "NOTAM閉鎖",
+        "noNo2Region": "NO2活動地域外",
+        "plantTypes": {
+          "smelter": "製錬所",
+          "refinery": "精製所",
+          "separation": "分離プラント",
+          "processing": "処理プラント"
+        },
+        "gpsJamming": "GPSジャミング",
+        "trafficAnomaly": "トラフィック異常",
+        "positiveEvent": "ポジティブイベント",
+        "happiness": "幸福度",
+        "noCiiData": "国情勢不安定性データなし",
+        "noResilienceData": "レジリエンスデータなし",
+        "insufficientData": "データ不足",
+        "lowConfidence": "信頼度低",
+        "outsideHeadlineRanking": "主要ランキング外",
+        "visualBand": "視覚レベル",
+        "apiLevel": "APIレベル",
+        "renewable": "再生可能",
+        "resolution": "解像度",
+        "webcam": "ウェブカメラ",
+        "parties": "勢力",
+        "casualties": "死傷者",
+        "escalation": "エスカレーション: {{score}}/5",
+        "usniInPort": "港内、USNI情報",
+        "usniApprox": "概略値、USNI情報",
+        "activity": "活動",
+        "ddosTarget": "DDoS標的: {{country}}",
+        "attackTrafficShare": "攻撃トラフィックの{{share}}",
+        "wildfire": "山火事",
+        "fire": "火災",
+        "brightness": "輝度",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "避難民",
+        "refugees": "難民",
+        "level": "レベル",
+        "launchFrequency": "発射頻度",
+        "avgDelay": "平均 {{minutes}} 分",
+        "noUcdpData": "UCDP データが見つかりません。",
+        "historyLoadFailed": "履歴を読み込めませんでした。",
+        "namedFinancialCenter": "{{name}} 金融センター",
+        "basesCount_other": "{{value}} 個の拠点",
+        "cases_other": "{{value}} 件",
+        "sourcesReporting_other": "{{value}} 件の情報源が報道",
+        "webcamsCount_other": "{{value}} 台のウェブカム",
+        "conflictEventsCount_other": "{{value}} 件の紛争事象",
+        "fatalitiesCount_other": "{{value}} 人の死者",
+        "climateTypes": {
+          "warm": "温暖異常",
+          "cold": "寒冷異常",
+          "wet": "湿潤異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽光",
+          "wind": "風力",
+          "hydro": "水力",
+          "geothermal": "地熱"
+        },
+        "recoveryStatus": {
+          "recovered": "回復済み",
+          "recovering": "回復中",
+          "stabilized": "安定"
+        }
       },
       "layerHelp": {
         "title": "マップレイヤーガイド",
@@ -1493,6 +1595,69 @@
         "exitShort": "終了",
         "reset": "測定をリセット",
         "exit": "測定を終了"
+      },
+      "explainLayer": "{{layer}} レイヤーを説明",
+      "timeRange": "時間範囲",
+      "markerBudget": "{{shown}}/{{total}} マーカー",
+      "markerBudgetHint": "{{total}} 個中 {{shown}} 個のマーカーを表示しています。重要度の高いマーカーと現在のビューに近いマーカーを優先しています。操作の応答性を保つため、マップはレイヤーごとのマーカー数を制限しています。パンまたはズームすると他のマーカーを表示できます。",
+      "webcamMarker": "マーカー",
+      "webcamModeToggle": "ウェブカム マーカー スタイルを切り替え",
+      "webcamIconMode": "アイコン モード",
+      "webcamEmojiMode": "絵文字 モード",
+      "webcam": {
+        "openOnWindy": "Windy で開く ↗",
+        "poweredByWindy": "提供: Windy",
+        "previewUnavailable": "プレビューは利用できません",
+        "loadingPreview": "プレビュー読み込み中…",
+        "loadingList": "リスト読み込み中…",
+        "listFailed": "ウェブカム リストの読み込みに失敗しました",
+        "countLoading_other": "{{value}} 台のウェブカム — 読み込み中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域閉鎖",
+          "tfr": "一時飛行制限",
+          "prohibited": "禁止区域",
+          "restricted": "制限区域",
+          "danger": "危険区域",
+          "military": "軍事運用区域",
+          "reserved": "空域予約",
+          "overflight": "飛行通過制限"
+        },
+        "feet": "{{value}} フィート",
+        "feetAboveGround": "地上から{{value}} フィート",
+        "anyAltitude": "任意の高度",
+        "andHigher": "{{from}} 以上",
+        "upTo": "{{to}} まで",
+        "groundTo": "地上～{{to}}",
+        "range": "{{from}}～{{to}}",
+        "at": "{{at}}",
+        "startsToday": "本日{{time}}開始",
+        "startsOn": "{{date}} {{time}}開始",
+        "permanent": "常設",
+        "todayAt": "本日{{time}}",
+        "setTimesUntil": "指定時刻で{{until}}まで",
+        "until": "{{until}}まで"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "増加",
+          "weakening": "減少",
+          "unchanged": "変化なし",
+          "pending": "ベースライン保留中",
+          "excluded": "測定値なし"
+        },
+        "exclusions": {
+          "requestFailed": "ソースリクエスト失敗",
+          "baselineBackfillPending": "ベースラインバックフィル保留中",
+          "insufficientValidDays": "有効日数不足",
+          "insufficientBaselineYears": "ベースラインの年数不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（過去数年比）",
+        "industrialCluster": "産業クラスター",
+        "country": "国",
+        "kindLine": "{{kind}}・NO2活動",
+        "window": "{{start}}～{{end}}・有効日数{{days}}日"
       }
     },
     "cii": {
@@ -2076,10 +2241,8 @@
       "closePanel": "パネルを閉じる",
       "collapsePanel": "パネルを折りたたむ",
       "expandPanel": "パネルを展開する",
-      "addPanel": "パネルを追加"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "ベトナム語の地図ラベルは現在英語にフォールバックされます。"
+      "addPanel": "パネルを追加",
+      "addPanelsMore": "パネルを追加（他{{count}}件）"
     },
     "serviceStatus": {
       "checkingServices": "サービスを確認中...",
@@ -2618,7 +2781,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>気候ニュース</strong>Carbon Brief、UNEP、NASA、The Guardian等の信頼できるソースから最新の環境・気候インテリジェンスを配信。30分ごとに更新。",
-      "loadError": "気候ニュースは一時的に利用不可"
+      "loadError": "気候ニュースは一時的に利用不可",
+      "restoreOriginal": "原文に戻す",
+      "translate": "翻訳"
     },
     "liquidityShifts": {
       "title": "流動性シフト",
@@ -3346,45 +3511,68 @@
       "blocked": "ブラウザが新しいタブをブロックしました。",
       "openLink": "{{host}}を開く"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "各ニュースをどの種類のメディアが報じ、どれが報じなかったか、また各国のメディアが選んだ国をどう報じたか。",
+      "tabStories": "ニュース",
+      "tabCountries": "国",
+      "outletCount": "メディア: {{count}}",
+      "headlineCount": "見出し: {{count}}",
+      "groups": {
+        "state": "国家系メディア",
+        "wire": "通信社",
+        "mainstream": "主要報道機関",
+        "official": "政府・公式情報源",
+        "specialist": "専門・分析メディア",
+        "other": "その他・未審査のメディア"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "ニュースフィードから報道を読み込み中…",
+      "noStories": "3つ以上のメディアが報じたニュースはまだありません。",
+      "storyMethodCluster": "各ニュースは1つのニュースクラスターの見出しをまとめたものです。3つ以上の異なるメディアが報じたニュースのみ表示されます。",
+      "storyMethodGroups": "メディアのグループはWorldMonitorの審査済み情報源リストに基づきます。まず国家との関係、次にメディアの種類で分類します。",
+      "storyMethodNoCoverage": "「報道なし」は、ほかの最新ニュースは報じたものの、このニュースは報じなかったグループを示します。",
+      "storyMethodWording": "「異なる表現」は、同じニュースでほかのどのメディアも使わなかった語を複数含む見出しを示します。比較するのはニュースの主要言語の見出しだけです。",
+      "coveredBy": "報じたメディア",
+      "noCoverageFrom": "報道なし:",
+      "differentWording": "異なる表現",
+      "uniqueWords": "このメディアだけが使った語: {{terms}}",
+      "chooseCountryPrompt": "国を選ぶと、各国のメディアがその国をどう報じたかを表示します。",
+      "readingCountry": "{{country}}の報道を読み込み中…",
+      "countryUnavailable": "現在この国の報道を読み込めませんでした。",
+      "tryAgain": "再試行",
+      "countryCovered": "報じられた国",
+      "chooseCountry": "国を選択",
+      "outletsFrom": "メディアの所在",
+      "allCountries": "すべての国",
+      "partial": "一部のフィードを読み込めませんでした。この表示は不完全です。",
+      "noOutletCovered": "この期間に{{country}}を報じたメディアはありません。",
+      "framingNotLabelled": "論調はまだラベル付けされていません。",
+      "outletCountry": "メディアの国: {{country}}",
+      "notRecorded": "未記録",
+      "audienceDomestic": "国内向け",
+      "audienceInternational": "国際向け",
+      "audienceUnknown": "読者層未記録",
+      "framing": "論調: {{counts}}",
+      "framingFavorable": "好意的: {{count}}",
+      "framingNeutral": "中立: {{count}}",
+      "framingCritical": "批判的: {{count}}",
+      "framingHostile": "敵対的: {{count}}",
+      "framingUnlabeled": "未ラベル: {{count}}",
+      "noCoverageFromCountries": "報道がなかった国のメディア:",
+      "chooseRegionHint": "メディアの所在を選ぶと、報道がなかった国を表示します。",
+      "unattributed": "本拠国が未記録のメディアの見出し: {{count}}。",
+      "countryMethodScope": "過去{{hours}}時間に{{country}}に言及した見出しを、メディアの本拠国と想定読者層ごとにまとめています。",
+      "countryMethodFeeds": "読み込んだフィード: {{total}}件中{{cached}}件。",
+      "countryMethodLabels": "論調ラベル: {{method}}。",
+      "countryMethodNoLabels": "論調ラベル: まだありません。",
+      "howBuilt": "この表示の作り方",
+      "upgrade": "Proにアップグレード",
+      "gateDescription": "国別の報道はProの機能です。各国のメディアがあらゆる国をどう報じたか、どこから報道がなかったかを確認できます。",
+      "noOutletFromRegion": "この期間に{{region}}のメディアで{{country}}を報じたものはありません。",
+      "intlOrganisations": "国際機関",
+      "checkingPlan": "プランを確認中…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "ウィジェットビルダーを開けませんでした。ページを再読み込みしてもう一度お試しください。"
     }
   },
   "popups": {
@@ -3903,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCIランク",
-      "specialties": "専門分野"
+      "specialties": "専門分野",
+      "types": {
+        "global": "グローバル",
+        "regional": "地域",
+        "offshore": "オフショア"
+      }
     },
     "centralBank": {
       "currency": "通貨"
     },
     "commodityHub": {
-      "commodities": "コモディティ"
+      "commodities": "コモディティ",
+      "types": {
+        "exchange": "取引所",
+        "port": "港湾",
+        "refinery": "製油所"
+      }
     },
     "iranEvent": {
       "relatedEvents": "関連イベント"
@@ -3956,13 +4154,16 @@
       "unknown": "不明",
       "critical": "重大",
       "high": "高",
+      "veryHigh": "非常に高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常に低",
       "elevated": "やや高",
       "normal": "通常",
       "spike": "急増",
       "watch": "注視",
-      "stable": "安定"
+      "stable": "安定",
+      "confirmed": "確認済み"
     },
     "statusValues": {
       "active": "稼働中",
@@ -3994,7 +4195,10 @@
       "operational": "稼働中",
       "reduced": "縮小",
       "offline": "停止中",
-      "disputed": "係争中"
+      "disputed": "係争中",
+      "flowing": "フロー稼働中",
+      "cancelled": "中止",
+      "closed": "閉鎖"
     },
     "aptTactics": {
       "reconnaissance": "偵察",
@@ -4374,6 +4578,12 @@
         "death": "死亡",
         "encounter": "遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "速報",
+      "high": "活発な動き",
+      "elevated": "動きの高まり",
+      "recent": "最近の言及"
     }
   },
   "signals": {
@@ -5838,7 +6048,65 @@
           "removeSelf": "自分のシートは削除できません。管理者を変更するにはサポートに連絡してください。",
           "tooMany": "1度に最大10人まで招待できます。",
           "rateLimited": "1日の招待数上限に達しました。明日もう一度お試しください。"
+        },
+        "ema": {
+          "heading": "Claudeからサインイン",
+          "statusOn": "オン",
+          "statusOff": "オフ",
+          "turnOn": "オンにする",
+          "turnOff": "オフにする",
+          "description": "Enterprise Managed Authを使用すると、Claudeの組織メンバーは個別のサインインなしでClaude内からWorld Monitorに接続できます。Claudeが発行したサインインのみ対応しており、メンバーには読み取り専用アクセスが付与されます。",
+          "setupGuide": "セットアップガイド",
+          "tenantId": "テナントID",
+          "copy": "コピー",
+          "copied": "テナントIDがコピーされました",
+          "copyFailed": "テナントIDをコピーできませんでした",
+          "issuersLabel": "信頼できるClaudeの発行者",
+          "noIssuers": "発行者はまだありません。Claudeの自動接続セットアップで「Connect」をクリックするか、Claudeの発行者URLをここに貼り付けてください。",
+          "issuerLabel": "Claude発行者URL",
+          "add": "追加",
+          "added": "発行者が追加されました",
+          "removed": "発行者が削除されました",
+          "confirmRemove": "{{issuer}} の信頼を停止しますか？この発行者経由でサインインしたメンバーは、最大1時間アクセスを維持します。",
+          "confirmTurnOff": "Claudeからのサインインをオフにしますか？すでにサインインしているメンバーは、最大1時間アクセスを維持します。",
+          "errors": {
+            "invalid": "https://identity.anthropic.com/issuers/<issuer-id> の形式でClaude発行者URLを入力してください。",
+            "inUse": "別のWorld Monitorアカウントが既にこの発行者を信頼しています。サポートにお問い合わせください。",
+            "limit": "このアカウントは既に最大10個の発行者を信頼しています。先に1つ削除してください。",
+            "failed": "Claudeからのサインイン設定を更新できませんでした。もう一度試してください。",
+            "loadFailed": "Claudeからのサインイン設定を読み込めませんでした。"
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "年間プランに切り替え",
+        "offerLine": "ブラックフライデー: 月額{{perMonth}}（通常{{monthly}}）、年間請求。初年度は月額払いより{{percent}}%お得です。その後は年額{{renewal}}で更新されます。いつでもキャンセルできます。",
+        "title": "Pro 年間プランに切り替える",
+        "confirm": "今すぐ切り替える",
+        "dismiss": "後で",
+        "previewMoves": "ご利用中の Pro 月額プランは、今すぐ Pro 年間プランに切り替わります。",
+        "previewChargeOffer": "本日のお支払いは{{charge}}です。初年度の{{percent}}%割引価格から、今月の未使用分を差し引いた金額です。",
+        "previewCharge": "本日のお支払いは、今月の未使用分を差し引いた{{charge}}です。",
+        "previewRestart": "請求期間は本日から新たに始まります。",
+        "renewsPriceDate": "{{date}}に年額{{price}}（税別）で更新されます。",
+        "renewsPrice": "年額{{price}}（税別）で更新されます。",
+        "renewsListDate": "{{date}}に Pro 年間プランの価格で更新されます。",
+        "renewsList": "Pro 年間プランの価格で更新されます。",
+        "previewTerms": "それまでにキャンセルすれば、追加の請求は発生しません。お支払いが完了しなかった場合は、Pro 月額プランのままとなります。",
+        "offerNotApplied": "今回の切り替えにはこのオファーを適用できません。オファーなしの価格を表示しています。",
+        "quoteChanged": "このオファーは終了しました。プランは変更されていません。オファーなしの価格を表示しています。",
+        "chargeChanged": "お見積もり後に価格が変更されました。プランは変更されていません。新しい価格を表示しています。",
+        "successTitle": "Pro 年間プランに切り替えました",
+        "successBody": "お支払いが確認され次第、プランが変更されます。通常1分以内に完了します。",
+        "done": "完了",
+        "cancelScheduledTitle": "先に Pro 月額プランを再開してください",
+        "cancelScheduledBody": "ご利用中の Pro 月額プランは、今回の請求期間の終了時にキャンセルされる予定です。先に課金ポータルでプランを再開してから、Pro 年間プランに切り替えてください。",
+        "openPortal": "課金ポータルを開く",
+        "failedTitle": "切り替えを確認できませんでした",
+        "failedBody": "切り替えを確認できませんでした。もう一度お試しになる前に課金ポータルでプランをご確認いただくか、support@worldmonitor.app までメールでお問い合わせください。",
+        "accountChangedTitle": "アカウントが変更されました",
+        "accountChangedBody": "お見積もりの取得後にアカウントが切り替えられました。Pro 年間プランに移行したいアカウントで、もう一度切り替えを開始してください。",
+        "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。"
       }
     },
     "keywords": {

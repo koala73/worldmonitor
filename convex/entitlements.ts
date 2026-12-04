@@ -13,9 +13,10 @@ import type { QueryCtx } from "./_generated/server";
 import { query, internalQuery, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { getFeaturesForPlan, mergeEntitlementFeatures } from "./lib/entitlements";
+import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
+import { pausesRealtime } from "./digestTrials";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -50,10 +51,7 @@ async function getEntitlementsHandler(
   // `mcpAccess` post-plan-2026-05-10-001 U10) inherit the catalog default
   // for the user's plan.
   // `planLimits` is nested, so the shared helper merges it independently.
-  const mergedFeatures = mergeEntitlementFeatures(
-    entitlement.planKey,
-    entitlement.features,
-  );
+  const mergedFeatures = rowFeatures(entitlement, Date.now());
   return {
     planKey: entitlement.planKey,
     features: mergedFeatures,
@@ -74,7 +72,33 @@ export const getEntitlementsForUser = query({
     if (!userId) {
       return FREE_TIER_DEFAULTS;
     }
-    return getEntitlementsHandler(ctx, userId);
+    const base = await getEntitlementsHandler(ctx, userId);
+    if ((base.features?.tier ?? 0) >= 1) {
+      return base;
+    }
+    const trial = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    const now = Date.now();
+    if (trial && now < trial.endsAt) {
+      return {
+        ...base,
+        features: {
+          ...base.features,
+          alertDigestModes: ["realtime", "daily"] as const,
+          aiDigestAccess: true,
+          allowUnscopedDigest: true,
+        },
+        digestTrialStartedAt: trial.startedAt,
+        digestTrialEndsAt: trial.endsAt,
+        digestTrialPausedRealtime: pausesRealtime(
+          trial.restoreRule,
+          trial.restoreRule && trial.provisionedRuleId ? await ctx.db.get(trial.provisionedRuleId) : null,
+        ),
+      };
+    }
+    return base;
   },
 });
 

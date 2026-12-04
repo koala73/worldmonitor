@@ -21,7 +21,7 @@ import { hasAccessAt, isBusinessPlan } from "./payments/subscriptionHelpers";
 import { liveMemberAccount } from "./lib/enterpriseAccounts";
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
 import { hasTabFocus } from "../shared/tab-focus-access";
-import { getFeaturesForPlan, mergeEntitlementFeatures } from "./lib/entitlements";
+import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 
 export const MAX_TEAM_DASHBOARDS_PER_VARIANT = 25;
 export const TEAM_DASHBOARD_NAME_MAX_LENGTH = 40;
@@ -114,7 +114,7 @@ async function callerHasTabFocus(ctx: ReadCtx, userId: string, team: Team, now: 
     .first();
   if (!entitlement) return false;
   return hasTabFocus(
-    { features: mergeEntitlementFeatures(entitlement.planKey, entitlement.features), validUntil: entitlement.validUntil },
+    { features: rowFeatures(entitlement, now), validUntil: entitlement.validUntil },
     now,
   );
 }

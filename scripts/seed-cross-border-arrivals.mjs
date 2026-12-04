@@ -19,6 +19,7 @@ import { loadEnvFile, CHROME_UA, runSeed, withRetry } from './_seed-utils.mjs';
 import { DAY_MIN, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import countryCentroids from './data/country-centroids.json' with { type: 'json' };
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -157,8 +158,8 @@ export function latestByCountry(rows) {
   for (const row of rows ?? []) {
     const name = String(row?.geomaster_name ?? '').trim();
     const individuals = Number(row?.individuals);
-    const date = String(row?.date ?? '').slice(0, 10);
-    if (!name || !Number.isFinite(individuals) || individuals < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const date = calendarIsoDate(String(row?.date ?? '').slice(0, 10));
+    if (!name || !Number.isFinite(individuals) || individuals < 0 || !date) continue;
     const prev = byCountry.get(name);
     if (prev && (prev.date > date || (prev.date === date && prev.individuals >= individuals))) continue;
     const lat = Number(row.centroid_lat);
@@ -356,7 +357,7 @@ async function buildTrend(situation, nowMs) {
       const date = p.data_date ?? (p.year && p.month ? `${p.year}-${String(p.month).padStart(2, '0')}-01` : null);
       return [date, Number(p.individuals)];
     })
-    .filter(([date, n]) => /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') && Number.isFinite(n)))
+    .filter(([date, n]) => calendarIsoDate(date) && Number.isFinite(n)))
     .slice(-TREND_POINTS);
   if (points.length === 0) return undefined;
   if (isFlow) {

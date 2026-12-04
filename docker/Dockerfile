@@ -10,18 +10,39 @@ ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /app
 ENV npm_config_install_links=true
 
-# Copy source and build.
-COPY . .
-
-# Install all dependencies (including devDependencies for tsc, vite, etc.).
+# Install dependencies before `COPY . .` so a source edit reuses these layers.
+# The inputs are bind-mounted, not copied: the RUN's cache key still covers
+# their contents, and `COPY . .` brings the same files in afterwards.
+#
+# All dependencies, including devDependencies for tsc, vite, etc.
 # --ignore-scripts matches the sidecar image's proven install: it skips
 # node-gyp postinstalls (bufferutil/utf-8-validate have no prebuilt binary for
 # every buildx platform and the image carries no compiler toolchain) — those
 # are optional ws accelerators the frontend build never loads.
-RUN npm ci --include=dev --ignore-scripts
+RUN --mount=type=bind,source=package.json,target=package.json \
+    --mount=type=bind,source=package-lock.json,target=package-lock.json \
+    --mount=type=bind,source=vendor,target=vendor \
+    --mount=type=bind,source=scripts/vendor,target=scripts/vendor \
+    npm ci --include=dev --ignore-scripts
 
-# Build-time configuration. Pass via --build-arg. Other VITE_* vars (e.g. VITE_PMTILES_URL)
-# can be added here or via --build-arg for custom builds; see .env.example for the full list.
+# pro-test's own lockfile, which `npm run build:pro` below would otherwise
+# install after every source change. Its install key hashes every file under
+# vendor/ and every npm_config_* setting; npm exec sets the same npm_config_*
+# values as npm run, so build:pro logs "reusing node_modules installed from
+# the same inputs" instead of running npm ci again.
+RUN --mount=type=bind,source=package.json,target=package.json \
+    --mount=type=bind,source=vendor,target=vendor \
+    --mount=type=bind,source=scripts/install-nested-deps.mjs,target=scripts/install-nested-deps.mjs \
+    --mount=type=bind,source=pro-test/package.json,target=pro-test/package.json \
+    --mount=type=bind,source=pro-test/package-lock.json,target=pro-test/package-lock.json \
+    --mount=type=bind,source=pro-test/.npmrc,target=pro-test/.npmrc \
+    npm exec -c 'node scripts/install-nested-deps.mjs pro-test'
+
+# Copy source and build.
+COPY . .
+
+# Build-time configuration. Pass via --build-arg. Other VITE_* vars can be
+# added here for custom builds; see .env.example for the full list.
 ARG VITE_VARIANT=full
 ARG VITE_WS_API_URL=https://api.worldmonitor.app
 
@@ -42,6 +63,10 @@ RUN node scripts/generate-inventory-facts.mjs
 # docker/nginx.conf.template routes `location ^~ /pro` + `/pro/assets/` — so
 # unlike /blog (deliberately skipped here) the image must build pro-test or it
 # serves a 404 behind a live route. build:pro installs pro-test's own lockfile.
+ARG VITE_ANALYTICS_ENABLED=true
+ARG VITE_LIVE_MEDIA_PANELS_ENABLED=true
+ARG VITE_COUNTRY_OVERRIDES_URL
+ARG VITE_PMTILES_URL
 RUN npm run build:pro
 
 # tsc + vite build directly like the sidecar image's builder. `npm run build`

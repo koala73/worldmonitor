@@ -162,9 +162,6 @@ interface KeyRule {
 /** The per-entry rules, written out for the same reason as EXPECTED_BANNED. */
 const EXPECTED_KEY_RULES: KeyRule[] = [
   { catalogue: 'src', path: 'popups.techEvent.days.inDays', from: '天后', to: '天後' },
-  { catalogue: 'src', path: 'panels.openwatchAlerts', from: 'OpenWatch 警報', to: 'OpenWatch 警示' },
-  { catalogue: 'src', path: 'components.openwatchAlerts.unreadCount', from: '{{unread}} 條未讀', to: '{{unread}} 則未讀' },
-  { catalogue: 'src', path: 'components.openwatchAlerts.empty', from: '暫無符合規則的預警。', to: '目前沒有符合規則的預警。' },
   { catalogue: 'pro-test', path: 'faq.q5', from: '這隻', to: '這只' },
 ];
 
@@ -182,9 +179,6 @@ const EXPECTED_KEY_RULES: KeyRule[] = [
  */
 const KEY_OVERRIDE_ALLOWED_PATHS = new Map<string, readonly string[]>([
   ['天后', []],
-  ['OpenWatch 警報', []],
-  ['{{unread}} 條未讀', []],
-  ['暫無符合規則的預警。', []],
   ['這隻', []],
 ]);
 

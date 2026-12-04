@@ -18,6 +18,11 @@
     "axisCommercialNote": "work, clients & products",
     "promoCodeNote": "Have a promo code? Enter it during checkout.",
     "cancelAnytime": "Cancel anytime from your account. You keep access until the end of the period you paid for.",
+    "selfHost": {
+      "title": "Run it yourself, free",
+      "body": "World Monitor is open source (AGPL-3.0). Self-host the dashboard at no cost and connect your own AI: your OpenAI API, OpenRouter, a local Ollama or any OpenAI-compatible endpoint. No account and no plan needed. Pro features served from our cloud still need a Pro desktop key.",
+      "link": "Self-hosting guide"
+    },
     "cta": {
       "checkoutDefault": "Get Started",
       "learnMore": "Learn More"
@@ -29,8 +34,9 @@
           "Core dashboard panels",
           "Global news feed",
           "Earthquake & weather alerts",
-          "Basic map view",
-          "3 dashboard tabs"
+          "Every map layer except Resilience",
+          "3 dashboard tabs",
+          "Open source: self-host it free with your own AI keys"
         ],
         "cta": "Get Started"
       },
@@ -43,7 +49,7 @@
           "Intel memory — historical search, timelines & similar events",
           "Physical metals divergence, minerals concentration & sovereign debt data",
           "Scheduled AI digest + alert rules engine",
-          "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+          "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
           "Custom widgets & 10 dashboards (vs 3)",
           "Desktop key for the desktop app (2 keys)"
         ],
@@ -59,7 +65,7 @@
           "Use for client work, internal tools & reporting",
           "Data export — CSV, JSON & PDF reports",
           "25 custom dashboards (vs 10)",
-          "MCP + SDK: 250 calls/day (vs 50)",
+          "Live data in your AI clients: 250 MCP calls/day (vs 50)",
           "Desktop key for the desktop app (3 keys)",
           "Priority support",
           "Travel risk assessment drafts in the dashboard and over MCP"
@@ -353,7 +359,7 @@
     "q6": "Why keep the core platform free?",
     "a6": "Because public access matters. Paid plans fund deeper workflows for serious users and organizations.",
     "q7": "Can I still use my own API keys?",
-    "a7": "Yes. Bring-your-own-keys always works. Pro simply means you don't have to register for separate services.",
+    "a7": "Yes. A self-hosted copy or the desktop app runs on your own keys with no plan from us, including your own AI: OpenRouter, a local Ollama, or on a self-hosted copy any OpenAI-compatible endpoint such as your own OpenAI API. On worldmonitor.app, Pro means you don't have to register for separate services.",
     "q8": "What's MCP?",
     "a8": "MCP lets AI agents — Claude, GPT, custom LLMs — use World Monitor as a tool, querying registered services. Included in Pro. Enterprise adds private MCP servers and custom deployments.",
     "q9": "Can I build my own panels?",
@@ -365,7 +371,9 @@
     "q12": "What's the refresh rate?",
     "a12": "Pro refreshes market quotes every 30 seconds. Other datasets follow each source's own cadence. Free stays on the standard source cadence.",
     "q13": "Where does my data go?",
-    "a13": "Notification channels are AES-256 encrypted at rest. Digests never leave our pipeline unredacted."
+    "a13": "Notification channels are AES-256 encrypted at rest. Digests never leave our pipeline unredacted.",
+    "q14": "I already pay for ChatGPT or Claude. What does Pro add?",
+    "a14": "The data your model doesn't have. Pro gives you live feeds, vessel and aircraft tracking, markets and conflict data, correlated and scored, plus alerts and searchable history. Connect your own ChatGPT or Claude over MCP and it works on that data. Prefer to run everything on your own keys? Self-host World Monitor for free."
   },
   "finalCta": {
     "title": "How do I start with Pro or talk to sales?",
@@ -410,7 +418,7 @@
       "trustUsers": "2M+ users",
       "trustOpenSource": "Open source · AGPL-3.0",
       "screenshotAlt": "World Monitor live intelligence dashboard — global map with conflict, shipping and market layers",
-      "plateNote": "Captured from the live map — click to open it",
+      "plateNote": "Dashboard snapshot — open the live map",
       "trustBuild": "Build on it:",
       "positioningLink": "World Monitor is not an open-source Palantir",
       "whatIsTitle": "What is World Monitor?",
@@ -436,7 +444,7 @@
       "subtitle": "Four of the hundred-plus signals World Monitor watches around the clock.",
       "liveBadge": "Live",
       "pulseBadge": "Published pulse {{date}}",
-      "refreshNote": "Enable JavaScript to refresh — the published pulse above remains available without it.",
+      "refreshNote": "Enable JavaScript to refresh — the published World Monitor pulse remains available without it.",
       "situationLink": "Monitor the situation: crises, headlines, chokepoints and outages on one board",
       "pizzaIndexLink": "Pentagon Pizza Index: how busy pizza places near the Pentagon are",
       "cardHeadlines": "Top signals",
@@ -535,7 +543,7 @@
     "depth": {
       "eyebrow": "Under the hood",
       "title": "How deep is the World Monitor data model?",
-      "sub": "Every number below is live in the dashboard today — not a roadmap.",
+      "sub": "Every World Monitor data-model count is live in the dashboard today — not a roadmap.",
       "s1l": "Map layer types",
       "s2l": "News & OSINT feeds",
       "s3l": "Attributed providers",
@@ -570,7 +578,7 @@
     "agents": {
       "eyebrow": "For builders & AI agents",
       "title": "How do I build on World Monitor from my own stack?",
-      "sub": "Everything on the map is also an API. Wire it into Claude over MCP with {{mcpTools}} live tools, call the REST endpoints from anywhere, or install a native client for Python, Ruby, Go, or JavaScript — your code researches with live data instead of training-data memories. MCP access comes with Pro, from ${{proMonthlyPrice}}/mo.",
+      "sub": "Everything on the map is also an API. Wire it into Claude over MCP with {{mcpTools}} live tools, call the REST endpoints from anywhere, or install a native client for Python, Ruby, Go, or JavaScript — your code researches with live data instead of training-data memories. A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP tools — risk scores, chokepoints, conflicts, markets, briefs",
       "b2": "Documented REST API — one OpenAPI 3.1 spec, one key",
       "b3": "Official SDKs on npm, PyPI, RubyGems, and Go — zero-dependency, MCP-first",
@@ -601,7 +609,7 @@
       "freeF3": "Chokepoints, cables, cascade analysis",
       "freeF4": "Breaking alert pipeline & watchlists",
       "proTitle": "Pro plan",
-      "proDesc": "Act on it. The decision layer used in the moments above:",
+      "proDesc": "Act on live signals with World Monitor Pro:",
       "proF1": "WM Analyst — chat across live services, with citations",
       "proF2": "Scenario engine auto-runs hourly on the forecast cron — game disruptions before they hit",
       "proF3": "Personal AI digest — daily, twice-daily or weekly, to Slack, Telegram or email",
@@ -616,7 +624,7 @@
       "title": "What are common questions about World Monitor?",
       "sub": "{{answers}} straight answers on price, data, alerts and AI access. The short version: the dashboard costs $0, needs no account, and the code is open source under AGPL-3.0.",
       "q1": "Is World Monitor really free?",
-      "a1": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, MCP access for AI clients and the Resilience map layer. No ads, and no account means there's no user data to sell.",
+      "a1": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, higher-limit MCP access for AI clients (a free account gets up to 5 cached calls a day) and the Resilience map layer. No ads, and no account means there's no user data to sell.",
       "q2": "What is a global intelligence dashboard?",
       "a2": "A single live view that fuses signals most tools keep separate: conflict events, ship and aircraft tracking, shipping chokepoints, satellites, subsea cables, pipelines, markets and cyber threats — on one real-time world map, with AI scoring and briefs on top. World Monitor is a free one.",
       "q3": "Where does the data come from?",
@@ -641,8 +649,8 @@
       "a12": "World Monitor is a free, open-source option: it streams {{feeds}} news and OSINT feeds from {{providers}} attributed providers onto one live world map with {{mapLayers}} map layer types, spanning geopolitics, markets, shipping, aviation and cyber. It correlates them so converging disruptions surface before the headlines do. To weigh it against other tools, see worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "How do I start watching the world map?",
-      "subtitle": "Open worldmonitor.app/dashboard in any browser for $0, with no account: {{mapLayers}} map layer types, every one except Resilience free to switch on. Click any country for its brief, or press ⌘K / Ctrl-K for the command palette. The map has kept updating while you read this page.",
+      "title": "The world map doesn't wait for you.",
+      "subtitle": "While you read this page it kept moving: straits, hotspots, markets, curated feeds. One of them is tomorrow's front page.",
       "button": "Find it first",
       "note": "Free · No signup · Loads in seconds",
       "secondary": "Or see Pro plans →"
@@ -660,7 +668,7 @@
     "eyebrow": "Shipping log",
     "title": "What's new in World Monitor",
     "subtitle": "New features from the last 30 days — fixes and plumbing not included.",
-    "proTag": "PRO",
+    "proTag": "Pro",
     "m1": "Media perspective — how outlets from each country cover any country, for AI agents and the API",
     "m2": "Strategic Water Levels — satellite lidar levels for 50 reservoirs and lakes, on the map and for AI agents",
     "m3": "Corroboration counts on alerts, digests and map popups, plus a public /trust page",

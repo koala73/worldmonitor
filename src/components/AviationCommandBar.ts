@@ -187,7 +187,7 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
             const lbl = days === 1 ? 'Tomorrow' : `+${days}d`;
             const active = d === date;
             const cmd = `fly ${intent.origin} ${intent.destination} ${d}`;
-            return `<button data-rerun="${escapeHtml(cmd)}" style="background:${active ? 'rgba(68,255,136,.1)' : 'none'};border:1px solid ${active ? 'var(--green,#44ff88)' : 'var(--border,#2a2a2a)'};border-radius:3px;color:${active ? 'var(--green,#44ff88)' : 'var(--text-dim,#6b7280)'};cursor:pointer;font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:1px 6px">${lbl}</button>`;
+            return `<button data-rerun="${escapeHtml(cmd)}" style="background:${active ? 'rgba(68,255,136,.1)' : 'none'};border:1px solid ${active ? 'var(--green,#44ff88)' : 'var(--border,#2a2a2a)'};border-radius:var(--radius-sm);color:${active ? 'var(--green,#44ff88)' : 'var(--text-dim,#6b7280)'};cursor:pointer;font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:1px 6px">${lbl}</button>`;
         }).join('');
         const header = `<div style="margin-bottom:4px">
           <strong>💸 ${escapeHtml(intent.origin)} → ${escapeHtml(intent.destination)}</strong>
@@ -216,7 +216,7 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
             <span style="color:${stopColor};font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-left:6px">${stopLabel}</span>
           </div>
           <div style="color:#9ca3af;font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin:0 10px">${safeDepTime}${safeArrTime ? `–${safeArrTime}` : ''} · ${escapeHtml(fmtDur(f.durationMinutes))}</div>
-          <div style="color:var(--green,#44ff88);font-weight:600">$${Math.round(f.price).toLocaleString()}</div>
+          <div style="color:var(--green,#44ff88);font-weight:var(--fw-strong)">$${Math.round(f.price).toLocaleString()}</div>
         </a>`;
             }).join('');
             return {
@@ -257,13 +257,13 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
             const stopLabel = q.stops === 0 ? 'nonstop' : `${q.stops} stop${q.stops > 1 ? 's' : ''}`;
             return `<a class="cmd-row" href="${gflLink}" target="_blank" rel="noopener" style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05);text-decoration:none;cursor:pointer;color:var(--text,#e8e8e8)">
           <div style="flex:1">${escapeHtml(q.carrierName || q.carrierIata)}<span style="color:${stopColor};font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-left:6px">${stopLabel}</span></div>
-          <div style="color:var(--green,#44ff88);font-weight:600">$${Math.round(q.priceAmount)}</div>
+          <div style="color:var(--green,#44ff88);font-weight:var(--fw-strong)">$${Math.round(q.priceAmount)}</div>
         </a>`;
         }).join('');
         // Demo mode is opt-in only. When it fires, show an unmistakable
         // banner above the result set, not a tiny gray footnote.
         const demoBanner = isDemoMode
-            ? `<div style="background:rgba(245,158,11,0.15);border:1px solid #f59e0b;color:#f59e0b;padding:6px 10px;border-radius:4px;margin-bottom:6px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600">⚠ DEMO DATA — synthetic distance-based estimates, not live market quotes</div>`
+            ? `<div style="background:rgba(245,158,11,0.15);border:1px solid #f59e0b;color:#f59e0b;padding:6px 10px;border-radius:var(--radius-sm);margin-bottom:6px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">⚠ DEMO DATA — synthetic distance-based estimates, not live market quotes</div>`
             : '';
         return {
             html: `<div class="cmd-section">${demoBanner}${header}${rows}</div>`,
@@ -415,7 +415,7 @@ export class AviationCommandBar {
         const h = this.getHistory().slice(0, 5);
         if (!h.length) { setTrustedHtml(el, trustedHtml('', "legacy direct innerHTML migration")); return; }
         setTrustedHtml(el, trustedHtml(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#6b7280;margin-top:4px">${h.map(c =>
-            `<button class="cmd-hist-btn" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:2px">${escapeHtml(c)}</button>`
+            `<button class="cmd-hist-btn" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:var(--radius-sm)">${escapeHtml(c)}</button>`
         ).join('')}</div>`, "legacy direct innerHTML migration"));
         el.querySelectorAll('.cmd-hist-btn').forEach((btn, i) => {
             btn.addEventListener('click', () => {
@@ -436,7 +436,7 @@ export class AviationCommandBar {
         ].filter(s => s.toLowerCase().startsWith(val.toLowerCase()) && s.toLowerCase() !== val.toLowerCase());
         if (!val || !suggestions.length) { setTrustedHtml(el, trustedHtml('', "legacy direct innerHTML migration")); return; }
         setTrustedHtml(el, trustedHtml(suggestions.slice(0, 4).map(s =>
-            `<button class="cmd-sug-btn" style="background:none;border:1px solid var(--border,#2a2a2a);border-radius:3px;color:var(--text-dim,#9ca3af);cursor:pointer;font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:2px 6px;margin:2px">${escapeHtml(s)}</button>`
+            `<button class="cmd-sug-btn" style="background:none;border:1px solid var(--border,#2a2a2a);border-radius:var(--radius-sm);color:var(--text-dim,#9ca3af);cursor:pointer;font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:2px 6px;margin:2px">${escapeHtml(s)}</button>`
         ).join(''), "legacy direct innerHTML migration"));
         el.querySelectorAll('.cmd-sug-btn').forEach((btn) => {
             btn.addEventListener('click', async () => {
@@ -452,8 +452,8 @@ export class AviationCommandBar {
         style.id = 'aviation-cmd-styles';
         style.textContent = `
       #aviation-cmd-overlay { position:fixed;inset:0;background:var(--bg,#0a0a0a);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:80px;backdrop-filter:blur(4px); }
-      #aviation-cmd-box { background:var(--surface,#141414);border:1px solid var(--border,#2a2a2a);border-radius:8px;width:min(560px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.8);max-height:80vh;overflow-y:auto; }
-      #aviation-cmd-header { display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text,#e8e8e8);border-bottom:1px solid var(--border,#2a2a2a); }
+      #aviation-cmd-box { background:var(--surface,#141414);border:1px solid var(--border,#2a2a2a);border-radius:var(--radius-sm);width:min(560px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.8);max-height:80vh;overflow-y:auto; }
+      #aviation-cmd-header { display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text,#e8e8e8);border-bottom:1px solid var(--border,#2a2a2a); }
       #aviation-cmd-close { background:none;border:none;color:var(--text-dim,#6b7280);cursor:pointer;font-size:calc(16px * var(--wm-panel-effective-scale, 1));line-height:1; }
       #aviation-cmd-input { width:100%;box-sizing:border-box;background:transparent;border:none;border-bottom:1px solid var(--border,#2a2a2a);color:var(--text,#e8e8e8);font-family:inherit;font-size:calc(14px * var(--wm-panel-effective-scale, 1));padding:12px 16px;outline:none; }
       #aviation-cmd-input:focus { border-bottom-color:var(--green,#44ff88); }
@@ -468,7 +468,7 @@ export class AviationCommandBar {
       .cmd-news-item a { color:var(--text,#e8e8e8);text-decoration:none;font-size:calc(12px * var(--wm-panel-effective-scale, 1)); }
       .cmd-news-item a:hover { color:var(--green,#44ff88); }
       #aviation-cmd-hint { font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim,#6b7280);padding:10px 16px;text-align:right;border-top:1px solid var(--border,#2a2a2a); }
-      #aviation-cmd-hint kbd { background:var(--border,#2a2a2a);border-radius:3px;padding:1px 5px;font-family:inherit; }
+      #aviation-cmd-hint kbd { background:var(--border,#2a2a2a);border-radius:var(--radius-sm);padding:1px 5px;font-family:inherit; }
     `;
         document.head.appendChild(style);
     }

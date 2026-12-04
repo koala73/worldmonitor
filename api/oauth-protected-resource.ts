@@ -85,7 +85,7 @@ export default function handler(req: Request): Response {
     resource: `${origin}${resourcePath}`,
     authorization_servers: [origin],
     bearer_methods_supported: ['header'],
-    scopes_supported: ['mcp'],
+    scopes_supported: ['mcp', 'mcp:write'],
   });
 
   return new Response(body, {

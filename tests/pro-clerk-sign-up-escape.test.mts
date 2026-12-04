@@ -10,9 +10,12 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
   createSignInEscape,
+  createSignUpEscape,
+  registerSignUpEscapeFunnel,
   setAuthReturnUrls,
   type LoadedClerk,
 } from '../pro-test/src/services/clerk.ts';
+import { createSignUpEscapeFunnel } from '../shared/sign-up-escape-funnel.ts';
 
 function fakeClerk(emailAddress: string | null) {
   const calls: Array<{ op: string; props?: unknown }> = [];
@@ -82,8 +85,8 @@ describe('pro sign-up code card escape', () => {
       {
         op: 'openSignIn',
         props: {
-          afterSignInUrl: returnUrl,
-          afterSignUpUrl: returnUrl,
+          forceRedirectUrl: returnUrl,
+          signUpForceRedirectUrl: returnUrl,
           initialValues: { emailAddress: 'existing-buyer@example.com' },
         },
       },
@@ -106,5 +109,65 @@ describe('pro sign-up code card escape', () => {
     signInEscape();
     await nextTask();
     assert.deepEqual(calls.map((c) => c.op), ['closeSignUp', 'closeSignIn', 'openSignIn']);
+  });
+});
+
+describe('pro sign-in code card escape', () => {
+  it('closes both forms, then opens sign-up once sign-in has unmounted, with the email and the checkout return URLs', async () => {
+    const returnUrl = 'https://www.worldmonitor.app/pro?checkout=pro_monthly#pricing';
+    setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
+    const calls: Array<{ op: string; props?: unknown }> = [];
+    let signUp = false;
+    const instance = {
+      client: { signIn: { identifier: 'new-buyer@example.com' } },
+      closeSignUp: () => calls.push({ op: 'closeSignUp' }),
+      closeSignIn: () => calls.push({ op: 'closeSignIn' }),
+      openSignUp: (props?: unknown) => {
+        calls.push({ op: 'openSignUp', props });
+        mounted = true;
+        signUp = true;
+        mountedFrames = Number.POSITIVE_INFINITY;
+      },
+    } as unknown as LoadedClerk;
+    mountedFrames = 1;
+    createSignUpEscape(instance, { ...switchDeps, signUpMounted: () => signUp })();
+    assert.deepEqual(calls, [{ op: 'closeSignUp' }, { op: 'closeSignIn' }]);
+    runFrame();
+    assert.equal(calls.length, 2, 'still mounted: sign-up not opened yet');
+    await nextTask();
+    assert.deepEqual(calls.at(-1), {
+      op: 'openSignUp',
+      props: {
+        forceRedirectUrl: returnUrl,
+        signInForceRedirectUrl: returnUrl,
+        initialValues: { emailAddress: 'new-buyer@example.com' },
+      },
+    });
+  });
+
+  it('counts one click while the switch runs, for the pro page, without the email', async () => {
+    const events: Array<{ event: string; data: Record<string, unknown> }> = [];
+    registerSignUpEscapeFunnel(createSignUpEscapeFunnel({
+      surface: 'pro-page',
+      track: (event, data) => events.push({ event, data }),
+      store: () => null,
+    }));
+    try {
+      const calls: string[] = [];
+      const instance = {
+        client: { signIn: { identifier: 'new-buyer@example.com' } },
+        closeSignUp: () => calls.push('closeSignUp'),
+        closeSignIn: () => calls.push('closeSignIn'),
+        openSignUp: () => calls.push('openSignUp'),
+      } as unknown as LoadedClerk;
+      const signUpEscape = createSignUpEscape(instance, { ...switchDeps, signUpMounted: () => false });
+      signUpEscape();
+      signUpEscape();
+      await nextTask();
+      assert.deepEqual(calls, ['closeSignUp', 'closeSignIn', 'openSignUp']);
+      assert.deepEqual(events, [{ event: 'sign-up-escape-clicked', data: { surface: 'pro-page' } }]);
+    } finally {
+      registerSignUpEscapeFunnel(null);
+    }
   });
 });

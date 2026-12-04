@@ -27,6 +27,10 @@ const DISPOSABLE_DOMAINS = new Set<string>([
 
 const OFFENSIVE_RE = /(nigger|faggot|fuckfaggot)/i;
 
+// RFC 2606 / RFC 6761 names that can never receive mail. Checked before DNS so a
+// failed lookup (which fails open) cannot let them through.
+const RESERVED_DOMAIN_RE = /(^|\.)(example\.(com|org|net)|example|test|invalid|localhost)$/;
+
 const TYPO_TLDS = new Set<string>(['con', 'coma', 'comhade', 'gmai', 'gmial']);
 
 export type EmailValidationResult = { valid: true } | { valid: false; reason: string };
@@ -38,8 +42,13 @@ async function hasMxRecords(domain: string): Promise<boolean> {
       { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(3000) },
     );
     if (!res.ok) return true;
-    const data = (await res.json()) as { Answer?: unknown[] };
-    return Array.isArray(data.Answer) && data.Answer.length > 0;
+    const data = (await res.json()) as { Answer?: Array<{ type?: number; data?: string }> };
+    if (!Array.isArray(data.Answer) || data.Answer.length === 0) return false;
+    // RFC 7505 null MX ("0 .") declares that the domain accepts no mail.
+    // example.com, example.org and example.net publish one. Any other answer,
+    // including a CNAME-only one, keeps the previous accept behaviour.
+    const mx = data.Answer.filter((r) => r.type === 15 && typeof r.data === 'string');
+    return !(mx.length > 0 && mx.every((r) => /^\d+\s+\.$/.test((r.data as string).trim())));
   } catch {
     return true;
   }
@@ -50,7 +59,8 @@ export async function validateEmail(email: string): Promise<EmailValidationResul
   const atIdx = normalized.indexOf('@');
   if (atIdx < 1) return { valid: false, reason: 'Invalid email format' };
 
-  const domain = normalized.slice(atIdx + 1);
+  // A trailing dot names the same DNS domain ("example.com." is example.com).
+  const domain = normalized.slice(atIdx + 1).replace(/\.+$/, '');
   const localPart = normalized.slice(0, atIdx);
 
   if (OFFENSIVE_RE.test(localPart) || OFFENSIVE_RE.test(domain)) {
@@ -59,6 +69,10 @@ export async function validateEmail(email: string): Promise<EmailValidationResul
 
   if (DISPOSABLE_DOMAINS.has(domain)) {
     return { valid: false, reason: 'Disposable email addresses are not allowed. Please use a permanent email.' };
+  }
+
+  if (RESERVED_DOMAIN_RE.test(domain)) {
+    return { valid: false, reason: 'This email domain does not accept mail. Please use a real address.' };
   }
 
   const tld = domain.split('.').pop();

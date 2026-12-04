@@ -7,15 +7,15 @@ const path = require('node:path');
 const App = require('../index');
 const { EVENT_REGISTRY } = require('../constants');
 
-const CANONICAL = path.resolve(__dirname, '..', '..', '..', 'shared', 'event-triggers.json');
+const CANONICAL = path.resolve(__dirname, '..', '..', '..', 'scripts', 'shared', 'event-triggers.json');
 
 describe('event registry', () => {
-  it('is a byte-for-byte copy of shared/event-triggers.json', () => {
+  it('is a byte-for-byte copy of scripts/shared/event-triggers.json', () => {
     // Zapier bundles only integrations/zapier, so the registry is mirrored
     // here. The canonical file is the one the server and the worker read.
     const canonical = fs.readFileSync(CANONICAL, 'utf8');
     const mirror = fs.readFileSync(path.resolve(__dirname, '..', 'event-triggers.json'), 'utf8');
-    assert.equal(mirror, canonical, 'run: cp shared/event-triggers.json integrations/zapier/event-triggers.json');
+    assert.equal(mirror, canonical, 'run: cp scripts/shared/event-triggers.json integrations/zapier/event-triggers.json');
   });
 
   it('backs one REST-hook trigger per registry event, with the registry copy', () => {

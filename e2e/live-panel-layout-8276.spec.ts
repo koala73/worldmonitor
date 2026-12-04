@@ -1,6 +1,26 @@
 import { expect, test } from '@playwright/test';
 import { evidenceScreenshot } from './evidence-screenshot';
 
+const LIVE_VIDEO_FIRST_PANEL_ORDER = [
+  'live-news',
+  'live-webcams',
+  'politics',
+  'insights',
+  'cii',
+  'markets',
+  'us',
+  'europe',
+  'middleeast',
+  'asia',
+  'commodities',
+  'energy-complex',
+  'strategic-risk',
+  'supply-chain',
+  'polymarket',
+  'latest-brief',
+  'stock-analysis',
+];
+
 test('expanded Live News keeps dashboard map dividers off the video (#11152)', async ({
   page,
 }, testInfo) => {
@@ -88,15 +108,27 @@ test('wide live video panels do not overlap adjacent dashboard panels (#8276)', 
 }) => {
   test.setTimeout(120_000);
 
-  await page.addInitScript(() => {
+  await page.addInitScript((panelOrder: string[]) => {
     localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-order-v1.9', 'done');
+    localStorage.setItem('worldmonitor-panel-prune-v1', 'done');
+    localStorage.setItem('worldmonitor-layout-reset-v2.5', 'done');
+    if (!localStorage.getItem('worldmonitor-panels')) {
+      localStorage.setItem('worldmonitor-panels', JSON.stringify({
+        'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+      }));
+    }
+    if (!localStorage.getItem('panel-order')) {
+      localStorage.setItem('panel-order', JSON.stringify(panelOrder));
+    }
     localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem(
       'wm-pro-banner-launched-dismissed',
       String(Date.now()),
     );
-  });
+  }, LIVE_VIDEO_FIRST_PANEL_ORDER);
 
   await page.setViewportSize({
     width: 1600,
@@ -288,15 +320,27 @@ test('collapsing a user-resized video panel releases its grid rows (#10185)', as
 }) => {
   test.setTimeout(120_000);
 
-  await page.addInitScript(() => {
+  await page.addInitScript((panelOrder: string[]) => {
     localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-order-v1.9', 'done');
+    localStorage.setItem('worldmonitor-panel-prune-v1', 'done');
+    localStorage.setItem('worldmonitor-layout-reset-v2.5', 'done');
+    if (!localStorage.getItem('worldmonitor-panels')) {
+      localStorage.setItem('worldmonitor-panels', JSON.stringify({
+        'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+      }));
+    }
+    if (!localStorage.getItem('panel-order')) {
+      localStorage.setItem('panel-order', JSON.stringify(panelOrder));
+    }
     localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem(
       'wm-pro-banner-launched-dismissed',
       String(Date.now()),
     );
-  });
+  }, LIVE_VIDEO_FIRST_PANEL_ORDER);
 
   await page.setViewportSize({ width: 1600, height: 866 });
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
@@ -369,6 +413,12 @@ test('collapsed resized video panels release rows in the bottom grid (#10185)', 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => {
     localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    if (!localStorage.getItem('worldmonitor-panels')) {
+      localStorage.setItem('worldmonitor-panels', JSON.stringify({
+        'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+      }));
+    }
     localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem('wm-pro-banner-launched-dismissed', String(Date.now()));

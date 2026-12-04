@@ -1,5 +1,5 @@
 import COUNTRY_NAMES from './country-names-localized.json';
-import ENGLISH_NAMES from './country-names.json';
+import ENGLISH_NAMES from '../scripts/shared/country-names.json';
 import { resolveCountryCode } from './country-code-resolve';
 import { resolveArabicCountryName } from './country-code-resolve-arabic';
 

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import middleware from '../middleware';
 import {
   CHOKEPOINT_LIVE_START,
+  chokepointAnswerHead,
   renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
   replaceChokepointLiveSection,
 } from '../scripts/crawlable-chokepoint-live.mjs';
 import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
@@ -42,6 +44,56 @@ function builtPage(): string {
 ${renderChokepointLiveSection({ chokepoint: HORMUZ, pulse: PUBLISHED_PULSE })}
       <a class="cta" href="/dashboard?chokepoint=hormuz_strait">Open</a>
 </main></body></html>`;
+}
+
+// A page whose head states its reading, laid out as the corpus build writes it.
+function builtAnswerPage(): string {
+  const head = chokepointAnswerHead({ displayName: HORMUZ.displayName, pulse: PUBLISHED_PULSE })!;
+  const meta = (attribute: string, key: string, value: string) => `<meta ${attribute}="${key}" content="${value}">`;
+  const webPage = {
+    '@type': 'WebPage',
+    '@id': `${PAGE_URL}#webpage`,
+    description: head.description,
+    dateModified: '2026-10-12',
+  };
+  const faq = { '@type': 'FAQPage', mainEntity: [] };
+  return `<!doctype html><html><head>
+    <title>${head.title}</title>
+    ${meta('name', 'description', head.description)}
+    ${meta('property', 'og:title', head.title)}
+    ${meta('property', 'og:description', head.description)}
+    ${meta('name', 'twitter:title', head.title)}
+    ${meta('name', 'twitter:description', head.description)}
+    <script type="application/ld+json">${JSON.stringify(webPage)}</script>
+    <script type="application/ld+json">${JSON.stringify(faq)}</script>
+  </head><body><main>
+      <h1>Is the Strait of Hormuz open?</h1>
+${renderChokepointLiveSection({ chokepoint: HORMUZ, pulse: PUBLISHED_PULSE, answerHead: true })}
+</main></body></html>`;
+}
+
+function serveAnswerPage(url: string, page = builtAnswerPage()): Response {
+  if (url === BUILT_URL) {
+    return new Response(page, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  throw new Error(`unexpected fetch ${url}`);
+}
+
+function headOf(html: string) {
+  const meta = (attribute: string, key: string) => html.match(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)">`))?.[1];
+  const webPage = [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)]
+    .map((match) => JSON.parse(match[1]))
+    .find((node) => String(node['@id']).endsWith('#webpage'));
+  return {
+    title: html.match(/<title>([^<]*)<\/title>/)?.[1],
+    description: meta('name', 'description'),
+    ogTitle: meta('property', 'og:title'),
+    ogDescription: meta('property', 'og:description'),
+    twitterTitle: meta('name', 'twitter:title'),
+    twitterDescription: meta('name', 'twitter:description'),
+    webPageDescription: webPage?.description,
+    dateModified: webPage?.dateModified,
+  };
 }
 
 function statusPayload(fetchedAt = new Date(Date.now() - 60_000).toISOString()) {
@@ -193,6 +245,86 @@ describe('live chokepoint page HTML', () => {
     assert.equal(await middleware(pageRequest({}, 'HEAD')), undefined);
     assert.equal(await middleware(pageRequest({ accept: 'text/markdown' })), undefined);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('live chokepoint answer head', () => {
+  it('restates the title, descriptions and WebPage date from the request-time reading', async () => {
+    const fetchedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(statusPayload(fetchedAt)) : serveAnswerPage(url)));
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    const html = await response.text();
+    const head = headOf(html);
+    assert.equal(response.headers.get('x-wm-live-page'), 'chokepoint');
+    assert.equal(head.title, 'Strait of Hormuz (Oct 18): Severely Restricted, Ships 4% of Normal');
+    assert.match(head.description ?? '', /^Severely restricted: Strait of Hormuz ships per day were 4% of normal in the (seven|7) days to Oct 18, 2026 \(IMF PortWatch[^)]*\)\. .*62\/100 \(Yellow\)/);
+    assert.equal(head.ogTitle, head.title);
+    assert.equal(head.twitterTitle, head.title);
+    assert.equal(head.ogDescription, head.description);
+    assert.equal(head.twitterDescription, head.description);
+    assert.equal(head.webPageDescription, head.description);
+    assert.equal(head.dateModified, fetchedAt.slice(0, 10), 'the WebPage date is the day of the reading the page states');
+    // The head and the answer under the H1 state the same reading.
+    assert.match(html, /<p class="lede answer" data-chokepoint-open-status>Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published days to Oct 18, 2026/);
+    assert.equal(html.split('<script type="application/ld+json">').length, 3, 'the other JSON-LD block is kept');
+  });
+
+  it('serves the built page whole when the live reading cannot fill the head', async () => {
+    const payload = statusPayload();
+    delete (payload.chokepoints[0].transitSummary as Record<string, unknown>).baselineAvgDaily;
+    stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(payload) : serveAnswerPage(url)));
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    assert.equal(await response.text(), builtAnswerPage(), 'a live answer under a built head would disagree with it');
+  });
+
+  it('serves the built page whole when the built head lacks a tag it rewrites', async () => {
+    const page = builtAnswerPage().replace(/<meta property="og:description" content="[^"]*">/, '');
+    assert.notEqual(page, builtAnswerPage());
+    stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(statusPayload()) : serveAnswerPage(url, page)));
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    assert.equal(await response.text(), page, 'a head rewritten in part would disagree with itself');
+  });
+
+  it('leaves the head of a page without an answer head alone', async () => {
+    stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(statusPayload()) : servePage(url)));
+    const html = await (await middleware(pageRequest()) as Response).text();
+    assert.doesNotMatch(html, /<title>/);
+    assert.doesNotMatch(html, /data-chokepoint-answer-head/);
+  });
+});
+
+// The all-or-nothing guard, on a fixed page rather than the rolling weekly
+// pulse, so the cases run whatever reading the committed snapshot holds.
+describe('replaceChokepointAnswerHead', () => {
+  const head = { title: 'T', description: 'D', dateModified: '2026-10-13' };
+
+  it('rewrites every tag of a complete head', () => {
+    const rewritten = replaceChokepointAnswerHead(builtAnswerPage(), head);
+    assert.ok(rewritten);
+    const restated = headOf(rewritten);
+    assert.deepEqual(restated, {
+      title: 'T', description: 'D', ogTitle: 'T', ogDescription: 'D', twitterTitle: 'T', twitterDescription: 'D',
+      webPageDescription: 'D', dateModified: '2026-10-13',
+    });
+  });
+
+  it('refuses a head it cannot rewrite whole', () => {
+    const page = builtAnswerPage();
+    const broken = {
+      'a repeated title': page.replace(/<title>[^<]*<\/title>/, (tag) => `${tag}${tag}`),
+      'a missing og:description': page.replace(/<meta property="og:description" content="[^"]*">/, ''),
+      'a missing twitter:title': page.replace(/<meta name="twitter:title" content="[^"]*">/, ''),
+      'no WebPage node': page.replace(/("@id":"[^"]*)#webpage"/, '$1#page"'),
+      'a WebPage without dateModified': page.replace(/("@type":"WebPage"[^<]*?),"dateModified":"[^"]*"/, '$1'),
+    };
+    for (const [label, brokenPage] of Object.entries(broken)) {
+      assert.notEqual(brokenPage, page, `${label}: the fixture changes the page`);
+      assert.equal(replaceChokepointAnswerHead(brokenPage, head), null, `${label}: the middleware serves the built page whole`);
+    }
+    assert.equal(replaceChokepointAnswerHead(page, { ...head, dateModified: '2026-10' }), null, 'a malformed date leaves the head alone');
   });
 });
 

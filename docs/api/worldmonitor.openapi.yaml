@@ -20376,7 +20376,9 @@ paths:
             parameters:
                 - name: domain
                   in: query
-                  description: Restrict to one producing domain. Required unless `country` is set.
+                  description: |-
+                    Restrict to one producing domain. Required unless `country` or `region`
+                     is set.
                   required: false
                   example: "conflict"
                   schema:
@@ -20385,8 +20387,8 @@ paths:
                 - name: country
                   in: query
                   description: |-
-                    Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` is
-                     set. Supplying both narrows to their intersection.
+                    Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` or
+                     `region` is set. Supplying both narrows to their intersection.
                   required: false
                   example: "US"
                   schema:
@@ -20427,11 +20429,25 @@ paths:
                   in: query
                   description: |-
                     Opaque next_cursor from the preceding response. Omit for the first page.
-                     Keep domain, country, from and to unchanged between pages.
+                     Keep domain, country, from and to unchanged between pages. Not accepted
+                     with `region`.
                   required: false
                   example: "next-page-token"
                   schema:
                     type: string
+                - name: region
+                  in: query
+                  description: |-
+                    Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+                     western-africa, middle-africa/central-africa, northern-africa) or a macro
+                     region id (e.g. mena). Merges the member countries' events newest-first.
+                     Satisfies the scope requirement; cannot be combined with `country` or
+                     `cursor`, and regions over 25 countries must be narrowed to a sub-region.
+                  required: false
+                  example: "southern-africa"
+                  schema:
+                    type: string
+                    pattern: '^([a-z]+(-[a-z]+)*)?$'
                 - name: jmespath
                   in: query
                   description: |-
@@ -20661,6 +20677,1104 @@ paths:
                                         type: string
                                     message:
                                         type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/list-investigations:
+        get:
+            tags:
+                - InvestigationsService
+            summary: ListInvestigations
+            description: |-
+                ListInvestigations returns indexed public living investigations with their
+                 evidence citations, verification verdicts, and tripwire deadlines,
+                 optionally filtered by status, ISO-2 country code, and result limit.
+            operationId: ListInvestigations
+            security: []
+            parameters:
+                - name: status
+                  in: query
+                  description: |-
+                    Optional lifecycle status filter; allowed values are active,
+                     tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                     resolution_deferred, and retracted.
+                  required: false
+                  example: "active"
+                  schema:
+                    type: string
+                    pattern: '^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$'
+                - name: countryIso2
+                  in: query
+                  description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
+                  required: false
+                  example: "US"
+                  schema:
+                    type: string
+                    pattern: '^([A-Z]{2})?$'
+                - name: limit
+                  in: query
+                  description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "fetchedAt": 1717200000000
+                                "investigations":
+                                    - "baseRateBaseline": 75.25
+                                      "countryIso2": "US"
+                                      "createdAt": 1717200000000
+                                      "domain": "example"
+                                      "evidenceItems":
+                                          - "evidenceId": "example-id"
+                                            "factText": "example"
+                                            "kind": "example"
+                                            "observedAt": 1717200000000
+                                            "publisherFamily": "example"
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_ListInvestigationsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-investigation:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetInvestigation
+            description: |-
+                GetInvestigation returns the full public dossier for a single living
+                 investigation alongside its tripwire state and sanitized summary metadata
+                 for any linked zero-day declarative sensor.
+            operationId: GetInvestigation
+            security: []
+            parameters:
+                - name: investigationId
+                  in: query
+                  description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
+                  required: true
+                  example: "example-id"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "investigation":
+                                    "baseRateBaseline": 75.25
+                                    "countryIso2": "US"
+                                    "createdAt": 1717200000000
+                                    "domain": "example"
+                                    "evidenceItems":
+                                        - "evidenceId": "example-id"
+                                          "factText": "example"
+                                          "kind": "example"
+                                          "observedAt": 1717200000000
+                                          "publisherFamily": "example"
+                                "sensor":
+                                    "consecutiveFailures": 1
+                                    "format": "2026-01-15T12:00:00Z"
+                                    "lastErrorCode": "example"
+                                    "lastRunAt": 1717200000000
+                                    "lastSuccessAt": 1717200000000
+                                "tripwire":
+                                    "coalesceKey": "example"
+                                    "condition": "example"
+                                    "deadlineAt": 1717200000000
+                                    "deferralCount": 1
+                                    "investigationId": "example-id"
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_GetInvestigationResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/list-zero-day-sensors:
+        get:
+            tags:
+                - InvestigationsService
+            summary: ListZeroDaySensors
+            description: |-
+                ListZeroDaySensors returns sanitized operational health summaries for
+                 tracked zero-day declarative sensors, excluding raw credentials and paths
+                 while surfacing quarantine reasons and polling cadence.
+            operationId: ListZeroDaySensors
+            security: []
+            parameters:
+                - name: status
+                  in: query
+                  description: |-
+                    Optional sensor lifecycle filter; allowed values are shadow_running,
+                     active, quarantined, retired, discovered, and dry_run_validating.
+                  required: false
+                  example: "shadow_running"
+                  schema:
+                    type: string
+                    pattern: '^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$'
+                - name: limit
+                  in: query
+                  description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "fetchedAt": 1717200000000
+                                "sensors":
+                                    - "consecutiveFailures": 1
+                                      "format": "2026-01-15T12:00:00Z"
+                                      "lastErrorCode": "example"
+                                      "lastRunAt": 1717200000000
+                                      "lastSuccessAt": 1717200000000
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_ListZeroDaySensorsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-sensor-health:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetSensorHealth
+            description: |-
+                GetSensorHealth returns sanitized operational health telemetry for a
+                 single declarative zero-day sensor identified by sensorId, including host
+                 domain, status, poll cadence, and last closed error code.
+            operationId: GetSensorHealth
+            security: []
+            parameters:
+                - name: sensorId
+                  in: query
+                  description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
+                  required: true
+                  example: "example1"
+                  schema:
+                    type: string
+                    pattern: '^[a-z0-9][a-z0-9-]{2,47}$'
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "sensor":
+                                    "consecutiveFailures": 1
+                                    "format": "2026-01-15T12:00:00Z"
+                                    "lastErrorCode": "example"
+                                    "lastRunAt": 1717200000000
+                                    "lastSuccessAt": 1717200000000
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_GetSensorHealthResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/subscribe-investigation-tripwire:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: SubscribeInvestigationTripwire
+            description: |-
+                SubscribeInvestigationTripwire subscribes or unsubscribes the calling
+                 entitled account to threshold-crossing alerts for an investigation. PRO-gated. Requires entitlement tier >= 1.
+            operationId: SubscribeInvestigationTripwire
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "subscribed": true
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_SubscribeInvestigationTripwireRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "activeSubscriptionCount": 1
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "maxSubscriptions": 1
+                                "subscribed": true
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_SubscribeInvestigationTripwireResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/vote-investigation:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: VoteInvestigation
+            description: |-
+                VoteInvestigation records or toggles the calling entitled account's
+                 Signal-vs-Slop curation vote for an investigation. PRO-gated. Requires entitlement tier >= 1.
+            operationId: VoteInvestigation
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "reasonCode": "example"
+                            "verdict": "example"
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_VoteInvestigationRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "tallies":
+                                    "agentSignal": 1
+                                    "agentSlop": 1
+                                    "humanSignal": 1
+                                    "humanSlop": 1
+                                "verdict": "example"
+                                "voterKind": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_VoteInvestigationResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/pin-investigation:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: PinInvestigation
+            description: |-
+                PinInvestigation pins or unpins an investigation to the calling entitled
+                 account's synced War Room workspace preferences. PRO-gated. Requires entitlement tier >= 1.
+            operationId: PinInvestigation
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "pinned": true
+                            "variant": "example"
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_PinInvestigationRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "pinned": true
+                                "pinnedInvestigationIds":
+                                    - "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_PinInvestigationResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-investigation-user-state:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetInvestigationUserState
+            description: |-
+                GetInvestigationUserState returns the calling entitled account's pinned
+                 investigations, active tripwire subscriptions, and recorded votes. PRO-gated. Requires entitlement tier >= 1.
+            operationId: GetInvestigationUserState
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            parameters:
+                - name: variant
+                  in: query
+                  description: Optional dashboard variant key ("full", "tech", "finance", "commodity", "energy", or "happy").
+                  required: false
+                  example: "example"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "maxSubscriptions": 1
+                                "pinnedInvestigationIds":
+                                    - "example"
+                                "subscribedInvestigationIds":
+                                    - "example"
+                                "votes":
+                                    - "investigationId": "example-id"
+                                      "updatedAt": 1717200000000
+                                      "verdict": "example"
+                                      "voterKind": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_GetInvestigationUserStateResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
                 "401":
                     description: Missing or invalid API key.
                     content:
@@ -36228,6 +37342,133 @@ paths:
                                 $ref: '#/components/schemas/UnauthorizedError'
                 "403":
                     description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/supply-chain/v1/get-hormuz-monitor:
+        get:
+            tags:
+                - SupplyChainService
+            summary: GetHormuzMonitor
+            description: GetHormuzMonitor returns active Fujairah bypass calls, Gulf of Oman STS transfers, and recent Hormuz/Bab el-Mandeb crossings from the 30-minute AIS monitor seed.
+            operationId: GetHormuzMonitor
+            parameters:
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "calls":
+                                    - "durationHours": 42.5
+                                      "dwt": 1
+                                      "estBarrels": 1
+                                      "flag": "example"
+                                      "lat": 40.7128
+                                "fetchedAt": "2026-01-15T12:00:00Z"
+                                "lastPoll": "example"
+                                "recentCrossings":
+                                    - "direction": "example"
+                                      "dwt": 1
+                                      "estBarrels": 1
+                                      "flag": "example"
+                                      "gapHours": 1.5
+                                "stsTransfers":
+                                    - "closestKm": 1.5
+                                      "durationHours": 42.5
+                                      "estBarrels": 1
+                                      "lat": 40.7128
+                                      "lon": -74.006
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_supply_chain_v1_GetHormuzMonitorResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
                     headers:
                         X-Billing-Verification:
                             description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
@@ -54648,13 +55889,15 @@ components:
                 domain:
                     type: string
                     pattern: ^(conflict|military|energy|unrest|cyber|maritime|natural|aviation)?$
-                    description: Restrict to one producing domain. Required unless `country` is set.
+                    description: |-
+                        Restrict to one producing domain. Required unless `country` or `region`
+                         is set.
                 country:
                     type: string
                     pattern: ^([A-Z]{2})?$
                     description: |-
-                        Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` is
-                         set. Supplying both narrows to their intersection.
+                        Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` or
+                         `region` is set. Supplying both narrows to their intersection.
                 from:
                     type: integer
                     minimum: 0
@@ -54683,15 +55926,27 @@ components:
                     maxLength: 4096
                     description: |-
                         Opaque next_cursor from the preceding response. Omit for the first page.
-                         Keep domain, country, from and to unchanged between pages.
+                         Keep domain, country, from and to unchanged between pages. Not accepted
+                         with `region`.
+                region:
+                    type: string
+                    maxLength: 40
+                    pattern: ^([a-z]+(-[a-z]+)*)?$
+                    description: |-
+                        Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+                         western-africa, middle-africa/central-africa, northern-africa) or a macro
+                         region id (e.g. mena). Merges the member countries' events newest-first.
+                         Satisfies the scope requirement; cannot be combined with `country` or
+                         `cursor`, and regions over 25 countries must be narrowed to a sub-region.
             description: |-
                 GetIntelTimelineRequest asks for stored historical intelligence events in
                  reverse-chronological order. Unlike SearchIntelHistory this is a pure
                  index read — no embedding, no ranking.
 
-                 At least one of `domain` or `country` is required: those are the two
-                 indexed scopes on the history table, and an unscoped read would be an
-                 unbounded table scan. The handler rejects the unscoped case with HTTP 400.
+                 At least one of `domain`, `country` or `region` is required: domain and
+                 country are the two indexed scopes on the history table (region fans out
+                 to its member countries), and an unscoped read would be an unbounded table
+                 scan. The handler rejects the unscoped case with HTTP 400.
         worldmonitor_intelligence_v1_GetIntelTimelineResponse:
             type: object
             properties:
@@ -54703,19 +55958,24 @@ components:
                     type: boolean
                     description: |-
                         True when more history may remain after this bounded page. Continue with
-                         next_cursor, including when records is empty.
+                         next_cursor, including when records is empty. Region reads are a single
+                         page: there next_cursor is always empty, so narrow from/to instead, or
+                         page each country with a cursor when more than limit events share one
+                         occurred_at (inclusive bounds cannot split them).
                 upstreamUnavailable:
                     type: boolean
                     description: |-
                         True when the history store could not be reached. The gateway reads this
                          flag out of the body and switches the response to Cache-Control:
                          no-store, so a transient outage is never pinned as a false-empty timeline
-                         for the tier's full TTL.
+                         for the tier's full TTL. On a region read it is also set when only some
+                         member countries failed; records then hold the countries that answered.
                 nextCursor:
                     type: string
                     description: |-
                         Continue with this cursor, even when records is empty. Empty means the
-                         scoped archive is exhausted. Also empty when upstream_unavailable is true.
+                         scoped archive is exhausted. Also empty when upstream_unavailable is true
+                         and on every region read.
             description: GetIntelTimelineResponse returns the scoped history newest-first.
         worldmonitor_intelligence_v1_GetSimilarEventsRequest:
             type: object
@@ -54780,6 +56040,458 @@ components:
             description: |-
                 GetSimilarEventsResponse returns historical precedents for the described
                  situation, most similar first.
+        worldmonitor_investigations_v1_ListInvestigationsRequest:
+            type: object
+            properties:
+                status:
+                    type: string
+                    pattern: ^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$
+                    description: |-
+                        Optional lifecycle status filter; allowed values are active,
+                         tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                         resolution_deferred, and retracted.
+                countryIso2:
+                    type: string
+                    pattern: ^([A-Z]{2})?$
+                    description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
+                limit:
+                    type: integer
+                    maximum: 100
+                    minimum: 0
+                    format: int32
+                    description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
+            description: |-
+                ListInvestigationsRequest filters investigations by lifecycle status, country,
+                 and maximum page size.
+        worldmonitor_investigations_v1_ListInvestigationsResponse:
+            type: object
+            properties:
+                investigations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationRecord'
+                fetchedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: ListInvestigationsResponse returns matching investigations and index freshness.
+        worldmonitor_investigations_v1_InvestigationRecord:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                domain:
+                    type: string
+                title:
+                    type: string
+                countryIso2:
+                    type: string
+                region:
+                    type: string
+                thesisSummary:
+                    type: string
+                nullHypothesisSummary:
+                    type: string
+                status:
+                    type: string
+                gateVerdicts:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationGateVerdicts'
+                evidenceItems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationEvidenceItem'
+                sensorId:
+                    type: string
+                forecastProbability:
+                    type: number
+                    format: double
+                baseRateBaseline:
+                    type: number
+                    format: double
+                tripwireDeadline:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                tripwireCondition:
+                    type: string
+                retractionReason:
+                    type: string
+                createdAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                InvestigationRecord describes a persistent living investigation tracked
+                 against an explicit tripwire and Brier calibration forecast.
+        worldmonitor_investigations_v1_InvestigationGateVerdicts:
+            type: object
+            properties:
+                gate1Status:
+                    type: string
+                gate2Status:
+                    type: string
+                gate3NoveltyDistance:
+                    type: number
+                    format: double
+                gate4TripwireReady:
+                    type: boolean
+                rejectionReason:
+                    type: string
+            description: |-
+                InvestigationGateVerdicts captures the four anti-slop quality gates
+                 evaluated on a living investigation candidate before activation.
+        worldmonitor_investigations_v1_InvestigationEvidenceItem:
+            type: object
+            properties:
+                evidenceId:
+                    type: string
+                kind:
+                    type: string
+                publisherFamily:
+                    type: string
+                value:
+                    type: string
+                unit:
+                    type: string
+                factText:
+                    type: string
+                sourceUrl:
+                    type: string
+                observedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                verdict:
+                    type: string
+            description: |-
+                InvestigationEvidenceItem represents a single verifiable factual claim
+                 linked to its publisher family and canonical numeric value.
+        worldmonitor_investigations_v1_GetInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                    description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
+            required:
+                - investigationId
+            description: GetInvestigationRequest fetches one investigation by its public identifier.
+        worldmonitor_investigations_v1_GetInvestigationResponse:
+            type: object
+            properties:
+                investigation:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationRecord'
+                tripwire:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationTripwireSummary'
+                sensor:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_ZeroDaySensorSummary'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+                voteTallies:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationVoteTallies'
+            description: |-
+                GetInvestigationResponse returns an investigation with optional tripwire and
+                 sensor summaries when present.
+        worldmonitor_investigations_v1_InvestigationTripwireSummary:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                deadlineAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                condition:
+                    type: string
+                status:
+                    type: string
+                coalesceKey:
+                    type: string
+                deferralCount:
+                    type: integer
+                    format: int32
+                lastCheckedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                InvestigationTripwireSummary exposes the falsifiable deadline and status
+                 bound to an investigation.
+        worldmonitor_investigations_v1_ZeroDaySensorSummary:
+            type: object
+            properties:
+                sensorId:
+                    type: string
+                sourceDomain:
+                    type: string
+                format:
+                    type: string
+                status:
+                    type: string
+                pollIntervalMin:
+                    type: integer
+                    format: int32
+                consecutiveFailures:
+                    type: integer
+                    format: int32
+                quarantineReason:
+                    type: string
+                lastRunAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastSuccessAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastErrorCode:
+                    type: string
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                ZeroDaySensorSummary reports sanitized operational telemetry for a
+                 declarative zero-day sensor without leaking raw endpoints or traces.
+        worldmonitor_investigations_v1_InvestigationVoteTallies:
+            type: object
+            properties:
+                humanSignal:
+                    type: integer
+                    format: int32
+                humanSlop:
+                    type: integer
+                    format: int32
+                agentSignal:
+                    type: integer
+                    format: int32
+                agentSlop:
+                    type: integer
+                    format: int32
+            description: |-
+                InvestigationVoteTallies separates human and agent curation tallies for an
+                 investigation so automated votes never skew human signal metrics.
+        worldmonitor_investigations_v1_ListZeroDaySensorsRequest:
+            type: object
+            properties:
+                status:
+                    type: string
+                    pattern: ^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$
+                    description: |-
+                        Optional sensor lifecycle filter; allowed values are shadow_running,
+                         active, quarantined, retired, discovered, and dry_run_validating.
+                limit:
+                    type: integer
+                    maximum: 100
+                    minimum: 0
+                    format: int32
+                    description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
+            description: |-
+                ListZeroDaySensorsRequest filters declarative zero-day sensors by status and
+                 maximum count.
+        worldmonitor_investigations_v1_ListZeroDaySensorsResponse:
+            type: object
+            properties:
+                sensors:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_investigations_v1_ZeroDaySensorSummary'
+                fetchedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: ListZeroDaySensorsResponse returns sanitized summaries of tracked sensors.
+        worldmonitor_investigations_v1_GetSensorHealthRequest:
+            type: object
+            properties:
+                sensorId:
+                    type: string
+                    pattern: ^[a-z0-9][a-z0-9-]{2,47}$
+                    description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
+            required:
+                - sensorId
+            description: GetSensorHealthRequest queries sanitized health telemetry for one sensorId.
+        worldmonitor_investigations_v1_GetSensorHealthResponse:
+            type: object
+            properties:
+                sensor:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_ZeroDaySensorSummary'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: GetSensorHealthResponse returns the sanitized sensor telemetry summary.
+        worldmonitor_investigations_v1_SubscribeInvestigationTripwireRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                subscribed:
+                    type: boolean
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+            description: |-
+                SubscribeInvestigationTripwireRequest follows or unfollows threshold alerts
+                 for a single living investigation.
+        worldmonitor_investigations_v1_SubscribeInvestigationTripwireResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                subscribed:
+                    type: boolean
+                activeSubscriptionCount:
+                    type: integer
+                    format: int32
+                maxSubscriptions:
+                    type: integer
+                    format: int32
+                idempotent:
+                    type: boolean
+            description: |-
+                SubscribeInvestigationTripwireResponse reports updated subscription state and
+                 active quota usage.
+        worldmonitor_investigations_v1_VoteInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                verdict:
+                    type: string
+                    maxLength: 16
+                    minLength: 4
+                    description: Must be "signal" or "slop".
+                reasonCode:
+                    type: string
+                    maxLength: 64
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+                - verdict
+            description: |-
+                VoteInvestigationRequest submits or toggles the caller's Signal-vs-Slop
+                 curation vote for an investigation.
+        worldmonitor_investigations_v1_VoteInvestigationResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                verdict:
+                    type: string
+                voterKind:
+                    type: string
+                tallies:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationVoteTallies'
+                idempotent:
+                    type: boolean
+            description: |-
+                VoteInvestigationResponse returns the recorded vote and refreshed aggregate
+                 tallies.
+        worldmonitor_investigations_v1_PinInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                pinned:
+                    type: boolean
+                variant:
+                    type: string
+                    maxLength: 32
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+            description: |-
+                PinInvestigationRequest pins or unpins an investigation to the caller's
+                 synced workspace preferences.
+        worldmonitor_investigations_v1_PinInvestigationResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                pinned:
+                    type: boolean
+                pinnedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                idempotent:
+                    type: boolean
+            description: PinInvestigationResponse returns the updated pinned investigation list.
+        worldmonitor_investigations_v1_GetInvestigationUserStateRequest:
+            type: object
+            properties:
+                variant:
+                    type: string
+                    maxLength: 32
+                    description: Optional dashboard variant key ("full", "tech", "finance", "commodity", "energy", or "happy").
+            description: |-
+                GetInvestigationUserStateRequest fetches the authenticated user's pinned
+                 investigations, followed tripwires, and recorded votes.
+        worldmonitor_investigations_v1_GetInvestigationUserStateResponse:
+            type: object
+            properties:
+                pinnedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                subscribedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                maxSubscriptions:
+                    type: integer
+                    format: int32
+                votes:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_investigations_v1_UserInvestigationVote'
+            description: GetInvestigationUserStateResponse returns account-private War Room state.
+        worldmonitor_investigations_v1_UserInvestigationVote:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                verdict:
+                    type: string
+                voterKind:
+                    type: string
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: UserInvestigationVote summarizes one vote previously cast by the caller.
         worldmonitor_leads_v1_SubmitContactRequest:
             type: object
             properties:
@@ -63099,6 +64811,8 @@ components:
                     description: |-
                         True when the AIS snapshot source returned a valid response; owns
                          ais_disruptions and congestion_level. A missing value fails closed.
+                liveMonitor:
+                    $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointLiveMonitor'
         worldmonitor_supply_chain_v1_DirectionalDwt:
             type: object
             properties:
@@ -63270,6 +64984,29 @@ components:
                 latestDate:
                     type: string
                     description: Last PortWatch day behind flow_ratio, YYYY-MM-DD; may be empty.
+        worldmonitor_supply_chain_v1_ChokepointLiveMonitor:
+            type: object
+            properties:
+                in24h:
+                    type: integer
+                    format: int32
+                    description: 24h in/N.
+                out24h:
+                    type: integer
+                    format: int32
+                    description: 24h out/S.
+                oil7d:
+                    type: number
+                    format: double
+                    description: 7d oil mb/d.
+                bypass7d:
+                    type: number
+                    format: double
+                    description: 7d bypass mb/d.
+                darkOut:
+                    type: integer
+                    format: int32
+                    description: 24h dark out.
         worldmonitor_supply_chain_v1_GetChokepointHistoryRequest:
             type: object
             properties:
@@ -65208,6 +66945,161 @@ components:
                 upstreamUnavailable:
                     type: boolean
                     description: True when the published country index could not be read.
+        worldmonitor_supply_chain_v1_GetHormuzMonitorRequest:
+            type: object
+            description: Request for the live Hormuz & Bab el-Mandeb AIS monitor snapshot.
+        worldmonitor_supply_chain_v1_GetHormuzMonitorResponse:
+            type: object
+            properties:
+                lastPoll:
+                    type: string
+                    description: Upstream Hormuz Ship Monitor poll timestamp in ISO-8601 UTC.
+                fetchedAt:
+                    type: string
+                    description: Seed fetch timestamp in ISO-8601 UTC.
+                calls:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_supply_chain_v1_FujairahCall'
+                stsTransfers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_supply_chain_v1_GulfStsTransfer'
+                recentCrossings:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_supply_chain_v1_StraitCrossing'
+                upstreamUnavailable:
+                    type: boolean
+                    description: True when the Redis seed snapshot is unavailable.
+            description: Live AIS bypass calls, Gulf of Oman STS transfers, and recent crossings.
+        worldmonitor_supply_chain_v1_FujairahCall:
+            type: object
+            properties:
+                mmsi:
+                    type: string
+                    description: Vessel MMSI identifier.
+                vesselName:
+                    type: string
+                    description: Vessel name.
+                vesselType:
+                    type: string
+                    description: Normalized vessel class (e.g. Tanker).
+                flag:
+                    type: string
+                    description: Flag state name or code.
+                dwt:
+                    type: integer
+                    format: int32
+                    description: Deadweight tonnage (0 when unavailable).
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated cargo load in barrels.
+                durationHours:
+                    type: number
+                    format: double
+                    description: Hours spent at Fujairah berth or anchorage.
+                lat:
+                    type: number
+                    format: double
+                    description: Latitude in WGS84 decimal degrees.
+                lon:
+                    type: number
+                    format: double
+                    description: Longitude in WGS84 decimal degrees.
+                sanctioned:
+                    type: boolean
+                    description: True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+                status:
+                    type: string
+                    description: Call lifecycle status (e.g. loading, departed).
+            description: Active tanker loading call at Fujairah bypass terminal (Gulf of Oman).
+        worldmonitor_supply_chain_v1_GulfStsTransfer:
+            type: object
+            properties:
+                vesselAName:
+                    type: string
+                    description: Primary (exporting) vessel name.
+                vesselBName:
+                    type: string
+                    description: Secondary (receiving) vessel name.
+                vesselAFlag:
+                    type: string
+                    description: Primary vessel flag state.
+                vesselBFlag:
+                    type: string
+                    description: Secondary vessel flag state.
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated barrels transferred.
+                durationHours:
+                    type: number
+                    format: double
+                    description: Transfer encounter duration in hours.
+                closestKm:
+                    type: number
+                    format: double
+                    description: Closest observed vessel separation in kilometres.
+                lat:
+                    type: number
+                    format: double
+                    description: Transfer latitude in WGS84 decimal degrees.
+                lon:
+                    type: number
+                    format: double
+                    description: Transfer longitude in WGS84 decimal degrees.
+                sanctioned:
+                    type: boolean
+                    description: True when either vessel matched WorldMonitor OFAC/EU/UK/UN sanctions index.
+                status:
+                    type: string
+                    description: Transfer status (e.g. active, completed).
+            description: Observed ship-to-ship oil transfer in the Gulf of Oman.
+        worldmonitor_supply_chain_v1_StraitCrossing:
+            type: object
+            properties:
+                strait:
+                    type: string
+                    description: 'Strait identifier: "hormuz" or "bab_el_mandeb".'
+                vesselName:
+                    type: string
+                    description: Vessel name.
+                mmsi:
+                    type: string
+                    description: Vessel MMSI identifier.
+                flag:
+                    type: string
+                    description: Flag state name or code.
+                direction:
+                    type: string
+                    description: Transit direction (inbound, outbound, northbound, southbound).
+                vesselType:
+                    type: string
+                    description: Vessel class.
+                dwt:
+                    type: integer
+                    format: int32
+                    description: Deadweight tonnage (0 when unavailable).
+                transitPath:
+                    type: string
+                    description: Observed transit lane (iran, oman, unidentified, or empty).
+                gapHours:
+                    type: number
+                    format: double
+                    description: AIS signal gap duration in hours before crossing (0 when continuous).
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated oil barrels carried (0 for non-oil vessels).
+                sanctioned:
+                    type: boolean
+                    description: True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+                timestamp:
+                    type: string
+                    description: Crossing timestamp in ISO-8601 UTC.
+            description: Recent individual strait crossing observed via AIS.
         worldmonitor_thermal_v1_ListThermalEscalationsRequest:
             type: object
             properties:

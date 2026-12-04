@@ -46,6 +46,10 @@ export const NEWS_DASHBOARD_TOOLS: ToolDef[] = [{
   description: 'Open the embedded WorldMonitor news and map dashboard and return the full feed digest (categories with items, publication dates, source provenance, coordinates, feedStatuses, coverage) plus requestedView. The view arguments (query, source, category, country, time_range, renderer, map_layers, map center and zoom) configure the rendered instance; requestedView echoes what was requested, not an already-open map\'s applied state, and empty arguments open the default dashboard. Requires a paid plan; weight 2 on API plans. On dedicated paid plans one dashboard request covers the news load and bounded map snapshot loads, repeat opens reuse it for at least five minutes, and refresh with request_id starts one new request. Read-only; up to 1 MB of digest.',
   _uiResourceUri: NEWS_DASHBOARD_UI_URI,
   _openaiEntrypoints: [{ type: 'global' }, { type: 'thread' }],
+  _antigravityEntrypoints: [
+    { type: 'aux_pane', title: 'WorldMonitor News & Maps' },
+    { type: 'global', title: 'WorldMonitor News & Maps' },
+  ],
   _outputBudgetBytes: 1048576,
   _apiPaths: ['GET /api/news/v1/list-feed-digest'],
   inputSchema: {

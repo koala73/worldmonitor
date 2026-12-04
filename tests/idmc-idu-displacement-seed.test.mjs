@@ -108,6 +108,46 @@ describe('buildEvents', () => {
   });
 });
 
+describe('calendar displacement dates', () => {
+  function dated(displacementDate, nowMs) {
+    const events = normalizeEvents([
+      row({
+        id: displacementDate,
+        displacement_date: displacementDate,
+        figure: '6000',
+        created_at: `${displacementDate}T00:00:00Z`,
+      }),
+    ], { nowMs });
+    return { events, countries: summarizeCountries(events, { nowMs }) };
+  }
+
+  it('keeps a real date, including a leap day, on the event and the country total', () => {
+    for (const [displacementDate, now] of [
+      ['2026-02-28', '2026-03-15T12:00:00Z'],
+      ['2024-02-29', '2024-03-15T12:00:00Z'],
+    ]) {
+      const nowMs = Date.parse(now);
+      const { events, countries } = dated(displacementDate, nowMs);
+      assert.deepEqual(events.map((event) => event.displacementDate), [displacementDate]);
+      assert.equal(countries[0].displaced30d, 6000);
+      assert.equal(countries[0].latestDisplacementDate, displacementDate);
+    }
+  });
+
+  it('drops a date that is not a calendar day before it enters a country total', () => {
+    for (const [displacementDate, now] of [
+      ['2026-02-30', '2026-03-15T12:00:00Z'],
+      ['2025-02-29', '2025-03-15T12:00:00Z'],
+      ['2026-04-31', '2026-05-15T12:00:00Z'],
+      ['2026-13-01', '2027-01-15T12:00:00Z'],
+    ]) {
+      const { events, countries } = dated(displacementDate, Date.parse(now));
+      assert.deepEqual(events, [], displacementDate);
+      assert.deepEqual(countries, [], displacementDate);
+    }
+  });
+});
+
 describe('summarizeCountries', () => {
   const events = (rows) => normalizeEvents(rows, { nowMs: NOW });
 

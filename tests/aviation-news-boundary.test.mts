@@ -6,7 +6,7 @@ import { aviationHandler } from '../server/worldmonitor/aviation/v1/handler.ts';
 import { createDomainGateway, serverOptions } from '../server/gateway.ts';
 import { __resetRateLimitForTest } from '../server/_shared/rate-limit.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
-import { readLimiterRequest } from './helpers/upstash-limiter-wire.mjs';
+import { readLimiterRequest, isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 import { issueSessionToken } from '../api/_session.js';
 import { validationFailure } from './helpers/validation-failure.mts';
 const originalFetch = globalThis.fetch;
@@ -101,7 +101,7 @@ test('30 public queries share feeds; the 31st is rejected', async () => {
     const commands = init?.body ? JSON.parse(String(init.body)) : [];
     if (!Array.isArray(commands[0])) return response;
     const result = await response.json();
-    for (let i = 0; i < commands.length; i++) if (String(commands[i][0]).toUpperCase() === 'EVALSHA') result[i] = {result:[30 - ++admitted,60]};
+    for (let i = 0; i < commands.length; i++) if (isLimiterCommand(commands[i])) result[i] = {result:[30 - ++admitted,60]};
     return Response.json(result);
   }) as typeof fetch;
   for (let i = 0; i < 30; i++) assert.equal((await gateway(request([`unique${i}`]))).status, 200);

@@ -13,6 +13,8 @@ import Module, { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { evalCommand } from './helpers/redis-lua.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
@@ -102,6 +104,11 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
 
   const run = ([cmd, key, ...args]) => {
     switch (cmd) {
+      case 'EVAL': return evalCommand([cmd, key, ...args], (verb, callArgs) => run([verb, ...callArgs]));
+      case 'ZSCORE': {
+        const z = zsets.get(key);
+        return z?.has(args[0]) ? String(z.get(args[0])) : null;
+      }
       case 'ZREVRANGEBYSCORE': {
         const max = Number(args[0]);
         const min = Number(String(args[1]).replace('(', ''));
@@ -120,13 +127,14 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
         const z = zsets.get(key) ?? new Map();
         zsets.set(key, z);
         const nx = args[0] === 'NX';
-        const pairs = nx ? args.slice(1) : args;
+        const gt = args[0] === 'GT';
+        const pairs = nx || gt ? args.slice(1) : args;
         let added = 0;
         for (let i = 0; i + 1 < pairs.length; i += 2) {
           const [score, member] = [Number(pairs[i]), pairs[i + 1]];
           if (key.startsWith('news:alert-anchors:')) calls.anchorWrites.push(JSON.parse(member).title);
           if (!z.has(member)) added += 1;
-          if (!nx || !z.has(member)) z.set(member, score);
+          if (nx ? !z.has(member) : !gt || !(z.get(member) >= score)) z.set(member, score);
         }
         return added;
       }
@@ -149,8 +157,10 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
         return args.map(a => (s.has(a) ? 1 : 0));
       }
       case 'ZRANGEBYSCORE': {
-        const min = Number(String(args[0]).replace('(', ''));
-        return [...(zsets.get(key) ?? [])].filter(([, sc]) => sc > min && sc <= Number(args[1])).map(([m]) => m);
+        const bound = raw => (raw === '-inf' ? -Infinity : raw === '+inf' ? Infinity : Number(String(raw).replace('(', '')));
+        const [min, max] = [bound(args[0]), bound(args[1])];
+        const hits = [...(zsets.get(key) ?? [])].filter(([, sc]) => (min === -Infinity ? sc >= min : sc > min) && sc <= max);
+        return args.includes('WITHSCORES') ? hits.flatMap(([m, s]) => [m, String(s)]) : hits.map(([m]) => m);
       }
       case 'GET': return null;
       default: return 1;
@@ -621,6 +631,51 @@ describe('retrieval floor (#11156)', () => {
     const newList = REWRITE_JUDGE_SYSTEM_PROMPT.split('It is a new development when')[1];
     assert.match(newList, /reaching another country/);
   });
+
+});
+
+// On 2026-11-29 a repeat of one day's death toll alerted again because it added
+// Moscow's claim to a village: 19 of 20 judge replies called that new.
+describe('village claim on a repeated toll', () => {
+  const judged = async (title) => {
+    const { rewriteJudgePrompt } = await import('../scripts/lib/news-alert-coverage.mjs');
+    return rewriteJudgePrompt(title, [{ title: 'Earlier headline' }]).split('\n\nNEW:\n')[1];
+  };
+
+  for (const [title, shown] of [
+    ['Russian strikes on Ukraine kill three as Moscow claims to capture village', 'Russian strikes on Ukraine kill three'],
+    ['Three dead in Russian attacks on Ukraine as Russia says it captured another village', 'Three dead in Russian attacks on Ukraine'],
+    ['Strike on Kharkiv kills 4 as Russia claims capture of village - Al Jazeera', 'Strike on Kharkiv kills 4 - Al Jazeera'],
+  ]) {
+    it(`keeps the claim from the judge: ${title}`, async () => {
+      assert.equal(await judged(title), shown);
+    });
+  }
+
+  for (const title of [
+    'Russian strikes on Ukraine kill three as Moscow claims to capture Kramatorsk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village of Robotyne',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village near Kupiansk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village and offers ceasefire',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village, Putin offers talks',
+    'Russian strikes hit Ukraine power grid as Moscow claims to capture village',
+    'Moscow claims to capture village after strikes kill three',
+    'Russian strikes on Ukraine kill three as drone hits Russian village',
+    'No one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Not one dead after Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine kill no one as Moscow claims to capture village',
+    'Nobody killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine: 0 killed as Moscow claims to capture village',
+    'Russia denies its strikes killed civilians as Moscow claims to capture village',
+    'No-one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Not a single one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village - and the eastern city of Pokrovsk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village - Putin offers ceasefire talks',
+  ]) {
+    it(`shows the judge the whole headline: ${title}`, async () => {
+      assert.equal(await judged(title), title);
+    });
+  }
 });
 
 describe('rewrite judge deadline', () => {

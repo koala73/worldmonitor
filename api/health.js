@@ -414,6 +414,8 @@ const BOOTSTRAP_KEYS = {
 // aggregate is cleanly absent. Include both fallback keys in the same health
 // sweep so the canadaAlerts probe grades the data clients actually receive.
 const STANDALONE_KEYS = {
+  // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
+  mediaFraming: 'news:media-framing:v1:index',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
@@ -671,6 +673,7 @@ const STANDALONE_KEYS = {
   foodPricesOdepa: 'economic:food-prices:odepa:v1',
   foodPricesStatcan: 'economic:food-prices:statcan:v1',
   foodPricesIbge: 'economic:food-prices:ibge:v1',
+  foodPricesGastat: 'economic:food-prices:gastat:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -717,6 +720,7 @@ const STANDALONE_KEYS = {
   forecastFredDcoilwtico:   'economic:fred:v1:DCOILWTICO:0',
   marketImplications:       'intelligence:market-implications:v1',
   hormuzTracker:            'supply_chain:hormuz_tracker:v1',
+  hormuzMonitor:            'supply_chain:hormuz_monitor:v1',
   simulationPackageLatest:  'forecast:simulation-package:latest',
   simulationOutcomeLatest:  'forecast:simulation-outcome:latest',
   newsThreatSummary:        'news:threat:summary:v1',
@@ -735,6 +739,9 @@ const STANDALONE_KEYS = {
   airTrafficHistory:        'seed-meta:aviation:traffic-history',
   // The same series from Wingbits receivers, kept apart as a cross-check.
   airTrafficHistoryWingbits: 'seed-meta:aviation:traffic-history-wingbits',
+  // The departure-collapse detector (scripts/shared/air-traffic-detector.cjs):
+  // the relay advances this heartbeat after each run that saved its state.
+  airTrafficDetector:       'seed-meta:aviation:traffic-detector',
   resilienceStaticIndex:    'resilience:static:index:v1',
   resilienceStaticFao:      'resilience:static:fao',
   // USDA PSD food stocks + FAOSTAT production fill (#6440). RPC/MCP only —
@@ -788,11 +795,11 @@ const STANDALONE_KEYS = {
   regionalEnergyCreg:     'energy:regional:creg:v1',
   regionalEnergyUrsea:    'energy:regional:ursea:v1',
   regionalEnergyFuelwatch: 'energy:regional:fuelwatch:v1',
-  regionalEnergySearg:    'energy:regional:searg:v1',
   regionalEnergyOil111:   'energy:regional:oil111:v1',
   regionalEnergyEms:     'energy:regional:ems:v1',
   regionalEnergyNosbih:  'energy:regional:nosbih:v1',
   regionalEnergyMepso:   'energy:regional:mepso:v1',
+  regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
   resilienceIntervals:      'resilience:intervals:v12:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
@@ -853,6 +860,7 @@ const STANDALONE_KEYS = {
   telegramFeed:                  'intelligence:telegram-feed:v1',
   xFeed:                         'intelligence:x-feed:v1',
   digestNotifications:           'digest:last-run',
+  readoutDigest:                 'readout:digest:last-run',
   webcams:                       'webcam:cameras:active',
   forecastResolutions:           'forecast:resolutions:v1',
   forecastProbabilityTrail:      'forecast:probability-trail:v1',
@@ -861,6 +869,7 @@ const STANDALONE_KEYS = {
   forecastCalibrationMap:        'forecast:calibration-map:v1',
   marketAlertLedger:             'correlation:market-alerts:ledger:v1',
   marketAlertScorecard:          'correlation:market-alerts:scorecard:v1',
+  intelligenceFindings:          'correlation:findings:v1',
   forecastBets:                  'forecast:bets:history:v1',
   forecastFunnel:                'forecast:funnel:health:v1',
   researchArxivHnTrending:       'research:arxiv:v1:cs.AI::50',
@@ -896,6 +905,7 @@ const STANDALONE_KEYS = {
   // Official Toronto Fire Services live CAD (#6682). Own key; not folded into
   // canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTfs: 'safety:toronto-tfs:v1',
+  investigationsIndex: 'investigations:index:v1',
   // Official TPS public-safety calls for service (#6682). Own key; not folded
   // into canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTps: 'safety:toronto-tps:v1',
@@ -904,6 +914,17 @@ const STANDALONE_KEYS = {
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';
 
 const SEED_META = {
+  investigationsIndex: {
+    key: 'seed-meta:investigations:index',
+    maxStaleMin: 90,
+    activationKey: 'seed-activated:investigations:index',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 11556,
+      activationKey: 'seed-activated:investigations:index',
+    },
+  },
   gridDisruptionClock: {
     key: 'seed-meta:infra:grid-disruption-clock',
     maxStaleMin: 30,
@@ -1131,6 +1152,13 @@ const SEED_META = {
       issue: 7489,
       activationKey: 'seed-activated:prediction:markets-country-index',
     },
+  },
+  // 30-min cron; four missed runs before STALE. The Railway service lands
+  // planned (#11384); health stays soft until the first publish sets the marker.
+  mediaFraming: {
+    key: 'seed-meta:news:media-framing', maxStaleMin: 120,
+    activationKey: 'seed-activated:news:media-framing',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11384, activationKey: 'seed-activated:news:media-framing' },
   },
   newsInsights:     {
     key: 'seed-meta:news:insights',
@@ -1711,6 +1739,17 @@ const SEED_META = {
   telegramFeed:     { key: 'seed-meta:intelligence:telegram-feed:v1', maxStaleMin: 10 }, // 60s poll interval; 10min grace catches poll failures before they go stale in the panel
   xFeed:            { key: 'seed-meta:intelligence:x-feed:v1', maxStaleMin: 45 }, // Fixed 15min List slots; 45min = 3 missed slots. Freshness advances only after an accepted page is published.
   digestNotifications: { key: 'seed-meta:digest:last-run',          maxStaleMin: 90 }, // Railway digest-notifications cron runs every 30min; 90 = 3x cadence and detects a dead cron before daily digests are missed.
+  readoutDigest: {
+    key: 'seed-meta:readout:digest',
+    maxStaleMin: 26 * 60, // Daily 02:00 UTC (06:00 GST) digest + 03:30 UTC watchdog; 26h catches a missed UTC day.
+    activationKey: 'seed-activated:readout:digest',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 11625,
+      activationKey: 'seed-activated:readout:digest',
+    },
+  },
   forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 90 },
   forecastProbabilityTrail: {
     key: 'seed-meta:forecast:probability-trail', maxStaleMin: 90,
@@ -1749,6 +1788,20 @@ const SEED_META = {
       fromKey: null,
       issue: 8867,
       activationKey: 'seed-activated:correlation:market-alerts',
+    },
+  },
+  // #11687 intelligence findings, written every 5-minute tick by
+  // seed-intelligence-findings (seed-bundle-derived-signals); it sets the
+  // activation marker after its first publish.
+  intelligenceFindings: {
+    key: 'seed-meta:correlation:findings',
+    maxStaleMin: 30,
+    activationKey: 'seed-activated:correlation:findings',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 11687,
+      activationKey: 'seed-activated:correlation:findings',
     },
   },
   marketAlertScorecard: {
@@ -1995,6 +2048,13 @@ const SEED_META = {
     },
   }, // 15min bundle member; three missed runs should alert before the 14d chart ages materially.
   hormuzTracker:     { key: 'seed-meta:supply_chain:hormuz_tracker',  maxStaleMin: 2880 }, // daily cron; 2880min = 48h = 2x interval
+  hormuzMonitor:     {
+    key: 'seed-meta:supply_chain:hormuz_monitor',
+    maxStaleMin: 120,
+    maxContentAgeMin: 360,
+    activationKey: 'seed-activated:supply-chain:hormuz-monitor',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11725, activationKey: 'seed-activated:supply-chain:hormuz-monitor' },
+  }, // 30min bundle member (seed-bundle-relay-backup); 120min = 4x interval, 360min content age, bridged until first publish
   earningsCalendar:  { key: 'seed-meta:market:earnings-calendar',     maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   econCalendar:      { key: 'seed-meta:economic:econ-calendar',       maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   cotPositioning:    { key: 'seed-meta:market:cot',                   maxStaleMin: 14400 }, // weekly CFTC release; 14400min = 10d = 1.4x interval (weekend + delay buffer)
@@ -2351,6 +2411,12 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-ibge',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10837, activationKey: 'seed-activated:economic:food-prices-ibge' },
   },
+  foodPricesGastat: {
+    key: 'seed-meta:economic:food-prices-gastat',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-gastat',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11558, activationKey: 'seed-activated:economic:food-prices-gastat' },
+  },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
     maxStaleMin: 4320,
@@ -2567,6 +2633,27 @@ const SEED_META = {
       fromKey: null,
       issue: 10719,
       activationKey: 'seed-activated:aviation:traffic-history-wingbits',
+    },
+  },
+  // Runs after every OpenSky point, so 20 minutes is three missed runs plus
+  // margin, the same as airTrafficHistory. recordCount is the markets still
+  // able to raise a collapse; a market blind for an hour of busy bins (its
+  // feed or coverage check failing) drops out and health reads COVERAGE_PARTIAL.
+  // With every market blind, recordCount 0 reads EMPTY_DATA: the detector can
+  // raise a collapse nowhere. Its records count checks, not data a reader is
+  // served, so no warning is contained behind them.
+  airTrafficDetector: {
+    key: 'seed-meta:aviation:traffic-detector',
+    maxStaleMin: 20,
+    minRecordCount: 6,
+    recordsAreDiagnostics: true,
+    firstPublicationMaxWaitMin: 60,
+    activationKey: 'seed-activated:aviation:traffic-detector',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 10719,
+      activationKey: 'seed-activated:aviation:traffic-detector',
     },
   },
   productCatalog:    { key: 'seed-meta:product-catalog',               maxStaleMin: 1080 }, // relay loop every 6h; 1080 = 18h = 3x interval
@@ -2790,8 +2877,6 @@ const SEED_META = {
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10051, activationKey: 'seed-activated:energy:regional-ursea' } },
   regionalEnergyFuelwatch: { key: 'seed-meta:energy:regional-fuelwatch', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 5760, activationKey: 'seed-activated:energy:regional-fuelwatch',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10838, activationKey: 'seed-activated:energy:regional-fuelwatch' } },
-  regionalEnergySearg: { key: 'seed-meta:energy:regional-searg', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 20160, activationKey: 'seed-activated:energy:regional-searg',
-    cutover: { mode: 'activation-marker', fromKey: null, issue: 11154, activationKey: 'seed-activated:energy:regional-searg' } },
   regionalEnergyOil111: { key: 'seed-meta:energy:regional-oil111', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-oil111',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10113, activationKey: 'seed-activated:energy:regional-oil111' } },
   regionalEnergyEms: { key: 'seed-meta:energy:regional-ems', maxStaleMin: 180, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 4320, activationKey: 'seed-activated:energy:regional-ems',
@@ -2800,6 +2885,8 @@ const SEED_META = {
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10051, activationKey: 'seed-activated:energy:regional-nosbih' } },
   regionalEnergyMepso: { key: 'seed-meta:energy:regional-mepso', maxStaleMin: 1080, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 10080, activationKey: 'seed-activated:energy:regional-mepso',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10051, activationKey: 'seed-activated:energy:regional-mepso' } },
+  regionalEnergyOsinergmin: { key: 'seed-meta:energy:regional-osinergmin', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 20160, activationKey: 'seed-activated:energy:regional-osinergmin',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11559, activationKey: 'seed-activated:energy:regional-osinergmin' } },
   cryptoSectors:        { key: 'seed-meta:market:crypto-sectors',             maxStaleMin: 120 }, // relay loop every ~30min; 120min = 2h = 4x interval
   ddosAttacks:          { key: 'seed-meta:cf:radar:ddos',                    maxStaleMin: 60 }, // seed-internet-outages publishes the payload before advancing this clock; outages cron ~15min; 60 = 4x interval
   economicStress:       { key: 'seed-meta:economic:stress-index',            maxStaleMin: 180 }, // computed in seed-economy afterPublish; cron ~1h; 180min = 3x interval
@@ -3018,7 +3105,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3043,11 +3130,11 @@ const ON_DEMAND_KEYS = new Set([
   'regionalEnergyCreg',
   'regionalEnergyUrsea',
   'regionalEnergyFuelwatch',
-  'regionalEnergySearg',
   'regionalEnergyOil111',
   'regionalEnergyEms',
   'regionalEnergyNosbih',
   'regionalEnergyMepso',
+  'regionalEnergyOsinergmin',
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
@@ -3073,6 +3160,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
+  'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
   // hourly bundle publishes the first summary. The seeder writes a durable
@@ -3097,6 +3185,9 @@ const ON_DEMAND_KEYS = new Set([
   // unactionable EMPTY/CRIT for up to a day. seed-cbr-rates.mjs SETs the durable
   // marker after its first successful publish; from then on it is strict forever.
   'cbrRates',
+  // Same bridge: the reader ships before the seed-media-framing Railway service
+  // exists. seed-media-framing.mjs SETs the marker after its first publish.
+  'mediaFraming',
   // Same bridge for IOM DTM: the reader ships before seed-bundle-health's next
   // daily tick publishes. seed-dtm-displacement.mjs SETs the marker after its
   // first successful publish.
@@ -3208,6 +3299,7 @@ const ON_DEMAND_KEYS = new Set([
   'forecastCalibrationMap',
   'marketAlertLedger',
   'marketAlertScorecard',
+  'intelligenceFindings',
   'newsRecallBenchmark',
   'resilienceRanking', // on-demand RPC cache populated after ranking requests; missing before first Pro use is expected
   'recoveryFiscalSpace', 'recoveryReserveAdequacy', 'recoveryExternalDebt',
@@ -3229,7 +3321,9 @@ const ON_DEMAND_KEYS = new Set([
   'pizzintHistory',
   'airTrafficHistory', // empty until the relay's first ok point after deploy
   'airTrafficHistoryWingbits', // empty until the relay's first ok Wingbits point after deploy
+  'airTrafficDetector', // empty until the relay's first detector run after deploy
   'riskScoresHistory', // first fresh leader build atomically activates daily history
+  'investigationsIndex', // activation-gated standalone investigations snapshot
   'ciiEconomicStress', // pending until the first economic publication
   'ciiStructuralPrior', // pending until the first complete prior publication
   'countryHistory',
@@ -3257,6 +3351,7 @@ const ON_DEMAND_KEYS = new Set([
   'tpsCallsAttended',
   'forecastProbabilityTrail',
   'forecastArchive',
+  'readoutDigest',
 ]);
 
 // Legacy broad empty-data exemptions. classifyKey uses this set in both the
@@ -3298,11 +3393,11 @@ const ACTIVATION_MARKERS = {
   regionalEnergyCreg: SEED_META.regionalEnergyCreg.activationKey,
   regionalEnergyUrsea: SEED_META.regionalEnergyUrsea.activationKey,
   regionalEnergyFuelwatch: SEED_META.regionalEnergyFuelwatch.activationKey,
-  regionalEnergySearg: SEED_META.regionalEnergySearg.activationKey,
   regionalEnergyOil111: SEED_META.regionalEnergyOil111.activationKey,
   regionalEnergyEms: SEED_META.regionalEnergyEms.activationKey,
   regionalEnergyNosbih: SEED_META.regionalEnergyNosbih.activationKey,
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
+  regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,
   orbitalSites: SEED_META.orbitalSites.activationKey,
@@ -3325,6 +3420,7 @@ const ACTIVATION_MARKERS = {
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
+  hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
   // Written by the PizzINT archive's Lua (scripts/shared/pizzint-history.cjs).
@@ -3332,6 +3428,7 @@ const ACTIVATION_MARKERS = {
   // Written with the first ok point (scripts/shared/air-traffic-history.cjs).
   airTrafficHistory: SEED_META.airTrafficHistory.activationKey,
   airTrafficHistoryWingbits: SEED_META.airTrafficHistoryWingbits.activationKey,
+  airTrafficDetector: SEED_META.airTrafficDetector.activationKey,
   riskScoresHistory: SEED_META.riskScoresHistory.activationKey,
   ciiStructuralPrior: SEED_META.ciiStructuralPrior.activationKey,
   ciiEconomicStress: SEED_META.ciiEconomicStress.activationKey,
@@ -3342,6 +3439,7 @@ const ACTIVATION_MARKERS = {
   // Written by scripts/seed-cbr-rates.mjs (CBR_ACTIVATION_KEY) in runSeed's
   // afterPublish hook, so it exists only once a real table has been published.
   cbrRates: 'seed-activated:economic:cbr-rates',
+  mediaFraming: SEED_META.mediaFraming.activationKey,
   // Written by scripts/seed-dtm-displacement.mjs in runSeed's afterPublish hook.
   dtmDisplacement: SEED_META.dtmDisplacement.activationKey,
   // Written by scripts/seed-idmc-idu-displacement.mjs in runSeed's afterPublish hook.
@@ -3411,6 +3509,7 @@ const ACTIVATION_MARKERS = {
   foodPricesOdepa: SEED_META.foodPricesOdepa.activationKey,
   foodPricesStatcan: SEED_META.foodPricesStatcan.activationKey,
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
+  foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
@@ -3437,8 +3536,10 @@ const ACTIVATION_MARKERS = {
   notamAirspace: SEED_META.notamAirspace.activationKey,
   notamNmsClosures: SEED_META.notamNmsClosures.activationKey,
   forecastCalibrationMap: SEED_META.forecastCalibrationMap.activationKey,
+  intelligenceFindings: SEED_META.intelligenceFindings.activationKey,
   forecastProbabilityTrail: SEED_META.forecastProbabilityTrail.activationKey,
   forecastArchive: SEED_META.forecastArchive.activationKey,
+  readoutDigest: SEED_META.readoutDigest.activationKey,
   marketAlertLedger: SEED_META.marketAlertLedger.activationKey,
   marketAlertScorecard: SEED_META.marketAlertScorecard.activationKey,
   supplyVulnerability: SEED_META.supplyVulnerability.activationKey,
@@ -3468,6 +3569,7 @@ const ACTIVATION_MARKERS = {
   // successfully publishes the version-1 canonical batch. The marker makes
   // first publication one-way: a later disappearance is strict forever.
   fredRatesSeeder: 'seed-activated:economic:fred-rates:v1',
+  investigationsIndex: SEED_META.investigationsIndex.activationKey,
 };
 
 // #6182 — the terminal failure class behind a partial market's counts.
@@ -3763,6 +3865,7 @@ const EMPTY_DATA_OK_KEYS = new Set([
   'forecastBets', // #5233 shadow bet-engine stream; absent before the cron ships it and empty on weeks the energy feed yields no bet — tolerate as STALE_SEED (warn), not EMPTY (crit).
   'forecastFunnel', // #5233 funnel guardrail is a new afterPublish side-write; before the first seed-forecasts run ships it the key is absent — tolerate as STALE_SEED (warn), not EMPTY (crit). Its producer never writes status:'error': a collapsed funnel is informational (#8990), so only freshness can degrade this check.
   'forecastCalibrationMap', // #7070 map; absent until the daily resolver first writes it, and seed-forecasts publishes raw while it is absent. A dead resolver still alarms through forecastResolutions/forecastScorecard.
+  'intelligenceFindings', // #11687: a tick with no finding publishes an empty list.
   'marketAlertLedger', 'marketAlertScorecard', // #8867: an empty ledger means no market alert has fired yet, and the scorecard then carries four zero rows; a dead seeder still alarms through the 30-minute seed-meta gate.
   'viarailLive', // unofficial optional VIA Rail live JSON (#6615); unconfigured / 404 is STALE_SEED then NOT_CONFIGURED, never EMPTY/crit
   // Venues closed or not yet reporting: the relay advances seed-meta only when
@@ -3829,6 +3932,7 @@ const MISSING_DATA_IS_FAILURE_KEYS = new Set([
 // Keys where a present payload with meta recordCount=0 is valid, but the data
 // key itself must still exist. Do not use this set in the missing-key branch.
 const ZERO_RECORD_DATA_OK_KEYS = new Set([
+  'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
   ...EMPTY_DATA_OK_KEYS,
@@ -3853,6 +3957,11 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   // activation marker exists.
   'torontoTfs',
   'torontoTps',
+  // seed-investigations runs with zeroIsValid and writes the index every tick.
+  // Shadow-only investigations are filtered out of the public index, so it is
+  // legitimately empty until one is promoted. A missing key still reads EMPTY,
+  // and a run with nothing scored inside the SLA still reads COVERAGE_DEGRADED.
+  'investigationsIndex',
   // The relay publishes the dark-ship envelope with zeroOk — zero dark ships
   // is a legitimate peaceful state, not a failed publish. A MISSING key still
   // reads EMPTY (absence is not peaceful).
@@ -5544,6 +5653,18 @@ function composeScorecardReadModelStatus(entry, raw, readError = false) {
   };
 }
 
+function composeInvestigationsIndexHealth(entry, rawMeta) {
+  if (!entry) return entry;
+  const meta = unwrapEnvelope(parseRedisValue(rawMeta)).data;
+  if (!meta || meta.noScoredWithinSla !== true) return entry;
+  if (entry.status !== 'OK' && entry.status !== 'COVERAGE_PARTIAL') return entry;
+  return {
+    ...entry,
+    status: 'COVERAGE_DEGRADED',
+    errorCode: 'no_scored_within_sla',
+  };
+}
+
 function parseHealthVerdictSnapshot(raw, now, { requireChecks = true, maxAgeMs = HEALTH_VERDICT_SNAPSHOT_TTL_MS } = {}) {
   if (typeof raw !== 'string') return null;
   const snapshot = parseRedisValue(raw);
@@ -7039,6 +7160,10 @@ export async function handleHealth(req, ctx, options = {}) {
   checks.ciiEconomicStress = composeCiiEconomicStressHealth(
     checks.ciiEconomicStress, economicResult?.result, Boolean(economicResult?.error), evaluationNow, containmentEvidenceByName,
   );
+  checks.investigationsIndex = composeInvestigationsIndexHealth(
+    checks.investigationsIndex,
+    keyMetaValues.get(SEED_META.investigationsIndex.key),
+  );
 
   // Now that every key has a status, claim (or read back) the one durable
   // deadline per STALE_CONTENT source and publish it. Only the claim half is
@@ -7378,6 +7503,7 @@ export const __testing__ = {
   composeChinaCoverageStatus,
   composeChinaDecisionSignalsStatus,
   composeScorecardReadModelStatus,
+  composeInvestigationsIndexHealth,
   healthVerdictRedisKey,
   parseHealthVerdictSnapshot,
   // U7 (Tier 3 parity test): exposed for tests/mcp-bootstrap-parity.test.mjs

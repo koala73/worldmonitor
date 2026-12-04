@@ -57,7 +57,6 @@ export const REFRESH_INTERVALS = {
   groceryBasket: 6 * 60 * 60 * 1000,
   fuelPrices: 6 * 60 * 60 * 1000,
   fx: 6 * 60 * 60 * 1000, // all three FX keys are daily seeds; 6h picks up the new bar without polling a static payload
-  openwatchAlerts: 5 * 60 * 1000, // local thresholds over feeds that already poll faster than this
 
   faoFoodPriceIndex: 24 * 60 * 60 * 1000, // monthly data; refresh daily is sufficient
   oilInventories: 5 * 60 * 1000, // EIA weekly + EU gas daily; 5min refresh
@@ -129,8 +128,6 @@ export const STORAGE_KEYS = {
   mapMode: 'worldmonitor-map-mode',          // 'flat' | 'globe'
   activeChannel: 'worldmonitor-active-channel',
   webcamPrefs: 'worldmonitor-webcam-prefs',
-  openWatchRules: 'worldmonitor-openwatch-rules',
-  openWatchEvents: 'worldmonitor-openwatch-events',
 } as const;
 
 export type MapModePreference = 'flat' | 'globe';

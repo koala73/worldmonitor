@@ -1,0 +1,145 @@
+{
+  "signUpEscape": {
+    "windowStartMs": 1796012460000,
+    "baselineAccounts": 1438,
+    "baselineDays": 14,
+    "killCaseFullDayAccounts": 1078,
+    "killCaseFullDays": 10,
+    "passCaseFullDayAccounts": 1182,
+    "passCaseFullDays": 10
+  },
+  "alertQuality": {
+    "windowStartMs": 1796083200000,
+    "windowEndMs": 1796688000000,
+    "rows": [
+      {
+        "ts": 1796169600000,
+        "publishedAt": 1796166000000,
+        "title": "Breaking headline one",
+        "source": "Reuters",
+        "variant": "full",
+        "importanceScore": 86,
+        "severity": "critical",
+        "stopped": null,
+        "sent": 15,
+        "sendFailed": 0,
+        "channelsFailed": 0,
+        "holdFailed": 0,
+        "repeat": 1,
+        "quietHours": 2,
+        "dedup": 0,
+        "held": 0,
+        "noChannelListed": 0,
+        "noChannelVerified": 0,
+        "freeSeverity": 0,
+        "freeEventType": 0,
+        "freeScope": 0,
+        "eventType": "rss_alert"
+      },
+      {
+        "ts": 1796256000000,
+        "publishedAt": 1796245200000,
+        "title": "Three-hour late headline",
+        "source": "AP",
+        "variant": "full",
+        "importanceScore": 82,
+        "severity": "high",
+        "stopped": null,
+        "sent": 5,
+        "sendFailed": 0,
+        "channelsFailed": 0,
+        "holdFailed": 0,
+        "repeat": 0,
+        "quietHours": 0,
+        "dedup": 1,
+        "held": 0,
+        "noChannelListed": 1,
+        "noChannelVerified": 0,
+        "freeSeverity": 0,
+        "freeEventType": 0,
+        "freeScope": 0,
+        "eventType": "rss_alert"
+      },
+      {
+        "ts": 1796342400000,
+        "publishedAt": 1796349600000,
+        "title": "Future skewed feed item",
+        "source": "BadClock",
+        "variant": "full",
+        "importanceScore": 80,
+        "severity": "high",
+        "stopped": null,
+        "sent": 2,
+        "sendFailed": 0,
+        "channelsFailed": 0,
+        "holdFailed": 0,
+        "repeat": 0,
+        "quietHours": 0,
+        "dedup": 0,
+        "held": 0,
+        "noChannelListed": 0,
+        "noChannelVerified": 0,
+        "freeSeverity": 0,
+        "freeEventType": 0,
+        "freeScope": 0,
+        "eventType": "rss_alert"
+      }
+    ]
+  },
+  "seoAnswerPages": {
+    "snapshotDate": "2026-12-08",
+    "previousDate": "2026-12-01",
+    "freezeDate": "2026-12-07",
+    "gsc": {
+      "indexation": {
+        "htmlPages": { "indexed": 412, "withIndexStatus": 430, "crawledNotIndexed": 18 }
+      },
+      "performance": {
+        "windows": [
+          {
+            "label": "28d",
+            "siteTotals": {
+              "status": "ok",
+              "all": { "clicks": 9200, "impressions": 210000 },
+              "nonBrand": { "clicks": 4100, "impressions": 130000 }
+            }
+          }
+        ]
+      },
+      "watchedPages": [
+        {
+          "label": "Global Conflicts Live",
+          "path": "/answers/global-conflicts",
+          "verdict": "PASS",
+          "coverageState": "Submitted and indexed",
+          "lastCrawlTime": "2026-12-07T10:00:00Z",
+          "windows": [{ "label": "28d", "impressions": 850, "clicks": 44 }]
+        }
+      ]
+    },
+    "answerrank": {
+      "status": "available",
+      "inputsDigest": "sha256:v24-digest",
+      "overall": { "mentions": 64, "answers": 360, "citations": 38, "webAnswers": 210 },
+      "comparison": { "verdict": "improved", "previousDate": "2026-12-01" },
+      "byQuestion": [
+        { "id": "t19", "query": "Global conflict tracker", "answers": 5, "mentions": 3, "topPicks": 2 },
+        { "id": "t20", "query": "Live oil chokepoint risk", "answers": 5, "mentions": 2, "topPicks": 1 },
+        { "id": "t21", "query": "Strait of Hormuz tracker", "answers": 5, "mentions": 1, "topPicks": 0 },
+        { "id": "t22", "query": "Real-time earthquake map", "answers": 5, "mentions": 0, "topPicks": 0 },
+        { "id": "t23", "query": "Active cyber threat map", "answers": 5, "mentions": 1, "topPicks": 0 },
+        { "id": "t24", "query": "How many wars are happening right now", "answers": 5, "mentions": 2, "topPicks": 1 }
+      ]
+    },
+    "umami": {
+      "referrers": {
+        "referrerFamilies": {
+          "chatgpt": { "availability": "available", "visitorDays": 120 },
+          "perplexity": { "availability": "available", "visitorDays": 48 },
+          "claude": { "availability": "available", "visitorDays": 22 },
+          "other_ai_search": { "availability": "available", "visitorDays": 14 }
+        }
+      }
+    }
+  }
+}

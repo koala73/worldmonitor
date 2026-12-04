@@ -44,7 +44,7 @@ export class RenewableEnergyPanel extends Panel {
         padding: '24px 16px',
         color: 'var(--text-dim)',
         textAlign: 'center',
-        fontSize: 'calc(13px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))',
       });
       empty.textContent = 'No renewable energy data available';
       this.content.appendChild(empty);
@@ -118,7 +118,7 @@ export class RenewableEnergyPanel extends Panel {
     const arc = d3.arc()
       .innerRadius(innerRadius)
       .outerRadius(outerRadius)
-      .cornerRadius(4)
+      .cornerRadius(0)
       .startAngle(0);
 
     // Background arc (full circle) -- theme-aware track color
@@ -150,8 +150,8 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '-0.15em')
       .attr('fill', getCSSColor('--text'))
-      .style('font-size', 'calc(22px * var(--wm-panel-effective-scale, 1))')
-      .attr('font-weight', '700')
+      .style('font-size', 'calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1))')
+      .style('font-weight', 'var(--fw-numeral)')
       .text(`${percentage.toFixed(1)}%`);
 
     // Center text: "Renewable" label
@@ -161,7 +161,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '1.4em')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(10px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text('Renewable');
 
     // Data year label below gauge
@@ -169,7 +169,7 @@ export class RenewableEnergyPanel extends Panel {
     yearLabel.className = 'gauge-year';
     Object.assign(yearLabel.style, {
       textAlign: 'center',
-      fontSize: 'calc(10px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
       marginTop: '4px',
     });
@@ -263,7 +263,7 @@ export class RenewableEnergyPanel extends Panel {
       const nameSpan = document.createElement('span');
       nameSpan.className = 'region-name';
       Object.assign(nameSpan.style, {
-        fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
         color: 'var(--text-dim)',
         minWidth: '120px',
         flexShrink: '0',
@@ -277,7 +277,7 @@ export class RenewableEnergyPanel extends Panel {
         flex: '1',
         height: '8px',
         background: 'var(--bg-secondary)',
-        borderRadius: '4px',
+        borderRadius: '0',
         overflow: 'hidden',
       });
 
@@ -293,7 +293,7 @@ export class RenewableEnergyPanel extends Panel {
         height: '100%',
         background: getCSSColor('--green'),
         opacity: String(opacity),
-        borderRadius: '4px',
+        borderRadius: '0',
         transition: 'width 0.6s ease-out',
       });
       barContainer.appendChild(bar);
@@ -302,8 +302,8 @@ export class RenewableEnergyPanel extends Panel {
       const valueSpan = document.createElement('span');
       valueSpan.className = 'region-value';
       Object.assign(valueSpan.style, {
-        fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
-        fontWeight: '600',
+        fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
+        fontWeight: 'var(--fw-strong)',
         color: 'var(--text)',
         minWidth: '42px',
         textAlign: 'right',
@@ -481,7 +481,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('y', innerHeight + 12)
       .attr('text-anchor', 'start')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text(String(firstYear));
 
     g.append('text')
@@ -489,7 +489,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('y', innerHeight + 12)
       .attr('text-anchor', 'end')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text(String(lastYear));
 
     // Compact inline legend below chart

@@ -645,3 +645,13 @@ it('documents the OFAC location risk boundary in both methodology pages', () => 
     assert.ok(readFileSync(path, 'utf8').includes('Sanctions counts use OFAC location-based country evidence only; nationality-only features are not counted, and SEMA regulation targets are shown separately and do not feed risk scores.'), path);
   }
 });
+
+it('reads an OFAC date whose day or month does not exist as missing instead of rolling it forward', () => {
+  assert.equal(typeof ctx.ofacDateEpoch, 'function', 'ofacDateEpoch is defined before fetchSource');
+  assert.equal(ctx.ofacDateEpoch(2024, 2, 29), Date.UTC(2024, 1, 29));
+  assert.equal(ctx.ofacDateEpoch(2026, 0, 0), Date.UTC(2026, 0, 1), 'a missing month or day still means the first');
+  assert.equal(ctx.ofacDateEpoch(0, 5, 5), 0);
+  for (const [y, m, d] of [[2026, 2, 30], [2025, 2, 29], [2026, 4, 31], [2026, 13, 1]]) {
+    assert.equal(ctx.ofacDateEpoch(y, m, d), 0, `${y}-${m}-${d}`);
+  }
+});

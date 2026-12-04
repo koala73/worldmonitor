@@ -32,8 +32,8 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
-const NEWS_CATALOG = resolve(ROOT, 'shared/news-catalog.json');
-const SOURCE_TIERS = resolve(ROOT, 'shared/source-tiers.json');
+const NEWS_CATALOG = resolve(ROOT, 'scripts/shared/news-catalog.json');
+const SOURCE_TIERS = resolve(ROOT, 'scripts/shared/source-tiers.json');
 
 /**
  * Hosts that carry someone else's journalism. Two labels sharing one of these
@@ -44,7 +44,10 @@ const NON_PUBLISHER_HOSTS = new Set([
   'news.google.com',
   'feeds.feedburner.com',
   'feedburner.com',
+  'feeds.content.dowjones.io',
   'feeds.megaphone.fm',
+  'feeds.simplecast.com',
+  'rss.libsyn.com',
   'rss.app',
   'mshibanami.github.io',
 ]);

@@ -1,5 +1,6 @@
 import { SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_RENEW_SCRIPT } from '../../scripts/_seed-utils.mjs';
 import { RSS_FEED_RENEW_SCRIPT } from '../../shared/rss-feed-renew-script.mjs';
+import { isLimiterCommand } from './upstash-limiter-wire.mjs';
 
 export interface FakeRedisSortedSetEntry {
   member: string;
@@ -249,6 +250,15 @@ export function createRedisFetch(
           return { result: next };
         }
 
+        if (isLimiterCommand(command)) {
+          // EVALSHA on Upstash hosts, EVAL of the full script elsewhere (this
+          // fake's host included). Mirrors the Upstash rate-limit Lua response
+          // shape enough for gateway policy tests: [remaining, limit].
+          const numericArgs = args.map(Number).filter((value) => Number.isFinite(value));
+          const limit = numericArgs.length > 0 ? Math.max(...numericArgs) : 600;
+          return { result: [Math.max(0, limit - 1), limit] };
+        }
+
         if (normalizedVerb === 'EVAL') {
           const keyCount = Number(command[2] ?? 0);
           const script = String(command[1] ?? '');
@@ -298,14 +308,6 @@ export function createRedisFetch(
             writeValue(keys[index]!, values[index]!, ttls[index]!);
           }
           return { result: keyCount };
-        }
-
-        if (normalizedVerb === 'EVALSHA' || normalizedVerb === 'EVALSHA_RO') {
-          const numericArgs = args.map(Number).filter((value) => Number.isFinite(value));
-          const limit = numericArgs.length > 0 ? Math.max(...numericArgs) : 600;
-          // Mirrors the Upstash rate-limit Lua response shape enough for gateway
-          // policy tests: [remaining, reset_at_ms].
-          return { result: [Math.max(0, limit - 1), limit] };
         }
 
         if (normalizedVerb === 'EXISTS') {

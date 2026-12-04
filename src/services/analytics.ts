@@ -12,7 +12,8 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
-import { getClerkUserCreatedAt } from './clerk';
+import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
+import { createSignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { DODO_PRODUCT_IDS } from '@/config/product-ids.generated';
 import type { McpAgentClientId } from '@/config/mcp-agent-clients';
 import { SITE_VARIANT, isSiteVariant } from '@/config/variant';
@@ -33,7 +34,8 @@ import {
   getContentAttributionForAnalytics,
   withContentAttribution,
 } from '../../shared/content-attribution';
-import { MISSION_PRESET_IDS } from '../../shared/mission-domain';
+import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
+import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
 import {
   isCheckoutSurface,
@@ -246,8 +248,10 @@ const EVENTS = {
   'widget-ai-open': true,
   'widget-ai-generate': true,
   'widget-ai-success': true,
-  // WM Analyst dashboard control
+  // WM Analyst dashboard control & usage (#11508)
   'analyst-control-action': true,
+  'analyst-question-sent': true,
+  'analyst-entry-click': true,
   // MCP
   'mcp-connect-attempt': true,
   'mcp-connect-success': true,
@@ -273,15 +277,29 @@ const EVENTS = {
   'sign-up-started': true,
   'sign-up-resumed': true,
   'sign-up-resume-dismissed': true,
+  // "New here? Create an account" on Clerk's sign-in code card (#11510):
+  // shown once per sign-in attempt, clicked, and completed when the account
+  // that signs in next was created after the click. `surface` is dashboard |
+  // pro-page: where the card was shown or clicked, and for completed, where
+  // the click happened. /pro sends the same names via its tracker.
+  'sign-up-escape-shown': true,
+  'sign-up-escape-clicked': true,
+  'sign-up-escape-completed': true,
   'gate-hit': true,
   'panel-gate-click': true,
   // Free-user Pro strip call to action. Views are gate-hit feature=pro-banner;
   // clicks / views is the strip's click-through. `state` is upgrade | lapsed.
   'pro-banner-click': true,
-  // Conversion funnel (#4931) — pageview → gate-hit → checkout-start →
+  // Conversion funnel (#4931, #11507) — pageview → gate-hit → checkout-start →
+  // checkout-chooser-shown → checkout-auth-choice → checkout-auth-shown →
   // checkout-success is the end-to-end funnel; the /pro page fires its own
-  // checkout-start via the raw tracker (separate build, same event name).
+  // events via the raw tracker (separate build, same event names).
   'checkout-start': true,
+  'checkout-chooser-shown': true,
+  'checkout-auth-choice': true,
+  'checkout-auth-shown': true,
+  'checkout-auth-dismissed': true,
+  'checkout-auth-open-failed': true,
   'checkout-success': true,
   'checkout-failed': true,
   'content-handoff': true,
@@ -339,6 +357,7 @@ const EVENTS = {
   // here from Release 0 so dashboards can be built before Release 1 emits
   // them; their emission sites land with the preview component.
   'mission-picker-shown': true,
+  'mission-picker-dismissed': true,
   'mission-selected': true,
   'panel-viewed': true,
   'pro-preview-viewed': true,
@@ -760,7 +779,16 @@ export function trackContentHandoff(): void {
   track('content-handoff', getContentAttributionAnalyticsFields(attribution));
 }
 
+/**
+ * Self-hosted builds set VITE_ANALYTICS_ENABLED=false to keep the Umami
+ * script off the page (#11477). Read per call so tests can stub the env.
+ */
+function isAnalyticsBuildEnabled(): boolean {
+  return typeof import.meta.env === 'undefined' || import.meta.env.VITE_ANALYTICS_ENABLED !== 'false';
+}
+
 export function initAnalytics(): void {
+  if (!isAnalyticsBuildEnabled()) return;
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;
   umamiLoadScheduled = true;
   scheduleAfterFirstPaint(loadUmamiScript, 3000);
@@ -820,12 +848,14 @@ function _syncIdentity(): void {
  */
 export function initAuthAnalytics(): void {
   if (_unsubAuth) return;
+  registerSignInEscapeFunnel({ shown: trackSignUpEscapeShown, clicked: trackSignUpEscapeClicked });
 
   _unsubAuth = subscribeAuthState((state) => {
     const prevUserId = _lastAuth?.user?.id ?? null;
     const nextUserId = state.user?.id ?? null;
     if (prevUserId !== nextUserId) {
       _lastSub = null;
+      if (nextUserId !== null) trackSignUpEscapeSignedIn(getClerkUserCreatedAt());
       // Detect a genuine sign-UP (not a sign-in). Null→non-null id transition
       // plus a createdAt within FRESH_SIGNUP_WINDOW_MS of now means Clerk
       // just created this account. Firing trackSignUp on the button click
@@ -918,11 +948,144 @@ export function consumeSignUpResumed(): boolean {
   return resumed;
 }
 
-export function trackAnalystControlAction(actionType: string, status: string, reason?: string): void {
+const signUpEscapeFunnel = createSignUpEscapeFunnel({
+  surface: 'dashboard',
+  track: (event, data) => track(event, data),
+  // track() only queues in memory until the Umami script loads; keep the
+  // marker until then so an unload cannot drop the completion.
+  canDeliver: () => typeof window !== 'undefined' && Boolean(window.umami),
+});
+
+export function trackSignUpEscapeShown(signInAttemptId: string | null): void {
+  signUpEscapeFunnel.shown(signInAttemptId);
+}
+
+export function trackSignUpEscapeClicked(): void {
+  signUpEscapeFunnel.clicked();
+}
+
+export function trackSignUpEscapeSignedIn(createdAtMs: number | null): void {
+  signUpEscapeFunnel.signedIn(createdAtMs);
+}
+
+export const ANALYST_TIER_BUCKETS = [
+  'pro',
+  'business',
+  'enterprise',
+  'api_key',
+  'self_host',
+  'free',
+  'anonymous',
+  'unknown',
+] as const;
+
+export type AnalystTierBucket = (typeof ANALYST_TIER_BUCKETS)[number];
+
+const ANALYST_TIER_SET: ReadonlySet<string> = new Set(ANALYST_TIER_BUCKETS);
+
+export const ANALYST_ENTRY_SURFACES = [
+  'floating-hud',
+  'mobile-strip',
+  'command-palette',
+  'activation',
+] as const;
+
+export type AnalystEntrySurface = (typeof ANALYST_ENTRY_SURFACES)[number];
+
+const ANALYST_ENTRY_SURFACE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_SURFACES);
+
+export const ANALYST_ENTRY_ANGLES = [
+  'open',
+  'situation',
+  'risks',
+  'markets',
+  'conflicts',
+  'energy',
+  'tech',
+  'macro',
+  'positive',
+] as const;
+
+export type AnalystEntryAngle = (typeof ANALYST_ENTRY_ANGLES)[number];
+
+const ANALYST_ENTRY_ANGLE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_ANGLES);
+
+/**
+ * Map the current account's plan/grant into a closed-vocabulary tier bucket
+ * for WM Analyst telemetry (#11508). Never accepts or derives from prompt text
+ * (#5741).
+ */
+export function bucketAnalystTier(input: {
+  planKey?: string | null;
+  accessGrant?: string | null;
+  hasUser?: boolean;
+}): AnalystTierBucket {
+  if (input.accessGrant !== 'none') {
+    const normalizedPlan = typeof input.planKey === 'string' ? input.planKey.trim().toLowerCase() : '';
+    if (normalizedPlan) {
+      if (normalizedPlan.includes('enterprise')) return 'enterprise';
+      if (normalizedPlan.includes('business')) return 'business';
+      if (normalizedPlan.includes('pro') || normalizedPlan.includes('starter') || normalizedPlan.includes('plus')) {
+        return 'pro';
+      }
+    }
+  }
+  switch (input.accessGrant) {
+    case 'api_key':
+      return 'api_key';
+    case 'self_host_key':
+      return 'self_host';
+    case 'pro_user':
+    case 'auth_role':
+      return 'pro';
+    default:
+      break;
+  }
+  if (typeof input.hasUser === 'boolean') {
+    return input.hasUser ? 'free' : 'anonymous';
+  }
+  return 'unknown';
+}
+
+export function trackAnalystQuestionSent(tier: AnalystTierBucket | string): void {
+  const safeTier: AnalystTierBucket = ANALYST_TIER_SET.has(tier) ? (tier as AnalystTierBucket) : 'unknown';
+  track('analyst-question-sent', { tier: safeTier });
+}
+
+export function trackAnalystEntryClick(props: {
+  surface: AnalystEntrySurface | string;
+  angle: AnalystEntryAngle | string;
+  tier: AnalystTierBucket | string;
+}): void {
+  const surface: AnalystEntrySurface = ANALYST_ENTRY_SURFACE_SET.has(props.surface)
+    ? (props.surface as AnalystEntrySurface)
+    : 'floating-hud';
+  const angle: AnalystEntryAngle = ANALYST_ENTRY_ANGLE_SET.has(props.angle)
+    ? (props.angle as AnalystEntryAngle)
+    : 'open';
+  const tier: AnalystTierBucket = ANALYST_TIER_SET.has(props.tier)
+    ? (props.tier as AnalystTierBucket)
+    : 'unknown';
+  track('analyst-entry-click', { surface, angle, tier });
+}
+
+/**
+ * Record WM Analyst dashboard-control lifecycle outcomes.
+ * Closed-vocabulary status values support post-release quality metrics:
+ *   - Undo rate: `undone` / (`applied` where tier === 'auto_undo')
+ *   - Confirm/handoff CTR: (`confirmed` + `applied` where tier !== 'auto_undo') / `proposed`
+ */
+export function trackAnalystControlAction(
+  actionType: string,
+  status: string,
+  reason?: string,
+  tier?: string,
+): void {
   track('analyst-control-action', {
     actionType,
     status,
     ...(reason ? { reason } : {}),
+    ...(tier ? { tier } : {}),
   });
 }
 
@@ -1580,28 +1743,11 @@ export function trackEvent(_name: string, _props?: Record<string, unknown>): voi
 // Mission conversion funnel (ONBOARDING_STRATEGY.md, plan 2026-08-30-001)
 // ---------------------------------------------------------------------------
 
-/**
- * Keep 768 in sync with MOBILE_BREAKPOINT_PX in src/utils/index.ts (and the
- * matching media query noted in src/styles/main.css). Duplicated literally
- * rather than imported so the analytics module graph stays free of the utils
- * barrel, which is not safely importable under node for tests.
- */
-const MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = 768;
-
 function analyticsDeviceClass(): 'mobile' | 'desktop' {
   if (typeof window === 'undefined') return 'desktop';
-  return window.innerWidth <= MISSION_FUNNEL_MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  return window.innerWidth <= MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
 }
 
-/**
- * Mission-id vocabulary and storage key, duplicated literally from
- * src/services/mission-presets.ts and pinned against it by
- * tests/mission-funnel-events.test.mts. Importing mission-presets here would
- * drag config/panels' side-effectful chain (runtime-config registers window
- * listeners at import) into the analytics module graph — the same reason
- * KNOWN_PRODUCT_IDS is a separate generated module (#5165).
- */
-const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
 const KNOWN_MISSION_IDS = new Set<string>(MISSION_PRESET_IDS);
 
 /** Unknown mission ids collapse to 'unknown' — closed vocabulary, like productId. */
@@ -1694,12 +1840,21 @@ export function trackPanelView(panelId: string): void {
 }
 
 export type MissionPickerTrigger = 'auto' | 'manual' | 'agent';
+export type MissionPickerDismissReason = 'close' | 'escape' | 'outside' | 'keep-default';
 
 export function trackMissionPickerShown(
   trigger: MissionPickerTrigger,
   surface: 'desktop' | 'mobile',
 ): void {
   track('mission-picker-shown', { trigger, surface, ...missionFunnelFields() });
+}
+
+export function trackMissionPickerDismissed(
+  trigger: MissionPickerTrigger,
+  surface: 'desktop' | 'mobile',
+  reason: MissionPickerDismissReason,
+): void {
+  track('mission-picker-dismissed', { trigger, surface, reason, ...missionFunnelFields() });
 }
 
 /** `source: 'agent'` marks WebMCP-applied presets so the human funnel can be read clean. */

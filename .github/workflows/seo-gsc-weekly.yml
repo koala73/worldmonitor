@@ -86,7 +86,7 @@ jobs:
       contents: read
     if: ${{ (needs.guard.outputs.enabled == 'true') && (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 105
     outputs:
       date: ${{ steps.plan.outputs.date }}
       state: ${{ steps.done.outputs.state || steps.plan.outputs.state }}
@@ -149,8 +149,8 @@ jobs:
           "$RUNNER_TEMP/answerrank-bin" --help > /dev/null
       - name: Collect the AI-answer snapshot
         if: steps.plan.outputs.state == 'run'
-        # About 200 model calls at concurrency 1: roughly 30 minutes and $8.
-        timeout-minutes: 50
+        # About 360 model calls (24 questions x 5 variants x 3 reps) at concurrency 1: roughly 55 minutes and $14.
+        timeout-minutes: 90
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

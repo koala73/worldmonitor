@@ -13,11 +13,11 @@ export const THREAT_LEVEL_LABELS: Record<TimelineThreatLevel, string> = {
 };
 
 export const THREAT_LEVEL_COLORS: Record<TimelineThreatLevel, string> = {
-  critical: '#ef4444',
-  high: '#f97316',
-  medium: '#eab308',
-  low: '#38bdf8',
-  info: '#94a3b8',
+  critical: 'var(--threat-critical)',
+  high: 'var(--threat-high)',
+  medium: 'var(--threat-medium)',
+  low: 'var(--semantic-low)',
+  info: 'var(--text-muted)',
 };
 
 const SEVERITY_RANK: Record<TimelineThreatLevel, number> = {

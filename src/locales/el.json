@@ -415,7 +415,9 @@
     "panelCatCommodityEcon": "Οικονομία & Εμπόριο",
     "panelCatHappyNews": "Καλές Ειδήσεις",
     "panelCatHappyPlanet": "Πλανήτης & Δωρεές",
-    "embed": "Ενσωμάτωση"
+    "embed": "Ενσωμάτωση",
+    "searchPlaceholder": "Αναζήτηση χώρας, θέματος, συμβόλου, πίνακα…",
+    "searchMobilePlaceholder": "Αναζήτηση χώρας, θέματος…"
   },
   "panels": {
     "liveNews": "Ζωντανές Ειδήσεις",
@@ -458,6 +460,7 @@
     "etfFlows": "Ροές κεφαλαίων Bitcoin",
     "stablecoins": "Stablecoins",
     "deduction": "Εκτίμηση κατάστασης",
+    "mediaPerspective": "Οπτική των μέσων ενημέρωσης",
     "ucdpEvents": "Συγκρούσεις UCDP",
     "giving": "Παγκόσμιες Δωρεές",
     "displacement": "Πρόσφυγες και εκτοπισμός",
@@ -528,8 +531,7 @@
     "fx": "Ισοτιμίες συναλλάγματος",
     "ukmtoIncidents": "Συμβάντα UKMTO",
     "reservoirLevels": "Στρατηγικές στάθμες υδάτων",
-    "gridDisruptionClock": "Χρονόμετρο διακοπών ρεύματος στις πολιτείες των ΗΠΑ",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "Χρονόμετρο διακοπών ρεύματος στις πολιτείες των ΗΠΑ"
   },
   "commands": {
     "prefixes": {
@@ -678,7 +680,12 @@
       "flightNotFound": "Δεν βρέθηκε ζωντανή θέση για {{callsign}}",
       "addPanel": "Προσθήκη",
       "sentAlerts": "Ειδοποιήσεις που σας στάλθησαν",
-      "sentAlertTime": "Στάλθη {{time}}"
+      "sentAlertTime": "Στάλθη {{time}}",
+      "trySearching": "Δοκιμάστε αναζήτηση",
+      "searchAllIntel": "Αναζήτηση σε όλα τα δεδομένα",
+      "countryBrief": "Επισκόπηση χώρας",
+      "oilEnergy": "Πετρέλαιο και ενέργεια",
+      "popularSearches": "Δημοφιλείς αναζητήσεις"
     },
     "signal": {
       "title": "ΕΥΡΗΜΑ ΠΛΗΡΟΦΟΡΙΩΝ",
@@ -1288,7 +1295,15 @@
         "conflict": "Ζώνη Σύγκρουσης",
         "diseaseAlert": "Προειδοποίηση Νόσου",
         "diseaseWarning": "Προειδοποίηση Νόσου",
-        "diseaseWatch": "Παρακολούθηση Νόσου"
+        "diseaseWatch": "Παρακολούθηση Νόσου",
+        "resilienceVeryLow": "Ανθεκτικότητα: Πολύ χαμηλή",
+        "resilienceLow": "Ανθεκτικότητα: Χαμηλή",
+        "resilienceModerate": "Ανθεκτικότητα: Μέτρια",
+        "resilienceHigh": "Ανθεκτικότητα: Υψηλή",
+        "resilienceVeryHigh": "Ανθεκτικότητα: Πολύ υψηλή",
+        "breakthrough": "Σημαντική πρόοδος",
+        "happyCountry": "Ευτυχισμένη χώρα",
+        "instabilityScale": "Κλίμακα αστάθειας"
       },
       "layerGuide": "Οδηγός Επιπέδων",
       "layerWarningTitle": "Σημείωση απόδοσης",
@@ -1360,7 +1375,20 @@
         "canadaAlerts": "Ειδοποιήσεις Καναδά",
         "notamAirspace": "Περιορισμοί Εναέριου Χώρου NOTAM",
         "no2Activity": "Βιομηχανική δραστηριότητα",
-        "reservoirLevels": "Στάθμες υδάτων"
+        "reservoirLevels": "Στάθμες υδάτων",
+        "radiationWatch": "Παρακολούθηση ακτινοβολίας",
+        "aircraftEmergencies": "Έκτακτα περιστατικά αεροσκαφών",
+        "resilienceScore": "Ανθεκτικότητα χώρας",
+        "sanctions": "Κυρώσεις",
+        "miningSites": "Ορυχεία",
+        "processingPlants": "Εγκαταστάσεις επεξεργασίας",
+        "commodityPorts": "Λιμάνια εμπορευμάτων",
+        "webcams": "Ζωντανές κάμερες",
+        "diseaseOutbreaks": "Εξάρσεις νοσημάτων",
+        "storageFacilities": "Εγκαταστάσεις αποθήκευσης",
+        "fuelShortages": "Έλλειψη καυσίμων",
+        "liveTankers": "Ζωντανές θέσεις δεξαμενόπλοιων",
+        "hormuzBypass": "Παράκαμψη Ορμούζ STS"
       },
       "tooltip": {
         "earthquake": "Σεισμός",
@@ -1394,7 +1422,87 @@
         "lastMonth": "τον προηγούμενο μήνα",
         "sourceUnhcrOdp": "Πηγή: Πύλη Επιχειρησιακών Δεδομένων της Ύπατης Αρμοστείας",
         "displaced": "εκτοπισμένοι",
-        "sourceIdmc": "Πηγή: IDMC"
+        "sourceIdmc": "Πηγή: IDMC",
+        "forecastTrack": "Πρόβλεψη τροχιάς",
+        "pastTrack": "Παρελθούσα τροχιά",
+        "forecastCone": "Κώνος πρόβλεψης αβεβαιότητας",
+        "notObservedFootprint": "Δεν είναι παρατηρημένο αποτύπωμα καταιγίδας",
+        "imdCyclone": "Κυκλώνας IMD",
+        "forecastWindRadii": "Πρόβλεψη ακτίνας ανέμων {{threshold}} kt",
+        "imdSource": "Ινδικό Μετεωρολογικό Τμήμα · δεν είναι παρατηρημένο αποτύπωμα",
+        "vsBaseline": "{{delta}} σε σχέση με την αναφορά",
+        "notamClosure": "ΚΛΕΙΣΙΜΟ NOTAM",
+        "noNo2Region": "Καμία περιοχή δραστηριότητας NO2",
+        "plantTypes": {
+          "smelter": "Χυτήριο",
+          "refinery": "Διυλιστήριο",
+          "separation": "Εγκατάσταση διαχωρισμού",
+          "processing": "Εγκατάσταση επεξεργασίας"
+        },
+        "gpsJamming": "Παρεμβολές GPS",
+        "trafficAnomaly": "Ανωμαλία κυκλοφορίας",
+        "positiveEvent": "Θετικό γεγονός",
+        "happiness": "Ευτυχία",
+        "noCiiData": "Δεν υπάρχουν δεδομένα αστάθειας χώρας",
+        "noResilienceData": "Δεν υπάρχουν δεδομένα ανθεκτικότητας",
+        "insufficientData": "Ανεπαρκή δεδομένα",
+        "lowConfidence": "Χαμηλή αξιοπιστία",
+        "outsideHeadlineRanking": "Εκτός κύριας κατάταξης",
+        "visualBand": "Οπτικό επίπεδο",
+        "apiLevel": "Επίπεδο API",
+        "renewable": "Ανανεώσιμη",
+        "resolution": "Ανάλυση",
+        "webcam": "Κάμερα",
+        "parties": "Πλευρές",
+        "casualties": "Απώλειες",
+        "escalation": "Κλιμάκωση: {{score}}/5",
+        "usniInPort": "στο λιμάνι, κατά USNI",
+        "usniApprox": "κατά προσέγγιση, κατά USNI",
+        "activity": "Δραστηριότητα",
+        "ddosTarget": "Στόχος DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} της κίνησης επιθέσεων",
+        "wildfire": "Δασική πυρκαγιά",
+        "fire": "Πυρκαγιά",
+        "brightness": "Φωτεινότητα",
+        "versus": "{{a}} εναντίον {{b}}",
+        "displacement": "Εκτοπισμός",
+        "refugees": "Πρόσφυγες",
+        "level": "Επίπεδο",
+        "launchFrequency": "Συχνότητα εκτόξευσης",
+        "avgDelay": "μέσ. {{minutes}} λεπτά",
+        "noUcdpData": "Δεν βρέθηκαν δεδομένα UCDP.",
+        "historyLoadFailed": "Δεν ήταν δυνατή η φόρτωση του ιστορικού.",
+        "namedFinancialCenter": "Χρηματοπιστωτικό κέντρο {{name}}",
+        "basesCount_one": "{{value}} βάση",
+        "basesCount_other": "{{value}} βάσεις",
+        "cases_one": "{{value}} περίπτωση",
+        "cases_other": "{{value}} περιπτώσεις",
+        "sourcesReporting_one": "{{value}} πηγή αναφέρει",
+        "sourcesReporting_other": "{{value}} πηγές αναφέρουν",
+        "webcamsCount_one": "{{value}} κάμερα",
+        "webcamsCount_other": "{{value}} κάμερες",
+        "conflictEventsCount_one": "{{value}} συγκρουσιακό γεγονός",
+        "conflictEventsCount_other": "{{value}} συγκρουσιακά γεγονότα",
+        "fatalitiesCount_one": "{{value}} νεκρός",
+        "fatalitiesCount_other": "{{value}} νεκροί",
+        "climateTypes": {
+          "warm": "Θερμή ανωμαλία",
+          "cold": "Ψυχρή ανωμαλία",
+          "wet": "Υγρή ανωμαλία",
+          "dry": "Ξηρή ανωμαλία",
+          "mixed": "Μικτή ανωμαλία"
+        },
+        "renewableTypes": {
+          "solar": "Ηλιακή",
+          "wind": "Αιολική",
+          "hydro": "Υδροηλεκτρική",
+          "geothermal": "Γεωθερμική"
+        },
+        "recoveryStatus": {
+          "recovered": "Ανέκαμψε",
+          "recovering": "Ανάκαμψη σε εξέλιξη",
+          "stabilized": "Σταθεροποιήθηκε"
+        }
       },
       "layerHelp": {
         "title": "Οδηγός Επιπέδων Χάρτη",
@@ -1497,6 +1605,70 @@
         "exitShort": "Έξοδος",
         "reset": "Επαναφορά μέτρησης",
         "exit": "Έξοδος από μέτρηση"
+      },
+      "explainLayer": "Επεξήγηση επιπέδου {{layer}}",
+      "timeRange": "Χρονικό εύρος",
+      "markerBudget": "{{shown}}/{{total}} δείκτες",
+      "markerBudgetHint": "Εμφανίζονται {{shown}} από {{total}} δείκτες — οι πιο σημαντικοί και όσοι βρίσκονται πλησιέστερα στην τρέχουσα προβολή. Ο χάρτης περιορίζει τους δείκτες ανά επίπεδο ώστε η αλληλεπίδραση να παραμένει γρήγορη. Μετακινήστε τον χάρτη ή κάντε ζουμ για να εμφανιστούν άλλοι.",
+      "webcamMarker": "Δείκτης",
+      "webcamModeToggle": "Εναλλαγή στυλ δείκτη κάμερας",
+      "webcamIconMode": "λειτουργία εικονιδίου",
+      "webcamEmojiMode": "λειτουργία emoji",
+      "webcam": {
+        "openOnWindy": "Άνοιγμα στο Windy ↗",
+        "poweredByWindy": "Με την υποστήριξη του Windy",
+        "previewUnavailable": "Προεπισκόπηση μη διαθέσιμη",
+        "loadingPreview": "Φόρτωση προεπισκόπησης…",
+        "loadingList": "Φόρτωση λίστας…",
+        "listFailed": "Αποτυχία φόρτωσης λίστας κάμερας",
+        "countLoading_one": "{{value}} κάμερα — φόρτωση…",
+        "countLoading_other": "{{value}} κάμερες — φόρτωση…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Εναέριος χώρος κλειστός",
+          "tfr": "Προσωρινή απαγόρευση πτήσης",
+          "prohibited": "Απαγορευμένη περιοχή",
+          "restricted": "Περιοχή με περιορισμούς",
+          "danger": "Περιοχή κινδύνου",
+          "military": "Στρατιωτική περιοχή επιχειρήσεων",
+          "reserved": "Κράτηση εναέριου χώρου",
+          "overflight": "Περιορισμός υπερπτήσης"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft πάνω από το έδαφος",
+        "anyAltitude": "Οποιοδήποτε ύψος",
+        "andHigher": "{{from}} και υψηλότερα",
+        "upTo": "Έως {{to}}",
+        "groundTo": "Έδαφος έως {{to}}",
+        "range": "{{from}} έως {{to}}",
+        "at": "Στο {{at}}",
+        "startsToday": "Ξεκινά σήμερα στις {{time}}",
+        "startsOn": "Ξεκινά {{date}}, {{time}}",
+        "permanent": "Μόνιμο",
+        "todayAt": "σήμερα στις {{time}}",
+        "setTimesUntil": "Σε καθορισμένες ώρες έως {{until}}",
+        "until": "Έως {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Ενισχύεται",
+          "weakening": "Εξασθενεί",
+          "unchanged": "Αμετάβλητο",
+          "pending": "Αναφορά βάσης σε αναμονή",
+          "excluded": "Χωρίς ανάγνωση"
+        },
+        "exclusions": {
+          "requestFailed": "Το αίτημα πηγής απέτυχε",
+          "baselineBackfillPending": "Συμπλήρωση βάσης σε αναμονή",
+          "insufficientValidDays": "Ανεπαρκείς έγκυρες μέρες",
+          "insufficientBaselineYears": "Ανεπαρκή χρόνια βάσης"
+        },
+        "vsPriorYears": "{{state}} {{change}} σε σχέση με προηγούμενα χρόνια",
+        "industrialCluster": "Βιομηχανική συστάδα",
+        "country": "Χώρα",
+        "kindLine": "{{kind}} · Δραστηριότητα NO2",
+        "window": "{{start}} έως {{end}} · {{days}} έγκυρες μέρες"
       }
     },
     "cii": {
@@ -2082,10 +2254,8 @@
       "closePanel": "Κλείσιμο πίνακα",
       "collapsePanel": "Σύμπτυξη πίνακα",
       "expandPanel": "Ανάπτυξη πίνακα",
-      "addPanel": "Προσθήκη πίνακα"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Οι ετικέτες χάρτη εμφανίζονται στα αγγλικά για τα βιετναμέζικα."
+      "addPanel": "Προσθήκη πίνακα",
+      "addPanelsMore": "Προσθήκη πινάκων ({{count}} ακόμα)"
     },
     "serviceStatus": {
       "checkingServices": "Έλεγχος υπηρεσιών...",
@@ -2630,7 +2800,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Climate News</strong> Τελευταίες πληροφορίες περιβάλλοντος και κλίματος από το Carbon Brief, UNEP, NASA, The Guardian και άλλες αξιόπιστες πηγές. Ενημέρωση κάθε 30 λεπτά.",
-      "loadError": "Το Climate News δεν είναι προσωρινά διαθέσιμο"
+      "loadError": "Το Climate News δεν είναι προσωρινά διαθέσιμο",
+      "restoreOriginal": "Επαναφορά αρχικού κειμένου",
+      "translate": "Μετάφραση"
     },
     "liquidityShifts": {
       "title": "Μετατοπίσεις Ρευστότητας",
@@ -3368,45 +3540,68 @@
       "blocked": "Το πρόγραμμα περιήγησής σας απέκλεισε τη νέα καρτέλα.",
       "openLink": "Άνοιγμα {{host}}"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "Ποια είδη μέσων κάλυψαν κάθε είδηση, ποια όχι, και πώς τα μέσα κάθε χώρας κάλυψαν μια επιλεγμένη χώρα.",
+      "tabStories": "Ειδήσεις",
+      "tabCountries": "Χώρες",
+      "outletCount": "Μέσα: {{count}}",
+      "headlineCount": "Τίτλοι: {{count}}",
+      "groups": {
+        "state": "Μέσα συνδεδεμένα με κράτος",
+        "wire": "Πρακτορεία ειδήσεων",
+        "mainstream": "Μεγάλα ειδησεογραφικά μέσα",
+        "official": "Κυβέρνηση και επίσημες πηγές",
+        "specialist": "Εξειδικευμένα και αναλυτικά μέσα",
+        "other": "Άλλα ή μη ελεγμένα μέσα"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "Φόρτωση κάλυψης από τις ροές ειδήσεων…",
+      "noStories": "Καμία είδηση δεν έχει ακόμη κάλυψη από 3 ή περισσότερα μέσα.",
+      "storyMethodCluster": "Κάθε είδηση ομαδοποιεί τους τίτλους μιας ομάδας ειδήσεων. Εμφανίζονται μόνο ειδήσεις που κάλυψαν 3 ή περισσότερα διαφορετικά μέσα.",
+      "storyMethodGroups": "Οι ομάδες μέσων προέρχονται από τον ελεγμένο κατάλογο πηγών του WorldMonitor: πρώτα η σύνδεση με κράτος, μετά ο τύπος του μέσου.",
+      "storyMethodNoCoverage": "Το «Χωρίς κάλυψη» αναφέρει ομάδες που κάλυψαν άλλες τρέχουσες ειδήσεις, αλλά όχι αυτήν.",
+      "storyMethodWording": "Η «Διαφορετική διατύπωση» επισημαίνει τίτλο με αρκετές λέξεις που κανένα άλλο μέσο δεν χρησιμοποίησε για την ίδια είδηση. Συγκρίνονται μόνο τίτλοι στην κύρια γλώσσα της είδησης.",
+      "coveredBy": "Κάλυψη από",
+      "noCoverageFrom": "Χωρίς κάλυψη από",
+      "differentWording": "Διαφορετική διατύπωση",
+      "uniqueWords": "Λέξεις που χρησιμοποίησε μόνο αυτό το μέσο: {{terms}}",
+      "chooseCountryPrompt": "Επιλέξτε χώρα για να δείτε πώς την κάλυψαν τα μέσα κάθε χώρας.",
+      "readingCountry": "Ανάγνωση κάλυψης για {{country}}…",
+      "countryUnavailable": "Η κάλυψη αυτής της χώρας δεν ήταν δυνατό να διαβαστεί τώρα.",
+      "tryAgain": "Δοκιμάστε ξανά",
+      "countryCovered": "Χώρα που καλύπτεται",
+      "chooseCountry": "Επιλέξτε χώρα",
+      "outletsFrom": "Μέσα από",
+      "allCountries": "Όλες οι χώρες",
+      "partial": "Ορισμένες ροές δεν φορτώθηκαν. Αυτή η προβολή είναι μερική.",
+      "noOutletCovered": "Κανένα μέσο δεν κάλυψε {{country}} σε αυτό το διάστημα.",
+      "framingNotLabelled": "Η πλαισίωση δεν έχει ακόμη επισημανθεί.",
+      "outletCountry": "Χώρα του μέσου: {{country}}",
+      "notRecorded": "Δεν έχει καταγραφεί",
+      "audienceDomestic": "Εγχώριο κοινό",
+      "audienceInternational": "Διεθνές κοινό",
+      "audienceUnknown": "Το κοινό δεν έχει καταγραφεί",
+      "framing": "Πλαισίωση: {{counts}}",
+      "framingFavorable": "Ευνοϊκή: {{count}}",
+      "framingNeutral": "Ουδέτερη: {{count}}",
+      "framingCritical": "Επικριτική: {{count}}",
+      "framingHostile": "Εχθρική: {{count}}",
+      "framingUnlabeled": "Χωρίς επισήμανση: {{count}}",
+      "noCoverageFromCountries": "Χωρίς κάλυψη από μέσα σε",
+      "chooseRegionHint": "Επιλέξτε από πού είναι τα μέσα για να δείτε ποιες χώρες δεν είχαν κάλυψη.",
+      "unattributed": "Τίτλοι από μέσα χωρίς καταγεγραμμένη χώρα προέλευσης: {{count}}.",
+      "countryMethodScope": "Τίτλοι των τελευταίων {{hours}} ωρών που αναφέρουν {{country}}, ομαδοποιημένοι κατά χώρα προέλευσης του μέσου και κοινό στο οποίο απευθύνεται.",
+      "countryMethodFeeds": "Ροές που διαβάστηκαν: {{cached}} από {{total}}.",
+      "countryMethodLabels": "Ετικέτες πλαισίωσης: {{method}}.",
+      "countryMethodNoLabels": "Ετικέτες πλαισίωσης: καμία ακόμη.",
+      "howBuilt": "Πώς δημιουργείται αυτή η προβολή",
+      "upgrade": "Αναβάθμιση σε Pro",
+      "gateDescription": "Η κάλυψη ανά χώρα είναι μέρος του Pro. Δείτε πώς τα μέσα κάθε χώρας κάλυψαν οποιαδήποτε χώρα και από πού έλειψε η κάλυψη.",
+      "noOutletFromRegion": "Κανένα μέσο από {{region}} δεν κάλυψε {{country}} σε αυτό το διάστημα.",
+      "intlOrganisations": "Διεθνείς οργανισμοί",
+      "checkingPlan": "Έλεγχος του προγράμματός σας…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Δεν ήταν δυνατή η εκκίνηση του Δημιουργού Widget. Φορτώστε ξανά τη σελίδα και δοκιμάστε ξανά."
     }
   },
   "popups": {
@@ -3925,13 +4120,23 @@
     },
     "financialCenter": {
       "gfciRank": "ΚΑΤΑΤΑΞΗ GFCI",
-      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ"
+      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ",
+      "types": {
+        "global": "Παγκόσμιο",
+        "regional": "Περιφερειακό",
+        "offshore": "Υπεράκτιο"
+      }
     },
     "centralBank": {
       "currency": "ΝΟΜΙΣΜΑ"
     },
     "commodityHub": {
-      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ"
+      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ",
+      "types": {
+        "exchange": "Χρηματιστήριο",
+        "port": "Λιμάνι",
+        "refinery": "Διυλιστήριο"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Σχετικά Συμβάντα"
@@ -3978,13 +4183,16 @@
       "unknown": "Άγνωστο",
       "critical": "Κρίσιμο",
       "high": "Υψηλό",
+      "veryHigh": "Πολύ υψηλό",
       "medium": "Μεσαίο",
       "low": "Χαμηλό",
+      "veryLow": "Πολύ χαμηλό",
       "elevated": "Αυξημένο",
       "normal": "Κανονικό",
       "spike": "Αιχμή",
       "watch": "Επιτήρηση",
-      "stable": "Σταθερό"
+      "stable": "Σταθερό",
+      "confirmed": "Επιβεβαιωμένη"
     },
     "statusValues": {
       "active": "Ενεργό",
@@ -4016,7 +4224,10 @@
       "operational": "Σε λειτουργία",
       "reduced": "Μειωμένη",
       "offline": "Εκτός λειτουργίας",
-      "disputed": "Αμφισβητούμενη"
+      "disputed": "Αμφισβητούμενη",
+      "flowing": "Σε ροή",
+      "cancelled": "Ακυρώθηκε",
+      "closed": "Κλειστή"
     },
     "aptTactics": {
       "reconnaissance": "Αναγνώριση",
@@ -4397,6 +4608,12 @@
         "death": "Θάνατοι",
         "encounter": "Εντοπισμοί"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Τελευταία νέα",
+      "high": "Υψηλή δραστηριότητα",
+      "elevated": "Αυξημένη δραστηριότητα",
+      "recent": "Πρόσφατες αναφορές"
     }
   },
   "signals": {
@@ -5875,7 +6092,65 @@
           "removeSelf": "Δεν μπορείτε να αφαιρέσετε τη δική σας θέση. Επικοινωνήστε με την υποστήριξη για να αλλάξετε τον διαχειριστή.",
           "tooMany": "Προσκαλέστε έως 10 ανθρώπους ταυτόχρονα.",
           "rateLimited": "Στείλατε τον μέγιστο αριθμό προσκλήσεων που επιτρέπεται ανά ημέρα. Δοκιμάστε ξανά αύριο."
+        },
+        "ema": {
+          "heading": "Σύνδεση από το Claude",
+          "statusOn": "Ενεργό",
+          "statusOff": "Ανενεργό",
+          "turnOn": "Ενεργοποίηση",
+          "turnOff": "Απενεργοποίηση",
+          "description": "Με το Enterprise Managed Auth, τα μέλη του οργανισμού σας στο Claude συνδέονται στο World Monitor μέσω Claude χωρίς ξεχωριστή σύνδεση. Μόνο συνδέσεις που εκδίδονται από το Claude· τα μέλη λαμβάνουν πρόσβαση μόνο για ανάγνωση.",
+          "setupGuide": "Οδηγός ρύθμισης",
+          "tenantId": "Αναγνωριστικό μισθωτή",
+          "copy": "Αντιγραφή",
+          "copied": "Το αναγνωριστικό μισθωτή αντιγράφηκε",
+          "copyFailed": "Δεν ήταν δυνατή η αντιγραφή του αναγνωριστικού μισθωτή",
+          "issuersLabel": "Έμπιστοι εκδότες Claude",
+          "noIssuers": "Κανένας εκδότης ακόμα. Κάντε κλικ στο Connect στη ρύθμιση αυτόματης σύνδεσης του Claude ή επικολλήστε τη διεύθυνση URL του εκδότη Claude εδώ.",
+          "issuerLabel": "Διεύθυνση URL εκδότη Claude",
+          "add": "Προσθήκη",
+          "added": "Ο εκδότης προστέθηκε",
+          "removed": "Ο εκδότης αφαιρέθηκε",
+          "confirmRemove": "Διακοπή εμπιστοσύνης στο {{issuer}}; Τα μέλη που συνδέθηκαν μέσω αυτού διατηρούν πρόσβαση για έως μία ώρα.",
+          "confirmTurnOff": "Απενεργοποίηση της σύνδεσης από το Claude; Τα μέλη που έχουν ήδη συνδεθεί διατηρούν πρόσβαση για έως μία ώρα.",
+          "errors": {
+            "invalid": "Εισαγάγετε διεύθυνση URL εκδότη Claude στη μορφή https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Ένας άλλος λογαριασμός World Monitor εμπιστεύεται ήδη αυτόν τον εκδότη. Επικοινωνήστε με την υποστήριξη.",
+            "limit": "Αυτός ο λογαριασμός εμπιστεύεται ήδη το μέγιστο των 10 εκδοτών. Αφαιρέστε έναν πρώτα.",
+            "failed": "Δεν ήταν δυνατή η ενημέρωση της σύνδεσης από το Claude. Δοκιμάστε ξανά.",
+            "loadFailed": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων σύνδεσης από το Claude."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Μετάβαση σε ετήσιο σχέδιο",
+        "offerLine": "Black Friday: {{perMonth}} τον μήνα αντί για {{monthly}}, με ετήσια χρέωση. Αυτό είναι {{percent}}% λιγότερο από τη μηνιαία πληρωμή για τον πρώτο σας χρόνο. Ανανεώνεται με {{renewal}} ετησίως. Ακύρωση οποτεδήποτε.",
+        "title": "Μετάβαση σε Pro Yearly",
+        "confirm": "Μετάβαση τώρα",
+        "dismiss": "Όχι τώρα",
+        "previewMoves": "Η συνδρομή σας Pro Monthly μεταφέρεται τώρα στο Pro Yearly.",
+        "previewChargeOffer": "Σήμερα πληρώνετε {{charge}}: το πρώτο σας έτος με έκπτωση {{percent}}%, μείον το αχρησιμοποίητο μέρος αυτού του μήνα.",
+        "previewCharge": "Σήμερα πληρώνετε {{charge}}, αφού αφαιρεθεί το αχρησιμοποίητο μέρος αυτού του μήνα.",
+        "previewRestart": "Η περίοδος χρέωσής σας ξεκινά από την αρχή σήμερα.",
+        "renewsPriceDate": "Η συνδρομή ανανεώνεται στις {{date}} με {{price}} ετησίως συν τυχόν φόρους.",
+        "renewsPrice": "Η συνδρομή ανανεώνεται με {{price}} ετησίως συν τυχόν φόρους.",
+        "renewsListDate": "Η συνδρομή ανανεώνεται στις {{date}} στην τιμή του Pro Yearly.",
+        "renewsList": "Η συνδρομή ανανεώνεται στην τιμή του Pro Yearly.",
+        "previewTerms": "Ακυρώστε οποτεδήποτε πριν από τότε και δεν θα χρεωθείτε ξανά. Αν η πληρωμή αποτύχει, θα παραμείνετε στο Pro Monthly.",
+        "offerNotApplied": "Η προσφορά δεν ισχύει για αυτή τη μετάβαση. Αυτή είναι η τιμή χωρίς την προσφορά.",
+        "quoteChanged": "Η προσφορά δεν είναι πλέον διαθέσιμη και το σχέδιό σας δεν άλλαξε. Αυτή είναι η τιμή χωρίς την προσφορά.",
+        "chargeChanged": "Η τιμή άλλαξε από τον τελευταίο υπολογισμό και το σχέδιό σας δεν άλλαξε. Αυτή είναι η νέα τιμή.",
+        "successTitle": "Μεταβήκατε στο Pro Yearly",
+        "successBody": "Το σχέδιό σας αλλάζει μόλις η πληρωμή επιβεβαιωθεί, συνήθως εντός ενός λεπτού.",
+        "done": "Ολοκληρώθηκε",
+        "cancelScheduledTitle": "Επανενεργοποιήστε πρώτα το Pro Monthly",
+        "cancelScheduledBody": "Η συνδρομή σας Pro Monthly έχει προγραμματιστεί να ακυρωθεί στο τέλος αυτής της περιόδου. Επανενεργοποιήστε την πρώτα στην πύλη χρέωσης και έπειτα μεταβείτε στο Pro Yearly.",
+        "openPortal": "Άνοιγμα πύλης χρέωσης",
+        "failedTitle": "Η μετάβαση δεν επιβεβαιώθηκε",
+        "failedBody": "Δεν μπορέσαμε να επιβεβαιώσουμε τη μετάβαση. Ελέγξτε το σχέδιό σας στην πύλη χρέωσης πριν δοκιμάσετε ξανά ή στείλτε email στο support@worldmonitor.app.",
+        "accountChangedTitle": "Ο λογαριασμός άλλαξε",
+        "accountChangedBody": "Αλλάξατε λογαριασμό μετά από αυτόν τον υπολογισμό τιμής. Ξεκινήστε ξανά τη μετάβαση από τον λογαριασμό που θέλετε να μεταφέρετε στο Pro Yearly.",
+        "unavailable": "Δεν μπορέσαμε να υπολογίσουμε την τιμή της μετάβασης αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγα λεπτά ή στείλτε email στο support@worldmonitor.app."
       }
     },
     "keywords": {

@@ -484,7 +484,9 @@
     "panelCatMining": "معدن و زنجیره تأمین",
     "panelCatCommodityEcon": "اقتصاد و تجارت",
     "panelCatHappyNews": "اخبار خوب",
-    "panelCatHappyPlanet": "سیاره و نیکوکاری"
+    "panelCatHappyPlanet": "سیاره و نیکوکاری",
+    "searchPlaceholder": "جستجوی کشور، موضوع، نماد، پنل…",
+    "searchMobilePlaceholder": "جستجوی کشور، موضوع…"
   },
   "panels": {
     "liveNews": "اخبار زنده",
@@ -532,6 +534,7 @@
     "etfFlows": "جریان‌های صندوق Bitcoin",
     "stablecoins": "استیبل‌کوین‌ها",
     "deduction": "استنتاج وضعیت",
+    "mediaPerspective": "دیدگاه رسانه‌ها",
     "wsbTickerScanner": "اسکنر نماد WallStreetBets",
     "ucdpEvents": "رویدادهای درگیری مسلحانه",
     "giving": "نیکوکاری جهانی",
@@ -597,8 +600,7 @@
     "fx": "نرخ تبادل ارز",
     "ukmtoIncidents": "رویدادهای UKMTO",
     "reservoirLevels": "سطح آب راهبردی",
-    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا"
   },
   "commands": {
     "prefixes": {
@@ -747,7 +749,12 @@
       "flightSearchHint": "برای یافتن موقعیت زنده Enter را بزنید یا کلیک کنید",
       "flightNotFound": "موقعیت زنده‌ای برای {{callsign}} یافت نشد",
       "sentAlerts": "هشدارهایی که برای شما ارسال شده‌اند",
-      "sentAlertTime": "ارسال شده {{time}}"
+      "sentAlertTime": "ارسال شده {{time}}",
+      "trySearching": "این جستجوها را امتحان کنید",
+      "searchAllIntel": "جستجو در همه اطلاعات",
+      "countryBrief": "گزارش کشور",
+      "oilEnergy": "نفت و انرژی",
+      "popularSearches": "جستجوهای پرطرفدار"
     },
     "signal": {
       "title": "یافته اطلاعاتی",
@@ -1438,7 +1445,15 @@
         "conflict": "منطقه درگیری",
         "diseaseAlert": "هشدار بیماری",
         "diseaseWarning": "اخطار بیماری",
-        "diseaseWatch": "مراقبت بیماری"
+        "diseaseWatch": "مراقبت بیماری",
+        "resilienceVeryLow": "تاب‌آوری: بسیار پایین",
+        "resilienceLow": "تاب‌آوری: پایین",
+        "resilienceModerate": "تاب‌آوری: متوسط",
+        "resilienceHigh": "تاب‌آوری: بالا",
+        "resilienceVeryHigh": "تاب‌آوری: بسیار بالا",
+        "breakthrough": "نقطه عطف",
+        "happyCountry": "کشور خوشبخت",
+        "instabilityScale": "مقیاس ناپایداری"
       },
       "layerGuide": "راهنمای لایه‌ها",
       "layerWarningTitle": "اطلاعیه کارایی",
@@ -1510,7 +1525,20 @@
         "canadaAlerts": "هشدارهای کانادا",
         "notamAirspace": "محدودیت‌های فضای هوایی NOTAM",
         "no2Activity": "فعالیت صنعتی",
-        "reservoirLevels": "سطح آب"
+        "reservoirLevels": "سطح آب",
+        "radiationWatch": "نظارت بر تشعشع",
+        "aircraftEmergencies": "وضعیت‌های اضطراری هواپیما",
+        "resilienceScore": "تاب‌آوری کشور",
+        "sanctions": "تحریم‌ها",
+        "miningSites": "معادن",
+        "processingPlants": "کارخانه‌های فرآوری",
+        "commodityPorts": "بنادر کالایی",
+        "webcams": "دوربین‌های زنده",
+        "diseaseOutbreaks": "شیوع بیماری‌ها",
+        "storageFacilities": "تاسیسات ذخیره‌سازی",
+        "fuelShortages": "کمبود سوخت",
+        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش",
+        "hormuzBypass": "مسیر جایگزین هرمز STS"
       },
       "tooltip": {
         "earthquake": "زمین‌لرزه",
@@ -1544,7 +1572,87 @@
         "lastMonth": "ماه گذشته",
         "sourceUnhcrOdp": "منبع: درگاه داده‌های عملیاتی کمیساریای پناهندگان",
         "displaced": "آواره",
-        "sourceIdmc": "منبع: IDMC"
+        "sourceIdmc": "منبع: IDMC",
+        "forecastTrack": "مسیر پیش‌بینی",
+        "pastTrack": "مسیر گذشته",
+        "forecastCone": "مخروط عدم‌قطعیت پیش‌بینی",
+        "notObservedFootprint": "ردپای طوفان مشاهده‌شده نیست",
+        "imdCyclone": "سیکلون IMD",
+        "forecastWindRadii": "شعاع بادهای پیش‌بینی‌شده {{threshold}} گره",
+        "imdSource": "سازمان هواشناسی هند · ردپای مشاهده‌شده نیست",
+        "vsBaseline": "{{delta}} در مقابل خط مبنا",
+        "notamClosure": "بسته‌شدن طبق NOTAM",
+        "noNo2Region": "منطقه پایش فعالیت NO2 وجود ندارد",
+        "plantTypes": {
+          "smelter": "کوره ذوب",
+          "refinery": "پالایشگاه",
+          "separation": "کارخانه جداسازی",
+          "processing": "کارخانه فرآوری"
+        },
+        "gpsJamming": "پارازیت GPS",
+        "trafficAnomaly": "ناهنجاری ترافیک",
+        "positiveEvent": "رویداد مثبت",
+        "happiness": "خوشبختی",
+        "noCiiData": "داده ناپایداری کشور موجود نیست",
+        "noResilienceData": "داده تاب‌آوری موجود نیست",
+        "insufficientData": "داده ناکافی",
+        "lowConfidence": "اعتماد پایین",
+        "outsideHeadlineRanking": "خارج از رتبه‌بندی اصلی",
+        "visualBand": "سطح بصری",
+        "apiLevel": "سطح API",
+        "renewable": "تجدیدپذیر",
+        "resolution": "وضوح",
+        "webcam": "دوربین وب",
+        "parties": "طرف‌های درگیر",
+        "casualties": "تلفات",
+        "escalation": "تشدید: {{score}}/5",
+        "usniInPort": "در بندر، طبق USNI",
+        "usniApprox": "تقریبی، طبق USNI",
+        "activity": "فعالیت",
+        "ddosTarget": "هدف DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} از ترافیک حمله",
+        "wildfire": "آتش‌سوزی جنگلی",
+        "fire": "آتش",
+        "brightness": "روشنایی",
+        "versus": "{{a}} در مقابل {{b}}",
+        "displacement": "جابه‌جایی",
+        "refugees": "پناهندگان",
+        "level": "سطح",
+        "launchFrequency": "فرکانس پرتاب",
+        "avgDelay": "میانگین {{minutes}} دقیقه",
+        "noUcdpData": "داده UCDP یافت نشد.",
+        "historyLoadFailed": "بارگذاری سابقه ناموفق بود.",
+        "namedFinancialCenter": "مرکز مالی {{name}}",
+        "basesCount_one": "{{value}} پایگاه",
+        "basesCount_other": "{{value}} پایگاه",
+        "cases_one": "{{value}} مورد",
+        "cases_other": "{{value}} مورد",
+        "sourcesReporting_one": "{{value}} منبع گزارش‌دهنده",
+        "sourcesReporting_other": "{{value}} منبع گزارش‌دهنده",
+        "webcamsCount_one": "{{value}} وب‌کم",
+        "webcamsCount_other": "{{value}} وب‌کم",
+        "conflictEventsCount_one": "{{value}} رویداد درگیری",
+        "conflictEventsCount_other": "{{value}} رویداد درگیری",
+        "fatalitiesCount_one": "{{value}} کشته",
+        "fatalitiesCount_other": "{{value}} کشته",
+        "climateTypes": {
+          "warm": "ناهنجاری گرم",
+          "cold": "ناهنجاری سرد",
+          "wet": "ناهنجاری مرطوب",
+          "dry": "ناهنجاری خشک",
+          "mixed": "ناهنجاری مختلط"
+        },
+        "renewableTypes": {
+          "solar": "خورشیدی",
+          "wind": "بادی",
+          "hydro": "آبی",
+          "geothermal": "ژئوترمال"
+        },
+        "recoveryStatus": {
+          "recovered": "بهبود یافته",
+          "recovering": "در حال بهبود",
+          "stabilized": "پایدار شد"
+        }
       },
       "layerHelp": {
         "title": "راهنمای لایه‌های نقشه",
@@ -1647,6 +1755,70 @@
         "exitShort": "خروج",
         "reset": "بازنشانی اندازه‌گیری",
         "exit": "خروج از اندازه‌گیری"
+      },
+      "explainLayer": "توضیح لایه {{layer}}",
+      "timeRange": "بازه زمانی",
+      "markerBudget": "{{shown}}/{{total}} نشانگر",
+      "markerBudgetHint": "نمایش {{shown}} از {{total}} نشانگر — مهم‌ترین‌ها و نزدیک‌ترین‌ها به نمای فعلی. نقشه تعداد نشانگرهای هر لایه را محدود می‌کند تا تعامل روان بماند؛ نقشه را جابه‌جا یا بزرگ‌نمایی کنید تا نشانگرهای دیگر نمایش داده شوند.",
+      "webcamMarker": "نشانگر",
+      "webcamModeToggle": "تغییر سبک نشانگر وب‌کم",
+      "webcamIconMode": "حالت آیکون",
+      "webcamEmojiMode": "حالت ایموجی",
+      "webcam": {
+        "openOnWindy": "باز کردن در Windy ↗",
+        "poweredByWindy": "ارائه‌شده توسط Windy",
+        "previewUnavailable": "پیش‌نمایش در دسترس نیست",
+        "loadingPreview": "بارگذاری پیش‌نمایش…",
+        "loadingList": "بارگذاری فهرست…",
+        "listFailed": "بارگذاری فهرست وب‌کم ناموفق بود",
+        "countLoading_one": "{{value}} وب‌کم — بارگذاری…",
+        "countLoading_other": "{{value}} وب‌کم — بارگذاری…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "حریم هوایی بسته",
+          "tfr": "محدودیت پروازی موقت",
+          "prohibited": "منطقه ممنوع",
+          "restricted": "منطقه محدود",
+          "danger": "منطقه خطرناک",
+          "military": "منطقه عملیات نظامی",
+          "reserved": "رزرو حریم هوایی",
+          "overflight": "محدودیت پروازِ بالای سر"
+        },
+        "feet": "{{value}} فوت",
+        "feetAboveGround": "{{value}} فوت بالای زمین",
+        "anyAltitude": "هر ارتفاعی",
+        "andHigher": "{{from}} و بالاتر",
+        "upTo": "تا {{to}}",
+        "groundTo": "از زمین تا {{to}}",
+        "range": "{{from}} تا {{to}}",
+        "at": "در {{at}}",
+        "startsToday": "شروع امروز ساعت {{time}}",
+        "startsOn": "شروع {{date}}، {{time}}",
+        "permanent": "دائمی",
+        "todayAt": "امروز ساعت {{time}}",
+        "setTimesUntil": "در ساعات تعیین‌شده تا {{until}}",
+        "until": "تا {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "در حال تقویت",
+          "weakening": "در حال تضعیف",
+          "unchanged": "بدون تغییر",
+          "pending": "خط‌پایه در انتظار",
+          "excluded": "بدون داده"
+        },
+        "exclusions": {
+          "requestFailed": "درخواست منبع ناموفق",
+          "baselineBackfillPending": "پرکردنِ خط‌پایه در انتظار",
+          "insufficientValidDays": "روزهای معتبر ناکافی",
+          "insufficientBaselineYears": "سال‌های خط‌پایه ناکافی"
+        },
+        "vsPriorYears": "{{state}} {{change}} درمقایسه با سال‌های قبل",
+        "industrialCluster": "خوشه صنعتی",
+        "country": "کشور",
+        "kindLine": "{{kind}} · فعالیتِ NO2",
+        "window": "{{start}} تا {{end}} · {{days}} روزِ معتبر"
       }
     },
     "cii": {
@@ -2421,10 +2593,8 @@
       "closePanel": "بستن پنل",
       "collapsePanel": "جمع کردن پنل",
       "expandPanel": "باز کردن پنل",
-      "addPanel": "افزودن پنل"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "برچسب‌های نقشه برای ویتنامی فعلاً به انگلیسی نمایش داده می‌شوند."
+      "addPanel": "افزودن پنل",
+      "addPanelsMore": "افزودن پنل‌ها ({{count}} مورد دیگر)"
     },
     "internetDisruptions": {
       "noOutages": "قطعی فعالی شناسایی نشد",
@@ -2533,7 +2703,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>اخبار اقلیمی</strong> تازه‌ترین اطلاعات محیط‌زیستی و اقلیمی از Carbon Brief، UNEP، NASA، The Guardian و دیگر منابع معتبر. هر ۳۰ دقیقه به‌روز می‌شود.",
-      "loadError": "اخبار اقلیمی موقتاً در دسترس نیست"
+      "loadError": "اخبار اقلیمی موقتاً در دسترس نیست",
+      "restoreOriginal": "بازگرداندن متن اصلی",
+      "translate": "ترجمه"
     },
     "chatAnalyst": {
       "infoTooltip": "<strong>تحلیلگر WM</strong> تحلیلگر AI با زمینه زنده در حوزه‌های ژئوپلیتیک، بازار، نظامی و اقتصادی. مبتنی بر Claude با داده‌های لحظه‌ای تزریق‌شده از خوراک‌های فعال WorldMonitor."
@@ -3437,45 +3609,68 @@
       "blocked": "مرورگر شما برگه جدید را مسدود کرد.",
       "openLink": "باز کردن {{host}}"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "کدام نوع رسانه‌ها هر خبر را پوشش دادند، کدام‌ها نه، و رسانه‌های هر کشور یک کشور انتخاب‌شده را چگونه پوشش دادند.",
+      "tabStories": "خبرها",
+      "tabCountries": "کشورها",
+      "outletCount": "رسانه‌ها: {{count}}",
+      "headlineCount": "تیترها: {{count}}",
+      "groups": {
+        "state": "رسانه‌های وابسته به دولت",
+        "wire": "خبرگزاری‌ها",
+        "mainstream": "رسانه‌های خبری بزرگ",
+        "official": "دولت و منابع رسمی",
+        "specialist": "رسانه‌های تخصصی و تحلیلی",
+        "other": "سایر رسانه‌ها یا بررسی‌نشده"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "در حال بارگیری پوشش از خوراک‌های خبری…",
+      "noStories": "هنوز هیچ خبری از سوی ۳ رسانه یا بیشتر پوشش داده نشده است.",
+      "storyMethodCluster": "هر خبر تیترهای یک خوشهٔ خبری را گرد هم می‌آورد. فقط خبرهایی نمایش داده می‌شوند که ۳ رسانهٔ مختلف یا بیشتر پوشش داده‌اند.",
+      "storyMethodGroups": "گروه‌های رسانه‌ای از فهرست منابع بررسی‌شدهٔ WorldMonitor می‌آیند: اول وابستگی به دولت، سپس نوع رسانه.",
+      "storyMethodNoCoverage": "«بدون پوشش» گروه‌هایی را نشان می‌دهد که خبرهای جاری دیگر را پوشش دادند اما این خبر را نه.",
+      "storyMethodWording": "«واژه‌گزینی متفاوت» تیتری را نشان می‌دهد که چند واژه به کار برده که هیچ رسانهٔ دیگری برای همان خبر به کار نبرده است. فقط تیترهای زبان اصلی خبر مقایسه می‌شوند.",
+      "coveredBy": "پوشش‌دهندگان",
+      "noCoverageFrom": "بدون پوشش از",
+      "differentWording": "واژه‌گزینی متفاوت",
+      "uniqueWords": "واژه‌هایی که فقط این رسانه به کار برد: {{terms}}",
+      "chooseCountryPrompt": "کشوری را انتخاب کنید تا ببینید رسانه‌های هر کشور آن را چگونه پوشش دادند.",
+      "readingCountry": "در حال خواندن پوشش {{country}}…",
+      "countryUnavailable": "اکنون نمی‌توان پوشش این کشور را خواند.",
+      "tryAgain": "تلاش دوباره",
+      "countryCovered": "کشور پوشش‌داده‌شده",
+      "chooseCountry": "انتخاب کشور",
+      "outletsFrom": "رسانه‌ها از",
+      "allCountries": "همهٔ کشورها",
+      "partial": "برخی خوراک‌ها بارگیری نشدند. این نما ناقص است.",
+      "noOutletCovered": "هیچ رسانه‌ای در این بازه {{country}} را پوشش نداد.",
+      "framingNotLabelled": "چارچوب‌بندی هنوز برچسب نخورده است.",
+      "outletCountry": "کشور رسانه: {{country}}",
+      "notRecorded": "ثبت نشده",
+      "audienceDomestic": "مخاطب داخلی",
+      "audienceInternational": "مخاطب بین‌المللی",
+      "audienceUnknown": "مخاطب ثبت نشده",
+      "framing": "چارچوب‌بندی: {{counts}}",
+      "framingFavorable": "موافق: {{count}}",
+      "framingNeutral": "بی‌طرف: {{count}}",
+      "framingCritical": "انتقادی: {{count}}",
+      "framingHostile": "خصمانه: {{count}}",
+      "framingUnlabeled": "بدون برچسب: {{count}}",
+      "noCoverageFromCountries": "بدون پوشش از رسانه‌های",
+      "chooseRegionHint": "انتخاب کنید رسانه‌ها از کجا باشند تا ببینید کدام کشورها پوششی نداشتند.",
+      "unattributed": "تیترهای رسانه‌هایی که کشور مبدأ آن‌ها ثبت نشده: {{count}}.",
+      "countryMethodScope": "تیترهای {{hours}} ساعت گذشته که به {{country}} اشاره دارند، دسته‌بندی‌شده بر اساس کشور مبدأ رسانه و مخاطبی که برایش می‌نویسد.",
+      "countryMethodFeeds": "خوراک‌های خوانده‌شده: {{cached}} از {{total}}.",
+      "countryMethodLabels": "برچسب‌های چارچوب‌بندی: {{method}}.",
+      "countryMethodNoLabels": "برچسب‌های چارچوب‌بندی: هنوز هیچ.",
+      "howBuilt": "این نما چگونه ساخته می‌شود",
+      "upgrade": "ارتقا به Pro",
+      "gateDescription": "پوشش کشوری بخشی از Pro است. ببینید رسانه‌های هر کشور هر کشوری را چگونه پوشش دادند و از کجا پوششی نبود.",
+      "noOutletFromRegion": "هیچ رسانه‌ای از {{region}} در این بازه {{country}} را پوشش نداد.",
+      "intlOrganisations": "سازمان‌های بین‌المللی",
+      "checkingPlan": "در حال بررسی طرح شما…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "باز کردن سازنده ویجت ممکن نشد. صفحه را دوباره بارگذاری کرده و دوباره تلاش کنید."
     }
   },
   "popups": {
@@ -3994,13 +4189,23 @@
     },
     "financialCenter": {
       "gfciRank": "رتبه GFCI",
-      "specialties": "تخصص‌ها"
+      "specialties": "تخصص‌ها",
+      "types": {
+        "global": "جهانی",
+        "regional": "منطقه‌ای",
+        "offshore": "خارج‌ساحلی"
+      }
     },
     "centralBank": {
       "currency": "واحد پول"
     },
     "commodityHub": {
-      "commodities": "کالاها"
+      "commodities": "کالاها",
+      "types": {
+        "exchange": "بورس",
+        "port": "بندر",
+        "refinery": "پالایشگاه"
+      }
     },
     "iranEvent": {
       "relatedEvents": "رویدادهای مرتبط"
@@ -4047,13 +4252,16 @@
       "unknown": "نامشخص",
       "critical": "بحرانی",
       "high": "زیاد",
+      "veryHigh": "بسیار زیاد",
       "medium": "متوسط",
       "low": "کم",
+      "veryLow": "بسیار کم",
       "elevated": "افزایش‌یافته",
       "normal": "عادی",
       "spike": "جهش",
       "watch": "زیر نظر",
-      "stable": "پایدار"
+      "stable": "پایدار",
+      "confirmed": "تایید شده"
     },
     "statusValues": {
       "active": "فعال",
@@ -4085,7 +4293,10 @@
       "operational": "عملیاتی",
       "reduced": "کاهش‌یافته",
       "offline": "غیرفعال",
-      "disputed": "مورد اختلاف"
+      "disputed": "مورد اختلاف",
+      "flowing": "در جریان",
+      "cancelled": "لغو شده",
+      "closed": "بسته شده"
     },
     "aptTactics": {
       "reconnaissance": "شناسایی",
@@ -4466,6 +4677,12 @@
         "death": "مرگ‌ها",
         "encounter": "مواجهه‌ها"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "خبر فوری",
+      "high": "فعالیت بالا",
+      "elevated": "فعالیت افزایش‌یافته",
+      "recent": "نام‌بردن‌های اخیر"
     }
   },
   "signals": {
@@ -5875,7 +6092,65 @@
           "removeSelf": "نمی‌توانید صندلی خود را حذف کنید. برای تغییر مدیر با پشتیبانی تماس بگیرید.",
           "tooMany": "در هر بار حداکثر 10 نفر را دعوت کنید.",
           "rateLimited": "شما بیشترین تعداد دعوت‌نامه‌ای را که در یک روز مجاز است فرستاده‌اید. فردا دوباره امتحان کنید."
+        },
+        "ema": {
+          "heading": "ورود از Claude",
+          "statusOn": "فعال",
+          "statusOff": "غیرفعال",
+          "turnOn": "فعال کردن",
+          "turnOff": "غیرفعال کردن",
+          "description": "با Enterprise Managed Auth، اعضای سازمان Claude شما می‌توانند World Monitor را در Claude بدون ورود جداگانه متصل کنند. فقط ورودهای صادرشده توسط Claude پذیرفته می‌شوند؛ اعضا دسترسی فقط‌خواندنی دارند.",
+          "setupGuide": "راهنمای راه‌اندازی",
+          "tenantId": "شناسه مستأجر",
+          "copy": "کپی",
+          "copied": "شناسه مستأجر کپی شد",
+          "copyFailed": "نتوانستیم شناسه مستأجر را کپی کنیم",
+          "issuersLabel": "صادرکنندگان مورد اعتماد Claude",
+          "noIssuers": "هنوز صادرکننده‌ای وجود ندارد. روی «Connect» در تنظیمات اتصال خودکار Claude کلیک کنید یا URL صادرکننده Claude را اینجا درج کنید.",
+          "issuerLabel": "URL صادرکننده Claude",
+          "add": "افزودن",
+          "added": "صادرکننده افزوده شد",
+          "removed": "صادرکننده حذف شد",
+          "confirmRemove": "اعتماد به {{issuer}} را متوقف کنید؟ اعضایی که از طریق آن وارد شده‌اند تا یک ساعت دسترسی حفظ می‌کنند.",
+          "confirmTurnOff": "ورود از Claude را غیرفعال کنید؟ اعضایی که قبلاً وارد شده‌اند تا یک ساعت دسترسی حفظ می‌کنند.",
+          "errors": {
+            "invalid": "URL صادرکننده Claude را به شکل https://identity.anthropic.com/issuers/<issuer-id> وارد کنید.",
+            "inUse": "حساب World Monitor دیگری قبلاً به این صادرکننده اعتماد دارد. با پشتیبانی تماس بگیرید.",
+            "limit": "این حساب قبلاً به حداکثر 10 صادرکننده اعتماد دارد. ابتدا یکی را حذف کنید.",
+            "failed": "نتوانستیم ورود از Claude را به‌روزرسانی کنیم. دوباره امتحان کنید.",
+            "loadFailed": "نتوانستیم تنظیمات ورود از Claude را بارگذاری کنیم."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "تبدیل به سالانه",
+        "offerLine": "جمعه سیاه: {{perMonth}} در ماه به جای {{monthly}}، با صورتحساب سالانه. یعنی در سال اول {{percent}}% کمتر از پرداخت ماهانه. با {{renewal}} در سال تمدید می‌شود. هر زمان می‌توانید لغو کنید.",
+        "title": "تبدیل به Pro سالانه",
+        "confirm": "اکنون تبدیل کنید",
+        "dismiss": "فعلاً نه",
+        "previewMoves": "اشتراک Pro ماهانه شما همین حالا به Pro سالانه تبدیل می‌شود.",
+        "previewChargeOffer": "امروز {{charge}} پرداخت می‌کنید: سال اول با {{percent}}% تخفیف، منهای بخش استفاده‌نشده این ماه.",
+        "previewCharge": "امروز {{charge}} پرداخت می‌کنید که بخش استفاده‌نشده این ماه از آن کسر شده است.",
+        "previewRestart": "دوره صورتحساب شما از امروز از نو شروع می‌شود.",
+        "renewsPriceDate": "اشتراک در {{date}} با {{price}} در سال به‌علاوه مالیات احتمالی تمدید می‌شود.",
+        "renewsPrice": "اشتراک با {{price}} در سال به‌علاوه مالیات احتمالی تمدید می‌شود.",
+        "renewsListDate": "اشتراک در {{date}} با قیمت Pro سالانه تمدید می‌شود.",
+        "renewsList": "اشتراک با قیمت Pro سالانه تمدید می‌شود.",
+        "previewTerms": "اگر هر زمان پیش از آن لغو کنید، دیگر هزینه‌ای از شما دریافت نمی‌شود. اگر پرداخت ناموفق باشد، در Pro ماهانه باقی می‌مانید.",
+        "offerNotApplied": "این پیشنهاد برای این تبدیل در دسترس نیست. قیمت بدون پیشنهاد در ادامه آمده است.",
+        "quoteChanged": "این پیشنهاد دیگر در دسترس نیست و طرح شما تغییری نکرده است. قیمت بدون پیشنهاد در ادامه آمده است.",
+        "chargeChanged": "قیمت از زمان استعلام قیمت شما تغییر کرده و طرح شما تغییری نکرده است. قیمت جدید در ادامه آمده است.",
+        "successTitle": "به Pro سالانه تبدیل شد",
+        "successBody": "طرح شما به محض تأیید پرداخت تغییر می‌کند، معمولاً در عرض یک دقیقه.",
+        "done": "انجام شد",
+        "cancelScheduledTitle": "ابتدا Pro ماهانه را از سر بگیرید",
+        "cancelScheduledBody": "اشتراک Pro ماهانه شما طوری تنظیم شده که در پایان این دوره لغو شود. ابتدا آن را در درگاه صورتحساب از سر بگیرید، سپس به Pro سالانه تبدیل کنید.",
+        "openPortal": "باز کردن درگاه صورتحساب",
+        "failedTitle": "تبدیل تأیید نشد",
+        "failedBody": "نتوانستیم تبدیل را تأیید کنیم. پیش از تلاش دوباره، طرح خود را در درگاه صورتحساب بررسی کنید یا به support@worldmonitor.app ایمیل بفرستید.",
+        "accountChangedTitle": "حساب تغییر کرد",
+        "accountChangedBody": "پس از استعلام قیمت، حساب خود را عوض کرده‌اید. تبدیل را از حسابی که می‌خواهید به Pro سالانه منتقل شود دوباره شروع کنید.",
+        "unavailable": "در حال حاضر نتوانستیم قیمت تبدیل را محاسبه کنیم. چند دقیقه دیگر دوباره تلاش کنید یا به support@worldmonitor.app ایمیل بفرستید."
       }
     },
     "keywords": {

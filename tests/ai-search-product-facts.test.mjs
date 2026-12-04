@@ -257,7 +257,8 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
     // and the drift test above turns red on main.
     const workflow = read('.github/workflows/resilience-snapshot-refresh.yml');
     assert.match(workflow, /npm run build:ai-search/);
-    assert.match(workflow, /git add "\$snapshot_path".*public\/ai-search\.md/);
+    // ai-search.md is tracked, so the commit step's `git add --update` carries it.
+    assert.match(workflow, /git add --update/);
   });
 
   it('re-dates only when the figures move, so regeneration is idempotent', () => {

@@ -520,9 +520,14 @@ const UNATTRIBUTED_NOTIFY_BUCKET = Symbol('unattributed');
 export function selectWeatherNotificationAlerts(alerts, {
   slotsPerCountry = WEATHER_NOTIFY_SLOTS_PER_COUNTRY,
   maxPerTick = WEATHER_NOTIFY_MAX_PER_TICK,
+  now = Date.now(),
 } = {}) {
+  // A source can keep listing an alert after its expiry (WMO SWIC did on
+  // 2026-11-29). The publisher's dedup ends at expiry, so an expired alert
+  // would be sent again on the next tick; an unparsable expiry is kept.
   const highSeverity = (Array.isArray(alerts) ? alerts : [])
-    .filter((a) => WEATHER_NOTIFY_HIGH_SEVERITIES.includes(a?.severity));
+    .filter((a) => WEATHER_NOTIFY_HIGH_SEVERITIES.includes(a?.severity))
+    .filter((a) => !(Date.parse(a?.expires) <= now));
 
   // Insertion order of the Map is severity order, so round-robin visits the
   // most severe country first on every pass — deterministic and stable.

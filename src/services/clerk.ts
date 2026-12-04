@@ -25,11 +25,15 @@ import type { Clerk } from '@clerk/clerk-js';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
+  SIGN_IN_CODE_SUBTITLE,
   SIGN_UP_CODE_SUBTITLE,
+  installSignInSignUpEscape,
   installSignUpSignInEscape,
+  createSignInToSignUpSwitch,
   createSignUpToSignInSwitch,
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
+import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { showToast } from '@/utils/toast';
@@ -355,6 +359,9 @@ export async function initClerk(): Promise<void> {
           signUp: {
             emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
           },
+          signIn: {
+            emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+          },
         },
         afterSignOutUrl: getAfterSignOutUrl(),
         ...clerkRuntimeLoadOptions(desktopRelay),
@@ -362,6 +369,7 @@ export async function initClerk(): Promise<void> {
       clerkInstance = clerk;
       installClerkVirtualLinkGuard(window);
       installSignUpEscapeToSignIn(clerk);
+      installSignInEscapeToSignUp(clerk);
       attachPendingSubscribers();
     } catch (e) {
       loadPromise = null; // allow retry on next call
@@ -653,7 +661,7 @@ export function isClerkSignInOpen(): boolean {
   // Between closing sign-up and opening sign-in no Clerk form is on screen,
   // but sign-in is on its way: dismissal watchers (MCP grant) must not read
   // that gap as a cancel.
-  if (signUpEscapeSwitch?.inFlight()) return true;
+  if (signUpEscapeSwitch?.inFlight() || signInEscapeSwitch?.inFlight()) return true;
   try {
     return Boolean(document.querySelector(
       '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]',
@@ -859,6 +867,41 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
       );
     });
   });
+}
+
+let signInEscapeSwitch: SignUpToSignInSwitch | null = null;
+
+export type SignInEscapeFunnel = Pick<SignUpEscapeFunnel, 'shown' | 'clicked'>;
+
+let signInEscapeFunnel: SignInEscapeFunnel | null = null;
+
+export function registerSignInEscapeFunnel(funnel: SignInEscapeFunnel | null): void {
+  signInEscapeFunnel = funnel;
+}
+
+/**
+ * Add "New here? Create an account" to Clerk's sign-in code card. Under strict
+ * enumeration protection a new email typed into sign-in reaches that card and
+ * never gets a code.
+ */
+function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const escapeSwitch = createSignInToSignUpSwitch(clerk);
+  signInEscapeSwitch = escapeSwitch;
+  installSignInSignUpEscape(document, () => {
+    if (escapeSwitch.inFlight()) return;
+    signInEscapeFunnel?.clicked();
+    const emailAddress = clerk.client?.signIn?.identifier ?? null;
+    escapeSwitch.run(() => {
+      runClerkSurfaceOpen(
+        () => clerk.openSignUp({
+          appearance: getAppearance(),
+          ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+        }),
+        (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),
+      );
+    });
+  }, () => signInEscapeFunnel?.shown(clerk.client?.signIn?.id ?? null));
 }
 
 /**
@@ -1322,7 +1365,14 @@ export function __setClerkInstanceForTests(instance: ClerkInstance | null): void
 
 
 /** Get current Clerk user metadata. Returns null if signed out. */
-export function getCurrentClerkUser(): { id: string; name: string; email: string; image: string | null; plan: 'free' | 'pro' } | null {
+export function getCurrentClerkUser(): {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  image: string | null;
+  plan: 'free' | 'pro';
+} | null {
   const user = clerkInstance?.user;
   if (!user) return null;
   const plan = (user.publicMetadata as Record<string, unknown>)?.plan;
@@ -1330,6 +1380,7 @@ export function getCurrentClerkUser(): { id: string; name: string; email: string
     id: user.id,
     name: user.fullName ?? user.firstName ?? 'User',
     email: user.primaryEmailAddress?.emailAddress ?? '',
+    emailVerified: user.primaryEmailAddress?.verification?.status === 'verified',
     image: user.imageUrl ?? null,
     plan: plan === 'pro' ? 'pro' : 'free',
   };

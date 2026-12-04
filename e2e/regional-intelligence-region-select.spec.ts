@@ -5,7 +5,8 @@ import { acceptTesterKeySession } from './helpers/accept-tester-key-session';
 // it rendered as the browser's white system dropdown in both themes and was 19px
 // tall on a phone. It must take the dashboard's region-picker look: the theme's
 // background, text, and border tokens, the chevron, a keyboard focus ring, and a
-// usable height (44px for touch).
+// usable height (44px for touch). Since the panel design language it is a
+// .panel-select, so its background is the shared control fill, --input-bg.
 
 const CASES = [
   { name: 'phone dark', viewport: { width: 393, height: 852 }, theme: 'dark', touch: true },
@@ -43,7 +44,7 @@ for (const { name, viewport, theme, touch } of CASES) {
 
     const look = await select.evaluate((el) => {
       const probe = document.createElement('div');
-      probe.style.cssText = 'position:absolute;visibility:hidden;background:var(--bg);color:var(--text);border:1px solid var(--border)';
+      probe.style.cssText = 'position:absolute;visibility:hidden;background:var(--input-bg);color:var(--text);border:1px solid var(--border)';
       el.parentElement!.appendChild(probe);
       const tokens = getComputedStyle(probe);
       const expected = { bg: tokens.backgroundColor, text: tokens.color, border: tokens.borderTopColor };

@@ -36,10 +36,11 @@ const EVENT_GLYPH: Record<string, string> = {
   other:       '•',
 };
 
-const STATUS_COLOR: Record<DisruptionStatus, string> = {
-  ongoing:  '#c0392b',
-  resolved: '#5d6d7e',
-  unknown:  '#6b7280',
+// .wm-badge tone per status.
+const STATUS_TONE: Record<DisruptionStatus, string> = {
+  ongoing:  'critical',
+  resolved: 'neutral',
+  unknown:  'neutral',
 };
 
 const EVENT_TYPE_LABEL: Record<string, string> = {
@@ -78,9 +79,9 @@ function wholeParts(text: string): string {
 }
 
 function statusChip(status: DisruptionStatus): string {
-  const color = STATUS_COLOR[status] ?? STATUS_COLOR.unknown;
+  const tone = STATUS_TONE[status] ?? STATUS_TONE.unknown;
   const label = status.charAt(0).toUpperCase() + status.slice(1);
-  return `<span class="ed-badge" style="background:${color}">${escapeHtml(label)}</span>`;
+  return `<span class="wm-badge wm-badge--${tone} ed-badge">${escapeHtml(label)}</span>`;
 }
 
 /**
@@ -108,7 +109,6 @@ export class EnergyDisruptionsPanel extends Panel {
     super({
       id: 'energy-disruptions',
       title: 'Energy Disruptions Log',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated log of disruption events affecting oil & gas pipelines and ' +
         'storage facilities — sabotage, sanctions, maintenance, mechanical, ' +
@@ -253,10 +253,10 @@ export class EnergyDisruptionsPanel extends Panel {
 
     const typeButtons = EVENT_TYPE_FILTERS.map(f => {
       const active = f.key === this.activeTypeFilter;
-      return `<button class="ed-chip${active ? ' ed-chip-active' : ''}" data-filter-type="${escapeHtml(f.key)}">${escapeHtml(f.label)}</button>`;
+      return `<button class="panel-filter ed-chip${active ? ' ed-chip-active' : ''}" data-filter-type="${escapeHtml(f.key)}">${escapeHtml(f.label)}</button>`;
     }).join('');
 
-    const ongoingBtn = `<button class="ed-chip${this.ongoingOnly ? ' ed-chip-active' : ''}" data-toggle-ongoing>Ongoing only</button>`;
+    const ongoingBtn = `<button class="panel-filter ed-chip${this.ongoingOnly ? ' ed-chip-active' : ''}" data-toggle-ongoing>Ongoing only</button>`;
 
     const attribution = attributionFooterHtml({
       sourceType: 'classifier',
@@ -291,25 +291,21 @@ export class EnergyDisruptionsPanel extends Panel {
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .ed-wrap { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
-        .ed-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 0 6px 0; }
+        .ed-wrap { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
+        .ed-summary { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
         .ed-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-        .ed-chip { background: rgba(255,255,255,0.04); color: var(--text-dim, #aaa); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); cursor: pointer; }
-        .ed-chip:hover { background: rgba(255,255,255,0.08); color: var(--text, #eee); }
-        .ed-chip-active { background: #2980b9; border-color: #2980b9; color: #fff; }
-        .ed-chip-active:hover { background: #2471a3; }
         .ed-table td { vertical-align: top; }
         .ed-row { cursor: pointer; }
-        .ed-row:hover td { background: rgba(255,255,255,0.03); }
-        .ed-event { font-weight: 600; color: var(--text, #eee); }
-        .ed-sub { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: break-word; }
-        .ed-desc { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
+        .ed-row:hover td { background: var(--overlay-subtle); }
+        .ed-event { font-weight: var(--fw-strong); color: var(--text); }
+        .ed-sub { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: break-word; }
+        .ed-desc { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
         .ed-asset-id { overflow-wrap: break-word; }
         .ed-table .ed-val { white-space: nowrap; }
-        .ed-asset-type { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: calc(8px * var(--wm-panel-effective-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(255,255,255,0.08); color: var(--text-secondary); margin-right: 4px; }
-        .ed-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .ed-empty { text-align: center; color: var(--text-dim, #888); padding: 20px; font-style: italic; }
-        .ed-offline { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
+        /* Shape from the badge primitive (.ed-asset-type is listed in main.css). */
+        .ed-asset-type { background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
+        .ed-empty { text-align: center; color: var(--text-dim); padding: 20px; font-style: italic; }
+        .ed-offline { font-family: monospace; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         /* Five columns cannot fit a narrow column without splitting values, so
            each row stacks: the event and the asset take the full width, and the
            window, offline capacity and status share a line below. The
@@ -322,9 +318,9 @@ export class EnergyDisruptionsPanel extends Panel {
           .ed-table tr.ed-row td { padding: 0; border: 0; }
           .ed-table tr.ed-row td:first-child, .ed-table tr.ed-row td.ed-asset { flex: 1 0 100%; }
           .ed-table tr.ed-row td:last-child { margin-inline-start: auto; }
-          .ed-table tr.ed-row:hover { background: rgba(255,255,255,0.03); }
+          .ed-table tr.ed-row:hover { background: var(--overlay-subtle); }
           .ed-table tr.ed-row:hover td { background: none; }
-          .ed-table td[data-label]::before { content: attr(data-label) ' '; color: var(--text-dim, #888); }
+          .ed-table td[data-label]::before { content: attr(data-label) ' '; color: var(--text-dim); }
         }
       </style>
     `, 'legacy Panel.setContent() migration'));

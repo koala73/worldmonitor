@@ -7,10 +7,26 @@
 // Pure module: no Node or DOM APIs, so middleware.ts can bundle it.
 
 import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
   chokepointOfficialMetrics,
+  formatScoreNumber,
+  hasObservedValue,
   portwatchLagNote,
+} from './crawlable-live-tools.mjs';
+
+// The browser refresh restates the answer head, so these live in the
+// import-free browser module; existing importers keep this path.
+export {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
+  chokepointAnswerHead,
+  chokepointAnswerReading,
+  chokepointScoreReading,
+  formatScoreNumber,
+  hasObservedValue,
 } from './crawlable-live-tools.mjs';
 
 export const CHOKEPOINT_LIVE_START = '<!--wm-live:chokepoint-->';
@@ -48,24 +64,6 @@ export function liveUpdatedMarkup({ asOf, fallbackLabel, prefix = 'Published pul
   return `<span data-live-updated>${escapeHtml(fallbackLabel)}</span>`;
 }
 
-export const OBSERVED_EVIDENCE = Object.freeze({ coverage: true });
-
-// A dimension carries an imputationClass ONLY when observedWeight === 0 -- see the
-// four-class taxonomy in proto/worldmonitor/resilience/v1/resilience.proto and
-// server/worldmonitor/resilience/v1/_shared.ts. So an empty class is the allow-list
-// for "observed", exactly as buildMicrostateEvidenceProfile already requires.
-// Enumerating the withheld classes instead would fail OPEN on any fifth class
-// (it already omitted 'stable-absence', whose imputed scores run 85-88).
-export function hasObservedValue(value, { coverage, evidenceState = '' } = {}) {
-  const numericValue = typeof value === 'string' ? value.replace(/,/g, '').trim() : value;
-  const numericCoverage = Number(coverage);
-  return numericValue !== ''
-    && numericValue != null
-    && Number.isFinite(Number(numericValue))
-    && Number.isFinite(numericCoverage)
-    && numericCoverage > 0
-    && String(evidenceState || '') === '';
-}
 
 export function formatObservedNumber(value, evidence, formatter, fallback = '—') {
   if (!hasObservedValue(value, evidence)) return fallback;
@@ -73,9 +71,6 @@ export function formatObservedNumber(value, evidence, formatter, fallback = '—
   return formatter(numeric);
 }
 
-export function formatScoreNumber(numeric) {
-  return numeric.toFixed(1).replace(/\.0$/, '');
-}
 
 export function formatScore(value, evidence) {
   return formatObservedNumber(value, evidence, formatScoreNumber);
@@ -152,7 +147,7 @@ function officialMetricCells(official) {
  *   `live` marks a reading taken at request time; otherwise the pulse is the
  *   frozen weekly capture and is labelled as published.
  */
-export function renderChokepointLiveSection({ chokepoint, pulse, live = false }) {
+export function renderChokepointLiveSection({ chokepoint, pulse, live = false, answerHead = false }) {
   const hasPulse = hasObservedValue(pulse?.disruptionScore, { coverage: pulse != null });
   const coverageMetrics = chokepointCoverageMetrics({
     navigationalWarnings: pulse?.navigationalWarnings,
@@ -241,7 +236,7 @@ ${optionalChokepointMetric('AIS congestion', 'data-chokepoint-congestion', '', f
 
   return `${CHOKEPOINT_LIVE_START}
 ${answerParagraph}
-      <section class="live-tool" data-live-chokepoint data-chokepoint-id="${escapeHtml(chokepoint.id)}" data-chokepoint-name="${escapeHtml(chokepoint.displayName)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}${live && hasPulse ? ' data-live-at-request' : ''}>
+      <section class="live-tool" data-live-chokepoint data-chokepoint-id="${escapeHtml(chokepoint.id)}" data-chokepoint-name="${escapeHtml(chokepoint.displayName)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}${live && hasPulse ? ' data-live-at-request' : ''}${answerHead ? ` ${CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE}="true"` : ''}>
 ${openStatusSection}
         <div class="tool-head">
           <div>
@@ -274,4 +269,54 @@ export function replaceChokepointLiveSection(html, section) {
   const end = html.indexOf(CHOKEPOINT_LIVE_END, start);
   if (end === -1) return null;
   return html.slice(0, start) + section + html.slice(end + CHOKEPOINT_LIVE_END.length);
+}
+
+
+const HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceExactlyOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Rewrites the head of a built chokepoint page to `head` and sets the WebPage
+ * JSON-LD dateModified to `dateModified` (YYYY-MM-DD). All or nothing: when
+ * any tag is missing or repeated, or the WebPage node cannot be found, returns
+ * null so the caller keeps the built head.
+ */
+export function replaceChokepointAnswerHead(html, { title, description, dateModified }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateModified ?? ''))) return null;
+  let next = replaceExactlyOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`);
+  for (const [attribute, key, field] of HEAD_META_TAGS) {
+    if (next === null) return null;
+    const value = field === 'title' ? title : description;
+    next = replaceExactlyOnce(
+      next,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  if (next === null) return null;
+  let webPages = 0;
+  const withLd = next.replace(/<script type="application\/ld\+json">([^<]*)<\/script>/g, (whole, json) => {
+    let node;
+    try {
+      node = JSON.parse(json);
+    } catch {
+      return whole;
+    }
+    if (!String(node?.['@id'] ?? '').endsWith('#webpage') || !('dateModified' in node)) return whole;
+    webPages += 1;
+    const updated = { ...node, dateModified, ...('description' in node ? { description } : {}) };
+    return `<script type="application/ld+json">${JSON.stringify(updated).replace(/</g, '\\u003c')}</script>`;
+  });
+  return webPages === 1 ? withLd : null;
 }

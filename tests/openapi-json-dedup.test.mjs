@@ -1077,10 +1077,13 @@ describe('public OpenAPI dedupe (real bundle)', () => {
     // #9093 adds two POST operations to the YAML bundle; only submit carries
     // the 2 idempotency headers (review is exempt from replay). #8721 adds
     // feedback submit-report, which carries the same 2 headers.
-    assert.deepEqual(headerStats, { hoisted: 4, replacedRefs: 43 });
+    // #11556 adds three POST investigation actions, each carrying 2 idempotency headers (+6).
+    assert.deepEqual(headerStats, { hoisted: 4, replacedRefs: 49 });
     // 54: list-security-advisories fetchedAt (travel advisory map) shares it.
     // 56: the orbital point-passes and country-evidence operations add two more.
-    assert.equal(int64Stats.replacedRefs, 56);
+    // 68: InvestigationsService timestamps/counters add 12 more.
+    // 69: UserInvestigationVote.updated_at adds 1 more (#11556).
+    assert.equal(int64Stats.replacedRefs, 69);
     // Described int64 fields (own comment + generated warning) keep their
     // comment beside the shared $ref; a regression to zero would silently give
     // back ~4 KB of the scanner budget.

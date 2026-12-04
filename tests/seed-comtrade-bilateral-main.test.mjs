@@ -17,6 +17,9 @@ import {
   MIN_COUNTRY_COVERAGE,
   __setSleepForTests,
   __setLngCoverageFloorForTests,
+  nonReporterCoverage,
+  MIRROR_ONLY_REPORTERS,
+  mirrorRecords,
 } from '../scripts/seed-comtrade-bilateral-hs4.mjs';
 
 const META_KEY = 'seed-meta:comtrade:bilateral-hs4';
@@ -871,7 +874,155 @@ test('two budget-cut runs in a row refresh every reporter the first one missed',
   countryCallCount = 0;
   await main({ requestBudget: budget });
   const second = new Set(reporterUrls().map(reporterOf));
-  const missedByFirst = ROSTER.length - first.size;
+  // Customs-union, non-reporting and mirror-only economies make no import request (#11663).
+  const probed = ROSTER.filter(iso2 => !nonReporterCoverage(iso2) && !MIRROR_ONLY_REPORTERS.has(iso2));
+  const missedByFirst = probed.length - first.size;
   assert.ok(missedByFirst > 0, 'the budget must cut the first run short');
-  assert.equal(new Set([...first, ...second]).size, ROSTER.length, 'two runs must cover the roster');
+  assert.equal(new Set([...first, ...second]).size, probed.length, 'two runs must cover the roster');
+});
+
+test('authenticated mode fetches all 36 headings in 1 request per reporter', async () => {
+  countriesWithData = 3;
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 3 });
+  assert.equal(reporterUrls().length, 3, 'one request per reporter');
+  for (const href of reporterUrls()) {
+    const codes = new URL(href).searchParams.get('cmdCode')?.split(',') ?? [];
+    assert.equal(codes.length, 36, 'single batch carries all 36 headings');
+  }
+  const meta = writtenMeta();
+  assert.equal(meta.recordCount, 3);
+});
+
+test('authenticated mode falls back to split batches when single-batch request times out', async () => {
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const href = String(input);
+    if (href.includes('comtradeapi.un.org')) {
+      const u = new URL(href);
+      const isReporter = u.searchParams.get('flowCode') === 'M' && u.searchParams.get('cmdCode') !== '271111';
+      const codes = u.searchParams.get('cmdCode')?.split(',') ?? [];
+      if (isReporter && codes.length === 36) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+    }
+    return baseFetch(input, init);
+  };
+
+  countriesWithData = 2;
+  // Budget: 5 reserved + 2 single-batch timeouts (initial + 1 retry) + 2 split batches = 9
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 4 });
+  const urls = reporterUrls();
+  assert.equal(urls.length, 4, '2 timed-out 36-heading attempts + 2 split-batch requests');
+  assert.equal(new URL(urls[2]).searchParams.get('cmdCode')?.split(',').length, 20);
+  assert.equal(new URL(urls[3]).searchParams.get('cmdCode')?.split(',').length, 16);
+  const meta = writtenMeta();
+  assert.equal(meta.recordCount, 1);
+  assert.equal(meta.countryCoverage[ROSTER[0]].state, 'observed');
+});
+
+test('authenticated mode preserves existing data when a split fallback batch fails', async () => {
+  existingKeys.add(`${KEY_PREFIX}${ROSTER[0]}:v1`);
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const href = String(input);
+    if (href.includes('comtradeapi.un.org')) {
+      const u = new URL(href);
+      const isReporter = u.searchParams.get('flowCode') === 'M' && u.searchParams.get('cmdCode') !== '271111';
+      const codes = u.searchParams.get('cmdCode')?.split(',') ?? [];
+      if (isReporter && codes.length === 36) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      if (isReporter && codes.length === 16) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        return new Response('{}', { status: 403 });
+      }
+    }
+    return baseFetch(input, init);
+  };
+
+  countriesWithData = 1;
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 4 });
+  const meta = writtenMeta();
+  assert.equal(meta.countryCoverage[ROSTER[0]].state, 'unavailable');
+  assert.equal(meta.preserveStreaks[ROSTER[0]], 1, 'existing key TTL preserved when split batch fails');
+  assert.ok(redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === `${KEY_PREFIX}${ROSTER[0]}:v1`), 'EXPIRE issued for existing key');
+});
+
+test('customs-union and non-reporting economies make no request, and mirror-only economies are seeded from partner exports (#11663)', async () => {
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const href = String(input);
+    const u = href.includes('comtradeapi.un.org') ? new URL(href) : null;
+    if (u && u.searchParams.get('flowCode') === 'X' && u.searchParams.get('partnerCode') !== '0') {
+      comtradeCallCount++;
+      comtradeUrls.push(href);
+      const cmdCode = u.searchParams.get('cmdCode').split(',')[0];
+      // China and Germany report exports to the mirrored economy; a World row
+      // (reporterCode 0) must never become an origin.
+      const data = [
+        { reporterCode: 156, partnerCode: Number(u.searchParams.get('partnerCode')), cmdCode, primaryValue: 3000, period: 2024 },
+        { reporterCode: 276, partnerCode: Number(u.searchParams.get('partnerCode')), cmdCode, primaryValue: 1000, period: 2024 },
+        { reporterCode: 0, partnerCode: Number(u.searchParams.get('partnerCode')), cmdCode, primaryValue: 9999, period: 2024 },
+      ];
+      return new Response(JSON.stringify({ count: data.length, data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return baseFetch(input, init);
+  };
+
+  countriesWithData = 197;
+  await main();
+  const reporterParams = comtradeUrls.map(h => new URL(h).searchParams);
+  for (const un of ['438', '492', '674', '412', '050']) {
+    assert.ok(!reporterParams.some(p => p.get('reporterCode') === un), `no reporter request for ${un}`);
+  }
+  const bdMirror = reporterParams.filter(p => p.get('partnerCode') === '050');
+  assert.equal(bdMirror.length, 2, 'one all-reporter export request per preview batch');
+  for (const p of bdMirror) {
+    assert.equal(p.get('flowCode'), 'X');
+    assert.equal(p.has('reporterCode'), false);
+  }
+
+  const meta = writtenMeta();
+  assert.deepEqual(
+    { state: meta.countryCoverage.LI.state, unionWith: meta.countryCoverage.LI.unionWith },
+    { state: 'customs_union', unionWith: 'CH' });
+  assert.equal(meta.countryCoverage.SM.unionWith, 'IT');
+  assert.equal(meta.countryCoverage.XK.state, 'not_reported');
+  assert.equal(meta.countryCoverage.BD.state, 'mirror_observed');
+  assert.equal(meta.countryCoverage.BD.basis, 'partner_mirror');
+
+  const sets = redisCommands.filter(c => c[0] === 'SET');
+  assert.ok(!sets.some(c => c[1] === `${KEY_PREFIX}BD:v1`), 'mirror rows never reach the canonical key the scorers read');
+  const mirrorSet = sets.find(c => c[1] === 'comtrade:bilateral-hs4-mirror:BD:v1');
+  assert.equal(mirrorSet[4], String(93 * 86_400), 'a mirror outlives a missed monthly run');
+  const mirror = JSON.parse(mirrorSet[2]);
+  assert.equal(mirror.basis, 'partner_mirror');
+  assert.equal(mirror.valuation, 'FOB');
+  assert.match(mirror.source, /partner-reported exports/);
+  const product = mirror.products[0];
+  assert.deepEqual(product.partners.map(p => p.partnerIso2), ['CN', 'DE']);
+  assert.equal(product.partners[0].share, 0.75);
+});
+
+test('a mirror exporter filing under reporter 490 keeps its Taiwan identity, not "Other Asia, nes" (#11663)', () => {
+  const rows = mirrorRecords([{ reporterCode: '490', partnerCode: '050', cmdCode: '8542', primaryValue: 1 },
+    { reporterCode: '251', partnerCode: '050', cmdCode: '8542', primaryValue: 1 }]);
+  assert.deepEqual(rows.map(r => r.partnerCode), ['158', '251']);
+});
+
+test('a run that does not refresh a mirror leaves its write-time TTL alone, so a stale mirror ages out (#11663)', async () => {
+  countriesWithData = 197;
+  existingKeys.add('comtrade:bilateral-hs4-mirror:VU:v1');
+  // No prior run metadata: a lost streak must not buy the mirror more time.
+  await main({ requestBudget: RESERVED_REQUESTS + 4 });
+  assert.equal(writtenMeta().countryCoverage.VU.state, 'not_attempted');
+  assert.ok(!redisCommands.some(c => c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
 });

@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Ekonomika a obchod",
     "panelCatHappyNews": "Dobré zprávy",
     "panelCatHappyPlanet": "Planeta a dárcovství",
-    "embed": "Vložit"
+    "embed": "Vložit",
+    "searchPlaceholder": "Hledat zemi, téma, ticker, panel…",
+    "searchMobilePlaceholder": "Hledat zemi, téma…"
   },
   "panels": {
     "liveNews": "Živé zprávy",
@@ -462,6 +464,7 @@
     "etfFlows": "Toky prostředků Bitcoin",
     "stablecoins": "Stablecoiny",
     "deduction": "Dedukce situace",
+    "mediaPerspective": "Mediální perspektiva",
     "ucdpEvents": "UCDP Konflikty",
     "giving": "Globální dárcovství",
     "displacement": "Uprchlíci a přesídlení",
@@ -532,8 +535,7 @@
     "fx": "Kurzy zahraniční měny",
     "ukmtoIncidents": "Incidenty UKMTO",
     "reservoirLevels": "Strategické vodní hladiny",
-    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA",
-    "openwatchAlerts": "OpenWatch Alerts"
+    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA"
   },
   "commands": {
     "prefixes": {
@@ -684,7 +686,12 @@
       "flightNotFound": "Pro {{callsign}} nebyla nalezena žádná živá poloha",
       "addPanel": "Přidat",
       "sentAlerts": "Výstrahy odeslané vám",
-      "sentAlertTime": "Odesláno {{time}}"
+      "sentAlertTime": "Odesláno {{time}}",
+      "trySearching": "Zkuste vyhledat",
+      "searchAllIntel": "Hledat ve všech datech",
+      "countryBrief": "Přehled země",
+      "oilEnergy": "Ropa a energie",
+      "popularSearches": "Oblíbená hledání"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",
@@ -1284,7 +1291,15 @@
         "conflict": "Konfliktní zóna",
         "diseaseAlert": "Výstraha na nemoc",
         "diseaseWarning": "Varování na nemoc",
-        "diseaseWatch": "Sledování nemoci"
+        "diseaseWatch": "Sledování nemoci",
+        "resilienceVeryLow": "Odolnost: Velmi nízká",
+        "resilienceLow": "Odolnost: Nízká",
+        "resilienceModerate": "Odolnost: Střední",
+        "resilienceHigh": "Odolnost: Vysoká",
+        "resilienceVeryHigh": "Odolnost: Velmi vysoká",
+        "breakthrough": "Průlom",
+        "happyCountry": "Spokojená země",
+        "instabilityScale": "Stupnice nestability"
       },
       "layerGuide": "Průvodce vrstvami",
       "layerWarningTitle": "Upozornění na výkon",
@@ -1356,7 +1371,20 @@
         "canadaAlerts": "Výstrahy Kanada",
         "notamAirspace": "Omezení vzdušného prostoru NOTAM",
         "no2Activity": "Průmyslová aktivita",
-        "reservoirLevels": "Vodní hladiny"
+        "reservoirLevels": "Vodní hladiny",
+        "radiationWatch": "Monitoring radiace",
+        "aircraftEmergencies": "Nouzové situace letadel",
+        "resilienceScore": "Odolnost zemí",
+        "sanctions": "Sankce",
+        "miningSites": "Těžební lokality",
+        "processingPlants": "Zpracovatelské závody",
+        "commodityPorts": "Komoditní přístavy",
+        "webcams": "Živé webkamery",
+        "diseaseOutbreaks": "Ohniska nemocí",
+        "storageFacilities": "Skladovací zařízení",
+        "fuelShortages": "Nedostatek paliva",
+        "liveTankers": "Pozice tankerů v reálném čase",
+        "hormuzBypass": "Obchvat Hormuzu (STS)"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1390,7 +1418,99 @@
         "lastMonth": "minulý měsíc",
         "sourceUnhcrOdp": "Zdroj: Portál operačních dat UNHCR",
         "displaced": "vysídleno",
-        "sourceIdmc": "Zdroj: IDMC"
+        "sourceIdmc": "Zdroj: IDMC",
+        "forecastTrack": "Předpovídaná dráha",
+        "pastTrack": "Minulá dráha",
+        "forecastCone": "Prognózní kužel nejistoty",
+        "notObservedFootprint": "Nejde o pozorovanou stopu bouře",
+        "imdCyclone": "Cyklóna IMD",
+        "forecastWindRadii": "Předpovídané poloměry větru {{threshold}} kt",
+        "imdSource": "India Meteorological Department · není pozorovaná stopa",
+        "vsBaseline": "{{delta}} oproti výchozí hodnotě",
+        "notamClosure": "NOTAM – UZAVŘENÍ",
+        "noNo2Region": "Žádná oblast sledování aktivity NO2",
+        "plantTypes": {
+          "smelter": "Huť",
+          "refinery": "Rafinerie",
+          "separation": "Separační zařízení",
+          "processing": "Zpracovatelské zařízení"
+        },
+        "gpsJamming": "Rušení GPS",
+        "trafficAnomaly": "Anomálie v provozu",
+        "positiveEvent": "Pozitivní událost",
+        "happiness": "Spokojenost",
+        "noCiiData": "Žádná data o nestabilitě země",
+        "noResilienceData": "Žádná data o odolnosti",
+        "insufficientData": "Nedostatečná data",
+        "lowConfidence": "Nízká důvěryhodnost",
+        "outsideHeadlineRanking": "Mimo hlavní žebříček",
+        "visualBand": "Vizuální pásmo",
+        "apiLevel": "Úroveň API",
+        "renewable": "Obnovitelný",
+        "resolution": "Rozlišení",
+        "webcam": "Webová kamera",
+        "parties": "Strany",
+        "casualties": "Oběti",
+        "escalation": "Eskalace: {{score}}/5",
+        "usniInPort": "v přístavu, podle USNI",
+        "usniApprox": "přibližně, podle USNI",
+        "activity": "Činnost",
+        "ddosTarget": "Cíl DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} útočného provozu",
+        "wildfire": "Lesní požár",
+        "fire": "Požár",
+        "brightness": "Jas",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Vysídlení",
+        "refugees": "Uprchlíci",
+        "level": "Úroveň",
+        "launchFrequency": "Četnost startů",
+        "avgDelay": "průměr {{minutes}} min",
+        "noUcdpData": "Žádná data UCDP nebyla nalezena.",
+        "historyLoadFailed": "Historii se nepodařilo načíst.",
+        "namedFinancialCenter": "Finanční centrum {{name}}",
+        "basesCount_one": "{{value}} základna",
+        "basesCount_few": "{{value}} základny",
+        "basesCount_many": "{{value}} základen",
+        "basesCount_other": "{{value}} základen",
+        "cases_one": "{{value}} případ",
+        "cases_few": "{{value}} případy",
+        "cases_many": "{{value}} případů",
+        "cases_other": "{{value}} případů",
+        "sourcesReporting_one": "{{value}} zdroj hlásí",
+        "sourcesReporting_few": "{{value}} zdroje hlásí",
+        "sourcesReporting_many": "{{value}} zdrojů hlásí",
+        "sourcesReporting_other": "{{value}} zdrojů hlásí",
+        "webcamsCount_one": "{{value}} webkamera",
+        "webcamsCount_few": "{{value}} webkamery",
+        "webcamsCount_many": "{{value}} webkamer",
+        "webcamsCount_other": "{{value}} webkamer",
+        "conflictEventsCount_one": "{{value}} konfliktní incident",
+        "conflictEventsCount_few": "{{value}} konfliktní incidenty",
+        "conflictEventsCount_many": "{{value}} konfliktních incidentů",
+        "conflictEventsCount_other": "{{value}} konfliktních incidentů",
+        "fatalitiesCount_one": "{{value}} úmrtí",
+        "fatalitiesCount_few": "{{value}} úmrtí",
+        "fatalitiesCount_many": "{{value}} úmrtí",
+        "fatalitiesCount_other": "{{value}} úmrtí",
+        "climateTypes": {
+          "warm": "Teplá anomálie",
+          "cold": "Chladná anomálie",
+          "wet": "Vlhká anomálie",
+          "dry": "Suchá anomálie",
+          "mixed": "Smíšená anomálie"
+        },
+        "renewableTypes": {
+          "solar": "Sluneční",
+          "wind": "Větrná",
+          "hydro": "Vodní energie",
+          "geothermal": "Geotermální"
+        },
+        "recoveryStatus": {
+          "recovered": "Obnoveno",
+          "recovering": "Obnovování",
+          "stabilized": "Stabilizováno"
+        }
       },
       "layerHelp": {
         "title": "Průvodce mapovými vrstvami",
@@ -1493,6 +1613,72 @@
         "exitShort": "Ukončit",
         "reset": "Resetovat měření",
         "exit": "Ukončit měření"
+      },
+      "explainLayer": "Vysvětlit vrstvu {{layer}}",
+      "timeRange": "Časový rozsah",
+      "markerBudget": "{{shown}}/{{total}} značek",
+      "markerBudgetHint": "Zobrazuje se {{shown}} z {{total}} značek — ty nejdůležitější a ty nejblíže aktuálnímu pohledu. Mapa omezuje počet značek na vrstvu, aby interakce zůstala plynulá; posuňte nebo přibližte mapu a zobrazí se další.",
+      "webcamMarker": "Značka",
+      "webcamModeToggle": "Přepnout styl značky webkamery",
+      "webcamIconMode": "režim ikon",
+      "webcamEmojiMode": "režim emoji",
+      "webcam": {
+        "openOnWindy": "Otevřít na Windy ↗",
+        "poweredByWindy": "Zajišťuje Windy",
+        "previewUnavailable": "Náhled není dostupný",
+        "loadingPreview": "Načítání náhledu…",
+        "loadingList": "Načítání seznamu…",
+        "listFailed": "Nepodařilo se načíst seznam webkamer",
+        "countLoading_one": "{{value}} webkamera — načítání…",
+        "countLoading_few": "{{value}} webkamery — načítání…",
+        "countLoading_many": "{{value}} webkamer — načítání…",
+        "countLoading_other": "{{value}} webkamer — načítání…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Vzdušný prostor uzavřen",
+          "tfr": "Dočasné omezení letů",
+          "prohibited": "Zakázaná oblast",
+          "restricted": "Omezená oblast",
+          "danger": "Nebezpečná oblast",
+          "military": "Vojenská operační oblast",
+          "reserved": "Rezervace vzdušného prostoru",
+          "overflight": "Omezení přeletu"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft nad zemí",
+        "anyAltitude": "Jakákoli výška",
+        "andHigher": "{{from}} a vyšší",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od země do {{to}}",
+        "range": "{{from}} až {{to}}",
+        "at": "V {{at}}",
+        "startsToday": "Začíná dnes v {{time}}",
+        "startsOn": "Začíná {{date}}, {{time}}",
+        "permanent": "Trvalé",
+        "todayAt": "dnes v {{time}}",
+        "setTimesUntil": "V určitých časech do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Posilování",
+          "weakening": "Oslabování",
+          "unchanged": "Bez změny",
+          "pending": "Čeká se na základní hodnotu",
+          "excluded": "Bez čtení"
+        },
+        "exclusions": {
+          "requestFailed": "Dotaz na zdroj selhal",
+          "baselineBackfillPending": "Čeká se na doplnění základní hodnoty",
+          "insufficientValidDays": "Nedostatek platných dní",
+          "insufficientBaselineYears": "Nedostatek let pro základní hodnotu"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs předchozí roky",
+        "industrialCluster": "Průmyslový klastr",
+        "country": "Země",
+        "kindLine": "{{kind}} · aktivita NO2",
+        "window": "{{start}} až {{end}} · {{days}} platných dní"
       }
     },
     "cii": {
@@ -2073,10 +2259,8 @@
       "closePanel": "Zavřít panel",
       "collapsePanel": "Sbalit panel",
       "expandPanel": "Rozbalit panel",
-      "addPanel": "Přidat panel"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Popisky mapy aktuálně používají angličtinu jako náhradní jazyk pro vietnamštinu."
+      "addPanel": "Přidat panel",
+      "addPanelsMore": "Přidat panely (zbývá: {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Kontrola služeb...",
@@ -2654,7 +2838,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Zprávy o klimatu</strong> Nejnovější informace o životním prostředí a klimatu od Carbon Brief, UNEP, NASA, The Guardian a dalších důvěryhodných zdrojů. Aktualizace každých 30 minut.",
-      "loadError": "Zprávy o klimatu jsou dočasně nedostupné"
+      "loadError": "Zprávy o klimatu jsou dočasně nedostupné",
+      "restoreOriginal": "Obnovit původní text",
+      "translate": "Přeložit"
     },
     "liquidityShifts": {
       "title": "Posuny likvidity",
@@ -3412,45 +3598,68 @@
       "blocked": "Váš prohlížeč zablokoval novou kartu.",
       "openLink": "Otevřít {{host}}"
     },
-    "openwatchAlerts": {
-      "loadError": "Alert sources are unavailable. Retrying.",
-      "rules": "Alert rules",
-      "earthquake": "Earthquakes",
-      "crypto": "Crypto 24h move",
-      "fx": "FX daily move",
-      "service": "Service status",
-      "news": "News keywords",
-      "minMagnitude": "Min magnitude",
-      "minPercent": "Min %",
-      "keywords": "Keywords",
-      "keywordsPlaceholder": "sanctions, cyber attack",
-      "markAllRead": "Mark all read",
-      "unreadCount": "{{unread}} unread",
-      "empty": "No alerts match your rules yet.",
-      "readLabel": "Read",
-      "unreadLabel": "Unread",
-      "severity": {
-        "critical": "Critical",
-        "high": "High",
-        "info": "Info"
+    "mediaPerspective": {
+      "tooltip": "Jaké druhy médií informovaly o každé zprávě, které ne, a jak média z každé země informovala o zvolené zemi.",
+      "tabStories": "Zprávy",
+      "tabCountries": "Země",
+      "outletCount": "Média: {{count}}",
+      "headlineCount": "Titulky: {{count}}",
+      "groups": {
+        "state": "Média napojená na stát",
+        "wire": "Tiskové agentury",
+        "mainstream": "Velká zpravodajská média",
+        "official": "Vláda a oficiální zdroje",
+        "specialist": "Odborná a analytická média",
+        "other": "Ostatní nebo neověřená média"
       },
-      "details": "Details",
-      "detailLabels": {
-        "depth": "Depth",
-        "coordinates": "Coordinates",
-        "concernLevel": "Concern level",
-        "concernScore": "Concern score",
-        "name": "Name",
-        "price": "Price",
-        "rate": "Rate",
-        "date": "Date",
-        "category": "Category",
-        "description": "Description",
-        "location": "Location",
-        "threat": "Threat level",
-        "corroboration": "Corroboration",
-        "snippet": "Excerpt"
-      }
+      "loadingStories": "Načítání zpravodajství z kanálů…",
+      "noStories": "Žádná zpráva zatím nemá pokrytí od 3 nebo více médií.",
+      "storyMethodCluster": "Každá zpráva seskupuje titulky z jednoho zpravodajského klastru. Zobrazí se jen zprávy, o kterých informovala 3 nebo více různých médií.",
+      "storyMethodGroups": "Skupiny médií pocházejí z ověřeného seznamu zdrojů WorldMonitoru: nejprve napojení na stát, pak typ média.",
+      "storyMethodNoCoverage": "„Bez pokrytí“ uvádí skupiny, které informovaly o jiných aktuálních zprávách, ale ne o této.",
+      "storyMethodWording": "„Odlišná formulace“ označuje titulek s několika slovy, která žádné jiné médium u stejné zprávy nepoužilo. Porovnávají se jen titulky v hlavním jazyce zprávy.",
+      "coveredBy": "Informovali",
+      "noCoverageFrom": "Bez pokrytí od",
+      "differentWording": "Odlišná formulace",
+      "uniqueWords": "Slova, která použilo jen toto médium: {{terms}}",
+      "chooseCountryPrompt": "Vyberte zemi a uvidíte, jak o ní informovala média z každé země.",
+      "readingCountry": "Čtení zpravodajství o zemi {{country}}…",
+      "countryUnavailable": "Zpravodajství o této zemi se teď nepodařilo načíst.",
+      "tryAgain": "Zkusit znovu",
+      "countryCovered": "Sledovaná země",
+      "chooseCountry": "Vyberte zemi",
+      "outletsFrom": "Média z",
+      "allCountries": "Všechny země",
+      "partial": "Některé kanály se nenačetly. Tento pohled je neúplný.",
+      "noOutletCovered": "Žádné médium v tomto období neinformovalo o zemi {{country}}.",
+      "framingNotLabelled": "Vyznění zatím není označeno.",
+      "outletCountry": "Země média: {{country}}",
+      "notRecorded": "Nezaznamenáno",
+      "audienceDomestic": "Domácí publikum",
+      "audienceInternational": "Mezinárodní publikum",
+      "audienceUnknown": "Publikum nezaznamenáno",
+      "framing": "Vyznění: {{counts}}",
+      "framingFavorable": "Příznivé: {{count}}",
+      "framingNeutral": "Neutrální: {{count}}",
+      "framingCritical": "Kritické: {{count}}",
+      "framingHostile": "Nepřátelské: {{count}}",
+      "framingUnlabeled": "Neoznačeno: {{count}}",
+      "noCoverageFromCountries": "Bez pokrytí od médií z",
+      "chooseRegionHint": "Vyberte, odkud média pocházejí, a uvidíte, ze kterých zemí pokrytí chybělo.",
+      "unattributed": "Titulky od médií bez zaznamenané domovské země: {{count}}.",
+      "countryMethodScope": "Titulky z posledních {{hours}} hodin, které zmiňují {{country}}, seskupené podle domovské země média a publika, pro které píše.",
+      "countryMethodFeeds": "Načtené kanály: {{cached}} z {{total}}.",
+      "countryMethodLabels": "Označení vyznění: {{method}}.",
+      "countryMethodNoLabels": "Označení vyznění: zatím žádné.",
+      "howBuilt": "Jak tento pohled vzniká",
+      "upgrade": "Přejít na Pro",
+      "gateDescription": "Zpravodajství podle zemí je součástí Pro. Podívejte se, jak média z každé země informovala o libovolné zemi a odkud pokrytí chybělo.",
+      "noOutletFromRegion": "Žádné médium z oblasti {{region}} v tomto období neinformovalo o zemi {{country}}.",
+      "intlOrganisations": "Mezinárodní organizace",
+      "checkingPlan": "Ověřování vašeho tarifu…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."
     }
   },
   "popups": {
@@ -3961,13 +4170,23 @@
     },
     "financialCenter": {
       "gfciRank": "POŘADÍ GFCI",
-      "specialties": "SPECIALIZACE"
+      "specialties": "SPECIALIZACE",
+      "types": {
+        "global": "Globální",
+        "regional": "Regionální",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MĚNA"
     },
     "commodityHub": {
-      "commodities": "KOMODITY"
+      "commodities": "KOMODITY",
+      "types": {
+        "exchange": "Burza",
+        "port": "Přístav",
+        "refinery": "Rafinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Související události"
@@ -4022,13 +4241,16 @@
       "unknown": "Neznámý",
       "critical": "Kritický",
       "high": "Vysoký",
+      "veryHigh": "Velmi vysoký",
       "medium": "Střední",
       "low": "Nízký",
+      "veryLow": "Velmi nízký",
       "elevated": "Zvýšený",
       "normal": "Normální",
       "spike": "Skokový nárůst",
       "watch": "Sledování",
-      "stable": "Stabilní"
+      "stable": "Stabilní",
+      "confirmed": "Potvrzeno"
     },
     "statusValues": {
       "active": "Aktivní",
@@ -4060,7 +4282,10 @@
       "operational": "V provozu",
       "reduced": "Omezený",
       "offline": "Mimo provoz",
-      "disputed": "Sporný"
+      "disputed": "Sporný",
+      "flowing": "Proudí",
+      "cancelled": "Zrušeno",
+      "closed": "Uzavřeno"
     },
     "aptTactics": {
       "reconnaissance": "Průzkum",
@@ -4443,6 +4668,12 @@
         "death": "Úmrtí",
         "encounter": "Zaznamenané případy"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Bleskové zprávy",
+      "high": "Vysoká aktivita",
+      "elevated": "Zvýšená aktivita",
+      "recent": "Nedávné zmínky"
     }
   },
   "signals": {
@@ -5949,7 +6180,65 @@
           "removeSelf": "Nemůžete odebrat své vlastní místo. Kontaktujte podporu pro změnu správce.",
           "tooMany": "Najednou můžete pozvat nejvýše 10 lidí.",
           "rateLimited": "Odeslali jste maximální povolený počet pozvání za den. Zkuste to zítra."
+        },
+        "ema": {
+          "heading": "Přihlášení z Claude",
+          "statusOn": "Zapnuto",
+          "statusOff": "Vypnuto",
+          "turnOn": "Zapnout",
+          "turnOff": "Vypnout",
+          "description": "S Enterprise Managed Auth se členové vaší organizace Claude připojují k World Monitor v Claude bez samostatného přihlášení. Pouze přihlášení vydaná Claude; členové získají přístup jen pro čtení.",
+          "setupGuide": "Průvodce nastavením",
+          "tenantId": "ID tenanta",
+          "copy": "Kopírovat",
+          "copied": "ID tenanta zkopírováno",
+          "copyFailed": "Nepodařilo se zkopírovat ID tenanta",
+          "issuersLabel": "Důvěryhodní vydavatelé Claude",
+          "noIssuers": "Zatím žádní vydavatelé. Klikněte na „Connect“ v nastavení automatického připojení v Claude, nebo sem vložte URL vydavatele Claude.",
+          "issuerLabel": "URL vydavatele Claude",
+          "add": "Přidat",
+          "added": "Vydavatel přidán",
+          "removed": "Vydavatel odebrán",
+          "confirmRemove": "Přestat důvěřovat vydavateli {{issuer}}? Členové, kteří se přihlásili přes něj, si ponechají přístup až jednu hodinu.",
+          "confirmTurnOff": "Vypnout přihlášení z Claude? Členové, kteří se již přihlásili, si ponechají přístup až jednu hodinu.",
+          "errors": {
+            "invalid": "Zadejte URL vydavatele Claude ve formátu https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Jiný účet World Monitor již důvěřuje tomuto vydavateli. Kontaktujte podporu.",
+            "limit": "Tento účet již důvěřuje maximálnímu počtu 10 vydavatelů. Nejdřív jednoho odeberte.",
+            "failed": "Nepodařilo se aktualizovat přihlášení z Claude. Zkuste to znovu.",
+            "loadFailed": "Nepodařilo se načíst nastavení přihlášení z Claude."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Přejít na roční plán",
+        "offerLine": "Black Friday: {{perMonth}} měsíčně místo {{monthly}}, fakturováno ročně. V prvním roce je to o {{percent}}% méně než při měsíčních platbách. Obnovuje se za {{renewal}} ročně. Zrušit lze kdykoli.",
+        "title": "Přejít na Pro Yearly",
+        "confirm": "Přejít nyní",
+        "dismiss": "Později",
+        "previewMoves": "Vaše předplatné Pro Monthly se nyní mění na Pro Yearly.",
+        "previewChargeOffer": "Dnes zaplatíte {{charge}}: první rok se slevou {{percent}}%, po odečtení nevyužité části tohoto měsíce.",
+        "previewCharge": "Dnes zaplatíte {{charge}} po odečtení nevyužité části tohoto měsíce.",
+        "previewRestart": "Vaše fakturační období dnes začíná znovu.",
+        "renewsPriceDate": "Předplatné se dne {{date}} obnoví za {{price}} ročně plus případná daň.",
+        "renewsPrice": "Předplatné se obnoví za {{price}} ročně plus případná daň.",
+        "renewsListDate": "Předplatné se dne {{date}} obnoví za cenu Pro Yearly.",
+        "renewsList": "Předplatné se obnoví za cenu Pro Yearly.",
+        "previewTerms": "Pokud předtím kdykoli zrušíte, nic dalšího vám neúčtujeme. Pokud se platba nezdaří, zůstanete na Pro Monthly.",
+        "offerNotApplied": "Nabídka se na tento přechod nevztahuje. Zde je cena bez ní.",
+        "quoteChanged": "Nabídka již není dostupná a váš plán se nezměnil. Zde je cena bez ní.",
+        "chargeChanged": "Cena se od poslední kalkulace změnila a váš plán se nezměnil. Zde je nová cena.",
+        "successTitle": "Přešli jste na Pro Yearly",
+        "successBody": "Váš plán se změní hned po potvrzení platby, obvykle během minuty.",
+        "done": "Hotovo",
+        "cancelScheduledTitle": "Nejdříve obnovte Pro Monthly",
+        "cancelScheduledBody": "Vaše předplatné Pro Monthly je naplánováno ke zrušení na konci tohoto období. Nejdříve ho obnovte na portálu fakturace a potom přejděte na Pro Yearly.",
+        "openPortal": "Otevřít portál fakturace",
+        "failedTitle": "Přechod nebyl potvrzen",
+        "failedBody": "Přechod se nám nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte svůj plán na portálu fakturace, nebo napište na support@worldmonitor.app.",
+        "accountChangedTitle": "Účet se změnil",
+        "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
+        "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."
       }
     },
     "keywords": {

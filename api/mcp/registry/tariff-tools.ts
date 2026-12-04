@@ -16,7 +16,7 @@
  * units per call on an API plan) plus the per-principal rate limit, the same
  * budget their REST callers spend.
  */
-import UN_TO_ISO2 from '../../../shared/un-to-iso2.json';
+import UN_TO_ISO2 from '../../../scripts/shared/un-to-iso2.json';
 import { M49_TO_WTO_CODE, PRODUCT_GROUPS } from '../../../server/worldmonitor/trade/v1/_tradestats-tariff';
 import { COUNTRY_ARG_HINT, echoCountryInput, resolveCountryArg } from '../_country-args';
 import { buildAuthHeaders } from '../auth';

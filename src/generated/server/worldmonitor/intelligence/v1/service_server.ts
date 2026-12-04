@@ -1369,6 +1369,7 @@ export interface GetIntelTimelineRequest {
   to: number;
   limit: number;
   cursor?: string;
+  region?: string;
 }
 
 export interface GetIntelTimelineResponse {
@@ -3092,6 +3093,7 @@ export function createIntelligenceServiceRoutes(
             to: Number(params.get("to") ?? "0"),
             limit: Number(params.get("limit") ?? "0"),
             cursor: params.get("cursor") ?? "",
+            region: params.get("region") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("getIntelTimeline", body);

@@ -29,8 +29,9 @@
           "Panel dasbor inti",
           "Feed berita global",
           "Peringatan gempa & cuaca",
-          "Tampilan peta dasar",
-          "3 tab dasbor"
+          "Semua lapisan peta kecuali Resilience",
+          "3 tab dasbor",
+          "Open source: self-host gratis dengan kunci AI Anda sendiri"
         ],
         "cta": "Mulai Sekarang"
       },
@@ -43,7 +44,7 @@
           "Memori intelijen — pencarian historis, linimasa & peristiwa serupa",
           "Data divergensi logam fisik, konsentrasi mineral & utang negara",
           "Rangkuman AI terjadwal + mesin aturan peringatan",
-          "Akses MCP + SDK untuk Claude Desktop & klien AI lainnya (50 panggilan/hari)",
+          "Data World Monitor langsung di dalam ChatGPT, Claude Desktop & klien AI lainnya (MCP, 50 panggilan/hari)",
           "Widget kustom & 10 dasbor (dibanding 3)",
           "Kunci desktop untuk aplikasi desktop (2 kunci)"
         ],
@@ -59,7 +60,7 @@
           "Untuk pekerjaan klien, alat internal & pelaporan",
           "Ekspor data — laporan CSV, JSON & PDF",
           "25 dasbor kustom (dibanding 10)",
-          "MCP + SDK: 250 panggilan/hari (dibanding 50)",
+          "Data langsung di klien AI Anda: 250 panggilan MCP/hari (vs 50)",
           "Kunci desktop untuk aplikasi desktop (3 kunci)",
           "Dukungan prioritas",
           "Draf penilaian risiko perjalanan di dasbor dan melalui MCP"
@@ -138,6 +139,11 @@
       "cancelNote": "Batalkan kapan saja. Batalkan sebelum tahun pertama Anda berakhir dan Anda tidak akan dikenakan biaya lagi.",
       "annualNoteShort": "{{perMonth}}/bln, ditagih per tahun. Kemudian {{listPrice}}/thn.",
       "annualNoteShortYearlyOnly": "Kemudian {{listPrice}}/thn."
+    },
+    "selfHost": {
+      "title": "Jalankan sendiri, gratis",
+      "body": "World Monitor adalah open source (AGPL-3.0). Self-host dashboard tanpa biaya dan hubungkan AI Anda sendiri: OpenAI API Anda, OpenRouter, Ollama lokal, atau endpoint apa pun yang kompatibel dengan OpenAI. Tidak perlu akun atau paket. Fitur Pro yang disajikan dari cloud kami masih memerlukan kunci desktop Pro.",
+      "link": "Panduan self-hosting"
     }
   },
   "meta": {
@@ -353,7 +359,7 @@
     "q6": "Mengapa platform inti tetap gratis?",
     "a6": "Karena akses publik itu penting. Paket berbayar mendanai alur kerja yang lebih mendalam bagi pengguna serius dan organisasi.",
     "q7": "Apakah saya masih bisa memakai kunci API saya sendiri?",
-    "a7": "Ya. Anda selalu bisa memakai kunci sendiri. Dengan Pro, Anda cukup tidak perlu lagi mendaftar ke layanan-layanan terpisah.",
+    "a7": "Ya. Salinan self-hosted atau aplikasi desktop berjalan pada kunci Anda sendiri tanpa paket dari kami, termasuk AI Anda sendiri: OpenRouter, Ollama lokal, atau di salinan self-hosted endpoint apa pun yang kompatibel dengan OpenAI seperti OpenAI API Anda sendiri. Di worldmonitor.app, Pro berarti Anda tidak perlu mendaftar ke layanan terpisah.",
     "q8": "Apa itu MCP?",
     "a8": "MCP memungkinkan agen AI — Claude, GPT, LLM kustom — menggunakan World Monitor sebagai tool dan mengkueri layanan yang terdaftar. Termasuk dalam Pro. Enterprise menambahkan server MCP privat dan deployment kustom.",
     "q9": "Bisakah saya membuat panel sendiri?",
@@ -365,7 +371,9 @@
     "q12": "Seberapa sering datanya diperbarui?",
     "a12": "Pro memperbarui kuotasi pasar setiap 30 detik. Dataset lain mengikuti ritme masing-masing sumber. Paket Gratis tetap mengikuti ritme standar sumber.",
     "q13": "Ke mana data saya pergi?",
-    "a13": "Kanal notifikasi dienkripsi AES-256 saat disimpan. Rangkuman tidak pernah keluar dari pipeline kami sebelum data sensitifnya disamarkan."
+    "a13": "Kanal notifikasi dienkripsi AES-256 saat disimpan. Rangkuman tidak pernah keluar dari pipeline kami sebelum data sensitifnya disamarkan.",
+    "q14": "Saya sudah membayar ChatGPT atau Claude. Apa yang ditambahkan Pro?",
+    "a14": "Data yang tidak dimiliki model Anda. Pro memberikan feed langsung, pelacakan kapal dan pesawat, data pasar dan konflik yang terkorelasi dan diberi skor, plus alert dan riwayat yang dapat dicari. Hubungkan ChatGPT atau Claude Anda sendiri melalui MCP dan ini akan bekerja pada data tersebut. Lebih suka menjalankan semuanya dengan kunci Anda sendiri? Self-host World Monitor gratis."
   },
   "finalCta": {
     "title": "Bagaimana cara mulai dengan Pro atau menghubungi tim penjualan?",
@@ -410,7 +418,7 @@
       "trustUsers": "2 juta+ pengguna",
       "trustOpenSource": "Sumber terbuka · AGPL-3.0",
       "screenshotAlt": "Dasbor intelijen langsung World Monitor — peta global dengan lapisan konflik, pelayaran, dan pasar",
-      "plateNote": "Dari peta langsung — klik untuk membuka",
+      "plateNote": "Cuplikan dasbor — buka peta langsung",
       "trustBuild": "Bangun di atasnya:",
       "positioningLink": "World Monitor bukan Palantir versi sumber terbuka",
       "whatIsTitle": "Apa itu World Monitor?",
@@ -436,7 +444,7 @@
       "subtitle": "Empat dari seratus lebih sinyal yang dipantau World Monitor sepanjang waktu.",
       "liveBadge": "Langsung",
       "pulseBadge": "Data terbitan {{date}}",
-      "refreshNote": "Aktifkan JavaScript untuk memperbarui — data terbitan di atas tetap tersedia tanpa JavaScript.",
+      "refreshNote": "Aktifkan JavaScript untuk menyegarkan — data terbitan World Monitor tetap tersedia tanpanya.",
       "situationLink": "Pantau situasi: krisis, berita utama, chokepoint, dan gangguan dalam satu papan",
       "pizzaIndexLink": "Indeks Pizza Pentagon: seberapa ramai kedai pizza di sekitar Pentagon",
       "cardHeadlines": "Sinyal teratas",
@@ -535,7 +543,7 @@
     "depth": {
       "eyebrow": "Di balik layar",
       "title": "Seberapa dalam model data World Monitor?",
-      "sub": "Setiap angka di bawah ini sudah aktif di dasbor hari ini — bukan sekadar peta jalan.",
+      "sub": "Setiap hitungan model data World Monitor tersedia langsung di dashboard hari ini — bukan roadmap.",
       "s1l": "Jenis lapisan peta",
       "s2l": "Feed berita & OSINT",
       "s3l": "Penyedia tercantum",
@@ -570,7 +578,7 @@
     "agents": {
       "eyebrow": "Untuk developer & agen AI",
       "title": "Bagaimana cara membangun di atas World Monitor dari stack saya sendiri?",
-      "sub": "Semua yang ada di peta juga tersedia sebagai API. Hubungkan ke Claude melalui MCP dengan {{mcpTools}} tool langsung, panggil endpoint REST dari mana saja, atau pasang klien native untuk Python, Ruby, Go, atau JavaScript — kode Anda meriset dengan data langsung, bukan ingatan dari data pelatihan. Akses MCP tersedia di Pro, mulai ${{proMonthlyPrice}}/bulan.",
+      "sub": "Semua yang ada di peta juga tersedia sebagai API. Hubungkan ke Claude melalui MCP dengan {{mcpTools}} tool langsung, panggil endpoint REST dari mana saja, atau pasang klien native untuk Python, Ruby, Go, atau JavaScript — kode Anda meriset dengan data langsung, bukan ingatan dari data pelatihan. Akun gratis mendapat hingga 5 panggilan MCP dari cache per hari. Pro menaikkan batas itu dan membuka alat data langsung, mulai ${{proMonthlyPrice}}/bulan.",
       "b1": "{{mcpTools}} tool MCP — skor risiko, chokepoint, konflik, pasar, ringkasan",
       "b2": "REST API terdokumentasi — satu spesifikasi OpenAPI 3.1, satu kunci",
       "b3": "SDK resmi di npm, PyPI, RubyGems, dan Go — tanpa dependensi, mengutamakan MCP",
@@ -601,7 +609,7 @@
       "freeF3": "Chokepoint, kabel, analisis efek berantai",
       "freeF4": "Alur peringatan berita terkini & daftar pantau",
       "proTitle": "Paket Pro",
-      "proDesc": "Bertindak atas apa yang Anda lihat. Lapisan keputusan yang dipakai dalam momen-momen di atas:",
+      "proDesc": "Bertindak atas sinyal langsung dengan World Monitor Pro:",
       "proF1": "WM Analyst — chat lintas layanan langsung, lengkap dengan kutipan sumber",
       "proF2": "Mesin skenario berjalan otomatis tiap jam lewat cron prakiraan — simulasikan gangguan sebelum terjadi",
       "proF3": "Rangkuman AI pribadi — harian, dua kali sehari, atau mingguan, ke Slack, Telegram, atau email",
@@ -616,7 +624,7 @@
       "title": "Apa saja pertanyaan umum tentang World Monitor?",
       "sub": "{{answers}} jawaban lugas tentang harga, data, peringatan, dan akses AI. Singkatnya: dasbor ini seharga $0, tidak memerlukan akun, dan kodenya bersumber terbuka di bawah AGPL-3.0.",
       "q1": "Apakah World Monitor benar-benar gratis?",
-      "a1": "Ya. Peta langsungnya seharga $0, tanpa daftar dan tanpa batas waktu uji coba: {{mapLayers}} jenis lapisan peta, semuanya kecuali Resilience, plus feed terkurasi, ringkasan negara, peringatan berita terkini, dan tampilan pemantauan. Pro yang membiayai feed-nya: Pro menambahkan WM Analyst, mesin skenario, Route Explorer, rangkuman terjadwal, akses MCP untuk klien AI, dan lapisan peta Resilience. Tanpa iklan, dan karena tanpa akun, tidak ada data pengguna yang bisa dijual.",
+      "a1": "Ya. Peta langsungnya seharga $0, tanpa daftar dan tanpa batas waktu uji coba: {{mapLayers}} jenis lapisan peta, semuanya kecuali Resilience, plus feed terkurasi, ringkasan negara, peringatan berita terkini, dan tampilan pemantauan. Pro yang membiayai feed-nya: Pro menambahkan WM Analyst, mesin skenario, Route Explorer, rangkuman terjadwal, akses MCP dengan batas lebih tinggi untuk klien AI (akun gratis mendapat hingga 5 panggilan dari cache per hari), dan lapisan peta Resilience. Tanpa iklan, dan karena tanpa akun, tidak ada data pengguna yang bisa dijual.",
       "q2": "Apa itu dasbor intelijen global?",
       "a2": "Satu tampilan langsung yang memadukan sinyal yang biasanya dipisahkan oleh kebanyakan alat: peristiwa konflik, pelacakan kapal dan pesawat, chokepoint pelayaran, satelit, kabel bawah laut, pipa, pasar, dan ancaman siber — pada satu peta dunia real-time, dilengkapi skor dan ringkasan AI. World Monitor adalah salah satunya, dan gratis.",
       "q3": "Dari mana datanya berasal?",
@@ -641,8 +649,8 @@
       "a12": "World Monitor adalah pilihan gratis bersumber terbuka: ia mengalirkan {{feeds}} feed berita dan OSINT dari {{providers}} penyedia yang dicantumkan namanya ke satu peta dunia langsung dengan {{mapLayers}} jenis lapisan peta, mencakup geopolitik, pasar, pelayaran, penerbangan, dan siber. Semuanya dikorelasikan sehingga gangguan yang saling bertautan muncul ke permukaan sebelum menjadi berita utama. Untuk menimbangnya dengan alat lain, lihat worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Bagaimana cara mulai memantau peta dunia?",
-      "subtitle": "Buka worldmonitor.app/dashboard di browser apa pun seharga $0, tanpa akun: {{mapLayers}} jenis lapisan peta, semuanya kecuali Resilience gratis untuk diaktifkan. Klik negara mana pun untuk melihat ringkasannya, atau tekan ⌘K / Ctrl-K untuk membuka palet perintah. Peta terus diperbarui selama Anda membaca halaman ini.",
+      "title": "Peta dunia tidak menunggu Anda.",
+      "subtitle": "Selama Anda membaca halaman ini, peta terus bergerak — selat, titik panas, pasar, feed pilihan. Salah satunya akan menjadi berita utama besok.",
       "button": "Jadilah yang pertama tahu",
       "note": "Gratis · Tanpa daftar · Terbuka dalam hitungan detik",
       "secondary": "Atau lihat paket Pro →"
@@ -660,7 +668,7 @@
     "eyebrow": "Catatan rilis",
     "title": "Yang baru di World Monitor",
     "subtitle": "Fitur baru dari 30 hari terakhir — tidak termasuk perbaikan dan pekerjaan di balik layar.",
-    "proTag": "PRO",
+    "proTag": "Pro",
     "m1": "Perspektif media — bagaimana media dari tiap negara memberitakan negara mana pun, untuk agen AI dan API",
     "m2": "Strategic Water Levels — tinggi muka air 50 waduk dan danau dari lidar satelit, di peta dan untuk agen AI",
     "m3": "Jumlah sumber yang mengonfirmasi pada peringatan, rangkuman, dan popup peta, plus halaman publik /trust",

@@ -33,6 +33,7 @@ import { formatIntelBrief, renderBriefEvidenceFooter, type IntelBriefEvidence } 
 import { collectBriefSources, renderBriefSourcesFooter, type BriefSource } from '@/utils/brief-sources';
 import { getCSSColor, isMobileDevice, showToast } from '@/utils';
 import { toFlagEmoji } from '@/utils/country-flag';
+import { PARTNER_MIRROR_LABEL, PARTNER_MIRROR_NOTE } from '@/utils/decision-brief';
 import { PORTS } from '@/config/ports';
 import { getChokepointRoutes } from '@/config/trade-routes';
 import { STRATEGIC_WATERWAYS } from '@/config/geo';
@@ -139,6 +140,11 @@ const SEVERITY_ORDER: Record<ThreatLevel, number> = {
 // information density; full detail stays accessible by clicking through
 // to the asset drawer.
 const DISRUPTION_LABEL_MAX_LEN = 80;
+
+function isHtmlBody(body: unknown): boolean {
+  return typeof body === 'string' && /^\s*</.test(body);
+}
+
 function truncateDisruptionLabel(eventType: string, shortDescription: string): string {
   const base = `${eventType} — ${shortDescription}`;
   if (base.length <= DISRUPTION_LABEL_MAX_LEN) return base;
@@ -3055,6 +3061,15 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       this.productImportsBody.append(this.makeEmpty('No data available'));
       return;
     }
+    // Mirror rows are partner-declared exports, never the reporter's observed
+    // imports, so the basis is labelled before any row is read (#11663).
+    if (data.evidence?.state === 'partner_mirror') {
+      const mirror = this.el('div', 'cdp-card-footer');
+      const label = this.badge(PARTNER_MIRROR_LABEL, 'cdp-state-badge partner-mirror');
+      label.title = PARTNER_MIRROR_NOTE;
+      mirror.append(label, document.createTextNode(` ${PARTNER_MIRROR_NOTE}`));
+      this.productImportsBody.append(mirror);
+    }
     this.productImportsBody.append(this.el('div', 'cdp-card-footer', `Cache state: ${data.evidence?.state?.trim() || 'unavailable'} · Cache source: ${data.evidence?.source?.trim() || 'unavailable'}`));
     if (data.products.length === 0) {
       this.productImportsBody.append(this.makeEmpty('No data available'));
@@ -4209,6 +4224,13 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     countryCode: string,
     details: { message: string; widget: string },
   ): void {
+    const status = (error as { statusCode?: unknown } | null)?.statusCode;
+    const denial = status === 401 || status === 403;
+    // The gateway's own 401/403 bodies are JSON. An HTML denial body came from
+    // the hosting platform, which refused the request (VPN and hosting IPs)
+    // before it reached our code. The account and this panel play no part,
+    // so there is nothing to diagnose (WORLDMONITOR-12A/147).
+    if (denial && isHtmlBody((error as { body?: unknown }).body)) return;
     enqueueSentryCall((Sentry) => {
       Sentry.addBreadcrumb?.({
         category: 'country-deep-dive',
@@ -4221,22 +4243,20 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       // or a network failure arrives with zero frames (`signal timed out`,
       // `Failed to fetch`) and would otherwise be dropped as extension noise.
       //
-      // A 401/403 is the one failure this panel cannot diagnose from the event
-      // alone. Every premium widget here fetches only once `hasPremiumAccess()`
-      // is true, so a denial means the client's premium belief and the
-      // credential the premium injector actually attached disagreed — and the
-      // event said nothing about which of the four arms had granted access
-      // (WORLDMONITOR-147). Record the arm and the client's own entitlement
-      // belief; together they separate "a browser-local key unlocked the panel"
-      // from "the Clerk session lapsed mid-flight".
+      // A gateway 401/403 is the one failure this panel cannot diagnose from
+      // the event alone. Premium widgets fetch once `hasPremiumAccess()` is
+      // true, so a denial there means the client's premium belief and the
+      // credential the premium injector attached disagreed. The scorecard is
+      // free (#9742), so for it a denial means the gateway refused the request
+      // for another reason. Record the arm that granted access and the client's
+      // own entitlement belief; together they separate "a browser-local key
+      // unlocked the panel" from "the Clerk session lapsed mid-flight".
       //
       // Denials ONLY. A deadline or a network failure says nothing about the
       // account, and widening this to every failure would both attach account
       // state to unrelated events and break the exact tag-shape assertion in
       // tests/five-factor-scorecard-ui-registration.test.mjs, which is the
       // preservation control for the deadline capture.
-      const status = (error as { statusCode?: unknown } | null)?.statusCode;
-      const denial = status === 401 || status === 403;
       Sentry.captureException?.(error instanceof Error ? error : new Error(String(error)), {
         tags: {
           kind: 'country_deep_dive_load_failed',

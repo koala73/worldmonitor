@@ -7,7 +7,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/i
 
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { cachedFetchJson } from '../../../_shared/redis';
-import unToIso2Json from '../../../../shared/un-to-iso2.json';
+import unToIso2Json from '../../../../scripts/shared/un-to-iso2.json';
 
 const FACTS_TTL = 86400;
 const NEGATIVE_TTL = 120;

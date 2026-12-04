@@ -28,7 +28,6 @@ export class InternetDisruptionsPanel extends Panel {
       title: t('panels.internetDisruptions'),
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: t('components.internetDisruptions.infoTooltip'),
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });
@@ -114,10 +113,10 @@ export class InternetDisruptionsPanel extends Panel {
       ddos: t('panels.internetDisruptionsTabs.ddos'),
       anomalies: t('panels.internetDisruptionsTabs.anomalies'),
     };
-    return h('div', { className: 'id-tabs' },
+    return h('div', { className: 'panel-tabs id-tabs' },
       ...(['outages', 'ddos', 'anomalies'] as Tab[]).map(tab =>
         h('button', {
-          className: `id-tab-btn${this.tab === tab ? ' active' : ''}`,
+          className: `panel-tab id-tab-btn${this.tab === tab ? ' active' : ''}`,
           dataset: { tab },
         },
           labels[tab],
@@ -145,7 +144,7 @@ export class InternetDisruptionsPanel extends Panel {
   }
 
   private buildOutageRow(o: InternetOutage, row?: ScopeRow<InternetOutage>): HTMLElement {
-    const severityColor = o.severity === 'total' ? '#ff2020' : o.severity === 'major' ? '#ff8800' : '#ffcc00';
+    const severityColor = o.severity === 'total' ? 'var(--semantic-critical)' : o.severity === 'major' ? 'var(--semantic-high)' : 'var(--semantic-elevated)';
     const badge = o.severity === 'total' ? 'NATIONWIDE' : o.severity === 'major' ? 'REGIONAL' : 'PARTIAL';
     const ongoing = !o.endDate;
     return h('div', { className: 'id-row' },
@@ -188,7 +187,7 @@ export class InternetDisruptionsPanel extends Panel {
       d.vector.length > 0
         ? h('div', { className: 'id-section' },
             h('div', { className: 'id-section-title' }, t('components.internetDisruptions.byVector')),
-            ...d.vector.map(e => this.buildBar(e.label, e.percentage, '#ff4400')),
+            ...d.vector.map(e => this.buildBar(e.label, e.percentage, 'var(--semantic-high)')),
           )
         : false,
 
@@ -196,7 +195,7 @@ export class InternetDisruptionsPanel extends Panel {
         ? h('div', { className: 'id-section' },
             h('div', { className: 'id-section-title' }, t('components.internetDisruptions.topTargets')),
             ...d.topTargetLocations.slice(0, 8).map(loc =>
-              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, '#cc0044'),
+              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-critical)'),
             ),
           )
         : false,

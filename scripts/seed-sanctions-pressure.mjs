@@ -341,6 +341,19 @@ function buildProgramPressure(entries) {
     .slice(0, 12);
 }
 
+// OFAC gives Year, Month and Day as separate elements; a missing month or day
+// means the first. Date.UTC rolls an impossible day into the next month
+// (2026-02-30 becomes 2026-03-02), so a date that does not exist reads as
+// missing (0), like a missing year.
+function ofacDateEpoch(y, m, d) {
+  if (!y) return 0;
+  const month = Math.max(1, m);
+  const day = Math.max(1, d);
+  const ms = Date.UTC(y, month - 1, day);
+  const date = new Date(ms);
+  return date.getUTCFullYear() === y && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? ms : 0;
+}
+
 /**
  * Stream-parse one OFAC Advanced XML source via SAX.
  *
@@ -428,10 +441,7 @@ async function fetchSource(source, { deadlineAt } = {}) {
     let inMeasureDatePeriod = false;
 
     // ── Helpers ────────────────────────────────────────────────────────────────
-    function epoch(y, m, d) {
-      if (!y) return 0;
-      return Date.UTC(y, Math.max(1, m) - 1, Math.max(1, d));
-    }
+    const epoch = ofacDateEpoch;
 
     function resolveLocation(_locId) {
       const ids = locAreaCodeIds;

@@ -21,6 +21,7 @@
 // gap — that's the point.
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker, { isAllowedOrigin, buildCorsHeaders, hasPublicCorsPolicy } from './src/index.js';
 // One definition of the public `&public=1` response contract, shared with the
@@ -35,7 +36,7 @@ function makeRequest(method, url, headers = {}) {
 
 const CANONICAL_FALLBACK = 'https://worldmonitor.app';
 const KNOWN_GOOD = 'https://www.worldmonitor.app';
-const ACAH_EXPECTED = 'Content-Type, Authorization, X-WorldMonitor-Key, X-Api-Key, X-Widget-Key, X-Pro-Key, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID';
+const ACAH_EXPECTED = 'Content-Type, Authorization, X-WorldMonitor-Key, X-WorldMonitor-Voter-Kind, X-Api-Key, X-Widget-Key, X-Pro-Key, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID';
 const ACEH_EXPECTED = 'Allow, Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempotency-Key, Idempotent-Replayed, Location, X-Billing-Verification, RateLimit, RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Mode, X-Wm-Upstream-Timeout, X-WorldMonitor-Bbox, X-WorldMonitor-Bbox-Missing, X-WorldMonitor-Bbox-Invalid, X-Military-Bbox, Link, Deprecation, Sunset';
 // Must be a superset of every method any api/* route advertises. Notably
 // includes DELETE for api/product-catalog.js — pinning this prevents the
@@ -727,4 +728,17 @@ test('a marked non-public bootstrap key keeps the credentialed shape', async () 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('wrangler.toml disables per-request invocation logs while keeping error/console logs enabled', () => {
+  const toml = readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+  const logsSection = toml.match(/^\[observability\.logs\]\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? '';
+  assert.ok(logsSection, 'wrangler.toml must declare [observability.logs]');
+  assert.match(logsSection, /^enabled\s*=\s*true$/m, 'console/exception logs must stay enabled');
+  assert.match(
+    logsSection,
+    /^invocation_logs\s*=\s*false$/m,
+    'invocation_logs must stay false to avoid ~5.5 kB per-request log ingestion charges on api.worldmonitor.app/*',
+  );
+  assert.match(logsSection, /^head_sampling_rate\s*=\s*1(?:\.0+)?$/m, 'keep 100% sampling for rare warnings/exceptions');
 });

@@ -35,7 +35,7 @@ import {
 } from '../server/_shared/rate-limit';
 
 const VALID_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
-const INTERNAL_EVENT_TYPES = new Set(['flush_quiet_held', 'channel_welcome', 'watchlist_story_alert', 'chokepoint_disruption', 'orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'aviation_traffic_collapse']);
+const INTERNAL_EVENT_TYPES = new Set(['flush_quiet_held', 'channel_welcome', 'watchlist_story_alert', 'chokepoint_disruption', 'orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding', 'aviation_traffic_collapse', 'investigation_tripwire_triggered']);
 
 // Publishes create relay-side delivery obligations and LPUSH onto the SHARED
 // wm:events:queue, so unlike low-stakes reads this limiter must bound both

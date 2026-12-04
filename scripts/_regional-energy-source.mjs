@@ -30,6 +30,7 @@ import {
   FUELWATCH_HOST, fuelWatchCsvUrls, parseFuelWatchPrices,
   SEARG_CSV_URL, parseSeArgentinaPrices,
   OIL111_HOST, OIL111_REQUESTS, parseOil111Survey,
+  OSINERGMIN_HOST, OSINERGMIN_CSV_URL, parseOsinergminPrices,
 } from './lib/regional-fuel-feeds.mjs';
 
 const USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
@@ -47,6 +48,7 @@ const DOWNLOAD_HOSTS = new Set([
   FUELWATCH_HOST,
   'datos.energia.gob.ar',
   OIL111_HOST,
+  OSINERGMIN_HOST,
   'transparency.ems.rs', 'www.nosbih.ba', 'www.mepso.com.mk',
 ]);
 // NOS BiH answers its AJAX POST over HTTP/1.1 with neither a length nor
@@ -76,7 +78,7 @@ function sourceFetch(url, options) {
 }
 
 // ZIP headers are not trusted: inflate each entry with a bounded output
-// before ExcelJS inflates the same bytes without one.
+// before the XLSX parser inflates the same bytes without one.
 function assertWorkbookWithinBudget(bytes, source) {
   try {
     assertZipExpansionWithin(bytes, 50_000_000);
@@ -84,47 +86,27 @@ function assertWorkbookWithinBudget(bytes, source) {
     throw new Error(/expands past/.test(err.message) ? `${source} workbook exceeds size budget` : `${source} workbook is ${err.message}`);
   }
 }
-const cellValue = cell => (cell.value && typeof cell.value === 'object' && !(cell.value instanceof Date)
-  ? ('result' in cell.value ? cell.value.result : 'richText' in cell.value ? cell.value.richText.map(r => r.text).join('') : cell.value)
-  : cell.value);
-
 // Loads one worksheet as arrays of cell values within the first SHEET_COLUMNS.
 async function readSheetRows(bytes, sheetName, source) {
   assertWorkbookWithinBudget(bytes, source);
-  const { default: ExcelJS } = await import('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  const sheet = book.getWorksheet(sheetName);
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('./_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { sheets: [sheetName] });
+  const sheet = book.Sheets[sheetName];
   if (!sheet) throw new Error(`Missing ${source} price sheet`);
-  // ExcelJS indexes row values by column, so copying row.values would
-  // allocate up to a far-right cell. Copy only cells within the price table.
-  const sheetRows = [];
-  sheet.eachRow(row => {
-    const values = [];
-    row.eachCell((cell, column) => { if (column <= SHEET_COLUMNS) values[column - 1] = cellValue(cell); });
-    sheetRows.push(Array.from(values));
-  });
-  return sheetRows;
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
-// Streams only the first worksheet. The NPA ex-pump workbook keeps one sheet
-// per publication day (hundreds of sheets, ~3 MB); loading it whole costs
-// about 600 MB, streaming the newest sheet about 160 MB.
+// Parses only the first worksheet (`sheets: 0`). The NPA ex-pump workbook keeps
+// one sheet per publication day (hundreds of sheets, ~3 MB); parsing only the
+// first sheet avoids materialising the rest of the workbook.
 async function readFirstSheetRows(bytes, source) {
   assertWorkbookWithinBudget(bytes, source);
-  const { default: ExcelJS } = await import('exceljs');
-  const { Readable } = await import('node:stream');
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from([bytes]), { worksheets: 'emit', sharedStrings: 'cache', hyperlinks: 'ignore', styles: 'ignore', entries: 'emit' });
-  for await (const sheet of reader) {
-    const sheetRows = [];
-    for await (const row of sheet) {
-      const values = [];
-      row.eachCell((cell, column) => { if (column <= SHEET_COLUMNS) values[column - 1] = cellValue(cell); });
-      sheetRows.push(Array.from(values));
-    }
-    return sheetRows;
-  }
-  throw new Error(`Missing ${source} worksheet`);
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('./_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { sheets: 0 });
+  const firstName = book.SheetNames[0];
+  const sheet = firstName ? book.Sheets[firstName] : null;
+  if (!sheet) throw new Error(`Missing ${source} worksheet`);
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded
@@ -148,7 +130,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
   // `form` sends a urlencoded POST body; a redirect would drop it, so a POST must not redirect.
   // `timeoutMs` covers the whole response, body included.
-  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000) => {
+  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000) => {
     let url = new URL(input);
     for (let hop = 0; hop < 4; hop++) {
       approved(url);
@@ -164,13 +146,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
         url = new URL(location, url); continue;
       }
       if (!response.ok) throw new Error(`${id} provider HTTP ${response.status}`);
-      const limit = 25_000_000;
-      if (Number(response.headers.get('content-length')) > limit) throw new Error('Energy download exceeds size budget');
+      if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Energy download exceeds size budget');
       const parts = [];
       let size = 0;
       for await (const chunk of response.body) {
         size += chunk.byteLength;
-        if (size > limit) throw new Error('Energy download exceeds size budget');
+        if (size > maxBytes) throw new Error('Energy download exceeds size budget');
         parts.push(chunk);
       }
       const bytes = Buffer.concat(parts);
@@ -383,6 +364,11 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
         if (!/covers a DST change day/.test(err.message)) throw err;
       }
     }
+  }
+  if (id === 'osinergmin') {
+    // Fixed-width space-padded CSV (~27 MB for ~1,300 rows). Allow 40 MB and 75 s
+    // inside the 120 s section timeout.
+    points = parseOsinergminPrices(await read(OSINERGMIN_CSV_URL, 'text', undefined, 75000, 40_000_000), nowMs);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);

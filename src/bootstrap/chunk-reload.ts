@@ -22,8 +22,16 @@
 // The guard skips that failure: a blocked Sentry chunk fails on every load, so
 // it is not deploy skew. The mark is not `preventDefault()`. Vite treats
 // `preventDefault()` as "handled" and resolves the import to `undefined`, and
-// the caller then throws while destructuring the module. The guard decides
-// after every listener has run, so registration order does not matter.
+// the caller then throws while destructuring the module.
+//
+// A hover prefetch (prefetch-on-intent.ts) records the error its own import
+// rejected with. Vite sets that same error as the event's `payload` and then
+// rejects the import with it, so the guard skips exactly the prefetch's
+// failure, once: the user has not acted yet, and the click that follows
+// retries the import. Any other import that fails meanwhile keeps its reload,
+// and so does a click whose import rejects with the same cached error. The
+// rejection reaches the prefetch a few microtasks after the event, so the
+// guard decides in a task, after every listener and microtask has run.
 //
 // A dynamic import can still fulfill with `undefined` when some other listener
 // does call `preventDefault()`. `readChunkModule` spends the same one reload
@@ -58,8 +66,61 @@ interface ChunkReloadGuardOptions {
 /** Holds the build hash whose one reload has been spent. */
 export const CHUNK_RELOAD_STORAGE_KEY = 'wm-chunk-reload';
 
+/**
+ * Query parameter appended to deploy-recovery reloads so the navigation carries
+ * a non-empty query string. Cloudflare's `/dashboard` cache rule requires
+ * `http.request.uri.query eq ""` (scripts/cloudflare-cache-rule.mjs), so bare
+ * `window.location.reload()` on `/dashboard` can land back on the same stale
+ * edge HTML and exhaust the one-shot reload budget. Stripped at boot before
+ * analytics/UTM capture.
+ */
+export const CHUNK_RELOAD_QUERY_PARAM = '_wm_reload';
+
+export function buildCacheBustedReloadUrl(href: string, stamp: string | number = Date.now()): string | null {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    url.searchParams.set(CHUNK_RELOAD_QUERY_PARAM, String(stamp));
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function reloadBypassingEdgeCache(now: () => number = Date.now): void {
+  const nextUrl = typeof window !== 'undefined' && typeof window.location?.href === 'string'
+    ? buildCacheBustedReloadUrl(window.location.href, now())
+    : null;
+  if (nextUrl && typeof window.location?.replace === 'function') {
+    window.location.replace(nextUrl);
+    return;
+  }
+  window.location.reload();
+}
+
+export function stripChunkReloadParamFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  const href = window.location?.href;
+  if (typeof href !== 'string' || !href.includes(CHUNK_RELOAD_QUERY_PARAM)) return;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return;
+  }
+  if (!url.searchParams.has(CHUNK_RELOAD_QUERY_PARAM)) return;
+  url.searchParams.delete(CHUNK_RELOAD_QUERY_PARAM);
+  const query = url.searchParams.toString();
+  try {
+    window.history.replaceState(window.history.state, '', url.pathname + (query ? `?${query}` : '') + url.hash);
+  } catch {
+    // History API unavailable (extreme embed cases).
+  }
+}
+
 interface ChunkPreloadEvent extends Event {
   wmSentryChunkClaim?: boolean;
+  payload?: unknown;
 }
 
 interface InstalledChunkReloadGuard {
@@ -77,6 +138,38 @@ export function markSentryChunkClaim(event: Event): void {
 
 function isMarkedSentryChunkClaim(event: Event): boolean {
   return (event as ChunkPreloadEvent).wmSentryChunkClaim === true;
+}
+
+/** How many prefetch rejections each error still excuses. */
+const prefetchFailures = new WeakMap<object, number>();
+
+/**
+ * Tell the chunk-reload guard that a speculative prefetch
+ * (prefetch-on-intent.ts) rejected with `error`. Hovering a control must not
+ * reload the page; the click that follows retries the import and reaches the
+ * guard with its own error.
+ */
+export function claimPrefetchFailure(error: unknown): void {
+  if (typeof error === 'object' && error !== null) {
+    prefetchFailures.set(error, (prefetchFailures.get(error) ?? 0) + 1);
+  }
+}
+
+/**
+ * True once per recorded failure. A chunk that fails to parse or link keeps
+ * its error in the module map, so two prefetches of it (the desktop and mobile
+ * search buttons) and the click's later import can all reject with the same
+ * object. Each recorded rejection excuses one event, and the click keeps its
+ * reload.
+ */
+function consumePrefetchFailure(event: Event): boolean {
+  const payload = (event as ChunkPreloadEvent).payload;
+  if (typeof payload !== 'object' || payload === null) return false;
+  const remaining = prefetchFailures.get(payload) ?? 0;
+  if (remaining === 0) return false;
+  if (remaining === 1) prefetchFailures.delete(payload);
+  else prefetchFailures.set(payload, remaining - 1);
+  return true;
 }
 
 function browserStorages(): StorageLike[] {
@@ -139,19 +232,21 @@ export async function readChunkModule<T>(load: Promise<T>): Promise<T> {
 export function installChunkReloadGuard(version: string, options: ChunkReloadGuardOptions = {}): void {
   const eventName = options.eventName ?? 'vite:preloadError';
   const eventTarget = options.eventTarget ?? window;
-  const reload = options.reload ?? (() => window.location.reload());
+  const reload = options.reload ?? (() => reloadBypassingEdgeCache());
   const storages = options.storages ?? browserStorages();
   installed = { version, storages, reload };
 
   eventTarget.addEventListener(eventName, (event) => {
-    // Vite reads `defaultPrevented` synchronously after dispatch, so a
-    // microtask runs after every listener had its chance to claim the event.
-    queueMicrotask(() => {
+    // Vite reads `defaultPrevented` synchronously after dispatch. A task runs
+    // after every listener had its chance to claim the event, and after the
+    // failed import's rejection reached a prefetch.
+    setTimeout(() => {
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
+      if (consumePrefetchFailure(event)) return;
       if (!claimReload(storages, version)) return;
       markPageUnloading();
       reload();
-    });
+    }, 0);
   });
 }

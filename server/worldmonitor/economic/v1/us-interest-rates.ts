@@ -3,6 +3,7 @@ import type {
   UsInterestRateObservation,
   UsInterestRateSeries,
 } from '../../../../src/generated/server/worldmonitor/economic/v1/service_server';
+import { normalizeYmd } from '../../../_shared/calendar-range';
 
 export const RATES_CANONICAL_KEY = 'economic:us-interest-rates:v1';
 export const RATES_ACTIVATION_KEY = 'seed-activated:economic:us-interest-rates';
@@ -41,10 +42,8 @@ export function rateSeriesDecadeKey(id: RateSeriesId, decade: number): string {
 }
 
 export function rateDateMs(isoDate: string): number | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return undefined;
-  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isFinite(ms) ? ms : undefined;
+  if (!normalizeYmd(isoDate)) return undefined;
+  return Date.parse(`${isoDate}T00:00:00Z`);
 }
 
 export function toRateObservation(point: RatePoint | undefined): UsInterestRateObservation | undefined {
@@ -61,7 +60,7 @@ function seriesId(value: string): RateSeriesId | undefined {
 export function normalizeRatePoints(points: RatePoint[] | undefined): RatePoint[] {
   const byDate = new Map<string, number>();
   for (const point of points ?? []) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(point?.date ?? '') || !Number.isFinite(point.value)) continue;
+    if (!normalizeYmd(point?.date) || !Number.isFinite(point.value)) continue;
     byDate.set(point.date, point.value);
   }
   return [...byDate.entries()]
@@ -109,7 +108,7 @@ export function pointsFromShard(value: unknown): RatePoint[] {
     if (!point || typeof point !== 'object') return [];
     const date = 'date' in point ? String(point.date) : '';
     const raw = 'value' in point ? Number(point.value) : Number.NaN;
-    return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(raw) ? [{ date, value: raw }] : [];
+    return normalizeYmd(date) && Number.isFinite(raw) ? [{ date, value: raw }] : [];
   });
 }
 
@@ -121,7 +120,7 @@ export function snapshotFromSeed(value: unknown): RateSnapshot | undefined {
     if (!id || !point || typeof point !== 'object') continue;
     const date = 'date' in point ? String(point.date) : '';
     const raw = 'value' in point ? Number(point.value) : Number.NaN;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(raw)) continue;
+    if (!normalizeYmd(date) || !Number.isFinite(raw)) continue;
     snapshot[id] = { date, value: raw };
   }
   return Object.keys(snapshot).length > 0 ? snapshot : undefined;

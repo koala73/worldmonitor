@@ -27,7 +27,6 @@ export class EnergyComplexPanel extends Panel {
     super({
       id: 'energy-complex',
       title: t('panels.energyComplex'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.energyComplex.infoTooltip'),
     });
   }
@@ -200,13 +199,13 @@ export class EnergyComplexPanel extends Panel {
                   ].filter(Boolean).join(' · ')
                 : date;
               return `
-                <div class="energy-summary-card">
+                <div class="energy-summary-card panel-stat">
                   <div class="energy-summary-head">
-                    <span class="energy-summary-name">${escapeHtml(metric.name)}</span>
+                    <span class="energy-summary-name panel-stat-label">${escapeHtml(metric.name)}</span>
                     <span class="energy-summary-trend" style="color:${escapeHtml(trendColor)}">${escapeHtml(getTrendIndicator(metric.trend))}</span>
                   </div>
                   ${isOilPrice ? `<div class="indicator-date">${escapeHtml(t('components.energyComplex.eiaWeeklySpot'))}</div>` : ''}
-                  <div class="energy-summary-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
+                  <div class="energy-summary-value panel-stat-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
                   <div class="energy-summary-change" style="color:${escapeHtml(trendColor)}">${escapeHtml(change)}</div>
                   <div class="indicator-date">${escapeHtml(priceDate)}</div>
                 </div>
@@ -248,7 +247,7 @@ export class EnergyComplexPanel extends Panel {
               <div>
                 <span class="commodity-price">${escapeHtml(euFillPct.toFixed(1))}%</span>
                 ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))} pp 1d</span>` : ''}
-                ${euTrend ? `<span style="margin-left:6px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
+                ${euTrend ? `<span style="margin-left:6px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
               </div>
             </div>
             <div class="indicator-date" style="margin-top:2px">${escapeHtml(this.euGas?.updatedAt ?? '')}</div>

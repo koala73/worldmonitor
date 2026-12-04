@@ -89,18 +89,25 @@ import {
   isPublisherLink,
   linkHostname,
 } from '../../../../shared/publisher-link-gate.js';
-import { newsPublisherCoverageKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
+import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
 import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
 import { buildClassifyCacheKey, isValidClassifyHit } from '../../intelligence/v1/_shared';
-import { declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import { SOURCE_TIERS, declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import countryNewsOptIns from '../../../../shared/country-news-opt-ins.json';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../../../../shared/country-opt-in-alert-cap.js';
 import {
   getSourcePropagandaRisk,
   hasReviewedPropagandaRisk,
@@ -133,7 +140,7 @@ import {
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import { writeHeadlineHistory } from './_headline-history';
-import diplomacyKeywordsData from '../../../../shared/diplomacy-keywords.json';
+import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
@@ -141,6 +148,7 @@ import {
   MIN_CORROBORATING_PUBLISHERS,
   PUBLISHER_FAMILIES,
   PUBLISHER_FAMILY_DOMAIN_TABLE,
+  WIRE_FAMILIES,
   publisherFamilyFor,
   publisherFamilyForItem,
 } from '../../../../shared/publisher-families.js';
@@ -859,6 +867,12 @@ function entityCorroborationScore(count: number | undefined): number {
   return Math.min(Math.max(finite, 0), 5) * ENTITY_CORROBORATION_SCORE_PER_SOURCE;
 }
 
+const LOCAL_OPT_IN_SOURCES = createLocalOptInSourceSet(
+  SOURCE_TIERS,
+  countryNewsOptIns as readonly string[],
+  publisherFamilyFor,
+);
+
 export function computeImportanceScore(
   level: ThreatLevel,
   source: string,
@@ -866,10 +880,10 @@ export function computeImportanceScore(
   publishedAt: number,
   context: ImportanceScoreContext = {},
 ): number {
-  const tier = getSourceTier(source);
+  const tier = effectiveImportanceTier(getSourceTier(source), source, corroborationCount, LOCAL_OPT_IN_SOURCES);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     SEVERITY_SCORES[level] * SCORE_WEIGHTS.severity +
@@ -877,11 +891,12 @@ export function computeImportanceScore(
     corroborationScore * SCORE_WEIGHTS.corroboration +
     recencyScore * SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     diplomacyFlashpointBoost(context.title) +
     entityCorroborationScore(context.entityCorroborationCount),
   );
+  return capUncorroboratedLocalOptInScore(total, source, corroborationCount, LOCAL_OPT_IN_SOURCES);
 }
 
 function createTimeoutLinkedController(parentSignal: AbortSignal): {
@@ -1464,12 +1479,13 @@ function extractFirstDateTag(block: string, isAtom: boolean, lower = asciiLower(
   return '';
 }
 
-/** Epoch ms of a feed date that parses and is not in the future, else null. */
+/** Epoch ms of a feed date that parses and is not beyond future tolerance, clamped to now. */
 function usableFeedDateMs(raw: string): number | null {
   if (!raw) return null;
   const ms = new Date(normalizeFeedDateZone(raw)).getTime();
-  if (Number.isNaN(ms) || ms > Date.now() + FUTURE_DATE_TOLERANCE_MS) return null;
-  return ms;
+  const now = Date.now();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) return null;
+  return Math.min(ms, now);
 }
 
 /**
@@ -1860,7 +1876,9 @@ function isReferencePageTitle(title: string, originPublisher: string): boolean {
 // HTML-escaped text inside CDATA: "Sudan&apos;s capital". Left encoded, it took
 // a different story key from the plain wording, and an alert already sent went
 // out again on 2026-11-23. A bare `&` is not an entity and stays as it is.
-function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
+// scripts/lib/alert-reference-capture.mjs (#11492) reads feed tags through it,
+// so the recorder shares these linear scanners instead of a regex copy.
+export function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
   const cdata = matchCdataTag(xml, lower, tag);
   if (cdata !== null) return decodeXmlEntities(cdata.trim());
   return extractTag(xml, tag, lower);
@@ -2995,8 +3013,8 @@ export async function listFeedDigest(
   }
 }
 
-// Up to three commands per key, so 300 keys stay under Upstash's 1,000-command cap.
-const PUBLISHER_COVERAGE_BATCH_KEYS = 300;
+// Up to five commands per key, so 200 keys stay under Upstash's 1,000-command cap.
+const PUBLISHER_COVERAGE_BATCH_KEYS = 200;
 
 // Each exact headline owns one sorted set, shared by every edition. GT keeps a slower build from
 // moving a family's last observation backwards; retries replace the same member.
@@ -3024,9 +3042,13 @@ async function recordPublisherCoverage(
   // member that does not depend on item order. Reprints are found over every
   // accepted item: "<headline> - AFP" and the bare headline have two keys.
   // A reprint's own family is removed, since a build that had not seen the
-  // wire wrote it, and members carry no title for a reader to fold.
+  // wire wrote it, and members carry no title for a reader to fold. An edition
+  // build without the wire copy writes it back, so the removed families are
+  // also recorded on the headline's reprints key, and readers drop them (#11434).
+  // Every build that carries the wire there keeps the record alive, including
+  // one that does not carry the reprint.
   const familyFor = wireAwareFamilyFor(items);
-  const groups = new Map<string, { families: Set<string>; superseded: Set<string> }>();
+  const groups = new Map<string, { families: Set<string>; superseded: Set<string>; carriesWire: boolean }>();
   for (const [key, sharing] of carriers) {
     const { groups: sameCopy } = detectSyndication(sharing, familyFor);
     const memberOf = new Map<string, string>();
@@ -3036,14 +3058,16 @@ async function recordPublisherCoverage(
     }
     const families = new Set<string>();
     const superseded = new Set<string>();
+    let carriesWire = false;
     for (const item of sharing) {
       const family = familyFor(item);
       if (family) families.add(memberOf.get(family) ?? family);
+      if (WIRE_FAMILIES.includes(family)) carriesWire = true;
       const own = publisherFamilyForItem(item);
       if (own && own !== family) superseded.add(own);
     }
     for (const family of families) superseded.delete(family);
-    groups.set(key, { families, superseded });
+    groups.set(key, { families, superseded, carriesWire });
   }
   const entries = [...groups].filter(([, { families }]) => families.size > 0);
   for (let start = 0; start < entries.length; start += PUBLISHER_COVERAGE_BATCH_KEYS) {
@@ -3052,11 +3076,16 @@ async function recordPublisherCoverage(
       console.warn(`[digest] publisher coverage write cut short: ${entries.length - start} of ${entries.length} headlines unwritten`);
       return;
     }
-    const commands = entries.slice(start, start + PUBLISHER_COVERAGE_BATCH_KEYS).flatMap(([key, { families, superseded }]) => [
-      ['ZADD', key, 'GT', ...[...families].flatMap(family => [observedAt, family])],
-      ...(superseded.size ? [['ZREM', key, ...superseded]] : []),
-      ['EXPIRE', key, 86_400],
-    ]);
+    const commands = entries.slice(start, start + PUBLISHER_COVERAGE_BATCH_KEYS).flatMap(([key, { families, superseded, carriesWire }]) => {
+      const reprints = carriesWire ? newsPublisherReprintsKey(key) : '';
+      return [
+        ['ZADD', key, 'GT', ...[...families].flatMap(family => [observedAt, family])],
+        ...(superseded.size ? [['ZREM', key, ...superseded]] : []),
+        ['EXPIRE', key, 86_400],
+        ...(reprints && superseded.size ? [['ZADD', reprints, 'GT', ...[...superseded].flatMap(family => [observedAt, family])]] : []),
+        ...(reprints ? [['EXPIRE', reprints, 86_400]] : []),
+      ];
+    });
     const rows = await runRedisTransaction(commands, false, timeout);
     if (!redisPipelineConfirmed(rows, commands.length)) {
       console.warn('[digest] publisher coverage write unavailable');
@@ -3095,7 +3124,12 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
   return [...servable]
-    .filter(item => inLanguage(item) && item.publishedAt >= now - ALERT_POOL_WINDOW_MS)
+    .filter(item => inLanguage(item)
+      && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
+      && !item.isOpinion
+      && !item.isFeelGood
+      && !item.isEphemeralLiveCoverage
+      && !isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source))
     .sort((a, b) => b.publishedAt - a.publishedAt)
     .filter(item => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)
@@ -4565,4 +4599,8 @@ export const __testing__ = {
   MIN_DESCRIPTION_LEN,
   FUTURE_DATE_TOLERANCE_MS,
   normalizeTitle,
+  ITEMS_PER_FEED,
+  COUNTRY_ITEMS_PER_FEED,
+  hasHeadlineText,
+  isReferencePageTitle,
 };

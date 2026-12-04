@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package worldmonitor.supply_chain.v1;
+
+// Request for the live Hormuz & Bab el-Mandeb AIS monitor snapshot.
+message GetHormuzMonitorRequest {}
+
+// Active tanker loading call at Fujairah bypass terminal (Gulf of Oman).
+message FujairahCall {
+  // Vessel MMSI identifier.
+  string mmsi = 1;
+  // Vessel name.
+  string vessel_name = 2;
+  // Normalized vessel class (e.g. Tanker).
+  string vessel_type = 3;
+  // Flag state name or code.
+  string flag = 4;
+  // Deadweight tonnage (0 when unavailable).
+  int32 dwt = 5;
+  // Estimated cargo load in barrels.
+  int32 est_barrels = 6;
+  // Hours spent at Fujairah berth or anchorage.
+  double duration_hours = 7;
+  // Latitude in WGS84 decimal degrees.
+  double lat = 8;
+  // Longitude in WGS84 decimal degrees.
+  double lon = 9;
+  // True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+  bool sanctioned = 10;
+  // Call lifecycle status (e.g. loading, departed).
+  string status = 11;
+}
+
+// Observed ship-to-ship oil transfer in the Gulf of Oman.
+message GulfStsTransfer {
+  // Primary (exporting) vessel name.
+  string vessel_a_name = 1;
+  // Secondary (receiving) vessel name.
+  string vessel_b_name = 2;
+  // Primary vessel flag state.
+  string vessel_a_flag = 3;
+  // Secondary vessel flag state.
+  string vessel_b_flag = 4;
+  // Estimated barrels transferred.
+  int32 est_barrels = 5;
+  // Transfer encounter duration in hours.
+  double duration_hours = 6;
+  // Closest observed vessel separation in kilometres.
+  double closest_km = 7;
+  // Transfer latitude in WGS84 decimal degrees.
+  double lat = 8;
+  // Transfer longitude in WGS84 decimal degrees.
+  double lon = 9;
+  // True when either vessel matched WorldMonitor OFAC/EU/UK/UN sanctions index.
+  bool sanctioned = 10;
+  // Transfer status (e.g. active, completed).
+  string status = 11;
+}
+
+// Recent individual strait crossing observed via AIS.
+message StraitCrossing {
+  // Strait identifier: "hormuz" or "bab_el_mandeb".
+  string strait = 1;
+  // Vessel name.
+  string vessel_name = 2;
+  // Vessel MMSI identifier.
+  string mmsi = 3;
+  // Flag state name or code.
+  string flag = 4;
+  // Transit direction (inbound, outbound, northbound, southbound).
+  string direction = 5;
+  // Vessel class.
+  string vessel_type = 6;
+  // Deadweight tonnage (0 when unavailable).
+  int32 dwt = 7;
+  // Observed transit lane (iran, oman, unidentified, or empty).
+  string transit_path = 8;
+  // AIS signal gap duration in hours before crossing (0 when continuous).
+  double gap_hours = 9;
+  // Estimated oil barrels carried (0 for non-oil vessels).
+  int32 est_barrels = 10;
+  // True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+  bool sanctioned = 11;
+  // Crossing timestamp in ISO-8601 UTC.
+  string timestamp = 12;
+}
+
+// Live AIS bypass calls, Gulf of Oman STS transfers, and recent crossings.
+message GetHormuzMonitorResponse {
+  // Upstream Hormuz Ship Monitor poll timestamp in ISO-8601 UTC.
+  string last_poll = 1;
+  // Seed fetch timestamp in ISO-8601 UTC.
+  string fetched_at = 2;
+  // Active or recent Fujairah bypass loading calls with coordinates.
+  repeated FujairahCall calls = 3;
+  // Active or recent Gulf of Oman ship-to-ship oil transfers with coordinates.
+  repeated GulfStsTransfer sts_transfers = 4;
+  // Recent Hormuz and Bab el-Mandeb vessel crossings including dark-gap hours.
+  repeated StraitCrossing recent_crossings = 5;
+  // True when the Redis seed snapshot is unavailable.
+  bool upstream_unavailable = 6;
+}

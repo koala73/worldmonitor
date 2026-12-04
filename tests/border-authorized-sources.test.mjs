@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { BORDER_SOURCES, FETCHERS, routeSeedOptions } from '../scripts/lib/border-route-sources.mjs';
 import { parseFrontex, parsePanama, parsePanamaText } from '../scripts/lib/border-authorized-reports.mjs';
 
@@ -16,12 +16,14 @@ test('authorized Frontex and Panama sources have independent fetchers and report
 });
 
 async function workbook(rows, months = ['MAY2026', 'JUN2026', 'JUL2026', 'AUG2026'], headerRow = 2) {
-  const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet('Detections_of_IBC');
-  for (let row = 1; row < headerRow; row += 1) sheet.addRow([]);
-  sheet.addRow(['Route', 'Border type or inland', 'Nationality', ...months]);
-  rows.forEach(row => sheet.addRow(row));
-  return new Uint8Array(await book.xlsx.writeBuffer());
+  const aoa = [
+    ...Array.from({ length: headerRow - 1 }, () => []),
+    ['Route', 'Border type or inland', 'Nationality', ...months],
+    ...rows,
+  ];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa, { UTC: true }), 'Detections_of_IBC');
+  return new Uint8Array(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
 test('Frontex sums nationalities and border types once per route without turning detections into arrivals', async () => {

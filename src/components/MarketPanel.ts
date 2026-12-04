@@ -22,6 +22,7 @@ import type {
 } from '@/generated/client/worldmonitor/market/v1/service_client';
 import { PHYSICAL_DIVERGENCE_CONTRACT } from '../../shared/physical-divergence-contract.js';
 import { openMarketChartModal } from './market-chart-modal';
+import { semanticText } from '@/utils/theme-colors';
 import { navigateToStockResearch } from '@/features/stock-research/stock-research-overlay';
 import { normalizeStockResearchSymbol } from '@/features/stock-research/stock-research-route';
 import {
@@ -227,8 +228,8 @@ export class HeatmapPanel extends Panel {
     const hasValuations = Object.keys(this._valuations).length > 0;
     if (!hasValuations) return '';
     return `<div class="panel-tabs" style="margin-bottom:8px">
-      <button class="panel-tab${this._tab === 'performance' ? ' active' : ''}" data-tab="performance" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">Performance</button>
-      <button class="panel-tab${this._tab === 'valuations' ? ' active' : ''}" data-tab="valuations" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">Valuations</button>
+      <button class="panel-tab${this._tab === 'performance' ? ' active' : ''}" data-tab="performance">Performance</button>
+      <button class="panel-tab${this._tab === 'valuations' ? ' active' : ''}" data-tab="valuations">Valuations</button>
     </div>`;
   }
 
@@ -310,7 +311,7 @@ export class HeatmapPanel extends Panel {
       .filter((e) => e.forwardPE !== null || e.trailingPE !== null);
 
     if (entries.length === 0) {
-      return '<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">No valuation data available</div>';
+      return '<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">No valuation data available</div>';
     }
 
     const sorted = [...entries].sort((a, b) => (a.forwardPE ?? a.trailingPE ?? 999) - (b.forwardPE ?? b.trailingPE ?? 999));
@@ -331,7 +332,7 @@ export class HeatmapPanel extends Panel {
       if (v === null) return 'var(--text-dim)';
       if (v < median * 0.8) return 'var(--green)';
       if (v > median * 1.2) return 'var(--red)';
-      return '#e6a817';
+      return 'var(--yellow)';
     };
 
     const barChart =
@@ -345,7 +346,7 @@ export class HeatmapPanel extends Panel {
           return `<div class="heatmap-bar-row">
   <span class="heatmap-bar-label" title="${escapeHtml(e.symbol)}">${escapeHtml(label)}</span>
   <div class="heatmap-bar-track"><div class="heatmap-bar-fill" style="width:${pct}%;background:${color}"></div></div>
-  <span class="heatmap-bar-value" style="color:${color}">${pe > 0 ? pe.toFixed(1) + 'x' : '--'}</span>
+  <span class="heatmap-bar-value" style="color:${semanticText(color)}">${pe > 0 ? pe.toFixed(1) + 'x' : '--'}</span>
 </div>`;
         })
         .join('') +
@@ -358,14 +359,14 @@ export class HeatmapPanel extends Panel {
         // snapshot, so it must not read as current data.
         const isStale = this._staleValuationSymbols.has(e.symbol.toUpperCase());
         const staleMark = isStale
-          ? ` <span title="Last known value; not refreshed this cycle" style="color:var(--text-dim);font-size:calc(9px * var(--wm-panel-effective-scale, 1))">(stale)</span>`
+          ? ` <span title="Last known value; not refreshed this cycle" style="color:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))">(stale)</span>`
           : '';
         return `<tr${isStale ? ' style="opacity:0.65"' : ''}>
   <td style="white-space:nowrap">${escapeHtml(name)}${staleMark}</td>
-  <td style="text-align:right;color:${peColor(e.trailingPE)}">${fmtPE(e.trailingPE)}</td>
-  <td style="text-align:right;color:${peColor(e.forwardPE)}">${fmtPE(e.forwardPE)}</td>
+  <td style="text-align:right;color:${semanticText(peColor(e.trailingPE))}">${fmtPE(e.trailingPE)}</td>
+  <td style="text-align:right;color:${semanticText(peColor(e.forwardPE))}">${fmtPE(e.forwardPE)}</td>
   <td style="text-align:right">${fmtBeta(e.beta)}</td>
-  <td style="text-align:right;color:${e.ytdReturn === null ? 'var(--text-dim)' : e.ytdReturn >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(e.ytdReturn)}</td>
+  <td style="text-align:right;color:${semanticText(e.ytdReturn === null ? 'var(--text-dim)' : e.ytdReturn >= 0 ? 'var(--green)' : 'var(--red)')}">${fmtPct(e.ytdReturn)}</td>
 </tr>`;
       })
       .join('');
@@ -471,13 +472,13 @@ function physicalRegimeColor(regime: PhysicalPremiumRegime): string {
   switch (regime) {
     case 'PHYSICAL_PREMIUM_REGIME_NORMAL': return 'var(--green)';
     case 'PHYSICAL_PREMIUM_REGIME_ELEVATED': return 'var(--yellow)';
-    case 'PHYSICAL_PREMIUM_REGIME_STRESSED': return 'var(--orange, #f97316)';
+    case 'PHYSICAL_PREMIUM_REGIME_STRESSED': return 'var(--semantic-high)';
     case 'PHYSICAL_PREMIUM_REGIME_EXTREME': return 'var(--red)';
     case 'PHYSICAL_PREMIUM_REGIME_UNSPECIFIED':
       throw new Error('Ok physical divergence reading has no regime color');
     default: {
       const exhaustive: never = regime;
-      throw new Error(`Unknown physical premium regime color: ${String(exhaustive)}`);
+      throw new Error(`Unknown physical premium regime colour ${String(exhaustive)}`);
     }
   }
 }
@@ -626,11 +627,11 @@ export class CommoditiesPanel extends Panel {
   private _buildTabBar(hasPhysical: boolean, hasFx: boolean, hasXau: boolean): string {
     const firstTabLabel = t('components.commodities.commodities');
     const tabs: string[] = [
-      `<button class="panel-tab${this._tab === 'commodities' ? ' active' : ''}" data-tab="commodities" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">${firstTabLabel}</button>`,
+      `<button class="panel-tab${this._tab === 'commodities' ? ' active' : ''}" data-tab="commodities">${firstTabLabel}</button>`,
     ];
-    if (hasPhysical) tabs.push(`<button class="panel-tab${this._tab === 'physical' ? ' active' : ''}" data-tab="physical" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">${t('components.commodities.physicalPremiums')}</button>`);
-    if (hasFx) tabs.push(`<button class="panel-tab${this._tab === 'fx' ? ' active' : ''}" data-tab="fx" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">EUR FX</button>`);
-    if (hasXau) tabs.push(`<button class="panel-tab${this._tab === 'xau' ? ' active' : ''}" data-tab="xau" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">XAU/FX</button>`);
+    if (hasPhysical) tabs.push(`<button class="panel-tab${this._tab === 'physical' ? ' active' : ''}" data-tab="physical">${t('components.commodities.physicalPremiums')}</button>`);
+    if (hasFx) tabs.push(`<button class="panel-tab${this._tab === 'fx' ? ' active' : ''}" data-tab="fx">EUR FX</button>`);
+    if (hasXau) tabs.push(`<button class="panel-tab${this._tab === 'xau' ? ' active' : ''}" data-tab="xau">XAU/FX</button>`);
     return tabs.length > 1 ? `<div class="panel-tabs" style="margin-bottom:8px">${tabs.join('')}</div>` : '';
   }
 
@@ -655,15 +656,15 @@ export class CommoditiesPanel extends Panel {
         : this._renderPhysicalDivergenceState('PHYSICAL_DIVERGENCE_STATE_MISSING_INPUT', 0);
       return `<div class="commodity-item physical-premium-item">
         <div class="commodity-name">${escapeHtml(metal)}</div>
-        <div class="commodity-price">${escapeHtml(t('components.commodities.physical'))}: CNY ${escapeHtml(physicalPrice)}/${unit}</div>
-        <div class="commodity-price">${escapeHtml(t('components.commodities.paper'))}: $${escapeHtml(paperPrice)}/oz</div>
-        <div class="commodity-change ${getChangeClass(premium.premiumPct)}">${escapeHtml(t('components.commodities.premium'))}: ${escapeHtml(premiumUsd)}/oz (${escapeHtml(premiumPct)})</div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.physical'))}:</span> <span class="physical-premium-value">CNY ${escapeHtml(physicalPrice)}/${unit}</span></div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.paper'))}:</span> <span class="physical-premium-value">$${escapeHtml(paperPrice)}/oz</span></div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.premium'))}:</span> <span class="physical-premium-value ${getChangeClass(premium.premiumPct)}">${escapeHtml(premiumUsd)}/oz (${escapeHtml(premiumPct)})</span></div>
         ${divergenceStatus}
-        <div style="margin-top:4px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)" title="${escapeHtml(premium.physical.source)}">${escapeHtml(premium.physical.source)}<br>${escapeHtml(t('components.commodities.asOf', { date: premium.physical.asOf }))}</div>
+        <div style="margin-top:4px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)" title="${escapeHtml(premium.physical.source)}">${escapeHtml(premium.physical.source)}<br>${escapeHtml(t('components.commodities.asOf', { date: premium.physical.asOf }))}</div>
       </div>`;
     });
     const composite = this._renderPhysicalDivergenceComposite();
-    return `${composite}<div class="commodities-grid">${rows.join('')}</div>`;
+    return `${composite}<div class="commodities-grid physical-premium-grid">${rows.join('')}</div>`;
   }
 
   private _renderPhysicalDivergenceReading(reading: PhysicalDivergenceReading): string {
@@ -674,8 +675,8 @@ export class CommoditiesPanel extends Panel {
     const color = physicalRegimeColor(reading.regime);
     const arrow5d = physicalTrendArrow(reading.trend5d);
     const arrow20d = physicalTrendArrow(reading.trend20d);
-    return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">
-      <span style="border:1px solid ${color};color:${color};border-radius:999px;padding:1px 6px">${escapeHtml(label)}</span>
+    return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">
+      <span style="border:1px solid ${color};color:${semanticText(color)};border-radius:var(--radius-sm);padding:1px 6px">${escapeHtml(label)}</span>
       <span title="${escapeHtml(t('components.commodities.divergence.fiveDayTrend'))}">${escapeHtml(arrow5d)} 5d</span>
       <span title="${escapeHtml(t('components.commodities.divergence.twentyDayTrend'))}">${escapeHtml(arrow20d)} 20d</span>
     </div>`;
@@ -686,12 +687,12 @@ export class CommoditiesPanel extends Panel {
     historyPoints: number,
     reason = '',
   ): string {
-    return `<div class="physical-divergence-state" style="margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(physicalDivergenceStateCopy(state, historyPoints, reason))}</div>`;
+    return `<div class="physical-divergence-state" style="margin-top:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(physicalDivergenceStateCopy(state, historyPoints, reason))}</div>`;
   }
 
   private _renderPhysicalDivergenceComposite(): string {
     if (this._physicalDivergenceUnavailable) {
-      return `<div class="physical-divergence-transport-error" style="margin-bottom:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('common.failedMarketData'))}</div>`;
+      return `<div class="physical-divergence-transport-error" style="margin-bottom:8px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('common.failedMarketData'))}</div>`;
     }
     const composite = this._physicalDivergence?.composite;
     if (!composite) return '';
@@ -714,7 +715,7 @@ export class CommoditiesPanel extends Panel {
         nonOkMember?.reason ?? composite.reason,
       );
     }
-    return `<div class="physical-divergence-composite" style="margin-bottom:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>`;
+    return `<div class="physical-divergence-composite" style="margin-bottom:8px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>`;
   }
 
   private _physicalDivergenceCohortMatches(
@@ -728,7 +729,7 @@ export class CommoditiesPanel extends Panel {
 
   private _renderXau(): string {
     const gcf = this._commodityData.find(d => d.symbol === 'GC=F' && d.price !== null);
-    if (!gcf?.price) return `<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">Gold price unavailable</div>`;
+    if (!gcf?.price) return `<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">Gold price unavailable</div>`;
 
     const goldUsd = gcf.price;
     const fxMap = new Map(this._commodityData.filter(d => d.symbol?.endsWith('=X')).map(d => [d.symbol!, d]));
@@ -741,7 +742,7 @@ export class CommoditiesPanel extends Panel {
       const formatted = Math.round(xauPrice).toLocaleString();
       return `<div class="commodity-item">
         <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-        <div class="commodity-price" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatted)}</div>
+        <div class="commodity-price" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatted)}</div>
       </div>`;
     }).filter(Boolean);
 
@@ -749,12 +750,12 @@ export class CommoditiesPanel extends Panel {
       const placeholders = XAU_CURRENCY_CONFIG.map(cfg =>
         `<div class="commodity-item">
           <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-          <div class="commodity-price" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">--</div>
+          <div class="commodity-price" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">--</div>
         </div>`
       ).join('');
-      return `<div class="commodities-grid">${placeholders}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">FX rates unavailable</div>`;
+      return `<div class="commodities-grid">${placeholders}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">FX rates unavailable</div>`;
     }
-    return `<div class="commodities-grid">${rows.join('')}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Computed from GC=F + Yahoo FX</div>`;
+    return `<div class="commodities-grid">${rows.join('')}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Computed from GC=F + Yahoo FX</div>`;
   }
 
   private _render(): void {
@@ -786,7 +787,7 @@ export class CommoditiesPanel extends Panel {
           ${changeStr ? `<div class="commodity-change ${escapeHtml(changeClass)}">${escapeHtml(changeStr)}</div>` : ''}
         </div>`;
       }).join('');
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div class="commodities-grid">${items}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
+      this.setSafeContent(unsafeRawHtml(tabBar + `<div class="commodities-grid">${items}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
       return;
     }
 
@@ -808,7 +809,7 @@ export class CommoditiesPanel extends Panel {
         this.showRetrying(t('common.failedCommodities'));
         return;
       }
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">${t('common.failedCommodities')}</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
+      this.setSafeContent(unsafeRawHtml(tabBar + `<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${t('common.failedCommodities')}</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
       return;
     }
 

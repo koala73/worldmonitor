@@ -14,7 +14,7 @@ export const PressNav = ({ className = 'mt-4' }: { className?: string }) => (
     aria-label="In the press"
     className={`max-w-7xl mx-auto ${className} flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-wm-muted font-mono`}
   >
-    <span className="uppercase tracking-[2px] text-wm-muted">In the press</span>
+    <span className="text-wm-text">In the press</span>
     {PRESS_LINKS.map(link => (
       <a
         key={link.url}

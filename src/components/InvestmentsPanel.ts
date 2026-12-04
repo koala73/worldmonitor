@@ -40,12 +40,12 @@ function getSectorLabel(sector: GulfInvestmentSector): string {
 }
 
 const STATUS_COLORS: Record<GulfInvestmentStatus, string> = {
-  'operational':         '#22c55e',
-  'under-construction':  '#f59e0b',
-  'announced':           '#60a5fa',
+  'operational':         'var(--semantic-positive)',
+  'under-construction':  'var(--semantic-elevated)',
+  'announced':           'var(--semantic-info)',
   'rumoured':            '#a78bfa',
-  'cancelled':           '#ef4444',
-  'divested':            '#6b7280',
+  'cancelled':           'var(--semantic-critical)',
+  'divested':            'var(--text-muted)',
 };
 
 const FLAG: Record<string, string> = {
@@ -128,7 +128,7 @@ export class InvestmentsPanel extends Panel {
       || this.filters.status !== 'ALL';
 
     const rows = filtered.map(inv => {
-      const statusColor = STATUS_COLORS[inv.status] || '#6b7280';
+      const statusColor = STATUS_COLORS[inv.status] || 'var(--text-muted)';
       const flag = FLAG[inv.investingCountry] || '';
       const sectorLabel = getSectorLabel(inv.sector);
       const year = inv.yearAnnounced ?? inv.yearOperational ?? '—';
@@ -162,26 +162,26 @@ export class InvestmentsPanel extends Panel {
     const sel = (f: string) => this.filters.status === f ? ' selected' : '';
     const html = `
       <div class="fdi-search-row">
-        <input class="fdi-search" type="text"
+        <input class="fdi-search panel-input" type="text"
           placeholder="${t('components.investments.searchPlaceholder')}"
           value="${escapeHtml(this.filters.search)}"/>
         <button class="${toggleCls}" data-action="toggle-filters" title="Filters" aria-label="Toggle filters" aria-pressed="${this.filtersExpanded}">⚙</button>
       </div>
       <div class="${filtersCls}">
-        <select class="fdi-filter" data-filter="investingCountry" aria-label="Filter by investing country">
+        <select class="fdi-filter panel-select" data-filter="investingCountry" aria-label="Filter by investing country">
           <option value="ALL">🌐 ${t('components.investments.allCountries')}</option>
           <option value="SA"${this.filters.investingCountry === 'SA' ? ' selected' : ''}>🇸🇦 ${t('components.investments.saudiArabia')}</option>
           <option value="UAE"${this.filters.investingCountry === 'UAE' ? ' selected' : ''}>🇦🇪 ${t('components.investments.uae')}</option>
         </select>
-        <select class="fdi-filter" data-filter="sector" aria-label="Filter by sector">
+        <select class="fdi-filter panel-select" data-filter="sector" aria-label="Filter by sector">
           <option value="ALL">${t('components.investments.allSectors')}</option>
           ${sectors.map(s => `<option value="${s}"${this.filters.sector === s ? ' selected' : ''}>${escapeHtml(getSectorLabel(s as GulfInvestmentSector))}</option>`).join('')}
         </select>
-        <select class="fdi-filter" data-filter="entity" aria-label="Filter by entity">
+        <select class="fdi-filter panel-select" data-filter="entity" aria-label="Filter by entity">
           <option value="ALL">${t('components.investments.allEntities')}</option>
           ${entities.map(e => `<option value="${escapeHtml(e)}"${this.filters.entity === e ? ' selected' : ''}>${escapeHtml(e)}</option>`).join('')}
         </select>
-        <select class="fdi-filter" data-filter="status" aria-label="Filter by status">
+        <select class="fdi-filter panel-select" data-filter="status" aria-label="Filter by status">
           <option value="ALL">${t('components.investments.allStatuses')}</option>
           <option value="operational"${sel('operational')}>${t('components.investments.operational')}</option>
           <option value="under-construction"${sel('under-construction')}>${t('components.investments.underConstruction')}</option>

@@ -12,7 +12,7 @@ import { liveTopicPageForPath, liveTopicReading } from '../../scripts/live-pages
 const MAP_NAMES: Record<string, string> = { AU: 'Australia', CN: 'China', FR: 'France', GB: 'United Kingdom', RU: 'Russia', VE: 'Venezuela' };
 const stubMap = ({ className }: { label: string; className?: string }) =>
   `<svg class="${className}">${Object.entries(MAP_NAMES).map(([code, name]) => `<path class="land" data-iso2="${code}" d="M0 0h1v1z"><title>${name}</title></path>`).join('')}</svg>`;
-import unToIso2 from '../../shared/un-to-iso2.json';
+import unToIso2 from '../../scripts/shared/un-to-iso2.json';
 
 const travelAdvisoriesPage = liveTopicPageForPath('/tools/travel-advisory-map/')!;
 const NOW = Date.parse('2026-11-07T10:00:00Z');

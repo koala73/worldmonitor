@@ -24,6 +24,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 import { ISO2_TO_ISO3 } from '@/utils/country-codes';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
+import { semanticText } from '@/utils/theme-colors';
 
 
 type TabId = 'chokepoints' | 'shipping' | 'indicators' | 'minerals' | 'stress';
@@ -104,7 +105,7 @@ export class SupplyChainPanel extends Panel {
   private scenarioPollController: AbortController | null = null;
 
   constructor() {
-    super({ id: 'supply-chain', title: t('panels.supplyChain'), defaultRowSpan: 2, infoTooltip: t('components.supplyChain.infoTooltip') });
+    super({ id: 'supply-chain', title: t('panels.supplyChain'), infoTooltip: t('components.supplyChain.infoTooltip') });
     bindActivationKeys(this.content, '.trade-restriction-header');
     // `input` commits every keystroke; `change` additionally invalidates the run.
     // A number input fires `change` only on blur/Enter, so without the `input` half a
@@ -542,7 +543,7 @@ export class SupplyChainPanel extends Panel {
         // data available for this chokepoint. If dataAvailable === false, the
         // per-id history key would also be zero (we skip the lazy-fetch).
         const chartPlaceholder = expanded && ts?.dataAvailable !== false
-          ? `<div data-chart-cp="${escapeHtml(cp.name)}" data-chart-cp-id="${escapeHtml(cp.id)}" style="margin-top:8px;min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-dim,#888);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">${t('components.supplyChain.loadingHistory') || 'Loading transit history\u2026'}</div>`
+          ? `<div data-chart-cp="${escapeHtml(cp.name)}" data-chart-cp-id="${escapeHtml(cp.id)}" style="margin-top:8px;min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${t('components.supplyChain.loadingHistory') || 'Loading transit history\u2026'}</div>`
           : '';
 
         const tier = cp.warRiskTier ?? 'WAR_RISK_TIER_NORMAL';
@@ -605,13 +606,13 @@ export class SupplyChainPanel extends Panel {
             <div class="sc-scenario-section-label">Scenario settings</div>
             <div class="sc-scenario-controls">
               <label class="sc-scenario-control sc-scenario-control--country">Country
-                <select class="sc-scenario-country-select" aria-label="Scenario country">
+                <select class="sc-scenario-country-select panel-select" aria-label="Scenario country">
                   <option value="">All seeded countries</option>
                   ${SCENARIO_COUNTRY_OPTIONS.map(c => `<option value="${c.iso2}"${c.seeded ? '' : ' disabled'}>${escapeHtml(c.label)}</option>`).join('')}
                 </select>
               </label>
               <label class="sc-scenario-control">Closure severity (%)
-                <input class="sc-scenario-severity" type="number" min="0" max="100" step="1" value="${controls.disruptionPct}" aria-label="Closure severity (%)">
+                <input class="sc-scenario-severity panel-input" type="number" min="0" max="100" step="1" value="${controls.disruptionPct}" aria-label="Closure severity (%)">
               </label>
             </div>
             <div class="sc-scenario-actions"><p class="sc-scenario-hint">${template.durationDays} days is descriptive only. Coverage is checked when the run completes.</p>
@@ -639,10 +640,10 @@ export class SupplyChainPanel extends Panel {
           && projectedScore != null
           && projectedScore > cp.disruptionScore;
         const badgeHtml = showProjection
-          ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="background:#7f1d1d;color:#fff;margin-left:4px">\u2192 ${projectedScore}/100</span>`
+          ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 70%, white));background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);margin-left:4px">\u2192 ${projectedScore}/100</span>`
           : `<span class="trade-badge">${cp.disruptionScore}/100</span>`;
 
-        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.name)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:3px solid #dc2626' : ''}">
+        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.name)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:2px solid var(--semantic-critical)' : ''}">
           <div class="trade-restriction-header" role="button" tabindex="0" aria-expanded="${expanded ? 'true' : 'false'}">
             <span class="trade-country">${escapeHtml(cp.name)}</span>
             <span class="sc-status-dot ${statusDot}"></span>
@@ -650,14 +651,14 @@ export class SupplyChainPanel extends Panel {
             <span class="trade-status ${statusClass}">${escapeHtml(cp.status)}</span>
           </div>
           <div class="trade-restriction-body">
-            ${isAffectedByScenario && scenarioResult?.template ? `<div class="sc-metric-row" style="white-space:normal;background:#7f1d1d22;padding:4px 6px;border-radius:3px;margin-bottom:4px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
-              <span style="color:#fca5a5;font-weight:600">\u26A0 Projected under scenario: ${scenarioResult.template.disruptionPct}% closure for ${scenarioResult.template.durationDays} days${scenarioResult.template.costShockMultiplier > 1 ? ` (+${Math.round((scenarioResult.template.costShockMultiplier - 1) * 100)}% cost)` : ''}</span>
+            ${isAffectedByScenario && scenarioResult?.template ? `<div class="sc-metric-row" style="white-space:normal;background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);padding:4px 6px;border-radius:var(--radius-sm);margin-bottom:4px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
+              <span style="color:var(--semantic-critical-text, var(--semantic-critical));font-weight:var(--fw-strong)">\u26A0 Projected under scenario: ${scenarioResult.template.disruptionPct}% closure for ${scenarioResult.template.durationDays} days${scenarioResult.template.costShockMultiplier > 1 ? ` (+${Math.round((scenarioResult.template.costShockMultiplier - 1) * 100)}% cost)` : ''}</span>
             </div>` : ''}
             <div class="sc-metric-row"${sourceMetrics || cp.directions?.length ? '' : ' hidden'}>
               ${sourceMetrics}
               ${cp.directions?.length ? `<span>${cp.directions.map(d => escapeHtml(d)).join('/')}</span>` : ''}
             </div>
-            ${ts && ts.dataAvailable === false ? `<div class="sc-metric-row" style="opacity:0.5;font-size:calc(11px * var(--wm-panel-effective-scale, 1))"><span>${t('components.supplyChain.transitDataUnavailable') || 'Transit data unavailable (upstream partial)'}</span></div>` : ''}
+            ${ts && ts.dataAvailable === false ? `<div class="sc-metric-row" style="opacity:0.5;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))"><span>${t('components.supplyChain.transitDataUnavailable') || 'Transit data unavailable (upstream partial)'}</span></div>` : ''}
             ${ts && ts.dataAvailable !== false && (hasTransitCount || hasWow || disruptPct > 0) ? `<div class="sc-metric-row">
               ${hasTransitCount ? `<span>${ts.todayTotal} ${t('components.supplyChain.vessels')}</span>` : ''}
               ${hasWow ? `<span>${t('components.supplyChain.wowChange')}: ${wowSpan}${observedAsOf(ts.officialLatestDate)}</span>` : ''}
@@ -671,17 +672,42 @@ export class SupplyChainPanel extends Panel {
             ${cp.flowEstimate ? (() => {
               const fe = cp.flowEstimate;
               const pct = Math.round(fe.flowRatio * 100);
-              const flowColor = fe.disrupted || pct < 85 ? '#ef4444' : pct < 95 ? '#f59e0b' : 'var(--text-dim,#888)';
+              const flowColor = fe.disrupted || pct < 85 ? 'var(--semantic-critical-text, var(--semantic-critical))' : pct < 95 ? 'var(--semantic-elevated-text, var(--semantic-elevated))' : 'var(--text-dim)';
               const hazardBadge = fe.hazardAlertLevel && fe.hazardAlertName
-                ? `<span style="background:#ea580c;color:#fff;font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 5px;border-radius:3px">&#9888; ${escapeHtml(fe.hazardAlertName.toUpperCase())}</span>`
+                ? `<span class="wm-badge" style="color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent)">&#9888; ${escapeHtml(fe.hazardAlertName.toUpperCase())}</span>`
                 : '';
               // The badge is its own flex item so it wraps below the flow figure.
-              return `<div class="sc-metric-row" style="color:${flowColor}">
+              return `<div class="sc-metric-row" style="color:${semanticText(flowColor)}">
                 <span>~${fe.currentMbd} mb/d <span style="opacity:0.7">(${pct}% of ${fe.baselineMbd} baseline)</span>${observedAsOf(fe.latestDate)}</span>${hazardBadge}
               </div>`;
-            })() : FLOW_SUPPORTED_IDS.has(cp.id) ? `<div class="sc-metric-row" style="color:var(--text-dim,#888);font-size:calc(11px * var(--wm-panel-effective-scale, 1));opacity:0.7">
+            })() : FLOW_SUPPORTED_IDS.has(cp.id) ? `<div class="sc-metric-row" style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));opacity:0.7">
                 <span>${t('components.supplyChain.flowUnavailable')}</span>
               </div>` : ''}
+            ${cp.liveMonitor ? (() => {
+              const lm = cp.liveMonitor;
+              const isHormuz = cp.id === 'hormuz_strait';
+              const in24h = Number.isFinite(lm.in24h) ? Math.max(0, Math.round(lm.in24h)) : 0;
+              const out24h = Number.isFinite(lm.out24h) ? Math.max(0, Math.round(lm.out24h)) : 0;
+              const oil7d = Number.isFinite(lm.oil7d) ? lm.oil7d : 0;
+              const bypass7d = Number.isFinite(lm.bypass7d) ? lm.bypass7d : 0;
+              const darkOut = Number.isFinite(lm.darkOut) ? Math.max(0, Math.round(lm.darkOut)) : 0;
+              const crossings24h = in24h + out24h;
+              const total7d = oil7d + bypass7d;
+              const dirText = isHormuz
+                ? `${in24h} in · ${out24h} out`
+                : `${in24h} N · ${out24h} S`;
+              const flowDetail = isHormuz
+                ? `Oil 7d: ${oil7d.toFixed(2)} strait + ${bypass7d.toFixed(2)} Fujairah/STS bypass = ${total7d.toFixed(2)} mb/d`
+                : `Oil 7d avg: ${oil7d.toFixed(2)} mb/d`;
+              const subDetail = isHormuz && darkOut > 0
+                ? `Dark-gap outbound (24h): ${darkOut} · hormuz.data-tracking.net`
+                : 'Live AIS crossing monitor · hormuz.data-tracking.net';
+              return `<div class="sc-live-monitor" style="margin:6px 0;padding:6px 8px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-variant-numeric:tabular-nums">
+                <div style="margin-bottom:3px;color:var(--text);font-weight:var(--fw-strong)">Live AIS Monitor (refreshes every 30m) · ${crossings24h} crossings in 24h (${escapeHtml(dirText)})</div>
+                <div>${escapeHtml(flowDetail)}</div>
+                <div style="opacity:0.85">${escapeHtml(subDetail)}</div>
+              </div>`;
+            })() : ''}
             ${cp.description ? `<div class="trade-description">${escapeHtml(cp.description)}</div>` : ''}
             <div class="trade-affected">${cp.affectedRoutes.slice(0, 3).map(r => escapeHtml(r)).join(', ')}</div>
             ${chartPlaceholder}
@@ -741,7 +767,7 @@ export class SupplyChainPanel extends Panel {
     }).join('');
 
     return `<div style="margin-bottom:8px">
-      <div class="trade-sector" style="font-weight:600;margin-bottom:4px">${t('components.supplyChain.corridorDisruption')}</div>
+      <div class="trade-sector" style="font-weight:var(--fw-strong);margin-bottom:4px">${t('components.supplyChain.corridorDisruption')}</div>
       <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
         <table class="wm-table sc-disruption-table">
           <thead><tr>
@@ -787,7 +813,7 @@ export class SupplyChainPanel extends Panel {
           </div>
         </div>`;
       }).join('');
-      return `<div class="trade-sector" style="font-weight:600;margin:8px 0 4px">${escapeHtml(label)}</div>${cards}`;
+      return `<div class="trade-sector" style="font-weight:var(--fw-strong);margin:8px 0 4px">${escapeHtml(label)}</div>${cards}`;
     };
 
     return [
@@ -835,26 +861,27 @@ export class SupplyChainPanel extends Panel {
     }
 
     const { stressScore, stressLevel, carriers } = this.stressData;
-    const levelColor = stressLevel === 'critical' ? '#e74c3c'
-      : stressLevel === 'elevated' ? '#e67e22'
-      : stressLevel === 'moderate' ? '#f1c40f'
-      : '#27ae60';
+    const levelColor = stressLevel === 'critical' ? 'var(--semantic-critical)'
+      : stressLevel === 'elevated' ? 'var(--semantic-high)'
+      : stressLevel === 'moderate' ? 'var(--semantic-elevated)'
+      : 'var(--semantic-normal)';
+    const levelTextColor = stressLevel === 'critical' ? 'var(--semantic-critical-text, var(--semantic-critical))'
+      : stressLevel === 'elevated' ? 'var(--semantic-high-text, var(--semantic-high))'
+      : stressLevel === 'moderate' ? 'var(--semantic-elevated-text, var(--semantic-elevated))'
+      : 'var(--semantic-positive-text, var(--semantic-normal))';
 
     const gaugeWidth = Math.round(Math.min(100, Math.max(0, stressScore)));
-    const gaugeBg = stressLevel === 'critical' ? 'rgba(231,76,60,0.15)'
-      : stressLevel === 'elevated' ? 'rgba(230,126,34,0.15)'
-      : stressLevel === 'moderate' ? 'rgba(241,196,15,0.15)'
-      : 'rgba(39,174,96,0.15)';
+    const gaugeBg = `color-mix(in srgb, ${levelColor} var(--tint), transparent)`;
 
     const header = `<div style="margin-bottom:12px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em">Composite Stress Score</span>
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 7px;border-radius:3px;background:${gaugeBg};color:${levelColor}">${escapeHtml(stressLevel.toUpperCase())}</span>
+        <span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Composite Stress Score</span>
+        <span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 7px;border-radius:var(--radius-sm);background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
       </div>
-      <div style="position:relative;height:6px;border-radius:3px;background:rgba(255,255,255,0.08)">
-        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:3px;background:${levelColor};transition:width 0.4s"></div>
+      <div style="position:relative;height:6px;border-radius:0;background:var(--overlay-medium)">
+        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:0;background:${levelColor};transition:width 0.4s"></div>
       </div>
-      <div style="text-align:right;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${stressScore.toFixed(1)}/100</div>
+      <div style="text-align:right;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${stressScore.toFixed(1)}/100</div>
     </div>`;
 
     const rows = carriers.map(c => {
@@ -864,12 +891,12 @@ export class SupplyChainPanel extends Panel {
       const spark = c.sparkline?.length >= 2 ? this.renderSparkline(c.sparkline) : '';
       return `<div class="trade-restriction-card">
         <div class="trade-restriction-header">
-          <span class="trade-country" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(c.symbol)}</span>
-          <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 5px;border-radius:2px;background:rgba(255,255,255,0.06);color:var(--text-dim)">${typeLabel}</span>
+          <span class="trade-country" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(c.symbol)}</span>
+          <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 5px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-dim)">${typeLabel}</span>
           <span class="trade-badge">${c.price.toFixed(2)}</span>
           <span class="trade-flow-change ${changeClass}">${arrow} ${Math.abs(c.changePct).toFixed(2)}%</span>
         </div>
-        <div class="trade-restriction-body" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(c.name)}${spark}</div>
+        <div class="trade-restriction-body" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(c.name)}${spark}</div>
       </div>`;
     }).join('');
 
@@ -891,12 +918,12 @@ export class SupplyChainPanel extends Panel {
     }).join(' ');
 
     const dateLabels = dates?.length ? `
-      <text x="0" y="${totalH - 1}" fill="var(--text-dim,#888)" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1))" text-anchor="start">${escapeHtml(dates[0]!.slice(0, 7))}</text>
-      <text x="${w}" y="${totalH - 1}" fill="var(--text-dim,#888)" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1))" text-anchor="end">${escapeHtml(dates[dates.length - 1]!.slice(0, 7))}</text>
+      <text x="0" y="${totalH - 1}" style="fill:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))" text-anchor="start">${escapeHtml(dates[0]!.slice(0, 7))}</text>
+      <text x="${w}" y="${totalH - 1}" style="fill:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))" text-anchor="end">${escapeHtml(dates[dates.length - 1]!.slice(0, 7))}</text>
     ` : '';
 
     return `<svg width="${w}" height="${totalH}" viewBox="0 0 ${w} ${totalH}" style="display:block;margin:4px 0">
-      <polyline points="${points}" fill="none" stroke="var(--accent-primary, #4fc3f7)" stroke-width="1.5" />
+      <polyline points="${points}" fill="none" style="stroke:var(--semantic-info)" stroke-width="1.5" />
       ${dateLabels}
     </svg>`;
   }

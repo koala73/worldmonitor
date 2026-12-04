@@ -19,10 +19,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function setup() {
+async function setup(compDays = 90) {
   const t = convexTest(schema, modules);
   await t.mutation(internal.payments.billing.grantComplimentaryEntitlement, {
-    userId: USER, planKey: "pro_monthly", days: 90,
+    userId: USER, planKey: "pro_monthly", days: compDays,
   });
   await t.run((ctx) => ctx.db.insert("subscriptions", {
     userId: USER, dodoSubscriptionId: "sub_comp_upgrade",
@@ -207,7 +207,10 @@ test.each(["paid", "comp"])("expiry of the winning %s source restores remaining 
 });
 
 test("a scheduled coverage transition re-reads a newer paid renewal", async () => {
-  const t = await setup();
+  // The comp ends while Business still covers, so it is an add-on with a
+  // recheck at its end. Keep that under the fake-timer delay limit (~24.8
+  // days; a longer delay is clamped to 1 ms and fires at once).
+  const t = await setup(20);
   await event(t, "subscription.plan_changed", "api_business", NOW + 1000, NOW + 7 * DAY);
   await vi.advanceTimersByTimeAsync(DAY);
   await event(t, "subscription.renewed", "api_business", NOW + DAY, NOW + 120 * DAY);
@@ -215,5 +218,5 @@ test("a scheduled coverage transition re-reads a newer paid renewal", async () =
   await t.finishInProgressScheduledFunctions();
   expect(await t.withIdentity({ subject: USER }).query(api.entitlements.getEntitlementsForUser, {}))
     .toMatchObject({ planKey: "api_business", validUntil: NOW + 120 * DAY });
-  expect(await read(t)).toMatchObject({ compPlanKey: "pro_monthly", compUntil: NOW + 90 * DAY });
+  expect(await read(t)).toMatchObject({ compPlanKey: "pro_monthly", compUntil: NOW + 20 * DAY });
 });

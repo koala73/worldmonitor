@@ -14,7 +14,14 @@
 
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
-import { ensureClerk, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, type LoadedClerk } from './clerk';
+import {
+  ensureClerk,
+  registerSignUpEscapeFunnel,
+  setAuthReturnUrls,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
+  type LoadedClerk,
+} from './clerk';
 export { ensureClerk } from './clerk';
 
 const API_BASE = 'https://api.worldmonitor.app/api';
@@ -33,7 +40,12 @@ import {
 } from './checkout-transport';
 import { createTimeoutSignal } from './timeout-signal';
 import { watchAuthModalDismissal } from './auth-modal-watch';
-import { IN_PLACE_UPGRADE_SOURCE_PLANS, runProBusinessUpgradeFlow } from './pro-business-upgrade';
+import {
+  IN_PLACE_UPGRADE_SOURCE_PLANS,
+  runApiStarterSwitchFlow,
+  runProAnnualSwitchFlow,
+  runProBusinessUpgradeFlow,
+} from './pro-business-upgrade';
 import {
   checkoutRetryAtMs,
   checkoutRetryRemainingSeconds,
@@ -161,6 +173,18 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
     /* no-op — analytics can never break checkout */
   }
 }
+
+// Loaded off the critical path (#5396 budget); Clerk, which shows the card,
+// loads later still.
+void import('../../../shared/sign-up-escape-funnel')
+  .then(({ createSignUpEscapeFunnel }) => registerSignUpEscapeFunnel(createSignUpEscapeFunnel({
+    surface: 'pro-page',
+    track: trackFunnelEvent,
+    // trackFunnelEvent only queues in memory before Umami loads, and a
+    // checkout redirect would drop the completion with the page.
+    canDeliver: () => getUmami() !== undefined,
+  })))
+  .catch(() => { /* analytics can never break checkout */ });
 
 /** Record the first /pro pageview reached through a content handoff. */
 export function trackContentHandoff(): void {
@@ -335,15 +359,18 @@ async function startCheckoutInner(
     // Auth has loaded: release the CTA so focus can return to it on cancel.
     // The chooser's backdrop blocks clicks and the entry guard blocks re-entry.
     if (_phase.kind === 'loading_auth') setPhase({ kind: 'idle' });
+    trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page' });
     const form = await askCheckoutAuthForm(trigger);
-    if (form === 'cancel') return false;
+    trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice: form });
+    if (form === 'cancel' || form === 'dismiss') return false;
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
-      if (form === 'sign-up') c.openSignUp({ afterSignUpUrl: returnUrl, afterSignInUrl: returnUrl });
-      else c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
+      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl });
+      else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
+      trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: `checkout-${form}` } });
       showCheckoutErrorToast(`${form === 'sign-up' ? 'Sign-up' : 'Sign-in'} could not open. Please try again.`);
       return false;
@@ -426,7 +453,7 @@ async function confirmDesktopAccount(
       // The callback replaces Clerk's after-sign-out navigation, which would
       // leave /pro before sign-in opens.
       setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
-      await c.signOut(() => c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl }));
+      await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl }));
     } catch (err) {
       console.error('[checkout] Failed to switch account:', err);
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'desktop-account-switch' } });
@@ -445,6 +472,9 @@ async function confirmDesktopAccount(
 async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckoutOptions): Promise<boolean> {
   const confirmed = await confirmDesktopAccount(c, productId, options);
   if (!confirmed) return false;
+  // An individual Pro holder moves to API Starter in place instead of buying a
+  // second subscription. Every other account continues to checkout.
+  if (API_STARTER_PRODUCT_IDS.has(productId) && await offerApiStarterSwitch() === 'shown') return false;
   const { bypassPendingGuard: _dropped, ...fresh } = options;
   return doCheckout(productId, confirmed.options, confirmed.userId
     ? { userId: confirmed.userId, restart: () => checkoutAs(c, productId, fresh) }
@@ -647,9 +677,26 @@ async function doCheckout(
           },
           onDismiss: () => { /* stay on /pro */ },
         });
+        const openPortalFromDialog = (): void => {
+          const reservedWin = prereserveBillingPortalTab();
+          void getAuthToken().then((freshToken) => {
+            if (freshToken) void openBillingPortal(freshToken, reservedWin);
+            else if (reservedWin && !reservedWin.closed) reservedWin.close();
+          });
+        };
+        // An active Pro Monthly moves to Pro Yearly in place, with the offer
+        // while it runs; the guided dialog stays the fallback.
+        if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
+          void runProAnnualSwitchFlow({
+            apiBase: API_BASE,
+            getToken: getAuthToken,
+            getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
+            openPortal: openPortalFromDialog,
+            fallback: showGuidedDuplicateDialog,
+          });
         // An active Pro moves to Pro Business in place (prorated Dodo plan
         // change); the guided dialog stays the fallback when no preview comes back.
-        if (
+        } else if (
           !paused &&
           PRO_BUSINESS_PRODUCT_IDS.has(productId) &&
           typeof planKey === 'string' &&
@@ -660,13 +707,7 @@ async function doCheckout(
             planDisplayName: resolveProPlanDisplayName(planKey),
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
-            openPortal: () => {
-              const reservedWin = prereserveBillingPortalTab();
-              void getAuthToken().then((freshToken) => {
-                if (freshToken) void openBillingPortal(freshToken, reservedWin);
-                else if (reservedWin && !reservedWin.closed) reservedWin.close();
-              });
-            },
+            openPortal: openPortalFromDialog,
             fallback: showGuidedDuplicateDialog,
           });
         } else {
@@ -1077,6 +1118,44 @@ const PRO_BUSINESS_PRODUCT_IDS: ReadonlySet<string> = new Set(
     .filter((id): id is string => typeof id === 'string' && id.length > 0),
 );
 
+/** API Starter's product ids, from the same tier data; the in-place switch target for an individual Pro. */
+const API_STARTER_PRODUCT_IDS: ReadonlySet<string> = new Set(
+  (fallbackTiers as Array<{ name?: string; monthlyProductId?: string; annualProductId?: string }>)
+    .filter((tier) => tier.name === 'API Starter')
+    .flatMap((tier) => [tier.monthlyProductId, tier.annualProductId])
+    .filter((id): id is string => typeof id === 'string' && id.length > 0),
+);
+
+/**
+ * Quotes the in-place API Starter switch. 'not-switchable' (no Pro to switch,
+ * an older deploy, any failure) lets the checkout run as before. The server
+ * keeps the cadence, so a Pro Yearly holder is quoted API Starter Annual
+ * whichever API Starter product was picked.
+ */
+async function offerApiStarterSwitch(): Promise<'shown' | 'not-switchable'> {
+  try {
+    return await runApiStarterSwitchFlow({
+      apiBase: API_BASE,
+      getToken: getAuthToken,
+      getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
+      openPortal: () => {
+        const reservedWin = prereserveBillingPortalTab();
+        void getAuthToken().then((freshToken) => {
+          if (freshToken) void openBillingPortal(freshToken, reservedWin);
+          else if (reservedWin && !reservedWin.closed) reservedWin.close();
+        });
+      },
+    });
+  } catch {
+    return 'not-switchable';
+  }
+}
+
+/** Pro Yearly's product id, from the same tier data; the Pro Monthly → Pro Yearly switch target. */
+const PRO_YEARLY_PRODUCT_ID: string | undefined =
+  (fallbackTiers as Array<{ name?: string; annualProductId?: string }>)
+    .find((tier) => tier.name === 'Pro')?.annualProductId;
+
 interface ProDuplicateDialogOptions {
   planDisplayName: string;
   /** Product the blocked checkout was for — selects the copy variant. */
@@ -1364,9 +1443,12 @@ function askDesktopAccountChoice(browserAccount: string, desktopAccountKnown: bo
 
 const PRO_AUTH_FORM_DIALOG_ID = 'wm-pro-auth-form-dialog';
 
-/** Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842). */
-function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel'> {
-  return askChoice<CheckoutAuthForm | 'cancel'>(
+/**
+ * Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842).
+ * 'cancel' is the Cancel button; 'dismiss' is Escape or a tap outside the dialog.
+ */
+function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+  return askChoice<CheckoutAuthForm | 'cancel' | 'dismiss'>(
     PRO_AUTH_FORM_DIALOG_ID,
     'Continue to checkout',
     'Checkout needs a World Monitor account. Secure checkout opens right after.',
@@ -1375,7 +1457,7 @@ function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<Checkou
       { choice: 'sign-in', label: 'Have an account? Sign in', style: SECONDARY_CHOICE_STYLE },
       { choice: 'cancel', label: 'Cancel', style: CANCEL_CHOICE_STYLE },
     ],
-    { dismiss: 'cancel', focus: 'sign-up', stacked: true, returnFocusTo },
+    { dismiss: 'dismiss', focus: 'sign-up', stacked: true, returnFocusTo },
   );
 }
 

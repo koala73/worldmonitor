@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { attachBrowserLossDiagnostics, pageBrowserLossEvents } from './browser-loss-diagnostics';
 import { evidenceScreenshot } from './evidence-screenshot';
+import { POST_FANOUT_QUIET_MS, settleAfterInitialFanout } from './helpers/initial-fanout-settle';
 
 // Request budget for the news load on a default anonymous dashboard load (#5376).
 //
@@ -35,32 +36,15 @@ import { evidenceScreenshot } from './evidence-screenshot';
 const DIGEST_GLOB = '**/api/news/v1/list-feed-digest*';
 const RSS_PROXY_GLOB = '**/api/rss-proxy*';
 
-// A SECOND news load comes from one of two places. The bootstrap fan-out runs its
-// own loadAllData(), and App sets `data-wm-initial-data-ready` only after that
-// fan-out resolves (both the normal and the slow-tier-timeout path), so waiting on
-// the flag covers it at any runner speed: with the #5376 gate removed, the second
-// digest fired before the flag in every test here. After the flag, the hydration
-// triggers (an immediate primeVisiblePanelData(), rAF / requestIdleCallback with a
-// 300 ms timeout, IntersectionObserver) get this quiet window. Production saw the
-// two digest requests 1.2 s apart; that interval sits inside the fan-out.
-const POST_FANOUT_QUIET_MS = 1_500;
-
-async function settleAfterInitialFanout(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => document.documentElement.dataset.wmInitialDataReady === 'true',
-  );
-  await page.waitForTimeout(POST_FANOUT_QUIET_MS);
-}
-
 // A Tech news panel customized into a `full` session: absent from FULL_FEEDS, so
 // it resolves as a CUSTOM category and reads the tech digest. Priority 1 keeps
-// it inside the 40-panel free-tier cap (FULL_PANELS enables 39 priority-1
-// panels).
+// it inside the 40-panel free-tier cap (FULL_PANELS enables 14 free priority-1
+// grid panels).
 const CUSTOM_CATEGORY_KEY = 'startups';
 
 // A full-variant preset news panel that sits below the fold, so it mounts after the
 // news load rather than during it. The digest stub carries no bucket for it.
-const EMPTY_CATEGORY_PANEL = 'africa';
+const EMPTY_CATEGORY_PANEL = 'asia';
 
 type NewsRequestLog = {
   digestUrls: string[];
@@ -900,9 +884,10 @@ const VIEWPORT_HYDRATION_MARK = 'wm:hydration:viewport-trigger';
 const INITIAL_FANOUT_COMPLETE_MARK = 'wm:data:initial-fanout-complete';
 
 async function seedScrollableDashboard(page: Page, panelOrder = SCROLL_HYDRATION_PANEL_ORDER): Promise<void> {
-  await seedFreshAnonymousFullVariant(page, {
-    stablecoins: { name: 'Stablecoins', enabled: true, priority: 1 },
-  });
+  const enabledOverrides = Object.fromEntries(
+    panelOrder.map((key) => [key, { name: key, enabled: true, priority: 1 }]),
+  );
+  await seedFreshAnonymousFullVariant(page, enabledOverrides);
   await page.addInitScript((panelOrder: string[]) => {
     localStorage.setItem('wm_lcp_debug', '1');
     localStorage.setItem('worldmonitor-panel-order-v1.9', 'done');

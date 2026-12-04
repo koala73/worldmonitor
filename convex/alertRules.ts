@@ -18,12 +18,13 @@ import {
   type AlertRuleShapeCode,
   ORBITAL_SITE_ALERT_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
   resolveRuleEnabled,
   RULE_ENABLED_INTENTS,
   type ResolvedRuleEnabled,
   type RuleSaveResult,
 } from "../shared/alert-rule-shape";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { assertAlertCapabilities, freeAccountCountryUnionCount, loadAlertCapabilities } from "./lib/alertCapabilities";
 import { seedCountriesForRule } from "./lib/alertScopeSeed";
 import { ALERT_CAPABILITY_VIOLATION_CODES } from "../shared/alert-capabilities";
@@ -321,7 +322,7 @@ function normalizeChokepoints(input: string[]): string[] {
 }
 
 /**
- * Binary Pro gate, kept ONLY for the orbital-site and reservoir rungs below.
+ * Binary Pro gate, kept ONLY for the orbital-site, reservoir and intelligence-finding rungs below.
  * Every other write path validates against the caller's alert-ladder
  * capabilities (#4273, lib/alertCapabilities.ts); orbital watched-site and
  * reservoir level alerts are not on the ladder — they are Pro-only outright,
@@ -391,6 +392,34 @@ async function assertReservoirAlertEntitlement(
   if (wantsEvent || (args.reservoirAlert?.reservoirs.length ?? 0) > 0) await assertProEntitlement(ctx, userId);
 }
 
+/** Intelligence findings are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIntelligenceFindingEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
+async function maybeClearAlertsEmailOptOut(
+  ctx: MutationCtx,
+  userId: string,
+  channels: readonly string[] | undefined,
+  digestMode: string | undefined,
+  enabled: boolean,
+): Promise<void> {
+  if (!enabled) return;
+  if (digestMode !== undefined && digestMode !== "realtime") return;
+  if (!Array.isArray(channels) || !channels.includes("email")) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (user && user.alertsEmailOptOut === true) {
+    await ctx.db.patch(user._id, { alertsEmailOptOut: false });
+  }
+}
+
 export const getAlertRulesByUserId = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, args) => {
@@ -427,6 +456,7 @@ export const setAlertRulesForUser = internalMutation({
     assertRuleShape(args);
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, ...rest } = args;
     const eventTypes = dedupeStrings(rest.eventTypes);
     const channels = dedupeStrings(rest.channels);
@@ -461,6 +491,7 @@ export const setAlertRulesForUser = internalMutation({
         // setNotificationConfigForUser.
         enabled,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: existing?.digestMode,
         // Judge the union when this call writes the scope AND when it
         // re-enables a row carrying a stored scope: staging disabled variant
         // rows and enabling them without resending `countries` must not
@@ -512,6 +543,7 @@ export const setAlertRulesForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels, pair.digestMode, result.enabled);
     return result;
   },
 });
@@ -651,7 +683,10 @@ export const setQuietHoursForUser = internalMutation({
       const effectiveStart = rest.quietHoursStart ?? existing?.quietHoursStart;
       const effectiveEnd = rest.quietHoursEnd ?? existing?.quietHoursEnd;
       if (effectiveStart !== undefined && effectiveEnd !== undefined && effectiveStart === effectiveEnd) {
-        throw new ConvexError("quietHoursStart and quietHoursEnd must differ (same value = no quiet window)");
+        throw new ConvexError({
+          code: "QUIET_HOURS_SAME_HOUR",
+          message: "Quiet hours need different start and end hours.",
+        });
       }
     }
 
@@ -678,14 +713,19 @@ export const setQuietHoursForUser = internalMutation({
         countriesCount: normalizedCountries.length,
         enabled: ruleEnabled,
         effectiveCountriesCount: normalizedCountries.length,
+        effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
+    // Only quietHoursEnabled is required. db.patch deletes a field passed as
+    // undefined, so an omitted window/timezone/override must stay out of the
+    // patch: a partial save keeps the stored value, as the start/end check
+    // above already assumes.
     const patch = {
       quietHoursEnabled: rest.quietHoursEnabled,
-      quietHoursStart: rest.quietHoursStart,
-      quietHoursEnd: rest.quietHoursEnd,
-      quietHoursTimezone: rest.quietHoursTimezone,
-      quietHoursOverride: rest.quietHoursOverride,
+      ...(rest.quietHoursStart !== undefined ? { quietHoursStart: rest.quietHoursStart } : {}),
+      ...(rest.quietHoursEnd !== undefined ? { quietHoursEnd: rest.quietHoursEnd } : {}),
+      ...(rest.quietHoursTimezone !== undefined ? { quietHoursTimezone: rest.quietHoursTimezone } : {}),
+      ...(rest.quietHoursOverride !== undefined ? { quietHoursOverride: rest.quietHoursOverride } : {}),
       updatedAt: now,
       ...(normalizedCountries !== undefined ? { countries: normalizedCountries } : {}),
     };
@@ -746,6 +786,7 @@ export const setNotificationConfigForUser = internalMutation({
     // needs the same gates the *ForUser paths carry.
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, variant } = args;
     const eventTypes = args.eventTypes !== undefined ? dedupeStrings(args.eventTypes) : undefined;
     const channels = args.channels !== undefined ? dedupeStrings(args.channels) : undefined;
@@ -822,6 +863,7 @@ export const setNotificationConfigForUser = internalMutation({
         // ladder does not include. Disables stay allowed.
         enabled: enabled ?? existing?.enabled ?? true,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         // Union also judged on a re-enable without countries — see the sister
         // comment in setAlertRulesForUser (Strix review 7).
       }, normalizedCountries !== undefined || (enabled === true && existing?.enabled === false)
@@ -869,6 +911,7 @@ export const setNotificationConfigForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels ?? existing?.channels, pair.digestMode, result.enabled);
     return result;
   },
 });
@@ -941,7 +984,7 @@ export const listPaidUserIds = internalQuery({
       .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return {
       page: result.page
-        .filter((e) => (mergeEntitlementFeatures(e.planKey, e.features).tier ?? 0) >= 1)
+        .filter((e) => (rowFeatures(e, args.now).tier ?? 0) >= 1)
         .map((e) => e.userId),
       continueCursor: result.continueCursor,
       isDone: result.isDone,
