@@ -290,10 +290,10 @@
           "Dashboard Pro complet inclus (1 utilisateur nommé)",
           "API REST + SDK officiels (npm, PyPI, RubyGems, Go)",
           "Clé de licence / API incluse",
-          "Flux de données en temps réel",
+          "Webhooks d'événements et alertes programmées",
           "60 requêtes/minute",
           "1 000 requêtes/jour incluses (REST + MCP combinés ; un appel MCP en direct compte pour 2-3)",
-          "Notifications par webhook"
+          "5 abonnements webhook · 500 livraisons/jour"
         ],
         "highlightFeatures": [
           "Usage commercial — interne uniquement, pas accessible aux clients"
@@ -304,7 +304,7 @@
         "features": [
           "Tout ce qui est dans Pro + API",
           "Tableaux de bord partagés de l'équipe",
-          "10 000 requêtes API par jour, plus selon contrat",
+          "10 000 requêtes API par jour et limites webhook/flux personnalisées (plus par contrat)",
           "Support dédié",
           "Intégrations personnalisées",
           "Garantie de contrat de service (sur contrat)",
@@ -323,7 +323,7 @@
         "features": [
           "Tout ce qui est dans API Starter",
           "Droits de redistribution R1–R3 pour les produits destinés aux clients",
-          "300 requêtes/minute",
+          "300 requêtes/minute · 25 abonnements webhook (5 000 livraisons/jour)",
           "10 000 requêtes/jour incluses (REST + MCP combinés ; un appel MCP en direct compte pour 2-3)",
           "5 licences Pro — invitez des utilisateurs avec n’importe quel domaine de messagerie d’entreprise",
           "Tableaux de bord partagés de l'équipe",

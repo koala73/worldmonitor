@@ -34,6 +34,11 @@ export const entitlementFeaturesValidator = v.object({
     // the catalog value regardless, so this only has to ACCEPT them.
     desktopKeyRequestsPerDay: v.optional(v.number()),
     desktopKeyBurstPerMinute: v.optional(v.number()),
+    // Optional for rows written before per-plan webhook limits. Catalog-sourced
+    // writes always set them, and the read-time merge takes the catalog value
+    // regardless, so this validator only has to ACCEPT them.
+    webhookSubscriptionsMax: v.optional(v.number()),
+    webhookDeliveriesPerDay: v.optional(v.union(v.number(), v.null())),
   })),
   prioritySupport: v.boolean(),
   exportFormats: v.array(v.string()),

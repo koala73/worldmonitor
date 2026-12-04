@@ -130,6 +130,8 @@ A Pro rule receives `intelligence_finding` only when its `eventTypes` lists it. 
 
 ## Webhook delivery contract
 
+Custom HTTPS webhook deliveries from the notification relay share your account's per-plan UTC-day webhook delivery cap with programmatic v2 webhooks (**25/day** on Pro, **50/day** on Pro Business, **500/day** on API Starter, **5,000/day** on API Business and Enterprise by default, custom by contract). Reaching the daily cap suppresses further real-time custom webhook deliveries until `00:00 UTC` without counting as a delivery failure or disabling the channel; scheduled digests and other notification channels (Slack, Discord, Microsoft Teams, Telegram, email, browser push) are unaffected.
+
 The notification relay tracks consecutive delivery failures for webhooks, Slack, Discord, Microsoft Teams, and browser push. HTTP 401, 403, 404, or 410 disables the channel immediately. Other failures, including DNS lookup, URL rejection, decryption, connection, and timeout failures, disable it only after at least 10 consecutive failures spanning at least 24 hours. A successful delivery clears the streak. Workers reserve an attempt before sending and report its sequence with the result. Duplicate or superseded results cannot change the streak. If a previous attempt is still incomplete when another starts, its outcome is unknown, so the streak resets conservatively; this includes lost reports and overlapping deliveries.
 
 For rollout, deploy the Convex attempt reservation and result handling before updating the relay and digest workers. Legacy channel reads remain supported, but results without a reserved sequence do not affect failure tracking. The first reserved attempt clears any pre-upgrade streak.

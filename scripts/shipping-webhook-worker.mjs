@@ -73,6 +73,14 @@ const {
   RELAY_EVENT_TO_OCCURRENCE,
   occurrenceEventIdFor,
 } = require('./lib/occurrence-events.cjs');
+const {
+  DAILY_COUNTER_TTL_SECONDS,
+  isValidDailyCap,
+  resolveDailyDeliveryLimitByTier,
+  resolveOwnerDailyLimitFromRecord,
+  utcDayKey,
+  webhookDailyCounterKey,
+} = require('./lib/webhook-delivery-quota.cjs');
 
 // Railway runs this file with rootDirectory=scripts, so the registry is read
 // from scripts/shared/event-triggers.json, its only copy.
@@ -199,6 +207,22 @@ export const SEEN_ADD_SCRIPT = `${FENCE}redis.call('ZREMRANGEBYSCORE', KEYS[2], 
 // Marks hazard feeds initialized (HSETNX feed firstReadMs pairs from ARGV[2]); no TTL.
 export const HAZARD_INIT_SCRIPT = `${FENCE}for i = 2, #ARGV - 1, 2 do redis.call('HSETNX', KEYS[2], ARGV[i], ARGV[i + 1]) end return 1`;
 export const HAZARD_SEEN_SCRIPT = `${FENCE}redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[2]) local added = 0 for i = 4, #ARGV - 1, 2 do added = added + redis.call('ZADD', KEYS[2], ARGV[i], ARGV[i + 1]) end redis.call('EXPIRE', KEYS[2], ARGV[3]) return added`;
+
+// Per-account UTC-day delivery cap reservation, fenced by the tick lock.
+// KEYS[1]=lock, KEYS[2]=daily counter; ARGV[1]=token, ARGV[2]=limit, ARGV[3]=ttlSeconds.
+// Returns -1 on lock loss, 0 when daily cap reached, or new count (1..limit).
+export const DAILY_CAP_RESERVE_SCRIPT = `${FENCE}local limit = tonumber(ARGV[2]) if not limit or limit <= 0 then return 0 end local current = tonumber(redis.call('GET', KEYS[2]) or '0') if current >= limit then return 0 end local nextVal = redis.call('INCR', KEYS[2]) if nextVal == 1 or redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3])) end return nextVal`;
+
+export const DAILY_COUNTER_PREFIX = 'webhook:daily';
+// Separate cache prefix from notification-relay: Pro (tier 1) gets 25/day for
+// notification-relay custom webhooks, but 0 for programmatic v2 API webhooks.
+const ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-v2-webhook-cap';
+const ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS = 900;
+const ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS = 60;
+
+export function dailyCounterKey(owner, utcDay) {
+  return webhookDailyCounterKey(DAILY_COUNTER_PREFIX, owner, utcDay);
+}
 
 export function stateKey(subscriberId) {
   return `webhook:state:${subscriberId}:v1`;
@@ -1426,6 +1450,7 @@ async function writeWorkerStatus(redis, fence, summary, now) {
     hazardSourceState: summary.hazardSourceState,
     deliveries: summary.deliveries,
     ownerBudgetDeferred: summary.ownerBudgetDeferred,
+    ownerDailyCapDeferred: summary.ownerDailyCapDeferred,
     failures: summary.failures,
     deactivated: summary.deactivated,
     pruned: summary.pruned,
@@ -1439,6 +1464,7 @@ async function writeWorkerStatus(redis, fence, summary, now) {
     subscribers: summary.subscribers,
     deliveries: summary.deliveries,
     ownerBudgetDeferred: summary.ownerBudgetDeferred,
+    ownerDailyCapDeferred: summary.ownerDailyCapDeferred,
     failures: summary.failures,
     occurrences: summary.occurrences,
     hazards: summary.hazards,
@@ -1453,15 +1479,109 @@ async function writeWorkerStatus(redis, fence, summary, now) {
   assertFenced([written.result]);
 }
 
+async function resolveOwnerDailyLimit(record, { redis, fetchImpl, env, cache }) {
+  const owner = deliveryOwner(record);
+  if (cache.has(owner)) return cache.get(owner);
+
+  let limit = resolveOwnerDailyLimitFromRecord(record);
+  const userId = typeof record.ownerUserId === 'string' && record.ownerUserId ? record.ownerUserId : null;
+  // Convex HTTP actions live at *.convex.site (matching notification-relay.cjs).
+  const convexSiteUrl = env?.CONVEX_SITE_URL || (env?.CONVEX_URL ? env.CONVEX_URL.replace('.convex.cloud', '.convex.site') : '');
+  // `/relay/entitlement` requires the delivery-role secret (`CONVEX_NOTIFICATION_RELAY_SECRET`).
+  const relaySecret = env?.CONVEX_NOTIFICATION_RELAY_SECRET || '';
+
+  if (userId && convexSiteUrl && relaySecret && typeof fetchImpl === 'function') {
+    const cacheKey = `${ENTITLEMENT_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
+    let resolvedFromCache = false;
+    try {
+      const [cachedRow] = await redis([['GET', cacheKey]]);
+      const cached = cachedRow?.result;
+      if (cached === 'unlimited') {
+        limit = null;
+        resolvedFromCache = true;
+      } else if (cached !== null && cached !== undefined) {
+        const parsed = Number(cached);
+        if (isValidDailyCap(parsed)) {
+          limit = parsed;
+          resolvedFromCache = true;
+        }
+      }
+    } catch { /* cache miss */ }
+
+    if (!resolvedFromCache) {
+      try {
+        const res = await fetchImpl(`${convexSiteUrl}/relay/entitlement`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${relaySecret}`,
+            'User-Agent': 'worldmonitor-webhook-worker/1.0',
+          },
+          body: JSON.stringify({ userId }),
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (!res.ok) {
+          console.error(`[shipping-webhook-worker][entitlement-fail-closed] HTTP ${res.status} for ${userId}; deferring v2 webhook delivery`);
+          limit = 0;
+          await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS)]]).catch(() => null);
+        } else {
+          const data = await res.json();
+          // Programmatic v2 webhooks require an API plan (`webhookSubscriptionsMax > 0`).
+          // A downgrade from API Starter/Business to Pro (tier 1) or Free (tier 0)
+          // must stop v2 API deliveries even though Pro retains a 25/day cap for
+          // notification-relay webhooks.
+          const hasV2SubscriptionEntitlement =
+            typeof data?.webhookSubscriptionsMax === 'number'
+              ? data.webhookSubscriptionsMax > 0
+              : typeof data?.tier === 'number'
+                ? data.tier >= 2
+                : true;
+          if (!hasV2SubscriptionEntitlement) {
+            limit = 0;
+            await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
+          } else if (data?.webhookDeliveriesPerDay === null) {
+            limit = null;
+            await redis([['SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
+          } else if (isValidDailyCap(data?.webhookDeliveriesPerDay)) {
+            limit = data.webhookDeliveriesPerDay;
+            await redis([['SET', cacheKey, String(limit), 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
+          } else if (typeof data?.tier === 'number') {
+            // Pre-deploy Convex without webhookDeliveriesPerDay: preserve a
+            // tier>=2 record's snapshot (Starter 500 vs Business 5,000) during rollout.
+            limit = isValidDailyCap(record.dailyDeliveryLimit)
+              ? record.dailyDeliveryLimit
+              : resolveDailyDeliveryLimitByTier(data.tier);
+            await redis([['SET', cacheKey, String(limit), 'EX', String(ENTITLEMENT_WEBHOOK_CAP_CACHE_TTL_SECONDS)]]).catch(() => null);
+          }
+        }
+      } catch (err) {
+        console.error(`[shipping-webhook-worker][entitlement-fail-closed] error for ${userId}: ${err instanceof Error ? err.message : String(err)}; deferring v2 webhook delivery`);
+        limit = 0;
+        await redis([['SET', cacheKey, '0', 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL_SECONDS)]]).catch(() => null);
+      }
+    }
+  }
+
+  cache.set(owner, limit);
+  return limit;
+}
+
 async function evaluate({ redis, lock, deliver, fetchImpl, env, now }) {
   const fence = lock.fence();
   let lockLost = false;
   const ownerAttempts = new Map();
+  const ownerDailyLimits = new Map();
+  const ownerDailyExhausted = new Set();
   // One round trip renews the lease and re-reads the record. A transport error
   // is retried once; only a confirmed loss or a changed record stops sending.
   const beforeSend = async (group, remaining) => {
     if (lockLost) return false;
     const owner = deliveryOwner(group.record);
+    const dailyLimit = await resolveOwnerDailyLimit(group.record, { redis, fetchImpl, env, cache: ownerDailyLimits });
+    if (dailyLimit === 0 || ownerDailyExhausted.has(owner)) {
+      summary.ownerDailyCapDeferred += remaining;
+      return false;
+    }
     const attempts = ownerAttempts.get(owner) || 0;
     if (attempts >= MAX_DELIVERIES_PER_OWNER_PER_TICK) {
       summary.ownerBudgetDeferred += remaining;
@@ -1483,7 +1603,30 @@ async function evaluate({ redis, lock, deliver, fetchImpl, env, now }) {
       lockLost = true;
       return false;
     }
-    return rows[1].result === group.raw;
+    if (rows[1].result !== group.raw) return false;
+
+    if (typeof dailyLimit === 'number') {
+      const counterKey = dailyCounterKey(owner, utcDayKey(now()));
+      const capRows = await redis([[
+        'EVAL', DAILY_CAP_RESERVE_SCRIPT, '2', fence.key, counterKey,
+        fence.token, String(dailyLimit), String(DAILY_COUNTER_TTL_SECONDS),
+      ]]).catch(() => null);
+      if (!Array.isArray(capRows) || capRows.length !== 1 || !capRows[0] || capRows[0].error) {
+        summary.ownerDailyCapDeferred += remaining;
+        return false;
+      }
+      const reserved = Number(capRows[0].result);
+      if (reserved === -1) {
+        lockLost = true;
+        return false;
+      }
+      if (reserved <= 0) {
+        ownerDailyExhausted.add(owner);
+        summary.ownerDailyCapDeferred += remaining;
+        return false;
+      }
+    }
+    return true;
   };
   const status = await readChokepointStatus({ redis, fetchImpl, env });
   const riskScores = await readRiskScores({ redis, fetchImpl, env });
@@ -1499,6 +1642,7 @@ async function evaluate({ redis, lock, deliver, fetchImpl, env, now }) {
     subscribers: 0,
     deliveries: 0,
     ownerBudgetDeferred: 0,
+    ownerDailyCapDeferred: 0,
     failures: 0,
     deactivated: 0,
     pruned: 0,
@@ -1732,11 +1876,23 @@ function createTickLock() {
 
 async function main() {
   loadEnvFile(import.meta.url, {
-    only: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'WORLDMONITOR_RELAY_KEY', 'SHIPPING_WEBHOOK_TICK_MS'],
+    only: [
+      'UPSTASH_REDIS_REST_URL',
+      'UPSTASH_REDIS_REST_TOKEN',
+      'WORLDMONITOR_RELAY_KEY',
+      'SHIPPING_WEBHOOK_TICK_MS',
+      'CONVEX_URL',
+      'CONVEX_SITE_URL',
+      'CONVEX_NOTIFICATION_RELAY_SECRET',
+    ],
   });
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required');
+  const convexSiteUrl = process.env.CONVEX_SITE_URL || (process.env.CONVEX_URL ? process.env.CONVEX_URL.replace('.convex.cloud', '.convex.site') : '');
+  if (!convexSiteUrl || !process.env.CONVEX_NOTIFICATION_RELAY_SECRET) {
+    throw new Error('CONVEX_URL (or CONVEX_SITE_URL) and CONVEX_NOTIFICATION_RELAY_SECRET are required');
+  }
   const tickMs = Number(process.env.SHIPPING_WEBHOOK_TICK_MS) > 0
     ? Number(process.env.SHIPPING_WEBHOOK_TICK_MS)
     : DEFAULT_TICK_MS;

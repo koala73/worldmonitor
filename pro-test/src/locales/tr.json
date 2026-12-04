@@ -290,10 +290,10 @@
           "Tam Pro dashboard dahil (1 adlandırılmış kullanıcı)",
           "REST API + resmi SDK'lar (npm, PyPI, RubyGems, Go)",
           "Lisans / API anahtarı dahil",
-          "Gerçek zamanlı veri akışları",
+          "Olay webhook'ları ve zamanlanmış uyarılar",
           "60 istek/dakika",
           "1.000 istek/gün dahil (REST + MCP birleşik; canlı MCP çağrısı 2-3 sayılır)",
-          "Webhook bildirimleri"
+          "5 webhook aboneliği · 500 teslimat/gün"
         ],
         "highlightFeatures": [
           "Ticari kullanım — yalnızca dahili, müşteriye yönelik değil"
@@ -304,7 +304,7 @@
         "features": [
           "Pro + API'de her şey",
           "Paylaşılan ekip panoları",
-          "Günde 10.000 API isteği, sözleşmeyle daha fazla",
+          "10.000 API isteği/gün ve özel webhook/feed limitleri (sözleşmeyle daha fazla)",
           "Özel destek",
           "Özel entegrasyonlar",
           "SLA garantisi (sözleşmeyle)",
@@ -323,7 +323,7 @@
         "features": [
           "API Starter'daki her şey",
           "R1–R3 müşteriye yönelik ürünler için yeniden dağıtım hakları",
-          "300 istek/dakika",
+          "300 istek/dakika · 25 webhook aboneliği (5.000 teslimat/gün)",
           "Günde 10.000 istek dahil (REST + MCP birleşik; canlı MCP çağrısı 2-3 olarak sayılır)",
           "5 Pro lisansı — herhangi bir kurumsal e-posta alan adına sahip kullanıcıları davet edin",
           "Paylaşılan ekip panoları",

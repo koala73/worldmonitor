@@ -290,10 +290,10 @@
           "Vollständiges Pro-Dashboard enthalten (1 benannter Benutzer)",
           "REST API + offizielle SDKs (npm, PyPI, RubyGems, Go)",
           "Lizenz / API-Schlüssel enthalten",
-          "Echtzeit-Datenströme",
+          "Event-Webhooks & geplante Benachrichtigungen",
           "60 Anfragen/Minute",
           "1.000 Anfragen/Tag enthalten (REST + MCP kombiniert; ein Live-MCP-Aufruf zählt als 2–3)",
-          "Webhook-Benachrichtigungen"
+          "5 Webhook-Abos · 500 Zustellungen/Tag"
         ],
         "highlightFeatures": [
           "Kommerzielle Nutzung — nur intern, nicht kundenseitig"
@@ -304,7 +304,7 @@
         "features": [
           "Alles aus Pro + API",
           "Gemeinsame Team-Dashboards",
-          "10.000 API-Anfragen pro Tag, mehr nach Vereinbarung",
+          "10.000 API-Anfragen pro Tag & benutzerdefinierte Webhook-/Feed-Limits (mehr nach Vereinbarung)",
           "Dedizierter Support",
           "Custom-Integrationen",
           "SLA-Garantie (per Vertrag)",
@@ -323,7 +323,7 @@
         "features": [
           "Alles aus API Starter",
           "R1–R3-Weitergaberechte für kundenorientierte Produkte",
-          "300 Anfragen/Minute",
+          "300 Anfragen/Minute · 25 Webhook-Abos (5.000 Zustellungen/Tag)",
           "10.000 Anfragen/Tag inklusive (REST + MCP kombiniert; ein Live-MCP-Aufruf zählt als 2–3)",
           "5 Pro-Lizenzen – laden Sie Nutzer mit jeder Unternehmens-E-Mail-Domain ein",
           "Gemeinsame Team-Dashboards",

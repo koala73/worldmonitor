@@ -238,16 +238,16 @@ Note the IETF `RateLimit-Reset` (and the `t` value in the combined `RateLimit` m
 
 API and MCP plan caps are tracked against the product catalog limits that ship with entitlements:
 
-| Plan | API requests / day | API burst / minute | MCP units / day | MCP burst / minute |
-|------|--------------------|--------------------|-----------------|--------------------|
-| Free | 0 | 0 | 0 | 0 |
-| Pro | 0 | 0 | 50 | 60 |
-| Pro Business | 0 | 0 | 250 | 60 |
-| API Starter | 1,000 | 60 | shares the 1,000 | 60 |
-| API Business | 10,000 | 300 | shares the 10,000 | 300 |
-| Enterprise | 10,000 | 300 | shares the 10,000 | 300 |
+| Plan | API requests / day | API burst / minute | MCP units / day | MCP burst / minute | Webhook subscriptions (v2) | Webhook deliveries / UTC day |
+|------|--------------------|--------------------|-----------------|--------------------|----------------------------|------------------------------|
+| Free | 0 | 0 | 0 | 0 | 0 | 0 |
+| Pro | 0 | 0 | 50 | 60 | 0 | 25 (notification relay only) |
+| Pro Business | 0 | 0 | 250 | 60 | 0 | 50 (notification relay only) |
+| API Starter | 1,000 | 60 | shares the 1,000 | 60 | 5 | 500 |
+| API Business | 10,000 | 300 | shares the 10,000 | 300 | 25 | 5,000 |
+| Enterprise | 10,000 | 300 | shares the 10,000 | 300 | 25 (more by contract) | 5,000 (more by contract) |
 
-Pro and Pro Business have no REST allowance. Their separate counter charges one unit per standalone call or bounded panel request. API and Enterprise plans have one budget. The "MCP units / day" column is not an additional allowance on top of the API one, it is the same number, spent at the [per-tool weight](#mcp-calls-against-an-api-plan).
+Pro and Pro Business have no REST allowance. Their separate counter charges one unit per standalone call or bounded panel request. API and Enterprise plans have one budget. The "MCP units / day" column is not an additional allowance on top of the API one, it is the same number, spent at the [per-tool weight](#mcp-calls-against-an-api-plan). Outbound webhook deliveries use their own dedicated UTC-day delivery counter and do not deduct from the REST/MCP request quota.
 
 When a paid user approaches or exceeds one of these limits, WorldMonitor records a compact Convex rollup and opens a current account notice in Settings. The daily count is read from the same per-account meter that governs enforcement, so a warning reflects the same usage number the plan is metered against. Daily limits warn at 80% and switch to over-limit at 100%; burst limits only notify on sustained pressure, not a single isolated spike.
 

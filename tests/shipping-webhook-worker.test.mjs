@@ -852,6 +852,7 @@ describe('runTick', () => {
       hazardSourceState: 'error',
       deliveries: 1,
       ownerBudgetDeferred: 0,
+      ownerDailyCapDeferred: 0,
       failures: 0,
       deactivated: 0,
       pruned: 0,

@@ -290,10 +290,10 @@
           "Fullständig Pro-dashboard ingår (1 namngiven användare)",
           "REST API + officiella SDK:er (npm, PyPI, RubyGems, Go)",
           "Licens / API-nyckel ingår",
-          "Dataströmmar i realtid",
+          "Händelsewebhooks och schemalagda aviseringar",
           "60 förfrågningar/minut",
           "1 000 förfrågningar/dag ingår (REST + MCP kombinerat; ett live MCP-anrop räknas som 2–3)",
-          "Webhook-meddelanden"
+          "5 webhookprenumerationer · 500 leveranser/dag"
         ],
         "highlightFeatures": [
           "Kommersiell användning — endast internt, inte kundriktad"
@@ -304,7 +304,7 @@
         "features": [
           "Allt i Pro + API",
           "Delade teampaneler",
-          "10 000 API-förfrågningar per dag, mer enligt avtal",
+          "10 000 API-förfrågningar per dag & anpassade webhook-/flödesgränser (mer enligt avtal)",
           "Dedikerad support",
           "Anpassade integreringar",
           "SLA-garanti (enligt avtal)",
@@ -323,7 +323,7 @@
         "features": [
           "Allt i API Starter",
           "R1–R3 omfördelningsrättigheter för kundvända produkter",
-          "300 begäranden/minut",
+          "300 förfrågningar/minut · 25 webhookprenumerationer (5 000 leveranser/dag)",
           "10 000 förfrågningar/dag inkluderat (REST + MCP kombinerat; ett live MCP-anrop räknas som 2–3)",
           "5 Pro-licenser — bjud in användare med valfri företagsdomän för e-post",
           "Delade teampaneler",

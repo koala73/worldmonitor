@@ -107,6 +107,20 @@ export type PlanLimits = {
   desktopKeyRequestsPerDay: number;
   /** Per-account per-minute burst on desktop-key requests. Catalog wins, as above. */
   desktopKeyBurstPerMinute: number;
+  /**
+   * Max stored programmatic v2 webhook subscriptions per account
+   * (`/api/v2/shipping/webhooks`). `0` on plans without API access.
+   * Plan structure: the catalog value wins over a stored row in
+   * `mergeEntitlementFeatures`, so limit changes reach existing subscribers.
+   */
+  webhookSubscriptionsMax: number;
+  /**
+   * Max outbound webhook deliveries per UTC day across the account (for both
+   * programmatic v2 webhooks and notification-relay custom webhooks). `null`
+   * means unlimited (custom contract override only). Plan structure: catalog
+   * wins in `mergeEntitlementFeatures`.
+   */
+  webhookDeliveriesPerDay: number | null;
 };
 
 export type PlanLimitDimension =
@@ -358,6 +372,8 @@ const FREE_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 0,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 0,
   },
   prioritySupport: false,
   exportFormats: [],
@@ -386,6 +402,8 @@ const PRO_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
     desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 25,
   },
   prioritySupport: false,
   exportFormats: [],
@@ -425,6 +443,8 @@ const PRO_BUSINESS_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
     desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 50,
   },
   prioritySupport: true,
   exportFormats: ["csv", "json", "pdf"],
@@ -453,6 +473,8 @@ const API_STARTER_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 5,
+    webhookDeliveriesPerDay: 500,
   },
   prioritySupport: false,
   exportFormats: ["csv", "json", "pdf"],
@@ -481,6 +503,8 @@ const API_BUSINESS_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 300,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx removed (#4974): no XLSX exporter exists anywhere in the product.
@@ -519,6 +543,8 @@ const ENTERPRISE_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 300,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx + api-stream removed for the same reason xlsx left API Business
@@ -704,10 +730,10 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications",
+      "5 webhook subscriptions · 500 deliveries/day",
     ],
     highlightFeatures: ["Commercial use — internal only, not customer-facing"],
     selfServe: true,
@@ -746,7 +772,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     marketingFeatures: [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
       "Shared team dashboards",
@@ -799,7 +825,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     marketingFeatures: [
       "Everything in Pro + API",
       "Shared team dashboards",
-      "10,000 API requests a day, more by contract",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
       "SLA guarantee (by contract)",

@@ -218,7 +218,9 @@
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",
-      "WORLDMONITOR_RELAY_KEY"
+      "WORLDMONITOR_RELAY_KEY",
+      "CONVEX_URL",
+      "CONVEX_NOTIFICATION_RELAY_SECRET"
     ],
     "watchPatterns": [
       "scripts/_cii-risk-cache-keys.mjs",
@@ -234,6 +236,7 @@
       "scripts/lib/occurrence-events.cjs",
       "scripts/lib/point-to-iso2.mjs",
       "scripts/lib/shipping-webhook-delivery.mjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -291,6 +294,7 @@
       "scripts/lib/reservoir-level-alerts.cjs",
       "scripts/lib/sent-alert-history.cjs",
       "scripts/lib/user-context.cjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/notification-relay.cjs",
       "scripts/package-lock.json",
