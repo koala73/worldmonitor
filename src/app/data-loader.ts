@@ -5,13 +5,14 @@ import { isPageUnloading } from '@/bootstrap/page-unload-signal';
 import { fetchUkmtoIncidents } from '@/services/ukmto-incidents';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import { enqueuePanelCall, invokePanelMethod } from '@/app/pending-panel-data';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { runHydrationTier, type HydrationTask } from '@/app/hydration-scheduler';
 import { ViewportHydrationLedger, type LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { yieldToMain } from '@/utils/after-paint';
 import { getSignalAggregator, type SignalAggregator } from '@/app/lazy-services';
+import { CANADA_ROAD_FRESHNESS_IDS } from '@/services/canada-roads-freshness';
+import { getMilitaryFlightsModule, isFlightRuntimeStoppedError } from '@/services/military-flights-lazy';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
 import type { ClusteredEvent, Feed, NewsItem, MapLayers, MilitaryFlight } from '@/types';
 import type { MarketData, InternetOutage } from '@/types';
@@ -55,10 +56,6 @@ import { fetchPredictionCandidates, reprioritizeMarketsForRegion as reprioritize
 import {
   fetchEarthquakes,
   fetchWeatherAlerts,
-  fetchCanadaRoads,
-  CANADA_ROAD_FRESHNESS_IDS,
-  getCanadaRoadSourceStates,
-  fetchCanadaAlerts,
   fetchInternetOutages,
   fetchTrafficAnomalies,
   fetchDdosAttacks,
@@ -69,8 +66,6 @@ import {
   fetchCableHealth,
   fetchProtestEvents,
   getProtestStatus,
-  fetchMilitaryFlights,
-  fetchUSNIFleetReport,
   updateBaseline,
   calculateDeviation,
   addToSignalHistory,
@@ -87,7 +82,7 @@ import {
   getMarketWatchlistEntries,
   resolveEffectiveMarketWatchlist,
 } from '@/services/market-watchlist';
-import { fetchStockAnalysesForTargets, getStockAnalysisTargets, type StockAnalysisResult } from '@/services/stock-analysis';
+import type { StockAnalysisResult } from '@/services/stock-analysis';
 import { fetchInsiderTransactions } from '@/services/insider-transactions';
 import { selectCompleteHydratedMarketQuotes } from '@/services/market-hydration';
 import { transitionCiiAvailability } from '@/services/cii-availability';
@@ -122,7 +117,6 @@ import type { TheaterPostureSummary } from '@/services/military-surge';
 import { fetchCachedTheaterPosture } from '@/services/cached-theater-posture';
 import { ingestConflictsForCountryData, ingestDisplacementForCountryData, ingestClimateForCountryData, ingestGpsJammingForCountryData, isInLearningMode, type CountryScore } from '@/services/country-instability';
 import { fetchGpsInterference } from '@/services/gps-interference';
-import { fetchSatelliteTLEs, initSatRecs, propagatePositions, setTrackedSatelliteTles, startPropagationLoop } from '@/services/satellites';
 import type { SatRecEntry } from '@/services/satellites';
 import { dataFreshness, type DataSourceId } from '@/services/data-freshness';
 import type { CorrelationSignal } from '@/services/correlation';
@@ -147,8 +141,6 @@ import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
-import { ensurePipelineRegistriesHydrated } from '@/shared/pipeline-registry-store';
-import { ensureStorageFacilityRegistryHydrated } from '@/shared/storage-facility-registry-store';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
@@ -189,20 +181,13 @@ import type { AAIISentimentPanel } from '@/components/AAIISentimentPanel';
 import type { MarketBreadthPanel } from '@/components/MarketBreadthPanel';
 import type { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
 import { classifyNewsItem } from '@/services/positive-classifier';
-import { fetchProgressData } from '@/services/progress-data';
-import { fetchConservationWins } from '@/services/conservation-data';
 // #4571: renewable-energy-data (+ its transitive economic edge) dynamic-imported
 // inside loadRenewableData so it doesn't parse/execute at boot — the renewable
 // panel is below-fold and its load is viewport-gated (shouldLoad('renewable')).
-import { checkMilestones } from '@/services/celebration';
-import { fetchHappinessScores } from '@/services/happiness-data';
-import { fetchRenewableInstallations } from '@/services/renewable-installations';
 import { filterBySentiment } from '@/services/sentiment-gate';
 import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
-import { fetchAllPositiveTopicIntelligence } from '@/services/gdelt-intel';
 import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
-import { fetchKindnessData } from '@/services/kindness-data';
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import type {
@@ -1341,6 +1326,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'happinessMap',
         task: () => runGuarded('happinessMap', async () => {
+          const { fetchHappinessScores } = await import('@/services/happiness-data');
           const data = await fetchHappinessScores();
           this.ctx.map?.setHappinessScores(data);
         }),
@@ -1348,6 +1334,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'renewableMap',
         task: () => runGuarded('renewableMap', async () => {
+          const { fetchRenewableInstallations } = await import('@/services/renewable-installations');
           const installations = await fetchRenewableInstallations();
           this.ctx.map?.setRenewableInstallations(installations);
         }),
@@ -1558,7 +1545,7 @@ export class DataLoaderManager implements AppModule {
           await this.loadPositiveEvents();
           break;
         case 'kindness':
-          this.loadKindnessData();
+          await this.loadKindnessData();
           break;
         case 'iranAttacks':
           await this.loadIranEvents();
@@ -1604,6 +1591,13 @@ export class DataLoaderManager implements AppModule {
 
   async loadSatellites(): Promise<void> {
     this.stopSatellitePropagation();
+    const {
+      fetchSatelliteTLEs,
+      initSatRecs,
+      propagatePositions,
+      setTrackedSatelliteTles,
+      startPropagationLoop,
+    } = await import('@/services/satellites');
     const data = await fetchSatelliteTLEs();
     if (!data || data.length === 0) {
       // Confirmed empty, expired, or unavailable without last-good data:
@@ -2612,6 +2606,7 @@ export class DataLoaderManager implements AppModule {
     const generation = ++this._stockAnalysisGeneration;
 
     try {
+      const { fetchStockAnalysesForTargets, getStockAnalysisTargets } = await import('@/services/stock-analysis');
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
       const storedHistory = await fetchStockAnalysisHistory(targets.length);
@@ -2714,6 +2709,7 @@ export class DataLoaderManager implements AppModule {
     if (!panel) return;
 
     try {
+      const { getStockAnalysisTargets } = await import('@/services/stock-analysis');
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
       const stored = await fetchStoredStockBacktests(targets.length);
@@ -3605,6 +3601,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadPipelineRegistries(options: { refresh?: boolean } = {}): Promise<void> {
     try {
+      const { ensurePipelineRegistriesHydrated } = await import('@/shared/pipeline-registry-store');
       const registries = await ensurePipelineRegistriesHydrated(options);
       const hasData = Boolean(registries.gas || registries.oil);
       this.ctx.map?.setLayerReady('pipelines', hasData);
@@ -3616,6 +3613,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadStorageFacilities(options: { refresh?: boolean } = {}): Promise<void> {
     try {
+      const { ensureStorageFacilityRegistryHydrated } = await import('@/shared/storage-facility-registry-store');
       const { registry } = await ensureStorageFacilityRegistryHydrated(options);
       const hasData = Boolean(registry?.facilities && Object.keys(registry.facilities).length > 0);
       this.ctx.map?.setLayerReady('storageFacilities', hasData);
@@ -3627,6 +3625,10 @@ export class DataLoaderManager implements AppModule {
 
   async loadCanadaRoads(): Promise<void> {
     try {
+      const [{ fetchCanadaRoads, getCanadaRoadSourceStates }, { isReportableCanadaRoad }] = await Promise.all([
+        import('@/services/canada-roads'),
+        import('@/services/canada-road-report'),
+      ]);
       const records = await fetchCanadaRoads();
       const sourceStates = getCanadaRoadSourceStates();
       const degradedSources = Object.entries(sourceStates)
@@ -3687,6 +3689,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCanadaAlerts(): Promise<void> {
     try {
+      const { fetchCanadaAlerts } = await import('@/services/canada-alerts');
       const alerts = await fetchCanadaAlerts();
       this.ctx.map?.setCanadaAlerts(alerts);
       this.ctx.map?.setLayerReady('canadaAlerts', alerts.length > 0);
@@ -3801,12 +3804,15 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
-        const militaryVessels = await getMilitaryVesselsModule();
+        const [militaryFlights, militaryVessels] = await Promise.all([
+          getMilitaryFlightsModule(),
+          getMilitaryVesselsModule(),
+        ]);
         if (militaryVessels.isMilitaryVesselTrackingConfigured()) {
           militaryVessels.initMilitaryVesselStream();
         }
         const [flightData, vesselData] = await Promise.all([
-          fetchMilitaryFlights(),
+          militaryFlights.fetchMilitaryFlights(),
           militaryVessels.fetchMilitaryVessels(),
         ]);
         this.ctx.intelligenceCache.military = {
@@ -3821,7 +3827,7 @@ export class DataLoaderManager implements AppModule {
         };
         this.callbacks.refreshOpenCountryMilitary?.();
         this.callbacks.refreshOpenCountryTimeline?.();
-        fetchUSNIFleetReport().then((report) => {
+        import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
           if (report) this.ctx.intelligenceCache.usniFleet = report;
         }).catch(() => {});
         ingestFlights(flightData.flights);
@@ -3845,9 +3851,9 @@ export class DataLoaderManager implements AppModule {
           await this.runMilitarySurgeAnalysis(flightData.flights);
         }
       } catch (error) {
-        // A teardown that races an in-flight vessel load is a deliberate
+        // A teardown that races an in-flight military load is a deliberate
         // cancellation, not a real fetch failure — don't pollute freshness.
-        if (isVesselRuntimeStoppedError(error)) return;
+        if (isFlightRuntimeStoppedError(error) || isVesselRuntimeStoppedError(error)) return;
         console.error('[Intelligence] Military fetch failed:', error);
         dataFreshness.recordError('opensky', String(error));
       }
@@ -4410,12 +4416,15 @@ export class DataLoaderManager implements AppModule {
       return;
     }
     try {
-      const militaryVessels = await getMilitaryVesselsModule();
+      const [militaryFlights, militaryVessels] = await Promise.all([
+        getMilitaryFlightsModule(),
+        getMilitaryVesselsModule(),
+      ]);
       if (militaryVessels.isMilitaryVesselTrackingConfigured()) {
         militaryVessels.initMilitaryVesselStream();
       }
       const [flightData, vesselData] = await Promise.all([
-        fetchMilitaryFlights(),
+        militaryFlights.fetchMilitaryFlights(),
         militaryVessels.fetchMilitaryVessels(),
       ]);
       this.ctx.intelligenceCache.military = {
@@ -4430,7 +4439,7 @@ export class DataLoaderManager implements AppModule {
       };
       this.callbacks.refreshOpenCountryMilitary?.();
       this.callbacks.refreshOpenCountryTimeline?.();
-      fetchUSNIFleetReport().then((report) => {
+      import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
         if (report) this.ctx.intelligenceCache.usniFleet = report;
       }).catch(() => {});
       this.ctx.map?.setMilitaryFlights(flightData.flights, flightData.clusters);
@@ -4459,9 +4468,9 @@ export class DataLoaderManager implements AppModule {
       this.ctx.statusPanel?.updateApi('OpenSky', { status: 'ok' });
       dataFreshness.recordUpdate('opensky', flightData.flights.length);
     } catch (error) {
-      // A teardown that races an in-flight vessel load is a deliberate
+      // A teardown that races an in-flight military load is a deliberate
       // cancellation, not a real fetch failure — leave feed/api state intact.
-      if (isVesselRuntimeStoppedError(error)) return;
+      if (isFlightRuntimeStoppedError(error) || isVesselRuntimeStoppedError(error)) return;
       this.ctx.map?.setLayerReady('military', false);
       this.ctx.statusPanel?.updateFeed('Military', { status: 'error', errorMessage: String(error) });
       this.ctx.statusPanel?.updateApi('OpenSky', { status: 'error' });
@@ -5237,6 +5246,7 @@ export class DataLoaderManager implements AppModule {
 
     let supplementary: NewsItem[] = [];
     try {
+      const { fetchAllPositiveTopicIntelligence } = await import('@/services/gdelt-intel');
       const gdeltTopics = await fetchAllPositiveTopicIntelligence();
       const gdeltItems: NewsItem[] = gdeltTopics.flatMap(topic =>
         topic.articles.map(article => ({
@@ -5301,7 +5311,8 @@ export class DataLoaderManager implements AppModule {
     this.ctx.map?.setPositiveEvents(merged);
   }
 
-  private loadKindnessData(): void {
+  private async loadKindnessData(): Promise<void> {
+    const { fetchKindnessData } = await import('@/services/kindness-data');
     const kindnessItems = fetchKindnessData(
       this.ctx.happyAllItems.map(item => ({
         title: item.title,
@@ -5312,15 +5323,18 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadProgressData(): Promise<void> {
+    const { fetchProgressData } = await import('@/services/progress-data');
     const result = await fetchProgressData();
     this.callPanel('progress', 'setData', result);
   }
 
   private async loadSpeciesData(): Promise<void> {
+    const { fetchConservationWins } = await import('@/services/conservation-data');
     const species = await fetchConservationWins();
     this.callPanel('species', 'setData', species);
     this.ctx.map?.setSpeciesRecoveryZones(species);
     if (SITE_VARIANT === 'happy' && species.length > 0) {
+      const { checkMilestones } = await import('@/services/celebration');
       checkMilestones({
         speciesRecoveries: species.map(s => ({ name: s.commonName, status: s.recoveryStatus })),
         newSpeciesCount: species.length,
@@ -5333,6 +5347,7 @@ export class DataLoaderManager implements AppModule {
     const result = await fetchRenewableEnergyData();
     this.callPanel('renewable', 'setData', result);
     if (SITE_VARIANT === 'happy' && result.state === 'live' && result.data?.globalPercentage) {
+      const { checkMilestones } = await import('@/services/celebration');
       checkMilestones({
         renewablePercent: result.data.globalPercentage,
       });

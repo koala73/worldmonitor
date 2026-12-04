@@ -132,7 +132,7 @@ type PendingCountryBriefRequest = {
   returnTarget?: HTMLElement;
 };
 
-type CountryBriefOpenOptions = {
+export type CountryBriefOpenOptions = {
   maximize?: boolean;
   trackAnalytics?: boolean;
   /** Acknowledges that the requested country page is visibly presented. */
@@ -221,6 +221,20 @@ export class CountryIntelManager implements AppModule {
 
   async init(): Promise<void> {
     await this.setupCountryIntel();
+    this.initBriefListeners();
+    this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
+    if (ORBITAL_WATCH_ENABLED) {
+      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
+    }
+  }
+
+  /**
+   * Wires brief-only listeners (framework change, auth/entitlement transitions).
+   * Called by init() on direct construction and by CountryIntelLazyManager
+   * after the chunk is lazily loaded.
+   */
+  initBriefListeners(): void {
     this.frameworkUnsubscribe = subscribeFrameworkChange('country-brief', () => {
       const page = this.ctx.countryBriefPage;
       if (!page?.isVisible()) return;
@@ -233,11 +247,6 @@ export class CountryIntelManager implements AppModule {
       }, 400);
     });
 
-    this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
-    if (ORBITAL_WATCH_ENABLED) {
-      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
-      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
-    }
     let previousAuth = getAuthState();
     let previousBelief = readClientEntitlementBelief(previousAuth);
     this.lastHadPremium = hasPremiumAccess(previousAuth);
@@ -405,7 +414,11 @@ export class CountryIntelManager implements AppModule {
    * later request from another entry point.
    */
   private openFromMap(open: () => Promise<void>): void {
-    this.mapReturnTarget = this.focusMapForBrief();
+    this.openFromMapWithTarget(this.focusMapForBrief(), open);
+  }
+
+  openFromMapWithTarget(target: HTMLElement | null, open: () => Promise<void>): void {
+    this.mapReturnTarget = target;
     try {
       void open().catch((err) => this.handleCountryBriefOpenError(err));
     } finally {

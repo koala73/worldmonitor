@@ -2,13 +2,12 @@
 export * from './prediction';
 export * from './earthquakes';
 export * from './clustering';
-export * from './related-assets';
+// related-assets: not re-exported — lazy-loaded via country-intel & NewsPanel
 export * from './velocity';
 export * from './storage';
 export * from './correlation';
 export * from './weather';
-export * from './canada-roads';
-export * from './canada-alerts';
+// canada-roads / canada-alerts: not re-exported — lazy-loaded in data-loader
 // economic is NOT re-exported here (#4571): it runs a module-load side effect
 // (new EconomicServiceClient() + circuit breakers), so an `export *` re-export
 // keeps it un-tree-shakeable in eager main.js. Its consumers import it directly
@@ -19,24 +18,23 @@ export * from './maritime';
 // cable-activity: not re-exported (#4649) — eager service client; kept tree-shakeable out of main.js
 export * from './cable-health';
 export * from './conflict';
-export * from './displacement';
+// displacement: not re-exported — lazy-loaded in data-loader (#11736)
 // research: not re-exported (#4649) — eager service client; kept tree-shakeable out of main.js
 export * from './wildfires';
 export * from './climate';
 export * from './unrest';
 // aviation: not re-exported (#4571) — eager service client; kept tree-shakeable out of main.js
-export * from './military-flights';
-export * from './usni-fleet';
+// military-flights / usni-fleet: not re-exported — lazy-loaded via military-flights-lazy & data-loader
 export * from './pizzint';
 export * from './eonet';
 export { analysisWorker } from './analysis-worker';
 export { activityTracker } from './activity-tracker';
 export * from './geo-convergence';
 export * from './country-instability';
-export * from './infrastructure-cascade';
+// infrastructure-cascade: not re-exported — lazy-loaded in country-intel (#11736)
 export * from './data-freshness';
 export * from './usa-spending';
-export { generateSummary, translateText } from './summarization';
+// summarization: not re-exported — imported directly by NewsPanel
 export * from './cached-theater-posture';
 // trade: not re-exported (#4571) — eager service client; kept tree-shakeable out of main.js
 // supply-chain: not re-exported (#4571 review) — eager service client; kept tree-shakeable out of main.js
@@ -44,6 +42,4 @@ export * from './radiation';
 export * from './breaking-news-alerts';
 export * from './sanctions-pressure';
 export * from './thermal-escalation';
-export * from './stock-analysis-history';
-export * from './stock-backtest';
-export * from './imagery';
+// stock-analysis-history / stock-backtest / imagery: not re-exported — imported directly by consumers

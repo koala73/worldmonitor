@@ -49,9 +49,8 @@ import {
   initAisStream,
   isOutagesConfigured,
   disconnectAisStream,
-  startFlightHistoryCleanup,
-  stopFlightHistoryCleanup,
 } from '@/services';
+import { enableFlightRuntime, stopLoadedFlightHistoryCleanup } from '@/services/military-flights-lazy';
 import { enableVesselRuntime, stopLoadedVesselHistoryCleanup } from '@/services/military-vessels-lazy';
 import { isProUser, isProTierResolved, loadWidgets, subscribeWidgetAccess } from '@/services/widget-store';
 import { startSelfHostKeyService } from '@/services/self-host-key';
@@ -181,7 +180,8 @@ import { ensureWmSession, installWmSessionFetchInterceptor, WM_SESSION_DEGRADED_
 import { describeWmSessionDegradation, WM_SESSION_DEGRADED_FALLBACK_COPY } from '@/services/wm-session-copy';
 import { describeFreshness } from '@/services/persistent-cache';
 import { DesktopUpdater } from '@/app/desktop-updater';
-import { CountryIntelManager } from '@/app/country-intel';
+import { CountryIntelLazyManager } from '@/app/country-intel-lazy';
+import { resolveCountryName } from '@/app/resolve-country-name';
 import {
   DashboardBindingError,
   isWebMcpAbortError,
@@ -458,7 +458,7 @@ export class App {
   private latestSearchAdsb: Parameters<SearchManager['updateFlightSource']>[0] = [];
   private latestSearchMilitary: Parameters<SearchManager['updateFlightSource']>[1] = [];
   private latestSearchAdsbUpdatedAt = 0;
-  private countryIntel: CountryIntelManager;
+  private countryIntel: CountryIntelLazyManager;
   private refreshScheduler: RefreshScheduler;
   private desktopUpdater: DesktopUpdater;
 
@@ -1874,7 +1874,7 @@ export class App {
 
     // Instantiate modules (callbacks wired after all modules exist)
     this.refreshScheduler = new RefreshScheduler(this.state);
-    this.countryIntel = new CountryIntelManager(this.state);
+    this.countryIntel = new CountryIntelLazyManager(this.state);
     this.desktopUpdater = new DesktopUpdater(this.state);
 
     this.dataLoader = new DataLoaderManager(this.state, {
@@ -1892,7 +1892,7 @@ export class App {
         });
       },
       openCountryBrief: (code) => {
-        const name = CountryIntelManager.resolveCountryName(code);
+        const name = resolveCountryName(code);
         void this.countryIntel.openCountryBriefByCode(code, name).catch((err) => {
           console.error('[CountryBrief] Failed to open country brief:', err);
           showToast('Country brief failed to open. Please try again.');
@@ -2338,7 +2338,7 @@ export class App {
       openCountryBriefByCode: (code, country, execution) => (
         this.openWebMcpCountryBrief(code, country, execution)
       ),
-      resolveCountryName: (code) => CountryIntelManager.resolveCountryName(code),
+      resolveCountryName: (code) => resolveCountryName(code),
       openSearch: async (execution) => {
         // openSearch() awaits UI readiness internally and throws on failure when
         // throwOnFailure is set, so the agent receives a real success/failure.
@@ -2789,7 +2789,7 @@ export class App {
     // panel no longer waits for its own chunk before requesting it.
     primeNewsDigest();
     await openStorageForBoot();
-    startFlightHistoryCleanup();
+    enableFlightRuntime();
     // Re-arm the lazy vessel runtime (a no-op on first boot; matters on a
     // same-document re-init after a prior App.destroy() disarmed it). The
     // history-cleanup interval itself still starts lazily on first vessel use.
@@ -4138,7 +4138,7 @@ export class App {
       }
       this.state.map?.destroy();
       disconnectAisStream();
-      stopFlightHistoryCleanup();
+      stopLoadedFlightHistoryCleanup();
       stopLoadedVesselHistoryCleanup();
     }
   }
@@ -4353,7 +4353,7 @@ export class App {
     this.pendingDeepLinkExpanded = false;
     if (deepLinkCountry) {
       trackDeeplinkOpened('country', deepLinkCountry);
-      const cName = CountryIntelManager.resolveCountryName(deepLinkCountry);
+      const cName = resolveCountryName(deepLinkCountry);
       // Set in the same task as setupUrlStateSync(), before its first debounced
       // write, and only here: search and story links return above and open no
       // ?country brief.
