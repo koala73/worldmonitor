@@ -3923,7 +3923,7 @@
     },
     {
       "name": "Xinhua",
-      "url": "https://news.google.com/rss/search?q=site%3Axinhuanet.com%20OR%20Xinhua%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "url": "https://news.google.com/rss/search?q=site%3Anews.cn%20OR%20Xinhua%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
       "deadlinePriority": 100,
       "notes": [
         "China coverage feeds must start before the full digest's later batches. Otherwise a slow cold build can report timeout for an otherwise healthy source while the seed transport remains fresh."
