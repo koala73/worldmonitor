@@ -13,6 +13,7 @@
  */
 
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference, normalizeWebcamPreferences } from '../../shared/pinned-webcams';
+import { ACCOUNT_WIDE_PREFERENCE_KEYS } from '../../shared/cloud-preferences-contract';
 import {
   ACCOUNT_PROVENANCE_SYNC_KEYS,
   CLOUD_SYNC_KEYS,
@@ -1037,6 +1038,30 @@ async function postCloudPrefs(
  * the post body — silently discarding the edit the user had just made (e.g. a
  * watchlist typed seconds earlier, then lost on the debounced upload's 409).
  */
+/**
+ * A variant's first row starts from the account's ACCOUNT_WIDE_PREFERENCE_KEYS
+ * values on the server when the upload omits them. Read the new row back and
+ * apply those keys here, unless the user changed one locally since the upload.
+ * Called only after the POST that created the row (syncVersion 1).
+ */
+async function adoptInheritedAccountWidePreferences(token: string, variant: string, callerGeneration: number): Promise<void> {
+  const row = await fetchCloudPrefs(token, variant);
+  if (_authGeneration !== callerGeneration || !row || typeof row.data !== 'object' || row.data === null) return;
+  const data = row.data as Record<string, unknown>;
+  const changedKeys: CloudSyncKey[] = [];
+  _suppressPatch = true;
+  try {
+    for (const key of ACCOUNT_WIDE_PREFERENCE_KEYS) {
+      const value = data[key];
+      if (typeof value !== 'string' || _dirtyKeys.has(key)) continue;
+      if (writeCloudKey(key, { kind: 'set', value }) === 'changed') changedKeys.push(key);
+    }
+  } finally {
+    _suppressPatch = false;
+  }
+  if (changedKeys.length > 0) dispatchCloudPrefsApplied(changedKeys, row.syncVersion);
+}
+
 async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
   const fresh = await fetchCloudPrefs(token, variant);
   if (_authGeneration !== callerGeneration) return false;
@@ -1249,6 +1274,8 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
           }
         } else if (setSyncVersion(result.syncVersion)) {
           clearSettledDirtyKeys(prepared.data);
+          if (result.syncVersion === 1) await adoptInheritedAccountWidePreferences(token, variant, myGeneration);
+          if (_authGeneration !== myGeneration) return;
           safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
           setState('synced');
         } else {
@@ -1504,6 +1531,8 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
         return 'stopped';
       }
       clearSettledDirtyKeys(postedBlob);
+      if (result.syncVersion === 1) await adoptInheritedAccountWidePreferences(token, variant, myGeneration);
+      if (_authGeneration !== myGeneration) return 'stopped';
       safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
       setState('synced');
     }

@@ -42,7 +42,7 @@ import {
   checkDashboardTabRecord,
   dashboardTabRecordValidator,
 } from "./lib/dashboardTabRecord";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 
 const preferenceVariant = v.union(...PREFERENCE_VARIANTS.map(variant => v.literal(variant)));
 
@@ -136,28 +136,39 @@ export function preserveOmittedRollingDeploymentFields(
   return merged ?? incomingData;
 }
 
+type AccountWidePlan = {
+  data: unknown;
+  siblingPatches: Array<{ id: Id<"userPreferences">; data: Record<string, unknown>; syncVersion: number }>;
+};
+
+// Account-wide choices are flags with an explicit value for each state, so a
+// propagated write can never grow another variant's row by more than a few bytes.
+function isAccountWideValue(value: unknown): value is "0" | "1" {
+  return value === "0" || value === "1";
+}
+
 /**
  * Keep ACCOUNT_WIDE_PREFERENCE_KEYS the same on every variant row of the
  * account. Sibling rows are read only when a value changes or a variant's
  * first row is created, so ordinary writes keep their one-row read set.
- * Returns the data to store for the row being written.
+ * Plans without writing, so the caller can size-check every final blob first.
  */
-async function syncAccountWidePreferences(
+async function planAccountWidePreferences(
   ctx: MutationCtx,
   userId: string,
   variant: string,
   existingData: unknown,
   data: unknown,
-): Promise<unknown> {
-  if (!isRecord(data)) return data;
+): Promise<AccountWidePlan> {
+  if (!isRecord(data)) return { data, siblingPatches: [] };
   const previous = isRecord(existingData) ? existingData : null;
   const changed = ACCOUNT_WIDE_PREFERENCE_KEYS.filter(
-    (key) => typeof data[key] === "string" && previous?.[key] !== data[key],
+    (key) => isAccountWideValue(data[key]) && previous?.[key] !== data[key],
   );
   const missingOnFirstRow = previous === null
     ? ACCOUNT_WIDE_PREFERENCE_KEYS.filter((key) => typeof data[key] !== "string")
     : [];
-  if (changed.length === 0 && missingOnFirstRow.length === 0) return data;
+  if (changed.length === 0 && missingOnFirstRow.length === 0) return { data, siblingPatches: [] };
 
   const siblings = (await ctx.db
     .query("userPreferences")
@@ -168,27 +179,21 @@ async function syncAccountWidePreferences(
   let next = data;
   for (const key of missingOnFirstRow) {
     const inherited = siblings
-      .filter((row) => isRecord(row.data) && typeof row.data[key] === "string")
+      .filter((row) => isRecord(row.data) && isAccountWideValue(row.data[key]))
       .sort((a, b) => b.updatedAt - a.updatedAt)[0];
     if (inherited) next = { ...next, [key]: (inherited.data as Record<string, string>)[key] };
   }
 
-  if (changed.length > 0) {
-    const now = Date.now();
-    for (const row of siblings) {
-      const rowData = isRecord(row.data) ? row.data : {};
-      const updates = changed.filter((key) => rowData[key] !== data[key]);
-      if (updates.length === 0) continue;
-      const patched = { ...rowData };
-      for (const key of updates) patched[key] = data[key];
-      await ctx.db.patch(row._id, {
-        data: patched,
-        updatedAt: now,
-        syncVersion: row.syncVersion + 1,
-      });
-    }
+  const siblingPatches: AccountWidePlan["siblingPatches"] = [];
+  for (const row of siblings) {
+    const rowData = isRecord(row.data) ? row.data : {};
+    const updates = changed.filter((key) => rowData[key] !== data[key]);
+    if (updates.length === 0) continue;
+    const patched = { ...rowData };
+    for (const key of updates) patched[key] = data[key];
+    siblingPatches.push({ id: row._id, data: patched, syncVersion: row.syncVersion + 1 });
   }
-  return next;
+  return { data: next, siblingPatches };
 }
 
 function currentRateLimitWindowStart(now: number): number {
@@ -371,7 +376,27 @@ export const setPreferences = mutation({
 
     const nextSyncVersion = (existing?.syncVersion ?? 0) + 1;
     const schemaVersion = args.schemaVersion ?? CURRENT_PREFS_SCHEMA_VERSION;
-    const storedData = await syncAccountWidePreferences(ctx, userId, args.variant, existing?.data, data);
+    const plan = await planAccountWidePreferences(ctx, userId, args.variant, existing?.data, data);
+    // Inherited or propagated account-wide values can grow a blob, so check
+    // every final row before writing any of them: a returned rejection still
+    // commits earlier writes.
+    const plannedSize = Math.max(
+      JSON.stringify(plan.data).length,
+      ...plan.siblingPatches.map((patch) => JSON.stringify(patch.data).length),
+    );
+    if (plannedSize > MAX_PREFS_BLOB_SIZE) {
+      return {
+        ok: false,
+        reason: "BLOB_TOO_LARGE",
+        size: plannedSize,
+        max: MAX_PREFS_BLOB_SIZE,
+      };
+    }
+    const now = Date.now();
+    for (const patch of plan.siblingPatches) {
+      await ctx.db.patch(patch.id, { data: patch.data, updatedAt: now, syncVersion: patch.syncVersion });
+    }
+    const storedData = plan.data;
 
     if (existing) {
       await ctx.db.patch(existing._id, {

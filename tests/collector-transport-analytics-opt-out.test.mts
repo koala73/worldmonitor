@@ -116,14 +116,20 @@ describe('collector transport after a product-analytics opt-out', () => {
   });
 
   it('does not flush queued writes on unload once opted out', async () => {
-    void window.fetch(UMAMI_SEND_URL, collectorEventInit('first')).catch(() => {});
+    const first = window.fetch(UMAMI_SEND_URL, collectorEventInit('first')).catch(() => {});
     void window.fetch(UMAMI_SEND_URL, collectorEventInit('queued-1')).catch(() => {});
-    await settle();
-    storage.set(ANALYTICS_OPT_OUT_KEY, '1');
+    try {
+      await settle();
+      storage.set(ANALYTICS_OPT_OUT_KEY, '1');
 
-    for (const handler of windowListeners.pagehide ?? []) handler({ persisted: false });
-    await settle();
+      for (const handler of windowListeners.pagehide ?? []) handler({ persisted: false });
+      await settle();
 
-    assert.equal(sent.length, 1, `unload flush sent: ${sent.slice(1).join(', ')}`);
+      assert.equal(sent.length, 1, `unload flush sent: ${sent.slice(1).join(', ')}`);
+    } finally {
+      // Settle the held request so its delivery deadline timer does not outlive the test.
+      releaseFirst();
+      await first;
+    }
   });
 });

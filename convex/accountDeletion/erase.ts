@@ -524,7 +524,7 @@ export const exportOwnAccountData = action({
       notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");
     }
     if (data.truncatedTables.length > 0) {
-      notes.push(`These tables hold more than ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and are cut at that number: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);
+      notes.push(`These tables reached the export limit of ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and may hold more: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);
     }
     return {
       exportedAt: new Date().toISOString(),

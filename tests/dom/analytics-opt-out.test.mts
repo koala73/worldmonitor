@@ -237,6 +237,85 @@ describe('product analytics opt-out', () => {
       expect(beforeSend({ type: 'pageview', url: 'https://www.worldmonitor.app/dashboard' })).toBeNull();
     });
 
+    function cloudPrefsApplied(keys: string[]): void {
+      window.dispatchEvent(new CustomEvent('wm:cloud-prefs-applied', { detail: { keys } }));
+    }
+
+    it('holds identity and events for an account that signs in after the page started signed out', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      const umami = installTracker();
+
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      track('search-open');
+      expect(umami.identify).not.toHaveBeenCalled();
+      expect(umami.track).not.toHaveBeenCalled();
+
+      // The account's restore brings back the opt-out it set on another device.
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      restoreFinished('user_2');
+      expect(umami.identify).not.toHaveBeenCalled();
+      expect(umami.track).not.toHaveBeenCalled();
+    });
+
+    it('sends the held identity once that account\'s restore reports no opt-out', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      const umami = installTracker();
+
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      expect(umami.identify).not.toHaveBeenCalled();
+      restoreFinished('user_2');
+      expect(umami.identify).toHaveBeenCalled();
+    });
+
+    it('releases a sign-in hold after the cap when the restore never reports back', () => {
+      vi.useFakeTimers();
+      try {
+        initAnalytics({ waitForAccountRestore: true });
+        initAuthAnalytics();
+        emitAuth({ user: null, isPending: false });
+        const umami = installTracker();
+        emitAuth({ user: { id: 'user_2' }, isPending: false });
+        vi.advanceTimersByTime(20_000);
+        expect(umami.identify).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('turns the tracker back on when a restore brings an opt-in from another device', () => {
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      localStorage.setItem('umami.disabled', '1');
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      expect(trackerScriptsAppended(appendSpy)).toBe(0);
+
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '0');
+      cloudPrefsApplied([ANALYTICS_OPT_OUT_KEY]);
+      expect(localStorage.getItem('umami.disabled')).toBeNull();
+      expect(trackerScriptsAppended(appendSpy)).toBe(1);
+    });
+
+    it('clears a stale umami.disabled on a page load that starts opted in', () => {
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '0');
+      localStorage.setItem('umami.disabled', '1');
+      initAnalytics();
+      expect(localStorage.getItem('umami.disabled')).toBeNull();
+    });
+
+    it('turns the tracker off when a restore brings an opt-out after the page loaded', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: null, isPending: false });
+      localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+      cloudPrefsApplied([ANALYTICS_OPT_OUT_KEY]);
+      expect(localStorage.getItem('umami.disabled')).toBe('1');
+    });
+
     it('stops waiting after the cap so a stuck restore does not turn analytics off', () => {
       vi.useFakeTimers();
       try {

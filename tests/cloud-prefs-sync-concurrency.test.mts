@@ -85,6 +85,8 @@ interface HarnessControls {
   /** Pause the next Clerk token fetch; the token is minted on release. */
   holdNextToken: () => HeldRequest;
   holdNextPost: () => HeldRequest;
+  /** Fill these keys into a variant's first row when the upload omits them, as the server does for account-wide choices. */
+  inheritOnFirstRow: (data: Record<string, string>) => void;
   /** Make the backing store REJECT writes to `key`, as a full disk does. */
   rejectWritesTo: (key: string) => void;
   /** Make the backing store THROW when `key` is read. */
@@ -287,6 +289,7 @@ async function runHarness(
   } | null = null;
   let timeoutNextRequest = false;
   let failNextGetTemporarily = false;
+  let inheritedOnFirstRow: Record<string, string> = {};
   let captureSignInRetryTimer = false;
   let pendingSignInRetry: (() => void) | null = null;
   let pendingGetHold: {
@@ -371,8 +374,14 @@ async function runHarness(
       );
     }
 
+    const accepted = { ...(body.data as Record<string, string>) };
+    if (row.syncVersion === 0) {
+      for (const [key, value] of Object.entries(inheritedOnFirstRow)) {
+        if (typeof accepted[key] !== 'string') accepted[key] = value;
+      }
+    }
     const nextRow = {
-      data: body.data as Record<string, string>,
+      data: accepted,
       schemaVersion: body.schemaVersion as number,
       syncVersion: row.syncVersion + 1,
     };
@@ -393,6 +402,9 @@ async function runHarness(
     rejectReadsOf: (key: string) => { rejectedReadKeys.add(key); },
     failNextGetTemporarily: () => {
       failNextGetTemporarily = true;
+    },
+    inheritOnFirstRow: (data) => {
+      inheritedOnFirstRow = { ...data };
     },
     fireSignInRetry: () => {
       const retry = pendingSignInRetry;
@@ -793,6 +805,38 @@ describe('cloud preference write serialization', () => {
         origin: 'sign-in',
         outcome: 'synced',
       });
+    });
+  });
+
+  it('adopts an account-wide choice the server copied into a new variant row before the sign-in reports done', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      // Another variant's row already holds the analytics opt-out. This origin
+      // has no row yet, so its first upload omits the key and the server fills
+      // it in; the browser must end up with the same value.
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 5 });
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+      const applied = controls.events.findIndex((event) => event.type === cloudPrefs.CLOUD_PREFS_APPLIED_EVENT
+        && (event.detail as { keys: string[] }).keys.includes('wm-analytics-opt-out'));
+      const terminal = controls.events.findIndex((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT);
+      assert.ok(applied >= 0, 'the adopted key is announced');
+      assert.ok(applied < terminal, 'the choice lands before the sign-in terminal event');
+    });
+  });
+
+  it('keeps a local account-wide choice the user changed while the first upload was in flight', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      cloudPrefs.install('tech');
+      const held = controls.holdNextPost();
+      const signIn = cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 6 });
+      await held.started;
+      localStorage.setItem('wm-analytics-opt-out', '0');
+      held.release();
+      await signIn;
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '0');
     });
   });
 

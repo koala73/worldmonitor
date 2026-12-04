@@ -673,4 +673,37 @@ describe("account-wide preference keys", () => {
     await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "light" }, expectedSyncVersion: 1 });
     expect((await rowFor(t, "full"))?.data).toEqual({ theme: "light", [optOut]: "1" });
   });
+
+  // {"theme":"<pad>"} is exactly the size limit before any account-wide value is added.
+  const fullBlobTheme = "x".repeat(MAX_PREFS_BLOB_SIZE - JSON.stringify({ theme: "" }).length);
+
+  test("rejects a first row that inheriting the account's choice would push past the size limit", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { [optOut]: "1" }, expectedSyncVersion: 0 });
+
+    const result = await client.mutation(api.userPreferences.setPreferences, { variant: "tech", data: { theme: fullBlobTheme }, expectedSyncVersion: 0 });
+    expect(result).toMatchObject({ ok: false, reason: "BLOB_TOO_LARGE" });
+    expect(await rowFor(t, "tech")).toBeNull();
+  });
+
+  test("writes nothing when propagating a choice would push another variant's row past the size limit", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "finance", data: { theme: fullBlobTheme }, expectedSyncVersion: 0 });
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark" }, expectedSyncVersion: 0 });
+
+    const result = await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark", [optOut]: "1" }, expectedSyncVersion: 1 });
+    expect(result).toMatchObject({ ok: false, reason: "BLOB_TOO_LARGE" });
+    expect((await rowFor(t, "full"))?.data).toEqual({ theme: "dark" });
+    expect((await rowFor(t, "finance"))?.data).toEqual({ theme: fullBlobTheme });
+  });
+
+  test("does not copy a value other than '0' or '1' to the account's other variants", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "finance", data: { theme: "light" }, expectedSyncVersion: 0 });
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { [optOut]: "y".repeat(2000) }, expectedSyncVersion: 0 });
+    expect((await rowFor(t, "finance"))?.data).toEqual({ theme: "light" });
+  });
 });
