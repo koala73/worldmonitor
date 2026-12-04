@@ -669,14 +669,14 @@
     "title": "Neuigkeiten in World Monitor",
     "subtitle": "Neue Funktionen der letzten 30 Tage — Fehlerbehebungen und technische Details nicht inbegriffen.",
     "proTag": "Pro",
-    "m1": "Medienperspektive — wie Medien aus jedem Land über jedes Land berichten, für KI-Agenten und die API",
-    "m2": "Strategische Wasserstände — Satelliten-Lidar-Messwerte für 50 Stauseen und Seen, auf der Karte und für KI-Agenten",
-    "m3": "Anzahl bestätigender Quellen in Alarmen, Digests und Karten-Popups, dazu eine öffentliche /trust-Seite",
-    "m4": "Automatische Angriffsverfolgung — das Länderrisiko steigt unter Beschuss und erholt sich, sobald die Angriffe enden",
-    "m5": "Luftraumsperrungen aus FAA-NOTAMs und eine Kartenebene für gemeldete Flugzeugnotfälle",
-    "m6": "Karte der Industrieaktivität aus NO2-Satellitendaten von Sentinel-5P",
-    "m7": "Kapitalströme für 230 Volkswirtschaften und jedes Länderpaar, für KI-Agenten und die API",
-    "m8": "Terminal-Dashboard und zoombare CLI-Karte — brew install worldmonitor"
+    "m1": "ChatGPT-App — World Monitor in ChatGPT mit Vollbild-Nachrichten- und Länderansichten sowie Claude-Seitenpanel-Ansichten und dem Antigravity-Plug-in",
+    "m2": "Orbital Watch — wann bildgebende Satelliten einen beliebigen Punkt überfliegen, mit Archivbildern, Vorher-Nachher-Vergleich und Überflugspuren auf der Karte",
+    "m3": "Live-AIS-Monitor für die Straße von Hormus und Bab el-Mandeb — Tankerdurchfahrten, Umgehungsströme über Fudschaira und eine Kartenebene für Schiff-zu-Schiff-Umladungen im Golf von Oman",
+    "m4": "Schwebender KI-Analyst — immer neben der Karte, öffnet Panels, wechselt Ebenen und zoomt auf Länder mit direkter Rückgängig-Funktion sowie kostenloser Vorschau",
+    "m5": "Alarme bei Lageerkenntnissen — automatische Benachrichtigungen bei Signalkonvergenz, Geschwindigkeitsspitzen und militärischen Aktivitätsschüben über alle Alarmkanäle",
+    "m6": "Panel Medienperspektive — wie Medien in jedem Land eine Nachricht einordnen und wie über jedes Land im Ausland berichtet wird",
+    "m7": "Historisches Lagegedächtnis — Länderanalysen und der KI-Analyst ziehen ähnliche frühere Ereignisse heran",
+    "m8": "Alarme bei nationalen Flugverkehrseinbrüchen — Echtzeit-Benachrichtigungen, wenn Linienabflüge in den USA, im Vereinigten Königreich, in Frankreich, Deutschland, Spanien oder Italien einbrechen"
   },
   "sourceMarquee": {
     "label": "Quellen, die wir überwachen"
