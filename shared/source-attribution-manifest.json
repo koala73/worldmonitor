@@ -1261,6 +1261,12 @@
         },
         {
           "path": "scripts/seed-research.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/report.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/select.mjs"
         }
       ]
     },
@@ -15275,6 +15281,9 @@
       "references": [
         {
           "path": "scripts/audit-sentry-resolve-pins.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/select.mjs"
         },
         {
           "path": "scripts/sync-sentry-convex-probe-filters.mjs"
