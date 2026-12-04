@@ -2704,7 +2704,18 @@ export async function handlePaymentOrRefundEvent(
         )
         .unique()
     : null;
+  // A refund of a one-time payment (a Pro pass) has no subscription, its
+  // payload drops the checkout metadata, and a pass sale writes no customers
+  // row, so the stored charge for the same payment is its only owner record.
+  // handleDisputeEvent resolves the same way.
+  const storedCharge = !existingSubscription && eventType.startsWith("refund.")
+    ? (await ctx.db.query("paymentEvents")
+        .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", data.payment_id))
+        .collect())
+        .find((row) => row.type === "charge")
+    : undefined;
   const resolvedUserId = existingSubscription?.userId
+    ?? storedCharge?.userId
     ?? await tryResolveUserId(
       ctx,
       data.customer?.customer_id ?? "",
@@ -2853,6 +2864,7 @@ async function applyPassPaymentEvent(
       .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", data.payment_id)).collect();
     if (!charges.some((row) => row.type === "charge" && passPlanForPayment(row))) return false;
     await recomputeEntitlementFromAllSubs(ctx, userId, eventTimestamp);
+    await bookPassExpiryReminders(ctx, userId, data.customer?.email);
     return true;
   }
   if (eventType !== "payment.succeeded") return false;
@@ -2879,9 +2891,7 @@ async function applyPassPaymentEvent(
   const grantsPlanKey = PRODUCT_CATALOG[planKey]!.pass!.grantsPlanKey;
   const accessUntil = coverage.find((c) => c.planKey === grantsPlanKey)?.currentPeriodEnd;
   if (accessUntil === undefined) return true;
-  const userRow = await ctx.db.query("users")
-    .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
-  const userEmail = (userRow?.email ?? "").trim() || (data.customer?.email ?? "").trim();
+  const userEmail = await passRecipientEmail(ctx, userId, data.customer?.email);
   await ctx.scheduler.runAfter(0, internal.payments.passEmails.sendPassPurchaseEmails, {
     userId,
     ...(userEmail ? { userEmail } : {}),
@@ -2891,16 +2901,45 @@ async function applyPassPaymentEvent(
     currency: data.currency ?? "USD",
     accessUntil,
   });
-  const remindAt = accessUntil - PASS_EXPIRY_REMINDER_LEAD_MS;
-  if (userEmail && remindAt > Date.now()) {
+  await bookPassExpiryReminders(ctx, userId, userEmail);
+  return true;
+}
+
+async function passRecipientEmail(
+  ctx: MutationCtx,
+  userId: string,
+  payloadEmail: string | null | undefined,
+): Promise<string> {
+  const userRow = await ctx.db.query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+  return (userRow?.email ?? "").trim() || (payloadEmail ?? "").trim();
+}
+
+/**
+ * Books the "your pass ends soon" reminder for the user's current pass end.
+ * Run after anything that moves that end: a purchase, a refund, a lost
+ * dispute. A reminder booked for an earlier end finds the end moved and
+ * skips itself (passReminderState), and Resend's idempotency key keeps two
+ * bookings for the same end to one email.
+ */
+async function bookPassExpiryReminders(
+  ctx: MutationCtx,
+  userId: string,
+  payloadEmail: string | null | undefined,
+): Promise<void> {
+  const userEmail = await passRecipientEmail(ctx, userId, payloadEmail);
+  if (!userEmail) return;
+  const now = Date.now();
+  for (const pass of await passCandidatesAt(ctx, userId, now)) {
+    const remindAt = pass.currentPeriodEnd - PASS_EXPIRY_REMINDER_LEAD_MS;
+    if (remindAt <= now) continue;
     await ctx.scheduler.runAt(remindAt, internal.payments.passEmails.sendPassExpiryReminder, {
       userId,
       userEmail,
-      grantsPlanKey,
-      accessUntil,
+      grantsPlanKey: pass.planKey,
+      accessUntil: pass.currentPeriodEnd,
     });
   }
-  return true;
 }
 
 /** Live pass coverage for one user, for the expiry reminder's recheck. */
@@ -3065,5 +3104,8 @@ export async function handleDisputeEvent(
     }
 
     await recomputeEntitlementFromAllSubs(ctx, userId, eventTimestamp);
+    if (!subscriptionId && !deletion && payments.some((row) => row.type === "charge" && passPlanForPayment(row))) {
+      await bookPassExpiryReminders(ctx, userId, data.customer?.email);
+    }
   }
 }

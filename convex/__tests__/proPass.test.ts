@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { signUserId } from "../lib/identitySigning";
 import { passCoverageFromPayments } from "../payments/subscriptionHelpers";
 import { formatAccessEndDateZh, passExpiryReminderEmail, passPurchaseEmail } from "../payments/passEmails";
 
@@ -185,6 +186,26 @@ describe("pass payment webhooks", () => {
     expect(row?.planKey).toBe("free");
   });
 
+  test("a refund with no metadata finds the buyer from the pass charge", async () => {
+    // Production shape: the purchase resolves from signed checkout metadata,
+    // no customers row exists (only subscription handlers write one), and the
+    // refund payload carries no metadata.
+    process.env.DODO_IDENTITY_SIGNING_SECRET = "pass-refund-signing-secret";
+    try {
+      const t = convexTest(schema, modules);
+      const paidAt = Date.now();
+      const signed = { wm_user_id: USER_ID, wm_user_id_sig: await signUserId(USER_ID), wm_plan_key: "pro_pass_30d" };
+      await deliver(t, "wh_pass_1", passPayment("payment.succeeded", { metadata: signed }), paidAt);
+      expect((await entitlement(t))?.planKey).toBe("pro_monthly");
+
+      await deliver(t, "wh_pass_refund", passPayment("refund.succeeded", { refund_id: "ref_1", metadata: {} }), paidAt + DAY_MS);
+      expect((await entitlement(t))?.planKey).toBe("free");
+      expect(await t.run((ctx) => ctx.db.query("unattributedPaymentEvents").collect())).toHaveLength(0);
+    } finally {
+      delete process.env.DODO_IDENTITY_SIGNING_SECRET;
+    }
+  });
+
   test("a subscription payment is not mistaken for a pass", async () => {
     const t = await setup();
     await deliver(
@@ -219,6 +240,28 @@ describe("pass expiry reminder", () => {
     });
     expect(first.send).toBe(false);
     expect(second.send).toBe(true);
+  });
+
+  test("refunding one of two stacked passes books a reminder for the new end", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await deliver(t, "wh_pass_2", passPayment("payment.succeeded", { payment_id: "pay_pass_002" }), paidAt + DAY_MS);
+    // Refund the first pass: the second now runs from its own payment.
+    await deliver(t, "wh_pass_refund", passPayment("refund.succeeded", { refund_id: "ref_1" }), paidAt + 2 * DAY_MS);
+
+    const newEnd = paidAt + DAY_MS + 30 * DAY_MS;
+    expect((await entitlement(t))!.validUntil).toBe(newEnd);
+    const reminders = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+      .filter((job) => job.name.includes("sendPassExpiryReminder"));
+    const rebooked = reminders.find((job) => (job.args[0] as { accessUntil: number }).accessUntil === newEnd);
+    expect(rebooked?.scheduledTime).toBe(newEnd - 3 * DAY_MS);
+    const state = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID,
+      grantsPlanKey: "pro_monthly",
+      accessUntil: newEnd,
+    });
+    expect(state.send).toBe(true);
   });
 });
 
