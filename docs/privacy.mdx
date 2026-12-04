@@ -5,7 +5,7 @@ description: "How World Monitor handles personal data: what we collect, subproce
 
 {/* REVIEW — operator based in the UAE (party naming decided 20 August 2026: "World Monitor", country only); effective date 20 August 2026 (DebugBear RUM and the self-hosted Umami collector disclosed, #6978/#5388). Still optional: (1) a dedicated privacy@ inbox vs support@; (2) PIPEDA coverage and a DPA are still open (#6638). NOT legal advice — a legal review is still recommended. */}
 
-_Last updated: 30 November 2026_
+_Last updated: 4 December 2026_
 
 **Download:** [PDF](https://www.worldmonitor.app/legal/privacy.pdf) · [Markdown](https://www.worldmonitor.app/docs/privacy.md)
 
@@ -18,7 +18,7 @@ This page is written in plain language and is not legal advice.
 - The basic dashboard works **without an account and without signup**.
 - We do not sell your personal data.
 - We use a small set of established subprocessors for authentication, payments, hosting, error monitoring, and AI analysis — listed in full below.
-- You can request access to, export of, or deletion of your account data at any time.
+- You can download or delete your account data yourself in **Settings → Account**, and turn product analytics off in **Settings → Display**. See [Data requests](#data-requests).
 
 ## Information we collect
 
@@ -29,7 +29,7 @@ This page is written in plain language and is not legal advice.
 **Usage and diagnostics.** To keep the Service reliable we collect:
 
 - **Error and crash diagnostics** via Sentry (e.g. error messages, stack traces, browser and device type).
-- **Privacy-oriented product analytics** via Vercel Web Analytics, Cloudflare, and our self-hosted Umami instance (`abacus.worldmonitor.app`) — used to understand traffic patterns. These are designed to avoid cross-site tracking, and where configured are cookieless. For signed-in users, Umami events also carry your account identifier, plan, and subscription status, so we can see how each plan uses the product.
+- **Privacy-oriented product analytics** via Vercel Web Analytics, Cloudflare, and our self-hosted Umami instance (`abacus.worldmonitor.app`) — used to understand traffic patterns. These are designed to avoid cross-site tracking, and where configured are cookieless. For signed-in users, Umami events also carry your account identifier, plan, and subscription status, so we can see how each plan uses the product. Turning off **Product analytics** in **Settings → Display** stops Umami and Vercel Web Analytics events from that browser; a signed-in account keeps the choice on every device it signs in on. Umami records only on the World Monitor web domains, so the desktop app and self-hosted copies send it nothing.
 - **Page-performance monitoring (RUM)** via DebugBear on a 10% sample of page loads. It receives the page path, viewport and device pixel ratio, navigation and web-vitals timings, and the user agent, along with the IP address inherent in any web request, plus any browser errors raised on a sampled page (error messages, stack traces, and source URLs). **URL query parameters are not part of its page data** — the dashboard state your address bar carries (map view, time range, selected layers) is not stored with page views. A browser error report can still include the page address with its query string, so that dashboard state may appear in error data. DebugBear does not load while the address carries sign-in tokens, checkout or referral codes, or email parameters. It is used to find slow and unstable pages, not to identify or track you.
 - **Server and request logs** via Axiom and our hosting/CDN providers (Vercel, Cloudflare), including IP address, user agent, and request metadata, retained for security and debugging.
 
@@ -94,7 +94,23 @@ We keep account and subscription data for as long as your account is active and 
 
 ## Your rights
 
-Depending on where you live (including under the EU/UK GDPR and the California CCPA/CPRA), you may have the right to access, correct, export, or delete your personal data, and to object to or restrict certain processing. Signed-in users can delete their World Monitor account from **Avatar → Plan & billing → Delete account** by typing `DELETE`; see [Accounts](/accounts). If you cannot sign in, write from the account email to [support@worldmonitor.app](mailto:support@worldmonitor.app) so we can confirm the Clerk user id. Anonymous dashboard use has no server account — clear local site data instead. To exercise any of these rights, contact us at [support@worldmonitor.app](mailto:support@worldmonitor.app). You also have the right to complain to your local data protection authority.
+Depending on where you live (including under the EU/UK GDPR and the California CCPA/CPRA), you may have the right to access, correct, export, or delete your personal data, and to object to or restrict certain processing. Signed-in users can delete their World Monitor account from **Avatar → Plan & billing → Delete account** by typing `DELETE`; see [Accounts](/accounts). If you cannot sign in, write from the account email to [support@worldmonitor.app](mailto:support@worldmonitor.app) so we can confirm the Clerk user id. Anonymous dashboard use has no server account — clear local site data instead. Self-serve download, deletion and analytics opt-out are described under [Data requests](#data-requests). For anything else, contact us at [support@worldmonitor.app](mailto:support@worldmonitor.app). You also have the right to complain to your local data protection authority.
+
+## Data requests
+
+**Download your data.** Signed-in users can download a JSON copy of the data their account stores from **Avatar → Plan & billing → Your data → Download my data**. It holds your profile and preferences, alert rules and connected channels, API key, embed key and MCP client records, referral, subscription, payment and team-invitation records, your company-monitoring watchlist, and the emails we sent you, plus waitlist, contact-form and email-suppression entries under your verified email. Credential values (key hashes, pairing tokens, webhook secrets, push keys) are replaced with `[redacted credential]`. The email addresses of people who used your referral link are left out, because they are not your data. Server logs, error reports, product analytics, company-monitoring research results and payment webhook records are not in the file; ask for them at [support@worldmonitor.app](mailto:support@worldmonitor.app).
+
+**Delete your account.** **Avatar → Plan & billing → Delete account**, then type `DELETE`. See [Accounts](/accounts) for what is removed and what billing law requires us to keep.
+
+**Object or opt out.** Turn off **Product analytics** in **Settings → Display** to stop account-linked analytics. Every lifecycle and reminder email carries a one-click unsubscribe link. To object to any other processing, write to support.
+
+**Who can ask.** For requests sent to support, we act on a request sent from the email address of the account it concerns, and we send account data only to that address. If no account uses the address a request comes from, we reply saying so. We answer within one month.
+
+**MCP and OAuth access.** An AI client connected through the [MCP server](/mcp-overview) asks for scopes during sign-in. `mcp` allows every read tool. `mcp:write` adds only the tools that change your account: following investigation alerts, pinning investigations, and voting on them. A client that requests only `mcp` is read-only. Revoke a client that signed in with your account in **Settings → AI agents**. A client you connected with an API key stops working when you revoke that key in **Settings → API keys**. Deleting your account revokes every grant and token.
+
+**Using World Monitor without an account.** The dashboard works without an account. World Monitor is open source: a [self-hosted](/self-hosting) copy runs on your own servers with your own keys, and `VITE_ANALYTICS_ENABLED=false` keeps the analytics script off its pages. The [desktop app](/desktop-app) runs its data handlers locally; when a handler fails it falls back to our cloud. Without sign-in or a World Monitor key that fallback carries no account and reaches public data only, but each request still reaches our servers with your IP address and standard request headers, as do the app's update checks.
+
+This page, the [Data Processing Addendum](/dpa) and the [Terms](/terms) are our answer to privacy and security questionnaires. We do not fill in custom questionnaires for individual accounts.
 
 ## International transfers
 

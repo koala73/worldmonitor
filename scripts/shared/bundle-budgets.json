@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 155728
+    "raw": 156125
   },
   "chunks": {
     "agent-ref": {
@@ -39,11 +39,11 @@
       "files": 1
     },
     "landing-utm": {
-      "raw": 5164,
+      "raw": 5289,
       "files": 1
     },
     "main": {
-      "raw": 103011,
+      "raw": 103283,
       "files": 1
     },
     "safe-storage": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1457262
+      "raw": 1459108
     },
     "chunks": {
       "App": {
-        "raw": 803273,
+        "raw": 803224,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 54643,
+        "raw": 56761,
         "files": 1
       },
       "audience-profile": {
@@ -113,19 +113,15 @@
         "files": 1
       },
       "checkout": {
-        "raw": 20064,
+        "raw": 20023,
         "files": 1
       },
       "clerk": {
         "raw": 22788,
         "files": 1
       },
-      "cloud-prefs-events": {
-        "raw": 163,
-        "files": 1
-      },
       "cloud-prefs-sync": {
-        "raw": 7753,
+        "raw": 7708,
         "files": 1
       },
       "convex-client": {
@@ -229,7 +225,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8915,
+        "raw": 8941,
         "files": 1
       },
       "storage-quota": {

@@ -1,4 +1,5 @@
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import type { BeforeSendEvent } from '@vercel/analytics';
 import {
   STRIPPABLE_AT_BOOT_RE,
@@ -8,6 +9,7 @@ import {
 
 let vercelAnalyticsScheduled = false;
 let dashboardFontsScheduled = false;
+let analyticsInitPromise: Promise<typeof import('@/services/analytics') | null> | null = null;
 
 export interface DashboardFontContext {
   variant?: string | null;
@@ -74,12 +76,13 @@ export function initDeferredDashboardFonts(): void {
   scheduleAfterFirstPaint(loadDeferredDashboardFonts, 3000);
 }
 
-export function initAnalytics(): void {
-  void import('@/services/analytics')
-    .then((m) => { m.initAnalytics(); })
-    .catch(() => {
-      // Analytics is best-effort; never fail dashboard boot.
-    });
+export function initAnalytics(options?: { waitForAccountRestore?: boolean }): void {
+  analyticsInitPromise = import('@/services/analytics')
+    .then((m) => {
+      m.initAnalytics(options);
+      return m;
+    })
+    .catch(() => null);
 }
 
 export function trackContentHandoff(): void {
@@ -94,10 +97,19 @@ export function initVercelAnalytics(): void {
   if (vercelAnalyticsScheduled || typeof window === 'undefined') return;
   vercelAnalyticsScheduled = true;
   scheduleAfterFirstPaint(() => {
-    void import('@vercel/analytics')
-      .then(({ inject }) => {
+    // Wait for the same account restore as Umami, so a signed-in account's
+    // stored opt-out is in place before the first pageview can leave.
+    // Await analyticsInitPromise first so initAnalytics({ waitForAccountRestore: true })
+    // has armed the gate before whenAccountRestoreSettled() checks it.
+    void (analyticsInitPromise ?? import('@/services/analytics').catch(() => null))
+      .then(async (analytics) => {
+        if (!analytics) return;
+        const { whenAccountRestoreSettled, isAnalyticsHeldForAccountRestore } = analytics;
+        await whenAccountRestoreSettled();
+        const { inject } = await import('@vercel/analytics');
         inject({
           beforeSend: (event) => {
+            if (isAnalyticsOptedOut() || isAnalyticsHeldForAccountRestore()) return null;
             const redacted = redactAnalyticsUrl(event);
             // Sampling is a cost control, not a privacy control: redaction
             // must hold for every event that is kept.

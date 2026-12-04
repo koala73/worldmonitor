@@ -4938,7 +4938,9 @@
         "lapsed": "Mpango wa Pro wa akaunti sio kamili.",
         "unavailable": "Haiwezi kufikia World Monitor ili kugundua funguo hii. Jaribu tena baadaye."
       }
-    }
+    },
+    "productAnalytics": "Uchambuzi wa bidhaa",
+    "productAnalyticsDesc": "Rekodi mwonekano wa ukurasa na matumizi ya vipengele ili tuone kile kinachofanya kazi. Wakati umeingia, matukio hubeba kitambulisho cha akaunti yako na mpango. Zima hii kusimamisha uchambuzi wa bidhaa; akaunti inayoingia husanya chaguo hili kila kila kifaa."
   },
   "premium": {
     "pro": "PRO",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "Akaunti imebadilika",
         "accountChangedBody": "Ulibadilisha akaunti baada ya makadirio haya. Anza mabadiliko upya kutoka kwenye akaunti unayotaka kuihamishia Pro Yearly.",
         "unavailable": "Hatukuweza kukokotoa bei ya mabadiliko kwa sasa. Jaribu tena baada ya dakika chache, au tuma barua pepe kwa support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Data yako",
+        "desc": "Pakua nakala ya JSON ya data ambayo akaunti hii huhifadhi: wasifu, mapendeleo, onyo, funguo (bila siri), rekodi za upagaji na historia ya barua pepe.",
+        "button": "Pakua data yangu",
+        "preparing": "Kuandaa kupakua…",
+        "failed": "Kupakua kulifeli. Jaribu tena, au andika kwa msaada kutoka kwa barua pepe ya akaunti yako."
       }
     },
     "keywords": {

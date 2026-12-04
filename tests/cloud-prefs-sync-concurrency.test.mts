@@ -80,11 +80,14 @@ interface HarnessControls {
   dispatchHidden: () => void;
   events: Array<{ detail: unknown; type: string }>;
   failNextGetTemporarily: () => void;
+  rejectNextGetUnauthorized: () => void;
   fireSignInRetry: () => void;
   holdNextGet: () => HeldRequest;
   /** Pause the next Clerk token fetch; the token is minted on release. */
   holdNextToken: () => HeldRequest;
   holdNextPost: () => HeldRequest;
+  /** Set these account-wide values on a variant's first row over whatever the upload carried, as the server does. */
+  inheritOnFirstRow: (data: Record<string, string>) => void;
   /** Make the backing store REJECT writes to `key`, as a full disk does. */
   rejectWritesTo: (key: string) => void;
   /** Make the backing store THROW when `key` is read. */
@@ -287,6 +290,8 @@ async function runHarness(
   } | null = null;
   let timeoutNextRequest = false;
   let failNextGetTemporarily = false;
+  let rejectNextGetUnauthorized = false;
+  let inheritedOnFirstRow: Record<string, string> = {};
   let captureSignInRetryTimer = false;
   let pendingSignInRetry: (() => void) | null = null;
   let pendingGetHold: {
@@ -323,6 +328,10 @@ async function runHarness(
     const token = rowOfBearer(authorization.replace(/^Bearer\s+/, '')) || 'anonymous';
     const row = rows.get(token) ?? { data: {}, schemaVersion: 2, syncVersion: 0 };
     if (method === 'GET') {
+      if (rejectNextGetUnauthorized) {
+        rejectNextGetUnauthorized = false;
+        return Response.json({ error: 'UNAUTHENTICATED' }, { status: 401 });
+      }
       if (failNextGetTemporarily) {
         failNextGetTemporarily = false;
         captureSignInRetryTimer = true;
@@ -371,8 +380,12 @@ async function runHarness(
       );
     }
 
+    const accepted = { ...(body.data as Record<string, string>) };
+    if (row.syncVersion === 0) {
+      Object.assign(accepted, inheritedOnFirstRow);
+    }
     const nextRow = {
-      data: body.data as Record<string, string>,
+      data: accepted,
       schemaVersion: body.schemaVersion as number,
       syncVersion: row.syncVersion + 1,
     };
@@ -393,6 +406,12 @@ async function runHarness(
     rejectReadsOf: (key: string) => { rejectedReadKeys.add(key); },
     failNextGetTemporarily: () => {
       failNextGetTemporarily = true;
+    },
+    rejectNextGetUnauthorized: () => {
+      rejectNextGetUnauthorized = true;
+    },
+    inheritOnFirstRow: (data) => {
+      inheritedOnFirstRow = { ...data };
     },
     fireSignInRetry: () => {
       const retry = pendingSignInRetry;
@@ -793,6 +812,100 @@ describe('cloud preference write serialization', () => {
         origin: 'sign-in',
         outcome: 'synced',
       });
+    });
+  });
+
+  it('adopts an account-wide choice the server copied into a new variant row before the sign-in reports done', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      // Another variant's row already holds the analytics opt-out. This origin
+      // has no row yet, so its first upload omits the key and the server fills
+      // it in; the browser must end up with the same value.
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 5 });
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+      const applied = controls.events.findIndex((event) => event.type === cloudPrefs.CLOUD_PREFS_APPLIED_EVENT
+        && (event.detail as { keys: string[] }).keys.includes('wm-analytics-opt-out'));
+      const terminal = controls.events.findIndex((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT);
+      assert.ok(applied >= 0, 'the adopted key is announced');
+      assert.ok(applied < terminal, 'the choice lands before the sign-in terminal event');
+    });
+  });
+
+  it('replaces a leftover local choice from another account with the account\'s own on a new variant row', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      // The previous user of this browser opted back in; this account opted out.
+      localStorage.setItem('wm-analytics-opt-out', '0');
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 8 });
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
+  it('still adopts the inherited choice when reading the new row back fails once', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      const held = controls.holdNextPost();
+      void cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 7 });
+      await held.started;
+      // The read-back after the row-creating upload answers 503 once.
+      controls.failNextGetTemporarily();
+      held.release();
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      assert.equal(cloudPrefs.hasPendingCloudPrefsRetry(), true);
+
+      controls.fireSignInRetry();
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
+  it('does not report a new variant row synced when reading it back is refused, and adopts on the next sign-in', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      const held = controls.holdNextPost();
+      const signIn = cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 9 });
+      await held.started;
+      // The read-back after the row-creating upload answers 401.
+      controls.rejectNextGetUnauthorized();
+      held.release();
+      await signIn;
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), null);
+      assert.equal(Number(localStorage.getItem('wm-cloud-sync-version') ?? 0), 0, 'local stays behind the new row');
+      const terminal = controls.events.filter((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT).at(-1);
+      assert.equal((terminal?.detail as { outcome: string }).outcome, 'error');
+
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 10 });
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
+  it('does not report a new variant row synced when the browser refuses the inherited choice', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      controls.rejectWritesTo('wm-analytics-opt-out');
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 11 });
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), null);
+      assert.equal(Number(localStorage.getItem('wm-cloud-sync-version') ?? 0), 0, 'local stays behind the new row');
+      const terminal = controls.events.filter((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT).at(-1);
+      assert.equal((terminal?.detail as { outcome: string }).outcome, 'error');
+    });
+  });
+
+  it('keeps a local account-wide choice the user changed while the first upload was in flight', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      cloudPrefs.install('tech');
+      const held = controls.holdNextPost();
+      const signIn = cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 6 });
+      await held.started;
+      localStorage.setItem('wm-analytics-opt-out', '0');
+      held.release();
+      await signIn;
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '0');
     });
   });
 

@@ -7,8 +7,31 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FACT_CHECK_LABEL, renderClaimCardHtml, renderFactChecksHtml } from '@/components/claim-card';
-import { checkClaim, claimSearchFromBody, CLAIM_HEADLINES_URL, FACT_CHECKS_URL, type ClaimSearch, type FactCheckResult } from '@/services/verify-claim';
+import {
+  FACT_CHECK_LABEL,
+  isSpacetimePinned,
+  renderClaimCardHtml,
+  renderFactChecksHtml,
+  renderPhysicalVerificationHtml,
+} from '@/components/claim-card';
+import {
+  checkClaim,
+  claimSearchFromBody,
+  CLAIM_HEADLINES_URL,
+  FACT_CHECKS_URL,
+  fetchPhysicalVerification,
+  MIN_UNSEEN_LOCATION_CONFIDENCE,
+  parsePhysicalVerificationBody,
+  PHYSICAL_CLAIM_TIME_ERROR,
+  PHYSICAL_VERDICT_CAVEAT,
+  PHYSICAL_VERIFY_URL,
+  sanitizePhysicalOptions,
+  type ClaimSearch,
+  type FactCheckResult,
+  type PhysicalVerificationResult,
+} from '@/services/verify-claim';
+import { PHYSICAL_VERDICT_CAVEAT as SHARED_PHYSICAL_VERDICT_CAVEAT } from '../../shared/physical-corroboration';
+import { MIN_UNSEEN_LOCATION_CONFIDENCE as SERVER_MIN_UNSEEN_LOCATION_CONFIDENCE } from '../../server/_shared/media-provenance';
 import { FACT_CHECK_CAVEAT, FACT_CHECK_LABEL as SERVER_FACT_CHECK_LABEL } from '../../server/_shared/fact-checks';
 import { buildClaimCard, claimCandidates } from '../../server/_shared/claim-match';
 
@@ -165,26 +188,296 @@ describe('published fact-checks on /verify (#9094)', () => {
 });
 
 
+const PHYSICAL_FIXTURE: PhysicalVerificationResult = {
+  physicalState: 'sensor-corroborated',
+  observations: [
+    {
+      modality: 'thermal',
+      state: 'corroborated',
+      summary: 'Thermal anomaly matched within 1.5 km.',
+      observedAtMs: T0,
+      distanceKm: 1.5,
+      sourceKey: 'wildfire:fires:v1',
+      evidenceIds: ['firms:1'],
+      reasonCode: 'thermal_anomaly_matched',
+    },
+    {
+      modality: 'orbital',
+      state: 'blind',
+      summary: 'Cloud cover 85% obscured pass.',
+      observedAtMs: T0 - 1_800_000,
+      cloudCoverPct: 85,
+      sourceKey: 'orbital:point-passes:v1',
+      evidenceIds: ['stac:S2_CLOUD'],
+      reasonCode: 'orbital_cloud_obscured',
+    },
+  ],
+  mediaOrigins: [],
+  verdictTrace: {
+    claim: 'Refinery fire near Hormuz',
+    claimCategory: 'fire_industrial',
+    resolvedSpacetime: {
+      lat: 27.18,
+      lon: 56.27,
+      radiusKm: 35,
+      windowStartMs: T0 - 43_200_000,
+      windowEndMs: T0 + 14_400_000,
+      source: 'cluster',
+      locationConfidence: 0.85,
+      placeLabel: 'Bandar Abbas Terminal',
+    },
+    locationAbstained: false,
+    sensorsQueried: ['orbital', 'thermal'],
+    evidenceIds: ['firms:1', 'stac:S2_CLOUD'],
+    rulesEvaluated: ['rule:sensor_aggregation', 'rule:location_confidence_gate'],
+    overrides: [],
+    finalState: 'sensor-corroborated',
+  },
+  degraded: false,
+  caveat: PHYSICAL_VERDICT_CAVEAT,
+  generatedAtMs: T0,
+};
+
+describe('physical verification client and glass-box renderer (#11764)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps client thresholds and caveats aligned with shared and server contracts', () => {
+    expect(MIN_UNSEEN_LOCATION_CONFIDENCE).toBe(SERVER_MIN_UNSEEN_LOCATION_CONFIDENCE);
+    expect(PHYSICAL_VERDICT_CAVEAT).toBe(SHARED_PHYSICAL_VERDICT_CAVEAT);
+  });
+
+  it('sanitizes optional coords, window timestamps, and HTTPS media URLs', () => {
+    expect(
+      sanitizePhysicalOptions(
+        {
+          lat: 27.18,
+          lon: 56.27,
+          claimedAtMs: T0,
+          mediaUrls: [
+            ' https://cdn.example.org/1.jpg ',
+            'http://insecure.example.org/2.jpg',
+            'javascript:alert(1)',
+            'https://cdn.example.org/1.jpg',
+            'https://cdn.example.org/2.jpg',
+            'https://cdn.example.org/3.jpg',
+            'https://cdn.example.org/4.jpg',
+            'https://cdn.example.org/5.jpg',
+            'https://cdn.example.org/6.jpg',
+          ],
+        },
+        T0,
+      ),
+    ).toEqual({
+      lat: 27.18,
+      lon: 56.27,
+      claimedAtMs: T0,
+      mediaUrls: [
+        'https://cdn.example.org/1.jpg',
+        'https://cdn.example.org/2.jpg',
+        'https://cdn.example.org/3.jpg',
+        'https://cdn.example.org/4.jpg',
+        'https://cdn.example.org/5.jpg',
+      ],
+    });
+    expect(sanitizePhysicalOptions({ lat: 95, lon: 10, claimedAtMs: Date.UTC(1999, 0, 1) }, T0)).toEqual({
+      mediaUrls: [],
+    });
+    expect(sanitizePhysicalOptions({ lat: 27.18 }, T0)).toEqual({ mediaUrls: [] });
+  });
+
+  it('parses physical responses defensively and converts failures to fail-closed unavailable', async () => {
+    expect(parsePhysicalVerificationBody({ unexpected: true })).toBeNull();
+    const coerced = parsePhysicalVerificationBody({
+      physicalState: 'unknown_future_state',
+      observations: [
+        {
+          modality: 'thermal',
+          state: 'unknown_sensor_state',
+          summary: 'ok',
+          distanceKm: Number.POSITIVE_INFINITY,
+          cloudCoverPct: 120,
+          sourceKey: 'wildfire:fires:v1',
+          evidenceIds: [],
+          reasonCode: 'x',
+        },
+      ],
+      mediaOrigins: [],
+      degraded: false,
+      caveat: '',
+      generatedAtMs: T0,
+    });
+    expect(coerced?.physicalState).toBe('unavailable');
+    expect(coerced?.degraded).toBe(true);
+    expect(coerced?.observations[0]?.state).toBe('unavailable');
+    expect(coerced?.observations[0]?.distanceKm).toBeUndefined();
+    expect(coerced?.observations[0]?.cloudCoverPct).toBeUndefined();
+    expect(coerced?.caveat).toBe(PHYSICAL_VERDICT_CAVEAT);
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({}, 429)));
+    expect((await fetchPhysicalVerification('Refinery fire')).errorMessage).toContain('rate limit');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ violations: [{ description: 'claim must not be empty' }] }, 400)),
+    );
+    expect((await fetchPhysicalVerification('Refinery fire')).errorMessage).toContain('claim must not be empty');
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+    const errRes = await fetchPhysicalVerification('Refinery fire');
+    expect(errRes.physicalState).toBe('unavailable');
+    expect(errRes.degraded).toBe(true);
+
+    const fetchSpy = vi.fn(async () => json(PHYSICAL_FIXTURE));
+    vi.stubGlobal('fetch', fetchSpy);
+    const badDateRes = await fetchPhysicalVerification('Refinery fire', { claimedAtMs: Date.UTC(1999, 0, 1) });
+    expect(badDateRes.physicalState).toBe('unavailable');
+    expect(badDateRes.degraded).toBe(true);
+    expect(badDateRes.errorMessage).toBe(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('drops out-of-range date milliseconds so rendering never throws RangeError', () => {
+    const parsed = parsePhysicalVerificationBody({
+      physicalState: 'observed-quiet',
+      observations: [
+        {
+          modality: 'orbital',
+          state: 'quiet',
+          summary: 'Clear pass.',
+          observedAtMs: 1e16,
+          sourceKey: 'orbital:point-passes:v1',
+          evidenceIds: [],
+          reasonCode: 'orbital_clear_quiet',
+        },
+      ],
+      mediaOrigins: [],
+      verdictTrace: {
+        claim: 'Quiet facility',
+        claimCategory: 'general',
+        resolvedSpacetime: {
+          lat: 27.18,
+          lon: 56.27,
+          radiusKm: 30,
+          windowStartMs: 1e16,
+          windowEndMs: 1e16 + 3_600_000,
+          source: 'explicit',
+          locationConfidence: 0.95,
+          placeLabel: 'Target',
+        },
+        locationAbstained: false,
+        sensorsQueried: ['orbital'],
+        evidenceIds: [],
+        rulesEvaluated: [],
+        overrides: [],
+        finalState: 'observed-quiet',
+      },
+      degraded: false,
+      caveat: PHYSICAL_VERDICT_CAVEAT,
+      generatedAtMs: T0,
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.observations[0]?.observedAtMs).toBeUndefined();
+    expect(parsed?.verdictTrace?.resolvedSpacetime).toBeNull();
+    expect(parsed?.verdictTrace?.locationAbstained).toBe(true);
+    expect(() => renderPhysicalVerificationHtml(parsed!, NOW)).not.toThrow();
+  });
+
+  it('enforces the confidence gate on map pins and escapes untrusted media/trace strings', () => {
+    const pinnedHost = document.createElement('div');
+    pinnedHost.innerHTML = renderPhysicalVerificationHtml(PHYSICAL_FIXTURE, NOW);
+    expect(isSpacetimePinned(PHYSICAL_FIXTURE.verdictTrace)).toBe(true);
+    expect(pinnedHost.querySelector('.phys-location')?.getAttribute('data-location-state')).toBe('pinned');
+    expect(pinnedHost.querySelector('.phys-map-svg')).not.toBeNull();
+    expect(pinnedHost.querySelector('a[href*="/dashboard?lat=27.1800&lon=56.2700"]')).not.toBeNull();
+    expect(pinnedHost.textContent).toContain('85% cloud');
+
+    const abstainedResult: PhysicalVerificationResult = {
+      physicalState: 'media-only-unconfirmed',
+      observations: [],
+      mediaOrigins: [
+        {
+          originId: 'o1',
+          canonicalUrl: 'javascript:alert(1)',
+          firstSeenAt: '2024-01-02T00:00:00.000Z',
+          firstSeenUploader: '<b>wire</b>',
+          itemCount: 2,
+          repostCount: 1,
+          recycledAcrossWindows: true,
+          priorSeenAt: '2024-01-02T00:00:00.000Z',
+          priorTitle: '<script>evil</script>',
+        },
+      ],
+      verdictTrace: {
+        ...PHYSICAL_FIXTURE.verdictTrace!,
+        resolvedSpacetime: {
+          ...PHYSICAL_FIXTURE.verdictTrace!.resolvedSpacetime!,
+          source: 'geocoder',
+          locationConfidence: 0.74,
+          placeLabel: '<i>Border</i>',
+        },
+        locationAbstained: true,
+      },
+      degraded: false,
+      caveat: PHYSICAL_VERDICT_CAVEAT,
+      generatedAtMs: T0,
+    };
+    const abstainedHost = document.createElement('div');
+    abstainedHost.innerHTML = renderPhysicalVerificationHtml(abstainedResult, NOW);
+    expect(isSpacetimePinned(abstainedResult.verdictTrace)).toBe(false);
+    expect(abstainedHost.querySelector('.phys-location')?.getAttribute('data-location-state')).toBe('abstained');
+    expect(abstainedHost.textContent).toContain('Location Unconfirmed — Abstained');
+    expect(abstainedHost.querySelector('.phys-map-svg')).toBeNull();
+    expect(abstainedHost.querySelector('a[href*="/dashboard?lat="]')).toBeNull();
+    expect(abstainedHost.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(abstainedHost.querySelector('script, b, i')).toBeNull();
+    expect(abstainedHost.textContent).toContain('Recycled Media');
+    expect(abstainedHost.textContent).not.toMatch(/\bfake\b|\bdebunked\b|\bis false\b|\bverified true\b/i);
+
+    const quietHost = document.createElement('div');
+    quietHost.innerHTML = renderPhysicalVerificationHtml({
+      ...PHYSICAL_FIXTURE,
+      physicalState: 'observed-quiet',
+      observations: [{ ...PHYSICAL_FIXTURE.observations[0]!, state: 'quiet' }],
+    }, NOW);
+    expect(quietHost.querySelector('.phys-pill')?.textContent).toBe('Observed Quiet');
+  });
+});
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const isSearch = (input: unknown) => String(input).startsWith(`${CLAIM_HEADLINES_URL}?`);
 const claimOf = (input: unknown) => new URL(String(input), 'https://www.worldmonitor.app').searchParams.get('claim') ?? '';
 
-// Claim searches get the fake server's answer, fact-check lookups get FACT_CHECKS.
+// Claim searches get the fake server's answer, fact-check lookups get FACT_CHECKS,
+// and physical corroboration lookups get PHYSICAL_FIXTURE.
 async function defaultFetch(input: unknown): Promise<Response> {
-  return json(String(input).startsWith(FACT_CHECKS_URL) ? FACT_CHECKS : searchBody(claimOf(input)));
+  const url = String(input);
+  if (url.startsWith(PHYSICAL_VERIFY_URL)) return json(PHYSICAL_FIXTURE);
+  return json(url.startsWith(FACT_CHECKS_URL) ? FACT_CHECKS : searchBody(claimOf(input)));
 }
 
 describe('/verify page bootstrap', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  const popstateListeners: EventListenerOrEventListenerObject[] = [];
 
   beforeEach(() => {
     vi.resetModules();
     document.body.innerHTML = pageBody();
+    const origAddEventListener = window.addEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type === 'popstate' && listener) popstateListeners.push(listener);
+      return origAddEventListener(type, listener, options);
+    });
     fetchMock = vi.fn(defaultFetch);
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+    while (popstateListeners.length > 0) {
+      window.removeEventListener('popstate', popstateListeners.pop()!);
+    }
     vi.unstubAllGlobals();
     history.replaceState(null, '', '/');
     document.body.innerHTML = '';
@@ -192,6 +485,7 @@ describe('/verify page bootstrap', () => {
 
   const searchCalls = () => fetchMock.mock.calls.filter(([input]) => isSearch(input));
   const factCheckCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).startsWith(FACT_CHECKS_URL));
+  const physicalCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).startsWith(PHYSICAL_VERIFY_URL));
 
   it('checks the ?claim= link on load with one public claim search', async () => {
     history.replaceState(null, '', '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin');
@@ -312,5 +606,194 @@ describe('/verify page bootstrap', () => {
     release();
     await vi.waitFor(() => expect(document.querySelector('.vc-factchecks')?.textContent).toContain('could not be checked right now'));
     expect(document.querySelector('.vc-card')?.classList.contains('vc-corroborated')).toBe(true);
+  });
+
+  it('renders physical corroboration asynchronously without blocking coverage or fact-checks on 503', async () => {
+    let releasePhysical!: () => void;
+    fetchMock.mockImplementation((input: unknown) => String(input).startsWith(PHYSICAL_VERIFY_URL)
+      ? new Promise<Response>((resolve) => { releasePhysical = () => resolve(new Response('{}', { status: 503 })); })
+      : defaultFetch(input));
+    history.replaceState(null, '', '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin');
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(document.querySelector('.vc-card')).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelectorAll('.fc-list li')).toHaveLength(2));
+    expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('loading');
+    releasePhysical();
+    await vi.waitFor(() => expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('unavailable'));
+    expect(document.querySelector('.phys-degraded')?.textContent).toBe('Degraded read');
+    expect(document.querySelector('.vc-card')?.classList.contains('vc-corroborated')).toBe(true);
+  });
+
+  it('aborts stale physical requests on rapid resubmit and forwards optional coords/media URLs cleanly', async () => {
+    let releaseFirstPhysical!: () => void;
+    let callNum = 0;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (!String(input).startsWith(PHYSICAL_VERIFY_URL)) return defaultFetch(input);
+      callNum += 1;
+      if (callNum === 1) {
+        return new Promise<Response>((resolve) => {
+          init?.signal?.addEventListener('abort', () => resolve(json({}, 499)), { once: true });
+          releaseFirstPhysical = () => resolve(json({ ...PHYSICAL_FIXTURE, physicalState: 'observed-quiet' }));
+        });
+      }
+      return Promise.resolve(json(PHYSICAL_FIXTURE));
+    });
+
+    history.replaceState(
+      null,
+      '',
+      '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&lat=27.18&lon=56.27&media=https%3A%2F%2Fcdn.example.org%2Fa.jpg',
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    const firstSignal = physicalCalls()[0]![1]?.signal as AbortSignal;
+    const firstBody = JSON.parse(String(physicalCalls()[0]![1]?.body));
+    expect(firstBody).toEqual({
+      claim: 'Trump strikes diesel deal with Putin',
+      lat: 27.18,
+      lon: 56.27,
+      mediaUrls: ['https://cdn.example.org/a.jpg'],
+    });
+    expect(physicalCalls()[0]![1]).toMatchObject({ credentials: 'omit' });
+
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('claimLat') as HTMLInputElement).value = '';
+    (document.getElementById('claimLon') as HTMLInputElement).value = '';
+    (document.getElementById('claimMediaUrls') as HTMLTextAreaElement).value = '';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    expect(firstSignal.aborted).toBe(true);
+    await vi.waitFor(() => expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('sensor-corroborated'));
+    releaseFirstPhysical?.();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('sensor-corroborated');
+    expect(new URLSearchParams(location.search).has('lat')).toBe(false);
+    expect(new URLSearchParams(location.search).has('media')).toBe(false);
+  });
+
+  it('ignores blank lat/lon params, preserves commas in ?media= URLs, and resets #physicalOptions on popstate', async () => {
+    const commaMediaUrl = 'https://cdn.example.org/w_800,c_fill/fire.jpg';
+    history.replaceState(
+      null,
+      '',
+      `/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&lat=&lon=&media=${encodeURIComponent(commaMediaUrl)}`,
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    const firstBody = JSON.parse(String(physicalCalls()[0]![1]?.body));
+    expect(firstBody).toEqual({
+      claim: 'Trump strikes diesel deal with Putin',
+      mediaUrls: [commaMediaUrl],
+    });
+    expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(true);
+
+    history.replaceState(null, '', '/verify?claim=Panama%20earthquake%20kills%20200');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(2));
+    expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it('preserves seconds and milliseconds from shared ?claimed_at= on initial load and unedited resubmit', async () => {
+    const preciseMs = NOW - 3_600_000 + 45_678;
+    const preciseIso = new Date(preciseMs).toISOString();
+    history.replaceState(
+      null,
+      '',
+      `/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=${encodeURIComponent(preciseIso)}`,
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    expect(JSON.parse(String(physicalCalls()[0]![1]?.body)).claimedAtMs).toBe(preciseMs);
+
+    // Resubmitting after changing only the claim keeps exact sub-minute precision until #claimTime is edited.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(2));
+    expect(JSON.parse(String(physicalCalls()[1]![1]?.body)).claimedAtMs).toBe(preciseMs);
+
+    const timeEl = document.getElementById('claimTime') as HTMLInputElement;
+    const editedIso = new Date(NOW - 120_000);
+    const pad = (v: number) => String(v).padStart(2, '0');
+    timeEl.value = `${editedIso.getFullYear()}-${pad(editedIso.getMonth() + 1)}-${pad(editedIso.getDate())}T${pad(editedIso.getHours())}:${pad(editedIso.getMinutes())}`;
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(3));
+    const editedSentMs = JSON.parse(String(physicalCalls()[2]![1]?.body)).claimedAtMs as number;
+    expect(editedSentMs).not.toBe(preciseMs);
+    expect(editedSentMs % 60_000).toBe(0);
+  });
+
+  it('shows a visible error for unsupported or impossible event dates until the user edits or clears the time field', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=1999-05-01T12%3A00%3A00Z',
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('unavailable'),
+    );
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect((document.getElementById('physicalOptions') as HTMLDetailsElement).open).toBe(true);
+
+    // Changing only the claim keeps both the rejected error and the shareable claimed_at URL param active.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('1999-05-01T12:00:00Z');
+
+    const timeEl = document.getElementById('claimTime') as HTMLInputElement;
+    timeEl.value = '1995-01-01T12:00';
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(3));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('1995-01-01T12:00');
+
+    // Explicitly clearing #claimTime removes claimed_at from the URL and makes event time optional again.
+    timeEl.value = '';
+    timeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(physicalCalls()).toHaveLength(1));
+    expect(new URLSearchParams(location.search).has('claimed_at')).toBe(false);
+  });
+
+  it('rejects impossible calendar ISO dates like Feb 30 instead of rolling into March', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin&claimed_at=2026-02-30T12%3A00%3A00Z',
+    );
+    await import('@/verify-main');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('unavailable'),
+    );
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+
+    // Unrepresentable impossible URL date also stays rejected and preserved in URL across claim-only resubmits until cleared.
+    (document.getElementById('claimInput') as HTMLTextAreaElement).value = 'Panama earthquake kills 200';
+    (document.getElementById('verifyForm') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(searchCalls()).toHaveLength(2));
+    expect(physicalCalls()).toHaveLength(0);
+    expect(document.querySelector('.vc-physical')?.textContent).toContain(PHYSICAL_CLAIM_TIME_ERROR);
+    expect(new URLSearchParams(location.search).get('claimed_at')).toBe('2026-02-30T12:00:00Z');
+  });
+
+  it('renders physical corroboration independently even when headline search fails with 503', async () => {
+    fetchMock.mockImplementation((input: unknown) =>
+      isSearch(input) ? Promise.resolve(json({}, 503)) : defaultFetch(input),
+    );
+    history.replaceState(null, '', '/verify?claim=Trump%20strikes%20diesel%20deal%20with%20Putin');
+    await import('@/verify-main');
+    await vi.waitFor(() => expect(document.querySelector('.vc-error')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(document.querySelector('.vc-physical')?.getAttribute('data-physical-state')).toBe('sensor-corroborated'),
+    );
+    expect(document.querySelector('.vc-card')).toBeNull();
+    expect(document.querySelectorAll('.fc-list li')).toHaveLength(2);
   });
 });

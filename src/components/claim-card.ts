@@ -3,7 +3,20 @@
  * Every sentence describes coverage: who reported it, how independent they are,
  * and which figures they state. No wording here calls a claim true or false.
  */
-import type { ClaimCard, ClaimCardHeadline, FactCheckResult } from '@/services/verify-claim';
+import {
+  MIN_UNSEEN_LOCATION_CONFIDENCE,
+  type ClaimCard,
+  type ClaimCardHeadline,
+  type FactCheckResult,
+  type PhysicalClaimState,
+  type PhysicalMediaOriginView,
+  type PhysicalSensorObservationView,
+  type PhysicalSpacetimeView,
+  type PhysicalVerificationResult,
+  type PhysicalVerdictTraceView,
+  type SensorModality,
+  type SensorReadState,
+} from '@/services/verify-claim';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { TIER_DOCS_HREF } from '@/utils/tier-docs';
 
@@ -203,5 +216,329 @@ export function renderFactChecksHtml(result: FactCheckResult | null): string {
       <h2 id="vc-factchecks-title" class="fc-title">Published fact-checks</h2>
       ${body}
       ${caveat}
+    </section>`;
+}
+
+const SENSOR_MODALITY_LABELS: Readonly<Record<SensorModality, string>> = {
+  orbital: 'Orbital Pass / SAR',
+  thermal: 'NASA FIRMS Thermal',
+  aviation: 'Aviation NOTAMs',
+  maritime: 'Maritime AIS / UKMTO',
+  outage: 'Internet Outages',
+  seismic: 'Seismic',
+};
+
+const SENSOR_BADGE_META: Readonly<Record<SensorReadState, { readonly label: string; readonly tone: string }>> = {
+  corroborated: { label: 'Corroborated', tone: 'corroborated' },
+  quiet: { label: 'Observed Quiet', tone: 'quiet' },
+  blind: { label: 'Cloud / Pass Blind', tone: 'blind' },
+  unavailable: { label: 'Feed Unavailable', tone: 'unavailable' },
+};
+
+const PHYSICAL_STATE_VIEW: Readonly<
+  Record<PhysicalClaimState, { readonly label: string; readonly tone: string; readonly title: string; readonly body: string }>
+> = {
+  'sensor-corroborated': {
+    label: 'Sensor-Corroborated',
+    tone: 'ok',
+    title: 'Physical sensors recorded matching activity',
+    body: 'At least one high-relevance physical feed observed an anomaly within the resolved spacetime window without recycled media.',
+  },
+  'observed-quiet': {
+    label: 'Observed Quiet',
+    tone: 'quiet',
+    title: 'Sensors observed unobstructed quiet conditions',
+    body: 'Primary physical feeds covered the target window with valid telemetry and recorded no anomaly.',
+  },
+  'contested-or-recycled': {
+    label: 'Recycled / Contested',
+    tone: 'bad',
+    title: 'Submitted media matches an earlier incident window',
+    body: 'Provenance collapse matched submitted imagery against a prior historical sighting, overriding unverified sensor matches.',
+  },
+  'media-only-unconfirmed': {
+    label: 'Media-Only (Unconfirmed)',
+    tone: 'warn',
+    title: 'Not physically corroborated',
+    body: 'Location confidence stayed below the unseen-uploader floor or physical sensors could not establish independent corroboration.',
+  },
+  'sensors-blind': {
+    label: 'Sensors Blind',
+    tone: 'blind',
+    title: 'Physical sensors had no clear view of the window',
+    body: 'Relevant feeds lacked an unobstructed pass, retention coverage, or footprint overlap—blind telemetry never counts as quiet.',
+  },
+  unavailable: {
+    label: 'Feeds Unavailable',
+    tone: 'unavailable',
+    title: 'Physical sensors could not be checked right now',
+    body: 'Sensor caches or upstream endpoints timed out or failed; coverage cards and fact-checks remain unaffected.',
+  },
+};
+
+const SPACETIME_SOURCE_LABELS: Readonly<Record<PhysicalSpacetimeView['source'], string>> = {
+  explicit: 'Explicit coordinates',
+  cluster: 'Curated site catalog',
+  geocoder: 'Place geocoder',
+  abstained: 'Abstained',
+};
+
+const ABSTENTION_HINTS: Readonly<Record<string, string>> = {
+  pre_sensor_budget_exhausted: 'The handler deadline elapsed before location resolution completed.',
+  geocoder_unavailable: 'The geocoder cache or upstream lookup was temporarily unavailable.',
+  geocoder_rate_limited: 'Geocoding rate limits prevented resolving the named location.',
+  geocoder_budget_exhausted: 'Request time budget expired before geocoding finished.',
+  ambiguous_multiple_locations: 'Multiple distant places were detected in the claim, so spatial pinning abstained.',
+  location_unresolved: 'No confident point location could be resolved from the claim text.',
+  location_confidence_below_floor: 'Resolved location confidence fell below the calibrated unseen-uploader threshold.',
+};
+
+/**
+ * Confidence gate (#11762 / #11764): only returns true when spatial pinning cleared
+ * explicit resolution AND meets `MIN_UNSEEN_LOCATION_CONFIDENCE`.
+ */
+export function isSpacetimePinned(trace: PhysicalVerdictTraceView | null): boolean {
+  if (!trace || trace.locationAbstained || !trace.resolvedSpacetime) return false;
+  const st = trace.resolvedSpacetime;
+  return (
+    st.source !== 'abstained' &&
+    Number.isFinite(st.lat) &&
+    Math.abs(st.lat) <= 90 &&
+    Number.isFinite(st.lon) &&
+    Math.abs(st.lon) <= 180 &&
+    st.locationConfidence >= MIN_UNSEEN_LOCATION_CONFIDENCE
+  );
+}
+
+function formatCoords(lat: number, lon: number): string {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lon >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lon).toFixed(2)}°${ew}`;
+}
+
+function formatUtcWindow(startMs: number, endMs: number): string {
+  const fmt = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')}Z`;
+  return `${fmt(startMs)} – ${fmt(endMs)}`;
+}
+
+function formatUtcTimestamp(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+function renderEquirectangularPinSvg(lat: number, lon: number, radiusKm: number, label: string): string {
+  const px = (lon + 180).toFixed(2);
+  const py = (90 - lat).toFixed(2);
+  const ringR = Math.max(4, Math.min(28, radiusKm / 18)).toFixed(1);
+  const aria = escapeHtml(`World map pin at ${formatCoords(lat, lon)}${label ? ` (${label})` : ''}`);
+  return `<svg class="phys-map-svg" viewBox="0 0 360 180" role="img" aria-label="${aria}">
+      <rect class="phys-map-bg" x="0" y="0" width="360" height="180" rx="6" />
+      <g class="phys-map-grid">
+        <line x1="0" y1="45" x2="360" y2="45" />
+        <line x1="0" y1="90" x2="360" y2="90" />
+        <line x1="0" y1="135" x2="360" y2="135" />
+        <line x1="90" y1="0" x2="90" y2="180" />
+        <line x1="180" y1="0" x2="180" y2="180" />
+        <line x1="270" y1="0" x2="270" y2="180" />
+      </g>
+      <g class="phys-map-land">
+        <path d="M12,24 L42,19 L75,20 L108,24 L126,38 L120,46 L104,54 L99,64 L92,70 L102,80 L96,82 L84,74 L72,62 L58,52 L48,46 L26,38 Z" />
+        <path d="M112,24 L128,9 L156,8 L166,18 L152,29 L126,30 Z" />
+        <path d="M102,80 L118,78 L138,88 L145,100 L138,118 L124,138 L112,145 L106,125 L99,98 Z" />
+        <path d="M170,48 L174,38 L184,32 L192,22 L212,21 L222,34 L218,46 L204,52 L190,54 L178,54 Z" />
+        <path d="M166,64 L178,54 L198,55 L214,58 L222,74 L231,80 L224,98 L212,118 L200,125 L190,114 L184,96 L170,90 L163,76 Z" />
+        <path d="M220,34 L240,20 L278,16 L325,20 L350,24 L336,36 L322,48 L314,62 L302,74 L286,84 L276,78 L266,68 L256,80 L248,74 L236,64 L222,70 L216,58 Z" />
+        <path d="M293,112 L310,101 L328,105 L334,118 L322,129 L302,126 Z" />
+      </g>
+      <circle class="phys-map-ring" cx="${px}" cy="${py}" r="${ringR}" />
+      <line class="phys-map-cross" x1="${px}" y1="0" x2="${px}" y2="180" />
+      <line class="phys-map-cross" x1="0" y1="${py}" x2="360" y2="${py}" />
+      <circle class="phys-map-pin" cx="${px}" cy="${py}" r="3.8" />
+    </svg>`;
+}
+
+function renderLocationPreviewHtml(trace: PhysicalVerdictTraceView | null): string {
+  if (!trace) return '';
+  if (isSpacetimePinned(trace) && trace.resolvedSpacetime) {
+    const st = trace.resolvedSpacetime;
+    const zoom = st.radiusKm <= 60 ? 6 : st.radiusKm <= 150 ? 5 : 4;
+    const mapHref = escapeHtml(`/dashboard?lat=${st.lat.toFixed(4)}&lon=${st.lon.toFixed(4)}&zoom=${zoom}`);
+    const pct = Math.round(st.locationConfidence * 100);
+    const minPct = Math.round(MIN_UNSEEN_LOCATION_CONFIDENCE * 100);
+    const placeLine = st.placeLabel
+      ? `<p class="phys-loc-place">${escapeHtml(st.placeLabel)}</p>`
+      : '';
+    return `<div class="phys-location phys-pinned" data-location-state="pinned">
+        ${renderEquirectangularPinSvg(st.lat, st.lon, st.radiusKm, st.placeLabel)}
+        <div class="phys-loc-meta">
+          <div class="phys-loc-head">
+            <span class="phys-loc-title">Resolved target footprint</span>
+            <span class="phys-conf-chip">${pct}% confidence (≥${minPct}% floor)</span>
+          </div>
+          ${placeLine}
+          <p class="phys-loc-detail"><code>${escapeHtml(formatCoords(st.lat, st.lon))}</code> · ±${Math.round(st.radiusKm)} km · ${escapeHtml(SPACETIME_SOURCE_LABELS[st.source])}</p>
+          <p class="phys-loc-window">Window: ${escapeHtml(formatUtcWindow(st.windowStartMs, st.windowEndMs))}</p>
+          <p class="phys-loc-link"><a href="${mapHref}" target="_blank" rel="noopener">Open on WorldMonitor map</a></p>
+        </div>
+      </div>`;
+  }
+
+  const abstentionRule = trace.rulesEvaluated
+    .filter((r) => r.startsWith('rule:'))
+    .map((r) => r.slice(5))
+    .find((code) => code in ABSTENTION_HINTS);
+  const st = trace.resolvedSpacetime;
+  const minPct = Math.round(MIN_UNSEEN_LOCATION_CONFIDENCE * 100);
+  let reason: string;
+  if (abstentionRule) {
+    reason = ABSTENTION_HINTS[abstentionRule]!;
+  } else if (st && st.locationConfidence < MIN_UNSEEN_LOCATION_CONFIDENCE) {
+    reason = `Location confidence (${Math.round(st.locationConfidence * 100)}%) is below the calibrated ${minPct}% unseen-uploader floor, so WorldMonitor abstained from pinning a point.`;
+  } else {
+    reason = `No location cleared the calibrated ${minPct}% unseen-uploader confidence floor. Provide explicit coordinates or a specific city/airport/strait name to anchor sensors.`;
+  }
+
+  return `<div class="phys-location phys-abstained" data-location-state="abstained">
+      <div class="phys-loc-head">
+        <span class="phys-loc-title">Location Unconfirmed — Abstained</span>
+        <span class="phys-conf-chip phys-conf-abstained">${st ? `${Math.round(st.locationConfidence * 100)}% < ${minPct}% floor` : 'No coordinates'}</span>
+      </div>
+      <p class="phys-loc-detail">${escapeHtml(reason)}</p>
+    </div>`;
+}
+
+function renderSensorMatrixHtml(observations: readonly PhysicalSensorObservationView[], now: number): string {
+  if (observations.length === 0) return '';
+  const rows = observations.map((obs) => {
+    const label = SENSOR_MODALITY_LABELS[obs.modality] ?? obs.modality;
+    const badge = SENSOR_BADGE_META[obs.state];
+    const metaParts: string[] = [];
+    if (obs.distanceKm !== undefined) metaParts.push(`${obs.distanceKm.toFixed(1)} km`);
+    if (obs.observedAtMs !== undefined) {
+      const iso = new Date(obs.observedAtMs).toISOString();
+      const rel = relativeTime(iso, now);
+      metaParts.push(`<span title="${escapeHtml(formatUtcTimestamp(obs.observedAtMs))}">${escapeHtml(rel ? `${rel} (${formatUtcTimestamp(obs.observedAtMs)})` : formatUtcTimestamp(obs.observedAtMs))}</span>`);
+    }
+    if (obs.cloudCoverPct !== undefined) metaParts.push(`${Math.round(obs.cloudCoverPct)}% cloud`);
+    if (obs.sourceKey) metaParts.push(`<code>${escapeHtml(obs.sourceKey)}</code>`);
+    const metaHtml = metaParts.length > 0 ? `<div class="phys-obs-meta">${metaParts.join(' · ')}</div>` : '';
+    return `<li class="phys-obs-row" data-modality="${escapeHtml(obs.modality)}" data-sensor-state="${escapeHtml(obs.state)}">
+        <div class="phys-obs-top">
+          <span class="phys-obs-mod">${escapeHtml(label)}</span>
+          <span class="phys-badge phys-badge-${badge.tone}">${escapeHtml(badge.label)}</span>
+        </div>
+        <p class="phys-obs-summary">${escapeHtml(obs.summary)}</p>
+        ${metaHtml}
+      </li>`;
+  }).join('');
+
+  return `<section class="vc-section" aria-labelledby="phys-matrix-title">
+      <h2 id="phys-matrix-title">Physical sensor matrix</h2>
+      <ul class="phys-matrix">${rows}</ul>
+    </section>`;
+}
+
+function renderMediaTrailHtml(mediaOrigins: readonly PhysicalMediaOriginView[]): string {
+  if (mediaOrigins.length === 0) return '';
+  const rows = mediaOrigins.map((origin) => {
+    const safeHref = sanitizeUrl(origin.canonicalUrl);
+    const linkHtml = safeHref
+      ? `<a class="phys-media-link" href="${safeHref}" target="_blank" rel="noopener noreferrer">${escapeHtml(origin.canonicalUrl)}</a>`
+      : origin.canonicalUrl
+        ? `<span class="phys-media-link">${escapeHtml(origin.canonicalUrl)}</span>`
+        : '';
+    const recycledHtml = origin.recycledAcrossWindows
+      ? `<p class="phys-recycled" data-recycled="true"><strong>Recycled Media</strong> — prior sighting${origin.priorSeenAt ? ` on ${escapeHtml(factCheckDate(origin.priorSeenAt) || origin.priorSeenAt)}` : ''}${origin.priorTitle ? `: “${escapeHtml(origin.priorTitle)}”` : ''}</p>`
+      : '';
+    const firstSeenLabel = origin.firstSeenAt ? factCheckDate(origin.firstSeenAt) || origin.firstSeenAt : '';
+    const countsLabel = `${origin.itemCount} item${origin.itemCount === 1 ? '' : 's'} · ${origin.repostCount} repost${origin.repostCount === 1 ? '' : 's'} collapsed`;
+    return `<li class="phys-media-row" data-recycled="${origin.recycledAcrossWindows ? 'true' : 'false'}">
+        <div class="phys-media-top">
+          <span class="phys-media-origin">Origin <code>${escapeHtml(origin.originId)}</code>${origin.firstSeenUploader ? ` · ${escapeHtml(origin.firstSeenUploader)}` : ''}</span>
+          <span class="phys-media-counts">${escapeHtml(countsLabel)}</span>
+        </div>
+        ${firstSeenLabel ? `<p class="phys-media-time">First seen ${escapeHtml(firstSeenLabel)}</p>` : ''}
+        ${linkHtml}
+        ${recycledHtml}
+      </li>`;
+  }).join('');
+
+  return `<section class="vc-section" aria-labelledby="phys-media-title">
+      <h2 id="phys-media-title">Media provenance &amp; repost trail</h2>
+      <ul class="phys-media-list">${rows}</ul>
+    </section>`;
+}
+
+function renderVerdictTraceHtml(trace: PhysicalVerdictTraceView | null): string {
+  if (!trace) return '';
+  const summaryMeta = `${trace.sensorsQueried.length} sensor${trace.sensorsQueried.length === 1 ? '' : 's'} · ${trace.rulesEvaluated.length} rule${trace.rulesEvaluated.length === 1 ? '' : 's'}${trace.overrides.length > 0 ? ` · ${trace.overrides.length} override${trace.overrides.length === 1 ? '' : 's'}` : ''}`;
+  const sensors = trace.sensorsQueried.length > 0
+    ? trace.sensorsQueried.map((s) => `<code>${escapeHtml(s)}</code>`).join(' ')
+    : '<span class="phys-trace-none">none</span>';
+  const rules = trace.rulesEvaluated.length > 0
+    ? trace.rulesEvaluated.map((r) => `<code>${escapeHtml(r)}</code>`).join(' ')
+    : '<span class="phys-trace-none">none</span>';
+  const evidence = trace.evidenceIds.length > 0
+    ? trace.evidenceIds.map((e) => `<code>${escapeHtml(e)}</code>`).join(' ')
+    : '<span class="phys-trace-none">none</span>';
+  const overridesHtml = trace.overrides.length > 0
+    ? `<div class="phys-trace-row"><span class="phys-trace-k">Overrides</span><ul class="phys-override-list">${trace.overrides.map((o) => `<li><code>${escapeHtml(o.ruleId)}</code> (${escapeHtml(o.fromState)} → ${escapeHtml(o.toState)}): ${escapeHtml(o.reason)}</li>`).join('')}</ul></div>`
+    : '';
+
+  return `<details class="phys-trace">
+      <summary>Verdict trace <span class="phys-trace-meta">${escapeHtml(summaryMeta)}</span></summary>
+      <div class="phys-trace-body">
+        <div class="phys-trace-row"><span class="phys-trace-k">Category</span><code>${escapeHtml(trace.claimCategory)}</code></div>
+        <div class="phys-trace-row"><span class="phys-trace-k">Final state</span><code>${escapeHtml(trace.finalState)}</code></div>
+        <div class="phys-trace-row"><span class="phys-trace-k">Sensors queried</span><div class="phys-trace-vals">${sensors}</div></div>
+        <div class="phys-trace-row"><span class="phys-trace-k">Rules evaluated</span><div class="phys-trace-vals">${rules}</div></div>
+        ${overridesHtml}
+        <div class="phys-trace-row"><span class="phys-trace-k">Evidence IDs</span><div class="phys-trace-vals">${evidence}</div></div>
+      </div>
+    </details>`;
+}
+
+/**
+ * Physical Sensor Corroboration section (#11764), rendered asynchronously below
+ * the text coverage card. Never grades a claim true/false; never blocks headline coverage.
+ * `null` renders the loading state.
+ */
+export function renderPhysicalVerificationHtml(result: PhysicalVerificationResult | null, now = Date.now()): string {
+  if (result === null) {
+    return `<section class="vc-physical phys-tone-loading" data-physical-state="loading" aria-labelledby="vc-physical-title" aria-live="polite">
+        <div class="phys-head-row">
+          <h2 id="vc-physical-title" class="phys-eyebrow">Physical sensor corroboration</h2>
+          <span class="phys-pill phys-pill-loading">Checking sensors…</span>
+        </div>
+        <p class="vc-note">Querying orbital passes, FIRMS thermal, aviation NOTAMs, maritime warnings, outages, and seismology…</p>
+      </section>`;
+  }
+
+  const stateView = PHYSICAL_STATE_VIEW[result.physicalState] ?? PHYSICAL_STATE_VIEW.unavailable;
+  const degradedBadge = result.degraded
+    ? '<span class="phys-degraded" data-degraded="true">Degraded read</span>'
+    : '';
+  const bodyCopy = result.errorMessage || stateView.body;
+  const locationHtml = renderLocationPreviewHtml(result.verdictTrace);
+  const matrixHtml = renderSensorMatrixHtml(result.observations, now);
+  const mediaHtml = renderMediaTrailHtml(result.mediaOrigins);
+  const traceHtml = renderVerdictTraceHtml(result.verdictTrace);
+
+  return `<section class="vc-physical phys-tone-${stateView.tone}" data-physical-state="${escapeHtml(result.physicalState)}" aria-labelledby="vc-physical-title" aria-live="polite">
+      <div class="phys-head-row">
+        <h2 id="vc-physical-title" class="phys-eyebrow">Physical sensor corroboration</h2>
+        <div class="phys-pills">
+          <span class="phys-pill phys-pill-${stateView.tone}">${escapeHtml(stateView.label)}</span>
+          ${degradedBadge}
+        </div>
+      </div>
+      <div class="phys-verdict">
+        <h3 class="phys-verdict-title">${escapeHtml(stateView.title)}</h3>
+        <p class="phys-verdict-body">${escapeHtml(bodyCopy)}</p>
+      </div>
+      ${locationHtml}
+      ${matrixHtml}
+      ${mediaHtml}
+      ${traceHtml}
+      <p class="vc-caveat">${escapeHtml(result.caveat)}</p>
     </section>`;
 }

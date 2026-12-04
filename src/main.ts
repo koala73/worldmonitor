@@ -608,7 +608,7 @@ if (capturedContentAttribution) {
 // Drop unread secrets (email, license_key) from the live URL before any
 // telemetry vendor initializes.
 stripSensitiveParamsFromUrl();
-void initAnalytics();
+void initAnalytics({ waitForAccountRestore: true });
 initVercelAnalytics();
 initDebugBearRum();
 

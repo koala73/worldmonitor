@@ -1,4 +1,6 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
+import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
+import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
   AUTH_UNAVAILABLE_DOM_EVENT,
@@ -22,7 +24,13 @@ export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
  */
 
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
-import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
+import {
+  safeStorageGet,
+  safeStorageHandle,
+  safeStorageRemove,
+  safeStorageSet,
+  safeStorageSetChecked,
+} from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
 import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
@@ -113,6 +121,55 @@ import {
 
 export { rememberLandingUtm };
 
+// ---------------------------------------------------------------------------
+// Opt-out. One localStorage flag (src/utils/analytics-opt-out.ts), cloud-synced
+// for signed-in accounts (see CLOUD_SYNC_KEYS), checked at every send. `umami.disabled` is the tracker's
+// own per-send kill switch; the before-send hook covers the window where the
+// synced flag arrived but `umami.disabled` was not written yet.
+// ---------------------------------------------------------------------------
+
+export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+const UMAMI_DISABLED_KEY = 'umami.disabled';
+
+/**
+ * Returns false when the browser refused the write, so the settings switch can
+ * snap back and say so. ANALYTICS_OPT_OUT_KEY is the record; `umami.disabled`
+ * is re-armed from it on every load, so its own write is best-effort.
+ */
+export function setAnalyticsOptOut(optOut: boolean): boolean {
+  // '0' rather than a removal: cloud sync keeps this key when an older client
+  // omits it, so only an explicit value carries an opt-in to other devices.
+  // No storage at all (Android WebView with DOM storage off) means no durable
+  // record, and the default is to track: report it rather than claim success.
+  if (safeStorageHandle() === null) return false;
+  const saved = safeStorageSetChecked(ANALYTICS_OPT_OUT_KEY, optOut ? '1' : '0');
+  if (!saved) return false;
+  // A choice made here is this account's choice: nothing left to wait for.
+  settleAccountRestore();
+  applyStoredAnalyticsChoice();
+  return true;
+}
+
+/**
+ * Bring the tracker in line with the stored choice, whether the user just set
+ * it here or a cloud restore brought it from another device: an opt-out turns
+ * Umami off and drops queued calls; an explicit opt-in turns it back on.
+ */
+function applyStoredAnalyticsChoice(): void {
+  if (isAnalyticsOptedOut()) {
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    pendingUmamiCalls.length = 0;
+    return;
+  }
+  initAnalytics();
+  _syncIdentity();
+}
+
+function onCloudPrefsApplied(event: Event): void {
+  const keys = (event as CustomEvent<{ keys?: unknown }>).detail?.keys;
+  if (Array.isArray(keys) && keys.includes(ANALYTICS_OPT_OUT_KEY)) applyStoredAnalyticsChoice();
+}
+
 /** Append the remembered utm_* params to `raw`, keeping an absolute or
  * relative URL in its original form. Returns `raw` when it cannot be parsed. */
 function withLandingUtm(raw: string): string {
@@ -143,6 +200,8 @@ function urlHasUtmSource(raw: string): boolean {
  * in-app navigations do not keep claiming the campaign. Returns the payload
  * itself when clean. */
 function redactUmamiPayload(type: string, payload: unknown): unknown {
+  // Returning nothing makes the tracker drop the send (pageviews included).
+  if (isAnalyticsOptedOut() || accountRestoreHold) return null;
   if (!payload || typeof payload !== 'object') return payload;
   const record = payload as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
@@ -494,6 +553,7 @@ function isReplayedCheckoutStart(requestBody: string | undefined): boolean {
 }
 
 function queueUmamiCall(call: QueuedUmamiCall): void {
+  if (isAnalyticsOptedOut()) return;
   // Identity is a latest-snapshot write, not an append-only event. Auth and
   // billing can both publish before the deferred tracker loads; replaying every
   // intermediate snapshot concurrently is both wasteful and the trigger for
@@ -656,6 +716,10 @@ function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 
 }
 
 function sendUmamiCall(call: QueuedUmamiCall): boolean {
+  // Report it handled so callers do not queue it for later.
+  if (isAnalyticsOptedOut()) return true;
+  // A newly signed-in account's opt-out may still be on its way: queue.
+  if (accountRestoreHold) return false;
   if (typeof window === 'undefined') return false;
   const umami = window.umami;
   if (!umami) return false;
@@ -699,7 +763,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
 }
 
 function flushPendingUmamiCalls(): void {
-  if (pendingUmamiCalls.length === 0) return;
+  if (pendingUmamiCalls.length === 0 || accountRestoreHold) return;
   if (typeof window === 'undefined' || !window.umami) return;
   installCollectorFetchGate();
   const calls = pendingUmamiCalls.splice(0, pendingUmamiCalls.length);
@@ -708,6 +772,18 @@ function flushPendingUmamiCalls(): void {
 
 function loadUmamiScript(): void {
   if (umamiLoadStarted || typeof document === 'undefined') return;
+  if (accountRestoreGateEnabled && !accountRestoreGateOpen) {
+    umamiLoadDeferred = true;
+    startAccountRestoreCap();
+    return;
+  }
+  if (isAnalyticsOptedOut()) {
+    // The choice arrived while the load was waiting: keep the tracker off, and
+    // let a later opt-in schedule the load again.
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    umamiLoadScheduled = false;
+    return;
+  }
   installCollectorFetchGate();
   const existing = document.querySelector<HTMLScriptElement>(`script[src="${UMAMI_SCRIPT_SRC}"]`);
   if (existing) {
@@ -792,8 +868,155 @@ function isAnalyticsBuildEnabled(): boolean {
   return typeof import.meta.env === 'undefined' || import.meta.env.VITE_ANALYTICS_ENABLED !== 'false';
 }
 
-export function initAnalytics(): void {
+// ---------------------------------------------------------------------------
+// Account restore gate. On a device that has never stored the opt-out, a
+// signed-in account's choice arrives with its cloud preferences, after the
+// page has started. The dashboard asks initAnalytics to hold the tracker until
+// the visitor is known to be signed out, or the signed-in account's restore
+// has succeeded, so a restored opt-out applies before anything is sent. A
+// restore that fails or never reports back keeps a signed-in account's
+// tracking off (its choice is unknown) and drops queued events; sign-out, a
+// later successful restore or a choice made on this device releases it. The
+// cap only opens the gate when auth itself never resolves.
+// ---------------------------------------------------------------------------
+
+const ACCOUNT_RESTORE_MAX_WAIT_MS = 20_000;
+let accountRestoreGateEnabled = false;
+let accountRestoreGateOpen = false;
+let accountRestoreUserId: string | null = null;
+let umamiLoadDeferred = false;
+let accountRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+const accountRestoreWaiters: Array<() => void> = [];
+// After the gate opens, an account that signs in on the same page holds sends
+// until its own restore settles. `accountRestoreSettledUserId` is the account
+// (null: signed out) whose choice is already in local storage.
+let accountRestoreHold = false;
+let accountRestoreSettledUserId: string | null = null;
+
+/** True while a newly signed-in account's opt-out may still be arriving. */
+export function isAnalyticsHeldForAccountRestore(): boolean {
+  return accountRestoreHold;
+}
+
+function onAccountRestoreCap(): void {
+  accountRestoreTimer = null;
+  if (!accountRestoreGateOpen && accountRestoreUserId === null) {
+    // Auth never reported a signed-in account: no account choice to wait for.
+    openAccountRestoreGate();
+    return;
+  }
+  // A signed-in account whose choice has not arrived: keep tracking off.
+  dropQueuedEvents();
+}
+
+/**
+ * Drop events queued while an account's choice is unknown. The latest identity
+ * snapshot stays queued: it leaves only once a release allows sending, and a
+ * release into an opt-out drops it too.
+ */
+function dropQueuedEvents(): void {
+  for (let index = pendingUmamiCalls.length - 1; index >= 0; index -= 1) {
+    if (pendingUmamiCalls[index]?.kind !== 'identify') pendingUmamiCalls.splice(index, 1);
+  }
+}
+
+function startAccountRestoreCap(): void {
+  if (accountRestoreTimer === null) {
+    accountRestoreTimer = setTimeout(onAccountRestoreCap, ACCOUNT_RESTORE_MAX_WAIT_MS);
+  }
+}
+
+function releaseAccountRestoreHold(): void {
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreSettledUserId = accountRestoreUserId;
+  if (!accountRestoreHold) return;
+  accountRestoreHold = false;
+  if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
+  else flushPendingUmamiCalls();
+}
+
+/**
+ * Resolves once the account-restore gate opens (at once when no gate is set),
+ * so other analytics vendors start no earlier than Umami does.
+ */
+export function whenAccountRestoreSettled(): Promise<void> {
+  if (!accountRestoreGateEnabled || accountRestoreGateOpen) return Promise.resolve();
+  startAccountRestoreCap();
+  return new Promise((resolve) => { accountRestoreWaiters.push(resolve); });
+}
+
+function openAccountRestoreGate(): void {
+  if (accountRestoreGateOpen) return;
+  accountRestoreGateOpen = true;
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreSettledUserId = accountRestoreUserId;
+  for (const resolve of accountRestoreWaiters.splice(0)) resolve();
+  if (umamiLoadDeferred) {
+    umamiLoadDeferred = false;
+    // Same path as initAnalytics: never reach the collector fetch gate inline.
+    scheduleAfterFirstPaint(loadUmamiScript, 0);
+  }
+}
+
+function onAccountRestoreAuth(state: AuthSession): void {
+  if (!accountRestoreGateEnabled || state.isPending) return;
+  const userId = state.user?.id ?? null;
+  if (accountRestoreGateOpen && userId === accountRestoreUserId) return;
+  // Leaving an account whose choice never reached this device: what it queued
+  // (its identity included) must not go out under the next state.
+  if (
+    userId !== accountRestoreUserId
+    && accountRestoreUserId !== null
+    && accountRestoreUserId !== accountRestoreSettledUserId
+  ) {
+    pendingUmamiCalls.length = 0;
+  }
+  accountRestoreUserId = userId;
+  if (!accountRestoreGateOpen) {
+    if (userId === null) openAccountRestoreGate();
+    return;
+  }
+  if (userId === null || userId === accountRestoreSettledUserId) {
+    // Signed out, or back to an account whose choice is already here.
+    releaseAccountRestoreHold();
+    return;
+  }
+  accountRestoreHold = true;
+  startAccountRestoreCap();
+}
+
+function onAccountRestoreFinished(event: Event): void {
+  const detail = (event as CustomEvent<{ accountId?: string; outcome?: string }>).detail;
+  const accountId = detail?.accountId;
+  if (!accountId || accountId !== accountRestoreUserId) return;
+  if (detail?.outcome === 'error') {
+    // The account's choice may not have reached this device. Stay held.
+    dropQueuedEvents();
+    return;
+  }
+  settleAccountRestore();
+}
+
+/** The current account's choice is on this device: open the gate or end the hold. */
+function settleAccountRestore(): void {
+  if (accountRestoreGateEnabled && !accountRestoreGateOpen) openAccountRestoreGate();
+  else releaseAccountRestoreHold();
+}
+
+export function initAnalytics(options: { waitForAccountRestore?: boolean } = {}): void {
   if (!isAnalyticsBuildEnabled()) return;
+  if (options.waitForAccountRestore && !accountRestoreGateEnabled && !accountRestoreGateOpen) {
+    accountRestoreGateEnabled = true;
+  }
+  if (isAnalyticsOptedOut()) {
+    // Keep a flag synced from another device effective for Umami's own check.
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    return;
+  }
+  // An explicit opt-in (from another device too) lifts our earlier Umami flag.
+  if (safeStorageGet(ANALYTICS_OPT_OUT_KEY) === '0') safeStorageRemove(UMAMI_DISABLED_KEY);
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;
   umamiLoadScheduled = true;
   scheduleAfterFirstPaint(loadUmamiScript, 3000);
@@ -855,7 +1078,12 @@ export function initAuthAnalytics(): void {
   if (_unsubAuth) return;
   registerSignInEscapeFunnel({ shown: trackSignUpEscapeShown, clicked: trackSignUpEscapeClicked });
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onAccountRestoreFinished);
+    window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, onCloudPrefsApplied);
+  }
   _unsubAuth = subscribeAuthState((state) => {
+    onAccountRestoreAuth(state);
     const prevUserId = _lastAuth?.user?.id ?? null;
     const nextUserId = state.user?.id ?? null;
     if (prevUserId !== nextUserId) {
@@ -897,6 +1125,10 @@ export function initAuthAnalytics(): void {
 
 /** Tear down auth + billing listeners. Symmetric with initAuthAnalytics(). */
 export function destroyAuthAnalytics(): void {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onAccountRestoreFinished);
+    window.removeEventListener(CLOUD_PREFS_APPLIED_EVENT, onCloudPrefsApplied);
+  }
   _unsubAuth?.();
   _unsubBilling?.();
   _unsubAuth = null;
@@ -1227,6 +1459,15 @@ export function resetAnalyticsForTesting(): void {
   umamiLoadScheduled = false;
   umamiLoadStarted = false;
   umamiLoadAttempts = 0;
+  accountRestoreGateEnabled = false;
+  accountRestoreGateOpen = false;
+  accountRestoreUserId = null;
+  umamiLoadDeferred = false;
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreWaiters.length = 0;
+  accountRestoreHold = false;
+  accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
   layoutCustomizationsSent.clear();
