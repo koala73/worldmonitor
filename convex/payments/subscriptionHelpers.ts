@@ -944,9 +944,9 @@ export function passCoverageFromPayments(
   const live = [...charges].filter(([paymentId, charge]) =>
     !disputeLost.has(paymentId)
     && !fullyRefunded.has(paymentId)
-    // Same 1% tolerance as classifyRefundAlert: a refund within rounding of
-    // the charge is a full refund.
-    && !((refunded.get(paymentId) ?? 0) >= charge.amount * 0.99 && charge.amount > 0));
+    // Otherwise only refunds adding up to the whole charge, in minor units,
+    // revoke: a partial refund leaves part of the pass paid for.
+    && !((refunded.get(paymentId) ?? 0) >= charge.amount && charge.amount > 0));
   live.sort(([, a], [, b]) => a.paidAt - b.paidAt);
   for (const [, charge] of live) {
     const pass = PRODUCT_CATALOG[charge.planKey]!.pass!;
@@ -963,6 +963,11 @@ async function passCandidatesAt(
   userId: string,
   at: number,
 ): Promise<Array<{ planKey: string; currentPeriodEnd: number }>> {
+  return passCoverageFromPayments(await passPaymentRows(ctx, userId), at);
+}
+
+/** A user's pass charges and the refunds and disputes recorded against them. */
+async function passPaymentRows(ctx: QueryCtx, userId: string): Promise<Array<Doc<"paymentEvents">>> {
   // Every pass payment, not a recent window: passes stack from the end of the
   // ones before them, so a pass bought long ago can still push today's end
   // out. Only pass rows are read (charges carry the pass plan key, see
@@ -983,7 +988,7 @@ async function passCandidatesAt(
       .collect();
     rows.push(...related.filter((row) => row.userId === userId));
   }
-  return passCoverageFromPayments(rows, at);
+  return rows;
 }
 
 /**
@@ -2887,7 +2892,7 @@ async function applyPassPaymentEvent(
       .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", data.payment_id)).collect();
     if (!charges.some((row) => row.type === "charge" && passPlanForPayment(row))) return false;
     await recomputeEntitlementFromAllSubs(ctx, userId, eventTimestamp);
-    await bookPassExpiryReminders(ctx, userId, data.customer?.email);
+    await bookPassExpiryReminders(ctx, userId);
     return true;
   }
   if (eventType !== "payment.succeeded") return false;
@@ -2914,7 +2919,7 @@ async function applyPassPaymentEvent(
   const grantsPlanKey = PRODUCT_CATALOG[planKey]!.pass!.grantsPlanKey;
   const accessUntil = coverage.find((c) => c.planKey === grantsPlanKey)?.currentPeriodEnd;
   if (accessUntil === undefined) return true;
-  const userEmail = await passRecipientEmail(ctx, userId, data, eventTimestamp);
+  const { email: userEmail } = await passRecipientEmail(ctx, userId, data, eventTimestamp);
   await ctx.scheduler.runAfter(0, internal.payments.passEmails.sendPassPurchaseEmails, {
     userId,
     ...(userEmail ? { userEmail } : {}),
@@ -2924,7 +2929,7 @@ async function applyPassPaymentEvent(
     currency: data.currency ?? "USD",
     accessUntil,
   });
-  await bookPassExpiryReminders(ctx, userId, userEmail);
+  await bookPassExpiryReminders(ctx, userId);
   return true;
 }
 
@@ -2940,7 +2945,7 @@ async function freshestLoginEmail(
   metadata: Record<string, string> | undefined,
   eventTimestamp: number,
   logRef: string,
-): Promise<{ loginEmail: string; userRow: Doc<"users"> | null }> {
+): Promise<{ loginEmail: string; verifiedAt: number; userRow: Doc<"users"> | null }> {
   const signedLoginEmail = await resolveSignedCheckoutLoginEmail(userId, metadata, eventTimestamp, logRef);
   const userRow = await ctx.db
     .query("users")
@@ -2952,22 +2957,28 @@ async function freshestLoginEmail(
     userRowEmail.length > 0 &&
     signedLoginEmail !== null &&
     userRow.lastSeenAt > signedLoginEmail.issuedAt;
-  const loginEmail =
-    signedLoginEmail !== null && !userRowIsFresher
-      ? signedLoginEmail.email
-      : userRowEmail;
-  return { loginEmail, userRow };
+  const useSigned = signedLoginEmail !== null && !userRowIsFresher;
+  const loginEmail = useSigned ? signedLoginEmail.email : userRowEmail;
+  // When the address was last confirmed against Clerk, so a later reader can
+  // tell whether the users row has been refreshed since.
+  const verifiedAt = useSigned ? signedLoginEmail.issuedAt : userRowEmail ? userRow!.lastSeenAt : 0;
+  return { loginEmail, verifiedAt, userRow };
 }
 
-/** Where the pass purchase email goes: the login email, else the checkout email. */
+/**
+ * Where a pass email goes: the login email, else the checkout email, with the
+ * time it was confirmed (0 for the checkout email, which never was).
+ */
 async function passRecipientEmail(
   ctx: MutationCtx,
   userId: string,
   data: DodoPaymentData,
   eventTimestamp: number,
-): Promise<string> {
-  const { loginEmail } = await freshestLoginEmail(ctx, userId, data.metadata, eventTimestamp, data.payment_id);
-  return loginEmail || (data.customer?.email ?? "").trim();
+): Promise<{ email: string; verifiedAt: number }> {
+  const { loginEmail, verifiedAt } = await freshestLoginEmail(ctx, userId, data.metadata, eventTimestamp, data.payment_id);
+  return loginEmail
+    ? { email: loginEmail, verifiedAt }
+    : { email: (data.customer?.email ?? "").trim(), verifiedAt: 0 };
 }
 
 /**
@@ -2980,21 +2991,33 @@ async function passRecipientEmail(
 async function bookPassExpiryReminders(
   ctx: MutationCtx,
   userId: string,
-  fallbackEmail: string | null | undefined,
 ): Promise<void> {
-  // The reminder resolves its recipient when it sends (passReminderState);
-  // this address is only used when the account has none by then.
-  const userRow = await ctx.db.query("users")
-    .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
-  const userEmail = (userRow?.email ?? "").trim() || (fallbackEmail ?? "").trim();
+  // The most recently confirmed address any pass purchase carried, each
+  // resolved as at its purchase, so a refund or dispute rebooking never falls
+  // back to an older users-row address. passReminderState swaps it for the
+  // users row only when that row was confirmed later.
+  const rows = await passPaymentRows(ctx, userId);
+  const purchases = new Map<string, Doc<"paymentEvents">>();
+  for (const row of rows) {
+    if (row.type === "charge" && row.status === "succeeded" && passPlanForPayment(row) && !purchases.has(row.dodoPaymentId)) {
+      purchases.set(row.dodoPaymentId, row);
+    }
+  }
+  let userEmail = "";
+  let verifiedAt = -1;
+  for (const purchase of purchases.values()) {
+    const candidate = await passRecipientEmail(ctx, userId, purchase.rawPayload as DodoPaymentData, purchase.occurredAt);
+    if (candidate.email && candidate.verifiedAt > verifiedAt) ({ email: userEmail, verifiedAt } = candidate);
+  }
   if (!userEmail) return;
   const now = Date.now();
-  for (const pass of await passCandidatesAt(ctx, userId, now)) {
+  for (const pass of passCoverageFromPayments(rows, now)) {
     // A refund can pull the end inside the lead time; remind right away then.
     const remindAt = Math.max(pass.currentPeriodEnd - PASS_EXPIRY_REMINDER_LEAD_MS, now);
     await ctx.scheduler.runAt(remindAt, internal.payments.passEmails.sendPassExpiryReminder, {
       userId,
       userEmail,
+      emailVerifiedAt: verifiedAt,
       grantsPlanKey: pass.planKey,
       accessUntil: pass.currentPeriodEnd,
     });
@@ -3169,7 +3192,7 @@ export async function handleDisputeEvent(
 
     await recomputeEntitlementFromAllSubs(ctx, userId, eventTimestamp);
     if (!subscriptionId && !deletion && payments.some((row) => row.type === "charge" && passPlanForPayment(row))) {
-      await bookPassExpiryReminders(ctx, userId, data.customer?.email);
+      await bookPassExpiryReminders(ctx, userId);
     }
   }
 }
