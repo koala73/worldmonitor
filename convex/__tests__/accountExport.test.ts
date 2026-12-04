@@ -17,41 +17,33 @@ const USER_A = {
   subject: "user_export_a",
   tokenIdentifier: "clerk|user_export_a",
   email: "alice.export@example.com",
+  emailVerified: true,
 };
 const USER_B = {
   subject: "user_export_b",
   tokenIdentifier: "clerk|user_export_b",
   email: "bob.other@example.com",
+  emailVerified: true,
 };
 
-let verifiedEmails = true;
+let clerkCalls = 0;
 
+// The export reads the verified email from the signed-in token. Every Clerk
+// call answers 429, the reply a shared-key quota flood produces, so a test
+// fails if the export spends a Clerk Backend API request.
 function makeT() {
   process.env.CLERK_SECRET_KEY = "sk_test_account_export";
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
-    if (url.hostname !== "api.clerk.com") {
-      return new Response(`unexpected fetch ${url}`, { status: 500 });
-    }
-    const userId = url.pathname.split("/").at(-1);
-    const identity = [USER_A, USER_B].find((user) => user.subject === userId);
-    if (!identity) return new Response("gone", { status: 404 });
-    return Response.json({
-      id: userId,
-      primary_email_address_id: "primary",
-      email_addresses: [{
-        id: "primary",
-        email_address: identity.email,
-        verification: { status: verifiedEmails ? "verified" : "unverified" },
-      }],
-    });
+    if (url.hostname === "api.clerk.com") clerkCalls += 1;
+    return new Response(`unexpected fetch ${url}`, { status: url.hostname === "api.clerk.com" ? 429 : 500 });
   });
   return convexTest(schema, modules);
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  verifiedEmails = true;
+  clerkCalls = 0;
   delete process.env.CLERK_SECRET_KEY;
 });
 
@@ -180,9 +172,9 @@ describe("self-serve account export", () => {
   test("leaves out email-keyed rows when the account email is unverified", async () => {
     const t = makeT();
     await seed(t, USER_A);
-    verifiedEmails = false;
 
-    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    const result = await t.withIdentity({ ...USER_A, emailVerified: false })
+      .action(api.accountDeletion.erase.exportOwnAccountData, {});
 
     expect(result.verifiedEmail).toBeNull();
     expect(result.tables.registrations).toBeUndefined();
@@ -204,6 +196,7 @@ describe("self-serve account export", () => {
 
     const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
 
+    expect(clerkCalls).toBe(0);
     expect(result.truncatedTables).toEqual(["userApiKeys"]);
     expect(result.notes.some((note) => note.includes("userApiKeys"))).toBe(true);
   });

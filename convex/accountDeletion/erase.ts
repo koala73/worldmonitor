@@ -506,7 +506,12 @@ export const exportOwnAccountData = action({
   }),
   handler: async (ctx): Promise<AccountExport> => {
     const userId = await requireUserId(ctx);
-    const verifiedEmail = await lookupVerifiedAccountEmail(userId);
+    // The signed-in token already proves the email, as notification channels
+    // accept. A Clerk Backend API lookup here would let any account spend the
+    // deployment's shared Clerk quota by repeating the download.
+    const identity = await ctx.auth.getUserIdentity();
+    const tokenEmail = typeof identity?.email === "string" ? identity.email.trim() : "";
+    const verifiedEmail = identity?.emailVerified === true && tokenEmail ? tokenEmail : undefined;
     const data: AccountExportTables = await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
       userId, verifiedEmail,
     });
