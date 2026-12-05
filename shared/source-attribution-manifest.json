@@ -969,6 +969,9 @@
           "path": "api/user/passkey-offer.ts"
         },
         {
+          "path": "scripts/backfill-clerk-users.mjs"
+        },
+        {
           "path": "server/auth-session.ts"
         }
       ]
@@ -23032,6 +23035,9 @@
         },
         {
           "path": "api/story.js"
+        },
+        {
+          "path": "scripts/backfill-clerk-users.mjs"
         },
         {
           "path": "scripts/build-accuracy-page.mjs"
