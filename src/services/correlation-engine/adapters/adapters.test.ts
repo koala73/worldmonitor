@@ -5,15 +5,25 @@ import type { SocialUnrestEvent } from '@/types';
 import type { SignalEvidence } from '../types';
 
 vi.mock('@/services/country-geometry', () => ({
-  matchCountryNamesInText: () => [],
-  getCountryNameByCode: (code: string) => ({ FR: 'France' })[code] ?? null,
+  matchCountryNamesInText: (text: string) => {
+    const out: string[] = [];
+    if (text.includes('France')) out.push('France');
+    if (text.includes('Nigeria')) out.push('Nigeria');
+    if (text.includes('Atlantis')) out.push('Atlantis');
+    return out;
+  },
+  getCountryNameByCode: (code: string) => ({ FR: 'France', NG: 'Nigeria' })[code] ?? null,
 }));
 vi.mock('../country-normalization', () => ({
-  normalizeToCountryCode: (country: string) => ({ France: 'FR', Nigeria: 'NG' })[country] ?? null,
+  normalizeToCountryCode: (country?: string, lat?: number, lon?: number) => {
+    if (country) return ({ France: 'FR', Nigeria: 'NG' })[country] ?? null;
+    if (lat != null && lon != null && lat > 45 && lat < 50) return 'FR';
+    return null;
+  },
 }));
 
 const { disasterAdapter } = await import('./disaster');
-const { economicAdapter } = await import('./economic');
+const { economicAdapter, matchEconomicEntity } = await import('./economic');
 const { escalationAdapter } = await import('./escalation');
 const { militaryAdapter } = await import('./military');
 const { CorrelationEngine } = await import('../engine');
@@ -124,6 +134,61 @@ describe('local correlation card text', () => {
       latestCommoditiesUpdatedAt: NOW - 60_000,
     } as unknown as AppContext);
     expect(signals.map(s => s.label)).toEqual(['OIL +3.4%']);
+  });
+
+  it('honors spot oil observation windows on priceAt so 2-day EIA daily spot quotes are not dropped', () => {
+    const twoDaysAgo = NOW - 48 * 60 * 60 * 1000;
+    const fiveDaysAgo = NOW - 5 * 24 * 60 * 60 * 1000;
+    const signals = economicAdapter.collectSignals({
+      latestCommodities: [
+        { symbol: 'CL=F', name: 'WTI Crude', display: 'OIL', price: 78.5, change: 3.4, priceBasis: 'spot', priceAt: twoDaysAgo },
+        { symbol: 'BZ=F', name: 'Brent Crude', display: 'BRENT', price: 82.0, change: 4.0, priceBasis: 'spot', priceAt: fiveDaysAgo },
+      ],
+      latestCommoditiesUpdatedAt: NOW - 60_000,
+    } as unknown as AppContext);
+    expect(signals.map(s => s.label)).toEqual(['OIL +3.4%']);
+  });
+
+  it('does not misclassify dollar-denominated sanctions or idioms as currency or semiconductor', () => {
+    expect(matchEconomicEntity('US imposes multi-billion dollar sanctions on shipping')).toBe('sanctions');
+    expect(matchEconomicEntity('EU approves 50-million euro tariff retaliation')).toBe('trade');
+    expect(matchEconomicEntity('Bargaining chips in tariff talks')).toBe('trade');
+    expect(matchEconomicEntity('Yuan weakens on tariff threat')).toBe('currency');
+    expect(matchEconomicEntity('US tightens AI chip export curbs')).toBe('semiconductor');
+  });
+
+  it('keeps disaster infra outages when only a GDELT unrest mention exists in that country', () => {
+    const signals = disasterAdapter.collectSignals({
+      intelligenceCache: {
+        earthquakes: [],
+        protests: {
+          events: [
+            unrest({ id: 'gdelt-ng', country: 'Nigeria', sourceType: 'gdelt', lat: 6.52, lon: 3.38 }),
+            unrest({ id: 'old-verified-fr', country: 'France', sourceType: 'acled', time: new Date(NOW - 60 * 60 * 60 * 1000) }),
+          ],
+        },
+        outages: [
+          { country: 'Nigeria', lat: 6.52, lon: 3.38, pubDate: new Date(NOW - 60_000), severity: 'major', title: 'Lagos backbone outage' },
+          { country: 'France', lat: 48.86, lon: 2.35, pubDate: new Date(NOW - 60_000), severity: 'major', title: 'Paris backbone outage' },
+        ],
+      },
+    } as unknown as AppContext);
+    expect(signals.filter(s => s.type === 'infra_outage').map(s => s.country)).toEqual(['NG', 'FR']);
+  });
+
+  it('ignores non-violent political clash headlines and falls back to coordinates when matched country text fails normalization', () => {
+    const signals = escalationAdapter.collectSignals({
+      intelligenceCache: { protests: { events: [] }, outages: [] },
+      latestClusters: [
+        { primaryTitle: 'Lawmakers clash over border bill in France', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
+        { primaryTitle: 'Armed clashes erupt in France', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
+        { primaryTitle: 'Missile strike reported near Atlantis', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000), lat: 48.86, lon: 2.35 },
+      ],
+    } as unknown as AppContext);
+    expect(signals.map(s => ({ label: s.label, country: s.country }))).toEqual([
+      { label: 'Armed clashes erupt in France', country: 'FR' },
+      { label: 'Missile strike reported near Atlantis', country: 'FR' },
+    ]);
   });
 
   it('labels unrest events with readable event types', () => {

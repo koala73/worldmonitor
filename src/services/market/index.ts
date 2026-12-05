@@ -153,7 +153,7 @@ export async function fetchMultipleStocks(
   const parsedAsOf = resp.asOf ? Date.parse(resp.asOf) : NaN;
   const liveObservedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0
     ? parsedAsOf
-    : lastLiveStockFetchedAt.get(setKey);
+    : (lastLiveStockFetchedAt.get(setKey) ?? stockBreaker.getCacheTimestamp(setKey) ?? undefined);
   const observedAt = results.length > 0
     ? (liveObservedAt ?? cached?.observedAt)
     : cached?.observedAt;
@@ -258,7 +258,7 @@ export async function fetchCommodityQuotes(
 
   if (results.length > 0) options.onBatch?.(results);
   const observedAt = results.length > 0
-    ? (liveFetchedAt ?? lastLiveCommodityFetchedAt.get(cacheKey))
+    ? (liveFetchedAt ?? lastLiveCommodityFetchedAt.get(cacheKey) ?? commodityBreaker.getCacheTimestamp(cacheKey) ?? undefined)
     : undefined;
   return { data: results, observedAt };
 }
@@ -349,6 +349,10 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
 
   if (results.length > 0) {
     lastSuccessfulCrypto = results;
+    if (lastSuccessfulCryptoUpdatedAt === 0) {
+      const cachedTs = cryptoBreaker.getCacheTimestamp();
+      if (cachedTs != null && cachedTs > 0) lastSuccessfulCryptoUpdatedAt = cachedTs;
+    }
     return results;
   }
 

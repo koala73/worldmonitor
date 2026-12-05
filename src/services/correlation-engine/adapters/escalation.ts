@@ -20,7 +20,7 @@ const UNREST_EVENT_LABELS: Record<ProtestEventType, string> = {
   civil_unrest: 'Civil unrest',
 };
 
-const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed\s+)?clash(?:es)?|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
+const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed|border|violent|deadly|police|military|street)\s+clash(?:es)?|clashes\s+(?:in|erupt|break\s+out|leave|kill)|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
 
 export const escalationAdapter: DomainAdapter = {
   domain: 'escalation',
@@ -107,19 +107,23 @@ export const escalationAdapter: DomainAdapter = {
         : 45;
 
       const matchedCountries = matchCountryNamesInText(c.primaryTitle);
-      const candidates: Array<string | undefined> = matchedCountries.length > 0 ? matchedCountries : [undefined];
       const seen = new Set<string>();
+      const resolvedCodes: string[] = [];
 
-      for (const candidate of candidates) {
-        const normalizedCountry = normalizeToCountryCode(
-          candidate,
-          candidate ? undefined : c.lat,
-          candidate ? undefined : c.lon,
-        );
+      for (const candidate of matchedCountries) {
+        const normalizedCountry = normalizeToCountryCode(candidate);
         if (!normalizedCountry) continue;
         if (seen.has(normalizedCountry)) continue;
         seen.add(normalizedCountry);
+        resolvedCodes.push(normalizedCountry);
+        if (resolvedCodes.length >= 3) break;
+      }
+      if (resolvedCodes.length === 0) {
+        const byCoords = normalizeToCountryCode(undefined, c.lat, c.lon);
+        if (byCoords) resolvedCodes.push(byCoords);
+      }
 
+      for (const normalizedCountry of resolvedCodes) {
         signals.push({
           type: 'news_severity',
           source: 'analysis-core',
@@ -131,7 +135,6 @@ export const escalationAdapter: DomainAdapter = {
           label: c.primaryTitle,
           rawData: c,
         });
-        if (seen.size >= 3) break;
       }
     }
 

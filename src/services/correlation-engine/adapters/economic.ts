@@ -3,6 +3,7 @@ import type { AppContext } from '@/app/app-context';
 import type { DomainAdapter, SignalEvidence } from '../types';
 import { matchCountryNamesInText } from '@/services/country-geometry';
 import { normalizeToCountryCode } from '../country-normalization';
+import { oilTapeMaxAgeMs } from '../../../../shared/oil-price-observation';
 
 const WEIGHTS: Record<string, number> = {
   market_move: 0.35,
@@ -63,8 +64,8 @@ const MARKET_SYMBOL_ENTITY: Record<string, string> = {
 
 const ECONOMIC_ENTITY_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ['oil', /\b(oil\s+prices?|crude|brent|wti|opec|oils?|petroleum|gasoline|heating\s+oil)\b/i],
-  ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|\bgas\b)\b/i],
-  ['semiconductor', /\b(semiconductors?|chip\s+bans?|chipmakers?|chips?|tsmc|nvidia|asml)\b/i],
+  ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|gas)\b/i],
+  ['semiconductor', /\b(semiconductors?|microchips?|chipmakers?|chip\s+(?:bans?|exports?|shortages?|wars?|curbs?|controls?)|(?:ai|computer|memory|silicon)\s+chips?|tsmc|nvidia|asml)\b/i],
   ['gold', /\b(gold|bullion)\b/i],
   ['silver', /\bsilver\b/i],
   ['copper', /\bcopper\b/i],
@@ -72,10 +73,10 @@ const ECONOMIC_ENTITY_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['energy', /\b(energy|coal|uranium|lithium)\b/i],
   ['commodity', /\b(commodit(?:y|ies)|cocoa|coffee|sugar|cotton|platinum|palladium|aluminum)\b/i],
-  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
+  ['currency', /\b(currenc(?:y|ies)|fx|forex|exchange\s+rates?|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?|(?:us\s+|strong\s+|weak\s+)?(?:dollar|euro)\s+(?:index|falls?|rises?|surges?|plunges?|slides?|weakens?|strengthens?|hegemony|dominance|reserves?)|yuan|renminbi|yen|ruble)\b/i],
   ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
   ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
-  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
+  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|trade)\b/i],
   ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
 ];
 
@@ -119,7 +120,10 @@ export const economicAdapter: DomainAdapter = {
         const quoteObservedAt = typeof m.priceAt === 'number' && Number.isFinite(m.priceAt) && m.priceAt > 0
           ? m.priceAt
           : observedAt;
-        if (now - quoteObservedAt > windowMs) continue;
+        const quoteMaxAgeMs = m.priceBasis === 'spot' || m.priceBasis === 'futures'
+          ? Math.max(windowMs, oilTapeMaxAgeMs(m.priceBasis, now))
+          : windowMs;
+        if (now - quoteObservedAt > quoteMaxAgeMs) continue;
         seenSymbols.add(m.symbol);
         const absPct = Math.abs(m.change);
         if (absPct < SIGNIFICANT_CHANGE_PCT) continue;

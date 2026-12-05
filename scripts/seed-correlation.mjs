@@ -385,7 +385,7 @@ const UNREST_EVENT_LABELS = {
   UNREST_EVENT_TYPE_CIVIL_UNREST: 'Civil unrest',
 };
 
-const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed\s+)?clash(?:es)?|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
+const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed|border|violent|deadly|police|military|street)\s+clash(?:es)?|clashes\s+(?:in|erupt|break\s+out|leave|kill)|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
 
 export function collectEscalationSignals(protests, outages, newsClusters) {
   const signals = [];
@@ -551,8 +551,8 @@ const MARKET_SYMBOL_ENTITY = {
 
 const ECONOMIC_ENTITY_PATTERNS = [
   ['oil', /\b(oil\s+prices?|crude|brent|wti|opec|oils?|petroleum|gasoline|heating\s+oil)\b/i],
-  ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|\bgas\b)\b/i],
-  ['semiconductor', /\b(semiconductors?|chip\s+bans?|chipmakers?|chips?|tsmc|nvidia|asml)\b/i],
+  ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|gas)\b/i],
+  ['semiconductor', /\b(semiconductors?|microchips?|chipmakers?|chip\s+(?:bans?|exports?|shortages?|wars?|curbs?|controls?)|(?:ai|computer|memory|silicon)\s+chips?|tsmc|nvidia|asml)\b/i],
   ['gold', /\b(gold|bullion)\b/i],
   ['silver', /\bsilver\b/i],
   ['copper', /\bcopper\b/i],
@@ -560,10 +560,10 @@ const ECONOMIC_ENTITY_PATTERNS = [
   ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['energy', /\b(energy|coal|uranium|lithium)\b/i],
   ['commodity', /\b(commodit(?:y|ies)|cocoa|coffee|sugar|cotton|platinum|palladium|aluminum)\b/i],
-  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
+  ['currency', /\b(currenc(?:y|ies)|fx|forex|exchange\s+rates?|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?|(?:us\s+|strong\s+|weak\s+)?(?:dollar|euro)\s+(?:index|falls?|rises?|surges?|plunges?|slides?|weakens?|strengthens?|hegemony|dominance|reserves?)|yuan|renminbi|yen|ruble)\b/i],
   ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
   ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
-  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
+  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|trade)\b/i],
   ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
 ];
 
@@ -684,7 +684,7 @@ export function generateEconomicTitle(cluster, entityKey) {
 }
 
 // ── Adapter: Disaster ───────────────────────────────────────
-function collectDisasterSignals(earthquakes, outages, protests) {
+export function collectDisasterSignals(earthquakes, outages, protests) {
   const signals = [];
   const now = Date.now();
   const windowMs = 96 * 60 * 60 * 1000;
@@ -708,22 +708,25 @@ function collectDisasterSignals(earthquakes, outages, protests) {
     });
   }
 
+  const conflictWindowMs = 48 * 60 * 60 * 1000;
   const conflictCountries = new Set(
     (protests ?? [])
+      .filter(p => p.sourceType !== 'UNREST_SOURCE_TYPE_GDELT')
       .filter(p => {
         const ts = typeof p.occurredAt === 'number' ? p.occurredAt : (p.occurredAt ? new Date(p.occurredAt).getTime() : now);
-        return (now - ts) <= windowMs;
+        return (now - ts) <= conflictWindowMs;
       })
-      .map(p => p.country)
+      .map(p => normalizeToCode(p.country, p.location?.latitude ?? p.lat, p.location?.longitude ?? p.lon))
       .filter(Boolean),
   );
 
   for (const o of outages) {
     const ts = typeof o.detectedAt === 'number' ? o.detectedAt : (o.detectedAt ? new Date(o.detectedAt).getTime() : now);
     if (now - ts > windowMs) continue;
-    if (o.country && conflictCountries.has(o.country)) continue;
     const oLat = o.location?.latitude ?? o.lat;
     const oLon = o.location?.longitude ?? o.lon;
+    const oCountry = normalizeToCode(o.country, oLat, oLon);
+    if (oCountry && conflictCountries.has(oCountry)) continue;
     if (!Number.isFinite(oLat) || !Number.isFinite(oLon) || (oLat === 0 && oLon === 0)) continue;
     const severityMap = { OUTAGE_SEVERITY_TOTAL: 90, OUTAGE_SEVERITY_MAJOR: 70, OUTAGE_SEVERITY_PARTIAL: 40, total: 90, major: 70, partial: 40 };
     signals.push({
@@ -732,7 +735,7 @@ function collectDisasterSignals(earthquakes, outages, protests) {
       severity: severityMap[o.severity] ?? 30,
       lat: oLat,
       lon: oLon,
-      country: o.country,
+      country: oCountry ?? o.country,
       timestamp: ts,
       label: `Infra outage: ${o.title || ''}`,
     });

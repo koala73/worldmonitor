@@ -2,12 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clusterByEntity,
+  collectDisasterSignals,
   collectEconomicSignals,
   collectEscalationSignals,
   generateDisasterTitle,
   generateEconomicTitle,
   generateEscalationTitle,
   generateMilitaryTitle,
+  matchEconomicEntity,
 } from '../scripts/seed-correlation.mjs';
 
 const now = Date.now();
@@ -68,8 +70,34 @@ describe('seeded correlation card text', () => {
         threat: { level: 'medium' },
         lastUpdated: now - 60_000,
       },
+      {
+        primaryTitle: 'Lawmakers clash over budget bill in France',
+        threat: { level: 'high' },
+        lastUpdated: now - 60_000,
+        countryCodes: ['FR'],
+      },
     ]);
     assert.deepEqual(signals.map(s => s.country), ['RU', 'IR', 'LB']);
+  });
+
+  it('keeps disaster infra outages when only a GDELT unrest mention exists, while excluding recent verified conflict', () => {
+    const signals = collectDisasterSignals(
+      [],
+      [
+        { country: 'Nigeria', detectedAt: now - 60_000, severity: 'OUTAGE_SEVERITY_MAJOR', title: 'Lagos fiber cut', location: { latitude: 6.52, longitude: 3.38 } },
+        { country: 'France', detectedAt: now - 60_000, severity: 'OUTAGE_SEVERITY_MAJOR', title: 'Paris outage', location: { latitude: 48.86, longitude: 2.35 } },
+      ],
+      [gdeltMention, verifiedProtest],
+    );
+    assert.deepEqual(signals.filter(s => s.type === 'infra_outage').map(s => s.country), ['NG']);
+  });
+
+  it('does not misclassify dollar-denominated sanctions or idioms as currency or semiconductor', () => {
+    assert.equal(matchEconomicEntity('US imposes multi-billion dollar sanctions on shipping'), 'sanctions');
+    assert.equal(matchEconomicEntity('EU approves 50-million euro tariff retaliation'), 'trade');
+    assert.equal(matchEconomicEntity('Bargaining chips in tariff talks'), 'trade');
+    assert.equal(matchEconomicEntity('Yuan weakens on tariff threat'), 'currency');
+    assert.equal(matchEconomicEntity('US tightens AI chip export curbs'), 'semiconductor');
   });
 
   it('clusters ticker-only commodity quotes with plural sanctions/oil headlines', () => {

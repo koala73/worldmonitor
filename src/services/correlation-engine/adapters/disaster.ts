@@ -46,14 +46,17 @@ export const disasterAdapter: DomainAdapter = {
       });
     }
 
-    // Infrastructure outages — exclude outages in countries with active conflict
-    // events (those are already captured by the escalation adapter to avoid
-    // inflating correlation scores with duplicate signals)
+    // Infrastructure outages — exclude outages in countries with verified active
+    // conflict events within Escalation's 48h window so conflict shutdowns are not
+    // double-counted, without letting routine GDELT media mentions suppress
+    // earthquake/disaster outages.
+    const conflictWindowMs = 48 * 60 * 60 * 1000;
     const conflictCountries = new Set(
       (cache.protests?.events ?? [])
+        .filter(p => p.sourceType !== 'gdelt')
         .filter(p => {
           const age = now - (p.time?.getTime?.() ?? now);
-          return age <= windowMs;
+          return age <= conflictWindowMs;
         })
         .map(p => normalizeToCountryCode(p.country, p.lat, p.lon))
         .filter((code): code is string => !!code),
