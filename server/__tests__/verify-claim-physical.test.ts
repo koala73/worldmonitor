@@ -4666,5 +4666,34 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     const bombingAviObs = bombingWithCancelledFlights.observations.find((o) => o.modality === 'aviation');
     expect(bombingAviObs?.state).toBe('blind');
     expect(bombingAviObs?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+
+    // 14. Seventh review round invariant:
+    // - Kinetic claims mentioning internet down/outage keep kinetic_strike modality set and cannot corroborate off BGP outage alone
+    const kineticWithInternetOutage = await runVerifyClaimPhysical(
+      { claim: 'Explosions in Tehran, internet down in Iran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 60_000,
+            outages: [
+              { id: 'ir-net-kinetic', title: 'Iran nationwide outage', country: 'IR', outageType: 'NATIONWIDE', severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: T0 - 120_000 },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(kineticWithInternetOutage.verdictTrace.claimCategory).toBe('kinetic_strike');
+    expect(kineticWithInternetOutage.physicalState).toBe('sensors-blind');
+    expect(kineticWithInternetOutage.observations.some((o) => o.modality === 'outage')).toBe(false);
+    expect(kineticWithInternetOutage.observations.some((o) => o.modality === 'thermal')).toBe(true);
   });
 });

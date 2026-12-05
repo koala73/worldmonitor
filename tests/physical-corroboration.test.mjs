@@ -737,6 +737,11 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Drone attack near airport halts departures'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('Strike at JFK airport left flights cancelled'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('Pilots strike at JFK airport left flights cancelled'), 'airspace_closure');
+    assert.equal(classifyClaimCategory('Explosions in Tehran, internet down in Iran'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Airstrike on refinery; internet outage reported across Iran'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Strikes hit Tehran, internet outage reported across Iran'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Power outage strikes Tehran substation'), 'infra_outage');
+    assert.equal(classifyClaimCategory('Major grid outage strikes Kyiv region'), 'infra_outage');
     assert.equal(classifyClaimCategory('Refinery fire reported at Abadan'), 'fire_industrial');
     assert.equal(classifyClaimCategory('Oil tanker attacked near Bab el-Mandeb'), 'maritime_incident');
     assert.equal(classifyClaimCategory('Tanker burning near Suez'), 'maritime_incident');
