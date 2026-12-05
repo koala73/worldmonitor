@@ -23,10 +23,15 @@ describe('shared/free-email-domains', () => {
 
   it('returns corporate domain only for non-free, non-reserved external domains', () => {
     assert.equal(extractCorporateEmailDomain('analyst@acme-intel.com'), 'acme-intel.com');
+    assert.equal(extractCorporateEmailDomain('analyst@testing-corp.com'), 'testing-corp.com');
     assert.equal(extractCorporateEmailDomain('USER@Sub.DefenseCorp.co.uk'), 'sub.defensecorp.co.uk');
     assert.equal(extractCorporateEmailDomain('user@gmail.com'), null);
     assert.equal(extractCorporateEmailDomain('user@PROTON.ME'), null);
     assert.equal(extractCorporateEmailDomain('user@example.com'), null);
+    assert.equal(extractCorporateEmailDomain('user@dept.example.com'), null);
+    assert.equal(extractCorporateEmailDomain('user@acme.test'), null);
+    assert.equal(extractCorporateEmailDomain('user@dev.localhost'), null);
+    assert.equal(extractCorporateEmailDomain('user@corp.invalid'), null);
     assert.equal(extractCorporateEmailDomain('user@worldmonitor.app'), null);
     assert.equal(extractCorporateEmailDomain('user@finance.worldmonitor.app'), null);
     assert.equal(extractCorporateEmailDomain('user@localhost'), null);

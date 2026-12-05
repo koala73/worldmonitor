@@ -673,10 +673,40 @@ describe("admin corporate-domain expansion alert", () => {
     expect(expansion?.html).toContain("finance@acme-intel.com");
   });
 
+  test("sends exactly one expansion alert when a new 2nd user completes two checkouts before either email action runs", async () => {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    await seedActiveSub(t, {
+      userId: "user_alice",
+      subId: "sub_alice_1",
+      billingEmail: "alice@acme-intel.com",
+      loginEmail: "alice@acme-intel.com",
+    });
+
+    // Bob activates two subscriptions back-to-back before scheduled actions run.
+    await activate(t, {
+      subscription_id: "sub_bob_1",
+      customer: { customer_id: "cust_bob_1", email: "bob@acme-intel.com", name: "Bob" },
+      metadata: { wm_user_id: "user_bob" },
+    });
+    await activate(t, {
+      subscription_id: "sub_bob_2",
+      customer: { customer_id: "cust_bob_2", email: "bob@acme-intel.com", name: "Bob" },
+      metadata: { wm_user_id: "user_bob" },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const expansions = sends().filter((s) => s.subject.startsWith("[WM] Corporate Expansion:"));
+    expect(expansions).toHaveLength(1);
+    expect(expansions[0]!.subject).toBe("[WM] Corporate Expansion: 2 paid users at acme-intel.com");
+  });
+
   test("extractCorporateDomainsForExpansion filters free, disposable, reserved, and own domains", () => {
     expect(extractCorporateDomainsForExpansion("a@gmail.com", "b@outlook.com")).toEqual([]);
     expect(extractCorporateDomainsForExpansion("a@mailinator.com")).toEqual([]);
     expect(extractCorporateDomainsForExpansion("a@example.com", "b@worldmonitor.app")).toEqual([]);
+    expect(extractCorporateDomainsForExpansion("a@dept.example.com", "b@acme.test")).toEqual([]);
     expect(extractCorporateDomainsForExpansion("a@sub.worldmonitor.app")).toEqual([]);
     expect(extractCorporateDomainsForExpansion("a@Acme-Intel.com", "billing@acme-intel.com")).toEqual(["acme-intel.com"]);
     expect(extractCorporateDomainsForExpansion("a@acme-intel.com", "finance@parent-corp.io")).toEqual([

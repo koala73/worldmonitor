@@ -28963,6 +28963,7 @@ body.map-width-resizing {
   font-weight: var(--fw-strong);
   color: var(--text);
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 
 .upgrade-corporate-callout-desc {

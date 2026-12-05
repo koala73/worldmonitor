@@ -16,7 +16,7 @@ import { signDunningPortalToken } from "../lib/identitySigning";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
 import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
-import { RESERVED_EMAIL_DOMAINS } from "../../shared/free-email-domains";
+import { isReservedEmailDomain } from "../../shared/free-email-domains";
 import {
   accessEndAt,
   billingDeletionForEvent,
@@ -646,6 +646,11 @@ const sendSubscriptionEmailsArgs = {
   // email in `userEmail`. Adds the sign-in line to the welcome, a pointer
   // email to the checkout inbox, and the Billing Email row for admin.
   checkoutEmail: v.optional(v.string()),
+  // Corporate domains on which `userId` already held an active paid-through
+  // subscription before this activation (snapshotted in the activation
+  // mutation so back-to-back checkouts never hide the first expansion alert).
+  // Optional so jobs queued before this field existed still validate.
+  priorCorporateDomains: v.optional(v.array(v.string())),
   // Optional so jobs queued before this field existed still validate.
   conversion: v.optional(conversionContextValidator),
 };
@@ -759,7 +764,7 @@ export function extractCorporateDomainsForExpansion(
     if (!raw || !isCorporateDomain(raw)) continue;
     const domain = extractDomain(raw);
     if (!domain) continue;
-    if (RESERVED_EMAIL_DOMAINS.has(domain)) continue;
+    if (isReservedEmailDomain(domain)) continue;
     if (domain === OWN_DOMAIN || domain.endsWith(`.${OWN_DOMAIN}`)) continue;
     if (seen.has(domain)) continue;
     seen.add(domain);
@@ -777,14 +782,15 @@ export const scanCorporateDomainPeerPage = internalQuery({
     domain: v.string(),
     excludeUserId: v.string(),
     newSubscriptionId: v.optional(v.string()),
+    skipPriorCheck: v.optional(v.boolean()),
     asOf: v.number(),
     cursor: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
-    // On the first page, verify the buyer was not already counted as an active
-    // paid user on this corporate domain (e.g. Alice & Bob already subscribe at
-    // acme.com and Alice buys a second plan — no new seat joined the domain).
-    if (!args.cursor) {
+    // Fallback for in-flight jobs queued before `priorCorporateDomains` was
+    // snapshotted in the activation mutation: check on page 0 whether the buyer
+    // already held another active paid-through subscription on this domain.
+    if (!args.cursor && !args.skipPriorCheck) {
       const ownSubs = await ctx.db
         .query("subscriptions")
         .withIndex("by_userId", (q) => q.eq("userId", args.excludeUserId))
@@ -924,10 +930,13 @@ async function sendAdminCorporateExpansionAlerts(
   const domains = extractCorporateDomainsForExpansion(args.userEmail, args.checkoutEmail);
   if (domains.length === 0) return;
 
+  const hasPriorSnapshot = args.priorCorporateDomains !== undefined;
+  const priorSet = new Set(args.priorCorporateDomains ?? []);
   const now = Date.now();
   const asOf = typeof args.eventAt === "number" ? Math.min(now, args.eventAt) : now;
 
   for (const domain of domains) {
+    if (priorSet.has(domain)) continue;
     try {
       const peersByUserId = new Map<string, CorporateDomainPeer>();
       let cursor: string | null = null;
@@ -942,6 +951,7 @@ async function sendAdminCorporateExpansionAlerts(
           domain,
           excludeUserId: args.userId,
           newSubscriptionId: args.subscriptionId,
+          skipPriorCheck: hasPriorSnapshot,
           asOf,
           cursor,
         });

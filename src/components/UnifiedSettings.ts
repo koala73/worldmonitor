@@ -779,6 +779,7 @@ export class UnifiedSettings {
     document.body.appendChild(this.overlay);
     this.unsubscribeAuth = subscribeAuthState((state) => {
       this.handleAccountIdentityChange(state.user?.id ?? null);
+      this.replaceUpgradeSection();
     });
     // The verdict can land after Settings is built (the first read is never
     // awaited), and it changes on refresh or a premium denial.

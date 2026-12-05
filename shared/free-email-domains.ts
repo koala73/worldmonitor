@@ -29,6 +29,14 @@ export const RESERVED_EMAIL_DOMAINS: ReadonlySet<string> = new Set<string>([
   'test',
 ]);
 
+/** True when `domain` is a reserved/placeholder domain or a subdomain of one (e.g. `dept.example.com`, `acme.test`). */
+export function isReservedEmailDomain(domain: string): boolean {
+  for (const reserved of RESERVED_EMAIL_DOMAINS) {
+    if (domain === reserved || domain.endsWith(`.${reserved}`)) return true;
+  }
+  return false;
+}
+
 const OWN_DOMAIN = 'worldmonitor.app';
 
 /**
@@ -64,7 +72,7 @@ export function extractCorporateEmailDomain(email: string | null | undefined): s
     return null;
   }
   if (FREE_EMAIL_DOMAINS.has(domain)) return null;
-  if (RESERVED_EMAIL_DOMAINS.has(domain)) return null;
+  if (isReservedEmailDomain(domain)) return null;
   if (domain === OWN_DOMAIN || domain.endsWith(`.${OWN_DOMAIN}`)) return null;
   return domain;
 }

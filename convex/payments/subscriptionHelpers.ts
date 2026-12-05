@@ -30,6 +30,7 @@ import { DEV_USER_ID, isDev } from "../lib/auth";
 import { isChargedEventType, recordUnattributedEvent } from "./unattributedPayments";
 import { normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionFromCheckoutMetadata } from "../../shared/acquisition-source";
+import { extractCorporateEmailDomain } from "../../shared/free-email-domains";
 import type { ConversionContext } from "./subscriptionEmails";
 
 // Short delay on the webhook-triggered day-0 dunning send so a sibling
@@ -2016,6 +2017,40 @@ export async function handleSubscriptionActive(
           .withIndex("by_userId", (q) => q.eq("userId", referrerUserId))
           .first()
       : null;
+
+    // Snapshot whether this user already held an active paid-through
+    // subscription on any of their corporate domains BEFORE a later checkout
+    // can land while the email action is queued. Keeps rapid back-to-back
+    // checkouts by a new corporate user from suppressing the first expansion
+    // alert while still suppressing their repeat purchase.
+    const candidateCorpDomains = new Set<string>();
+    for (const addr of [recipientEmail, checkoutEmailDiffers ? email.trim() : undefined]) {
+      const domain = extractCorporateEmailDomain(addr);
+      if (domain) candidateCorpDomains.add(domain);
+    }
+    const priorCorporateDomains: string[] = [];
+    if (candidateCorpDomains.size > 0) {
+      const ownSubs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect();
+      const loginDomain = extractCorporateEmailDomain(userRow?.normalizedEmail ?? userRow?.email);
+      const matched = new Set<string>();
+      for (const sub of ownSubs) {
+        if (sub.dodoSubscriptionId === data.subscription_id) continue;
+        if (sub.status !== "active" || sub.currentPeriodEnd <= eventTimestamp) continue;
+        if (loginDomain && candidateCorpDomains.has(loginDomain)) {
+          matched.add(loginDomain);
+        }
+        const priorBilling = await resolveBillingRecipient(ctx, sub);
+        const priorBillingDomain = extractCorporateEmailDomain(priorBilling);
+        if (priorBillingDomain && candidateCorpDomains.has(priorBillingDomain)) {
+          matched.add(priorBillingDomain);
+        }
+      }
+      priorCorporateDomains.push(...matched);
+    }
+
     await ctx.scheduler.runAfter(
       0,
       internal.payments.subscriptionEmails.sendSubscriptionEmails,
@@ -2035,6 +2070,7 @@ export async function handleSubscriptionActive(
         // triggers the sign-in line in the welcome, a pointer email to the
         // checkout inbox, and the Billing Email row in the admin alert.
         checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
+        priorCorporateDomains,
         conversion: buildConversionContext({
           metadata: data.metadata,
           billingCountry: data.billing?.country,

@@ -37,10 +37,15 @@ vi.mock('@/services/desktop-runtime', async (importOriginal) => ({
   isDesktopRuntime: () => false,
 }));
 
+const authListeners = new Set<(state: AuthSession) => void>();
+
 vi.mock('@/services/auth-state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/auth-state')>()),
   getAuthState: () => session,
-  subscribeAuthState: () => () => {},
+  subscribeAuthState: (cb: (state: AuthSession) => void) => {
+    authListeners.add(cb);
+    return () => { authListeners.delete(cb); };
+  },
 }));
 
 // Entitled, and the entitlement snapshot has already resolved (non-null), so
@@ -365,5 +370,26 @@ describe('UnifiedSettings corporate-domain Pro Business & team-seat nudge', () =
     const html = await renderSettled();
     expect(html).not.toContain('<img>');
     expect(html).toContain('&lt;img&gt;');
+  });
+
+  it('redraws the corporate upgrade callout when the same signed-in user changes email while Account is open', () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('acme-intel.com');
+
+    // Same user id 'A', updated primary email to a different corporate domain.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@newcorp.io', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('newcorp.io');
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout-title')?.textContent).toBe('Using World Monitor at newcorp.io?');
+
+    // Same user id 'A', switched to a personal Gmail address -> callout removed.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@gmail.com', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')).toBeNull();
+    expect(internal.overlay.querySelector('.upgrade-to-pro-business-btn')).not.toBeNull();
   });
 });
