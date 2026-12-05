@@ -1315,7 +1315,7 @@ for (const flags of [{ autoRotate: true, enableDamping: false }]) {
   });
 }
 
-for (const gesture of ['wheel'] as readonly ('pointer' | 'wheel')[]) {
+for (const gesture of ['pointer', 'wheel'] as const) {
 test(`physical globe ${gesture} interruption fails the old Zoom and keeps later controls usable`, async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1200 });
   const host = await installNewsHost(page, false, true, false, true, true, { renderer: 'globe', map_layers: [] }, true);
@@ -1585,7 +1585,7 @@ for (const initialZoom of [4]) {
   });
 }
 
-for (const failure of ['human', 'readiness'] as readonly ('human' | 'nonhuman' | 'button' | 'readiness')[]) {
+for (const failure of ['human', 'nonhuman', 'button', 'readiness'] as const) {
   test(`renderer recovery reconciles ${failure} failure without applying pending filters`, async ({ page }, info) => {
     await page.route(/^https:\/\/(tiles\.openfreemap\.org\/styles\/|basemaps\.cartocdn\.com\/gl\/)/, route => route.fulfill({
       json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#111111' } }] },
@@ -1682,7 +1682,7 @@ for (const failure of ['human', 'readiness'] as readonly ('human' | 'nonhuman' |
 
 test.describe('globe marker gestures', () => {
   test.use({ hasTouch: true });
-  for (const gesture of ['drag'] as readonly ('wheel' | 'drag' | 'touch')[]) {
+  for (const gesture of ['wheel', 'drag', 'touch'] as const) {
     test(`globe marker ${gesture} publishes the changed camera without another view command`, async ({ page }, info) => {
       if (gesture === 'touch') await page.setViewportSize({ width: 390, height: 1200 });
       const host = await installNewsHost(page, false, true, false, true, true, { renderer: 'globe', map_layers: [] }, true);

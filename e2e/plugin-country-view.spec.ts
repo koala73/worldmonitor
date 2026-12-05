@@ -391,6 +391,37 @@ test('native queued Norway factors preserve the designed unavailable card', asyn
   expect(host.unmanaged).toEqual([]);
 });
 
+test('native queued Norway factors retain the actual dispatched host timeout', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const originalSetTimeout = window.setTimeout.bind(window);
+    const recorded: number[] = [];
+    (window as unknown as { __recordedHostTimeouts?: number[] }).__recordedHostTimeouts = recorded;
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 30_000) {
+        recorded.push(timeout);
+        return originalSetTimeout(handler, 300, ...args);
+      }
+      return originalSetTimeout(handler, timeout, ...args);
+    }) as typeof window.setTimeout;
+  });
+  const warnings: string[] = [];
+  page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
+  const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, { missing: true });
+  const frame = page.frameLocator('iframe');
+  const factors = frame.locator('[data-brief-section=factors]');
+  await expect.poll(() => host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')).toBeTruthy();
+  await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 10_000 });
+  const recordedTimeouts = await frame.locator('body').evaluate(
+    () => (window as unknown as { __recordedHostTimeouts?: number[] }).__recordedHostTimeouts ?? [],
+  );
+  expect(recordedTimeouts).toContain(30_000);
+  expect(warnings.some(message => message.includes('WorldMonitor host request timed out.'))).toBe(true);
+  await expect(factors.locator('.cdp-scorecard-pillar')).toHaveCount(0);
+  await factors.scrollIntoViewIfNeeded();
+  await evidenceScreenshot(factors, { path: info.outputPath('norway-factors-host-timeout.png') });
+  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, recordedTimeouts, observedAt: Date.now() }, null, 2));
+});
+
 for (const [phase, action] of [
   ['queued', 'switch'],
   ['active', 'close'],
