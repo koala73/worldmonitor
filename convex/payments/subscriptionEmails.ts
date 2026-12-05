@@ -776,10 +776,51 @@ export const scanCorporateDomainPeerPage = internalQuery({
   args: {
     domain: v.string(),
     excludeUserId: v.string(),
+    newSubscriptionId: v.optional(v.string()),
     asOf: v.number(),
     cursor: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
+    // On the first page, verify the buyer was not already counted as an active
+    // paid user on this corporate domain (e.g. Alice & Bob already subscribe at
+    // acme.com and Alice buys a second plan — no new seat joined the domain).
+    if (!args.cursor) {
+      const ownSubs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", args.excludeUserId))
+        .collect();
+      const ownUser = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.excludeUserId))
+        .first();
+      const ownLoginEmail = (ownUser?.normalizedEmail ?? ownUser?.email)?.trim() || "";
+      const ownLoginMatches = ownLoginEmail !== "" && extractDomain(ownLoginEmail) === args.domain;
+      let priorMatchingCount = 0;
+      for (const sub of ownSubs) {
+        if (sub.status !== "active" || sub.currentPeriodEnd <= args.asOf) continue;
+        if (args.newSubscriptionId && sub.dodoSubscriptionId === args.newSubscriptionId) continue;
+        if (ownLoginMatches) {
+          priorMatchingCount++;
+          continue;
+        }
+        const ownBilling = await resolveBillingRecipient(ctx, sub);
+        if (ownBilling && extractDomain(ownBilling) === args.domain) {
+          priorMatchingCount++;
+        }
+      }
+      const alreadyCounted = args.newSubscriptionId
+        ? priorMatchingCount >= 1
+        : priorMatchingCount >= 2;
+      if (alreadyCounted) {
+        return {
+          alreadyCounted: true,
+          peers: [] as CorporateDomainPeer[],
+          continueCursor: "",
+          isDone: true,
+        };
+      }
+    }
+
     const page = await ctx.db
       .query("subscriptions")
       .withIndex("by_status_currentPeriodEnd", (q) =>
@@ -819,6 +860,7 @@ export const scanCorporateDomainPeerPage = internalQuery({
     }
 
     return {
+      alreadyCounted: false,
       peers,
       continueCursor: page.continueCursor,
       isDone: page.isDone,
@@ -891,13 +933,23 @@ async function sendAdminCorporateExpansionAlerts(
       let cursor: string | null = null;
       let isDone = false;
       for (let pageIndex = 0; pageIndex < CORPORATE_PEER_MAX_PAGES; pageIndex++) {
-        const page: { peers: CorporateDomainPeer[]; continueCursor: string; isDone: boolean } =
-          await ctx.runQuery(internal.payments.subscriptionEmails.scanCorporateDomainPeerPage, {
-            domain,
-            excludeUserId: args.userId,
-            asOf,
-            cursor,
-          });
+        const page: {
+          alreadyCounted: boolean;
+          peers: CorporateDomainPeer[];
+          continueCursor: string;
+          isDone: boolean;
+        } = await ctx.runQuery(internal.payments.subscriptionEmails.scanCorporateDomainPeerPage, {
+          domain,
+          excludeUserId: args.userId,
+          newSubscriptionId: args.subscriptionId,
+          asOf,
+          cursor,
+        });
+        if (page.alreadyCounted) {
+          peersByUserId.clear();
+          isDone = true;
+          break;
+        }
         for (const peer of page.peers) {
           if (!peersByUserId.has(peer.userId)) peersByUserId.set(peer.userId, peer);
         }

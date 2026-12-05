@@ -519,6 +519,64 @@ describe("admin corporate-domain expansion alert", () => {
     expect(sends().find((s) => s.subject.startsWith("[WM] Corporate Expansion:"))).toBeUndefined();
   });
 
+  test("does not re-alert when an existing multi-seat domain member buys a second subscription", async () => {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    // Alice and Bob are both already active paid users at acme-intel.com.
+    await seedActiveSub(t, {
+      userId: "user_alice",
+      subId: "sub_alice_1",
+      billingEmail: "alice@acme-intel.com",
+      loginEmail: "alice@acme-intel.com",
+    });
+    await seedActiveSub(t, {
+      userId: "user_bob",
+      subId: "sub_bob_1",
+      billingEmail: "bob@acme-intel.com",
+      loginEmail: "bob@acme-intel.com",
+    });
+
+    // Alice buys another plan — paid user count at acme-intel.com is still 2.
+    await activate(t, {
+      subscription_id: "sub_alice_2",
+      customer: { customer_id: "cust_alice_2", email: "alice@acme-intel.com", name: "Alice" },
+      metadata: { wm_user_id: "user_alice" },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(sends().find((s) => s.subject.startsWith("[WM] Corporate Expansion:"))).toBeUndefined();
+  });
+
+  test("still alerts when a user with only a personal-domain sub buys a new sub billed to a corporate domain with a peer", async () => {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    await seedActiveSub(t, {
+      userId: "user_bob",
+      subId: "sub_bob_1",
+      billingEmail: "bob@acme-intel.com",
+      loginEmail: "bob@acme-intel.com",
+    });
+    // Alice previously paid only under a personal Gmail address.
+    await seedActiveSub(t, {
+      userId: "user_alice",
+      subId: "sub_alice_personal",
+      billingEmail: "alice@gmail.com",
+      loginEmail: "alice@gmail.com",
+    });
+
+    await activate(t, {
+      subscription_id: "sub_alice_corp",
+      customer: { customer_id: "cust_alice_corp", email: "finance@acme-intel.com", name: "Alice" },
+      metadata: { wm_user_id: "user_alice" },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const expansion = sends().find((s) => s.subject.startsWith("[WM] Corporate Expansion:"));
+    expect(expansion?.subject).toBe("[WM] Corporate Expansion: 2 paid users at acme-intel.com");
+  });
+
   test("does not alert for free/consumer email domains or worldmonitor.app", async () => {
     const sends = mockResend();
     const t = convexTest(schema, modules);
