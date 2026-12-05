@@ -147,6 +147,14 @@ describe('weather alert title', () => {
     );
   });
 
+  it('keeps the casing of a headline fallback, which carries the area name', () => {
+    const title = policy.weatherAlertNotifyTitle({
+      source: 'eccc', event: 'CAP Alert', headline: 'Wind — Banff National Park', severity: 'Severe',
+      areaDesc: 'Banff, AB', countryCode: 'CA', expires: '',
+    }, NOW);
+    assert.equal(title, 'Severe wind — Banff National Park warning: Banff, AB, Canada');
+  });
+
   it('rebuilds a literal "CAP Alert" title from the area and country', () => {
     const title = policy.weatherAlertNotifyTitle({
       source: 'swic', event: 'CAP Alert', headline: 'CAP Alert', severity: 'Severe',

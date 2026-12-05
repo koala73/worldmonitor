@@ -186,8 +186,11 @@ function weatherAlertNotifyTitle(alert, now = Date.now()) {
   const severityWord = WEATHER_SEVERITY_WORD[alert?.severity] || '';
   // WMO SWIC event names are title case ("Snow and Ice red", "Coastal Event").
   // Mid-sentence, "Extreme snow and Ice" reads as a typo, so the capitalised
-  // words after the first are lowercased; acronyms such as "UV" are kept.
-  const label = event.split(' ').map((word, i) => (i > 0 && /^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word)).join(' ');
+  // words after the first are lowercased; acronyms such as "UV" are kept. A
+  // headline fallback ("event — area") keeps its casing: it names places.
+  const label = event === alert?.event
+    ? event.split(' ').map((word, i) => (i > 0 && /^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word)).join(' ')
+    : event;
   const hazard = label
     ? (/\b(warning|watch|advisory|alert|statement)\b/i.test(label) ? label : `${label} warning`)
     : 'Weather warning';
