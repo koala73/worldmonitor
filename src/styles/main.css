@@ -31668,7 +31668,8 @@ body.map-width-resizing {
   border-color: var(--settings-accent);
 }
 
-.us-notif-input-error {
+/* Matches the :focus rule's specificity so the field stays red while it is corrected. */
+.us-notif-url-input.us-notif-input-error {
   border-color: var(--settings-red);
 }
 

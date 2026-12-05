@@ -236,7 +236,13 @@ describe('notification settings channel URL inputs (#11861)', () => {
     expect(actions.style.minWidth).toMatch(/^0(px)?$/);
   });
 
-  it('marks a rejected URL with a visible error border', () => {
-    expect(cssRuleBody('.us-notif-input-error')).toMatch(/border-color:\s*var\(--settings-red\);/);
+  it('marks a rejected URL with a visible error border, including while the field has focus', () => {
+    // `.us-notif-url-input:focus` (0,2,0) sets the accent border, so the error rule
+    // needs the same specificity and a later position to stay red while the user fixes the URL.
+    const focus = MAIN_CSS.search(/\.us-notif-url-input:focus\s*\{/);
+    const error = MAIN_CSS.search(/\.us-notif-url-input\.us-notif-input-error\s*\{/);
+    expect(focus).toBeGreaterThan(-1);
+    expect(error, 'error rule must follow the focus rule').toBeGreaterThan(focus);
+    expect(cssRuleBody('.us-notif-url-input.us-notif-input-error')).toMatch(/border-color:\s*var\(--settings-red\);/);
   });
 });
