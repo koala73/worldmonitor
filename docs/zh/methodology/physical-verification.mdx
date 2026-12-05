@@ -84,7 +84,7 @@ description: "全面解析 World Monitor 跨模态物理验证方法论：结合
 
 ### 为什么定位阈值设为 `0.75`
 
-仅在随机切分的数据上评估定位模型往往会记住高频频道或摄影师特征。`DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` 在 `tests/fixtures/physical-verify/uploader-holdout.json` 的上传者完全隔离（uploader-disjoint）保留集（`18` 条参考上传者样本与 `12` 条未见过上传者的评估样本）上完成校准，确保未见过上传者的错误坐标定位数为零。
+仅在随机切分的数据上评估定位模型往往会记住高频频道或摄影师特征。`DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` 在 `tests/fixtures/physical-verify/uploader-holdout.json` 的合成上传者隔离（uploader-disjoint）评估夹具集（`18` 条参考夹具样本与 `12` 条未见过上传者的评估夹具样本，采用 `.example` 域名与模式化 `dHash` 值，而非真实观测到的线上数据）上完成校准，确保未见过上传者的错误坐标定位数为零。
 
 ## 六类传感器适配器与失败关闭边界
 
@@ -106,8 +106,8 @@ description: "全面解析 World Monitor 跨模态物理验证方法论：结合
 
 每条说法最多可附带 `5` 个公开 HTTPS `media_urls`（单条最长 `2048` 字符）。`VerifyClaimPhysical` 从不通过 HTTP 抓取调用方提交的 `media_urls`，并对 `media:sighting:v1:*` 存储保持**严格只读**，从根源上防止 SSRF 及提交负载污染历史目击索引：
 
-- **规范化 URL 查询与索引降级：** 在 RPC 运行时，`verify-claim-physical.ts` 剥离跟踪参数与图片代理前缀，只读查询 Redis 中的 `media:sighting:v1:meta` 与 `media:sighting:v1:url:<sha256>`；一旦历史索引元数据缺失或读取失败，即将 `degraded` 设为 `true`。
-- **感知哈希 `dHash` 与来源合并：** 当受信任历史记录（`MEDIA_SIGHTING_TTL_SECONDS = 30 天`）或离线回放夹具包含感知指纹时，`server/_shared/media-provenance.ts`（`collapseMediaProvenance`）按规范化 URL 与汉明距离 `<= 6` 的 `dHash`（`DEFAULT_DHASH_HAMMING_THRESHOLD`，上限 `MAX_MEDIA_ITEMS_PER_CLAIM = 32`）归并转发，汇总为一个 `PhysicalMediaOrigin`（`origin_id`、`canonical_url`、`item_count`、`repost_count`、`first_seen_at`、`first_seen_uploader`）。
+- **规范化 URL 查询与条件降级规则：** 在 RPC 运行时，`verify-claim-physical.ts` 剥离跟踪参数与图片代理前缀，只读查询 Redis 中的 `media:sighting:v1:meta` 与各 URL 对应的 `media:sighting:v1:url:<sha256>`。仅当 URL 目击读取失败（`read.status === 'error'`），或所提交 URL 未返回有效目击行且索引元数据（`media:sighting:v1:meta`）缺失或不可用时，媒体历史查询才将 `degraded` 设为 `true`。当 `media:sighting:v1:meta` 有效存在时，未命中历史记录属于正常的阴性结果（`degraded: false`）；同样，若所有提交 URL 均返回了有效目击行，即使缺少索引元数据也不会使媒体查询降级。
+- **在线精确 URL 核查与输入提供 `dHash` 时的感知分组：** `VerifyClaimPhysical` 在线上从规范化公开 HTTPS `media_urls` 构建当前提交项时**不计算也不附带** `dHash` 指纹。已存储的历史目击记录仅通过**精确规范化 URL**或**精确 `dHash`** 关联当前条目，因此历史库中的指纹不会对不同提交 URL 触发汉明距离相似性聚类——若两条不同在线 URL 各自匹配的历史记录拥有相似（但不完全相同）的 `dHash`，它们仍作为独立来源处理。仅当**输入媒体条目本身直接提供** `dHash` 指纹（例如离线回放夹具或预先带指纹的输入，`MEDIA_SIGHTING_TTL_SECONDS = 30 天`）时，`server/_shared/media-provenance.ts`（`collapseMediaProvenance`）才执行汉明距离 `<= 6` 的 `dHash` 聚类（`DEFAULT_DHASH_HAMMING_THRESHOLD`，上限 `MAX_MEDIA_ITEMS_PER_CLAIM = 32`），并将转发合并为一个 `PhysicalMediaOrigin`（`origin_id`、`canonical_url`、`item_count`、`repost_count`、`first_seen_at`、`first_seen_uploader`）。
 - **跨窗口复用检测：** 只要命中比当前说法早至少 `24 h`（`DEFAULT_RECYCLED_WINDOW_GAP_MS`）的历史目击记录，即标记 `recycled_across_windows: true` 并触发 `rule:recycled_media_override`，将 `physicalState` 切换为 `contested-or-recycled`。
 
 ## 外部接口与反事实回放门禁
@@ -118,7 +118,7 @@ description: "全面解析 World Monitor 跨模态物理验证方法论：结合
 | MCP 工具 | 启用 `include_physical: true` 的 `verify_claim` | 支持可选 `lat`、`lon`、`claimed_at_ms` 与 `media_urls`；与标题及事实核查并发运行，不缩减其超时预算。详见[信号与核查工具](/zh/mcp-tools/signals)。 |
 | 核查工作台 | `/verify`（`src/components/claim-card.ts`） | 在覆盖判定卡下方异步渲染位置足迹图、弃权提示、六模态传感器矩阵、媒体来源轨迹及可折叠的 `VerdictTrace`。 |
 | 突发警报徽章 | `src/services/physical-verdict-badge.ts` | 为突发横幅附加徽章（`8000 ms` 超时、`5 分钟`正常缓存、`60 s` 限流冷却、最多缓存 `64` 条），跳过 `oref_siren` 与 `general`。 |
-| 反事实回放门禁 | `scripts/replay-physical-verdicts.mjs` | 对 `14` 条一阶段事件用例、`8` 个五阶段归档数据包、`10` 条端到端用例以及 `18`/`12` 上传者隔离划分执行回放与策略对比（`--min-confidence`、`--max-hamming`、`--fail-on-diff`），强制零不变量违规。 |
+| 反事实回放门禁 | `scripts/replay-physical-verdicts.mjs` | 对 `14` 条一阶段事件用例、`8` 个五阶段归档数据包、`10` 条端到端用例以及 `tests/fixtures/physical-verify/uploader-holdout.json` 的合成 `18`/`12` 上传者隔离夹具划分执行回放与策略对比（`--min-confidence`、`--max-hamming`、`--fail-on-diff`），强制零不变量违规。 |
 
 ## 物理验证不是什么
 
