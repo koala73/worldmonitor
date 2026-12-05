@@ -222,14 +222,18 @@ export function chokepointHubStatics(html, idForName) {
 }
 
 /**
- * Rewrites the FAQPage answers and the status ItemList properties to `rows`.
- * All or nothing: returns null unless exactly one of each node is found and
- * every ItemList entry matches a row.
+ * Rewrites the FAQPage answers and the status ItemList properties to `rows`,
+ * and unlinks the Dataset from the list. The Dataset describes the frozen
+ * weekly download (status.json), so it keeps its snapshot name and dates but no
+ * longer claims a list that now holds the live reading. All or nothing:
+ * returns null unless exactly one of each node is found and every ItemList
+ * entry matches a row.
  */
 export function replaceChokepointHubLd(html, rows, faqs) {
   const bySlug = new Map(rows.map((row) => [row.chokepoint.slug, row]));
   let faqPages = 0;
   let itemLists = 0;
+  let datasets = 0;
   let failed = false;
   const next = html.replace(/<script type="application\/ld\+json">([^<]*)<\/script>/g, (whole, json) => {
     let node;
@@ -249,6 +253,10 @@ export function replaceChokepointHubLd(html, rows, faqs) {
           acceptedAnswer: { '@type': 'Answer', text: faq.answer },
         })),
       };
+    } else if (node?.['@type'] === 'Dataset' && String(node['@id'] ?? '').endsWith('#status-dataset')) {
+      datasets += 1;
+      const { mainEntity: _liveList, ...snapshot } = node;
+      updated = snapshot;
     } else if (node?.['@type'] === 'ItemList' && String(node['@id'] ?? '').endsWith('#status-list')) {
       itemLists += 1;
       const elements = Array.isArray(node.itemListElement) ? node.itemListElement : [];
@@ -269,5 +277,5 @@ export function replaceChokepointHubLd(html, rows, faqs) {
     if (updated === null) return whole;
     return `<script type="application/ld+json">${JSON.stringify(updated).replace(/</g, '\\u003c')}</script>`;
   });
-  return failed || faqPages !== 1 || itemLists !== 1 ? null : next;
+  return failed || faqPages !== 1 || itemLists !== 1 || datasets !== 1 ? null : next;
 }

@@ -125,6 +125,15 @@ describe('live chokepoint hub', () => {
     const properties = Object.fromEntries(hormuz.item.additionalProperty.map((property: { name: string; value: unknown }) => [property.name, property.value]));
     assert.deepEqual(properties, { 'Disruption score': 85, Status: 'Red', 'AIS congestion': 'Low' });
     assert.equal(list.itemListElement.length, CHOKEPOINT_REGISTRY.length);
+
+    // The Dataset describes the frozen weekly download (status.json), so it
+    // keeps its snapshot name and dates but no longer claims the live list.
+    const builtDataset = ldNodes(builtHub).find((node) => String(node['@id']).endsWith('#status-dataset'));
+    const dataset = nodes.find((node) => String(node['@id']).endsWith('#status-dataset'));
+    assert.equal(builtDataset.mainEntity['@id'], list['@id']);
+    assert.equal(dataset.mainEntity, undefined);
+    const { mainEntity: _builtMain, ...builtRest } = builtDataset;
+    assert.deepEqual(dataset, builtRest);
   });
 
   for (const [name, status] of [
