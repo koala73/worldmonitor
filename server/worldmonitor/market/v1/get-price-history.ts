@@ -23,6 +23,7 @@ const DEFAULT_RANGE = '3mo';
 // The widget relay abandons a data fetch after 15 s; answer before that with
 // whatever finished. Same NODE_TEST_CONTEXT knob as yahooGate.
 const RESPONSE_BUDGET_MS = process.env.NODE_TEST_CONTEXT ? 300 : 12_000;
+const FETCH_TIMEOUT_MS = process.env.NODE_TEST_CONTEXT ? 500 : UPSTREAM_TIMEOUT_MS;
 
 // Commodities come last so their names win where a symbol is listed twice (CL=F).
 export const TRACKED_SYMBOL_NAMES: ReadonlyMap<string, string> = new Map(
@@ -30,44 +31,31 @@ export const TRACKED_SYMBOL_NAMES: ReadonlyMap<string, string> = new Map(
     .map(({ symbol, name }) => [symbol, name]),
 );
 
-function fetchSeries(symbol: string, name: string, range: string, budgetSignal?: AbortSignal): Promise<PriceSeries | null> {
+function fetchSeries(symbol: string, name: string, range: string): Promise<PriceSeries | null> {
   return cachedFetchJson<PriceSeries>(`market:price-history:v1:${symbol}:${range}`, CACHE_TTL_SECONDS, async () => {
     await yahooGate();
-    const controller = new AbortController();
-    const onBudgetAbort = () => controller.abort(budgetSignal?.reason);
-    if (budgetSignal?.aborted) {
-      onBudgetAbort();
-    } else {
-      budgetSignal?.addEventListener('abort', onBudgetAbort, { once: true });
-    }
-    const timer = setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), UPSTREAM_TIMEOUT_MS);
-    try {
-      const res = await fetch(
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
-        { headers: { 'User-Agent': CHROME_UA }, signal: controller.signal },
-      );
-      if (!res.ok) return null;
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
+      { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
+    );
+    if (!res.ok) return null;
 
-      const data: YahooChartResponse = await res.json();
-      const result = data?.chart?.result?.[0];
-      const rawCloses = result?.indicators?.quote?.[0]?.close ?? [];
-      const timestamps: number[] = [];
-      const closes: number[] = [];
-      (result?.timestamp ?? []).forEach((seconds, i) => {
-        const close = rawCloses[i];
-        if (typeof close !== 'number' || !Number.isFinite(close)) return;
-        timestamps.push(seconds * 1000);
-        closes.push(close);
-      });
-      // Yahoo serves some local Gulf indices (^TASI.SR, DFMGI.AE) as a single
-      // current bar at every range; one point is not a history.
-      if (closes.length < 2) return null;
+    const data: YahooChartResponse = await res.json();
+    const result = data?.chart?.result?.[0];
+    const rawCloses = result?.indicators?.quote?.[0]?.close ?? [];
+    const timestamps: number[] = [];
+    const closes: number[] = [];
+    (result?.timestamp ?? []).forEach((seconds, i) => {
+      const close = rawCloses[i];
+      if (typeof close !== 'number' || !Number.isFinite(close)) return;
+      timestamps.push(seconds * 1000);
+      closes.push(close);
+    });
+    // Yahoo serves some local Gulf indices (^TASI.SR, DFMGI.AE) as a single
+    // current bar at every range; one point is not a history.
+    if (closes.length < 2) return null;
 
-      return { symbol, name, currency: result?.meta?.currency || 'USD', timestamps, closes };
-    } finally {
-      clearTimeout(timer);
-      budgetSignal?.removeEventListener('abort', onBudgetAbort);
-    }
+    return { symbol, name, currency: result?.meta?.currency || 'USD', timestamps, closes };
   });
 }
 
@@ -78,15 +66,12 @@ export async function getPriceHistory(
   const range = req.range || DEFAULT_RANGE;
   const requested = [...new Set(req.symbols.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))];
 
-  const budgetController = new AbortController();
-  const budget = setTimeout(() => budgetController.abort(), RESPONSE_BUDGET_MS);
-  const expired = new Promise<null>((resolve) => {
-    budgetController.signal.addEventListener('abort', () => resolve(null), { once: true });
-  });
+  let budget: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>((resolve) => { budget = setTimeout(() => resolve(null), RESPONSE_BUDGET_MS); });
   const results = await Promise.all(requested.map(async (symbol) => {
     const name = TRACKED_SYMBOL_NAMES.get(symbol);
     if (!name) return { symbol, series: null, tracked: false };
-    const series = await Promise.race([fetchSeries(symbol, name, range, budgetController.signal).catch(() => null), expired]);
+    const series = await Promise.race([fetchSeries(symbol, name, range).catch(() => null), expired]);
     return { symbol, series, tracked: true };
   }));
   clearTimeout(budget);
