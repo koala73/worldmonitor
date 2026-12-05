@@ -59,6 +59,8 @@ describe('seeded correlation card text', () => {
         threat: { level: 'high' },
         lastUpdated: now - 60_000,
         countryCodes: ['RU', 'IR'],
+        lat: 35.69,
+        lon: 51.39,
       },
       {
         primaryTitle: 'Protests, clashes in Lebanon as Hezbollah calls day of rage',
@@ -78,6 +80,11 @@ describe('seeded correlation card text', () => {
       },
     ]);
     assert.deepEqual(signals.map(s => s.country), ['RU', 'IR', 'LB']);
+    const ruSignal = signals.find(s => s.country === 'RU');
+    const irSignal = signals.find(s => s.country === 'IR');
+    assert.equal(irSignal.lat, 35.69);
+    assert.equal(ruSignal.lat, undefined);
+    assert.equal(ruSignal.lon, undefined);
   });
 
   it('keeps disaster infra outages when only a GDELT unrest mention exists, while excluding recent verified conflict', () => {

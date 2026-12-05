@@ -109,6 +109,9 @@ export const escalationAdapter: DomainAdapter = {
       const matchedCountries = matchCountryNamesInText(c.primaryTitle);
       const seen = new Set<string>();
       const resolvedCodes: string[] = [];
+      const coordCountry = c.lat != null && c.lon != null
+        ? normalizeToCountryCode(undefined, c.lat, c.lon)
+        : undefined;
 
       for (const candidate of matchedCountries) {
         const normalizedCountry = normalizeToCountryCode(candidate);
@@ -118,18 +121,20 @@ export const escalationAdapter: DomainAdapter = {
         resolvedCodes.push(normalizedCountry);
         if (resolvedCodes.length >= 3) break;
       }
-      if (resolvedCodes.length === 0) {
-        const byCoords = normalizeToCountryCode(undefined, c.lat, c.lon);
-        if (byCoords) resolvedCodes.push(byCoords);
+      if (resolvedCodes.length === 0 && coordCountry) {
+        resolvedCodes.push(coordCountry);
       }
 
       for (const normalizedCountry of resolvedCodes) {
+        const includeCoords = coordCountry != null
+          ? coordCountry === normalizedCountry
+          : resolvedCodes.length === 1;
         signals.push({
           type: 'news_severity',
           source: 'analysis-core',
           severity,
-          lat: c.lat,
-          lon: c.lon,
+          lat: includeCoords ? c.lat : undefined,
+          lon: includeCoords ? c.lon : undefined,
           country: normalizedCountry,
           timestamp: c.lastUpdated.getTime(),
           label: c.primaryTitle,

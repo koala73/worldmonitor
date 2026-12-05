@@ -176,18 +176,21 @@ describe('local correlation card text', () => {
     expect(signals.filter(s => s.type === 'infra_outage').map(s => s.country)).toEqual(['NG', 'FR']);
   });
 
-  it('ignores non-violent political clash headlines and falls back to coordinates when matched country text fails normalization', () => {
+  it('ignores non-violent political clash headlines, scopes coordinates to matching countries, and falls back to coordinates when matched country text fails normalization', () => {
     const signals = escalationAdapter.collectSignals({
       intelligenceCache: { protests: { events: [] }, outages: [] },
       latestClusters: [
         { primaryTitle: 'Lawmakers clash over border bill in France', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
         { primaryTitle: 'Armed clashes erupt in France', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
         { primaryTitle: 'Missile strike reported near Atlantis', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000), lat: 48.86, lon: 2.35 },
+        { primaryTitle: 'Nigeria and France deploy troops', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000), lat: 48.86, lon: 2.35 },
       ],
     } as unknown as AppContext);
-    expect(signals.map(s => ({ label: s.label, country: s.country }))).toEqual([
-      { label: 'Armed clashes erupt in France', country: 'FR' },
-      { label: 'Missile strike reported near Atlantis', country: 'FR' },
+    expect(signals.map(s => ({ label: s.label, country: s.country, lat: s.lat, lon: s.lon }))).toEqual([
+      { label: 'Armed clashes erupt in France', country: 'FR', lat: undefined, lon: undefined },
+      { label: 'Missile strike reported near Atlantis', country: 'FR', lat: 48.86, lon: 2.35 },
+      { label: 'Nigeria and France deploy troops', country: 'FR', lat: 48.86, lon: 2.35 },
+      { label: 'Nigeria and France deploy troops', country: 'NG', lat: undefined, lon: undefined },
     ]);
   });
 
