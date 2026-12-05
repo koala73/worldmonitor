@@ -245,7 +245,7 @@ test.describe('DeckGL map harness', () => {
     const checked = page.locator('.deckgl-layer-toggles .layer-toggle input:checked');
     // The layers a page starts with are a baseline, not an increase.
     await expect(warning).toHaveCount(0);
-    // Variants with 13 or fewer picker layers (tech, happy) cannot pass the threshold.
+    // Variants with 13 or fewer picker layers cannot pass the threshold.
     if (await checked.count() <= 13) return;
 
     // Toggles are hidden in deterministic mode, so drive them from the page.

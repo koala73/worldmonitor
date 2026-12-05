@@ -12737,6 +12737,75 @@ button.popup-link {
   color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
+/* AI research lab markers */
+.ai-lab-marker {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
+  transform-origin: center;
+  z-index: 53;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+}
+
+.ai-lab-marker:focus-visible {
+  outline: 2px solid var(--text, #fff);
+  outline-offset: 3px;
+}
+
+.ai-lab-marker:hover {
+  transform: translate(-50%, -50%) scale(calc(var(--marker-scale, 1) * 1.3));
+}
+
+.ai-lab-icon {
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  filter: drop-shadow(0 0 4px var(--semantic-critical));
+}
+
+.ai-lab-label {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  padding: 2px 4px;
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  margin-top: 2px;
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  pointer-events: none;
+}
+
+.ai-lab-marker:hover .ai-lab-label,
+.ai-lab-marker:focus-visible .ai-lab-label {
+  opacity: 1;
+}
+
+.map-wrapper[data-labels-hidden-aiLabs="true"] .ai-lab-label {
+  display: none;
+}
+
+/* AI lab site popup: one entry per lab sharing a location */
+.ai-lab-site-entry + .ai-lab-site-entry {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-lab-site-name {
+  margin-bottom: 6px;
+}
+
 /* Accelerator popup header */
 .popup-header.accelerator {
   background: rgba(51, 26, 16, 0.08);

@@ -1538,7 +1538,8 @@
         "storageFacilities": "Tárolólétesítmények",
         "fuelShortages": "Üzemanyaghiány",
         "liveTankers": "Tankerek élő pozíciói",
-        "hormuzBypass": "Hormuzi elkerülő STS"
+        "hormuzBypass": "Hormuzi elkerülő STS",
+        "aiLabs": "AI kutatólaboratóriumok"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1736,7 +1737,8 @@
           "canadaAlerts": "Tartományi közbiztonsági riasztások az Alberta Emergency Alert, a B.C. Evacuation Orders and Alerts és a SaskAlert forrásaiból.",
           "notamAirspace": "Ideiglenes repüléskorlátozások, valamint korlátozott, veszélyes és tiltott légtér az FAA NOTAM-jaiból, amely jelenleg érvényes vagy 24 órán belül kezdődik",
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
-          "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé."
+          "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
+          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok"
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -4683,6 +4685,20 @@
       "high": "Magas aktivitás",
       "elevated": "Megemelkedett aktivitás",
       "recent": "Friss említések"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "VÁLLALATI",
+        "academic": "TUDOMÁNYOS",
+        "government": "KORMÁNYZATI",
+        "nonprofit": "NONPROFIT",
+        "industry": "IPARI",
+        "researchInstitute": "KUTATÓINTÉZET"
+      },
+      "founded": "ALAPÍTVA",
+      "parent": "ANYASZERVEZET",
+      "focusAreas": "FÓKUSZTERÜLETEK",
+      "labsCount": "{{count}} LABOR"
     }
   },
   "signals": {

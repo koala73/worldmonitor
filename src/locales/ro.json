@@ -1392,7 +1392,8 @@
         "storageFacilities": "Depozite de stocare",
         "fuelShortages": "Lipsuri de combustibil",
         "liveTankers": "Poziții live ale navelor-cisternă",
-        "hormuzBypass": "Ocolire Ormuz STS"
+        "hormuzBypass": "Ocolire Ormuz STS",
+        "aiLabs": "Laboratoare de Cercetare AI"
       },
       "tooltip": {
         "earthquake": "Cutremur",
@@ -1596,7 +1597,8 @@
           "canadaAlerts": "Alerte provinciale de siguranță publică de la Alberta Emergency Alert, B.C. Evacuation Orders and Alerts și SaskAlert.",
           "notamAirspace": "Restricții temporare de zbor și spațiu aerian restricționat, de pericol și interzis din NOTAM-urile FAA, în vigoare acum sau începând în următoarele 24 de ore",
           "no2Activity": "Direcția activității NO2 din Sentinel-5P pentru 167 de țări și 32 de clustere industriale: cea mai recentă fereastră de 56 de zile față de aceleași date din anii anteriori, după o bandă moartă de 10%. Conține date Copernicus Sentinel modificate.",
-          "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare."
+          "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare.",
+          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit"
         },
         "notes": {
           "timeAffects": "Afectează: cutremure, vreme, proteste, întreruperi"
@@ -4644,6 +4646,20 @@
       "high": "Activitate ridicată",
       "elevated": "Activitate crescută",
       "recent": "Mențiuni recente"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIV",
+        "academic": "ACADEMIC",
+        "government": "GUVERNAMENTAL",
+        "nonprofit": "NON-PROFIT",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "INSTITUT DE CERCETARE"
+      },
+      "founded": "FONDAT",
+      "parent": "ENTITATE MAMĂ",
+      "focusAreas": "DOMENII DE FOCALIZARE",
+      "labsCount": "{{count}} LABORATOARE"
     }
   },
   "signals": {

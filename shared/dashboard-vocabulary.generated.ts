@@ -180,6 +180,7 @@ export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> 
 /** Map layer key -> its registry label, then its English UI label when that differs. */
 export const DASHBOARD_LAYER_LABELS: Readonly<Record<string, readonly string[]>> = {
   "accelerators": ["Accelerators"],
+  "aiLabs": ["AI Research Labs"],
   "aircraftEmergencies": ["Aircraft Emergencies"],
   "ais": ["Ship Traffic"],
   "bases": ["Military Bases"],

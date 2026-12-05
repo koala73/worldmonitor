@@ -1384,7 +1384,8 @@
         "storageFacilities": "Skladovací zařízení",
         "fuelShortages": "Nedostatek paliva",
         "liveTankers": "Pozice tankerů v reálném čase",
-        "hormuzBypass": "Obchvat Hormuzu (STS)"
+        "hormuzBypass": "Obchvat Hormuzu (STS)",
+        "aiLabs": "AI výzkumná centra"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1594,7 +1595,8 @@
           "canadaAlerts": "Provinční výstrahy pro veřejnou bezpečnost z Alberta Emergency Alert, B.C. Evacuation Orders and Alerts a SaskAlert.",
           "notamAirspace": "Dočasná omezení letů a omezený, nebezpečný a zakázaný vzdušný prostor z NOTAMů FAA, která jsou právě v platnosti nebo začínají do 24 hodin",
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
-          "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření."
+          "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
+          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra"
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -4674,6 +4676,20 @@
       "high": "Vysoká aktivita",
       "elevated": "Zvýšená aktivita",
       "recent": "Nedávné zmínky"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "PODNIKOVÉ",
+        "academic": "AKADEMICKÉ",
+        "government": "STÁTNÍ",
+        "nonprofit": "NEZISKOVÁ",
+        "industry": "PRŮMYSLOVÁ",
+        "researchInstitute": "VÝZKUMNÝ ÚSTAV"
+      },
+      "founded": "ZALOŽENO",
+      "parent": "MATEŘSKÁ ORGANIZACE",
+      "focusAreas": "OBLASTI ZAMĚŘENÍ",
+      "labsCount": "{{count}} LABORATOŘE"
     }
   },
   "signals": {

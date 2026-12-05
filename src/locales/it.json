@@ -1214,7 +1214,8 @@
         "storageFacilities": "Impianti di stoccaggio",
         "fuelShortages": "Carenze di carburante",
         "liveTankers": "Posizioni live delle petroliere",
-        "hormuzBypass": "Aggiramento Hormuz STS"
+        "hormuzBypass": "Aggiramento Hormuz STS",
+        "aiLabs": "Laboratori di Ricerca AI"
       },
       "layersTitle": "Livelli",
       "layerSearch": "Cerca livelli...",
@@ -1425,7 +1426,8 @@
           "canadaAlerts": "Allerte provinciali di sicurezza pubblica da Alberta Emergency Alert, B.C. Evacuation Orders and Alerts e SaskAlert",
           "notamAirspace": "Restrizioni di volo temporanee e spazio aereo ristretto, pericoloso e proibito dai NOTAM della FAA, in vigore ora o a partire entro 24 ore",
           "no2Activity": "Direzione dell’attività NO2 da Sentinel-5P per 167 paesi e 32 distretti industriali: l’ultima finestra di 56 giorni rispetto alle stesse date degli anni precedenti, dopo una banda morta del 10%. Contiene dati Copernicus Sentinel modificati.",
-          "reservoirLevels": "Livello della superficie dell’acqua di bacini e laghi strategici dal lidar satellitare ICESat-2 della NASA, rispetto al livello abituale del mese. La NASA pubblica ogni passaggio circa due mesi dopo la misurazione."
+          "reservoirLevels": "Livello della superficie dell’acqua di bacini e laghi strategici dal lidar satellitare ICESat-2 della NASA, rispetto al livello abituale del mese. La NASA pubblica ogni passaggio circa due mesi dopo la misurazione.",
+          "techAILabs": "Laboratori di ricerca AI aziendali, universitari, governativi e no-profit"
         },
         "notes": {
           "timeAffects": "Effetti: terremoti, condizioni meteorologiche, proteste, interruzioni"
@@ -4644,6 +4646,20 @@
       "high": "Attività elevata",
       "elevated": "Attività aumentata",
       "recent": "Menzioni recenti"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "AZIENDALE",
+        "academic": "ACCADEMICO",
+        "government": "GOVERNATIVO",
+        "nonprofit": "NO-PROFIT",
+        "industry": "INDUSTRIALE",
+        "researchInstitute": "ISTITUTO DI RICERCA"
+      },
+      "founded": "FONDATO",
+      "parent": "ENTE GENITORE",
+      "focusAreas": "AREE DI FOCUS",
+      "labsCount": "{{count}} LABORATORI"
     }
   },
   "signals": {

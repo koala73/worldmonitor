@@ -1546,7 +1546,8 @@
         "storageFacilities": "Skladišni objekti",
         "fuelShortages": "Nestašice goriva",
         "liveTankers": "Pozicije tankera uživo",
-        "hormuzBypass": "Obilazak Hormuza STS"
+        "hormuzBypass": "Obilazak Hormuza STS",
+        "aiLabs": "AI laboratoriji za istraživanje"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1750,7 +1751,8 @@
           "canadaAlerts": "Pokrajinska upozorenja za javnu sigurnost iz Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert.",
           "notamAirspace": "Privremena ograničenja letenja i ograničeni, opasni i zabranjeni zračni prostor prema FAA NOTAM-ima, koji su trenutno na snazi ili počinju u roku od 24 sata",
           "no2Activity": "Smjer NO2 aktivnosti iz Sentinel-5P za 167 zemalja i 32 industrijska klastera: najnoviji 56-dnevni prozor u odnosu na iste datume prethodnih godina, nakon mrtve zone od 10 %. Sadrži izmijenjene podatke Copernicus Sentinel.",
-          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja."
+          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja.",
+          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje"
         },
         "notes": {
           "timeAffects": "Utječe na: Zemljotresi, Vrijeme, Protesti, Prekidi"
@@ -4723,6 +4725,20 @@
       "high": "Visoka aktivnost",
       "elevated": "Povišena aktivnost",
       "recent": "Nedavna spominjanja"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORATIVNI",
+        "academic": "AKADEMSKI",
+        "government": "VLADINI",
+        "nonprofit": "NEPROFITNI",
+        "industry": "INDUSTRIJSKI",
+        "researchInstitute": "ISTRAŽIVAČKI INSTITUT"
+      },
+      "founded": "OSNOVANO",
+      "parent": "MATIČNA ORGANIZACIJA",
+      "focusAreas": "PODRUČJA FOKUSA",
+      "labsCount": "{{count}} LABORATORIJA"
     }
   },
   "signals": {

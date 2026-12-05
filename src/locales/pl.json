@@ -1174,7 +1174,8 @@
         "storageFacilities": "Obiekty magazynowe",
         "fuelShortages": "Niedobory paliwa",
         "liveTankers": "Bieżące pozycje tankowców",
-        "hormuzBypass": "Obejście Ormuzu STS"
+        "hormuzBypass": "Obejście Ormuzu STS",
+        "aiLabs": "Laboratoria Badań AI"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",
@@ -1391,7 +1392,8 @@
           "canadaAlerts": "Prowincjonalne alerty bezpieczeństwa publicznego z Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert",
           "notamAirspace": "Tymczasowe ograniczenia lotów oraz strefy ograniczone, niebezpieczne i zakazane z NOTAM-ów FAA, obowiązujące obecnie lub rozpoczynające się w ciągu 24 godzin",
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
-          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze."
+          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
+          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI"
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -4674,6 +4676,20 @@
       "high": "Wysoka aktywność",
       "elevated": "Podwyższona aktywność",
       "recent": "Ostatnie wzmianki"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORACYJNE",
+        "academic": "AKADEMICKIE",
+        "government": "RZĄDOWE",
+        "nonprofit": "POZARZĄDOWE",
+        "industry": "PRZEMYSŁOWE",
+        "researchInstitute": "INSTYTUT BADAWCZY"
+      },
+      "founded": "ZAŁOŻONE",
+      "parent": "PODMIOT NADRZĘDNY",
+      "focusAreas": "OBSZARY ZAINTERESOWANIA",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {

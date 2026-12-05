@@ -14,7 +14,7 @@ import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -47,6 +47,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
@@ -228,6 +229,7 @@ export class MapComponent {
       conflicts: { minZoom: 1, showLabels: 3 },
       economic: { minZoom: 2 },
       natural: { minZoom: 1, showLabels: 2 },
+      aiLabs: { minZoom: 0, showLabels: 3 },
     };
 
   private static readonly SVG_MARKER_DOM_ZOOM_LAYERS = new Set<keyof MapLayers>(['bases', 'nuclear']);
@@ -753,7 +755,7 @@ export class MapComponent {
     ];
     const techLayers: (keyof MapLayers)[] = [
       'cables', 'datacenters', 'outages',                // tech infrastructure
-      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', // tech ecosystem
+      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', 'aiLabs', // tech ecosystem
       'natural', 'weather',                               // natural events
       'economic',                                         // economic/geographic
     ];
@@ -978,6 +980,7 @@ export class MapComponent {
       helpItem(label('cloudRegions'), 'techCloudRegions'),
       helpItem(label('techHQs'), 'techHQs'),
       helpItem(label('accelerators'), 'techAccelerators'),
+      helpItem(label('aiLabs'), 'techAILabs'),
       helpItem(label('techEvents'), 'techEvents'),
     ])}
         ${helpSection('infrastructure', [
@@ -2309,6 +2312,7 @@ export class MapComponent {
     if (layers.cloudRegions) add('cloudRegions', CLOUD_REGIONS);
     if (layers.techHQs) add('techHQs', TECH_HQS);
     if (layers.accelerators) add('accelerators', ACCELERATORS);
+    if (layers.aiLabs) add('aiLabs', AI_RESEARCH_LAB_SITES);
     if (layers.techEvents) add('techEvents', this.techEvents);
     if (layers.displacement) {
       add('displacement', this.crossBorderPoints);
@@ -2433,6 +2437,41 @@ export class MapComponent {
       });
     }
     return dot;
+  }
+
+  private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
+    const names = site.labs.map(lab => lab.name);
+    const marker = document.createElement('button');
+    marker.type = 'button';
+    marker.className = 'ai-lab-marker';
+    marker.dataset.overlayFocusKey = `ai-lab:${site.id}`;
+    marker.style.left = `${pos[0]}px`;
+    marker.style.top = `${pos[1]}px`;
+    marker.setAttribute('aria-label', [names.join(', '), site.city].filter(Boolean).join(' — '));
+
+    const icon = document.createElement('span');
+    icon.className = 'ai-lab-icon';
+    icon.textContent = '🤖';
+    marker.appendChild(icon);
+
+    // Always built; CSS hides it below zoom 3 (LAYER_ZOOM_THRESHOLDS), so a zoom
+    // across that line needs no overlay rebuild.
+    const label = document.createElement('span');
+    label.className = 'ai-lab-label';
+    label.textContent = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? '';
+    marker.appendChild(label);
+
+    marker.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      // Enter and Space click with no pointer position, so anchor on the marker itself.
+      const at = e.detail === 0 ? marker.getBoundingClientRect() : null;
+      this.popup.show({
+        type: 'aiLab', data: site,
+        x: (at ? at.left + at.width / 2 : e.clientX) - rect.left, y: (at ? at.top + at.height / 2 : e.clientY) - rect.top,
+      });
+    });
+    return marker;
   }
 
   /** True when this render pass withheld `marker` under the overlay budget (#7112). */
@@ -2565,6 +2604,7 @@ export class MapComponent {
 
   private renderOverlays(projection: d3.GeoProjection): void {
     this.overlayRenderCount += 1;
+    const focusKey = this.captureOverlayFocus();
     setTrustedHtml(this.overlays, trustedHtml('', "legacy direct innerHTML migration"));
     this.labelVisibilityScheduled = false;
     const slices = this.overlayFeedSlices();
@@ -3444,6 +3484,16 @@ export class MapComponent {
       });
     }
 
+    // AI research labs (🤖 icons), one per site
+    if (this.state.layers.aiLabs) {
+      AI_RESEARCH_LAB_SITES.forEach((site) => {
+        if (this.isOverlayMarkerCut(site)) return;
+        const pos = projection([site.lon, site.lat]);
+        if (!pos) return;
+        this.appendOverlay(this.createAILabMarker(site, pos));
+      });
+    }
+
     // Tech Events / Conferences (📅 icons) - with clustering
     if (this.state.layers.techEvents && this.techEvents.length > 0) {
       const { width: mapWidth, height: mapHeight } = this.getKnownContainerSize();
@@ -4143,7 +4193,29 @@ export class MapComponent {
     } finally {
       this.overlayAppendTarget = previousTarget;
       this.overlays.appendChild(fragment);
+      this.restoreOverlayFocus(focusKey);
       this.armMarkerSettle();
+    }
+  }
+
+  /**
+   * A rebuild replaces every overlay node, which would drop a keyboard user's
+   * focus to the page. Markers that carry `data-overlay-focus-key` get focus
+   * back on their replacement.
+   */
+  private captureOverlayFocus(): string | null {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !this.overlays.contains(active)) return null;
+    return active.closest<HTMLElement>('[data-overlay-focus-key]')?.dataset.overlayFocusKey ?? null;
+  }
+
+  private restoreOverlayFocus(key: string | null): void {
+    if (!key) return;
+    for (const el of this.overlays.querySelectorAll<HTMLElement>('[data-overlay-focus-key]')) {
+      if (el.dataset.overlayFocusKey === key) {
+        el.focus({ preventScroll: true });
+        return;
+      }
     }
   }
 

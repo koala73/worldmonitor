@@ -625,7 +625,8 @@
         "storageFacilities": "Opslagfaciliteiten",
         "fuelShortages": "Brandstoftekort",
         "liveTankers": "Live tankerposities",
-        "hormuzBypass": "Hormuz-omleiding STS"
+        "hormuzBypass": "Hormuz-omleiding STS",
+        "aiLabs": "AI-onderzoekslaboratoria"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
@@ -830,7 +831,8 @@
           "canadaAlerts": "Provinciale openbare-veiligheidswaarschuwingen van Alberta Emergency Alert, B.C. Evacuation Orders and Alerts en SaskAlert",
           "notamAirspace": "Tijdelijke vliegbeperkingen en beperkt, gevaar- en verboden luchtruim van FAA NOTAMs, nu van kracht of binnen 24 uur van start",
           "no2Activity": "Richting van de NO2-activiteit uit Sentinel-5P voor 167 landen en 32 industriële clusters: het laatste venster van 56 dagen tegenover dezelfde data in voorgaande jaren, na een dode band van 10%. Bevat gewijzigde Copernicus Sentinel-gegevens.",
-          "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting."
+          "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting.",
+          "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties"
         },
         "notes": {
           "timeAffects": "Beïnvloedt: aardbevingen, weer, protesten, stroomstoringen"
@@ -4194,6 +4196,20 @@
       "high": "Hoge activiteit",
       "elevated": "Verhoogde activiteit",
       "recent": "Recente meldingen"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "BEDRIJF",
+        "academic": "ACADEMISCH",
+        "government": "OVERHEID",
+        "nonprofit": "NON-PROFIT",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "ONDERZOEKSINSTITUUT"
+      },
+      "founded": "OPGERICHT",
+      "parent": "MOEDERORGANISATIE",
+      "focusAreas": "ONDERZOEKSGEBIEDEN",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {

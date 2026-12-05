@@ -1384,7 +1384,8 @@
         "storageFacilities": "저장 시설",
         "fuelShortages": "연료 부족",
         "liveTankers": "실시간 유조선 위치",
-        "hormuzBypass": "호르무즈 우회 STS"
+        "hormuzBypass": "호르무즈 우회 STS",
+        "aiLabs": "AI 연구 랩"
       },
       "tooltip": {
         "earthquake": "지진",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Alberta Emergency Alert, B.C. Evacuation Orders and Alerts, SaskAlert의 주(州) 공공안전 경보",
           "notamAirspace": "FAA NOTAM에서 현재 시행 중이거나 24시간 이내에 시작되는 임시 비행 제한, 제한된 공역, 위험 및 금지 공역",
           "no2Activity": "167개국과 32개 산업 클러스터에 대한 Sentinel-5P NO2 활동 방향: 최근 56일 창을 이전 연도의 같은 날짜와 비교하고 10% 데드밴드를 적용합니다. 수정된 Copernicus Sentinel 데이터를 포함합니다.",
-          "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다."
+          "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다.",
+          "techAILabs": "기업, 대학, 정부 및 비영리 AI 연구 랩"
         },
         "notes": {
           "timeAffects": "영향 대상: 지진, 기상, 시위, 장애"
@@ -4584,6 +4586,20 @@
       "high": "높은 활동",
       "elevated": "활동 증가",
       "recent": "최근 언급"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "기업",
+        "academic": "학술",
+        "government": "정부",
+        "nonprofit": "비영리",
+        "industry": "산업",
+        "researchInstitute": "연구 기관"
+      },
+      "founded": "설립",
+      "parent": "소속 기관",
+      "focusAreas": "주요 분야",
+      "labsCount": "{{count}}개 랩"
     }
   },
   "signals": {

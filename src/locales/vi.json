@@ -1384,7 +1384,8 @@
         "storageFacilities": "Cơ sở lưu trữ",
         "fuelShortages": "Thiếu hụt nhiên liệu",
         "liveTankers": "Vị trí tàu chở dầu trực tiếp",
-        "hormuzBypass": "Vượt tuyến Hormuz STS"
+        "hormuzBypass": "Vượt tuyến Hormuz STS",
+        "aiLabs": "Phòng lab AI"
       },
       "tooltip": {
         "earthquake": "Động đất",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Cảnh báo an toàn công cộng cấp tỉnh từ Alberta Emergency Alert, B.C. Evacuation Orders and Alerts và SaskAlert",
           "notamAirspace": "Hạn chế bay tạm thời và không phận bị hạn chế, nguy hiểm và bị cấm từ NOTAM của FAA, có hiệu lực ngay bây giờ hoặc bắt đầu trong vòng 24 giờ",
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
-          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo."
+          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
+          "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận"
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -4584,6 +4586,20 @@
       "high": "Hoạt động cao",
       "elevated": "Hoạt động gia tăng",
       "recent": "Những đề cập gần đây"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CÔNG TY",
+        "academic": "HỌC THUẬT",
+        "government": "CHÍNH PHỦ",
+        "nonprofit": "PHI LỢI NHUẬN",
+        "industry": "CÔNG NGHIỆP",
+        "researchInstitute": "VIỆN NGHIÊN CỨU"
+      },
+      "founded": "THÀNH LẬP",
+      "parent": "TỔ CHỨC MẸ",
+      "focusAreas": "LĨNH VỰC TẬP TRUNG",
+      "labsCount": "{{count}} PHÒNG LAB"
     }
   },
   "signals": {
