@@ -318,6 +318,70 @@ export function parseRewritePrompt(userPrompt: string): { candidate: string; ear
 export const sameTitle = (a: string, b: string) => normalizeForEmbedding(a) === normalizeForEmbedding(b);
 
 /**
+ * Count the leading query texts in an embed batch. `findRewriteAnchor` sends
+ * `[title, ...clauses, ...anchors]` for a compound headline, whereas
+ * `news-corroboration.mjs` always sends `[title, ...earlierTitles]`, so a
+ * batch only has multiple queries when its leading entries actually match the
+ * normalized clauses of `texts[0]`.
+ */
+export function embedQueryCount(texts: string[]): number {
+  const clauses = rewrite.compoundClauses(texts[0] ?? '').map(normalizeForEmbedding);
+  if (clauses.length >= 2 && texts.length > 1 + clauses.length && clauses.every((c, i) => texts[1 + i] === c)) {
+    return 1 + clauses.length;
+  }
+  return 1;
+}
+
+// Construct unit vectors U (Q x d) and V (A x d) whose pairwise dot products
+// reproduce a recorded Q x A cosine matrix S, even when multiple correlated
+// anchors share high cosines (where orthogonal anchors would exceed unit norm).
+function fitCosineVectors(similarities: number[][]): { queryVectors: number[][]; anchorVectors: number[][]; maxErr: number } {
+  const Q = similarities.length;
+  const A = similarities[0]!.length;
+  const d = Q + A;
+  const U = Array.from({ length: Q }, (_, q) => {
+    const v = new Array<number>(d).fill(0);
+    v[q] = 1;
+    return v;
+  });
+  const V = Array.from({ length: A }, (_, a) => {
+    const v = new Array<number>(d).fill(0);
+    for (let q = 0; q < Q; q++) v[q] = similarities[q]![a]!;
+    v[Q + a] = 0.5;
+    const norm = Math.hypot(...v) || 1;
+    return v.map((x) => x / norm);
+  });
+  const dot = (x: number[], y: number[]) => x.reduce((sum, xi, i) => sum + xi * y[i]!, 0);
+  const normalize = (v: number[]) => {
+    const norm = Math.hypot(...v) || 1;
+    for (let i = 0; i < v.length; i++) v[i] = v[i]! / norm;
+  };
+  for (let iter = 0; iter < 400; iter++) {
+    let maxErr = 0;
+    for (let q = 0; q < Q; q++) {
+      for (let a = 0; a < A; a++) {
+        const err = similarities[q]![a]! - dot(U[q]!, V[a]!);
+        if (Math.abs(err) > maxErr) maxErr = Math.abs(err);
+        for (let k = 0; k < d; k++) {
+          U[q]![k] = U[q]![k]! + 0.5 * err * V[a]![k]!;
+          V[a]![k] = V[a]![k]! + 0.5 * err * U[q]![k]!;
+        }
+        normalize(U[q]!);
+        normalize(V[a]!);
+      }
+    }
+    if (maxErr < 1e-9) break;
+  }
+  let maxErr = 0;
+  for (let q = 0; q < Q; q++) {
+    for (let a = 0; a < A; a++) {
+      maxErr = Math.max(maxErr, Math.abs(similarities[q]![a]! - dot(U[q]!, V[a]!)));
+    }
+  }
+  return { queryVectors: U, anchorVectors: V, maxErr };
+}
+
+/**
  * The embedder and judge answering from the incident's recorded matches. The
  * embedder returns vectors whose cosine to the candidate is the recorded
  * similarity, so the retrieval floor and the shortlist cut still run. A
@@ -328,7 +392,7 @@ export function recordedMatcher(incident: Incident) {
   const find = (candidate: string, earlier: string) =>
     incident.matches?.find((m) => sameTitle(m.candidate, candidate) && sameTitle(m.earlier, earlier));
   const embed: Embed = async (texts) => {
-    const queryCount = 1 + rewrite.compoundClauses(texts[0] ?? '').length;
+    const queryCount = embedQueryCount(texts);
     if (queryCount === 1) {
       const vectors: number[][] = [texts.map((_, i) => (i === 0 ? 1 : 0))];
       texts.slice(1).forEach((text, i) => {
@@ -343,28 +407,21 @@ export function recordedMatcher(incident: Incident) {
     }
     const queries = texts.slice(0, queryCount);
     const anchors = texts.slice(queryCount);
-    const dim = anchors.length + queries.length;
-    const queryVectors = queries.map((query, q) => {
-      const vec = new Array<number>(dim).fill(0);
-      let sumSq = 0;
-      anchors.forEach((anchor, i) => {
+    const matrix = queries.map((query) =>
+      anchors.map((anchor) => {
         const similarity = find(query, anchor)?.similarity;
         if (similarity === undefined) {
           missing.push(`similarity of ${JSON.stringify(query)} to ${JSON.stringify(anchor)}`);
           throw new Error('no recorded similarity');
         }
-        vec[i] = similarity;
-        sumSq += similarity ** 2;
-      });
-      if (sumSq > 1 + 1e-9) throw new Error(`recorded similarities for ${JSON.stringify(query)} exceed unit norm (${sumSq})`);
-      vec[anchors.length + q] = Math.sqrt(Math.max(0, 1 - sumSq));
-      return vec;
-    });
-    const anchorVectors = anchors.map((_, i) => {
-      const vec = new Array<number>(dim).fill(0);
-      vec[i] = 1;
-      return vec;
-    });
+        return similarity;
+      }),
+    );
+    const { queryVectors, anchorVectors, maxErr } = fitCosineVectors(matrix);
+    if (maxErr > 1e-4) {
+      missing.push(`inconsistent recorded similarity matrix for ${JSON.stringify(queries[0])} (maxErr=${maxErr.toExponential(2)})`);
+      throw new Error('inconsistent recorded similarity matrix');
+    }
     return [...queryVectors, ...anchorVectors];
   };
   const rewriteCalls = new Map<RewriteVerdict, number>();

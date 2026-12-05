@@ -15,13 +15,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-import { parseRewritePrompt, replayIncident, sameTitle, type Incident, type Match, type RewriteVerdict } from './alert-replay-harness.mts';
+import { embedQueryCount, parseRewritePrompt, replayIncident, sameTitle, type Incident, type Match, type RewriteVerdict } from './alert-replay-harness.mts';
 import { cosineSimilarity, embedBatch } from '../../scripts/lib/brief-embedding.mjs';
 import { EMBED_MODEL } from '../../scripts/lib/brief-dedup-consts.mjs';
 import { parseJudgeVerdict } from '../../scripts/lib/news-corroboration.mjs';
 import {
   REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT, REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT,
-  compoundClauses, defaultRewriteJudge, judgedHeadline, parseCompoundRewriteVerdict, parseRewriteVerdict,
+  defaultRewriteJudge, judgedHeadline, parseCompoundRewriteVerdict, parseRewriteVerdict,
 } from '../../scripts/lib/news-alert-coverage.mjs';
 
 const { callLLM } = createRequire(import.meta.url)('../../scripts/lib/llm-chain.cjs');
@@ -62,7 +62,7 @@ for (const incident of fixture.incidents) {
   };
   const embed = recording(`${incident.id} embed`, async (texts: string[]) => {
     const vectors = await embedBatch(texts, { wallClockMs: 30_000, redisPipeline: async (commands: unknown[]) => commands.map(() => ({ result: null })) });
-    const queryCount = 1 + compoundClauses(texts[0] ?? '').length;
+    const queryCount = embedQueryCount(texts);
     const queries = texts.slice(0, queryCount);
     const anchors = texts.slice(queryCount);
     queries.forEach((query, q) => {
