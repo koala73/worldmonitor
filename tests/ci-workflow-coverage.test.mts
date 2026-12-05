@@ -3299,6 +3299,53 @@ describe('docker-publish conditions', () => {
     }
   });
 
+  // A release tag can be published days after it was cut and never receives a
+  // newer snapshot, so tag runs judge freshness as of the tagged commit
+  // (v2.11.9 was refused by both image workflows on 2026-12-05).
+  it('pins snapshot freshness to the tagged commit date on release-tag runs only', () => {
+    const selfHosted = YAML.parse(read(resolve(workflowsDir, 'docker-publish-self-hosted.yml')));
+    const jobs = [
+      { steps: dockerPublish.jobs.docker.steps, gate: "github.ref_type == 'tag'" },
+      {
+        steps: (Object.values(selfHosted.jobs) as Array<{ steps?: Array<Record<string, any>> }>)
+          .find((job) => job.steps?.some((step) => step.run === 'node scripts/check-crawlable-live-pulse.mjs'))!.steps!,
+        gate: "github.ref_type == 'tag' && matrix.image == 'worldmonitor-selfhosted'",
+      },
+    ];
+    for (const { steps, gate } of jobs) {
+      const pins = steps.filter((step: { name?: string }) => step.name === 'Pin snapshot freshness to the release commit');
+      assert.equal(pins.length, 1);
+      const pin = steps.indexOf(pins[0]);
+      for (const command of ['node scripts/check-crawlable-live-pulse.mjs', 'node scripts/github-stars-snapshot.mjs']) {
+        assert.ok(pin < steps.findIndex((step: { run?: string }) => step.run === command), `the pin must precede ${command}`);
+      }
+      assert.equal(pins[0].if, gate);
+
+      // Run the step against a commit made at 02:30 on 2026-11-27 in UTC+4,
+      // which is 22:30 UTC on 2026-11-26: the pinned date is the UTC calendar date.
+      const repo = mkdtempSync(resolve(tmpdir(), 'wm-snapshot-pin-'));
+      try {
+        const git = (...args: string[]) => execFileSync('git', args, {
+          cwd: repo,
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_DATE: '2026-11-27T02:30:00+04:00',
+          },
+        });
+        git('init', '-q');
+        git('commit', '-q', '--allow-empty', '-m', 'release');
+        const envFile = resolve(repo, 'github-env');
+        writeFileSync(envFile, '');
+        execFileSync('bash', ['-c', pins[0].run], { cwd: repo, env: { ...process.env, GITHUB_ENV: envFile, TZ: 'Asia/Dubai' } });
+        assert.equal(readFileSync(envFile, 'utf8'), 'SNAPSHOT_FRESHNESS_AS_OF=2026-11-26\n');
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    }
+  });
+
   const tagEnableExpressions = () => {
     const metaStep = dockerPublish.jobs.docker.steps.find(
       (step: { id?: string }) => step.id === 'meta',

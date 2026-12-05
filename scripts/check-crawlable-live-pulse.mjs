@@ -42,14 +42,29 @@ export function resolveLatestLivePulseSnapshotPath(rootDir = DEFAULT_ROOT) {
   return relativePath;
 }
 
+// A release-tag publish judges the tree as it was when the release was cut:
+// the Docker workflows set SNAPSHOT_FRESHNESS_AS_OF to the tagged commit's UTC
+// date, because a tag published days later can never receive a newer snapshot
+// (v2.11.9 was tagged 2026-11-26 and published 2026-12-05). Unset means now.
+export function snapshotFreshnessAsOf(value = process.env.SNAPSHOT_FRESHNESS_AS_OF) {
+  if (value === undefined || value === '') return { ms: Date.now(), label: '' };
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(ms)
+    || new Date(ms).toISOString().slice(0, 10) !== value) {
+    throw new Error(`SNAPSHOT_FRESHNESS_AS_OF must be a YYYY-MM-DD date, got ${JSON.stringify(value)}`);
+  }
+  return { ms, label: ` as of ${value}` };
+}
+
 if (isMainModule(import.meta.url, process.argv[1])) {
+  const asOf = snapshotFreshnessAsOf();
   const relativePath = resolveLatestLivePulseSnapshotPath(process.cwd());
   // The resolver checked that the filename agrees with the capture date.
   const [, capturedAt] = basename(relativePath).match(LIVE_PULSE_SNAPSHOT_RE);
-  const ageDays = livePulseSnapshotAgeDays(capturedAt);
+  const ageDays = livePulseSnapshotAgeDays(capturedAt, asOf.ms);
   if (ageDays > MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS) {
     throw new Error(
-      `${relativePath} is ${Math.round(ageDays)} days old (max ${MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS}); `
+      `${relativePath} is ${Math.round(ageDays)} days old (max ${MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS})${asOf.label}; `
       + 'run `npm run freeze:crawlable-live-pulse` to republish current values',
     );
   }
