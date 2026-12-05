@@ -981,7 +981,14 @@ export async function withStatsRoot(fn, { copyEntries = ['api', 'public'] } = {}
             filter: (from) => basename(from) !== 'node_modules',
           });
         } else {
-          symlinkSync(srcPath, dstPath, entry.isDirectory() ? 'dir' : 'file');
+          try {
+            symlinkSync(srcPath, dstPath, entry.isDirectory() ? 'dir' : 'file');
+          } catch {
+            cpSync(srcPath, dstPath, {
+              recursive: true,
+              filter: (from) => basename(from) !== 'node_modules',
+            });
+          }
         }
       } catch {
         // A path that cannot be linked/copied (platform link, transient state):
