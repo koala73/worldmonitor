@@ -216,6 +216,11 @@ describe('reportClerkSurfaceFailure (#9396)', () => {
     });
     assert.equal(notices.length, 1);
     assert.match(notices[0]!, /sign in/i);
+    // Retrying cannot beat an extension or VPN that blocks Clerk's host, so the
+    // notice must name that cause and a support route.
+    assert.match(notices[0]!, /ad blocker, privacy extension or VPN/);
+    assert.match(notices[0]!, /clerk\.worldmonitor\.app/);
+    assert.match(notices[0]!, /support@worldmonitor\.app/);
     assert.deepEqual(captured, ['clerk-load-failed']);
   });
 

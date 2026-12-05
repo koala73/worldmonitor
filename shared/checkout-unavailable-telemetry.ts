@@ -104,6 +104,15 @@ export function isAuthUnavailableReason(value: unknown): value is AuthUnavailabl
 }
 
 /**
+ * Shown after a sign-in surface fails to load or open. Retrying cannot beat an
+ * ad blocker, privacy extension or VPN that blocks Clerk's host, so the toast
+ * names that cause and a support route instead of only saying "try again"
+ * (Sentry WORLDMONITOR-1HV / -1HW: one visitor retried five times).
+ */
+export const AUTH_BLOCKED_HINT =
+  'An ad blocker, privacy extension or VPN may be blocking clerk.worldmonitor.app. Allow it or try another browser. Still stuck? Email support@worldmonitor.app.';
+
+/**
  * Bucket a thrown Clerk load/bootstrap error into a closed auth-unavailable
  * reason.
  */
