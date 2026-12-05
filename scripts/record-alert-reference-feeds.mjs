@@ -79,6 +79,9 @@ const FETCH_CONCURRENCY = 4;
 // ~15 req/s from one GHA runner IP and trip mid-batch 429/503 throttling (#11492).
 const GOOGLE_FETCH_CONCURRENCY = 1;
 export const GOOGLE_REQUEST_DELAY_MS = 250;
+// Hard wall-clock ceiling for the sequential Google batch so slow timeouts
+// cannot exhaust the 12-minute GHA job and lose completed native captures.
+export const GOOGLE_BATCH_BUDGET_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_S = REFERENCE_RETENTION_DAYS * 24 * 60 * 60;
 const MAX_PIPELINE_COMMANDS = 500;
@@ -236,21 +239,31 @@ export async function fetchFeeds(feeds, {
   fetchGoogle,
   fetchImpl = (...args) => globalThis.fetch(...args),
   googleDelayMs = GOOGLE_REQUEST_DELAY_MS,
+  googleBudgetMs = GOOGLE_BATCH_BUDGET_MS,
+  nowImpl = Date.now,
   sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   let googleBackoff = false;
+  const googleDeadline = nowImpl() + googleBudgetMs;
   const results = new Map();
   async function fetchOne(feed) {
-    if (googleBackoff && isGoogleNews(feed.url)) return { error: GOOGLE_HELD_OFF };
+    const google = isGoogleNews(feed.url);
+    if (google) {
+      if (googleBackoff || nowImpl() >= googleDeadline) {
+        googleBackoff = true;
+        return { error: GOOGLE_HELD_OFF };
+      }
+    }
     try {
+      const timeoutMs = google ? Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl())) : FETCH_TIMEOUT_MS;
       const res = await fetchImpl(feed.url, {
         headers: {
           ...rssFetchHeadersForHost(new URL(feed.url).hostname),
           Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
         },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
-      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && google) googleBackoff = true;
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await readBoundedText(res), now);
       // A 200 with no parsable item is reported as empty: a Google search with
@@ -264,8 +277,13 @@ export async function fetchFeeds(feeds, {
     let fetched = 0;
     const worker = async () => {
       for (let feed = queue.shift(); feed; feed = queue.shift()) {
-        if (delayMs > 0 && fetched > 0 && !(googleBackoff && isGoogleNews(feed.url))) {
-          await sleepImpl(delayMs);
+        const google = isGoogleNews(feed.url);
+        if (delayMs > 0 && fetched > 0 && !(googleBackoff && google)) {
+          if (google && nowImpl() + delayMs >= googleDeadline) {
+            googleBackoff = true;
+          } else {
+            await sleepImpl(delayMs);
+          }
         }
         fetched++;
         results.set(feed.url, await fetchOne(feed));

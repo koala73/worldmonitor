@@ -6215,10 +6215,17 @@ async function seedClassifyForVariant(variant, seenTitles) {
 
     if (poolClassifiedFields.length > 0) {
       const dayKey = poolClassifiedDayKey(classifyNow);
-      await upstashPipeline([
-        ['HSET', dayKey, ...poolClassifiedFields],
-        ['EXPIRE', dayKey, POOL_CLASSIFIED_TTL_SECONDS],
-      ]).catch((e) => console.warn('[Classify] pool audit ledger write error:', e?.message || e));
+      try {
+        const rows = await upstashPipeline([
+          ['HSET', dayKey, ...poolClassifiedFields],
+          ['EXPIRE', dayKey, POOL_CLASSIFIED_TTL_SECONDS],
+        ]);
+        if (!Array.isArray(rows) || rows.length !== 2 || rows.some((r) => !r || r.error)) {
+          console.warn(`[Classify] pool audit ledger write unconfirmed for ${variant} (${dayKey})`);
+        }
+      } catch (e) {
+        console.warn('[Classify] pool audit ledger write error:', e?.message || e);
+      }
     }
 
     for (let i = 0; i < chunk.length; i++) {

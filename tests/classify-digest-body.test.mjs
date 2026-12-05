@@ -444,4 +444,31 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
     JSON.stringify({ t: poolMedium, l: 'medium' }),
   ]);
   assert.deepEqual([...ledgerWrite[1]], ['EXPIRE', ledgerWrite[0][1], POOL_CLASSIFIED_TTL_SECONDS]);
+
+  // A null or per-command error result from upstashPipeline must log a warning.
+  const warnings = [];
+  await bounded(loadVariant(url, [], {
+    upstashGet: async () => ({ items: [{ title: poolMedium }] }),
+    upstashPipeline: async commands => {
+      if (commands[0]?.[0] === 'HSET') return [{ result: 1 }, { error: 'ERR expire failed' }];
+      return commands.map(([cmd, key]) => {
+        if (cmd === 'SMEMBERS') return { result: [] };
+        if (cmd === 'GET' && key === warmKey) return { result: JSON.stringify({ recordedAt: Date.now() - 8 * 3_600_000, backlog: [] }) };
+        return { result: 'OK' };
+      });
+    },
+    extra: {
+      console: { log() {}, warn: (...args) => warnings.push(args.join(' ')) },
+      buildClassifyCandidateMap: () => new Map([[poolMedium, { ...meta, fromPool: true }]]),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      upstashSet: async () => true,
+      classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'medium', c: 'economic' })),
+      threatSummaryCountries: () => [],
+      observeJevShadow: async () => null,
+      CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['economic'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+  assert.ok(warnings.some(line => line.includes('pool audit ledger write unconfirmed')));
 });

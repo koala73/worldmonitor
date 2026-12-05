@@ -67,6 +67,29 @@ describe('fetchFeeds', () => {
     assert.deepEqual(sleeps, Array(GOOGLE.length - 1).fill(GOOGLE_REQUEST_DELAY_MS));
   });
 
+  it('stops Google searches once googleBudgetMs expires so native captures still save (#11492)', async () => {
+    let clock = NOW;
+    const requested = [];
+    const sleeps = [];
+    const { results, googleBackoff } = await fetchFeeds([...NATIVE, ...GOOGLE], {
+      now: NOW,
+      fetchGoogle: true,
+      googleBudgetMs: 1_000,
+      nowImpl: () => clock,
+      sleepImpl: async (ms) => { sleeps.push(ms); clock += ms; },
+      fetchImpl: async (url) => {
+        requested.push(url);
+        if (url.includes('news.google.com')) clock += 600;
+        return response(200);
+      },
+    });
+    assert.equal(googleBackoff, true);
+    assert.equal(requested.filter((u) => u.includes('news.google.com')).length, 2, 'stops once budget is exhausted');
+    assert.equal(sleeps.length, 1);
+    assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 2);
+    assert.ok(NATIVE.every((f) => results.get(f.url)?.items?.length === 1));
+  });
+
   it('sends the shared browser fetch headers so Akamai-fronted feeds like CBC do not tarpit', async () => {
     const cbc = feed('CBC News', 'https://www.cbc.ca/webfeed/rss/rss-world');
     let sentHeaders;
