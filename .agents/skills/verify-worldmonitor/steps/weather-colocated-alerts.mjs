@@ -40,10 +40,20 @@ export default async function ({ page, base, shot, log }) {
     const response = await route.fetch();
     await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
   });
-  await page.route('**/api/bootstrap?*', (route) => {
+  await page.route('**/api/bootstrap?*', async (route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('keys') !== 'weatherAlerts') return route.fallback();
-    return route.fulfill({ json: { data: { weatherAlerts: payload } } });
+    if (url.searchParams.get('keys') === 'weatherAlerts') {
+      return route.fulfill({ json: { data: { weatherAlerts: payload } } });
+    }
+    if (url.searchParams.get('tier') !== 'fast') return route.fallback();
+    // weatherAlerts rides the fast tier, and a configured backend's live alerts
+    // there would win over the single-key URL. Swap in the fixture, keep the rest.
+    const response = await route.fetch().catch(() => null);
+    const body = response?.ok() ? await response.json().catch(() => null) : null;
+    if (!body?.data) return response ? route.fulfill({ response }) : route.fallback();
+    body.data.weatherAlerts = payload;
+    if (Array.isArray(body.missing)) body.missing = body.missing.filter((key) => key !== 'weatherAlerts');
+    return route.fulfill({ response, json: body });
   });
 
   await seedProfile(page, { localStorage: { 'worldmonitor-map-mode': '"flat"' } });
@@ -59,7 +69,8 @@ export default async function ({ page, base, shot, log }) {
     const markers = page.locator('.weather-marker');
     await markers.first().waitFor({ state: 'attached', timeout: 30_000 });
     log('svg weather markers', await markers.count());
-    await markers.first().evaluate((el) => el.click());
+    // A real pointer click, so a covered marker fails the drive as it would fail a user.
+    await markers.first().click();
   } else {
     const box = await page.locator('#deckgl-overlay, #mapContainer canvas').first().boundingBox();
     for (const [dx, dy] of [[0, 0], [0, -4], [0, 4], [-4, 0], [4, 0]]) {
