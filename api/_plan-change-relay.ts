@@ -53,6 +53,7 @@ const PASSTHROUGH_ERRORS = new Set([
   'PROMO_CODE_REJECTED',
   'CHARGE_CHANGED',
   'ALREADY_API_PLAN',
+  'PLAN_CHANGE_PAYMENT_FAILED',
 ]);
 
 type EdgeCtx = { waitUntil: (p: Promise<unknown>) => void };

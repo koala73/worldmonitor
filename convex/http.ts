@@ -2578,6 +2578,8 @@ const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
   "CHARGE_CHANGED",
   // Pro → API Starter: the account already has an API plan.
   "ALREADY_API_PLAN",
+  // Dodo accepted the change, then declined the charge; the old plan stays.
+  "PLAN_CHANGE_PAYMENT_FAILED",
 ]);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */

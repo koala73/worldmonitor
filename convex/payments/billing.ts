@@ -4356,7 +4356,8 @@ const PRO_BUSINESS_UPGRADE_TIMEOUT_MS = 15_000;
 const PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS = 6_000;
 /**
  * A confirm's longest run: the reads, then changePlan at its own timeout,
- * which is never cut short. The /pro relay aborts at 23 s
+ * which is never cut short. The wait for the charge's outcome after changePlan
+ * uses whatever this window has left. The /pro relay aborts at 23 s
  * (PLAN_CHANGE_RELAY_ABORT_MS in api/_plan-change-relay.ts, under the Edge
  * runtime's 25 s first-response cap), so this leaves 2 s for Convex and the
  * hop. Otherwise a switch that went through could be reported as failed.
@@ -4462,6 +4463,48 @@ export async function runProBusinessUpgrade(
   confirm: boolean,
 ): Promise<ProBusinessUpgradeResult> {
   return runPlanChange(ctx, userId, { confirm, kind: "pro_business" });
+}
+
+/** Between outcome reads after changePlan. Dodo settled the charge about 5 s after the call in production. */
+const PLAN_CHANGE_OUTCOME_POLL_MS = 1_500;
+/** Payments this long before changePlan still count as its charge, for clock skew between Convex and Dodo. */
+const PLAN_CHANGE_PAYMENT_SKEW_MS = 2_000;
+const DECLINED_PAYMENT_STATUSES: ReadonlySet<string> = new Set(["failed", "cancelled"]);
+
+type PlanChangeOutcome = "applied" | "payment_failed" | "unconfirmed";
+
+/**
+ * Waits, until `deadline`, for Dodo to settle a change it accepted: the
+ * subscription on the target product or a succeeded charge means it applied; a
+ * declined charge means the old plan stays. A read that fails is retried on the
+ * next poll; neither signal by the deadline is "unconfirmed".
+ */
+async function awaitPlanChangeOutcome(
+  client: Pick<DodoPayments, "subscriptions" | "payments">,
+  dodoSubscriptionId: string,
+  toProductId: string,
+  sentAt: number,
+  deadline: number,
+): Promise<PlanChangeOutcome> {
+  const since = new Date(sentAt - PLAN_CHANGE_PAYMENT_SKEW_MS).toISOString();
+  for (;;) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return "unconfirmed";
+    const options = { timeout: Math.min(PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS, remainingMs) };
+    const [subscription, payments] = await Promise.allSettled([
+      client.subscriptions.retrieve(dodoSubscriptionId, options),
+      client.payments.list({ subscription_id: dodoSubscriptionId, created_at_gte: since }, options),
+    ]);
+    if (subscription.status === "fulfilled" && subscription.value?.product_id === toProductId) return "applied";
+    if (payments.status === "fulfilled") {
+      const statuses = (payments.value?.items ?? []).map((p) => String(p.status ?? ""));
+      if (statuses.includes("succeeded")) return "applied";
+      if (statuses.some((s) => DECLINED_PAYMENT_STATUSES.has(s))) return "payment_failed";
+    }
+    const waitMs = Math.min(PLAN_CHANGE_OUTCOME_POLL_MS, deadline - Date.now());
+    if (waitMs <= 0) return "unconfirmed";
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
 }
 
 /** Change-plan body: the shared params, plus the promotion's code when the quote carries it. */
@@ -4623,6 +4666,8 @@ export async function runPlanChange(
   const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
   const params = planChangeParams(candidate.toProductId, sentDiscountCode);
 
+  // Everything the confirm does, the outcome wait included, fits this window.
+  const confirmDeadline = Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS;
   const claimed = await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
     dodoSubscriptionId: candidate.dodoSubscriptionId,
     now: Date.now(),
@@ -4633,6 +4678,7 @@ export async function runPlanChange(
   }
 
   let changePlanSent = false;
+  let changePlanSentAt = 0;
   try {
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
@@ -4683,6 +4729,7 @@ export async function runPlanChange(
       }
     }
     changePlanSent = true;
+    changePlanSentAt = Date.now();
     await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params);
   } catch (err) {
     // The claim stays on success so a repeat within the TTL cannot re-charge.
@@ -4709,6 +4756,37 @@ export async function runPlanChange(
       throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
     }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
+  }
+  // changePlan answers before Dodo charges the card, and with
+  // on_payment_failure=prevent_change a declined charge leaves the old plan.
+  const outcome = await awaitPlanChangeOutcome(
+    client,
+    candidate.dodoSubscriptionId,
+    candidate.toProductId,
+    changePlanSentAt,
+    confirmDeadline,
+  );
+  if (outcome === "payment_failed") {
+    // Nothing changed, so the user may fix the card and confirm again at once.
+    await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+      dodoSubscriptionId: candidate.dodoSubscriptionId,
+    });
+    console.warn(JSON.stringify({
+      event: "plan_change_payment_failed",
+      kind,
+      fromPlanKey: candidate.fromPlanKey,
+      toPlanKey: candidate.toPlanKey,
+    }));
+    throw new ConvexError({ kind: "PLAN_CHANGE_PAYMENT_FAILED" });
+  }
+  if (outcome === "unconfirmed") {
+    // The charge may still land, so the claim holds until its TTL. The success
+    // copy already says the plan changes once the payment confirms.
+    console.warn(JSON.stringify({
+      event: "plan_change_unconfirmed",
+      kind,
+      subscription: candidate.dodoSubscriptionId,
+    }));
   }
   console.log(JSON.stringify({
     event: spec.appliedEvent,
