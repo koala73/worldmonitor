@@ -43,6 +43,11 @@ import {
   type AuthUnavailableDomDetail,
   type AuthUnavailableReason,
 } from '../../shared/checkout-unavailable-telemetry';
+import {
+  CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  injectScript,
+  joinOrStartClerkLoad,
+} from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { showToast } from '@/utils/toast';
@@ -259,49 +264,7 @@ export function clerkRuntimeLoadOptions(desktop: boolean): { standardBrowser?: f
 
 let umdLoadPromise: Promise<void> | null = null;
 
-/** Bound Clerk UMD <script> injection so a blackholed CDN never spins forever. */
-export const CLERK_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
-
-/** Inject a <script> from the Frontend API and resolve on load. */
-export function injectScript(
-  src: string,
-  attrs?: Record<string, string>,
-  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      // Leave the tag in the document. The download keeps going and the
-      // browser still runs the script when it arrives; clerk.browser.js then
-      // looks up its key with document.querySelector, so a removed tag makes
-      // it throw "Missing publishableKey". A late run that succeeds sets
-      // window.Clerk, which the next loadClerkUmd() call picks up.
-      const err = new Error(`[clerk] timed out loading ${src}`);
-      err.name = 'TimeoutError';
-      reject(err);
-    }, timeoutMs);
-    script.addEventListener('load', () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve();
-    }, { once: true });
-    script.addEventListener('error', () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      script.remove();
-      reject(new Error(`[clerk] failed to load ${src}`));
-    }, { once: true });
-    document.head.appendChild(script);
-  });
-}
+export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
 
 /**
  * Load the Clerk SDK + UI controller from the Frontend API via <script> tags.
@@ -318,7 +281,10 @@ export function injectScript(
  * clerk-auth-gotchas skill. Clears the cached promise on failure so a transient
  * network error doesn't permanently poison auth.
  */
-function loadClerkUmd(publishableKey: string): Promise<void> {
+function loadClerkUmd(
+  publishableKey: string,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
   if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
   if (umdLoadPromise) return umdLoadPromise;
   umdLoadPromise = (async () => {
@@ -328,12 +294,14 @@ function loadClerkUmd(publishableKey: string): Promise<void> {
     await Promise.all([
       getClerkUICtor()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`),
+        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`, undefined, timeoutMs),
       getClerkInstance()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`, {
-            'data-clerk-publishable-key': publishableKey,
-          }),
+        : injectScript(
+            `${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`,
+            { 'data-clerk-publishable-key': publishableKey },
+            timeoutMs,
+          ),
     ]);
     if (!getClerkInstance()) throw new Error('[clerk] clerk.browser.js loaded but window.Clerk instance missing');
     if (!getClerkUICtor()) throw new Error('[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing');
@@ -368,63 +336,77 @@ export function installClerkVirtualLinkGuard(target: Window): () => void {
   return () => target.removeEventListener('click', guard, true);
 }
 
-export async function initClerk(): Promise<void> {
+export interface ClerkLoadOptions {
+  /** Give interactive callers a full timeout window if joining a nearly-expired preload. */
+  freshTimeout?: boolean;
+  /** Override script timeout in tests; defaults to `CLERK_SCRIPT_LOAD_TIMEOUT_MS`. */
+  timeoutMs?: number;
+}
+
+export async function initClerk(options?: ClerkLoadOptions): Promise<void> {
   if (clerkInstance) return;
-  if (loadPromise) return loadPromise;
   if (!PUBLISHABLE_KEY) {
     console.warn('[clerk] VITE_CLERK_PUBLISHABLE_KEY not set, auth disabled');
     return;
   }
-  loadPromise = (async () => {
-    try {
-      let desktopRelay = false;
-      if (isDesktopRuntime()) {
-        const { installClerkDesktopRelay } = await import('@/services/clerk-desktop-relay');
-        desktopRelay = installClerkDesktopRelay(clerkFapiHost(PUBLISHABLE_KEY));
+  const start = (timeoutMs: number): Promise<void> => {
+    loadPromise = (async () => {
+      try {
+        let desktopRelay = false;
+        if (isDesktopRuntime()) {
+          const { installClerkDesktopRelay } = await import('@/services/clerk-desktop-relay');
+          desktopRelay = installClerkDesktopRelay(clerkFapiHost(PUBLISHABLE_KEY));
+        }
+        desktopRelayActive = desktopRelay;
+        await loadClerkUmd(PUBLISHABLE_KEY, timeoutMs);
+        const clerk = getClerkInstance();
+        if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
+        // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
+        // option the public types don't surface, so cast the options object.
+        await clerk.load({
+          clerkUICtor: getClerkUICtor(),
+          appearance: getAppearance(),
+          localization: {
+            userButton: {
+              action__manageAccount: 'Profile & security',
+            },
+            signUp: {
+              emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
+            },
+            signIn: {
+              emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+            },
+          },
+          afterSignOutUrl: getAfterSignOutUrl(),
+          ...clerkRuntimeLoadOptions(desktopRelay),
+        } as Parameters<typeof clerk.load>[0]);
+        clerkInstance = clerk;
+        lastHydrationError = null;
+        installClerkVirtualLinkGuard(window);
+        installSignUpEscapeToSignIn(clerk);
+        installSignInEscapeToSignUp(clerk);
+        attachPendingSubscribers();
+      } catch (e) {
+        loadPromise = null; // allow retry on next call
+        lastHydrationError = summarizeClerkHydrationError(e);
+        // Flip auth isPending → false for queued subscribers even though
+        // clerkInstance stays null. Without this, surfaces that defer while
+        // auth is pending (Pro banner #5728, AuthHeaderWidget skeletons)
+        // hang forever on permanent load failures (blocked CDN, CN in-app
+        // browsers). Leave the queue intact so a later successful retry can
+        // still attachListener + re-fire with a real session.
+        notifyPendingSubscribersOfHydrationFailure();
+        throw e;
       }
-      desktopRelayActive = desktopRelay;
-      await loadClerkUmd(PUBLISHABLE_KEY);
-      const clerk = getClerkInstance();
-      if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
-      // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
-      // option the public types don't surface, so cast the options object.
-      await clerk.load({
-        clerkUICtor: getClerkUICtor(),
-        appearance: getAppearance(),
-        localization: {
-          userButton: {
-            action__manageAccount: 'Profile & security',
-          },
-          signUp: {
-            emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
-          },
-          signIn: {
-            emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
-          },
-        },
-        afterSignOutUrl: getAfterSignOutUrl(),
-        ...clerkRuntimeLoadOptions(desktopRelay),
-      } as Parameters<typeof clerk.load>[0]);
-      clerkInstance = clerk;
-      lastHydrationError = null;
-      installClerkVirtualLinkGuard(window);
-      installSignUpEscapeToSignIn(clerk);
-      installSignInEscapeToSignUp(clerk);
-      attachPendingSubscribers();
-    } catch (e) {
-      loadPromise = null; // allow retry on next call
-      lastHydrationError = summarizeClerkHydrationError(e);
-      // Flip auth isPending → false for queued subscribers even though
-      // clerkInstance stays null. Without this, surfaces that defer while
-      // auth is pending (Pro banner #5728, AuthHeaderWidget skeletons)
-      // hang forever on permanent load failures (blocked CDN, CN in-app
-      // browsers). Leave the queue intact so a later successful retry can
-      // still attachListener + re-fire with a real session.
-      notifyPendingSubscribersOfHydrationFailure();
-      throw e;
-    }
-  })();
-  return loadPromise;
+    })();
+    return loadPromise;
+  };
+  return joinOrStartClerkLoad(
+    () => loadPromise,
+    start,
+    options?.freshTimeout ?? true,
+    options?.timeoutMs ?? CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  );
 }
 
 /**
@@ -448,7 +430,7 @@ export function scheduleClerkLoad(): void {
     // so a future `scheduleClerkLoad()` (e.g. retry after recovery from
     // a transient network blip) is not silently blocked by the guard —
     // initClerk's catch clears `loadPromise` for the same reason.
-    void initClerk().catch(() => {
+    void initClerk({ freshTimeout: false }).catch(() => {
       loadScheduled = false;
     });
   };

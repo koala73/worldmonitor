@@ -1909,7 +1909,7 @@ describe('marketingBeforeSend — Clerk UMD script blocked or timed out (#11671 
       .filter((f) => !f.rel.includes('sentry-filter-policy'))
       .filter((f) => /\[clerk\] (?:failed to load|timed out loading)/.test(f.code))
       .map((f) => f.rel);
-    assert.deepEqual(producers, ['pro-test/src/services/clerk.ts'], 'a new producer of "[clerk] failed to load" / "[clerk] timed out loading" — re-derive the #11671 rule');
+    assert.deepEqual(producers, ['shared/clerk-umd-loader.ts'], 'a new producer of "[clerk] failed to load" / "[clerk] timed out loading" — re-derive the #11671 rule');
   });
 });
 
