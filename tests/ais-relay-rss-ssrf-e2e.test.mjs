@@ -257,3 +257,36 @@ test('relay /rss: an edge that stalls without Accept-Encoding gets one and the g
   assert.equal(res.status, 200);
   assert.equal(res.body, fixture.toString('utf8'), 'the relay serves the decoded feed');
 });
+
+// From 2026-12-04 the same edge also stalled every relay request that claimed
+// to be Chrome without Chrome's Sec-Fetch-Mode header: `read ETIMEDOUT` from
+// Railway and from a laptop, while the identical request with
+// `Sec-Fetch-Mode: cors` answered 200 with the full register in under 0.5 s
+// (measured from the ais-relay container on 2026-12-05, 3 of 3 each way).
+// Cloudflare then kept serving an Akamai 403 page from before the stall, so the
+// advisory seed logged HTTP 403 and published no Australian level.
+test('relay /rss: Smartraveller gets the Sec-Fetch-Mode header its edge requires', async (t) => {
+  const target = 'www.smartraveller.gov.au';
+  const ctl = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rss-ssrf-')), 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  const fixture = fs.readFileSync(new URL('./fixtures/smartraveller-advisories-2026-10-23.rss', import.meta.url));
+  const seen = [];
+  const stalled = new Set();
+  const upstream = http.createServer((req, res) => {
+    seen.push(req.headers['sec-fetch-mode']);
+    if (req.headers['sec-fetch-mode'] !== 'cors') { stalled.add(res); return; }
+    res.writeHead(200, { 'Content-Type': 'application/rss+xml', 'Content-Encoding': 'gzip', Connection: 'close' });
+    res.end(zlib.gzipSync(fixture));
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise((resolve) => {
+    for (const res of stalled) res.destroy();
+    upstream.close(resolve);
+  }));
+  const { port } = await startRelay(t, upstreamPort, ctl, { RSS_TEST_TARGET: target });
+
+  const res = await get(port, `/rss?url=${encodeURIComponent(`http://${target}/countries/documents/index.rss`)}`);
+  assert.equal(seen[0], 'cors', 'the relay must send Sec-Fetch-Mode: cors to Smartraveller');
+  assert.equal(res.status, 200);
+  assert.equal(res.body, fixture.toString('utf8'));
+});
