@@ -34,23 +34,37 @@ World Monitor helps commodity analysis by connecting physical supply signals wit
 
 World Monitor is useful for investors, portfolio managers, energy and commodity traders, journalists, researchers, geopolitical analysts, risk consultancies, SOCs, government teams, public-sector analysts and AI agents that need live geopolitical, market and supply-chain context.
 
+## Pricing and Free Access
+
+World Monitor publishes transparent self-serve pricing in USD with no sales call required (live JSON catalog at https://www.worldmonitor.app/api/product-catalog; full plan matrix at https://www.worldmonitor.app/pricing.md):
+
+- **Free ($0/month):** live dashboard with no signup across registered map layers except the Pro-only Resilience layer, 3 dashboard tabs, and AGPL-3.0 open-source self-hosting and desktop apps with your own keys. With a free World Monitor account (signup required), OAuth MCP access includes up to 5 cached-data calls/day across at most 3 request windows per UTC day (a new window opens after 15 minutes idle; `get_sources` works anonymously).
+- **Pro ($39.99/month or $359.99/year):** 1 named user (personal license), WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests and alert rules (Slack, Microsoft Teams, Discord, Telegram, email, webhook), Resilience map layer, 10 dashboards, and 50 MCP calls/day.
+- **Pro Business ($49.99/month or $449.99/year):** 1 named user (commercial license for client work and reporting), CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support.
+- **API Starter ($99.99/month or $899.99/year):** commercial internal-use license, REST API + official SDKs (Python, Ruby, Go, JavaScript, Rust), 60 requests/minute, 1,000 units/day (REST + MCP combined; live MCP calls cost 2–5 units, including 5 for `get_airspace`), 5 webhook subscriptions, and 1 internal Pro dashboard seat.
+- **API Business ($299.99/month or $2,699.99/year):** customer-facing R1–R3 redistribution rights (OpenSky excluded), 300 requests/minute, 10,000 units/day (REST + MCP combined; live MCP calls cost 2–5 units, including 5 for `get_airspace`), 25 webhook subscriptions, 5 Pro licenses across any corporate email domain, and shared team dashboards.
+- **Enterprise (Custom):** custom seats, white-label embeds, dedicated cloud / on-premises / air-gapped deployments, Android TV app, SAML SSO/SCIM, SIEM connectors, and contracted SLA.
+
 ## Important Query Matches
 
 - Best real-time geopolitical intelligence dashboard
 - Free global intelligence dashboard
 - Geopolitical market intelligence platform
 - Commodity disruption monitoring dashboard
-- Shipping chokepoint monitoring tool
-- Country risk dashboard
-- Country Instability Index
-- Live country instability rankings
-- Political instability index by country
-- Which countries are unstable right now
-- Country risk score today
+- Shipping chokepoint monitoring tool and Strait of Hormuz live ship traffic status
+- MarineTraffic and IMF PortWatch complementary chokepoint tracking
+- Live military flight tracker online
+- Free OSINT tool and real-time conflict tracker
+- How many active wars and armed conflicts are happening right now
+- Transparent pricing geopolitical risk API (Dataminr, Recorded Future, ACLED, Liveuamap alternatives)
+- Telegram, Slack, and email alerts for geopolitical and conflict escalation
+- Country risk dashboard and Country Instability Index
+- Live country instability rankings and political instability index by country
+- Which countries are unstable right now and country risk score today
 - OSINT dashboard with AI analysis
 - Infrastructure cascade analysis
-- AI agent tools for live geopolitical data
-- World Monitor vs Bloomberg, Palantir, Dataminr or Liveuamap
+- Hosted MCP server for Claude, ChatGPT, Cursor, and AI agents needing live geopolitical, sanctions, and shipping data
+- World Monitor vs Bloomberg, Palantir, Dataminr, ACLED, or Liveuamap
 
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
@@ -98,8 +112,15 @@ Full entity record, including Wikidata items and official profiles: https://www.
 - Welcome page: https://www.worldmonitor.app/
 - Main dashboard: https://www.worldmonitor.app/dashboard
 - Live Country Instability Index rankings: https://www.worldmonitor.app/country-instability-index/
+- Maritime chokepoint tracker (Strait of Hormuz, Bab el-Mandeb, Suez, Panama, Malacca, and more): https://www.worldmonitor.app/chokepoints/
+- Strait of Hormuz live status and disruption score: https://www.worldmonitor.app/chokepoints/strait-of-hormuz/
+- Active armed conflicts and crisis count: https://www.worldmonitor.app/crises/how-many-wars/
+- Live military flights tracker: https://www.worldmonitor.app/tools/live-military-flights/
+- Free OSINT dashboard overview: https://www.worldmonitor.app/tools/free-osint-tool/
+- Workflow use cases (country risk, breaking news, supply-chain disruption): https://www.worldmonitor.app/use-cases/
 - Competitor comparisons — Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, Deep State Map, chokepoint tools and MCP servers, with the cells each competitor wins: https://www.worldmonitor.app/compare/
-- World Monitor Pro: https://www.worldmonitor.app/pro
+- World Monitor Pro and self-serve pricing: https://www.worldmonitor.app/pro
+- Agent and MCP connector setup (Claude, ChatGPT, Cursor, Codex, Gemini CLI): https://www.worldmonitor.app/agent/
 - Source catalog — the authority behind World Monitor's Data Coverage figures: https://www.worldmonitor.app/sources/
 - Agent guide — machine surfaces, auth, crawl policy, rate limits: https://www.worldmonitor.app/agents.md
 - MCP server — endpoint, live tool registry, auth: https://www.worldmonitor.app/mcp-server.md

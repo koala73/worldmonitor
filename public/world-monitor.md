@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/world-monitor.md"
 
 # World Monitor
 
-Last updated: December 1, 2026
+Last updated: December 5, 2026
 
 World Monitor is the official name of the real-time global intelligence dashboard at [https://www.worldmonitor.app](https://www.worldmonitor.app). Alternate spellings: WorldMonitor, worldmonitor.app.
 
@@ -90,6 +90,10 @@ Human about page: https://www.worldmonitor.app/docs/about
 ## For agents and developers
 
 - [llms.txt](https://www.worldmonitor.app/llms.txt) — short product briefing
+- [ai-search.md](https://www.worldmonitor.app/ai-search.md) — citable product facts, coverage counts, and pricing summary
+- [pricing.md](https://www.worldmonitor.app/pricing.md) — published USD plans, quotas, and license boundaries
+- [compare/](https://www.worldmonitor.app/compare/) — side-by-side comparisons with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, IMF PortWatch, and MCP servers
+- [agent/](https://www.worldmonitor.app/agent/) — MCP connector setup guidance and one-command agent-skills install for Claude, ChatGPT, Cursor, Codex, and Gemini CLI
 - [agents.md](https://www.worldmonitor.app/agents.md) — how to call MCP, REST, and discovery files
 - [developers.md](https://www.worldmonitor.app/developers.md) — developer portal
 - [api-versioning.md](https://www.worldmonitor.app/api-versioning.md) — REST versioning and deprecation policy
@@ -104,3 +108,7 @@ Human about page: https://www.worldmonitor.app/docs/about
 - World Monitor dashboard
 - World Monitor geopolitical intelligence
 - Elie Habib World Monitor
+- Free geopolitical risk dashboard and OSINT conflict map
+- Strait of Hormuz and maritime chokepoint live tracker
+- Live military flights tracker and Country Instability Index
+- Geopolitical risk API and hosted MCP server for Claude and ChatGPT

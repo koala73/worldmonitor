@@ -43,7 +43,7 @@
         <div class="tile"><dt>REST API</dt><dd>The same data as JSON over HTTPS with an <code>X-WorldMonitor-Key</code> header, described by an OpenAPI spec. <a href="/docs/api-reference" data-umami-event="agent-docs-click" data-umami-event-target="api-reference">API reference</a></dd></div>
         <div class="tile"><dt>Skills</dt><dd>Task recipes your agent can load on demand, installed with one command. <a href="#skills" data-umami-event="agent-jump-skills">Install skills</a></dd></div>
       </dl>
-      <p class="muted">Signing in needs only a free World Monitor account, and <code>get_sources</code> works without one. Most data tools need a Pro or API plan; see <a href="/pro" data-umami-event="agent-plans-click">plans</a>.</p>
+      <p class="muted">Signing in needs only a free World Monitor account (up to 5 cached-data MCP calls/day across at most 3 request windows per UTC day; a new window opens after 15 minutes idle), and <code>get_sources</code> works without an account. Paid plans unlock additional tools by tier and raise daily limits — Pro ($39.99/mo, 50 calls/day), Pro Business ($49.99/mo, 250 calls/day), API Starter ($99.99/mo, 1,000 units/day shared with REST; live MCP calls cost 2–5 units, including 5 for <code>get_airspace</code>), and API Business ($299.99/mo, 10,000 units/day shared with REST); some tools such as <code>prepare_travel_risk_assessment</code> require Pro Business, API Business, or Enterprise — see <a href="/pro" data-umami-event="agent-plans-click">plans</a>.</p>
     </section>
 
     <section aria-labelledby="setup-heading">
@@ -161,6 +161,8 @@
       <h2 id="more-heading">More for agents</h2>
       <ul class="links">
         <li><a href="/docs/mcp-quickstart" data-umami-event="agent-docs-click" data-umami-event-target="mcp-quickstart">MCP quickstart</a>: first call in five minutes.</li>
+        <li><a href="/compare/mcp-servers-for-geopolitical-data/" data-umami-event="agent-docs-click" data-umami-event-target="compare-mcp">MCP servers for geopolitical data</a>: hosted vs self-hosted MCP options compared.</li>
+        <li><a href="/pricing.md" data-umami-event="agent-docs-click" data-umami-event-target="pricing-md">pricing.md</a>: published plan limits, quotas, and redistribution scope.</li>
         <li><a href="/agents.md" data-umami-event="agent-docs-click" data-umami-event-target="agents-md">agents.md</a>: auth, rate limits and machine surfaces.</li>
         <li><a href="/llms.txt" data-umami-event="agent-docs-click" data-umami-event-target="llms-txt">llms.txt</a>: a short briefing for language models.</li>
         <li><a href="/dashboard" data-umami-event="agent-nav-dashboard">Open the live dashboard</a></li>

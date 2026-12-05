@@ -24,4 +24,16 @@
     <loc>https://www.worldmonitor.app/blog/glossary/</loc>
     <schema>https://schema.org/DefinedTermSet</schema>
   </url>
+  <url>
+    <loc>https://www.worldmonitor.app/pro</loc>
+    <schema>https://schema.org/FAQPage</schema>
+  </url>
+  <url>
+    <loc>https://www.worldmonitor.app/compare/</loc>
+    <schema>https://schema.org/CollectionPage</schema>
+  </url>
+  <url>
+    <loc>https://www.worldmonitor.app/research/</loc>
+    <schema>https://schema.org/CollectionPage</schema>
+  </url>
 </schemamap>

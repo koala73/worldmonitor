@@ -5856,6 +5856,12 @@ describe('NLWeb schemamap (/schemamap.xml)', () => {
         existsSync(resolve(__dirname, '../blog-site/src/pages/rss.xml.ts')),
       'https://www.worldmonitor.app/blog/glossary/': () =>
         existsSync(resolve(__dirname, '../blog-site/src/pages/glossary/index.astro')),
+      'https://www.worldmonitor.app/pro': () =>
+        existsSync(resolve(__dirname, '../pro-test/index.html')),
+      'https://www.worldmonitor.app/compare/': () =>
+        existsSync(resolve(__dirname, '../scripts/build-comparison-pages.mjs')),
+      'https://www.worldmonitor.app/research/': () =>
+        existsSync(resolve(__dirname, '../scripts/build-research-reports.mjs')),
     };
     for (const loc of locs) {
       const probe = resolvable[loc];
