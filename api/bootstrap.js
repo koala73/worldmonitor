@@ -225,6 +225,8 @@ const NEG_SENTINEL = '__WM_NEG__';
 export const compactWildfireBootstrapPayload = compactWildfireDashboardPayload;
 export { compactNaturalEventsDashboardPayload };
 
+const MGET_CHUNK_SIZE = 100;
+
 async function getCachedJsonBatch(keys) {
   const result = new Map();
   if (keys.length === 0) return result;
@@ -234,39 +236,51 @@ async function getCachedJsonBatch(keys) {
   // populate prefixed keys, so prefixing would always miss. Declared
   // explicitly since #7674 made the shared pipeline helpers prefix
   // app-owned keys by default.
-  const pipeline = keys.map((k) => ['GET', k]);
+  const chunks = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const pipeline = chunks.map((chunk) => ['MGET', ...chunk]);
   const data = await redisPipeline(pipeline, 3000, true);
   if (!Array.isArray(data) || data.length !== pipeline.length) {
     throw new Error('Bootstrap Redis pipeline unavailable');
   }
 
-  for (let i = 0; i < keys.length; i++) {
-    const entry = data[i];
+  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+    const chunk = chunks[chunkIdx];
+    const entry = data[chunkIdx];
     if (
       !entry
       || typeof entry !== 'object'
       || !('result' in entry)
       || entry.error != null
+      || !Array.isArray(entry.result)
+      || entry.result.length !== chunk.length
     ) {
       throw new Error('Bootstrap Redis pipeline command failed');
     }
-    const raw = entry.result;
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed === NEG_SENTINEL) continue;
-        // Envelope-aware: bootstrap is a public-boundary consumer — strip _seed
-        // from contract-mode canonical keys so clients never see envelope
-        // metadata. Legacy bare-shape values pass through unchanged.
-        const { data: payload, _seed } = unwrapEnvelope(parsed);
-        result.set(keys[i], keys[i] === BOOTSTRAP_CACHE_KEYS.wildfires
-          ? restoreWildfireBootstrapMetadata(payload, _seed)
-          : payload);
-      } catch { /* skip malformed */ }
+    for (let i = 0; i < chunk.length; i++) {
+      const raw = entry.result[i];
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed === NEG_SENTINEL) continue;
+          // Envelope-aware: bootstrap is a public-boundary consumer — strip _seed
+          // from contract-mode canonical keys so clients never see envelope
+          // metadata. Legacy bare-shape values pass through unchanged.
+          const { data: payload, _seed } = unwrapEnvelope(parsed);
+          result.set(chunk[i], chunk[i] === BOOTSTRAP_CACHE_KEYS.wildfires
+            ? restoreWildfireBootstrapMetadata(payload, _seed)
+            : payload);
+        } catch { /* skip malformed */ }
+      }
     }
   }
   return result;
 }
+
+// Exported for the MGET chunk-boundary test only.
+export { getCachedJsonBatch as __getCachedJsonBatchForTests };
 
 function authFailure(body, status, cors, extraHeaders = {}) {
   // no-store is spread last so a caller-supplied Cache-Control in extraHeaders

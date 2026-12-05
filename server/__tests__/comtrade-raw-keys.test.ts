@@ -33,10 +33,10 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input) === 'https://redis.test/pipeline') {
       const commands = JSON.parse(String(init?.body)) as string[][];
-      return Response.json(commands.map(([command, cacheKey]) => {
-        expect(command).toBe('GET');
-        reads.push(cacheKey);
-        return { result: store.get(cacheKey) ?? null };
+      return Response.json(commands.map(([command, ...cacheKeys]) => {
+        expect(command).toBe('MGET');
+        reads.push(...cacheKeys);
+        return { result: cacheKeys.map((cacheKey) => store.get(cacheKey) ?? null) };
       }));
     }
     expect(String(input)).toBe('https://redis.test');

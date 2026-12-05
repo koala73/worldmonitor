@@ -29,6 +29,7 @@ const LIVE_TOPIC_PUBLIC_SEARCH = 'public=1';
 
 const PUBLIC_SHARED_RPC_PATHS = new Set([
   '/api/news/v1/list-feed-digest',
+  '/api/news/v1/list-source-items',
   '/api/displacement/v1/get-displacement-summary',
   '/api/displacement/v1/get-cross-border-movements',
   '/api/forecast/v1/get-forecasts',
@@ -81,6 +82,10 @@ export const NEWS_LANGUAGES = new Set([
   'uz',
 ]);
 const NEWS_QUERY_KEYS = new Set(['variant', 'lang', 'public']);
+const SOURCE_ITEMS_QUERY_KEYS = new Set(['editions', 'category', 'sources', 'lang', 'public']);
+const SOURCE_ITEMS_MAX_SOURCES = 24;
+const SOURCE_ITEMS_MAX_SOURCE_LENGTH = 120;
+const SOURCE_ITEMS_CATEGORY_RE = /^[a-z0-9-]+$/i;
 // Exact raw-query contract (no leading `?`): exactly one public displacement shape,
 // so the CDN key space stays at one entry. Compared against the raw search string —
 // order- and encoding-sensitive by design (see stripRouterInjectedRpcEcho).
@@ -160,6 +165,51 @@ function isNewsDigestShape(params: URLSearchParams): boolean {
     && NEWS_LANGUAGES.has(params.get('lang') ?? '');
 }
 
+/**
+ * Public CDN-cacheable shape for ListSourceItems: serves only public cached
+ * digest feed rows for a canonical (sorted, deduplicated, untrimmable) set of
+ * sources so all default visitors on the same panel share a single CDN cache
+ * entry. The raw query must equal the one serialization the generated client
+ * emits (editions, category, sources, lang, then public), so key order,
+ * percent-encoding, and whitespace the server would trim cannot mint extra
+ * CDN keys on this unauthenticated route.
+ */
+function isListSourceItemsShape(params: URLSearchParams, search: string): boolean {
+  if (!hasOnlyKeys(params, SOURCE_ITEMS_QUERY_KEYS)) return false;
+  if (!hasSingleValue(params, 'category') || !hasSingleValue(params, 'lang')) return false;
+  const category = params.get('category') ?? '';
+  if (category.length === 0 || category.length > 64 || !SOURCE_ITEMS_CATEGORY_RE.test(category)) return false;
+  if (!NEWS_LANGUAGES.has(params.get('lang') ?? '')) return false;
+
+  const editions = params.getAll('editions');
+  if (editions.length === 0 || editions.length > NEWS_VARIANTS.size) return false;
+  const seenEditions = new Set<string>();
+  for (const edition of editions) {
+    if (!NEWS_VARIANTS.has(edition) || seenEditions.has(edition)) return false;
+    seenEditions.add(edition);
+  }
+
+  const sources = params.getAll('sources');
+  if (sources.length === 0 || sources.length > SOURCE_ITEMS_MAX_SOURCES) return false;
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i]!;
+    if (source.length === 0 || source.length > SOURCE_ITEMS_MAX_SOURCE_LENGTH) return false;
+    // canonicalQuery() trims each source; a padded name would return the same
+    // body under a new key.
+    if (source !== source.trim()) return false;
+    // Canonical sorted, deduplicated order keeps the CDN key space collapsed.
+    if (i > 0 && !(sources[i - 1]! < source)) return false;
+  }
+
+  const canonical = new URLSearchParams();
+  for (const edition of editions) canonical.append('editions', edition);
+  canonical.set('category', category);
+  for (const source of sources) canonical.append('sources', source);
+  canonical.set('lang', params.get('lang')!);
+  canonical.set('public', '1');
+  return search === canonical.toString();
+}
+
 function stripTrailingSlashes(value: string): string {
   let end = value.length;
   while (end > 1 && value.charCodeAt(end - 1) === 47) end -= 1;
@@ -188,6 +238,7 @@ export function isPublicSharedRpcRequest(urlLike: string | URL, method = 'GET'):
   if (!hasSingleValue(params, 'public') || params.get('public') !== '1') return false;
 
   if (pathname === '/api/news/v1/list-feed-digest') return isNewsDigestShape(params);
+  if (pathname === '/api/news/v1/list-source-items') return isListSourceItemsShape(params, search);
   if (pathname === '/api/displacement/v1/get-cross-border-movements') return search === 'public=1';
   if (pathname === '/api/forecast/v1/get-forecasts') return search === FORECASTS_PUBLIC_SEARCH;
   if (pathname === '/api/supply-chain/v1/get-chokepoint-status') return search === CHOKEPOINT_STATUS_PUBLIC_SEARCH;

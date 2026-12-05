@@ -588,71 +588,141 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
 }
 
 /**
- * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
- * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ * Max keys per MGET command in batch reads. Upstash enforces its 50 MiB limit
+ * per command (not per pipeline), and bills each MGET as 1 command regardless of
+ * key count. At 100 keys/chunk, even multi-KB feed/bootstrap values stay well
+ * under the 50 MiB ceiling while cutting billed commands up to 100x.
  */
-export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
-  const result = new Map<string, unknown>();
-  if (keys.length === 0) return result;
+const MGET_CHUNK_SIZE = 100;
+/**
+ * Max concurrent per-chunk MGET HTTP requests in `getCachedJsonBatchWithStatus`.
+ * Sending each 100-key chunk in its own `/pipeline` POST keeps the same Upstash
+ * billed command count (`ceil(N / 100)`), shrinks each HTTP response ~10x on
+ * large batches (such as `full:en` feed prefetching), and isolates a single
+ * timeout or HTTP error to its 100-key chunk instead of invalidating the batch.
+ */
+const MGET_MAX_CONCURRENCY = 4;
+
+export interface BatchJsonReadResult {
+  /** Parsed values for keys that hit in cache (misses, sentinels, and failed chunks omitted). */
+  values: Map<string, unknown>;
+  /**
+   * Keys whose cache lookup succeeded (hit or confirmed miss). Keys omitted
+   * from this set belong to a failed chunk or failed batch request and should
+   * fall back to an individual read rather than being treated as absent.
+   */
+  confirmed: Set<string>;
+}
+
+/**
+ * Batch GET using Upstash pipeline API with chunked MGET — billed as
+ * ceil(N / 100) commands instead of N. Each 100-key chunk runs in its own
+ * bounded-concurrency HTTP request so a timeout or HTTP failure on one chunk
+ * cannot invalidate the remaining chunks.
+ */
+export async function getCachedJsonBatchWithStatus(keys: string[], raw = false): Promise<BatchJsonReadResult> {
+  const values = new Map<string, unknown>();
+  const confirmed = new Set<string>();
+  if (keys.length === 0) return { values, confirmed };
 
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
       const { sidecarCacheGet } = await import('./sidecar-cache.js');
       for (const key of keys) {
         const value = sidecarCacheGet(key);
-        if (value != null) result.set(key, value);
+        confirmed.add(key);
+        if (value != null) values.set(key, value);
       }
     } catch (error) {
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
-    return result;
+    return { values, confirmed };
   }
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return result;
+  if (!url || !token) {
+    for (const key of keys) confirmed.add(key);
+    return { values, confirmed };
+  }
 
-  try {
-    const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
-    const resp = await fetch(`${url}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-server/1.0 (redis)',
-      },
-      body: JSON.stringify(pipeline),
-      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
-    });
-    if (!resp.ok) {
-      console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
-      return result;
-    }
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
 
-    const data = (await resp.json()) as Array<{ result?: string }>;
-    for (let i = 0; i < keys.length; i++) {
-      const rawResult = data[i]?.result;
-      if (rawResult) {
+  const fetchChunk = async (chunk: string[]): Promise<void> => {
+    const pipeline = [['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]];
+    try {
+      const resp = await fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'worldmonitor-server/1.0 (redis)',
+        },
+        body: JSON.stringify(pipeline),
+        signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
+      });
+      if (!resp.ok) {
+        console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status} chunkKeys=${chunk.length}`);
+        return;
+      }
+
+      const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
+      if (!Array.isArray(data)) return;
+      const entry = data[0];
+      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) return;
+      const chunkValues = entry.result as Array<string | null | undefined>;
+      for (let i = 0; i < chunk.length; i++) {
+        const key = chunk[i]!;
+        confirmed.add(key);
+        const rawResult = chunkValues[i];
+        if (typeof rawResult !== 'string' || rawResult.length === 0) continue;
         try {
           const parsed = JSON.parse(rawResult);
           if (parsed === NEG_SENTINEL) continue;
           // Envelope-aware: unwrap contract-mode canonical keys; legacy values
           // pass through.
-          result.set(keys[i]!, unwrapEnvelope(parsed).data);
+          values.set(key, unwrapEnvelope(parsed).data);
         } catch {
           /* skip malformed */
         }
       }
+    } catch (err) {
+      // sentry-coverage-ok: failed chunk leaves keys omitted from confirmed so
+      // callers fall back to per-key reads without silently treating them as absent.
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (isTimeout) {
+        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
+      } else {
+        console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
+      }
     }
-  } catch (err) {
-    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    if (isTimeout) {
-      console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
-    } else {
-      console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
-    }
+  };
+
+  if (chunks.length === 1) {
+    await fetchChunk(chunks[0]!);
+  } else {
+    let nextChunk = 0;
+    const workerCount = Math.min(MGET_MAX_CONCURRENCY, chunks.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (nextChunk < chunks.length) {
+        const chunk = chunks[nextChunk++]!;
+        await fetchChunk(chunk);
+      }
+    }));
   }
-  return result;
+  return { values, confirmed };
+}
+
+/**
+ * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
+ * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
+ * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ */
+export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
+  return (await getCachedJsonBatchWithStatus(keys, raw)).values;
 }
 
 /**
@@ -675,11 +745,15 @@ function normalizePipelineCommand(command: RedisPipelineCommand, raw: boolean): 
   if (raw || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
   if (typeof verb !== 'string' || typeof key !== 'string') return [...command];
-  if (verb.toUpperCase() === 'EVAL') {
+  const upperVerb = verb.toUpperCase();
+  if (upperVerb === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
     const keys = rest.slice(1, keyCount + 1).map((item) => typeof item === 'string' ? prefixKey(item) : item);
     return [verb, key, rest[0]!, ...keys, ...rest.slice(keyCount + 1)];
+  }
+  if (upperVerb === 'MGET') {
+    return [verb, ...command.slice(1).map((item) => (typeof item === 'string' ? prefixKey(item) : item))];
   }
   return [verb, prefixKey(key), ...rest];
 }

@@ -69,8 +69,12 @@ const calendar = {
 
 function redisResponse(macro: unknown, releaseCalendar: unknown) {
   return new Response(JSON.stringify([
-    { result: macro === null ? null : JSON.stringify(macro) },
-    { result: releaseCalendar === null ? null : JSON.stringify(releaseCalendar) },
+    {
+      result: [
+        macro === null ? null : JSON.stringify(macro),
+        releaseCalendar === null ? null : JSON.stringify(releaseCalendar),
+      ],
+    },
   ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
@@ -82,8 +86,7 @@ describe('getChinaMacroSnapshot seeded RPC', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push(String(input));
       assert.deepEqual(JSON.parse(String(init?.body)), [
-        ['GET', 'economic:china:macro:v2'],
-        ['GET', 'economic:china:release-calendar:v1'],
+        ['MGET', 'economic:china:macro:v2', 'economic:china:release-calendar:v1'],
       ]);
       return redisResponse(await macroSnapshot(), calendar);
     }) as typeof fetch;

@@ -448,7 +448,10 @@ describe('country view MCP boundary', () => {
     globalThis.fetch = async (url, init) => {
       if (new URL(url).origin === 'https://country-bootstrap-redis.test') {
         const commands = JSON.parse(init.body);
-        return Response.json(commands.map(([, key]) => ({ result: JSON.stringify(datasets[Object.keys(datasets).find(name => BOOTSTRAP_CACHE_KEYS[name] === key)]) })));
+        const lookup = (key) => JSON.stringify(datasets[Object.keys(datasets).find(name => BOOTSTRAP_CACHE_KEYS[name] === key)]);
+        return Response.json(commands.map(([verb, ...keys]) => (
+          verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0]) }
+        )));
       }
       requests.push({ url: String(url), init });
       return bootstrap(new Request(url, init));

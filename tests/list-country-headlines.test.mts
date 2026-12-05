@@ -67,6 +67,9 @@ beforeEach(() => {
         assert.equal(command[1], REVOKED_URLS_KEY);
         return failRevocations ? { error: 'fixture read failure' } : { result: revoked };
       }
+      if (command[0] === 'MGET') {
+        return { result: command.slice(1).map((key) => (cache.has(key) ? JSON.stringify(cache.get(key)) : null)) };
+      }
       assert.equal(command[0], 'GET', 'RSS acquisition is read-only');
       return { result: cache.has(command[1]) ? JSON.stringify(cache.get(command[1])) : null };
     }));
@@ -257,7 +260,11 @@ describe('country headlines from existing curated RSS caches', () => {
     assert.equal(rows[0].source, 'Guardian Pacific');
     assert.equal(rows[0].publishedAt, new Date(publishedAt).toISOString());
     assert.equal(briefGroundingGap(rows), 'thin-grounding');
-    assert.ok(commands.some(command => command[1] === rssFeedCacheKey('full', source.url)));
+    assert.ok(commands.some(command => (
+      command[0] === 'MGET'
+        ? command.slice(1).includes(rssFeedCacheKey('full', source.url))
+        : command[1] === rssFeedCacheKey('full', source.url)
+    )));
   });
 
   it('rejects stale, undated, future, malformed, wrong-country and revoked rows', async () => {

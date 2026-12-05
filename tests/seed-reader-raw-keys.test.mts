@@ -35,10 +35,12 @@ beforeEach(() => {
     const body = JSON.parse(String(init?.body));
     if (url.pathname === '/pipeline') {
       commands.push(...body);
-      if (body.every((command: string[]) => command[0] === 'GET')) {
-        return Response.json(body.map((command: string[]) => ({
-          result: cache.has(command[1]) ? JSON.stringify(cache.get(command[1])) : null,
-        })));
+      if (body.every((command: string[]) => command[0] === 'GET' || command[0] === 'MGET')) {
+        return Response.json(body.map((command: string[]) => (
+          command[0] === 'MGET'
+            ? { result: command.slice(1).map((key) => (cache.has(key) ? JSON.stringify(cache.get(key)) : null)) }
+            : { result: cache.has(command[1]) ? JSON.stringify(cache.get(command[1])) : null }
+        )));
       }
       if (body[0][0] === 'GEOSEARCH') {
         assert.equal(body[0][1], 'webcam:cameras:geo:123');
@@ -104,7 +106,7 @@ it('serves canonical humanitarian seeds through the batch RPC', async () => {
   cache.set('conflict:humanitarian:v1:YE', { summary });
   const result = await getHumanitarianSummaryBatch({} as never, { countryCodes: ['YE', 'SD', 'YE'] });
   assert.deepEqual(result, { results: { YE: summary }, fetched: 1, requested: 2 });
-  assert.deepEqual(commands, [['GET', 'conflict:humanitarian:v1:SD'], ['GET', 'conflict:humanitarian:v1:YE']]);
+  assert.deepEqual(commands, [['MGET', 'conflict:humanitarian:v1:SD', 'conflict:humanitarian:v1:YE']]);
 });
 
 it('uses the raw webcam catalog while keeping the response cache deployment-scoped', async () => {

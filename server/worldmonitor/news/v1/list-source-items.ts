@@ -7,12 +7,12 @@
  * here. Each digest build caches every feed's parse (`rssFeedCacheKey`); this
  * read returns those rows and never fetches a feed or builds a digest.
  *
- * Access matches the dashboard: any session the gateway accepts, anonymous
- * ones included, since anonymous visitors turn panel sources off too. Only
- * sources the requested language's digest fetches are read, so a reply holds
- * rows that already feed a public digest, just past its category cap.
- * Browser calls carry a session and are not shared at the CDN; each is one
- * pipelined Redis read of at most 24 keys.
+ * Access matches the dashboard: public cached rows that already feed a public
+ * digest, just past its category cap. Browser calls use the canonical
+ * `public=1` URL shape so identical default-panel fills share a fast-tier CDN
+ * cache entry instead of hitting Redis per visitor; legacy credentialed URLs
+ * stay session-gated and private. Each cache miss is one batched MGET read of
+ * at most 24 keys.
  */
 import type {
   ListSourceItemsRequest,
@@ -76,14 +76,24 @@ export async function listSourceItems(
   ctx: ServerContext,
   req: ListSourceItemsRequest,
 ): Promise<ListSourceItemsResponse> {
-  const response = await readSources(canonicalQuery(req));
-  // Only a read that found every source may be cached: a missing row must
-  // clear on the next request, once the warm cycle has written it.
-  if (response.sources.some((source) => source.state !== 'found')) markNoCacheResponse(ctx.request);
+  const { response, revocationsReadable, hasActiveRevocations } = await readSources(canonicalQuery(req));
+  // Fail closed when revocations cannot be read, stop feeding shared CDN caches
+  // while any revocation is active (matching list-feed-digest.ts), never pin a
+  // cold/empty cache miss where nothing was found, and refuse to cache bogus
+  // unplaced source names. A single flaky RSS feed (`missing`) among otherwise
+  // healthy sources stays CDN-cacheable for the fast tier (5-10 min) so one
+  // dead upstream feed cannot defeat the CDN shield for every visitor on the panel.
+  const hasFound = response.sources.some((source) => source.state === 'found');
+  const hasUnplaced = response.sources.some((source) => source.state === 'unplaced');
+  if (!revocationsReadable || hasActiveRevocations || !hasFound || hasUnplaced) markNoCacheResponse(ctx.request);
   return response;
 }
 
-async function readSources(query: SourceQuery): Promise<ListSourceItemsResponse> {
+async function readSources(query: SourceQuery): Promise<{
+  response: ListSourceItemsResponse;
+  revocationsReadable: boolean;
+  hasActiveRevocations: boolean;
+}> {
   const nowMs = Date.now();
   const placements = query.sources.map((source) => {
     for (const edition of query.editions) {
@@ -117,5 +127,9 @@ async function readSources(query: SourceQuery): Promise<ListSourceItemsResponse>
   });
 
   items.sort((a, b) => (Number(b.publishedAt) || 0) - (Number(a.publishedAt) || 0));
-  return { items, sources, generatedAt: new Date(nowMs).toISOString() };
+  return {
+    response: { items, sources, generatedAt: new Date(nowMs).toISOString() },
+    revocationsReadable: revoked.readable,
+    hasActiveRevocations: revoked.urls.size > 0,
+  };
 }
