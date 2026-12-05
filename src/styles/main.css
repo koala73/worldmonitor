@@ -31634,11 +31634,13 @@ body.map-width-resizing {
   margin-top: 4px;
 }
 
-.us-notif-slack-input {
-  flex: 1;
+/* Teams and webhook URL fields (#11861). */
+.us-notif-url-input {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   font: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   padding: 5px 8px;
   background: var(--settings-surface-inset);
   border: 1px solid var(--settings-border);
@@ -31646,14 +31648,18 @@ body.map-width-resizing {
   color: var(--settings-text);
 }
 
-.us-notif-slack-input::placeholder {
+.us-notif-url-input::placeholder {
   color: var(--settings-text-secondary);
   opacity: 0.7;
 }
 
-.us-notif-slack-input:focus {
+.us-notif-url-input:focus {
   outline: none;
   border-color: var(--settings-accent);
+}
+
+.us-notif-input-error {
+  border-color: var(--settings-red);
 }
 
 .us-notif-error {
@@ -31909,7 +31915,7 @@ body.map-width-resizing {
 .sources-search input:focus-visible,
 .panels-search input:focus-visible,
 .mcp-input:focus-visible,
-.us-notif-slack-input:focus-visible,
+.us-notif-url-input:focus-visible,
 .live-news-manage-search-input:focus-visible,
 .deckgl-layer-toggles .layer-search:focus-visible,
 .fw-import-input:focus-visible,
