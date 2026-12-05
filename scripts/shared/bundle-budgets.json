@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1217690
+      "raw": 1219084
     },
     "chunks": {
       "App": {
-        "raw": 747280,
+        "raw": 748328,
         "files": 1
       },
       "ai-flow-settings": {
@@ -105,7 +105,7 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 32607,
+        "raw": 32741,
         "files": 1
       },
       "breakpoints": {
@@ -173,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 15274,
+        "raw": 15366,
         "files": 1
       },
       "markets": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panels": {
-        "raw": 39625,
+        "raw": 39745,
         "files": 1
       },
       "persistent-cache": {
