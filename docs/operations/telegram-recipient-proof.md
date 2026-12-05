@@ -20,14 +20,19 @@ alert-rule channel choices; users can enable Telegram on their rules if needed.
 
 Two-step pairing (#9113) requires **both** `message` (for `/start <token>`, which stages the chat and sends the inline **Confirm** button) and `callback_query` (for the **Confirm** tap, which claims the token and binds the chat). If `allowed_updates` omits `callback_query`, Telegram delivers `/start` and shows **Confirm**, then drops every **Confirm** tap silently (#11832).
 
-Always pass both `allowed_updates` and `secret_token` when registering or updating the webhook — calling `setWebhook` without `secret_token` clears the secret header on Telegram's side, causing `/api/telegram-pair-callback` to fail closed and reject all updates:
+Always pass both `allowed_updates` and `secret_token` when registering or updating the webhook — calling `setWebhook` without `secret_token` clears the secret header on Telegram's side, causing `/api/telegram-pair-callback` to fail closed and reject all updates. Ensure the Convex CLI targets the **same deployment** that serves `CONVEX_SITE_URL` (via `--deployment` or a deployment-scoped `CONVEX_DEPLOY_KEY`) before reading the secrets:
 
 ```bash
+set -euo pipefail
 : "${CONVEX_SITE_URL:?Set CONVEX_SITE_URL to the target Convex HTTPS site URL (e.g. https://<deployment>.convex.site)}"
-TELEGRAM_BOT_TOKEN="$(npx convex env get TELEGRAM_BOT_TOKEN)"
-TELEGRAM_WEBHOOK_SECRET="$(npx convex env get TELEGRAM_WEBHOOK_SECRET)"
+: "${CONVEX_DEPLOYMENT_NAME:?Set CONVEX_DEPLOYMENT_NAME to the Convex deployment serving CONVEX_SITE_URL}"
 
-curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+TELEGRAM_BOT_TOKEN="$(npx convex env get --deployment "${CONVEX_DEPLOYMENT_NAME}" TELEGRAM_BOT_TOKEN)"
+TELEGRAM_WEBHOOK_SECRET="$(npx convex env get --deployment "${CONVEX_DEPLOYMENT_NAME}" TELEGRAM_WEBHOOK_SECRET)"
+: "${TELEGRAM_BOT_TOKEN:?Could not read TELEGRAM_BOT_TOKEN from Convex}"
+: "${TELEGRAM_WEBHOOK_SECRET:?Could not read TELEGRAM_WEBHOOK_SECRET from Convex}"
+
+curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
   -H "Content-Type: application/json" \
   -d "$(jq -nc \
     --arg url "${CONVEX_SITE_URL%/}/api/telegram-pair-callback" \
@@ -35,10 +40,10 @@ curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" 
     '{url: $url, secret_token: $secret, allowed_updates: ["message", "callback_query"]}')"
 ```
 
-Verify with `getWebhookInfo` that `url` matches `${CONVEX_SITE_URL}/api/telegram-pair-callback` and `allowed_updates` contains both `"message"` and `"callback_query"`:
+Verify with `getWebhookInfo` that `url` matches `${CONVEX_SITE_URL%/}/api/telegram-pair-callback` and `allowed_updates` contains both `"message"` and `"callback_query"`. Note that `getWebhookInfo` does not return or verify `secret_token`, so the live pairing test below is the only check that catches a deployment-to-secret mismatch:
 
 ```bash
-curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq .
+curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq .
 ```
 
 ## Deployment and acceptance
