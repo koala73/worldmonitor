@@ -182,6 +182,7 @@ const SEGMENT_FAMILIES = Object.freeze({
   'sitemap-main': 'site_infrastructure',
   'sitemap-index': 'site_infrastructure',
   schemamap: 'site_infrastructure',
+  'schema-feed': 'site_infrastructure',
   robots: 'site_infrastructure',
   assets: 'site_infrastructure',
   favico: 'site_infrastructure',
