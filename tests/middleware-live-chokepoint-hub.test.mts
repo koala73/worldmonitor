@@ -1,0 +1,153 @@
+import { after, afterEach, before, describe, it, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import middleware from '../middleware';
+import { buildCorpus } from '../scripts/build-crawlable-corpus.mjs';
+import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry';
+
+// The hub is built from the weekly pulse. Without a request-time swap it kept
+// quoting the Nov 30 snapshot (Hormuz 90) while the live score was 85. These
+// tests run the real corpus build so the middleware is held to the markup the
+// build actually writes.
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const HUB_URL = 'https://www.worldmonitor.app/chokepoints/';
+const BUILT_URL = `${HUB_URL}?wm-built=1`;
+let outDir = '';
+let builtHub = '';
+
+before(async () => {
+  outDir = mkdtempSync(join(tmpdir(), 'wm-hub-live-'));
+  await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app' });
+  builtHub = readFileSync(join(outDir, 'chokepoints/index.html'), 'utf8');
+});
+
+after(() => {
+  if (outDir) rmSync(outDir, { recursive: true, force: true });
+});
+
+afterEach(() => mock.restoreAll());
+
+function statusPayload({ hormuz = 85, fetchedAt = new Date(Date.now() - 60_000).toISOString(), drop = '' } = {}) {
+  return {
+    fetchedAt,
+    upstreamUnavailable: false,
+    chokepoints: CHOKEPOINT_REGISTRY.filter((entry) => entry.id !== drop).map((entry) => {
+      const score = entry.id === 'hormuz_strait' ? hormuz : 15;
+      return {
+        id: entry.id,
+        disruptionScore: score,
+        status: score >= 50 ? 'red' : score >= 20 ? 'yellow' : 'green',
+        congestionLevel: entry.id === 'hormuz_strait' ? 'low' : 'normal',
+        activeWarnings: 0,
+        navigationalWarningsAvailable: true,
+        aisDisruptions: 0,
+        aisSnapshotAvailable: true,
+        description: '',
+        transitSummary: { dataAvailable: false },
+      };
+    }),
+  };
+}
+
+function stubFetch(status: () => Response) {
+  mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes('/api/supply-chain/v1/get-chokepoint-status')) return status();
+    if (url === BUILT_URL) {
+      return new Response(builtHub, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', etag: 'W/"built"', 'last-modified': 'Mon, 30 Nov 2026 07:26:37 GMT' },
+      });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  });
+}
+
+function hubRequest(): Request {
+  return new Request(HUB_URL, {
+    headers: { accept: 'text/html,*/*;q=0.8', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' },
+  });
+}
+
+function ldNodes(html: string) {
+  return [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((match) => JSON.parse(match[1]!));
+}
+
+function hormuzCells(html: string) {
+  const row = html.match(/<tr data-hub-row><td><a href="\/chokepoints\/strait-of-hormuz\/">.*?<\/tr>/)?.[0] ?? '';
+  return {
+    score: row.match(/data-hub-score value="([^"]*)"/)?.[1],
+    status: row.match(/data-hub-status>([^<]*)</)?.[1],
+    congestion: row.match(/data-hub-congestion>([^<]*)</)?.[1],
+  };
+}
+
+describe('live chokepoint hub', () => {
+  it('the built hub states its weekly pulse in every place the swap covers', () => {
+    // Guards the premise: if the committed pulse ever scores Hormuz 85 this
+    // test cannot tell a swap from a no-op.
+    assert.notEqual(hormuzCells(builtHub).score, '85');
+    assert.match(builtHub, /<!--wm-live:chokepoint-hub-->/);
+    assert.match(builtHub, /<!--wm-live:chokepoint-hub-source-->/);
+    assert.equal((builtHub.match(/<tr data-hub-row>/g) ?? []).length, CHOKEPOINT_REGISTRY.length);
+  });
+
+  it('serves the current reading in the table, FAQ answers, source line and JSON-LD', async () => {
+    const builtScore = hormuzCells(builtHub).score!;
+    stubFetch(() => Response.json(statusPayload()));
+    const response = await middleware(hubRequest());
+    assert.ok(response instanceof Response);
+    const html = await response.text();
+
+    assert.equal(response.headers.get('x-wm-live-page'), 'chokepoint-hub');
+    assert.equal(response.headers.get('etag'), null);
+    assert.equal(response.headers.get('last-modified'), null);
+    assert.equal(response.headers.get('cache-control'), 'public, max-age=300, must-revalidate');
+
+    assert.deepEqual(hormuzCells(html), { score: '85', status: 'Red', congestion: 'Low' });
+    assert.match(html, /<caption>Live chokepoint status reading updated /);
+    assert.match(html, /<p>The live [^<]+ reading gives the highest disruption score to Strait of Hormuz, at 85\/100\./);
+    assert.match(html, /in this reading all 13 waterways publish an AIS congestion reading/);
+    assert.match(html, /Sources: World Monitor live chokepoint status reading \(/);
+    assert.doesNotMatch(html, /weekly pulse snapshot and World Monitor chokepoint registry\. Published/);
+    assert.doesNotMatch(html, new RegExp(`\\b${builtScore}/100`), 'no trace of the built Hormuz score remains');
+
+    const nodes = ldNodes(html);
+    const faq = nodes.find((node) => node['@type'] === 'FAQPage');
+    assert.match(faq.mainEntity[0].acceptedAnswer.text, /Strait of Hormuz, at 85\/100/);
+    const list = nodes.find((node) => String(node['@id']).endsWith('#status-list'));
+    const hormuz = list.itemListElement.find((element: { name: string }) => element.name === 'Strait of Hormuz');
+    const properties = Object.fromEntries(hormuz.item.additionalProperty.map((property: { name: string; value: unknown }) => [property.name, property.value]));
+    assert.deepEqual(properties, { 'Disruption score': 85, Status: 'Red', 'AIS congestion': 'Low' });
+    assert.equal(list.itemListElement.length, CHOKEPOINT_REGISTRY.length);
+
+    // The Dataset describes the frozen weekly download (status.json), so it
+    // keeps its snapshot name and dates but no longer claims the live list.
+    const builtDataset = ldNodes(builtHub).find((node) => String(node['@id']).endsWith('#status-dataset'));
+    const dataset = nodes.find((node) => String(node['@id']).endsWith('#status-dataset'));
+    assert.equal(builtDataset.mainEntity['@id'], list['@id']);
+    assert.equal(dataset.mainEntity, undefined);
+    const { mainEntity: _builtMain, ...builtRest } = builtDataset;
+    assert.deepEqual(dataset, builtRest);
+  });
+
+  for (const [name, status] of [
+    ['a failed reading', () => new Response('upstream down', { status: 503 })],
+    ['a reading missing one waterway', () => Response.json(statusPayload({ drop: 'suez' }))],
+    ['a stale reading', () => Response.json(statusPayload({ fetchedAt: new Date(Date.now() - 72 * 3_600_000).toISOString() }))],
+    ['a score that disagrees with its status band', () => Response.json({ ...statusPayload(), chokepoints: statusPayload().chokepoints.map((row) => (row.id === 'hormuz_strait' ? { ...row, status: 'green' } : row)) })],
+  ] as const) {
+    it(`serves the built hub unchanged on ${name}`, async () => {
+      stubFetch(status);
+      const response = await middleware(hubRequest());
+      assert.ok(response instanceof Response);
+      assert.equal(await response.text(), builtHub);
+      assert.equal(response.headers.get('x-wm-live-page'), null);
+    });
+  }
+});
