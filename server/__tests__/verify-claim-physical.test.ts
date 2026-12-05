@@ -4628,5 +4628,43 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     const sub30ThermalObs = staleFirmsSub30ClusterRejected.observations.find((o) => o.modality === 'thermal');
     expect(sub30ThermalObs?.state).toBe('unavailable');
     expect(sub30ThermalObs?.reasonCode).toBe('thermal_feed_stale');
+
+    // 13. Sixth review round invariant:
+    // - Kinetic strikes/bombings near airports classify as kinetic_strike so routine severe weather delays never mint sensor-corroborated
+    const bombingWithCancelledFlights = await runVerifyClaimPhysical(
+      { claim: 'Bombing at JFK airport left flights cancelled', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { id: 'jfk-wx-severe', iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', reason: 'Weather / Thunderstorms' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: { orbital: quietOrbitalAdapter },
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(bombingWithCancelledFlights.verdictTrace.claimCategory).toBe('kinetic_strike');
+    expect(bombingWithCancelledFlights.physicalState).toBe('sensors-blind');
+    const bombingAviObs = bombingWithCancelledFlights.observations.find((o) => o.modality === 'aviation');
+    expect(bombingAviObs?.state).toBe('blind');
+    expect(bombingAviObs?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
   });
 });

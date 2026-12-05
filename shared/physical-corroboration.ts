@@ -108,7 +108,7 @@ const KINETIC_STRONG_RE =
 const KINETIC_DRONE_RE =
   /\b(?:(?:attack|combat|kamikaze|one-way|armed|military|shahed|reconnaissance)\s+drones?|drones?\s+(?:strike|strikes|attack|attacks|swarm|hit|hits|struck|targeted|crashed|downed|shot|intercepted))\b/i;
 const KINETIC_QUALIFIED_ATTACK_RE =
-  /\b(?:missile|rocket|drone|air|bomb|mortar|artillery|kinetic|terror|militant|insurgent|ballistic)\s+attacks?\b|\battacks?\s+(?:on|against|near|at)\s+(?:airbase|base|refinery|depot|port|plant|embassy|convoy|power\s+plant|nuclear|facility|barracks|oilfield)\b/i;
+  /\b(?:missile|rocket|drone|air|bomb|mortar|artillery|kinetic|terror|militant|insurgent|ballistic)\s+attacks?\b|\battacks?\s+(?:on|against|near|at)\s+(?:airbase|airfield|airport|base|refinery|depot|port|plant|embassy|convoy|power\s+plant|nuclear|facility|barracks|oilfield)\b/i;
 const NON_KINETIC_STRIKE_CLAUSE_RE =
   /\b(?:labou?r|hunger|union|workers?|teachers?|nurses?|doctors?|pilots?|rail|railroad|transit|transport|airline|port|dockworkers?|miners?|general|wildcat|sit-down|sympathy|solidarity|climate|school|rent|buyers?)\s+strikes?\b|\b(?:on|go(?:ing|es)?\s+on|went\s+on|threaten(?:s|ed|ing)?\s+to)\s+strike\b|\bstrikes?\s+(?:vote|action|threat|talks?|deadline|notice|settlement|fund)\b/gi;
 const KINETIC_STRIKE_WORD_RE = /\bstrikes?\b/i;
@@ -121,10 +121,15 @@ const BURNING_WORD_RE = /\bburning\b/i;
 
 /** Deterministic physical claim category classification ordered from specific to general. */
 export function classifyClaimCategory(claim: string): ClaimCategory {
-  if (AIRSPACE_SUBJECT_RE.test(claim) && AIRSPACE_ACTION_RE.test(claim)) {
+  const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
+  const hasStrongKinetic =
+    KINETIC_STRONG_RE.test(claim) ||
+    KINETIC_DRONE_RE.test(claim) ||
+    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
+  const hasKineticWord = KINETIC_STRIKE_WORD_RE.test(strikeCleaned);
+  if (!hasStrongKinetic && !hasKineticWord && AIRSPACE_SUBJECT_RE.test(claim) && AIRSPACE_ACTION_RE.test(claim)) {
     return 'airspace_closure';
   }
-  const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
   const fireCleaned = claim.replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ');
   const burningCleaned = claim.replace(NON_THERMAL_BURNING_RE, ' ');
   const maritimeCleaned = strikeCleaned
@@ -136,17 +141,13 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
   if (INFRA_OUTAGE_RE.test(claim)) {
     return 'infra_outage';
   }
-  const hasStrongKinetic =
-    KINETIC_STRONG_RE.test(claim) ||
-    KINETIC_DRONE_RE.test(claim) ||
-    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
   if (hasStrongKinetic) {
     return 'kinetic_strike';
   }
   if (SEISMIC_EVENT_RE.test(claim)) {
     return 'seismic_event';
   }
-  if (KINETIC_STRIKE_WORD_RE.test(strikeCleaned)) {
+  if (hasKineticWord) {
     return 'kinetic_strike';
   }
   if (
