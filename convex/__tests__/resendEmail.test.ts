@@ -143,7 +143,7 @@ describe("sendResendEmail", () => {
       ...base,
       cc: ["bounced@example.com", "login@example.com"],
     });
-    expect(result).toEqual({ sent: true, id: "email_1" });
+    expect(result).toEqual({ sent: true, id: "email_1", cc: ["login@example.com"] });
     expect(resendBodies(fetchMock)).toEqual([
       expect.objectContaining({
         to: ["reader@example.com"],
@@ -184,6 +184,36 @@ describe("Resend 429 retry (account-wide 10 req/s limit)", () => {
     expect(result).toEqual({ sent: true, id: "email_2" });
     expect(resendBodies(fetchMock)).toHaveLength(2);
     expect(sleeps).toHaveLength(1);
+  });
+
+  test("a cc address suppressed during a 429 wait is dropped on retry while primary delivery succeeds", async () => {
+    const t = convexTest(schema, modules);
+    let attempt = 0;
+    const fetchMock = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        await t.mutation(internal.emailSuppressions.suppress, {
+          email: "cc-user@example.com",
+          reason: "complaint",
+          source: "test",
+        });
+        return rateLimited();
+      }
+      return new Response(JSON.stringify({ id: "email_retry_no_cc" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const ctx = { runQuery: (ref: never, args: never) => t.query(ref, args) };
+
+    const result = await sendResendEmail(ctx as never, {
+      ...base,
+      cc: ["cc-user@example.com"],
+    });
+    expect(result).toEqual({ sent: true, id: "email_retry_no_cc" });
+    const bodies = resendBodies(fetchMock);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ to: ["reader@example.com"], cc: ["cc-user@example.com"] });
+    expect(bodies[1]).toMatchObject({ to: ["reader@example.com"] });
+    expect("cc" in bodies[1]!).toBe(false);
   });
 
   test("honours Retry-After, capped", async () => {

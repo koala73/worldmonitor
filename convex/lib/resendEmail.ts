@@ -67,7 +67,7 @@ export type ResendEmailInput = {
 };
 
 export type ResendEmailResult =
-  | { sent: true; id: string | null }
+  | { sent: true; id: string | null; cc?: string[] }
   | { sent: false; reason: "suppressed" | "withdrawn" };
 
 /** Thrown on a non-2xx Resend response. `body` may echo the recipient. */
@@ -241,5 +241,9 @@ export async function sendResendEmail(
   const body = typeof res.json === "function"
     ? ((await res.json().catch(() => null)) as { id?: unknown } | null)
     : null;
-  return { sent: true, id: typeof body?.id === "string" ? body.id : null };
+  return {
+    sent: true,
+    id: typeof body?.id === "string" ? body.id : null,
+    ...(activeCc.length > 0 ? { cc: activeCc } : {}),
+  };
 }

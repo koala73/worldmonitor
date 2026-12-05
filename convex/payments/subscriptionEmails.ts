@@ -14,6 +14,7 @@ import { buildCancellationConfirmEmail } from "./cancellationEmailCopy";
 import { findEmailSuppression, isSuppressionReasonBlocked } from "../emailSuppressions";
 import { signDunningPortalToken } from "../lib/identitySigning";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
+import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
 import {
   accessEndAt,
@@ -69,6 +70,45 @@ const PRO_PLANS = new Set([
  * notifications pass `replyTo: null` so replies don't self-loop back to
  * ADMIN_EMAIL. Returns false when the recipient is suppressed.
  */
+async function sendEmailWithDetails(
+  ctx: Pick<ActionCtx, "runQuery">,
+  apiKey: string,
+  to: string,
+  subject: string,
+  html: string,
+  options: {
+    replyTo: string | null;
+    purpose?: EmailPurpose;
+    from?: string;
+    cc?: readonly string[];
+    headers?: Record<string, string>;
+    idempotencyKey?: string;
+  },
+): Promise<{ sent: boolean; cc: string[] }> {
+  try {
+    const result = await sendResendEmail(ctx, {
+      apiKey,
+      from: options.from ?? FROM,
+      to,
+      ...(options.cc && options.cc.length > 0 ? { cc: options.cc } : {}),
+      subject,
+      html,
+      replyTo: options.replyTo,
+      purpose: options.purpose ?? "transactional",
+      headers: options.headers,
+      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    });
+    if (!result.sent) return { sent: false, cc: [] };
+    return { sent: true, cc: result.cc ?? [] };
+  } catch (err) {
+    const msg = err instanceof ResendSendError
+      ? `[subscriptionEmails] Resend ${err.status}: ${err.body}`
+      : `[subscriptionEmails] Resend request failed: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(msg);
+    throw new Error(msg);
+  }
+}
+
 async function sendEmail(
   ctx: Pick<ActionCtx, "runQuery">,
   apiKey: string,
@@ -84,27 +124,8 @@ async function sendEmail(
     idempotencyKey?: string;
   },
 ): Promise<boolean> {
-  try {
-    const result = await sendResendEmail(ctx, {
-      apiKey,
-      from: options.from ?? FROM,
-      to,
-      ...(options.cc && options.cc.length > 0 ? { cc: options.cc } : {}),
-      subject,
-      html,
-      replyTo: options.replyTo,
-      purpose: options.purpose ?? "transactional",
-      headers: options.headers,
-      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
-    });
-    return result.sent;
-  } catch (err) {
-    const msg = err instanceof ResendSendError
-      ? `[subscriptionEmails] Resend ${err.status}: ${err.body}`
-      : `[subscriptionEmails] Resend request failed: ${err instanceof Error ? err.message : String(err)}`;
-    console.error(msg);
-    throw new Error(msg);
-  }
+  const { sent } = await sendEmailWithDetails(ctx, apiKey, to, subject, html, options);
+  return sent;
 }
 
 function featureCardsHtml(planKey: string): string {
@@ -1857,7 +1878,7 @@ export const sendDunningEmail = internalAction({
     const purpose: EmailPurpose = isWinback ? "marketing" : "transactional";
 
     const resolveSend = async (): Promise<
-      | { ok: true; sub: DunningContext; recipientEmail: string; ccEmails: string[]; bouncedBillingEmail?: string }
+      | { ok: true; sub: DunningContext; recipientEmail: string; checkVerifiedLoginCc: boolean; bouncedBillingEmail?: string }
       | { ok: false; reason: DunningSkipReason }
     > => {
       const sub = await ctx.runQuery(
@@ -1874,7 +1895,7 @@ export const sendDunningEmail = internalAction({
       if (!eligibility.ok) return eligibility;
 
       let recipientEmail = sub.email;
-      let ccEmails: string[] = [];
+      let checkVerifiedLoginCc = false;
       let bouncedBillingEmail: string | undefined;
 
       if (!recipientEmail) {
@@ -1906,15 +1927,13 @@ export const sendDunningEmail = internalAction({
       } else if (
         // Buyers often enter a separate corporate/finance billing inbox at
         // checkout that does not bounce, so the dashboard user never sees
-        // failed-payment notices. CC their verified sign-in email on dunning
-        // steps whenever the two addresses differ and the login address is not
-        // transactionally suppressed.
+        // failed-payment notices. When the login address differs (or is not yet
+        // mirrored on `users`), verify the live primary email in Clerk before
+        // CCing it with a billing portal link.
         isDunningStep &&
-        sub.loginEmail !== null &&
-        sub.loginEmail.toLowerCase() !== recipientEmail.toLowerCase() &&
-        !isSuppressionReasonBlocked(sub.loginEmailSuppressionReason, "transactional")
+        (sub.loginEmail === null || sub.loginEmail.toLowerCase() !== recipientEmail.toLowerCase())
       ) {
-        ccEmails = [sub.loginEmail];
+        checkVerifiedLoginCc = true;
       }
 
       const alreadySent = await ctx.runQuery(
@@ -1922,7 +1941,7 @@ export const sendDunningEmail = internalAction({
         args,
       );
       if (alreadySent) return { ok: false, reason: "already_sent" };
-      return { ok: true, sub, recipientEmail, ccEmails, bouncedBillingEmail };
+      return { ok: true, sub, recipientEmail, checkVerifiedLoginCc, bouncedBillingEmail };
     };
 
     const first = await resolveSend();
@@ -1983,13 +2002,35 @@ export const sendDunningEmail = internalAction({
       fresh.bouncedBillingEmail,
       fresh.sub.isHardDecline,
     );
-    const sent = await sendEmail(ctx, apiKey, fresh.recipientEmail, subject, html, {
+    let ccEmails: string[] = [];
+    if (fresh.checkVerifiedLoginCc) {
+      try {
+        const verifiedLogin = (
+          await lookupVerifiedAccountEmail(fresh.sub.userId, { allowMissingUser: true })
+        )?.trim();
+        if (
+          verifiedLogin &&
+          verifiedLogin.includes("@") &&
+          verifiedLogin.toLowerCase() !== fresh.recipientEmail.toLowerCase()
+        ) {
+          ccEmails = [verifiedLogin];
+        }
+      } catch (err) {
+        // Fail closed on CC: never send a portal link to an unverified address,
+        // and never let a Clerk lookup blip drop primary billing dunning.
+        console.log(
+          `[dunning] verified login lookup unavailable for ${args.dodoSubscriptionId} (${err instanceof Error ? err.message : String(err)}) — sending to billing email only`,
+        );
+      }
+    }
+
+    const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
       replyTo: ADMIN_EMAIL,
       purpose,
-      ...(fresh.ccEmails.length > 0 ? { cc: fresh.ccEmails } : {}),
+      ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
       ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
     });
-    if (!sent) {
+    if (!sendResult.sent) {
       // resolveSend already checked suppression; this only fires when a
       // suppression landed in the narrow window after the re-read.
       logDunningSkip({ ...args, reason: "suppressed" });
@@ -2010,8 +2051,8 @@ export const sendDunningEmail = internalAction({
     console.log(
       fresh.bouncedBillingEmail
         ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (login-email fallback after billing bounce)`
-        : fresh.ccEmails.length > 0
-          ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (cc login email on billing/login mismatch)`
+        : sendResult.cc.length > 0
+          ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (cc verified login email on billing/login mismatch)`
           : `[dunning] sent ${args.step} for ${args.dodoSubscriptionId}`,
     );
     return { sent: true as const };

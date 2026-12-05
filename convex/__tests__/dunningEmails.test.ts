@@ -47,6 +47,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
   delete process.env.RESEND_API_KEY;
+  delete process.env.CLERK_SECRET_KEY;
 });
 
 function mockResend() {
@@ -2130,10 +2131,44 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
     });
   }
 
-  test("CCs the verified login email on dunning steps when billing and login emails differ", async () => {
+  function mockResendAndClerk(clerkUser: {
+    userId?: string;
+    email?: string;
+    verified?: boolean;
+    status?: number;
+  } = {}) {
+    process.env.CLERK_SECRET_KEY = "sk_test_clerk";
+    const uid = clerkUser.userId ?? USER_ID;
+    const email = clerkUser.email ?? LOGIN_EMAIL;
+    const verified = clerkUser.verified ?? true;
+    const clerkStatus = clerkUser.status ?? 200;
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).includes("api.clerk.com/v1/users/")) {
+        if (clerkStatus !== 200) return new Response("error", { status: clerkStatus });
+        return new Response(
+          JSON.stringify({
+            id: uid,
+            primary_email_address_id: "idn_primary",
+            email_addresses: [
+              {
+                id: "idn_primary",
+                email_address: email,
+                verification: { status: verified ? "verified" : "unverified" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+  }
+
+  test("CCs the verified Clerk login email on dunning steps when billing and login emails differ", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
-    const fetchMock = mockResend();
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const t = convexTest(schema, modules);
     const anchor = Date.now() - 7 * DAY_MS;
     await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
@@ -2151,16 +2186,61 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
     expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
     expect(sends[0]!.cc).toEqual([LOGIN_EMAIL]);
     expect(sends[0]!.html).not.toContain("bounced");
+    expect(logSpy.mock.calls.some((call) => String(call[0]).includes("cc verified login email"))).toBe(true);
 
     const rows = await ledgerRows(t);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.email).toBe(BILLING_EMAIL);
   });
 
-  test("does not add CC when billing and login emails match case-insensitively", async () => {
+  test("does NOT CC an unverified Clerk login email", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
-    const fetchMock = mockResend();
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: false });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+    await seedUser(t, LOGIN_EMAIL);
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day0",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toBeUndefined();
+    expect(logSpy.mock.calls.some((call) => String(call[0]).includes("cc verified login email"))).toBe(false);
+  });
+
+  test("fails closed on CC when Clerk lookup is unavailable, without blocking primary billing dunning", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResendAndClerk({ status: 503 });
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+    await seedUser(t, LOGIN_EMAIL);
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day0",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toBeUndefined();
+  });
+
+  test("does not add CC or call Clerk when billing and login emails match case-insensitively", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResendAndClerk({ email: "finance@corp.example", verified: true });
     const t = convexTest(schema, modules);
     const anchor = Date.now() - DAY_MS;
     await seedSub(t, { onHoldAt: anchor, email: "Finance@Corp.Example" });
@@ -2173,6 +2253,7 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
     });
     expect(result).toEqual({ sent: true });
 
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("api.clerk.com"))).toHaveLength(0);
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(1);
     expect(sends[0]!.to).toEqual(["Finance@Corp.Example"]);
@@ -2180,11 +2261,12 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
   });
 
   test.each(["bounce", "complaint", "manual"] as const)(
-    "omits CC when login email is transactionally suppressed (%s) but still delivers to billing email",
+    "omits CC and does not log CC delivery when verified login email is transactionally suppressed (%s)",
     async (reason) => {
       vi.useFakeTimers();
       process.env.RESEND_API_KEY = "re_test";
-      const fetchMock = mockResend();
+      const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       const t = convexTest(schema, modules);
       const anchor = Date.now() - DAY_MS;
       await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
@@ -2207,13 +2289,14 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
       expect(sends).toHaveLength(1);
       expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
       expect(sends[0]!.cc).toBeUndefined();
+      expect(logSpy.mock.calls.some((call) => String(call[0]).includes("cc verified login email"))).toBe(false);
     },
   );
 
-  test("still CCs login email when login email only has a marketing broadcast unsubscribe", async () => {
+  test("still CCs verified login email when login email only has a marketing broadcast unsubscribe", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
-    const fetchMock = mockResend();
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
     const t = convexTest(schema, modules);
     const anchor = Date.now() - DAY_MS;
     await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
@@ -2241,7 +2324,7 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
   test("does NOT CC login email on winback_day30", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
-    const fetchMock = mockResend();
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
     const t = convexTest(schema, modules);
     const cancelledAt = Date.now() - 35 * DAY_MS;
     await seedSub(t, {
@@ -2267,7 +2350,7 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
   test("does NOT CC login email on cancellation_confirm", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
-    const fetchMock = mockResend();
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
     const t = convexTest(schema, modules);
     const cancelledAt = Date.now() - 60_000;
     await seedSub(t, {
