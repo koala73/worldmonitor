@@ -23256,6 +23256,59 @@ body.has-critical-banner .panels-grid {
   margin-left: 0;
 }
 
+.physical-corroboration-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.34;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.physical-corroboration-badge:hover {
+  text-decoration: underline;
+}
+
+.physical-corroboration-badge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.physical-corroboration-badge--corroborated {
+  color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--green) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--quiet {
+  color: var(--semantic-low-text, var(--semantic-low));
+  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
+}
+
+.physical-corroboration-badge--contested {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--blind {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--media-only {
+  color: var(--text-dim);
+  background: transparent;
+  border-color: var(--border);
+}
+
 [data-theme="light"] .breaking-alert {
   --breaking-alert-accent: #9a3412;
 }

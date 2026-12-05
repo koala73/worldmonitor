@@ -18,7 +18,7 @@ import {
   type VerifyClaimPhysicalRequest,
   type VerifyClaimPhysicalResponse,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
-import { assessPhysicalCorroboration } from '../../../../shared/physical-corroboration';
+import { PHYSICAL_CLAIM_STATES, assessPhysicalCorroboration } from '../../../../shared/physical-corroboration';
 import { CLAIM_MAX_CHARS } from '../../../_shared/claim-match';
 import { sha256Hex } from '../../../_shared/hash';
 import {
@@ -30,7 +30,7 @@ import {
   type HistoricalMediaSighting,
   type MediaItemInput,
 } from '../../../_shared/media-provenance';
-import { readCachedJson } from '../../../_shared/redis';
+import { readCachedJson, setCachedJson } from '../../../_shared/redis';
 import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
 import {
   classifyClaimCategory,
@@ -42,9 +42,13 @@ import { queryPhysicalSensors, type PhysicalSensorsDeps } from './_physical-sens
 
 export const MAX_PHYSICAL_MEDIA_URLS = 5;
 export const MAX_MEDIA_URL_LENGTH = 2048;
+export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v1:';
+export const PHYSICAL_VERDICT_CACHE_TTL_SECONDS = 300;
+const PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS = 250;
 const MIN_CLAIMED_AT_MS = Date.UTC(2000, 0, 1);
 const MAX_FUTURE_CLAIM_MS = 86_400_000;
 const TOTAL_HANDLER_BUDGET_MS = 8_000;
+const PHYSICAL_CLAIM_STATE_SET = new Set<string>(PHYSICAL_CLAIM_STATES);
 const DEGRADED_SPACETIME_REASONS = new Set([
   'geocoder_unavailable',
   'geocoder_rate_limited',
@@ -90,8 +94,40 @@ export interface RunVerifyClaimPhysicalDeps {
   readonly deadlineMs?: number;
   readonly request?: Request;
   readonly readCache?: typeof readCachedJson;
+  readonly writeCache?: typeof setCachedJson;
   readonly spacetimeDeps?: ResolveClaimSpacetimeDeps;
   readonly sensorDeps?: PhysicalSensorsDeps;
+}
+
+/** Builds a request-varying Redis key preserving exact validated claim text and coordinate precision. */
+export async function buildPhysicalVerdictCacheKey(input: ValidatedVerifyClaimPhysicalInput): Promise<string> {
+  const normalizeCoord = (coord: number): number => (coord === 0 ? 0 : coord);
+  const payload = JSON.stringify({
+    claim: input.claim.trim(),
+    lat: input.lat !== undefined ? normalizeCoord(input.lat) : '',
+    lon: input.lon !== undefined ? normalizeCoord(input.lon) : '',
+    claimedAtMs: input.claimedAtMs !== undefined ? Math.trunc(input.claimedAtMs) : null,
+    mediaUrls: [...input.mediaUrls].sort(),
+  });
+  return `${PHYSICAL_VERDICT_CACHE_KEY_PREFIX}${await sha256Hex(payload)}`;
+}
+
+/** Validates cached VerifyClaimPhysical payloads and rejects degraded or claim-mismatched entries. */
+export function isValidCachedPhysicalResponse(
+  value: unknown,
+  expectedClaim?: string,
+): value is VerifyClaimPhysicalResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const rec = value as Partial<VerifyClaimPhysicalResponse>;
+  if (typeof rec.physicalState !== 'string' || !PHYSICAL_CLAIM_STATE_SET.has(rec.physicalState)) return false;
+  if (rec.degraded !== false) return false;
+  if (!Array.isArray(rec.observations) || !Array.isArray(rec.mediaOrigins)) return false;
+  if (typeof rec.caveat !== 'string') return false;
+  if (typeof rec.generatedAtMs !== 'number' || !Number.isFinite(rec.generatedAtMs)) return false;
+  if (!rec.verdictTrace || typeof rec.verdictTrace !== 'object' || Array.isArray(rec.verdictTrace)) return false;
+  if (rec.verdictTrace.finalState !== rec.physicalState) return false;
+  if (expectedClaim !== undefined && rec.verdictTrace.claim !== expectedClaim) return false;
+  return true;
 }
 
 /** Validates VerifyClaimPhysical inputs, preserving explicit zero coordinates and rejecting unsafe media URLs. */
@@ -453,7 +489,33 @@ export async function runVerifyClaimPhysical(
   };
 }
 
-/** Injectable VerifyClaimPhysical handler core preserving validation and CDN no-store semantics. */
+async function raceWithinBudget<T>(promise: Promise<T>, deadlineMs: number): Promise<T | null> {
+  const remainingMs = deadlineMs - Date.now();
+  if (remainingMs <= 0) {
+    void promise.catch(() => {});
+    return null;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), remainingMs);
+      }),
+    ]);
+    if (outcome.timedOut) {
+      void promise.catch(() => {});
+      return null;
+    }
+    return outcome.value;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** Injectable VerifyClaimPhysical handler core preserving validation, verdict caching, and CDN no-store semantics. */
 export async function verifyClaimPhysicalWithDeps(
   ctx: ServerContext,
   req: VerifyClaimPhysicalRequest,
@@ -465,13 +527,42 @@ export async function verifyClaimPhysicalWithDeps(
     throw new ValidationError(violations);
   }
 
+  const deadlineMs = deps.deadlineMs ?? Date.now() + TOTAL_HANDLER_BUDGET_MS;
+  const readCache = deps.readCache ?? readCachedJson;
+  const writeCache = deps.writeCache ?? setCachedJson;
+  const verdictCacheKey = await buildPhysicalVerdictCacheKey(valid);
+
+  if (deadlineMs - Date.now() > 0) {
+    const cached = await raceWithinBudget(
+      readCache(verdictCacheKey, false).catch(() => null),
+      deadlineMs,
+    );
+    if (cached && cached.status === 'hit' && isValidCachedPhysicalResponse(cached.value, valid.claim)) {
+      return cached.value;
+    }
+  }
+
   const response = await runVerifyClaimPhysical(valid, {
     ...deps,
     nowMs,
+    deadlineMs,
     request: ctx.request,
   });
 
-  return response.degraded ? markNoStoreFallbackResponse(ctx.request, response) : response;
+  if (response.degraded) {
+    return markNoStoreFallbackResponse(ctx.request, response);
+  }
+
+  const remainingMs = deadlineMs - Date.now();
+  if (remainingMs > 0) {
+    const writeDeadlineMs = Date.now() + Math.min(remainingMs, PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS);
+    await raceWithinBudget(
+      writeCache(verdictCacheKey, response, PHYSICAL_VERDICT_CACHE_TTL_SECONDS, false).catch(() => false),
+      writeDeadlineMs,
+    );
+  }
+
+  return response;
 }
 
 export const verifyClaimPhysical: NewsServiceHandler['verifyClaimPhysical'] = async (
