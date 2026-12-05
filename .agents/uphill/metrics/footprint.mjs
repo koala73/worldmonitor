@@ -12,10 +12,11 @@
 // In a linked worktree this script refuses instead of reporting wrong numbers.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
+  chunkNameFromFileName,
   deferredDashboardAppDependencies,
   initialDashboardAssetNames,
   measureDistChunks,
@@ -93,5 +94,37 @@ lines.push(`app-js-gzip ${gzipBytes(deferredFiles)}B`);
 
 lines.push(`pro-js ${measureProDistChunks('dist/pro').total.raw}B`);
 lines.push(`embed-js ${measureEmbedJs('dist').total.raw}B`);
+
+// Tripwires for the heaviest post-boot lazy chunks so growth in map, media,
+// settings, or catalog chunks shows by name in review.
+const HEAVY_CHUNK_NAMES = [
+  'GlobeMap',
+  'deck-stack',
+  'maplibre',
+  'hls',
+  'panels-intel',
+  'UnifiedSettings',
+  'search-manager',
+  'source-provenance',
+  'news-catalog.browser.generated',
+];
+const assetFiles = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
+const missingHeavyChunks = [];
+for (const chunkName of HEAVY_CHUNK_NAMES) {
+  const matches = assetFiles.filter((file) => chunkNameFromFileName(file) === chunkName);
+  if (matches.length > 0) {
+    const totalBytes = matches.reduce((sum, file) => sum + statSync(join('dist/assets', file)).size, 0);
+    lines.push(`heavy-chunk ${chunkName} ${totalBytes}B`);
+  } else {
+    missingHeavyChunks.push(chunkName);
+  }
+}
+if (missingHeavyChunks.length > 0) {
+  console.error(
+    `footprint: missing expected heavy-chunk(s) in dist/assets: ${missingHeavyChunks.join(', ')}. `
+      + 'Update HEAVY_CHUNK_NAMES if a chunk was intentionally renamed or removed.',
+  );
+  process.exit(1);
+}
 
 appendFileSync(out, `${lines.join('\n')}\n`);

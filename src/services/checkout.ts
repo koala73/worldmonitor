@@ -31,6 +31,16 @@ import {
 } from './clerk';
 import { getAuthState, subscribeAuthState } from './auth-state';
 import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
+import {
+  clearPendingCheckoutIntent,
+  consumePostCheckoutFlag,
+  capturePendingCheckoutIntentFromUrl,
+  getPendingCheckoutRevision,
+  initCheckoutWatchers,
+  loadPendingCheckoutIntent,
+  savePendingCheckoutIntent,
+  type PendingCheckoutIntent,
+} from './checkout-boot-state';
 import { safeHostedCheckoutUrl } from './hosted-checkout-url';
 import {
   classifyHttpCheckoutError,
@@ -86,11 +96,7 @@ import {
   type CheckoutContext,
   type CheckoutSurface,
 } from './analytics';
-import {
-  buildAttributedProUrl,
-  parseCheckoutContext,
-  resolveCheckoutContext,
-} from '../../shared/checkout-attribution';
+import { buildAttributedProUrl } from '../../shared/checkout-attribution';
 import { resolveDashboardCheckoutFallbackUrl } from '../../shared/checkout-api-origin';
 import {
   classifyCheckoutUnavailableHttpStatus,
@@ -126,11 +132,12 @@ export {
   type CheckoutAttemptClearReason,
 } from './checkout-attempt';
 
-const CHECKOUT_PRODUCT_PARAM = 'checkoutProduct';
-const CHECKOUT_REFERRAL_PARAM = 'checkoutReferral';
-const CHECKOUT_DISCOUNT_PARAM = 'checkoutDiscount';
-const PENDING_CHECKOUT_KEY = 'wm-pending-checkout';
-const POST_CHECKOUT_FLAG_KEY = 'wm-post-checkout';
+export {
+  consumePostCheckoutFlag,
+  initCheckoutWatchers,
+  capturePendingCheckoutIntentFromUrl,
+  type PendingCheckoutIntent,
+};
 
 /**
  * The desktop "return to app" step (#5911). Handing checkout to the OS
@@ -159,216 +166,9 @@ function navigateToWebSurface(url: string): void {
 export const DESKTOP_CHECKOUT_HANDOFF_MESSAGE =
   'Checkout opened in your browser. Finish payment there, then come back — Pro unlocks here automatically.';
 
-/**
- * Consume a legacy overlay-return flag from an existing tab. Hosted checkout
- * does not write this flag; its return state is handled by handleCheckoutReturn.
- */
-export function consumePostCheckoutFlag(): boolean {
-  try {
-    if (sessionStorage.getItem(POST_CHECKOUT_FLAG_KEY) === '1') {
-      sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY);
-      return true;
-    }
-  } catch {
-    // Private browsing / storage disabled — fall through to false.
-  }
-  return false;
-}
-
-interface PendingCheckoutIntent {
-  productId: string;
-  referralCode?: string;
-  discountCode?: string;
-  /** Validated checkout origin that survives sign-in without losing preview attribution. */
-  checkoutContext?: CheckoutContext;
-  /**
-   * User id who saved this intent, or null if saved anonymously (the
-   * common "click Buy, get sign-in modal" path). On resume, we only
-   * fire the auto-checkout if:
-   *   - savedByUserId === current user id (mid-flow redirect return), OR
-   *   - savedByUserId === null AND current user is authenticated
-   *     (anonymous intent → user just signed up/in — THIS IS the
-   *     auto-resume case)
-   * Anything else (A saved, B is now signed in) is a cross-user leak
-   * and the intent is discarded.
-   */
-  savedByUserId?: string | null;
-  /**
-   * Unix-ms when this intent was saved. Stale intents (closed Clerk
-   * modal without signing in, then hours later another sign-in for
-   * unrelated reasons) must not auto-resume checkout — the user's
-   * intent to buy has expired. Loaders apply PENDING_INTENT_TTL_MS
-   * and discard anything older.
-   */
-  savedAt?: number;
-}
-
-/**
- * Max age of a saved pending-checkout intent before auto-resume is
- * suppressed. 15 minutes covers a typical sign-in round-trip (read
- * the dialog, switch to password manager, go through verification)
- * without leaking into the "unrelated sign-in much later" case that
- * previously fired a stale checkout. Matches the "user walked away
- * from the flow" threshold — longer than that and we treat a later
- * sign-in as unrelated.
- */
-const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
-
-let _watchersInitialized = false;
-let _pendingCheckoutRevision = 0;
-
-function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingCheckoutIntent;
-    // TTL gate: reject-and-clear anything older than PENDING_INTENT_TTL_MS.
-    // Covers the "user closed Clerk modal without signing in, signed in
-    // hours later for an unrelated reason" leak. No savedAt means it's
-    // a pre-TTL intent from a prior session — treat as expired too.
-    if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > PENDING_INTENT_TTL_MS) {
-      clearPendingCheckoutIntent();
-      return null;
-    }
-    return {
-      ...parsed,
-      checkoutContext: parseCheckoutContext(parsed.checkoutContext) ?? undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
-  _pendingCheckoutRevision++;
-  try {
-    // Stamp savedAt at write time so the TTL gate in the loader has
-    // something to check. Caller's own savedAt (if any) is preserved
-    // in case they want to record an earlier timestamp.
-    const stamped: PendingCheckoutIntent = {
-      ...intent,
-      savedAt: intent.savedAt ?? Date.now(),
-    };
-    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(stamped));
-  } catch {
-    // Ignore storage failures; the current page load still has the URL params.
-  }
-}
-
 async function parseStoredDodoProductId(value: string): Promise<DodoProductId | null> {
   const { parseDodoProductId } = await import('@/config/products');
   return parseDodoProductId(value);
-}
-
-function clearPendingCheckoutIntent(): void {
-  _pendingCheckoutRevision++;
-  try {
-    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
-  } catch {
-    // Ignore storage failures.
-  }
-}
-
-/**
- * Wire lifecycle watchers that need to fire outside the direct
- * startCheckout() call path. Idempotent.
- *
- * Clears per-session checkout state on ANY user-id change:
- *   - null → user (sign-in): nothing to clear, but initialize baseline.
- *   - user → null (sign-out): wipe state so the next user doesn't
- *     inherit it.
- *   - userA → userB (account switch, Clerk session swap, SSO
- *     re-attribution): also wipe — accidentally showing user B a retry
- *     button for user A's failed Pro checkout is worse than losing
- *     retry context.
- *
- * The `auth-state` subscription fires immediately with the current
- * session on subscribe, so we track the previously-observed id to
- * distinguish real transitions from the initial snapshot.
- */
-export function initCheckoutWatchers(): void {
-  if (_watchersInitialized) return;
-  _watchersInitialized = true;
-
-  let _lastUserId: string | null = null;
-  let _initialized = false;
-  subscribeAuthState((state) => {
-    const nextId = state.user?.id ?? null;
-    if (!_initialized) {
-      _initialized = true;
-      _lastUserId = nextId;
-      // Defensive sweep on first snapshot: if the tab loads signed-out,
-      // there's no legitimate owner for any prior checkout state — wipe
-      // pending/post-checkout/attempt so a stale marker from a previous
-      // user (closed tab, session expiry, account switch before reload)
-      // can't leak into the next signed-in user's session. Signed-in
-      // loads preserve state because that user may be returning from a
-      // Dodo redirect mid-flow.
-      if (nextId === null) {
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
-        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
-      }
-      return;
-    }
-    if (nextId !== _lastUserId) {
-      const isSignIn = _lastUserId === null && nextId !== null;
-      if (isSignIn) {
-        // null→user transition is a sign-IN, NOT a sign-OUT. The whole
-        // point of pending/attempt state is to survive a sign-in so the
-        // post-auth auto-resume listener can fire the deferred checkout.
-        // Clearing here would race the resume listener and kill the
-        // flow — reviewer flagged this as a subscriber-order bug.
-        // Do NOT clear pending / post-checkout on sign-in.
-      } else {
-        // Everything else — sign-out, account switch (A→B), session
-        // rotation — must wipe all checkout state so the next user
-        // never inherits the previous user's intent/flag/attempt.
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
-        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
-      }
-    }
-    _lastUserId = nextId;
-  });
-}
-
-export function capturePendingCheckoutIntentFromUrl(): PendingCheckoutIntent | null {
-  const url = new URL(window.location.href);
-  const productId = url.searchParams.get(CHECKOUT_PRODUCT_PARAM);
-  if (!productId) return null;
-
-  console.log(`[checkout] Captured intent from URL: product=${productId}`);
-
-  const intent: PendingCheckoutIntent = {
-    productId,
-    referralCode: url.searchParams.get(CHECKOUT_REFERRAL_PARAM) ?? undefined,
-    discountCode: url.searchParams.get(CHECKOUT_DISCOUNT_PARAM) ?? undefined,
-    // Stamp the owning user id at save time so a later load in the
-    // same tab by a different user can discard this intent instead of
-    // auto-resuming it. null = saved anonymously (the click-sign-in
-    // flow), which is fair game for the first signed-in user.
-    savedByUserId: getCurrentClerkUser()?.id ?? null,
-  };
-  savePendingCheckoutIntent(intent);
-  // /pro-origin intent captured here also populates the failure-retry
-  // record so a decline on this session's checkout can retry cross-origin.
-  saveCheckoutAttempt({
-    version: 2,
-    productId,
-    referralCode: intent.referralCode,
-    discountCode: intent.discountCode,
-    startedAt: Date.now(),
-    context: resolveCheckoutContext({ surface: 'dashboard' }),
-  });
-
-  url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
-  url.searchParams.delete(CHECKOUT_REFERRAL_PARAM);
-  url.searchParams.delete(CHECKOUT_DISCOUNT_PARAM);
-  const cleanUrl = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
-  window.history.replaceState({}, '', cleanUrl);
-
-  return intent;
 }
 
 export async function resumePendingCheckout(options?: {
@@ -400,9 +200,9 @@ export async function resumePendingCheckout(options?: {
     return false;
   }
 
-  const revision = _pendingCheckoutRevision;
+  const revision = getPendingCheckoutRevision();
   const isCurrentIntent = () => (
-    revision === _pendingCheckoutRevision && getCurrentClerkUser()?.id === clerkUser.id
+    revision === getPendingCheckoutRevision() && getCurrentClerkUser()?.id === clerkUser.id
   );
   let productId: DodoProductId | null;
   try {
