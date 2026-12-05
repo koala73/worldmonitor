@@ -1407,7 +1407,7 @@ export const COMPARISON_NARRATIVES = {
     workflowGrid: [
       ['Medical evacuation and emergency response centers', 'International SOS', '27 global assistance centers, medical evacuation, and case management', 'Crisis24'],
       ['Traveler tracking and duty-of-care assistance coordination', 'Crisis24', '24/7 analyst desk paired with response coordination', 'International SOS'],
-      ['Always-on organization-wide awareness layer (airspace, conflict, chokepoints)', 'World Monitor', 'Free no-signup map; Pro Business ($49.99/mo) adds Travel Risk Assessment drafts', 'Factal'],
+      ['Always-on organization-wide awareness layer (airspace, conflict, chokepoints)', 'World Monitor', 'Free no-signup map; Pro ($39.99/mo personal) and Pro Business ($49.99/mo commercial) add country-filtered real-time alerts and scheduled daily digests; Pro Business adds Travel Risk Assessment drafts', 'Factal'],
       ['Enterprise mass employee notification', 'Everbridge', 'Purpose-built critical event communication and alerting', 'Crisis24'],
     ],
     evaluationHeading: 'What to look for in travel risk intelligence versus assistance',
@@ -1419,7 +1419,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     evaluationCriteria: [
       ['Never substitute an awareness map for an assistance retainer', 'Buy International SOS or Crisis24 when you need medical evacuation, 24/7 case response, and duty-of-care execution.'],
-      ['Pair awareness across the whole organization', 'Add World Monitor ($0 dashboard or Pro Business $49.99/mo with Travel Risk Assessment drafts) so non-enrolled staff also see airspace and country-risk moves.'],
+      ['Pair awareness across the whole organization', 'Add World Monitor ($0 dashboard, Pro $39.99/mo for personal use, or Pro Business $49.99/mo for commercial use with country-filtered real-time alerts, scheduled daily digests, and Travel Risk Assessment drafts) so non-enrolled staff also see airspace and country-risk moves.'],
       ['Separate notification and verification modules', 'Use Everbridge for employee mass notification and Factal or Samdesk when journalist/social verification is the bottleneck.'],
       ['Write two-line procurement RFPs', 'Score assistance delivery on centers and response SLAs, and score awareness on domain coverage, latency, and price transparency.'],
     ],
@@ -1438,7 +1438,7 @@ export const COMPARISON_NARRATIVES = {
       'Enrollment is the quiet requirement. Assistance retainers cover people who are in the system. A public awareness canvas covers the country, the airspace, and the strait whether or not a given employee is enrolled today. That is why awareness is priced to the organization (or free to look at) rather than to a headcount of travelers. It is also why awareness cannot replace enrollment: the unenrolled person is visible on a map and still has no one to call. Write both requirements. Score vendors on the line they bid, not on the line the demo implied.',
     ],
     whyWeWinBody: [
-      'World Monitor is the always-on awareness feed: conflict, aviation, maritime, and market signals that affect travelers, free to look at, priced as Pro or API if you need programmatic access for the whole organization rather than only enrolled travelers. It sits beside an assistance retainer. It does not become one.',
+      'World Monitor is the always-on awareness feed: conflict, aviation, maritime, and market signals that affect travelers, free to look at, with Pro ($39.99/month personal) and Pro Business ($49.99/month commercial) adding country-filtered real-time alerts or scheduled daily, twice-daily, or weekly briefing digests (filtered by sensitivity rather than country, with followed countries prioritized in brief composition) to email, Slack, Microsoft Teams, Discord, Telegram, or an HMAC-SHA256 signed webhook, and API plans adding programmatic access for the whole organization rather than only enrolled travelers. It sits beside an assistance retainer. It does not become one.',
       'International SOS still wins evacuation. Crisis24 still wins duty-of-care coordination. Everbridge still wins mass notification. Samdesk and Factal still win social-signal verification. If a sentence on this page ever sounded like we could replace those cells, it would be a defect. The win is the layer they do not sell.',
       'Price transparency is the secondary win, not the primary one. Assistance retainers are undisclosed because that is how those vendors sell. World Monitor publishes $0 / $39.99 / $99.99 because that is how a public awareness layer should sell. Do not use our catalog to "save money" by cancelling evacuation. Use it to give the whole organization a canvas while the retainer covers the people who need a phone tree. That stack is the recommendation. If finance asks which vendor to cut, cut a duplicate awareness feed, not the assistance center.',
     ],
@@ -1451,6 +1451,7 @@ export const COMPARISON_NARRATIVES = {
       ['Why are Samdesk and Factal on a travel page?', 'Because breaking-event verification shows up in the same security stack. They win verification, not evacuation and not fused travel-aware monitoring.'],
       ['What does travel-aware country risk mean here?', 'Country and domain signals (conflict, aviation, maritime, markets) that affect travel decisions, on a public canvas. It is not a medical-assistance product.'],
       ['How should procurement write the RFP?', 'Two lines: one for assistance delivery, one for awareness. Vendors that blur the line should be asked which module they are bidding. World Monitor bids awareness only.'],
+      ['Can World Monitor send a daily briefing digest for the countries we operate in?', 'Yes. On Pro Business ($49.99/month for commercial use; Pro is $39.99/month for personal use), each variant alert rule delivers either country-filtered real-time alerts scoped to your operating countries or a scheduled daily, twice-daily, or weekly briefing digest at your chosen hour and timezone to email, Slack, Microsoft Teams, Discord, Telegram, or an HMAC-SHA256 signed webhook. Scheduled digests filter by sensitivity rather than hard-filtering by country (your followed countries are prioritized in brief composition, and every email digest item links to the original report). It covers political, conflict, aviation, maritime, and hazard developments; it does not track individual travelers or dispatch physical assistance.'],
     ],
   },
 

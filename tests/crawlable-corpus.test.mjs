@@ -5596,6 +5596,8 @@ describe('crawlable corpus generator', () => {
       assert.match(redSea, /<time data-live-updated datetime="20\d{2}-\d{2}-\d{2}T/);
       assert.match(redSea, /Maintained month snapshot/);
       assert.match(redSea, /data-crisis-period>20\d{2}-\d{2}-\d{2}/);
+      assert.match(redSea, /Ask WM Analyst about live Red Sea exposure/);
+      assert.match(redSea, /href="\/docs\/panels\/chat-analyst"/);
       const redSeaLd = jsonLdObjects(redSea);
       const redSeaPage = redSeaLd.find((entry) => entry['@type'] === 'WebPage');
       assertDefaultSpeakable(redSeaPage, 'red-sea crisis WebPage');
@@ -9057,6 +9059,13 @@ describe('crisis tracker editorial (#8605)', () => {
         return entry;
       }), crises),
       /names an unknown dashboard surface: Conflict Zones/,
+    );
+    assert.throws(
+      () => normalizeCrisisEditorial(withEntry('red-sea-security', (entry) => {
+        entry.analystBriefing.question = 'Not a question';
+        return entry;
+      }), crises),
+      /analystBriefing question must end with a question mark/,
     );
   });
 

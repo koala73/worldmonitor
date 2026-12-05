@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { USE_CASE_WORKFLOWS } from './data/use-case-workflows.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const USE_CASES_CONTENT_VERSION = '2026-10-29';
+export const USE_CASES_CONTENT_VERSION = '2026-12-05';
 
 export const USE_CASE_PAGES = [
   {
@@ -251,8 +251,8 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
       <p class="lede"><strong>Direct answer:</strong> treat country risk as a continuous watch, not an annual PDF. Establish structural and live baselines, review movers and corroborating signals, record what you cannot prove, and continue into an exact World Monitor country brief.</p>
 
       <h2>Who this is for</h2>
-      <p>Risk analysts, corporate security, procurement, investors, and NGO security officers who need a repeatable monitoring decision for a defined country set.</p>
-      <p><strong>Not for:</strong> emergency dispatch, legal certification, military targeting, or any decision that requires primary field reporting. World Monitor aggregates public and licensed signals; it does not certify events.</p>
+      <p>Risk analysts, corporate security teams at companies with staff, employees, and offices across multiple countries, procurement, investors, and NGO security officers who need a repeatable country risk scoring and monitoring decision for a defined country set.</p>
+      <p><strong>Not for:</strong> emergency dispatch, individual employee GPS tracking, medical evacuation, legal certification, military targeting, or any decision that requires primary field reporting. World Monitor aggregates public and licensed signals; it does not certify events.</p>
 
       <h2>Workflow inputs and output</h2>
       <ul>
@@ -273,16 +273,20 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
 
       <h2>Product proof used by this workflow</h2>
       <ul>
-        <li>Country Instability Index and Country Resilience Index on crawlable country pages and in the live dashboard country brief.</li>
-        <li>Country brief dossier with component breakdown and infrastructure context.</li>
+        <li>Country Instability Index (0–100 live stress across 31 monitored countries) and Country Resilience Index (0–100 structural capacity across 196 countries) on crawlable country pages and in the live dashboard country brief.</li>
+        <li>Country brief dossier with component breakdown, government travel advisories (US State Department, UK FCDO, Australian Smartraveller, CDC), and infrastructure context.</li>
         <li>Hotspot trends, keyword monitors, and convergence cues for daily watch.</li>
-        <li>Optional Pro notification channels for automated watch.</li>
+        <li>Optional Pro and Pro Business notification channels (configured per variant for either country-filtered real-time alerts or a scheduled daily, twice-daily, or weekly digest filtered by sensitivity, not country, to email, Slack, Teams, Discord, Telegram, or signed webhooks) and Pro Business Travel Risk Assessment drafts for up to 6 countries.</li>
         <li>Optional API and MCP <code>get_country_risk</code> / country-brief tools for programmable checks.</li>
       </ul>
 
       <h2>Worked example: five-country supplier footprint</h2>
       <p>Suppose exposure is Taiwan (semiconductors), Mexico (assembly), Poland (logistics), Egypt (Suez and cable landings), and Vietnam (electronics).</p>
       <p>Baseline reading places Taiwan in a moderate-instability / high-resilience quadrant where a single chokepoint dominates, while Egypt sits in a more fragile calm. The monitoring decision changes when Taiwan Strait or Suez signals move, or when a supplier-city keyword monitor fires — not when a generic “regional tension” headline repeats. The analyst leaves the session with a dated note, threshold watchers, and an opened Taiwan country brief rather than a vague “keep an eye on Asia” reminder.</p>
+
+      <h2>Worked example: multi-country staff and office footprint</h2>
+      <p>Suppose a company operates regional offices with local employees in Brazil (Sao Paulo), India (Bengaluru), Poland (Warsaw), Kenya (Nairobi), and the Philippines (Manila), with traveling staff rotating between sites.</p>
+      <p>The operations lead sets a structural baseline for all five countries using the Country Resilience Index (covering 196 countries), pairs it with the live Country Instability Index for the three offices inside the 31-country CII monitored set (Brazil, India, and Poland), and monitors the non-CII countries (Kenya and the Philippines) through their CRI profiles alongside US, UK, and Australian travel advisories, protest clusters, airport delays, internet outages, and seismic or storm alerts near those offices. Instead of polling government sites manually, the team configures its Pro Business alert rule in email or Slack — choosing either country-filtered real-time alerts scoped to those five country codes or a scheduled daily briefing digest (daily, twice-daily, or weekly, filtered by sensitivity with followed countries prioritized rather than hard-filtered by country; each variant rule uses one delivery mode, so selecting a daily digest replaces immediate alerts on that variant). Before staff travel between offices, a Pro Business user generates a sourced 9-section Travel Risk Assessment draft (Markdown, Word HTML, or PDF) covering up to six countries in itinerary order. World Monitor provides the continuous country risk scoring and awareness layer across every office; the company keeps its assistance retainer separately for traveler check-ins, medical care, or physical evacuation.</p>
 
       <h2>Provenance, freshness, and limits</h2>
       <ul>
@@ -306,6 +310,8 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
       <ul class="related">
         <li><a href="/use-cases/">All use cases</a></li>
         <li><a href="/countries/">Country risk and resilience corpus</a></li>
+        <li><a href="/tools/travel-advisory-map/">Government travel advisory map</a></li>
+        <li><a href="/docs/travel-risk-assessment">Travel Risk Assessment drafts</a></li>
         <li><a href="/blog/posts/country-risk-monitoring-workflow-for-analysts/">Editorial workflow article</a></li>
         <li><a href="/blog/posts/country-instability-index-methodology-explained/">CII methodology</a></li>
         <li><a href="/docs/methodology/country-resilience-index">CRI methodology</a></li>
@@ -634,15 +640,18 @@ function renderSupplyChainDisruptionsUseCase({ tpl, baseUrl, lastmod }) {
       <h2>Product proof used by this workflow</h2>
       <ul>
         <li>Chokepoint and waterway pages plus live <code>chokepoint=</code> map deep links.</li>
+        <li><strong>Route Explorer</strong> (Pro, $39.99/month): evaluate an origin, destination, HS2 commodity chapter, and cargo type (<code>container</code>, <code>tanker</code>, <code>bulk</code>, <code>roro</code>) across four tabs (Current, Alternatives, Land, Impact) to inspect chokepoint exposure, maritime bypass corridors with added transit days and added-cost multipliers, land-corridor substitutes, and country import dependency.</li>
+        <li><strong>Scenario Engine</strong> (Pro, $39.99/month): run pre-built disruption templates — including a simultaneous Suez and Bab el-Mandeb closure, Hormuz tanker blockade, Panama Canal drought, sanctions, or tariff shock — with country scoping and 0–100% physical closure severity controls to highlight affected chokepoints and rank affected countries, with country/HS2-sector records as supporting evidence, using a cost-shock multiplier and downloadable JSON output.</li>
         <li>AIS / trade-route layers, hotspot escalation, sanctions context, flights, and cable/infrastructure adjacency where relevant.</li>
         <li>Country risk and resilience pages for supplier geographies.</li>
         <li>Commodity Monitor and related market surfaces for confirmation — labeled as markets, not causal proof.</li>
-        <li>Optional Pro alerts plus API/MCP automation for continuing watch.</li>
+        <li>Optional Pro alerts (including real-time chokepoint disruption alerts) plus API/MCP automation for continuing watch.</li>
       </ul>
 
       <h2>Worked example: Red Sea container exposure</h2>
-      <p>Exposure is Asia–Europe containerized electronics that normally transit Bab el-Mandeb / Suez, with a Vietnam assembly node and a Netherlands DC.</p>
+      <p>Exposure is Asia–Europe containerized electronics for a mid-size importer that normally transit Bab el-Mandeb / Suez, with a Vietnam assembly node and a Netherlands DC.</p>
       <p><strong>Observed:</strong> AIS density and chokepoint stress near Bab el-Mandeb rise inside the watch window; several carriers announce Cape diversions.</p>
+      <p><strong>Route &amp; scenario check:</strong> in <strong>Route Explorer</strong>, the importer enters Vietnam to the Netherlands with its HS2 electronics chapter and container cargo type to inspect the baseline Bab el-Mandeb / Suez exposure, then switches to the Alternatives tab to compare a Cape of Good Hope reroute's added transit days and added-cost multiplier and checks the Land tab for rail-corridor options. In <strong>Scenario Engine</strong>, the team runs the simultaneous Suez and Bab el-Mandeb closure template at 100% severity to review the cost-shock multiplier, ranked country impact scores, and country/HS2-sector evidence records — treating them as exposure-modeling inputs rather than carrier spot-rate quotes.</p>
       <p><strong>Forecast / market:</strong> freight indices and energy prices move; treat them as market signals, not proof your SKU will stock out.</p>
       <p><strong>Inference:</strong> lead times may extend if substitute Cape capacity stays constrained — recorded as analyst judgment with a reassess date. Contradictory calm on an alternate Pacific lane stays in the note so the team does not over-generalize “global shipping is broken.”</p>
 
@@ -671,6 +680,8 @@ function renderSupplyChainDisruptionsUseCase({ tpl, baseUrl, lastmod }) {
         <li><a href="/chokepoints/">Chokepoint reference corpus</a></li>
         <li><a href="/blog/posts/monitor-global-supply-chains-and-commodity-disruptions/">Supply-chain monitoring article</a></li>
         <li><a href="/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/">Trade routes and chokepoints article</a></li>
+        <li><a href="/docs/route-explorer">Route Explorer workflow</a></li>
+        <li><a href="/docs/scenario-engine">Scenario Engine disruption modeling</a></li>
         <li><a href="/docs/methodology/chokepoints">Chokepoint methodology</a></li>
       </ul>
       <p class="source">Canonical treatment: this page owns the evergreen supply-chain monitoring workflow. <a href="/chokepoints/">/chokepoints/</a> and commodity surfaces remain factual evidence. The <a href="/blog/posts/monitor-global-supply-chains-and-commodity-disruptions/">supply-chain blog article</a> remains distinct supporting editorial — no redirect.</p>`;

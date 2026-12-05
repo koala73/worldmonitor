@@ -80,8 +80,11 @@ for (const [category, count] of Object.entries(categories)) {
       assert.equal(article?.author.name, 'World Monitor editorial team');
       assert.equal(article?.author['@type'], 'Organization', 'editorial team is not a person');
       assert.ok(article?.citation.length > 0, 'official sources included in structured data');
+      const faqSection = markdown.split(/^## Frequently Asked Questions$/m)[1]?.split(/^## /m)[0] ?? '';
+      const visibleQuestions = [...faqSection.matchAll(/^\*\*([^\n*]+\?)\*\*$/gm)].map(match => match[1]);
       const faq = nodes.find(node => node['@type'] === 'FAQPage');
-      assert.equal(faq?.mainEntity.length, 3, 'visible FAQ is machine-readable');
+      assert.ok(visibleQuestions.length >= 3, 'guide has at least 3 visible FAQs');
+      assert.equal(faq?.mainEntity.length, visibleQuestions.length, 'visible FAQ is machine-readable');
       for (const question of faq.mainEntity) {
         assert.ok(html.includes(question.name), 'FAQ question appears on the page');
         assert.ok(question.acceptedAnswer.text.length > 30, 'FAQ has a substantive answer');
