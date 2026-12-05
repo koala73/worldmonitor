@@ -10,8 +10,9 @@
  */
 
 import { v } from "convex/values";
-import { internalAction, internalQuery } from "../_generated/server";
+import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
+import type { QueryCtx } from "../_generated/server";
 import { getEntitlementFeatures, PRODUCT_CATALOG } from "../config/productCatalog";
 import { formatAccessEndDate } from "./cancellationEmailCopy";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
@@ -132,11 +133,11 @@ async function send(
   subject: string,
   html: string,
   options: { replyTo: string | null; idempotencyKey: string },
-): Promise<void> {
+): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.error(`[passEmails] RESEND_API_KEY not set; "${subject}" not sent`);
-    return;
+    return false;
   }
   try {
     const result = await sendResendEmail(ctx, {
@@ -149,12 +150,28 @@ async function send(
       purpose: "transactional",
       idempotencyKey: options.idempotencyKey,
     });
+    // A suppressed recipient counts as handled: sending again cannot reach them.
     if (!result.sent) console.warn("[passEmails] recipient is suppressed; email skipped");
+    return true;
   } catch (err) {
     // sentry-coverage-ok: console.error is forwarded by Convex auto-Sentry.
     const msg = err instanceof ResendSendError ? `Resend ${err.status}` : err instanceof Error ? err.message : String(err);
     console.error(`[passEmails] send failed: ${msg}`);
+    return false;
   }
+}
+
+/** Reminders already sent for this pass end, within the end-date tolerance. */
+async function reminderSentFor(
+  ctx: QueryCtx,
+  userId: string,
+  accessUntil: number,
+): Promise<boolean> {
+  return (await ctx.db.query("passReminderSends")
+    .withIndex("by_userId_accessUntil", (q) => q.eq("userId", userId)
+      .gte("accessUntil", accessUntil - SAME_END_TOLERANCE_MS)
+      .lte("accessUntil", accessUntil + SAME_END_TOLERANCE_MS))
+    .first()) !== null;
 }
 
 export const canSendPassEmail = internalQuery({
@@ -213,6 +230,9 @@ export const passReminderState = internalQuery({
     if (!pass || Math.abs(pass.currentPeriodEnd - args.accessUntil) > SAME_END_TOLERANCE_MS) {
       return { send: false as const };
     }
+    // Booked again for an end that was already reminded (a partial refund
+    // rebooks every pass end); Resend's idempotency key lasts only 24 hours.
+    if (await reminderSentFor(ctx, args.userId, args.accessUntil)) return { send: false as const };
     const entitlement = await ctx.db.query("entitlements")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
     // Another source (a subscription, a comp) keeps Pro past the pass.
@@ -255,9 +275,26 @@ export const sendPassExpiryReminder = internalAction({
     });
     if (!state.send) return;
     const { subject, html } = passExpiryReminderEmail(args.accessUntil);
-    await send(ctx, state.recipient, subject, html, {
+    const sent = await send(ctx, state.recipient, subject, html, {
       replyTo: ADMIN_EMAIL,
       idempotencyKey: `pass-reminder/${args.userId}/${args.accessUntil}`,
     });
+    if (sent) {
+      await ctx.runMutation(internal.payments.passEmails.recordPassReminderSent, {
+        userId: args.userId,
+        accessUntil: args.accessUntil,
+      });
+    }
+  },
+});
+
+export const recordPassReminderSent = internalMutation({
+  args: { userId: v.string(), accessUntil: v.number() },
+  handler: async (ctx, args) => {
+    // A deletion that began while Resend answered may already have cleared
+    // this table; a row written now would outlive the account.
+    if (await billingDeletionForUser(ctx, args.userId)) return;
+    if (await reminderSentFor(ctx, args.userId, args.accessUntil)) return;
+    await ctx.db.insert("passReminderSends", { ...args, sentAt: Date.now() });
   },
 });

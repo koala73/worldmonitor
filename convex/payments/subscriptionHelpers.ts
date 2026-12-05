@@ -2988,8 +2988,8 @@ async function passRecipientEmail(
  * Books the "your pass ends soon" reminder for the user's current pass end.
  * Run after anything that moves that end: a purchase, a refund, a lost
  * dispute. A reminder booked for an earlier end finds the end moved and
- * skips itself (passReminderState), and Resend's idempotency key keeps two
- * bookings for the same end to one email.
+ * skips itself (passReminderState), and a reminder booked again for an end
+ * already reminded finds its passReminderSends row and skips too.
  */
 async function bookPassExpiryReminders(
   ctx: MutationCtx,

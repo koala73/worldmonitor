@@ -370,6 +370,7 @@
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
 *Could not find public function for 'payments/passEmails:canSendPassEmail'*
 *Could not find public function for 'payments/passEmails:passReminderState'*
+*Could not find public function for 'payments/passEmails:recordPassReminderSent'*
 *Could not find public function for 'payments/passEmails:sendPassExpiryReminder'*
 *Could not find public function for 'payments/passEmails:sendPassPurchaseEmails'*
 *Could not find public function for 'payments/repairStaleOnHoldDerivedState:run'*

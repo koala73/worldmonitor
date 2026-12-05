@@ -1010,6 +1010,15 @@ export default defineSchema({
     attemptedAt: v.number(),
   }).index("by_userId", ["userId"]),
 
+  // One row per pass reminder sent, so a reminder booked again for the same
+  // end (a partial refund, a redelivered webhook) after Resend's 24-hour
+  // idempotency window does not mail the buyer twice.
+  passReminderSends: defineTable({
+    userId: v.string(),
+    accessUntil: v.number(),
+    sentAt: v.number(),
+  }).index("by_userId_accessUntil", ["userId", "accessUntil"]),
+
   dunningEmails: defineTable({
     dodoSubscriptionId: v.string(),
     step: v.union(
