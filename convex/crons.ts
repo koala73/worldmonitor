@@ -1,5 +1,6 @@
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
+import { READOUT_DIGEST_SCHEDULE } from "./readouts/types";
 
 const crons = cronJobs();
 
@@ -306,14 +307,20 @@ crons.daily(
 
 crons.daily(
   "readout-daily-dispatch",
-  { hourUTC: 2, minuteUTC: 0 },
+  {
+    hourUTC: READOUT_DIGEST_SCHEDULE.dispatchHourUtc,
+    minuteUTC: READOUT_DIGEST_SCHEDULE.dispatchMinuteUtc,
+  },
   internal.readouts.dispatch.dispatchDailyReadout,
   {},
 );
 
 crons.daily(
   "readout-digest-watchdog",
-  { hourUTC: 3, minuteUTC: 30 },
+  {
+    hourUTC: READOUT_DIGEST_SCHEDULE.watchdogHourUtc,
+    minuteUTC: READOUT_DIGEST_SCHEDULE.watchdogMinuteUtc,
+  },
   internal.readouts.watchdog.checkDailyDigestDelivery,
   {},
 );

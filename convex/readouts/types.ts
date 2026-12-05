@@ -160,9 +160,58 @@ export type SpecWindow =
   | { kind: "rolling"; days: number }
   | { kind: "ongoing" };
 
+const fmtUtcClock = (hour: number, minute: number): string =>
+  `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} UTC`;
+
+const DIGEST_DISPATCH_HOUR_UTC = 2;
+const DIGEST_DISPATCH_MINUTE_UTC = 0;
+const DIGEST_WATCHDOG_HOUR_UTC = 3;
+const DIGEST_WATCHDOG_MINUTE_UTC = 30;
+const DIGEST_DISPATCH_UTC = fmtUtcClock(DIGEST_DISPATCH_HOUR_UTC, DIGEST_DISPATCH_MINUTE_UTC);
+const DIGEST_WATCHDOG_UTC = fmtUtcClock(DIGEST_WATCHDOG_HOUR_UTC, DIGEST_WATCHDOG_MINUTE_UTC);
+
+export const READOUT_DIGEST_SCHEDULE = {
+  dispatchHourUtc: DIGEST_DISPATCH_HOUR_UTC,
+  dispatchMinuteUtc: DIGEST_DISPATCH_MINUTE_UTC,
+  watchdogHourUtc: DIGEST_WATCHDOG_HOUR_UTC,
+  watchdogMinuteUtc: DIGEST_WATCHDOG_MINUTE_UTC,
+  dispatchUtc: DIGEST_DISPATCH_UTC,
+  watchdogUtc: DIGEST_WATCHDOG_UTC,
+  summary: `Daily ${DIGEST_DISPATCH_UTC} (watchdog ${DIGEST_WATCHDOG_UTC})`,
+} as const;
+
 export type SpecCadence =
   | { kind: "daily" }
   | { kind: "weekly"; dayOfWeek: Weekday };
+
+export interface SpecScheduleInput {
+  /** Upstream data / capture / audit schedule feeding this spec. */
+  upstream: string;
+  /** Optional settlement lag or digest visibility timing. */
+  settlement?: string;
+}
+
+export interface SpecSchedule extends SpecScheduleInput {
+  /** Readout evaluation cadence + UTC dispatch time, derived from `cadence`. */
+  readout: string;
+}
+
+export function formatReadoutSchedule(cadence: SpecCadence): string {
+  if (cadence.kind === "daily") return `Daily ${READOUT_DIGEST_SCHEDULE.dispatchUtc}`;
+  const day = cadence.dayOfWeek.charAt(0).toUpperCase() + cadence.dayOfWeek.slice(1);
+  return `Weekly ${day} ${READOUT_DIGEST_SCHEDULE.dispatchUtc}`;
+}
+
+export function buildSpecSchedule(spec: {
+  cadence: SpecCadence;
+  schedule: SpecScheduleInput;
+}): SpecSchedule {
+  return {
+    readout: formatReadoutSchedule(spec.cadence),
+    upstream: spec.schedule.upstream,
+    ...(spec.schedule.settlement ? { settlement: spec.schedule.settlement } : {}),
+  };
+}
 
 export interface SpecMetadata {
   id: string;
@@ -179,6 +228,7 @@ export interface SpecMetadata {
   minimumSample: string;
   dataSources: AdapterKind[];
   cadence: SpecCadence;
+  schedule: SpecSchedule;
   /** Increment when changing verdict/decision logic so cached weekly rows auto-recompute on next digest. */
   specVersion?: number;
 }
@@ -199,7 +249,8 @@ export interface SpecActiveGateResult {
   reason?: string;
 }
 
-export interface ReadoutSpecDefinition extends SpecMetadata {
+export interface ReadoutSpecDefinition extends Omit<SpecMetadata, "schedule"> {
+  schedule: SpecScheduleInput;
   isActive?: (ctx: SpecRunContext) => Promise<SpecActiveGateResult>;
   evaluate: (ctx: SpecRunContext) => Promise<SpecEvaluation>;
 }
@@ -221,6 +272,7 @@ export interface DigestActiveRow {
   title: string;
   linkedIssue: number | null;
   cadence: "daily" | "weekly";
+  schedule?: SpecSchedule;
   verdict: ReadoutVerdict | "AWAITING";
   phase: ReadoutPhase;
   primaryLabel: string;
@@ -251,12 +303,14 @@ export interface DigestDetailSection {
   period: string;
   verdict: ReadoutVerdict;
   phase: ReadoutPhase;
+  schedule?: SpecSchedule;
   slots: DetailSlot[];
 }
 
 export interface DigestRenderedData {
   date: string;
   generatedAt: number;
+  digestSchedule?: string;
   subject: string;
   counts: {
     readyToClose: number;

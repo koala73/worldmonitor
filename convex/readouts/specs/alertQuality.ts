@@ -594,6 +594,10 @@ export const alertQualitySpec: ReadoutSpecDefinition = {
   minimumSample: "7-day rolling window (15m settle)",
   dataSources: ["redis-shadow"],
   cadence: { kind: "weekly", dayOfWeek: "monday" },
+  schedule: {
+    upstream: "Continuous notification-relay score log (shadow:score-log:v5, 7d rolling)",
+    settlement: "15m delivery settle lag",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const windowEndMs = ctx.now - SETTLE_MS;
