@@ -79,18 +79,21 @@ describe('runtime.ts premium auth registry', () => {
 });
 
 describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', () => {
-  it('clears BILLING_BANNER_DISMISS_KEYS on healthy billing state without importing the banner chunk', async () => {
+  it('preserves BILLING_BANNER_DISMISS_KEYS until subscription loads, then clears them on healthy state without importing the banner chunk', async () => {
     vi.resetModules();
     const future = Date.now() + 86_400_000;
     const subListeners: Array<() => void> = [];
-    let currentSub: Record<string, unknown> | null = { status: 'active', currentPeriodEnd: future };
+    const entListeners: Array<() => void> = [];
+    let currentSub: Record<string, unknown> | null = null;
+    let subscriptionLoaded = false;
     const bannerInit = vi.fn(() => () => {});
 
     vi.doMock('@/services/billing', () => ({
       getSubscription: () => currentSub,
+      isSubscriptionLoaded: () => subscriptionLoaded,
       onSubscriptionChange: (fn: () => void) => {
         subListeners.push(fn);
-        fn();
+        if (subscriptionLoaded) fn();
         return () => {
           const idx = subListeners.indexOf(fn);
           if (idx >= 0) subListeners.splice(idx, 1);
@@ -99,7 +102,14 @@ describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', (
     }));
     vi.doMock('@/services/entitlements', () => ({
       getEntitlementState: () => ({ status: 'active', planKey: 'pro', validUntil: future }),
-      onEntitlementChange: () => () => {},
+      onEntitlementChange: (fn: () => void) => {
+        entListeners.push(fn);
+        fn();
+        return () => {
+          const idx = entListeners.indexOf(fn);
+          if (idx >= 0) entListeners.splice(idx, 1);
+        };
+      },
     }));
     vi.doMock('@/components/payment-failure-banner', () => ({
       initPaymentFailureBanner: bannerInit,
@@ -118,7 +128,19 @@ describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', (
 
     const cleanup = mgr.installLazyPaymentFailureBanner();
     try {
-      // Healthy state cleared every dismissal key without loading the banner chunk.
+      // Early entitlement firing before subscription watch settles must NOT wipe
+      // previously dismissed banners (a subsequent on_hold or bounced-email
+      // snapshot would otherwise reappear in the same tab).
+      expect(bannerInit).not.toHaveBeenCalled();
+      for (const key of BILLING_BANNER_DISMISS_KEYS) {
+        expect(sessionStorage.getItem(key)).toBe('1');
+      }
+
+      // Once subscription loads as healthy, every dismissal key is cleared
+      // without loading the banner chunk.
+      subscriptionLoaded = true;
+      currentSub = { status: 'active', currentPeriodEnd: future };
+      for (const fn of [...subListeners]) fn();
       expect(bannerInit).not.toHaveBeenCalled();
       for (const key of BILLING_BANNER_DISMISS_KEYS) {
         expect(sessionStorage.getItem(key)).toBeNull();
@@ -352,6 +374,68 @@ describe('DataLoaderManager lazy-loading regressions', () => {
 
     expect(ctxB.map.setSatellites).not.toHaveBeenCalled();
     expect(startPropagationLoop).not.toHaveBeenCalled();
+
+    // Case C: disabling and quickly re-enabling satellites while the first load
+    // still holds ctx.inFlight must queue a replacement load instead of leaving
+    // the layer enabled with no satellites or propagation loop.
+    vi.resetModules();
+    const firstFetch = makeDeferred<Array<{ noradId: string }>>();
+    const secondFetch = makeDeferred<Array<{ noradId: string }>>();
+    let fetchCalls = 0;
+    const startLoopC = vi.fn(() => () => {});
+    const setSatellitesC = vi.fn();
+    vi.doMock('@/services/satellites', () => ({
+      fetchSatelliteTLEs: () => {
+        fetchCalls += 1;
+        return fetchCalls === 1 ? firstFetch.promise : secondFetch.promise;
+      },
+      initSatRecs: vi.fn(async () => [{ id: 'sat1' }]),
+      propagatePositions: vi.fn(() => [{ id: 'sat1', lat: 10, lon: 20 }]),
+      setTrackedSatelliteTles: vi.fn(),
+      startPropagationLoop: startLoopC,
+    }));
+
+    const { DataLoaderManager: LoaderC } = await import('@/app/data-loader');
+    const ctxC = {
+      isDestroyed: false,
+      inFlight: new Set<string>(),
+      mapLayers: { satellites: true },
+      map: { setLayerLoading: vi.fn(), setSatellites: setSatellitesC, isGlobeMode: () => true },
+      panels: {},
+      panelSettings: {},
+      intelligenceCache: {},
+    };
+    const loaderC = new LoaderC(ctxC as unknown as AppContext, {
+      renderCriticalBanner: () => {},
+      refreshOpenCountryBrief: () => {},
+    });
+
+    const firstLayerLoad = loaderC.loadDataForLayer('satellites');
+    // Wait until the first load has entered fetchSatelliteTLEs().
+    await vi.waitFor(() => {
+      expect(fetchCalls).toBe(1);
+    });
+
+    // User toggles satellites off, then back on while firstFetch is still pending.
+    ctxC.mapLayers.satellites = false;
+    loaderC.stopLayerActivity('satellites');
+    ctxC.mapLayers.satellites = true;
+    await loaderC.loadDataForLayer('satellites');
+
+    // First fetch resolves stale -> releases lock -> replacement load starts.
+    firstFetch.resolve([{ noradId: '25544' }]);
+    await vi.waitFor(() => {
+      expect(fetchCalls).toBe(2);
+    });
+    expect(startLoopC).not.toHaveBeenCalled();
+
+    secondFetch.resolve([{ noradId: '25544' }]);
+    await firstLayerLoad;
+
+    expect(setSatellitesC).toHaveBeenCalledTimes(1);
+    expect(startLoopC).toHaveBeenCalledTimes(1);
+    expect(ctxC.inFlight.has('satellites')).toBe(false);
+    loaderC.destroy();
   });
 
   it('does not reject loadDataForLayer when kindness or ukmto-incidents chunks fail', async () => {

@@ -415,6 +415,8 @@ export class DataLoaderManager implements AppModule {
   private boundMarketWatchlistHandler: (() => void) | null = null;
   private satellitePropagationCleanup: (() => void) | null = null;
   private satelliteLoadGeneration = 0;
+  private activeSatelliteLoadGeneration: number | null = null;
+  private satelliteReloadPending = false;
   private dailyBriefGeneration = 0;
   private _stockAnalysisGeneration = 0;
   private readonly marketLoadGuard = new LatestRequestGuard();
@@ -1426,7 +1428,15 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'happy' && CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) tasks.push({ name: 'cyberThreats', task: () => runGuarded('cyberThreats', () => this.loadCyberThreats()) });
     if (IRAN_ATTACKS_ENABLED && SITE_VARIANT !== 'happy' && !isDesktopRuntime() && (this.ctx.mapLayers.iranAttacks || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture']))) tasks.push({ name: 'iranAttacks', task: () => runGuarded('iranAttacks', () => this.loadIranEvents()) });
     if (SITE_VARIANT !== 'happy' && (this.ctx.mapLayers.techEvents || SITE_VARIANT === 'tech')) tasks.push({ name: 'techEvents', task: () => runGuarded('techEvents', () => this.loadTechEvents()) });
-    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) tasks.push({ name: 'satellites', task: () => runGuarded('satellites', () => this.loadSatellites()) });
+    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) {
+      tasks.push({
+        name: 'satellites',
+        task: async () => {
+          await runGuarded('satellites', () => this.loadSatellites());
+          await this.drainPendingSatelliteReload();
+        },
+      });
+    }
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.webcams) tasks.push({ name: 'webcams', task: () => runGuarded('webcams', () => this.loadWebcams()) });
     if (SITE_VARIANT !== 'happy' && (shouldLoad('sanctions-pressure') || this.ctx.mapLayers.sanctions)) {
       tasks.push({ name: 'sanctions', task: () => runGuarded('sanctions', () => this.loadSanctionsPressure()) });
@@ -1500,7 +1510,21 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadDataForLayer(layer: keyof MapLayers): Promise<void> {
-    if (this.ctx.isDestroyed || this.ctx.inFlight.has(layer)) return;
+    if (this.ctx.isDestroyed) return;
+    if (this.ctx.inFlight.has(layer)) {
+      // If satellites was disabled mid-load and re-enabled before the canceled
+      // request released its in-flight lock, queue a replacement load instead
+      // of silently dropping the re-enable.
+      if (
+        layer === 'satellites'
+        && this.activeSatelliteLoadGeneration !== null
+        && this.activeSatelliteLoadGeneration !== this.satelliteLoadGeneration
+      ) {
+        this.satelliteReloadPending = true;
+      }
+      return;
+    }
+    if (layer === 'satellites') this.satelliteReloadPending = false;
     this.ctx.inFlight.add(layer);
     this.ctx.map?.setLayerLoading(layer, true);
     try {
@@ -1563,7 +1587,9 @@ export class DataLoaderManager implements AppModule {
           break;
         case 'satellites': {
           await this.loadSatellites();
-          this.loadImageryFootprints();
+          if (!this.ctx.isDestroyed && this.ctx.mapLayers?.satellites !== false && !this.satelliteReloadPending) {
+            this.loadImageryFootprints();
+          }
           break;
         }
         case 'webcams':
@@ -1600,70 +1626,88 @@ export class DataLoaderManager implements AppModule {
       this.ctx.inFlight.delete(layer);
       this.ctx.map?.setLayerLoading(layer, false);
     }
+    if (layer === 'satellites') {
+      await this.drainPendingSatelliteReload();
+    }
+  }
+
+  private async drainPendingSatelliteReload(): Promise<void> {
+    if (!this.satelliteReloadPending) return;
+    this.satelliteReloadPending = false;
+    if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) return;
+    await this.loadDataForLayer('satellites');
   }
 
   async loadSatellites(): Promise<void> {
     this.stopSatellitePropagation();
     const generation = this.satelliteLoadGeneration;
-    let mod: typeof import('@/services/satellites');
+    this.activeSatelliteLoadGeneration = generation;
     try {
-      mod = await import('@/services/satellites');
-    } catch (err) {
-      console.error('[satellites] failed to load satellites module', err);
-      return;
-    }
-    const isSatelliteLoadStale = (): boolean => (
-      this.ctx.isDestroyed
-      || this.ctx.mapLayers?.satellites === false
-      || generation !== this.satelliteLoadGeneration
-    );
-    if (isSatelliteLoadStale()) return;
-    const {
-      fetchSatelliteTLEs,
-      initSatRecs,
-      propagatePositions,
-      setTrackedSatelliteTles,
-      startPropagationLoop,
-    } = mod;
-    const data = await fetchSatelliteTLEs();
-    if (isSatelliteLoadStale()) return;
-    if (!data || data.length === 0) {
-      // Confirmed empty, expired, or unavailable without last-good data:
-      // clear the layer instead of leaving the previous orbits on the map.
-      this.cachedSatRecs = [];
-      setTrackedSatelliteTles([]);
-      this.ctx.map?.setSatellites([]);
-      return;
-    }
-    try {
-      this.cachedSatRecs = await initSatRecs(data);
-      if (isSatelliteLoadStale()) {
-        this.cachedSatRecs = [];
+      let mod: typeof import('@/services/satellites');
+      try {
+        mod = await import('@/services/satellites');
+      } catch (err) {
+        console.error('[satellites] failed to load satellites module', err);
         return;
       }
-      // The card's element-set lookup follows the records the layer draws, not the last fetch.
-      setTrackedSatelliteTles(data, this.cachedSatRecs);
-    } catch (err) {
-      console.error('[satellites] failed to initialize satellite propagation', err);
+      const isSatelliteLoadStale = (): boolean => (
+        this.ctx.isDestroyed
+        || this.ctx.mapLayers?.satellites === false
+        || generation !== this.satelliteLoadGeneration
+      );
       if (isSatelliteLoadStale()) return;
-      this.cachedSatRecs = [];
-      setTrackedSatelliteTles([]);
-      this.ctx.map?.setSatellites([]);
-      return;
-    }
-    const positions = propagatePositions(this.cachedSatRecs);
-    this.ctx.map?.setSatellites(positions);
-    this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
-      if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) {
-        this.stopSatellitePropagation();
+      const {
+        fetchSatelliteTLEs,
+        initSatRecs,
+        propagatePositions,
+        setTrackedSatelliteTles,
+        startPropagationLoop,
+      } = mod;
+      const data = await fetchSatelliteTLEs();
+      if (isSatelliteLoadStale()) return;
+      if (!data || data.length === 0) {
+        // Confirmed empty, expired, or unavailable without last-good data:
+        // clear the layer instead of leaving the previous orbits on the map.
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
         return;
       }
-      this.ctx.map?.setSatellites(pos);
-    }, 3000);
+      try {
+        this.cachedSatRecs = await initSatRecs(data);
+        if (isSatelliteLoadStale()) {
+          this.cachedSatRecs = [];
+          return;
+        }
+        // The card's element-set lookup follows the records the layer draws, not the last fetch.
+        setTrackedSatelliteTles(data, this.cachedSatRecs);
+      } catch (err) {
+        console.error('[satellites] failed to initialize satellite propagation', err);
+        if (isSatelliteLoadStale()) return;
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
+        return;
+      }
+      const positions = propagatePositions(this.cachedSatRecs);
+      this.ctx.map?.setSatellites(positions);
+      this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
+        if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) {
+          this.stopSatellitePropagation();
+          return;
+        }
+        this.ctx.map?.setSatellites(pos);
+      }, 3000);
+    } finally {
+      if (this.activeSatelliteLoadGeneration === generation) {
+        this.activeSatelliteLoadGeneration = null;
+      }
+    }
   }
 
   private stopSatellitePropagation(): void {
     this.satelliteLoadGeneration += 1;
+    this.satelliteReloadPending = false;
     this.satellitePropagationCleanup?.();
     this.satellitePropagationCleanup = null;
   }

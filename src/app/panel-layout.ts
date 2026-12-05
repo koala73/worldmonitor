@@ -83,7 +83,7 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, onSubscriptionChange } from '@/services/billing';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
   deriveBillingUxState,
@@ -3913,10 +3913,15 @@ export class PanelLayoutManager implements AppModule {
       const state = deriveBillingUxState(sub, getEntitlementState(), Date.now());
       if (!getBillingBannerVariant(state, sub?.billingEmailBounced === true)) {
         // Mirror initPaymentFailureBanner(): clear session dismissal flags when
-        // billing is healthy so a future billing episode in this tab still shows.
-        try {
-          for (const key of BILLING_BANNER_DISMISS_KEYS) sessionStorage.removeItem(key);
-        } catch { /* noop */ }
+        // billing is confirmed healthy so a future billing episode in this tab
+        // still shows. Wait until the subscription watch has settled so an early
+        // entitlement event on reload cannot wipe a dismissal before an on_hold
+        // or bounced-email subscription snapshot arrives.
+        if (isSubscriptionLoaded()) {
+          try {
+            for (const key of BILLING_BANNER_DISMISS_KEYS) sessionStorage.removeItem(key);
+          } catch { /* noop */ }
+        }
         return;
       }
       loading = true;
