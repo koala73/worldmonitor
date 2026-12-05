@@ -152,6 +152,9 @@ const openBillingPortal = vi.hoisted(() => vi.fn(async (_win?: unknown) => ({ ou
 const showToast = vi.hoisted(() => vi.fn((_message: string) => {}));
 vi.mock('@/utils/toast', () => ({ showToast }));
 
+const openExternalUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
+vi.mock('@/services/external-navigation', () => ({ openExternalUrl }));
+
 const { UnifiedSettings } = await import('@/components/UnifiedSettings');
 
 type SettingsInternals = {
@@ -289,5 +292,78 @@ describe('UnifiedSettings Pro -> Pro Business upgrade', () => {
     expect(button).not.toBeNull();
     expect(button).not.toBe(original);
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe('UnifiedSettings corporate-domain Pro Business & team-seat nudge', () => {
+  afterEach(() => {
+    session.user = { id: 'A', name: 'Owner A', email: 'owner@example.com', role: 'pro' };
+    startProBusinessUpgrade.mockClear();
+    openExternalUrl.mockClear();
+  });
+
+  it.each(['pro_monthly', 'pro_monthly_mcp', 'pro_annual'])('renders the corporate callout for active %s on a corporate domain', async (planKey) => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription(planKey);
+    const html = await renderSettled();
+    expect(html).toContain('data-corporate-upgrade-nudge="acme-intel.com"');
+    expect(html).toContain('Using World Monitor at acme-intel.com?');
+    expect(html).toContain('Pro is a personal license for one user.');
+    expect(html).toContain(BUTTON);
+    expect(html).toContain('class="upgrade-corporate-team-link"');
+    expect(html).toContain('/pro#pricing');
+  });
+
+  it.each([
+    'analyst@gmail.com',
+    'analyst@proton.me',
+    'analyst@outlook.com',
+    'staff@worldmonitor.app',
+    'owner@example.com',
+  ])('keeps the plain upgrade button without corporate callout for %s', async (email) => {
+    session.user = { id: 'A', name: 'User', email, role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    const html = await renderSettled();
+    expect(html).toContain(BUTTON);
+    expect(html).not.toContain('upgrade-corporate-callout');
+  });
+
+  it('opens the in-place Pro Business upgrade flow when clicking the button inside the corporate callout', async () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const calloutBtn = internal.overlay.querySelector<HTMLButtonElement>('.upgrade-corporate-callout .upgrade-to-pro-business-btn');
+    expect(calloutBtn).not.toBeNull();
+    calloutBtn!.click();
+    await vi.waitFor(() => expect(startProBusinessUpgrade).toHaveBeenCalledTimes(1));
+    expect(startProBusinessUpgrade.mock.calls[0]?.[0]).toBe('pro_monthly');
+  });
+
+  it('hands the team-seats link to openExternalUrl on desktop', async () => {
+    settings.destroy();
+    settings = new UnifiedSettings({ ...config(), isDesktopApp: true });
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const link = internal.overlay.querySelector<HTMLAnchorElement>('.upgrade-corporate-team-link');
+    expect(link).not.toBeNull();
+    link!.click();
+    await vi.waitFor(() => expect(openExternalUrl).toHaveBeenCalledTimes(1));
+    expect(openExternalUrl.mock.calls[0]?.[0]).toMatch(/\/pro#pricing$/);
+  });
+
+  it('escapes HTML-significant characters in the corporate domain', async () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme"<img>.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    const html = await renderSettled();
+    expect(html).not.toContain('<img>');
+    expect(html).toContain('&lt;img&gt;');
   });
 });

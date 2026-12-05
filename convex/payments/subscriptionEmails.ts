@@ -15,6 +15,8 @@ import { findEmailSuppression, isSuppressionReasonBlocked } from "../emailSuppre
 import { signDunningPortalToken } from "../lib/identitySigning";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
+import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
+import { RESERVED_EMAIL_DOMAINS } from "../../shared/free-email-domains";
 import {
   accessEndAt,
   billingDeletionForEvent,
@@ -722,8 +724,224 @@ export const sendSubscriptionEmails = internalAction({
     // is rarely the question being asked when this email lands.
     if (!await canSend()) return;
     await sendAdminNewSubscriptionAlert(ctx, apiKey, args, { final: false });
+
+    // 3. Admin corporate-domain expansion alert — fires when a 2nd+ distinct
+    // paid user subscribes from the same non-free corporate domain so sales/ops
+    // can offer team consolidation (API Business / Enterprise seats).
+    if (!await canSend()) return;
+    await sendAdminCorporateExpansionAlerts(ctx, apiKey, args);
   },
 });
+
+const CORPORATE_PEER_PAGE_SIZE = 100;
+const CORPORATE_PEER_MAX_PAGES = 50;
+const CORPORATE_PEER_HTML_CAP = 20;
+
+export type CorporateDomainPeer = {
+  userId: string;
+  email: string;
+  planKey: string;
+};
+
+/**
+ * Extract unique corporate domains eligible for multi-seat expansion alerts
+ * from a new subscriber's login and billing emails. Excludes free/consumer
+ * providers, disposable domains (via `isCorporateDomain`), RFC 2606 reserved
+ * domains, and `worldmonitor.app`.
+ */
+export function extractCorporateDomainsForExpansion(
+  userEmail: string,
+  checkoutEmail?: string,
+): string[] {
+  const seen = new Set<string>();
+  const domains: string[] = [];
+  for (const raw of [userEmail, checkoutEmail]) {
+    if (!raw || !isCorporateDomain(raw)) continue;
+    const domain = extractDomain(raw);
+    if (!domain) continue;
+    if (RESERVED_EMAIL_DOMAINS.has(domain)) continue;
+    if (domain === OWN_DOMAIN || domain.endsWith(`.${OWN_DOMAIN}`)) continue;
+    if (seen.has(domain)) continue;
+    seen.add(domain);
+    domains.push(domain);
+  }
+  return domains;
+}
+
+/**
+ * Bounded paginated scan of active, paid-through subscriptions for other
+ * distinct users sharing `domain` (on either their billing or login email).
+ */
+export const scanCorporateDomainPeerPage = internalQuery({
+  args: {
+    domain: v.string(),
+    excludeUserId: v.string(),
+    asOf: v.number(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_status_currentPeriodEnd", (q) =>
+        q.eq("status", "active").gt("currentPeriodEnd", args.asOf),
+      )
+      .paginate({ numItems: CORPORATE_PEER_PAGE_SIZE, cursor: args.cursor ?? null });
+
+    const peers: CorporateDomainPeer[] = [];
+    const matchedUsers = new Set<string>();
+    const loginEmailCache = new Map<string, string | null>();
+
+    for (const sub of page.page) {
+      if (sub.userId === args.excludeUserId) continue;
+      if (sub.userId.startsWith("deleted:")) continue;
+      if (matchedUsers.has(sub.userId)) continue;
+
+      const billingEmail = await resolveBillingRecipient(ctx, sub);
+      if (billingEmail && extractDomain(billingEmail) === args.domain) {
+        matchedUsers.add(sub.userId);
+        peers.push({ userId: sub.userId, email: billingEmail, planKey: sub.planKey });
+        continue;
+      }
+
+      let loginEmail = loginEmailCache.get(sub.userId);
+      if (loginEmail === undefined) {
+        const userRow = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        loginEmail = (userRow?.normalizedEmail ?? userRow?.email)?.trim() || null;
+        loginEmailCache.set(sub.userId, loginEmail);
+      }
+      if (loginEmail && extractDomain(loginEmail) === args.domain) {
+        matchedUsers.add(sub.userId);
+        peers.push({ userId: sub.userId, email: loginEmail, planKey: sub.planKey });
+      }
+    }
+
+    return {
+      peers,
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+export function adminCorporateExpansionHtml(args: {
+  domain: string;
+  totalPaidUsers: number;
+  truncated?: boolean;
+  newSubscriber: {
+    userId: string;
+    email: string;
+    checkoutEmail?: string;
+    planKey: string;
+  };
+  existingPeers: CorporateDomainPeer[];
+}): string {
+  const planName = PLAN_DISPLAY[args.newSubscriber.planKey] ?? args.newSubscriber.planKey;
+  const countLabel = `${args.totalPaidUsers}${args.truncated ? "+" : ""}`;
+  const visiblePeers = args.existingPeers.slice(0, CORPORATE_PEER_HTML_CAP);
+  const hiddenCount = args.existingPeers.length - visiblePeers.length;
+  const peerRows = visiblePeers
+    .map((peer) => {
+      const peerPlan = PLAN_DISPLAY[peer.planKey] ?? peer.planKey;
+      return `<tr>
+        <td style="color: #fff; padding-right: 16px;">${escapeHtml(peer.email)}</td>
+        <td style="color: #ccc; padding-right: 16px;">${escapeHtml(peerPlan)}</td>
+        <td style="color: #888; font-size: 12px;">${escapeHtml(peer.userId)}</td>
+      </tr>`;
+    })
+    .join("");
+  const moreRow = hiddenCount > 0
+    ? `<tr><td colspan="3" style="color: #888; padding-top: 6px;">…and ${hiddenCount} more active paid user${hiddenCount === 1 ? "" : "s"}</td></tr>`
+    : "";
+
+  return `<div style="font-family: monospace; padding: 20px; background: #0a0a0a; color: #e0e0e0;">
+        <p style="color: #fbbf24; font-size: 16px; font-weight: bold;">Corporate Domain Expansion Signal</p>
+        <p style="color: #ccc; font-size: 13px; margin: 0 0 14px;">${escapeHtml(countLabel)} distinct active paid users now share <strong>@${escapeHtml(args.domain)}</strong> — candidate for team / Enterprise seat consolidation.</p>
+        <table style="font-size: 14px; line-height: 1.8; margin-bottom: 16px;">
+          <tr><td style="color: #888; padding-right: 16px;">Domain:</td><td style="color: #fff;">${escapeHtml(args.domain)}</td></tr>
+          <tr><td style="color: #888; padding-right: 16px;">Active Paid Users:</td><td style="color: #fbbf24; font-weight: bold;">${escapeHtml(countLabel)}</td></tr>
+          <tr><td style="color: #888; padding-right: 16px;">New Subscriber:</td><td style="color: #fff;">${escapeHtml(args.newSubscriber.email)} (${escapeHtml(planName)})</td></tr>
+          ${args.newSubscriber.checkoutEmail ? `<tr><td style="color: #888; padding-right: 16px;">Billing Email:</td><td style="color: #fff;">${escapeHtml(args.newSubscriber.checkoutEmail)}</td></tr>` : ""}
+          <tr><td style="color: #888; padding-right: 16px;">New User ID:</td><td style="color: #fff; font-size: 12px;">${escapeHtml(args.newSubscriber.userId)}</td></tr>
+        </table>
+        <p style="color: #888; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px;">Existing Active Paid Users on @${escapeHtml(args.domain)}</p>
+        <table style="font-size: 13px; line-height: 1.7;">
+          ${peerRows}
+          ${moreRow}
+        </table>
+      </div>`;
+}
+
+async function sendAdminCorporateExpansionAlerts(
+  ctx: ActionCtx,
+  apiKey: string,
+  args: ObjectType<typeof sendSubscriptionEmailsArgs>,
+): Promise<void> {
+  const domains = extractCorporateDomainsForExpansion(args.userEmail, args.checkoutEmail);
+  if (domains.length === 0) return;
+
+  const now = Date.now();
+  const asOf = typeof args.eventAt === "number" ? Math.min(now, args.eventAt) : now;
+
+  for (const domain of domains) {
+    try {
+      const peersByUserId = new Map<string, CorporateDomainPeer>();
+      let cursor: string | null = null;
+      let isDone = false;
+      for (let pageIndex = 0; pageIndex < CORPORATE_PEER_MAX_PAGES; pageIndex++) {
+        const page: { peers: CorporateDomainPeer[]; continueCursor: string; isDone: boolean } =
+          await ctx.runQuery(internal.payments.subscriptionEmails.scanCorporateDomainPeerPage, {
+            domain,
+            excludeUserId: args.userId,
+            asOf,
+            cursor,
+          });
+        for (const peer of page.peers) {
+          if (!peersByUserId.has(peer.userId)) peersByUserId.set(peer.userId, peer);
+        }
+        isDone = page.isDone;
+        if (isDone) break;
+        cursor = page.continueCursor;
+      }
+
+      if (peersByUserId.size === 0) continue;
+
+      const totalPaidUsers = peersByUserId.size + 1;
+      const truncated = !isDone;
+      const safeDomain = domain.replace(/[\r\n\0]/g, "");
+      const countLabel = `${totalPaidUsers}${truncated ? "+" : ""}`;
+      await sendEmail(
+        ctx,
+        apiKey,
+        ADMIN_EMAIL,
+        `[WM] Corporate Expansion: ${countLabel} paid users at ${safeDomain}`,
+        adminCorporateExpansionHtml({
+          domain: safeDomain,
+          totalPaidUsers,
+          truncated,
+          newSubscriber: {
+            userId: args.userId,
+            email: args.userEmail,
+            checkoutEmail: args.checkoutEmail,
+            planKey: args.planKey,
+          },
+          existingPeers: [...peersByUserId.values()],
+        }),
+        { replyTo: null },
+      );
+      console.log(
+        `[subscriptionEmails] Corporate expansion alert sent for ${safeDomain} (${countLabel} paid users)`,
+      );
+    } catch (err) {
+      // sentry-coverage-ok best-effort admin expansion signal in Convex action (no silent-capture helper; must not abort sibling domain checks)
+      console.error(
+        `[subscriptionEmails] Corporate expansion alert failed for ${domain} (continuing): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}
 
 /**
  * Send the admin new-subscription alert with the recorded charge. When the

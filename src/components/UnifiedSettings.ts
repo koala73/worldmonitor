@@ -110,6 +110,13 @@ import {
   API_SWITCH_ENTRY_LABEL,
   API_SWITCH_UNAVAILABLE_BODY,
 } from '@/services/api-starter-switch-copy';
+import {
+  CORPORATE_TEAM_SEATS_LINK_LABEL,
+  CORPORATE_TEAM_SEATS_PREFIX,
+  CORPORATE_UPGRADE_DESC,
+  corporateUpgradeHeading,
+  getCorporateUpgradeNudge,
+} from '@/services/corporate-domain-nudge';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import {
   overlayHistory,
@@ -363,6 +370,12 @@ export class UnifiedSettings {
             () => this.focusUpgradeToProBusinessButton(),
           ))
           .catch(() => showToast(UPGRADE_UNAVAILABLE_BODY));
+        return;
+      }
+
+      if (this.config.isDesktopApp && target.closest('.upgrade-corporate-team-link')) {
+        e.preventDefault();
+        void openExternalUrl(`${WEB_APP_ORIGIN}/pro#pricing`);
         return;
       }
 
@@ -1800,7 +1813,17 @@ export class UnifiedSettings {
    */
   private renderProBusinessUpgrade(sub: SubscriptionInfo | null): string {
     if (sub === null || !IN_PLACE_UPGRADE_SOURCE_PLANS.has(sub.planKey) || sub.status !== 'active') return '';
-    return `<button type="button" class="upgrade-to-pro-business-btn">${escapeHtml(UPGRADE_ENTRY_LABEL)}</button>`;
+    const button = `<button type="button" class="upgrade-to-pro-business-btn">${escapeHtml(UPGRADE_ENTRY_LABEL)}</button>`;
+    const nudge = getCorporateUpgradeNudge(sub, getAuthState().user?.email);
+    if (!nudge) return button;
+    return `
+      <div class="upgrade-corporate-callout" data-corporate-upgrade-nudge="${escapeHtml(nudge.domain)}">
+        <div class="upgrade-corporate-callout-title">${escapeHtml(corporateUpgradeHeading(nudge.domain))}</div>
+        <div class="upgrade-corporate-callout-desc">${escapeHtml(CORPORATE_UPGRADE_DESC)}</div>
+        ${button}
+        <div class="upgrade-corporate-callout-team">${escapeHtml(CORPORATE_TEAM_SEATS_PREFIX)} <a class="upgrade-corporate-team-link" href="${WEB_APP_ORIGIN}/pro#pricing" target="_blank" rel="noopener">${escapeHtml(CORPORATE_TEAM_SEATS_LINK_LABEL)}</a></div>
+      </div>
+    `;
   }
 
   // The upgrade dialog takes focus; on dismissal it goes back to the button,
