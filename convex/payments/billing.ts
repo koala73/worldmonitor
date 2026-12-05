@@ -4356,7 +4356,8 @@ const PRO_BUSINESS_UPGRADE_TIMEOUT_MS = 15_000;
 const PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS = 6_000;
 /**
  * A confirm's longest run: the reads, then changePlan at its own timeout,
- * which is never cut short. The /pro relay aborts at 23 s
+ * which is never cut short. The wait for the charge's outcome after changePlan
+ * uses whatever this window has left. The /pro relay aborts at 23 s
  * (PLAN_CHANGE_RELAY_ABORT_MS in api/_plan-change-relay.ts, under the Edge
  * runtime's 25 s first-response cap), so this leaves 2 s for Convex and the
  * hop. Otherwise a switch that went through could be reported as failed.
@@ -4464,6 +4465,68 @@ export async function runProBusinessUpgrade(
   return runPlanChange(ctx, userId, { confirm, kind: "pro_business" });
 }
 
+/** Between outcome reads after changePlan. Dodo settled the charge about 5 s after the call in production. */
+const PLAN_CHANGE_OUTCOME_POLL_MS = 1_500;
+/** The outcome window opens this long before changePlan, for clock skew between Convex and Dodo. */
+const PLAN_CHANGE_PAYMENT_SKEW_MS = 2_000;
+const DECLINED_PAYMENT_STATUSES: ReadonlySet<string> = new Set(["failed", "cancelled"]);
+
+type PlanChangeOutcome = "applied" | "payment_failed" | "unconfirmed";
+
+/** Lists the subscription's payments created since `since`, the window the outcome wait reads. */
+function listPlanChangePayments(
+  client: Pick<DodoPayments, "payments">,
+  dodoSubscriptionId: string,
+  since: string,
+  options: { timeout: number },
+) {
+  return client.payments.list({ subscription_id: dodoSubscriptionId, created_at_gte: since }, options);
+}
+
+/**
+ * Waits, until `deadline`, for Dodo to settle a change it accepted: the
+ * subscription on the target product or a succeeded charge means it applied; a
+ * declined charge means the old plan stays. A read that fails is retried on the
+ * next poll; neither signal by the deadline is "unconfirmed".
+ *
+ * `priorPaymentIds` are the payments already in the window before changePlan
+ * went out: an earlier attempt's decline or a renewal that settled just
+ * before. Neither is this attempt's result, so both checks skip them. When the pre-send read failed (null), a
+ * decline cannot be told apart from an earlier one, so only success or the
+ * deadline answers.
+ */
+async function awaitPlanChangeOutcome(
+  client: Pick<DodoPayments, "subscriptions" | "payments">,
+  dodoSubscriptionId: string,
+  toProductId: string,
+  since: string,
+  priorPaymentIds: ReadonlySet<string> | null,
+  deadline: number,
+): Promise<PlanChangeOutcome> {
+  for (;;) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return "unconfirmed";
+    const options = { timeout: Math.min(PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS, remainingMs) };
+    const [subscription, payments] = await Promise.allSettled([
+      client.subscriptions.retrieve(dodoSubscriptionId, options),
+      listPlanChangePayments(client, dodoSubscriptionId, since, options),
+    ]);
+    if (subscription.status === "fulfilled" && subscription.value?.product_id === toProductId) return "applied";
+    if (payments.status === "fulfilled") {
+      // Payments listed before the send belong to earlier charges, whatever their status.
+      const items = (payments.value?.items ?? []).filter((p) =>
+        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)));
+      if (items.some((p) => p.status === "succeeded")) return "applied";
+      const declined = priorPaymentIds !== null &&
+        items.some((p) => DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")));
+      if (declined) return "payment_failed";
+    }
+    const waitMs = Math.min(PLAN_CHANGE_OUTCOME_POLL_MS, deadline - Date.now());
+    if (waitMs <= 0) return "unconfirmed";
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 /** Change-plan body: the shared params, plus the promotion's code when the quote carries it. */
 function planChangeParams(toProductId: string, discountCode: string | null) {
   return {
@@ -4501,6 +4564,8 @@ export async function runPlanChange(
   },
 ): Promise<ProBusinessUpgradeResult> {
   const { confirm, kind } = args;
+  // The confirm's whole window, the outcome wait included, counts from here.
+  const confirmStartedAt = Date.now();
   const spec = PLAN_CHANGE_SPECS[kind];
   const previewDeadline = Date.now() + PLAN_CHANGE_PREVIEW_BUDGET_MS;
   if (spec.confirmEchoesDiscounted && confirm && typeof args.discounted !== "boolean") {
@@ -4623,6 +4688,8 @@ export async function runPlanChange(
   const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
   const params = planChangeParams(candidate.toProductId, sentDiscountCode);
 
+  // Everything the confirm does, from action entry to the outcome wait, fits this window.
+  const confirmDeadline = confirmStartedAt + PLAN_CHANGE_CONFIRM_WORST_CASE_MS;
   const claimed = await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
     dodoSubscriptionId: candidate.dodoSubscriptionId,
     now: Date.now(),
@@ -4633,17 +4700,23 @@ export async function runPlanChange(
   }
 
   let changePlanSent = false;
+  let paymentsSince = "";
+  let priorPaymentIds: Set<string> | null = null;
   try {
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
     // timeout: a change in flight is never cut short.
     const readOptions = { timeout: PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS };
-    const [remoteRead, recheck] = await Promise.allSettled([
+    // The outcome window opens a little before the send, for clock skew; the
+    // payments already in it belong to earlier attempts.
+    paymentsSince = new Date(Date.now() - PLAN_CHANGE_PAYMENT_SKEW_MS).toISOString();
+    const [remoteRead, recheck, priorPayments] = await Promise.allSettled([
       client.subscriptions.retrieve(candidate.dodoSubscriptionId, readOptions),
       // The same body as the changePlan below, so the re-checked charge is the one it would make.
       acceptedCharge
         ? client.subscriptions.previewChangePlan(candidate.dodoSubscriptionId, params, readOptions)
         : Promise.resolve(null),
+      listPlanChangePayments(client, candidate.dodoSubscriptionId, paymentsSince, readOptions),
     ]);
     if (remoteRead.status === "rejected") throw remoteRead.reason;
     const remote = remoteRead.value;
@@ -4682,6 +4755,13 @@ export async function runPlanChange(
         throw new ConvexError({ kind: "CHARGE_CHANGED" });
       }
     }
+    if (priorPayments.status === "fulfilled") {
+      priorPaymentIds = new Set(
+        (priorPayments.value?.items ?? [])
+          .map((p) => p.payment_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+    }
     changePlanSent = true;
     await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params);
   } catch (err) {
@@ -4709,6 +4789,38 @@ export async function runPlanChange(
       throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
     }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
+  }
+  // changePlan answers before Dodo charges the card, and with
+  // on_payment_failure=prevent_change a declined charge leaves the old plan.
+  const outcome = await awaitPlanChangeOutcome(
+    client,
+    candidate.dodoSubscriptionId,
+    candidate.toProductId,
+    paymentsSince,
+    priorPaymentIds,
+    confirmDeadline,
+  );
+  if (outcome === "payment_failed") {
+    // Nothing changed, so the user may fix the card and confirm again at once.
+    await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+      dodoSubscriptionId: candidate.dodoSubscriptionId,
+    });
+    console.warn(JSON.stringify({
+      event: "plan_change_payment_failed",
+      kind,
+      fromPlanKey: candidate.fromPlanKey,
+      toPlanKey: candidate.toPlanKey,
+    }));
+    throw new ConvexError({ kind: "PLAN_CHANGE_PAYMENT_FAILED" });
+  }
+  if (outcome === "unconfirmed") {
+    // The charge may still land, so the claim holds until its TTL. The success
+    // copy already says the plan changes once the payment confirms.
+    console.warn(JSON.stringify({
+      event: "plan_change_unconfirmed",
+      kind,
+      subscription: candidate.dodoSubscriptionId,
+    }));
   }
   console.log(JSON.stringify({
     event: spec.appliedEvent,
