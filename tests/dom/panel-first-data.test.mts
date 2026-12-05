@@ -138,6 +138,23 @@ describe('NewsPanel first data', () => {
     expect(rum).toHaveBeenCalledWith(expect.any(Number), 'live-news');
   });
 
+  it('does not report a row whose visible part the panel clips below the viewport', () => {
+    const viewportBottom = window.innerHeight;
+    const rect = (top: number, bottom: number) => ({ ...ON_SCREEN, top, bottom, y: top, height: bottom - top }) as DOMRect;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('panel-content')) return rect(viewportBottom + 50, viewportBottom + 250);
+      if (this.dataset.newsTitle === 'Scrolled past') return rect(-400, -300);
+      // Straddles the viewport edge, but only its part below the edge is inside the panel.
+      return rect(viewportBottom - 20, viewportBottom + 80);
+    });
+    const news = mountNews();
+    (news.panel as unknown as { renderFlat(items: NewsItem[]): void })
+      .renderFlat([item('Scrolled past'), item('Port approach closes after grounding')]);
+    settle();
+
+    expect(rum).not.toHaveBeenCalled();
+  });
+
   it('does not report a list made only of render-error cards', () => {
     const news = mountNews();
     vi.spyOn(NewsPanel.prototype as unknown as { renderClusterHtml(): string }, 'renderClusterHtml')

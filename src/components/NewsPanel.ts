@@ -1,4 +1,3 @@
-import { inViewport } from '@/bootstrap/first-data-mark';
 import { Panel } from './Panel';
 import { WindowedList } from './VirtualList';
 import type { NewsItem, ClusteredEvent, DeviationLevel, RelatedAsset, RelatedAssetContext } from '@/types';
@@ -843,12 +842,19 @@ export class NewsPanel extends Panel {
    */
   private firstVisibleNewsItem(): Element | null {
     const region = this.content.getBoundingClientRect();
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
     for (const row of this.content.querySelectorAll('.item:not(.item-render-error)')) {
       const rect = row.getBoundingClientRect();
       // Rows run top to bottom: once one starts below the panel's scroll
       // region, none after it is visible.
       if (rect.top >= region.bottom) return null;
-      if (rect.bottom > region.top && inViewport(row)) return row;
+      // Visible means the row, the panel's scroll region and the viewport overlap.
+      const top = Math.max(rect.top, region.top, 0);
+      const bottom = Math.min(rect.bottom, region.bottom, viewportHeight);
+      const left = Math.max(rect.left, region.left, 0);
+      const right = Math.min(rect.right, region.right, viewportWidth);
+      if (top < bottom && left < right) return row;
     }
     return null;
   }

@@ -29,7 +29,7 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
-export function inViewport(element: Element): boolean {
+function inViewport(element: Element): boolean {
   const rect = element.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return false;
   const height = window.innerHeight || document.documentElement.clientHeight;
