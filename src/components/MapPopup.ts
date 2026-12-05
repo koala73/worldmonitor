@@ -1724,15 +1724,19 @@ export class MapPopup {
   private renderWeatherGroupPopup(group: WeatherGroupPopupData): string {
     // Most severe first (groupWeatherAlertsByPoint), so the lead alert sets the header.
     const severityClass = escapeHtml((group.alerts[0]?.severity ?? 'unknown').toLowerCase());
+    // Badge tones that have colours; the weather severity names have none.
+    const tone = (severity: string | undefined) => (
+      severity === 'Extreme' ? 'critical' : severity === 'Severe' ? 'high' : severity === 'Moderate' ? 'elevated' : 'low'
+    );
     const items = group.alerts.map((alert, index) => {
-      const itemSeverity = escapeHtml(alert.severity.toLowerCase());
+      const itemSeverity = tone(alert.severity);
       const area = alert.areaDesc ? ` · ${escapeHtml(alert.areaDesc)}` : '';
       return `<button type="button" class="cluster-weather-item" data-weather-index="${index}"><span class="popup-badge ${itemSeverity}">${escapeHtml(severityLabel(alert.severity))}</span> ${escapeHtml(weatherEventLabel(alert.event))}${area}</button>`;
     }).join('');
     return `
       <div class="popup-header weather ${severityClass}">
         <span class="popup-title weather-group-title">${escapeHtml(t('components.deckgl.layers.weatherAlerts'))}</span>
-        <span class="popup-badge ${severityClass}">${group.alerts.length}</span>
+        <span class="popup-badge ${tone(group.alerts[0]?.severity)}">${group.alerts.length}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">

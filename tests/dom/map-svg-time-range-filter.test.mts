@@ -25,7 +25,8 @@ function feeds() {
     conflictEvents: pair((id, at) => ({ id, occurredAt: at.getTime() })),
     iranEvents: pair((id, at) => ({ id, timestamp: at.getTime() })),
     protests: pair((id, at) => ({ id, time: at, sourceType: 'gdelt' })),
-    weatherAlerts: pair((id, at) => ({ id, onset: at, centroid: [0, 0] })),
+    // Separate points: alerts sharing one point draw a single marker (#11863).
+    weatherAlerts: pair((id, at) => ({ id, onset: at, centroid: id === 'fresh' ? [0, 0] : [1, 1] })),
     naturalEvents: pair((id, at) => ({ id, date: at })),
     radiationObservations: pair((id, at) => ({ id, observedAt: at })),
     outages: pair((id, at) => ({ id, pubDate: at })),

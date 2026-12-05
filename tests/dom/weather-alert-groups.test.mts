@@ -104,3 +104,27 @@ describe('weather popup for co-located alerts', () => {
     expect(document.querySelector('.popup-body > .popup-description')?.textContent).toBe('Up to 30 cm of snow and black ice.');
   });
 });
+
+describe('SVG map weather markers', () => {
+  // The overlay budget (#7112) counts slice entries as markers, so the slice must
+  // hold one entry per drawn marker. Budgeting each alert spent 7 slots on one
+  // Serbian marker and could cut some members of a group but not others.
+  it('budgets one marker per point and keeps every alert at the point for its popup', async () => {
+    const { MapComponent } = await import('@/components/Map');
+    const map = Object.create(MapComponent.prototype);
+    const lone = alert({ areaDesc: 'Oslo', centroid: [10.75, 59.91], countryCode: 'NO' });
+    Object.assign(map, {
+      state: { layers: { weather: true }, timeRange: 'all' },
+      isMobile: false,
+      weatherAlerts: [...serbian, lone],
+      earthquakes: [], conflictEvents: [], iranEvents: [], protests: [], naturalEvents: [],
+      radiationObservations: [], outages: [], cableAdvisories: [], flightDelays: [],
+      militaryFlights: [], militaryVessels: [], militaryFlightClusters: [], militaryVesselClusters: [],
+      firmsFireData: [], aircraftPositions: [], newsLocations: [],
+    });
+    const markers = map.overlayFeedSlices().weather as WeatherAlert[];
+    expect(markers.map((a) => a.areaDesc)).toEqual(['Backa', 'Oslo']);
+    expect(map.weatherAlertGroups.get(markers[0]).map((a: WeatherAlert) => a.areaDesc)).toEqual(REGIONS);
+    expect(map.weatherAlertGroups.get(markers[1])).toEqual([lone]);
+  });
+});
