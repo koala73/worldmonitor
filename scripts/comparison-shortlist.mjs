@@ -231,8 +231,7 @@ const ENTRIES = [
     archive: NOT_PUBLISHED,
     links: [
       { label: 'World Monitor vs Dataminr', href: '/compare/worldmonitor-vs-dataminr/' },
-      { label: 'Dataminr vs World Monitor guide', href: '/blog/vs/dataminr/' },
-      { label: 'Dataminr alternatives', href: '/blog/alternatives/dataminr/' },
+      { label: 'Dataminr alternatives', href: '/compare/dataminr-alternatives/' },
     ],
   },
   {
@@ -274,8 +273,7 @@ const ENTRIES = [
     archive: 'Enterprise intelligence archive',
     links: [
       { label: 'World Monitor vs Recorded Future', href: '/compare/worldmonitor-vs-recorded-future/' },
-      { label: 'Recorded Future vs World Monitor guide', href: '/blog/vs/recorded-future/' },
-      { label: 'Recorded Future alternatives', href: '/blog/alternatives/recorded-future/' },
+      { label: 'Recorded Future alternatives', href: '/compare/recorded-future-alternatives/' },
     ],
   },
   {
@@ -349,8 +347,8 @@ const ENTRIES = [
     sourceCount: 'Analyst network',
     archive: NOT_PUBLISHED,
     links: [
-      { label: 'Crisis24 vs World Monitor guide', href: '/blog/vs/crisis24/' },
-      { label: 'Crisis24 alternatives', href: '/blog/alternatives/crisis24/' },
+      { label: 'World Monitor vs Crisis24', href: '/compare/worldmonitor-vs-crisis24/' },
+      { label: 'Crisis24 alternatives', href: '/compare/crisis24-alternatives/' },
     ],
   },
   {
@@ -443,7 +441,6 @@ const ENTRIES = [
     links: [
       { label: 'World Monitor vs Liveuamap', href: '/compare/worldmonitor-vs-liveuamap/' },
       { label: 'Liveuamap alternatives', href: '/compare/liveuamap-alternatives/' },
-      { label: 'Liveuamap vs World Monitor guide', href: '/blog/vs/liveuamap/' },
     ],
   },
   {

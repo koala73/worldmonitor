@@ -1935,9 +1935,11 @@ describe('welcome landing page routing', () => {
       ['/blog/posts', '/blog/'],
       ['/blog/posts/osint-for-everyone-open-source-intelligence-democratized', '/blog/posts/:slug/'],
       ['/blog/glossary/country-instability-index', '/blog/glossary/:slug/'],
-      ['/blog/vs/example-tool', '/blog/:category/:slug/'],
-      ['/blog/alternatives/example-tool', '/blog/:category/:slug/'],
-      ['/blog/best/intelligence-apis-for-developers', '/blog/:category/:slug/'],
+      ['/blog/vs/example-tool', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/vs/example-tool/', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/alternatives/example-tool', '/compare/:slug-alternatives/'],
+      ['/blog/alternatives/example-tool/', '/compare/:slug-alternatives/'],
+      ['/blog/best/intelligence-apis-for-developers', '/blog/best/:slug/'],
       ['/pro/', '/pro'],
     ];
     for (const [path, destination] of cases) {
@@ -1951,7 +1953,7 @@ describe('welcome landing page routing', () => {
       '/blog/posts/osint-for-everyone-open-source-intelligence-democratized.md',
       '/blog/glossary/',
       '/blog/glossary/country-instability-index/',
-      '/blog/vs/example-tool/',
+      '/blog/best/intelligence-apis-for-developers/',
       '/blog/authors/elie-habib/',
       '/blog/rss.xml',
       '/blog/og/post.png',

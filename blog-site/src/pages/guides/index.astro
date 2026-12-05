@@ -4,8 +4,6 @@ import Base from '../../layouts/Base.astro';
 
 const guides = await getCollection('guides');
 const sections = [
-  { category: 'vs', title: 'Head-to-head comparisons' },
-  { category: 'alternatives', title: 'Alternatives by task' },
   { category: 'best', title: 'Best tools for your work' },
 ].map(section => ({
   ...section,
@@ -15,7 +13,7 @@ const orderedGuides = sections.flatMap(section => section.guides);
 const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'CollectionPage',
-  name: 'Intelligence tool comparisons and buying guides',
+  name: 'Intelligence tool buying guides by audience',
   url: 'https://www.worldmonitor.app/blog/guides/',
   mainEntity: {
     '@type': 'ItemList',
@@ -29,10 +27,10 @@ const jsonLd = {
 };
 ---
 
-<Base title="Intelligence Tool Comparisons & Guides | World Monitor" description="Compare World Monitor with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, Crisis24 and Factal. Find the best intelligence tools for eleven audiences." jsonLd={jsonLd}>
+<Base title="Intelligence Tool Buying Guides | World Monitor" description="Find the best geopolitical, OSINT, and risk intelligence tools for eleven audiences, with clear tradeoffs and links to head-to-head comparisons." jsonLd={jsonLd}>
   <div class="blog-hero">
     <h1>Choose the right <span class="green">intelligence tool.</span></h1>
-    <p class="subtitle">Twenty-four practical guides. Clear tradeoffs. Competitors recommended where they fit the work better.</p>
+    <p class="subtitle">Eleven audience buying guides. Clear tradeoffs. Competitors recommended where they fit the work better. For head-to-head and alternatives comparisons, open the <a href="/compare/">comparison hub</a>.</p>
   </div>
   <div class="blog-list">
     <p class="disclosure">Published by World Monitor. Recommendations reflect documented capabilities, not measured market share or a hands-on vendor benchmark. Sources checked October 2, 2026.</p>

@@ -1,7 +1,7 @@
 ---
 title: "Best geopolitical risk tools for supply chain teams"
 description: "Compare geopolitical risk tools for supply chain teams: World Monitor for live chokepoint traffic and route alerts, Dataminr for sites, and Recorded Future."
-metaTitle: "Best geopolitical risk tools for supply chain teams"
+metaTitle: "Best geopolitical risk tools for supply chain teams (2026)"
 keywords: "Supply chain teams, best geopolitical risk tools for supply chain teams, chokepoint monitoring, Red Sea shipping disruption, Suez, Hormuz, Panama Canal, global intelligence tools"
 audience: "Supply chain teams"
 pubDate: "2026-10-02"
@@ -110,7 +110,7 @@ We compared documented capabilities with the tasks in this guide. World Monitor 
 
 ## Head-to-head comparisons
 
-- [World Monitor vs Dataminr](/blog/vs/dataminr/)
-- [Dataminr alternatives](/blog/alternatives/dataminr/)
-- [World Monitor vs Recorded Future](/blog/vs/recorded-future/)
-- [Recorded Future alternatives](/blog/alternatives/recorded-future/)
+- [World Monitor vs Dataminr](/compare/worldmonitor-vs-dataminr/)
+- [Dataminr alternatives](/compare/dataminr-alternatives/)
+- [World Monitor vs Recorded Future](/compare/worldmonitor-vs-recorded-future/)
+- [Recorded Future alternatives](/compare/recorded-future-alternatives/)

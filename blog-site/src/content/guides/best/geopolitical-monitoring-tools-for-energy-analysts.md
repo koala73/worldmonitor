@@ -1,7 +1,7 @@
 ---
 title: "Best geopolitical monitoring tools for energy analysts"
 description: "Compare geopolitical tools for energy analysts: World Monitor for live Hormuz and Red Sea chokepoint traffic, Dataminr for site alerts, and Recorded Future."
-metaTitle: "Best geopolitical monitoring tools for energy analysts"
+metaTitle: "Best geopolitical monitoring tools for energy analysts (2026)"
 keywords: "Energy analysts, best geopolitical monitoring tools for energy analysts, Strait of Hormuz monitoring, oil chokepoints, energy security dashboard, global intelligence tools"
 audience: "Energy analysts"
 pubDate: "2026-10-02"
@@ -110,7 +110,7 @@ We compared documented capabilities with the tasks in this guide. World Monitor 
 
 ## Head-to-head comparisons
 
-- [World Monitor vs Dataminr](/blog/vs/dataminr/)
-- [Dataminr alternatives](/blog/alternatives/dataminr/)
-- [World Monitor vs Recorded Future](/blog/vs/recorded-future/)
-- [Recorded Future alternatives](/blog/alternatives/recorded-future/)
+- [World Monitor vs Dataminr](/compare/worldmonitor-vs-dataminr/)
+- [Dataminr alternatives](/compare/dataminr-alternatives/)
+- [World Monitor vs Recorded Future](/compare/worldmonitor-vs-recorded-future/)
+- [Recorded Future alternatives](/compare/recorded-future-alternatives/)

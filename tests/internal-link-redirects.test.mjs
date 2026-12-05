@@ -266,9 +266,9 @@ function blogRoutes(manifest) {
   for (const file of readdirSync(join(repoRoot, 'blog-site/src/content/blog'))) {
     if (file.endsWith('.md')) routes.add(`/blog/posts/${file.slice(0, -'.md'.length)}/`);
   }
-  // The guides collection (content.config.ts) renders /blog/<category>/<slug>/
-  // through pages/[category]/[slug].astro for vs, alternatives and best.
-  for (const category of ['vs', 'alternatives', 'best']) {
+  // The guides collection (content.config.ts) renders /blog/best/<slug>/
+  // through pages/[category]/[slug].astro (vs and alternatives consolidated under /compare/).
+  for (const category of ['best']) {
     for (const file of readdirSync(join(repoRoot, 'blog-site/src/content/guides', category))) {
       if (file.endsWith('.md')) routes.add(`/blog/${category}/${file.slice(0, -'.md'.length)}/`);
     }
@@ -590,7 +590,7 @@ describe('internal links never redirect or 404 (#8603)', () => {
     const blog = readdirSync(join(repoRoot, 'blog-site/src/content/blog'))
       .filter((file) => file.endsWith('.md'))
       .map((file) => `blog-site/src/content/blog/${file}`);
-    const guides = ['vs', 'alternatives', 'best'].flatMap((category) =>
+    const guides = ['best'].flatMap((category) =>
       readdirSync(join(repoRoot, 'blog-site/src/content/guides', category))
         .filter((file) => file.endsWith('.md'))
         .map((file) => `blog-site/src/content/guides/${category}/${file}`),
@@ -623,7 +623,7 @@ describe('internal links never redirect or 404 (#8603)', () => {
     // the blog moves to .mdx and its filter matches nothing.
     assert.ok(docs.length > 200, `expected the published docs pages, saw ${docs.length}`);
     assert.ok(blog.length > 40, `expected the blog posts, saw ${blog.length}`);
-    assert.ok(guides.length >= 22, `expected the blog guides, saw ${guides.length}`);
+    assert.ok(guides.length >= 11, `expected the blog guides, saw ${guides.length}`);
     assert.ok(artifacts.length > 10, `expected the public agent artifacts, saw ${artifacts.length}`);
     assert.ok(artifacts.includes('public/developers/llms.txt'), 'the developer briefing must be scanned');
     assert.ok(artifacts.includes('public/api/llms.txt'), 'the API section briefing must be scanned');

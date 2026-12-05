@@ -90,6 +90,8 @@ describe('IndexNow submission', () => {
       'https://www.worldmonitor.app/blog/',
       'https://www.worldmonitor.app/blog/glossary/',
       'https://www.worldmonitor.app/blog/glossary/ais/',
+      'https://www.worldmonitor.app/blog/guides/',
+      'https://www.worldmonitor.app/blog/best/intelligence-apis-for-developers/',
       'https://www.worldmonitor.app/blog/authors/elie-habib/',
     ]) {
       assert.ok(wwwBatch.urls.includes(url), `${url} must be submitted`);
