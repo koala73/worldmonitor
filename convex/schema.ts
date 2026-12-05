@@ -1024,9 +1024,12 @@ export default defineSchema({
     step: v.union(
       v.literal("dunning_day0"),
       v.literal("dunning_day3"),
+      v.literal("dunning_day6"),
       v.literal("dunning_day7"),
       v.literal("dunning_day10"),
+      v.literal("dunning_day14"),
       v.literal("dunning_day18"),
+      v.literal("dunning_day21"),
       v.literal("dunning_day25"),
       v.literal("winback_day30"),
       // Paid-through cancellation confirmation (#7314). Shares this ledger
