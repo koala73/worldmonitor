@@ -1805,6 +1805,8 @@ export default defineSchema({
         html: v.string(),
         text: v.string(),
         unsubscribeUrl: v.union(v.string(), v.null()),
+        // Variant frozen with the stored email so retry logs match what went out.
+        authFailure: v.optional(v.boolean()),
         // No longer written or read. The owner notice that used them was
         // removed; they stay optional so a claim stored while it existed
         // still validates. Before dropping them, confirm no `claimed` row

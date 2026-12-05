@@ -18,6 +18,8 @@ import {
   CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
   CHECKOUT_RECOVERY_FLAG,
   CHECKOUT_RECOVERY_SCAN_BATCH,
+  isAuthFailureErrorCode,
+  isAuthFailurePayment,
 } from "../payments/checkoutRecoveryEmails";
 import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
 
@@ -152,7 +154,13 @@ async function seedSession(
 async function seedPayment(
   t: T,
   status: "succeeded" | "failed" | "processing" | "requires_customer_action" | "cancelled",
-  overrides: Partial<{ userId: string; occurredAt: number; dodoPaymentId: string }> = {},
+  overrides: Partial<{
+    userId: string;
+    occurredAt: number;
+    dodoPaymentId: string;
+    planKey: string;
+    rawPayload: Record<string, unknown>;
+  }> = {},
 ) {
   await t.run(async (ctx) => {
     await ctx.db.insert("paymentEvents", {
@@ -162,8 +170,8 @@ async function seedPayment(
       amount: 3999,
       currency: "USD",
       status,
-      planKey: "pro_monthly",
-      rawPayload: {},
+      planKey: overrides.planKey ?? "pro_monthly",
+      rawPayload: overrides.rawPayload ?? {},
       occurredAt: overrides.occurredAt ?? Date.now(),
     });
   });
@@ -1805,6 +1813,373 @@ describe("email copy", () => {
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(1);
     expect(sends[0]!.html).toContain("$144.00 for the first year, then $359.99 a year");
+  });
+
+  test("authFailure D1 explains bank verification failed and suggests Apple Pay, Google Pay, or another card", () => {
+    const auth = buildCheckoutRecoveryEmail({
+      step: "d1",
+      chosen: proMonthly,
+      offered: proMonthly,
+      ctaUrl,
+      unsubscribeUrl: null,
+      authFailure: true,
+    });
+    expect(auth.subject).toContain("bank verification");
+    expect(auth.preheader).toContain("Apple Pay, Google Pay");
+    expect(auth.html).toContain("bank or card issuer did not finish verifying");
+    expect(auth.html).toContain("Apple Pay, Google Pay, or a different card");
+    expect(auth.text).toContain("Apple Pay, Google Pay, or a different card");
+    expect(auth.html).toContain(">Finish checkout</a>");
+
+    const plain = buildCheckoutRecoveryEmail({
+      step: "d1",
+      chosen: proMonthly,
+      offered: proMonthly,
+      ctaUrl,
+      unsubscribeUrl: null,
+    });
+    expect(plain.subject).toContain("not finished");
+    expect(plain.html).not.toContain("Apple Pay");
+    expect(plain.text).not.toContain("Apple Pay");
+  });
+
+  test("authFailure D2 includes the wallet fallback tip on both annual-upgrade and same-plan emails", () => {
+    const annualOffer = buildCheckoutRecoveryEmail({
+      step: "d2",
+      chosen: proMonthly,
+      offered: proAnnual,
+      ctaUrl,
+      unsubscribeUrl: null,
+      authFailure: true,
+    });
+    expect(annualOffer.subject).toContain("Pro Annual");
+    expect(annualOffer.html).toContain("did not clear bank verification");
+    expect(annualOffer.html).toContain("Apple Pay, Google Pay, or a different card");
+    expect(annualOffer.text).toContain("Apple Pay, Google Pay, or a different card");
+    expect(annualOffer.html).toContain("last email about this checkout");
+
+    const samePlan = buildCheckoutRecoveryEmail({
+      step: "d2",
+      chosen: proAnnual,
+      offered: proAnnual,
+      ctaUrl,
+      unsubscribeUrl: null,
+      authFailure: true,
+    });
+    expect(samePlan.preheader).toContain("Apple Pay, Google Pay");
+    expect(samePlan.html).toContain("did not clear bank verification");
+    expect(samePlan.html).toContain("Apple Pay, Google Pay, or a different card");
+    expect(samePlan.text).toContain("Apple Pay, Google Pay, or a different card");
+    expect(samePlan.html).toContain("last email about this checkout");
+  });
+});
+
+describe("3DS authentication failure recovery", () => {
+  test("classifies AUTHENTICATION_FAILURE, AUTHENTICATION_TIMEOUT, and requires_customer_action only", () => {
+    expect(isAuthFailureErrorCode("AUTHENTICATION_FAILURE")).toBe(true);
+    expect(isAuthFailureErrorCode(" authentication_timeout ")).toBe(true);
+    expect(isAuthFailureErrorCode("CARD_DECLINED")).toBe(false);
+    expect(isAuthFailureErrorCode("INSUFFICIENT_FUNDS")).toBe(false);
+    expect(isAuthFailureErrorCode("")).toBe(false);
+    expect(isAuthFailureErrorCode(null)).toBe(false);
+
+    expect(isAuthFailurePayment({ status: "failed", rawPayload: { error_code: "AUTHENTICATION_FAILURE" } })).toBe(true);
+    expect(isAuthFailurePayment({ status: "failed", rawPayload: { failure_code: "AUTHENTICATION_TIMEOUT" } })).toBe(true);
+    expect(isAuthFailurePayment({ status: "requires_customer_action", rawPayload: {} })).toBe(true);
+    expect(isAuthFailurePayment({ status: "failed", rawPayload: { error_code: "CARD_DECLINED" } })).toBe(false);
+    expect(isAuthFailurePayment({ status: "failed", rawPayload: {} })).toBe(false);
+    expect(isAuthFailurePayment({ status: "cancelled", rawPayload: { error_code: "AUTHENTICATION_FAILURE" } })).toBe(false);
+    expect(isAuthFailurePayment(null)).toBe(false);
+  });
+
+  test("AUTHENTICATION_FAILURE sends 3DS wallet-fallback copy on both D1 and D2", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", {
+      occurredAt: Date.now() - 40 * MINUTE_MS,
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+
+    await runScan(t);
+    const d1Sends = resendSends(fetchMock);
+    expect(d1Sends).toHaveLength(1);
+    expect(d1Sends[0]!.subject).toContain("bank verification");
+    expect(d1Sends[0]!.html).toContain("Apple Pay, Google Pay, or a different card");
+    expect(d1Sends[0]!.text).toContain("Apple Pay, Google Pay, or a different card");
+
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_DELAY_MS + 10 * MINUTE_MS);
+    await runScan(t);
+    const allSends = resendSends(fetchMock);
+    expect(allSends).toHaveLength(2);
+    expect(allSends[1]!.subject).toContain("Pro Annual");
+    expect(allSends[1]!.html).toContain("did not clear bank verification");
+    expect(allSends[1]!.html).toContain("Apple Pay, Google Pay, or a different card");
+    expect(allSends[1]!.text).toContain("Apple Pay, Google Pay, or a different card");
+  });
+
+  test("AUTHENTICATION_TIMEOUT sends 3DS wallet-fallback copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", {
+      occurredAt: Date.now() - 40 * MINUTE_MS,
+      rawPayload: { error_code: "AUTHENTICATION_TIMEOUT" },
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("bank verification");
+    expect(sends[0]!.html).toContain("Apple Pay, Google Pay, or a different card");
+  });
+
+  test("requires_customer_action sends 3DS wallet-fallback copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "requires_customer_action", {
+      dodoPaymentId: "pay_3ds_pending",
+      occurredAt: Date.now() - 44 * MINUTE_MS,
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("bank verification");
+    expect(sends[0]!.html).toContain("Apple Pay, Google Pay, or a different card");
+  });
+
+  test("non-3DS declines keep standard recovery copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", {
+      occurredAt: Date.now() - 40 * MINUTE_MS,
+      rawPayload: { error_code: "CARD_DECLINED" },
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("not finished");
+    expect(sends[0]!.html).not.toContain("Apple Pay");
+    expect(sends[0]!.text).not.toContain("bank verification");
+  });
+
+  test("AUTHENTICATION_FAILURE followed by a non-3DS decline uses standard copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_auth_first",
+      occurredAt: Date.now() - 42 * MINUTE_MS,
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_nsf_second",
+      occurredAt: Date.now() - 38 * MINUTE_MS,
+      rawPayload: { error_code: "INSUFFICIENT_FUNDS" },
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("not finished");
+    expect(sends[0]!.html).not.toContain("Apple Pay");
+  });
+
+  test("CARD_DECLINED followed by AUTHENTICATION_FAILURE at the same timestamp uses 3DS copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const tieAt = Date.now() - 40 * MINUTE_MS;
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_tie_1",
+      occurredAt: tieAt,
+      rawPayload: { error_code: "CARD_DECLINED" },
+    });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_tie_2",
+      occurredAt: tieAt,
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("bank verification");
+    expect(sends[0]!.html).toContain("Apple Pay, Google Pay, or a different card");
+  });
+
+  test("an AUTHENTICATION_FAILURE from an earlier episode does not taint a new episode", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_old_episode",
+      occurredAt: Date.now() - 2 * DAY_MS,
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("not finished");
+    expect(sends[0]!.html).not.toContain("Apple Pay");
+  });
+
+  test("an AUTHENTICATION_FAILURE after the episode's 24-hour window does not alter D2 copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+    // Buyer starts a new checkout on another plan after the original 24h episode
+    // and fails 3DS; quiet period passes before D2 scans.
+    const laterAt = episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS + 30 * MINUTE_MS;
+    await seedSession(t, { occurredAt: laterAt, productId: PRO_BUSINESS_MONTHLY });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_after_episode",
+      occurredAt: laterAt + MINUTE_MS,
+      planKey: "pro_business_monthly",
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+    vi.setSystemTime(laterAt + CHECKOUT_RECOVERY_D1_DELAY_MS + 10 * MINUTE_MS);
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.subject).toContain("Pro Annual");
+    expect(sends[1]!.html).not.toContain("bank verification");
+    expect(sends[1]!.html).not.toContain("Apple Pay");
+  });
+
+  test("an AUTHENTICATION_FAILURE on a different plan earlier in the same episode does not taint the newer chosen plan", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - 3 * HOUR_MS, productId: PRO_MONTHLY });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_monthly_3ds",
+      occurredAt: Date.now() - 2 * HOUR_MS - 50 * MINUTE_MS,
+      planKey: "pro_monthly",
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+    // Buyer switches to Pro Annual and leaves without submitting a charge.
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("Pro Annual");
+    expect(sends[0]!.subject).toContain("not finished");
+    expect(sends[0]!.html).not.toContain("Apple Pay");
+  });
+
+  test("retrying a stored 3DS claim logs the stored authFailure variant even after a later non-3DS decline", async () => {
+    let attempt = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempt += 1;
+      if (attempt === 1) return new Response("upstream error", { status: 500 });
+      return new Response(JSON.stringify({ id: "re_retry_ok" }), { status: 200 });
+    });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const t = convexTest(schema, modules);
+      await seedAbandonedCheckout(t);
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_auth_initial",
+        occurredAt: Date.now() - 40 * MINUTE_MS,
+        rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+      });
+
+      // Attempt 1 stores the 3DS payload and fails with HTTP 500, leaving the claim open.
+      await runScan(t);
+      expect(resendSends(fetchMock)).toHaveLength(1);
+      const afterFirst = await ledgerRows(t);
+      expect(afterFirst).toHaveLength(1);
+      expect(afterFirst[0]).toMatchObject({ status: "claimed" });
+      expect(afterFirst[0]?.payload?.authFailure).toBe(true);
+
+      // A later non-3DS decline flips live ready.authFailure to false,
+      // while the stored claim payload still carries the 3DS copy.
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_decline_later",
+        occurredAt: Date.now() + 5 * MINUTE_MS,
+        rawPayload: { error_code: "CARD_DECLINED" },
+      });
+
+      vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+      await runScan(t);
+
+      const sends = resendSends(fetchMock);
+      expect(sends).toHaveLength(2);
+      expect(sends[1]!.subject).toContain("bank verification");
+      expect(sends[1]!.html).toContain("Apple Pay, Google Pay, or a different card");
+
+      const sentLogs = logSpy.mock.calls
+        .map((call) => {
+          try {
+            return JSON.parse(String(call[0])) as Record<string, unknown>;
+          } catch {
+            return null;
+          }
+        })
+        .filter((entry): entry is Record<string, unknown> => entry?.event === "checkout_recovery_sent");
+      expect(sentLogs).toHaveLength(1);
+      expect(sentLogs[0]!.authFailure).toBe(true);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  test("retrying a pre-PR stored claim without authFailure logs false even if live state is a 3DS failure", async () => {
+    const fetchMock = mockResend();
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const t = convexTest(schema, modules);
+      await seedAbandonedCheckout(t);
+      const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_auth_live",
+        occurredAt: Date.now() - 40 * MINUTE_MS,
+        rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+      });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("checkoutRecoveryEmails", {
+          userId: USER_ID,
+          step: "d1",
+          episodeAt,
+          productId: PRO_MONTHLY,
+          status: "claimed",
+          claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_LEASE_MS - MINUTE_MS,
+          payload: {
+            to: EMAIL,
+            subject: "Your Pro Monthly checkout is not finished",
+            html: "<p>Legacy standard copy</p>",
+            text: "Legacy standard copy",
+            unsubscribeUrl: null,
+          },
+        });
+      });
+
+      await runScan(t);
+      expect(resendSends(fetchMock)).toHaveLength(1);
+      expect(resendSends(fetchMock)[0]!.subject).toBe("Your Pro Monthly checkout is not finished");
+
+      const sentLogs = logSpy.mock.calls
+        .map((call) => {
+          try {
+            return JSON.parse(String(call[0])) as Record<string, unknown>;
+          } catch {
+            return null;
+          }
+        })
+        .filter((entry): entry is Record<string, unknown> => entry?.event === "checkout_recovery_sent");
+      expect(sentLogs).toHaveLength(1);
+      expect(sentLogs[0]!.authFailure).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
 
