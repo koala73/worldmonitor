@@ -229,7 +229,7 @@ function jsonLdDocumentPaths(): string[] {
       const relativePath = `${relativeDir}${entry.name}`;
       if (entry.isDirectory()) {
         if (recurse && entry.name !== 'node_modules') collect(`${relativePath}/`, true);
-      } else if (entry.name.endsWith('.html')) {
+      } else if (entry.name.endsWith('.html') || (relativeDir === 'public/' && entry.name.endsWith('.jsonl'))) {
         found.push(relativePath);
       }
     }
@@ -385,7 +385,18 @@ describe('canonical schema graph', () => {
   // freeze those; the invariant is "one `@id`, one body", so this asserts the
   // pinned values AND that no unpinned property diverges either.
   it('serves consistent product, Organization and Dataset bodies across every surface (#7611, #7861)', async () => {
-    const documents = new Map(jsonLdDocumentPaths().map((path) => [path, read(path)]));
+    const readJsonLdDocument = (path: string): string => {
+      const content = read(path);
+      if (!path.endsWith('.jsonl')) return content;
+      const scripts = content
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => `<script type="application/ld+json">${line}</script>`)
+        .join('');
+      return `<html><head>${scripts}</head><body></body></html>`;
+    };
+    const documents = new Map(jsonLdDocumentPaths().map((path) => [path, readJsonLdDocument(path)]));
     // CI does not prebuild the corpus. Exercise its real generator in isolation.
     for (const [path, html] of await generatedCorpusDocuments()) documents.set(path, html);
     const docsOrganization = JSON.parse(read('docs/docs.json')).seo.organization;
@@ -416,13 +427,15 @@ describe('canonical schema graph', () => {
         'pro-test/welcome.html',
         'public/pro/index.html',
         'public/pro/welcome.html',
+        'public/schema-feed.jsonl',
       ])],
       [WEBSITE_ID, WEBSITE_SHARED_PROPERTIES, withoutUnbuiltProPaths([
         'index.html',
         'pro-test/welcome.html',
         'public/pro/welcome.html',
+        'public/schema-feed.jsonl',
       ])],
-      [ORGANIZATION_ID, {}, ['pro-test/welcome.html']],
+      [ORGANIZATION_ID, {}, ['pro-test/welcome.html', 'public/schema-feed.jsonl']],
       // #7980 put a Person body on the docs middleware output too, so the
       // "one `@id`, one body" invariant has to cover it: if the canonical
       // node at /blog/authors/elie-habib/ is ever renamed or retyped, the
