@@ -11,6 +11,7 @@ import {
   formatCounterfactualReport,
   loadReplayArchive,
   runCounterfactualReplay,
+  runEndToEndAdversarialReplay,
 } from '../scripts/replay-physical-verdicts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -142,6 +143,9 @@ test('counterfactual replay CLI outputs valid JSON on baseline and exits non-zer
   const parsed = JSON.parse(raw);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.diff.changedCount, 0);
+  assert.equal(parsed.e2eAdversarialReplay?.ok, true);
+  assert.equal(parsed.e2eAdversarialReplay?.total, 10);
+  assert.equal(parsed.e2eAdversarialReplay?.passed, 10);
 
   assert.throws(
     () => {
@@ -160,4 +164,23 @@ test('counterfactual replay CLI outputs valid JSON on baseline and exits non-zer
       return true;
     },
   );
+});
+
+test('end-to-end adversarial replay executes all 10 frozen-Redis pipeline scenarios offline', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('End-to-end adversarial replay must run with zero live network fetches');
+  };
+  try {
+    const e2e = await runEndToEndAdversarialReplay();
+    assert.equal(e2e.ok, true);
+    assert.equal(e2e.total, 10);
+    assert.equal(e2e.passed, 10);
+    assert.equal(e2e.failed, 0);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

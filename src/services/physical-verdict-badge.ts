@@ -8,7 +8,7 @@
  */
 
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
-import type { PhysicalClaimState, SensorModality } from '../../shared/physical-corroboration';
+import { classifyClaimCategory, type PhysicalClaimState, type SensorModality } from '../../shared/physical-corroboration';
 import { getRemoteApiBaseUrl, isDesktopRuntime } from '@/services/runtime';
 
 export const PHYSICAL_VERIFY_ENDPOINT = '/api/news/v1/verify-claim-physical';
@@ -114,7 +114,9 @@ export function hasExplicitAlertCoords(alert: Pick<PhysicalAlertRef, 'lat' | 'lo
 export function isPhysicalEnrichmentEligible(alert: PhysicalAlertRef): boolean {
   if (alert.origin === 'oref_siren') return false;
   if (alert.physicalVerdict) return false;
-  if (!normalizeClaimText(alert.headline)) return false;
+  const headline = normalizeClaimText(alert.headline);
+  if (!headline) return false;
+  if (classifyClaimCategory(headline) === 'general') return false;
   return hasExplicitAlertCoords(alert) || alert.physicalLookup === true;
 }
 
@@ -321,7 +323,9 @@ export async function fetchBreakingPhysicalVerdict(
   const lon = explicitCoords ? alert.lon : undefined;
   const rawTimeMs = alert.timestamp instanceof Date ? alert.timestamp.getTime() : undefined;
   const claimedAtMs =
-    rawTimeMs !== undefined && isSupportedClaimedAtMs(rawTimeMs) ? Math.trunc(rawTimeMs) : undefined;
+    rawTimeMs !== undefined && isSupportedClaimedAtMs(rawTimeMs)
+      ? Math.trunc(rawTimeMs)
+      : undefined;
 
   const cacheKey = JSON.stringify({
     claim,

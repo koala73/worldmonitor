@@ -42,13 +42,15 @@ import { queryPhysicalSensors, type PhysicalSensorsDeps } from './_physical-sens
 
 export const MAX_PHYSICAL_MEDIA_URLS = 5;
 export const MAX_MEDIA_URL_LENGTH = 2048;
-export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v1:';
+export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v2:';
 export const PHYSICAL_VERDICT_CACHE_TTL_SECONDS = 300;
 const PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS = 250;
 const MIN_CLAIMED_AT_MS = Date.UTC(2000, 0, 1);
 const MAX_FUTURE_CLAIM_MS = 86_400_000;
 const TOTAL_HANDLER_BUDGET_MS = 8_000;
 const PHYSICAL_CLAIM_STATE_SET = new Set<string>(PHYSICAL_CLAIM_STATES);
+const MAX_INFLIGHT_VERDICTS = 256;
+const inflightVerdicts = new Map<string, Promise<VerifyClaimPhysicalResponse>>();
 const DEGRADED_SPACETIME_REASONS = new Set([
   'geocoder_unavailable',
   'geocoder_rate_limited',
@@ -303,8 +305,8 @@ async function inspectMediaProvenance(
     id: `media-${idx}`,
     url,
     seenAtMs: anchorMs,
-    uploader: 'submitted-claim',
-    outlet: 'claim-media',
+    uploader: '',
+    outlet: '',
   }));
 
   const summary = collapseMediaProvenance(items, {
@@ -312,17 +314,22 @@ async function inspectMediaProvenance(
     historicalSightings,
   });
 
-  const origins: PhysicalMediaOrigin[] = summary.origins.map((origin) => ({
-    originId: origin.originId,
-    canonicalUrl: origin.canonicalUrl ?? '',
-    firstSeenAt: origin.firstSeenAt,
-    firstSeenUploader: origin.firstSeenUploader,
-    itemCount: origin.itemCount,
-    repostCount: origin.repostCount,
-    recycledAcrossWindows: origin.recycledAcrossWindows,
-    priorSeenAt: origin.priorSeenAt ?? '',
-    priorTitle: origin.priorTitle ?? '',
-  }));
+  const origins: PhysicalMediaOrigin[] = summary.origins.map((origin) => {
+    const rawUploader = origin.firstSeenUploader.trim();
+    const firstSeenUploader =
+      rawUploader === 'unknown' || rawUploader === 'submitted-claim' ? '' : rawUploader;
+    return {
+      originId: origin.originId,
+      canonicalUrl: origin.canonicalUrl ?? '',
+      firstSeenAt: origin.firstSeenAt,
+      firstSeenUploader,
+      itemCount: origin.itemCount,
+      repostCount: origin.repostCount,
+      recycledAcrossWindows: origin.recycledAcrossWindows,
+      priorSeenAt: origin.priorSeenAt ?? '',
+      priorTitle: origin.priorTitle ?? '',
+    };
+  });
 
   return {
     origins,
@@ -423,8 +430,9 @@ export async function runVerifyClaimPhysical(
     ? await queryPhysicalSensors(resolvedSpacetime, resolution, {
         nowMs,
         anchorMs,
+        hasExplicitClaimedAt: input.claimedAtMs !== undefined,
         deadlineMs,
-        readCache,
+        ...(deps.readCache ? { readCache: deps.readCache } : {}),
         ...deps.sensorDeps,
       })
     : [];
@@ -455,13 +463,16 @@ export async function runVerifyClaimPhysical(
     !canQuerySensors &&
     resolution.abstentionReason !== null &&
     DEGRADED_SPACETIME_REASONS.has(resolution.abstentionReason);
-  if (spacetimeDegraded) {
-    rulesEvaluated.push(`rule:${resolution.abstentionReason}`);
+  if (!canQuerySensors && resolution.abstentionReason !== null) {
+    const abstentionRule = `rule:${resolution.abstentionReason}`;
+    if (!rulesEvaluated.includes(abstentionRule)) {
+      rulesEvaluated.push(abstentionRule);
+    }
   }
   let caveat = verdict.caveat;
   if (media.historicalIndexUnavailable) {
     rulesEvaluated.push('rule:media_history_index_unavailable');
-    caveat = `${caveat} Historical media-reuse index is currently unavailable for one or more submitted media URLs; unchecked URLs were collapsed for duplicates only and could not be checked against prior windows.`;
+    caveat = `${caveat} Historical media-reuse archive check is currently unavailable for one or more submitted URLs; duplicate collapse still ran, but cross-window reuse could not be checked.`;
   }
 
   const verdictTrace: PhysicalVerdictTrace = {
@@ -531,38 +542,69 @@ export async function verifyClaimPhysicalWithDeps(
   const readCache = deps.readCache ?? readCachedJson;
   const writeCache = deps.writeCache ?? setCachedJson;
   const verdictCacheKey = await buildPhysicalVerdictCacheKey(valid);
+  const canCoalesce = Object.keys(deps).length === 0;
 
-  if (deadlineMs - Date.now() > 0) {
-    const cached = await raceWithinBudget(
-      readCache(verdictCacheKey, false).catch(() => null),
-      deadlineMs,
-    );
-    if (cached && cached.status === 'hit' && isValidCachedPhysicalResponse(cached.value, valid.claim)) {
-      return cached.value;
+  if (canCoalesce) {
+    const existing = inflightVerdicts.get(verdictCacheKey);
+    if (existing) {
+      const response = await existing;
+      return response.degraded ? markNoStoreFallbackResponse(ctx.request, response) : response;
     }
   }
 
-  const response = await runVerifyClaimPhysical(valid, {
-    ...deps,
-    nowMs,
-    deadlineMs,
-    request: ctx.request,
-  });
+  const execute = async (): Promise<VerifyClaimPhysicalResponse> => {
+    if (deadlineMs - Date.now() > 0) {
+      const cached = await raceWithinBudget(
+        readCache(verdictCacheKey, false).catch(() => null),
+        deadlineMs,
+      );
+      if (cached && cached.status === 'hit' && isValidCachedPhysicalResponse(cached.value, valid.claim)) {
+        return cached.value;
+      }
+    }
 
-  if (response.degraded) {
-    return markNoStoreFallbackResponse(ctx.request, response);
+    const response = await runVerifyClaimPhysical(valid, {
+      ...deps,
+      nowMs,
+      deadlineMs,
+      request: ctx.request,
+    });
+
+    if (response.degraded) {
+      return response;
+    }
+
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs > 0) {
+      const writeDeadlineMs = Date.now() + Math.min(remainingMs, PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS);
+      await raceWithinBudget(
+        writeCache(verdictCacheKey, response, PHYSICAL_VERDICT_CACHE_TTL_SECONDS, false).catch(() => false),
+        writeDeadlineMs,
+      );
+    }
+
+    return response;
+  };
+
+  if (!canCoalesce) {
+    const response = await execute();
+    return response.degraded ? markNoStoreFallbackResponse(ctx.request, response) : response;
   }
 
-  const remainingMs = deadlineMs - Date.now();
-  if (remainingMs > 0) {
-    const writeDeadlineMs = Date.now() + Math.min(remainingMs, PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS);
-    await raceWithinBudget(
-      writeCache(verdictCacheKey, response, PHYSICAL_VERDICT_CACHE_TTL_SECONDS, false).catch(() => false),
-      writeDeadlineMs,
-    );
+  if (inflightVerdicts.size >= MAX_INFLIGHT_VERDICTS) {
+    const oldestKey = inflightVerdicts.keys().next().value;
+    if (oldestKey !== undefined) inflightVerdicts.delete(oldestKey);
   }
-
-  return response;
+  const workPromise = execute();
+  inflightVerdicts.set(verdictCacheKey, workPromise);
+  try {
+    const response = await workPromise;
+    return response.degraded ? markNoStoreFallbackResponse(ctx.request, response) : response;
+  } finally {
+    if (inflightVerdicts.get(verdictCacheKey) === workPromise) {
+      inflightVerdicts.delete(verdictCacheKey);
+    }
+  }
 }
 
 export const verifyClaimPhysical: NewsServiceHandler['verifyClaimPhysical'] = async (

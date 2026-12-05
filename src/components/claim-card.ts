@@ -223,7 +223,7 @@ const SENSOR_MODALITY_LABELS: Readonly<Record<SensorModality, string>> = {
   orbital: 'Orbital Pass / SAR',
   thermal: 'NASA FIRMS Thermal',
   aviation: 'Aviation NOTAMs',
-  maritime: 'Maritime AIS / UKMTO',
+  maritime: 'Maritime (UKMTO / Nav Warnings)',
   outage: 'Internet Outages',
   seismic: 'Seismic',
 };
@@ -231,7 +231,7 @@ const SENSOR_MODALITY_LABELS: Readonly<Record<SensorModality, string>> = {
 const SENSOR_BADGE_META: Readonly<Record<SensorReadState, { readonly label: string; readonly tone: string }>> = {
   corroborated: { label: 'Corroborated', tone: 'corroborated' },
   quiet: { label: 'Observed Quiet', tone: 'quiet' },
-  blind: { label: 'Cloud / Pass Blind', tone: 'blind' },
+  blind: { label: 'Not Observable', tone: 'blind' },
   unavailable: { label: 'Feed Unavailable', tone: 'unavailable' },
 };
 
@@ -260,7 +260,7 @@ const PHYSICAL_STATE_VIEW: Readonly<
     label: 'Media-Only (Unconfirmed)',
     tone: 'warn',
     title: 'Not physically corroborated',
-    body: 'Location confidence stayed below the unseen-uploader floor or physical sensors could not establish independent corroboration.',
+    body: 'Location confidence stayed below the pinning threshold or physical sensors could not establish independent corroboration.',
   },
   'sensors-blind': {
     label: 'Sensors Blind',
@@ -289,8 +289,11 @@ const ABSTENTION_HINTS: Readonly<Record<string, string>> = {
   geocoder_rate_limited: 'Geocoding rate limits prevented resolving the named location.',
   geocoder_budget_exhausted: 'Request time budget expired before geocoding finished.',
   ambiguous_multiple_locations: 'Multiple distant places were detected in the claim, so spatial pinning abstained.',
+  ambiguous_geocoder_candidates: 'Geocoding returned multiple distant candidate locations for this place name, so spatial pinning abstained.',
+  coarse_region_below_pin_threshold: 'Only a broad country or region was identified, which is too coarse to pin point-level physical sensors.',
+  claim_not_physically_observable: 'This headline does not describe a physically observable kinetic, fire, maritime, aviation, outage, or seismic event.',
   location_unresolved: 'No confident point location could be resolved from the claim text.',
-  location_confidence_below_floor: 'Resolved location confidence fell below the calibrated unseen-uploader threshold.',
+  location_confidence_below_floor: 'Resolved location confidence fell below the 75% pinning threshold.',
 };
 
 /**
@@ -392,9 +395,9 @@ function renderLocationPreviewHtml(trace: PhysicalVerdictTraceView | null): stri
   if (abstentionRule) {
     reason = ABSTENTION_HINTS[abstentionRule]!;
   } else if (st && st.locationConfidence < MIN_UNSEEN_LOCATION_CONFIDENCE) {
-    reason = `Location confidence (${Math.round(st.locationConfidence * 100)}%) is below the calibrated ${minPct}% unseen-uploader floor, so WorldMonitor abstained from pinning a point.`;
+    reason = `Location confidence (${Math.round(st.locationConfidence * 100)}%) is below the ${minPct}% pinning threshold, so WorldMonitor abstained from pinning a point.`;
   } else {
-    reason = `No location cleared the calibrated ${minPct}% unseen-uploader confidence floor. Provide explicit coordinates or a specific city/airport/strait name to anchor sensors.`;
+    reason = `No location cleared the ${minPct}% pinning threshold. Provide explicit coordinates or a specific city/airport/strait name to anchor sensors.`;
   }
 
   return `<div class="phys-location phys-abstained" data-location-state="abstained">
@@ -410,7 +413,10 @@ function renderSensorMatrixHtml(observations: readonly PhysicalSensorObservation
   if (observations.length === 0) return '';
   const rows = observations.map((obs) => {
     const label = SENSOR_MODALITY_LABELS[obs.modality] ?? obs.modality;
-    const badge = SENSOR_BADGE_META[obs.state];
+    const badge =
+      obs.state === 'blind'
+        ? { label: obs.modality === 'orbital' ? 'Cloud / Pass Blind' : 'Not Observable', tone: 'blind' }
+        : SENSOR_BADGE_META[obs.state];
     const metaParts: string[] = [];
     if (obs.distanceKm !== undefined) metaParts.push(`${obs.distanceKm.toFixed(1)} km`);
     if (obs.observedAtMs !== undefined) {
@@ -451,9 +457,10 @@ function renderMediaTrailHtml(mediaOrigins: readonly PhysicalMediaOriginView[]):
       : '';
     const firstSeenLabel = origin.firstSeenAt ? factCheckDate(origin.firstSeenAt) || origin.firstSeenAt : '';
     const countsLabel = `${origin.itemCount} item${origin.itemCount === 1 ? '' : 's'} · ${origin.repostCount} repost${origin.repostCount === 1 ? '' : 's'} collapsed`;
+    const safeUploader = origin.firstSeenUploader.trim();
     return `<li class="phys-media-row" data-recycled="${origin.recycledAcrossWindows ? 'true' : 'false'}">
         <div class="phys-media-top">
-          <span class="phys-media-origin">Origin <code>${escapeHtml(origin.originId)}</code>${origin.firstSeenUploader ? ` · ${escapeHtml(origin.firstSeenUploader)}` : ''}</span>
+          <span class="phys-media-origin">Origin <code>${escapeHtml(origin.originId)}</code>${safeUploader ? ` · ${escapeHtml(safeUploader)}` : ''}</span>
           <span class="phys-media-counts">${escapeHtml(countsLabel)}</span>
         </div>
         ${firstSeenLabel ? `<p class="phys-media-time">First seen ${escapeHtml(firstSeenLabel)}</p>` : ''}

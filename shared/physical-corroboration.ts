@@ -48,6 +48,7 @@ export const CLAIM_CATEGORIES = [
   'maritime_incident',
   'airspace_closure',
   'infra_outage',
+  'seismic_event',
   'general',
 ] as const;
 
@@ -69,12 +70,108 @@ export const PHYSICAL_VERDICT_CAVEAT =
 
 export const PRIMARY_MODALITIES_BY_CATEGORY: Readonly<Record<ClaimCategory, readonly SensorModality[]>> = {
   kinetic_strike: ['orbital', 'thermal', 'seismic'],
+  fire_industrial: ['thermal'],
+  maritime_incident: ['maritime'],
+  airspace_closure: ['aviation'],
+  infra_outage: ['outage'],
+  seismic_event: ['seismic'],
+  general: [],
+};
+
+export const CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY: Readonly<
+  Record<ClaimCategory, readonly SensorModality[]>
+> = {
+  kinetic_strike: ['orbital', 'thermal', 'seismic', 'aviation', 'maritime'],
   fire_industrial: ['thermal', 'orbital'],
   maritime_incident: ['maritime', 'orbital'],
   airspace_closure: ['aviation'],
   infra_outage: ['outage'],
-  general: ['orbital', 'thermal', 'maritime', 'aviation', 'outage', 'seismic'],
+  seismic_event: ['seismic'],
+  general: [],
 };
+
+const AIRSPACE_SUBJECT_RE =
+  /\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield)\b/i;
+const AIRSPACE_ACTION_RE =
+  /\b(notam|ground stop|tfr|closed|closure|closes|closing|grounded|halted|suspended|diverted|restricted|restriction|shutdown|blocked|delays?|delayed|cancelled|canceled|disrupted|disruption)\b/i;
+const MARITIME_SUBJECT_RE =
+  /\b(tanker|tankers|vessel|vessels|ship|ships|shipping|ukmto|maritime|strait|hormuz|bab el-?mandeb|suez|malacca|bosporus|bosphorus|harbour|harbor|cargo|frigate|navy|naval|red sea)\b/i;
+const MARITIME_ACTION_RE =
+  /\b(ukmto|incident|incidents|attack|attacked|attacks|strike|strikes|struck|hit|hits|missile|missiles|drone|drones|torpedo|mine|mined|mining|piracy|hijack|hijacked|seized|seizure|boarded|boarding|collision|collided|grounded|grounding|aground|sunk|sinking|sank|capsize|capsized|explosion|explosions|blast|fire|fires|burning|blaze|distress|mayday|blockade|blockaded|closed|closure|disruption|disrupted|halted|suspended|harassed|intercepted|fired\s+upon|shelled|damaged|leak|spill|suspicious\s+approach)\b/i;
+const INFRA_OUTAGE_RE =
+  /\b(internet|outage|outages|blackout|blackouts|telecom|telecommunications|fiber|fibre|submarine cable|undersea cable|bgp|connectivity|power outage|power grid|grid failure|grid outage)\b/i;
+const SEISMIC_EVENT_RE =
+  /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
+const SEISMIC_MW_SHORTHAND_RE = /\bMw(?:\s*[-:]\s*|\s*)[2-9]\.\d\b/;
+const KINETIC_STRONG_RE =
+  /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|air\s+raids?|airraids?|missile|missiles|rockets?|bombs?|bombed|bombing|bombardment|shelling|shelled|shells?|artillery|ordnance|munitions?|shrapnel|exploded|explodes?|exploding|explosion|explosions|explosives?|detonated|detonates?|detonating|detonation|detonations|warheads?|grenades?|mortars?|ieds?|blast|blasts|torpedo|ballistic)\b/i;
+const KINETIC_DRONE_RE =
+  /\b(?:(?:attack|combat|kamikaze|one-way|armed|military|shahed|reconnaissance)\s+drones?|drones?\s+(?:strike|strikes|attack|attacks|swarm|hit|hits|struck|targeted|crashed|downed|shot|intercepted))\b/i;
+const KINETIC_QUALIFIED_ATTACK_RE =
+  /\b(?:missile|rocket|drone|air|bomb|mortar|artillery|kinetic|terror|militant|insurgent|ballistic)\s+attacks?\b|\battacks?\s+(?:on|against|near|at)\s+(?:airbase|airfield|airport|base|refinery|depot|port|plant|embassy|convoy|power\s+plant|power\s+grid|substation|nuclear|facility|barracks|oilfield)\b/i;
+const NON_KINETIC_STRIKE_CLAUSE_RE =
+  /\b(?:labou?r|hunger|union|workers?|teachers?|nurses?|doctors?|pilots?|rail|railroad|transit|transport|airline|port|dockworkers?|miners?|general|wildcat|sit-down|sympathy|solidarity|climate|school|rent|buyers?|outages?|blackouts?|wildfires?|fires?|blazes?|earthquakes?|quakes?|tremors?|tsunamis?|heatwaves?|cold\s+snaps?|storms?|thunderstorms?|hurricanes?|typhoons?|cyclones?|tornad(?:o|oes)|blizzards?|floods?|flooding|droughts?|frosts?|freezes?|lightning|birds?|landslides?|avalanches?|mudslides?|outbreaks?|epidemics?|pandemics?|famines?|crises|crisis|recessions?|disasters?|traged(?:y|ies)|panics?)\s+strikes?\b|\b(?:on|go(?:ing|es)?\s+on|went\s+on|threaten(?:s|ed|ing)?\s+to)\s+strike\b|\bstrikes?\s+(?:vote|action|threat|talks?|deadline|notice|settlement|fund)\b/gi;
+const KINETIC_STRIKE_WORD_RE = /\bstrikes?\b/i;
+const NON_THERMAL_FIRE_CLAUSE_RE =
+  /\b(?:cease[-\s]?fire|under\s+fire|came\s+under\s+fire|line\s+of\s+fire|friendly\s+fire|hold\s+fire|cross[-\s]?fire|gun[-\s]?fire|small[-\s]?arms\s+fire|open(?:ed|s|ing)?\s+fire|return(?:ed|s|ing)?\s+fire|exchange(?:d|s|ing)?\s+fire|drew\s+fire|suppressing\s+fire|rapid\s+fire)\b/gi;
+const FIRE_STRONG_RE = /\b(wildfire|wildfires|blaze|blazes|arson|conflagration|factory fire)\b/i;
+const FIRE_WORD_RE = /\bfires?\b/i;
+const NON_THERMAL_BURNING_RE = /\bburning\s+(?:issue|issues|question|questions|desire)\b/gi;
+const BURNING_WORD_RE = /\bburning\b/i;
+
+/** Deterministic physical claim category classification ordered from specific to general. */
+export function classifyClaimCategory(claim: string): ClaimCategory {
+  const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
+  const fireCleaned = claim.replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ');
+  const burningCleaned = claim.replace(NON_THERMAL_BURNING_RE, ' ');
+  const maritimeCleaned = strikeCleaned
+    .replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ')
+    .replace(NON_THERMAL_BURNING_RE, ' ');
+
+  const hasStrongKinetic =
+    KINETIC_STRONG_RE.test(claim) ||
+    KINETIC_DRONE_RE.test(claim) ||
+    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
+  const hasKineticWord = KINETIC_STRIKE_WORD_RE.test(strikeCleaned);
+  const hasSeismic = SEISMIC_EVENT_RE.test(claim);
+  const hasFire =
+    FIRE_STRONG_RE.test(claim) ||
+    FIRE_WORD_RE.test(fireCleaned) ||
+    BURNING_WORD_RE.test(burningCleaned);
+
+  if (
+    !hasStrongKinetic &&
+    !hasKineticWord &&
+    !hasSeismic &&
+    !hasFire &&
+    AIRSPACE_SUBJECT_RE.test(claim) &&
+    AIRSPACE_ACTION_RE.test(claim)
+  ) {
+    return 'airspace_closure';
+  }
+  if (MARITIME_SUBJECT_RE.test(claim) && MARITIME_ACTION_RE.test(maritimeCleaned)) {
+    return 'maritime_incident';
+  }
+  if (hasStrongKinetic) {
+    return 'kinetic_strike';
+  }
+  if (hasSeismic) {
+    return 'seismic_event';
+  }
+  if (hasFire) {
+    return 'fire_industrial';
+  }
+  if (!hasKineticWord && INFRA_OUTAGE_RE.test(claim)) {
+    return 'infra_outage';
+  }
+  if (hasKineticWord) {
+    return 'kinetic_strike';
+  }
+  if (SEISMIC_MW_SHORTHAND_RE.test(claim)) {
+    return 'seismic_event';
+  }
+  return 'general';
+}
 
 export interface ResolvedSpacetime {
   readonly lat: number;
@@ -322,6 +419,12 @@ export function assessPhysicalCorroboration(
   const degraded = unavailableModalities.length > 0 || normalized.some((obs) => obs.sourceDegraded === true);
 
   const primarySet = new Set<SensorModality>(PRIMARY_MODALITIES_BY_CATEGORY[claimCategory]);
+  const eligibleSet = new Set<SensorModality>(
+    CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY[claimCategory],
+  );
+  const eligibleCorroborated = corroboratedModalities.filter((modality) =>
+    eligibleSet.has(modality),
+  );
   const primaryObs = normalized.filter((obs) => primarySet.has(obs.modality));
   const observedPrimarySet = new Set<SensorModality>(primaryObs.map((obs) => obs.modality));
   const allPrimaryModalitiesObserved = [...primarySet].every((modality) =>
@@ -333,10 +436,13 @@ export function assessPhysicalCorroboration(
 
   // Rule 1: aggregate physical sensor observations without collapsing blind/unavailable/missing to quiet.
   rulesEvaluated.push('rule:sensor_aggregation');
+  if (corroboratedModalities.length > 0 && eligibleCorroborated.length === 0) {
+    rulesEvaluated.push('rule:ineligible_corroboration_ignored');
+  }
   let state: PhysicalClaimState;
-  if (corroboratedModalities.length > 0) {
+  if (eligibleCorroborated.length > 0) {
     state = 'sensor-corroborated';
-  } else if (normalized.length === 0) {
+  } else if (normalized.length === 0 || normalized.every((obs) => obs.state === 'unavailable')) {
     state = 'unavailable';
   } else if (primaryObs.length === 0) {
     rulesEvaluated.push('rule:missing_primary_modality');
@@ -347,11 +453,6 @@ export function assessPhysicalCorroboration(
     unavailableModalities.length === 0
   ) {
     state = 'observed-quiet';
-  } else if (
-    allPrimaryModalitiesObserved &&
-    normalized.every((obs) => obs.state === 'unavailable')
-  ) {
-    state = 'unavailable';
   } else {
     if (!allPrimaryModalitiesObserved) {
       rulesEvaluated.push('rule:partial_primary_coverage');
@@ -428,7 +529,7 @@ export function assessPhysicalCorroboration(
 
   return {
     state,
-    corroboratedModalities,
+    corroboratedModalities: eligibleCorroborated,
     quietModalities,
     blindModalities,
     unavailableModalities,

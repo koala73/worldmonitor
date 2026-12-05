@@ -341,9 +341,9 @@
     },
     {
       "id": "partial-primary-coverage-blind",
-      "description": "Fire claim with only FIRMS quiet and no orbital observation must stay sensors-blind rather than observed-quiet.",
-      "claim": "Fuel tank fire reported at Banias refinery",
-      "claimCategory": "fire_industrial",
+      "description": "Kinetic strike claim with only FIRMS quiet and no orbital or seismic observation must stay sensors-blind rather than observed-quiet.",
+      "claim": "Missile strike reported at Banias refinery",
+      "claimCategory": "kinetic_strike",
       "resolvedSpacetime": {
         "lat": 35.18,
         "lon": 35.94,

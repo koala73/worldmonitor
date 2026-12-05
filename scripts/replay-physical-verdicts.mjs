@@ -363,6 +363,239 @@ export function runCounterfactualReplay(options = {}) {
   };
 }
 
+let cachedVerifyModule;
+
+async function loadVerifyClaimPhysicalModule() {
+  if (cachedVerifyModule) return cachedVerifyModule;
+  const targetUrl = new URL('../server/worldmonitor/news/v1/verify-claim-physical.ts', import.meta.url).href;
+  try {
+    cachedVerifyModule = await import(targetUrl);
+    return cachedVerifyModule;
+  } catch {
+    const { register } = await import('tsx/esm/api');
+    register();
+    cachedVerifyModule = await import(targetUrl);
+    return cachedVerifyModule;
+  }
+}
+
+function makeFrozenCache(entries) {
+  return async (key) => (Object.hasOwn(entries, key) ? { status: 'hit', value: entries[key] } : { status: 'miss' });
+}
+
+/**
+ * Replays 10 frozen-Redis adversarial end-to-end cases directly through `runVerifyClaimPhysical`
+ * to guarantee pipeline wiring across spacetime resolution, adapter guards, and Read Outcome gates.
+ */
+export async function runEndToEndAdversarialReplay() {
+  const { runVerifyClaimPhysical } = await loadVerifyClaimPhysicalModule();
+  const T0 = Date.UTC(2026, 10, 10, 12, 0, 0);
+
+  const scenarios = [
+    {
+      id: 'e2e-live-default-quiet',
+      input: { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'wildfire:fires-bootstrap:v1': { fetchedAt: T0 - 20 * 60_000, fireDetections: [], pagination: { totalCount: 0 } },
+          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 20 * 60_000, sourceState: 'ok' },
+          'thermal:escalation:v1': { fetchedAt: new Date(T0 - 20 * 60_000).toISOString(), clusters: [], dataAvailable: true },
+        }),
+      },
+      assertCase: (res) => res.physicalState === 'observed-quiet',
+    },
+    {
+      id: 'e2e-prescribed-burn-rejected',
+      input: { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'wildfire:fires-bootstrap:v1': {
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'rx-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 85, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, kind: 'prescribed', emergency: true },
+              { id: 'low-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 80, confidence: 'FIRE_CONFIDENCE_LOW', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 2 },
+          },
+          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 60_000, sourceState: 'ok' },
+          'thermal:escalation:v1': { fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true },
+        }),
+      },
+      assertCase: (res) => res.physicalState === 'observed-quiet',
+    },
+    {
+      id: 'e2e-canada-only-wildfire-error',
+      input: { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'wildfire:fires-bootstrap:v1': { fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } },
+          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 60_000 },
+          'seed-meta:wildfire:fires': { fetchedAt: T0 - 60_000, sourceState: 'degraded', errorCode: 'BC_WILDFIRE_SOURCE_FAILED' },
+          'thermal:escalation:v1': { fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true },
+        }),
+      },
+      assertCase: (res) => res.physicalState === 'observed-quiet',
+    },
+    {
+      id: 'e2e-deep-tectonic-quake-ignored',
+      input: { claim: 'Missile strike near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'wildfire:fires-bootstrap:v1': { fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } },
+          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 60_000, sourceState: 'ok' },
+          'thermal:escalation:v1': { fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true },
+          'orbital:point-passes:v1:35.69:51.39': { stale: false, archiveStatus: 'complete', acquisitions: [], passes: [] },
+          'seismology:earthquakes:v1': {
+            earthquakes: [
+              { id: 'deep-quake', magnitude: 5.4, depthKm: 45, occurredAt: T0 - 120_000, place: 'Deep fault', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          },
+          'seed-meta:seismology:earthquakes': { fetchedAt: T0 - 30_000 },
+        }),
+      },
+      assertCase: (res) =>
+        res.physicalState === 'sensors-blind' &&
+        res.observations.find((o) => o.modality === 'seismic')?.state === 'blind',
+    },
+    {
+      id: 'e2e-minor-quake-m45-floor',
+      input: { claim: 'M3.8 earthquake shakes northern Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'seismology:earthquakes:v1': { earthquakes: [] },
+          'seed-meta:seismology:earthquakes': { fetchedAt: T0 - 30_000 },
+        }),
+      },
+      assertCase: (res) =>
+        res.physicalState === 'sensors-blind' &&
+        res.observations[0]?.reasonCode === 'seismic_below_catalog_magnitude_floor',
+    },
+    {
+      id: 'e2e-maritime-inland-riyadh',
+      input: { claim: 'Tanker vessel incident reported near Riyadh', lat: 24.71, lon: 46.67, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'maritime:ukmto-incidents:v1': { dataAvailable: true, fetchedAt: T0 - 60_000, incidents: [] },
+        }),
+      },
+      assertCase: (res) =>
+        res.physicalState === 'sensors-blind' &&
+        res.observations[0]?.reasonCode === 'maritime_inland_target',
+    },
+    {
+      id: 'e2e-routine-navwarn-ignored',
+      input: { claim: 'Tanker attack in Strait of Hormuz', mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'maritime:ukmto-incidents:v1': { dataAvailable: true, fetchedAt: T0 - 60_000, stale: false, incidents: [] },
+          'maritime:navwarnings:v3': {
+            dataAvailable: true,
+            warnings: [
+              { id: 'hydro-1', issuedAt: T0 - 120_000, title: 'Survey', area: 'Strait of Hormuz', text: 'Routine hydrographic cable buoy unlit' },
+            ],
+          },
+        }),
+      },
+      assertCase: (res) => res.physicalState === 'observed-quiet',
+    },
+    {
+      id: 'e2e-nonkinetic-labor-strike',
+      input: { claim: 'Workers go on labor strike in Paris', mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({}),
+        spacetimeDeps: {
+          cachedFetch: async () => {
+            throw new Error('non-physical general claim must not invoke geocoder');
+          },
+        },
+      },
+      assertCase: (res) =>
+        res.physicalState === 'media-only-unconfirmed' &&
+        res.verdictTrace?.rulesEvaluated?.includes('rule:claim_not_physically_observable') === true,
+    },
+    {
+      id: 'e2e-power-grid-outage-blind',
+      input: { claim: 'Power outage strikes Tehran substation', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'infra:outages:v1': { fetchedAt: T0 - 30_000, outages: [] },
+          'seed-meta:infra:outages': { fetchedAt: T0 - 30_000 },
+        }),
+      },
+      assertCase: (res) =>
+        res.physicalState === 'sensors-blind' &&
+        res.observations[0]?.reasonCode === 'outage_power_grid_not_monitored',
+    },
+    {
+      id: 'e2e-aviation-moderate-delay',
+      input: { claim: 'NOTAM closes JFK runway today', lat: 40.6413, lon: -73.7781, mediaUrls: [] },
+      deps: {
+        nowMs: T0,
+        readCache: makeFrozenCache({
+          'aviation:delays:faa:v1': {
+            alerts: [{ iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_MODERATE', updatedAt: T0 - 120_000, reason: 'Volume' }],
+          },
+          'aviation:delays:intl:v3': { alerts: [], coverage: [] },
+          'seed-meta:aviation:notam': { fetchedAt: T0 - 60_000 },
+          'seed-meta:aviation:faa': { fetchedAt: T0 - 60_000 },
+          'seed-meta:aviation:intl': { fetchedAt: T0 - 60_000 },
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+      assertCase: (res) =>
+        res.physicalState === 'sensors-blind' &&
+        res.observations[0]?.reasonCode === 'aviation_nonsevere_disruption_observed',
+    },
+  ];
+
+  const defaultFrozenLoadNotams = async () => ({
+    data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: [] },
+    unavailable: false,
+  });
+
+  const cases = [];
+  for (const scenario of scenarios) {
+    const scenarioDeps = {
+      ...scenario.deps,
+      sensorDeps: {
+        loadNotams: defaultFrozenLoadNotams,
+        ...(scenario.deps.sensorDeps ?? {}),
+      },
+    };
+    const res = await runVerifyClaimPhysical(scenario.input, scenarioDeps);
+    const passed = Boolean(scenario.assertCase(res));
+    cases.push({
+      id: scenario.id,
+      passed,
+      physicalState: res.physicalState,
+      reasonCodes: (res.observations ?? []).map((o) => o.reasonCode),
+    });
+  }
+
+  const passedCount = cases.filter((c) => c.passed).length;
+  return {
+    ok: passedCount === scenarios.length,
+    total: scenarios.length,
+    passed: passedCount,
+    failed: scenarios.length - passedCount,
+    cases,
+  };
+}
+
 /** Formats a human-readable counterfactual replay gate summary. */
 export function formatCounterfactualReport(report) {
   const lines = [
@@ -370,6 +603,9 @@ export function formatCounterfactualReport(report) {
     `Archive baseline: ${report.archive.baselinePassed}/${report.archive.totalPackets} matched`,
     `Incident fixtures: ${report.incidents.passed}/${report.incidents.total} passed`,
     `Holdout calibration (floor=${report.holdout.metrics.threshold}): leakageValid=${report.holdout.leakageValid}, confidentWrong=${report.holdout.metrics.confidentWrongCount}, pinned=${report.holdout.metrics.pinnedCount}/${report.holdout.metrics.total}`,
+    ...(report.e2eAdversarialReplay
+      ? [`E2E adversarial replay: ${report.e2eAdversarialReplay.passed}/${report.e2eAdversarialReplay.total} passed`]
+      : []),
     `Policy diff: ${report.diff.changedCount} packet(s) changed (abstentionDelta=${report.diff.abstentionDelta}, corroborationDelta=${report.diff.corroborationDelta}, contestedDelta=${report.diff.contestedDelta})`,
     `Invariant violations: ${report.invariantViolations.length}`,
   ];
@@ -438,7 +674,7 @@ function parseCliArgs(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const cli = parseCliArgs(process.argv.slice(2));
-  const report = runCounterfactualReplay({
+  const baseReport = runCounterfactualReplay({
     archivePath: cli.archivePath,
     incidentsPath: cli.incidentsPath,
     holdoutPath: cli.holdoutPath,
@@ -446,6 +682,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     maxHammingDistance: cli.maxHammingDistance,
     recycledWindowGapMs: cli.recycledWindowGapMs,
   });
+  const e2eAdversarialReplay = await runEndToEndAdversarialReplay();
+  const report = {
+    ...baseReport,
+    ok: baseReport.ok && e2eAdversarialReplay.ok,
+    e2eAdversarialReplay,
+  };
 
   if (cli.outPath) {
     writeFileSync(cli.outPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
