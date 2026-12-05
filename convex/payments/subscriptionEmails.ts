@@ -1924,15 +1924,13 @@ export const sendDunningEmail = internalAction({
         if (!canFallbackToLogin) return { ok: false, reason: "suppressed" };
         bouncedBillingEmail = recipientEmail;
         recipientEmail = sub.loginEmail!;
-      } else if (
+      } else if (isDunningStep) {
         // Buyers often enter a separate corporate/finance billing inbox at
-        // checkout that does not bounce, so the dashboard user never sees
-        // failed-payment notices. When the login address differs (or is not yet
-        // mirrored on `users`), verify the live primary email in Clerk before
-        // CCing it with a billing portal link.
-        isDunningStep &&
-        (sub.loginEmail === null || sub.loginEmail.toLowerCase() !== recipientEmail.toLowerCase())
-      ) {
+        // checkout that does not bounce, or later change their Clerk primary
+        // email before `users.normalizedEmail` refreshes. Always check the
+        // live verified primary email in Clerk for dunning steps so a stale
+        // `users` mirror never suppresses the CC, while failing closed if
+        // Clerk is unavailable or the primary is unverified.
         checkVerifiedLoginCc = true;
       }
 

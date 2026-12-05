@@ -2237,7 +2237,7 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
     expect(sends[0]!.cc).toBeUndefined();
   });
 
-  test("does not add CC or call Clerk when billing and login emails match case-insensitively", async () => {
+  test("does not add CC when billing and verified Clerk login emails match case-insensitively", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
     const fetchMock = mockResendAndClerk({ email: "finance@corp.example", verified: true });
@@ -2253,11 +2253,33 @@ describe("dunning dual-recipient CC on billing/login email mismatch", () => {
     });
     expect(result).toEqual({ sent: true });
 
-    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("api.clerk.com"))).toHaveLength(0);
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(1);
     expect(sends[0]!.to).toEqual(["Finance@Corp.Example"]);
     expect(sends[0]!.cc).toBeUndefined();
+  });
+
+  test("still CCs the live verified Clerk login email when the stored users mirror is stale and matches billingEmail", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResendAndClerk({ email: LOGIN_EMAIL, verified: true });
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+    // Stored mirror still holds the old billing email, while Clerk primary moved.
+    await seedUser(t, BILLING_EMAIL);
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day0",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toEqual([LOGIN_EMAIL]);
   });
 
   test.each(["bounce", "complaint", "manual"] as const)(
