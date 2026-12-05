@@ -2,16 +2,16 @@ import {
   COUNTRY_COVERAGE_OPT_IN_SOURCES,
   computePreRegionalFeedRolloutDefaultDisabledSources,
   computePreStrategicDefaultDisabledSources,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FREE_CAP_PROTECTED_SOURCES,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getLanguageMatchedSources,
   getStrategicDefaultSources,
-  INTEL_SOURCES,
+  INTEL_SOURCES_META as INTEL_SOURCES,
   REGIONAL_FEED_ROLLOUT_DEFAULT_SOURCES,
   REGIONAL_FEED_ROLLOUT_OPT_IN_SOURCES,
   REGIONAL_FEED_ROLLOUT_STAGES,
-} from '@/config/feeds';
+} from '@/config/feeds-meta';
 import {
   canonicalStringSet,
   computeRolloutLegacyDisabledStates,
@@ -69,8 +69,8 @@ function catalogLanguages(): string[] {
   const languages = new Set(['en']);
   for (const feed of [...Object.values(FEEDS).flat(), ...INTEL_SOURCES]) {
     if (feed.lang) languages.add(feed.lang.toLowerCase());
-    if (typeof feed.url === 'object') {
-      for (const language of Object.keys(feed.url)) languages.add(language.toLowerCase());
+    if (feed.urlLangs) {
+      for (const language of feed.urlLangs) languages.add(language.toLowerCase());
     }
   }
   return [...languages].sort();

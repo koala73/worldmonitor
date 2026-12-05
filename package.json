@@ -283,7 +283,7 @@
     "markdownlint-cli2": "^0.21.0",
     "opencc-js": "^1.4.1",
     "pdfjs-dist": "6.2.108",
-    "react-dom": "19.2.4",
+    "react-dom": "19.3.1",
     "sax": "^1.6.0",
     "tsx": "^4.21.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

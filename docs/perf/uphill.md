@@ -12,8 +12,12 @@ comments in `uphill.yaml`.
 # Score every category and list the top opportunities. Reports go to .uphill/ (gitignored).
 npx uphill@0.0.14
 
-# One category: footprint (bundle bytes, ~40 s build), field (CrUX) or synthetic (DebugBear).
+# One category: footprint, edge, startup, field (CrUX), synthetic (DebugBear), data-health or ci.
 npx uphill@0.0.14 footprint
+npx uphill@0.0.14 edge
+npx uphill@0.0.14 startup
+npx uphill@0.0.14 data-health
+npx uphill@0.0.14 ci
 
 # Footprint of this branch against main's committed baselines. Fetch first.
 git fetch origin && npx uphill@0.0.14 --compare origin/main footprint
@@ -28,9 +32,13 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 
 | Category | Source | Notes |
 | --- | --- | --- |
-| `footprint` | `scripts/bundle-budgets.mjs` over a fresh `npm run build:pro` + `VITE_VARIANT=full vite build` | Startup JS and the deferred App graph, raw and gzip, plus tripwires for each startup chunk, `/pro` and the embed loader. |
+| `footprint` | `scripts/bundle-budgets.mjs` over a fresh `npm run build:pro` + `VITE_VARIANT=full vite build` | Startup JS and the deferred App graph, raw and gzip, plus tripwires for each startup chunk, heaviest post-boot lazy chunks (`heavy-chunk`), `/pro` and the embed loader. |
+| `edge` | `scripts/check-edge-function-bundles.mjs` + `esbuild --minify` over all tracked Vercel Edge API functions | Max raw/gzip and p90 Edge bundle bytes across tracked `api/` routes (surfaces functions approaching Vercel's 4 MB Edge ceiling, such as `api/mcp`). Local, deterministic, zero credentials. |
+| `startup` | Headless Chromium Playwright probe against built `dist/dashboard.html` on `desktop` (`1440×900`) and `mobile` (`390×844`) with stubbed `/api/*` | Actual JS bytes (raw & gzip) downloaded during default boot (including post-boot lazy chunks fired on load), eager `/api/*` request count, DOM node count, CLS, and zero-error `boot-health`. Local, deterministic, zero credentials — closes the 24 h DebugBear / 28-day CrUX lag. |
 | `field` | CrUX API, p75 over the trailing 28 days, `phone:` and `desktop:` | LCP, INP, CLS and TTFB for `/dashboard`, `/` and `/pro`. |
 | `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, plus a `coverage` check that fails when a page's latest test is over 48 h old or lacks one of those values. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
+| `data-health` | Public `/api/health?compact=1` snapshot (overrideable via `WM_HEALTH_URL`) | Production cache freshness (`fresh-pct`), warning/critical counts (`unhealthy-keys`), `crit-zero`, `stale-content-zero`, and snapshot freshness `coverage`. Zero credentials. |
+| `ci` | Last 20 completed `Test` workflow runs on `main` via `gh api` | Median (`test-p50`) and `test-p90` wall-clock workflow duration plus `main-pass-pct` and `coverage`. Requires authenticated `gh`. |
 
 ## Caveats
 
@@ -43,10 +51,10 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   checkout, so it needs the same.
 - **field needs `GOOGLE_API_KEY`.** It loads it through `loadEnvFile()`, so in an unlinked
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
-- **field and synthetic are production, not the checkout.** `--compare` shows the same values
-  on both sides and `uphill blame` cannot attribute them. A fix shows in synthetic after the
-  next daily test and takes up to 28 days to show fully in field.
-- **synthetic needs `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
+- **`field`, `synthetic`, `data-health`, and `ci` measure production or CI history, not the checkout.** `--compare` shows the same values on both sides and `uphill blame` cannot attribute them. A fix shows in `synthetic` after the next daily test and takes up to 28 days to show fully in `field`.
+- **`startup` reuses an existing `dist/dashboard.html` when present** (or runs an env-clean `VITE_VARIANT=full` build if missing), executes one pass per viewport in headless Chromium (which exercises the SVG map rather than WebGL with stubbed `/api/*`), and serves as a fast deterministic lab proxy for script-load, DOM-size, and boot-error regressions rather than a substitute for real-user CrUX/DebugBear CLS. Run `footprint` first or rebuild `dist/` after editing `src/` before running `startup`.
+- **`synthetic` needs `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
+- **`ci` needs an authenticated `gh` CLI** (`gh auth status`). `edge`, `startup`, and `data-health` need no secrets.
 - **footprint builds without `SENTRY_AUTH_TOKEN` and `WM_EMIT_SOURCEMAPS`**, as CI does. With
   the token set, the Sentry plugin uploads source maps and adds about 350 bytes to every chunk
   ([local Sentry uploads](../solutions/workflow-issues/local-builds-upload-sentry-source-maps.md)).
@@ -64,8 +72,9 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 1. Before the change, run `npx uphill@0.0.14` from an env-clean worktree and note the
    scores and the top opportunities.
 2. For a bundle change, run `npx uphill@0.0.14 --compare origin/main footprint` on the branch
-   after `git fetch origin`. The "Against origin/main" section lists each size that moved. Only
-   startup chunks are recorded one by one; the App graph, `/pro` and the embed show as totals.
+   after `git fetch origin`. The "Against origin/main" section lists each size that moved. Startup
+   chunks (`initial-chunk`) and the heaviest post-boot lazy chunks (`heavy-chunk`) are recorded one
+   by one; the App graph, `/pro` and the embed show as totals.
 3. After it deploys, re-run `synthetic` the day after the next DebugBear test, and `field`
    over the following weeks.
 4. Accept the new values with `--update` and commit `uphill.baseline.yaml` with the change.

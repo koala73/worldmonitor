@@ -7,7 +7,7 @@ import {
   isPhysicalEnrichmentEligible,
   type PhysicalBadgeVerdict,
 } from '@/services/physical-verdict-badge';
-import { getSourcePanelId } from '@/config/feeds';
+import { getSourcePanelId } from '@/config/feeds-meta';
 import { t } from '@/services/i18n';
 import { isMobileDevice } from '@/utils';
 import { rawHtml, trustedHtml } from '@/utils/dom-utils';

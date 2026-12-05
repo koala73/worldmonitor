@@ -263,14 +263,45 @@ describe('dashboard tab sync App wiring', () => {
   it('starts tab sync before cloud prefs records the sign-in', () => {
     // Tab sync reads which account this browser's tabs came from; cloud
     // prefs overwrites that once it records the new account.
-    // It runs before the handoff starts, not inside the handoff's cloud-prefs
-    // effect, which fires only after the server auth wait.
+    // It starts before the handoff begins, and the handoff's cloud-prefs
+    // callback awaits that preparation before calling cloudPrefsSignIn.
     const handoff = slice('this.pendingPreferenceHandoffGeneration = preferenceHandoffGeneration;', '        });\n');
-    assertOrder(handoff, ['this.startDashboardTabSync(userId);', 'void startAccountAuthHandoff({', 'cloudPrefsSignIn(nextUserId, SITE_VARIANT'], 'sign-in');
+    assertOrder(
+      handoff,
+      [
+        'const tabSyncPrepared = this.startDashboardTabSync(userId);',
+        'void startAccountAuthHandoff({',
+        'await tabSyncPrepared.catch(',
+        'cloudPrefsSignIn(nextUserId, SITE_VARIANT',
+      ],
+      'sign-in',
+    );
     assert.equal(handoff.split('this.startDashboardTabSync(').length, 2, 'tab sync starts once per sign-in');
-    const start = slice('private startDashboardTabSync(userId: string): void {', '\n  }\n');
-    assertOrder(start, ['dropSkippedCloudBlobValues();', 'prepareTabSyncSignIn(', 'setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS);', 'startTabSync('], 'startDashboardTabSync');
-    assertOrder(start, ['if (!willSync) {', 'stopTabSync();', 'setCloudBlobApplyExclusions([]);', 'return;'], 'a browser that will not sync lifts the exclusions');
+    const start = slice('private startDashboardTabSync(userId: string): Promise<void> {', '\n  }\n');
+    assertOrder(
+      start,
+      [
+        'dropSkippedCloudBlobValues();',
+        'startTabSyncForUser({',
+        'setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS)',
+        'setCloudBlobApplyExclusions([])',
+      ],
+      'startDashboardTabSync',
+    );
+    const lazySrc = readSrc('src/services/tab-cloud-sync-lazy.ts');
+    const lazyStartFrom = lazySrc.indexOf('export async function startTabSyncForUser(');
+    assert.notEqual(lazyStartFrom, -1, 'missing startTabSyncForUser in tab-cloud-sync-lazy.ts');
+    const lazyStart = lazySrc.slice(lazyStartFrom, lazySrc.indexOf('\n}\n', lazyStartFrom));
+    assertOrder(
+      lazyStart,
+      ['prepareTabSyncSignIn(', 'options.onSyncReady();', 'mod.startTabSync('],
+      'startTabSyncForUser',
+    );
+    assertOrder(
+      lazyStart,
+      ['if (!willSync) {', 'mod.stopTabSync();', 'options.onSyncDisabledOrStopped();', 'return;'],
+      'a browser that will not sync lifts the exclusions',
+    );
   });
 
   it('files the departing account before cloud prefs signs out and lifts the exclusions', () => {

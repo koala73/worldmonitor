@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 156125
+    "raw": 155972
   },
   "chunks": {
     "agent-ref": {
@@ -43,11 +43,11 @@
       "files": 1
     },
     "main": {
-      "raw": 103283,
+      "raw": 103163,
       "files": 1
     },
     "safe-storage": {
-      "raw": 1275,
+      "raw": 1280,
       "files": 1
     },
     "sensitive-url-params": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 17918,
+      "raw": 17880,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1459108
+      "raw": 1219084
     },
     "chunks": {
       "App": {
-        "raw": 803224,
+        "raw": 748328,
         "files": 1
       },
       "ai-flow-settings": {
@@ -85,7 +85,7 @@
         "files": 1
       },
       "analysis-framework-store": {
-        "raw": 9992,
+        "raw": 9956,
         "files": 1
       },
       "analytics": {
@@ -105,15 +105,11 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 32447,
+        "raw": 32741,
         "files": 1
       },
       "breakpoints": {
         "raw": 135,
-        "files": 1
-      },
-      "checkout": {
-        "raw": 20023,
         "files": 1
       },
       "clerk": {
@@ -121,7 +117,7 @@
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 7708,
+        "raw": 7743,
         "files": 1
       },
       "convex-client": {
@@ -144,20 +140,20 @@
         "raw": 425,
         "files": 1
       },
-      "feeds": {
-        "raw": 191747,
+      "feeds-meta": {
+        "raw": 59533,
         "files": 1
       },
       "geo-convergence-lazy": {
-        "raw": 11871,
+        "raw": 11108,
         "files": 1
       },
       "hydration-handoff": {
-        "raw": 60173,
+        "raw": 31859,
         "files": 1
       },
       "i18n": {
-        "raw": 59277,
+        "raw": 59286,
         "files": 1
       },
       "i18n-url": {
@@ -165,7 +161,7 @@
         "files": 1
       },
       "index": {
-        "raw": 1845,
+        "raw": 2028,
         "files": 1
       },
       "layout-batch": {
@@ -177,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 15274,
+        "raw": 15366,
         "files": 1
       },
       "markets": {
@@ -201,11 +197,11 @@
         "files": 1
       },
       "panels": {
-        "raw": 39625,
+        "raw": 39745,
         "files": 1
       },
       "persistent-cache": {
-        "raw": 3919,
+        "raw": 4047,
         "files": 1
       },
       "pinned-webcams": {
@@ -225,11 +221,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8941,
-        "files": 1
-      },
-      "storage-quota": {
-        "raw": 356,
+        "raw": 8858,
         "files": 1
       },
       "tab-store": {
@@ -246,10 +238,6 @@
       },
       "web-origin": {
         "raw": 157,
-        "files": 1
-      },
-      "webmcp-map-layer-catalog": {
-        "raw": 4200,
         "files": 1
       },
       "widget-store": {

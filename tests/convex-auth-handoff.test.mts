@@ -979,7 +979,7 @@ describe('App account-switch controller', () => {
     assert.match(branch, /getAuthState\(\)\.user\?\.id === userId/);
     assert.match(branch, /resetEntitlementState,/);
     assert.match(branch, /rebindConvexAuthForWatchHandoff,/);
-    assert.match(branch, /cloudPrefsSignIn: \(nextUserId\)/);
+    assert.match(branch, /cloudPrefsSignIn: (?:async )?\(nextUserId\)/);
     assert.match(
       app,
       /else if \(userId === null && _prevUserId !== null\) \{[\s\S]*?invalidateConvexAuthForSignOut\(\);/,

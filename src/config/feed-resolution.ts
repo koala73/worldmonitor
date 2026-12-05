@@ -1,25 +1,18 @@
 import type { Feed } from '@/types';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Panel-driven (not variant-driven) feed resolution.
-//
-// A "variant" (full / tech / finance / commodity / energy / happy) is only a
-// PRESET — the default set of enabled panels. Users freely customize: a `full`
-// user can add the Tech `startups` panel, a `tech` user can add `middleeast`,
-// etc. The data layer must follow the user's ENABLED PANELS, not the variant.
-//
-// Before this module, `loadNews()` iterated the active variant's `FEEDS` map,
-// so any enabled news panel whose category wasn't in that one variant's preset
-// never had its feeds fetched and the panel sat on "Loading..." forever.
-//
-// `mergeCanonicalFeeds` builds the union of every variant's feed map;
-// `resolveNewsCategories` then loads the active preset PLUS whatever extra
-// categories the user's enabled panels require.
-// ─────────────────────────────────────────────────────────────────────────────
+export interface ResolvableFeed {
+  name: string;
+  url?: Feed['url'];
+  dedupKey?: string;
+}
 
-/** Stable dedup key for a feed — handles both single-URL and multi-URL feeds. */
-function feedKey(feed: Feed): string {
-  return typeof feed.url === 'string' ? feed.url : JSON.stringify(feed.url);
+/** Stable dedup key for a feed — handles full Feed (with URL) and URL-free FeedMeta. */
+function feedKey(feed: ResolvableFeed): string {
+  if (feed.dedupKey !== undefined) return `\0d:${feed.dedupKey}`;
+  if (feed.url !== undefined) {
+    return `\0u:${typeof feed.url === 'string' ? feed.url : JSON.stringify(feed.url)}`;
+  }
+  return `\0n:${feed.name}`;
 }
 
 /**
@@ -28,10 +21,10 @@ function feedKey(feed: Feed): string {
  * deduped by URL (first occurrence wins, so earlier maps in the list take
  * precedence for shared keys).
  */
-export function mergeCanonicalFeeds(
-  variantMaps: Array<Record<string, Feed[]>>,
-): Record<string, Feed[]> {
-  const merged: Record<string, Feed[]> = {};
+export function mergeCanonicalFeeds<T extends ResolvableFeed = Feed>(
+  variantMaps: Array<Record<string, T[]>>,
+): Record<string, T[]> {
+  const merged: Record<string, T[]> = {};
   for (const map of variantMaps) {
     for (const [category, feeds] of Object.entries(map)) {
       if (!Array.isArray(feeds)) continue;
@@ -49,9 +42,9 @@ export function mergeCanonicalFeeds(
   return merged;
 }
 
-export interface ResolvedCategory {
+export interface ResolvedCategory<T extends ResolvableFeed = Feed> {
   key: string;
-  feeds: Feed[];
+  feeds: T[];
   /**
    * `true` when the category is NOT part of the active variant's preset — it
    * comes from a user-customized panel. The server digest is built per-variant
@@ -73,12 +66,12 @@ export interface ResolvedCategory {
  *                         cross-variant panels and would fan out RSS fetches
  *                         for every user.
  */
-export function resolveNewsCategories(
-  presetFeeds: Record<string, Feed[]>,
-  canonicalFeeds: Record<string, Feed[]>,
+export function resolveNewsCategories<T extends ResolvableFeed = Feed>(
+  presetFeeds: Record<string, T[]>,
+  canonicalFeeds: Record<string, T[]>,
   enabledPanelKeys: Iterable<string>,
-): ResolvedCategory[] {
-  const resolved: ResolvedCategory[] = [];
+): ResolvedCategory<T>[] {
+  const resolved: ResolvedCategory<T>[] = [];
   const presetKeys = new Set<string>();
 
   for (const [key, feeds] of Object.entries(presetFeeds)) {

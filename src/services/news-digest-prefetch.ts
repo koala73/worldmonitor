@@ -1,5 +1,5 @@
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
-import { publicRpcFetch } from '@/services/public-rpc-fetch';
+import { addPublicSharedRpcMarker } from '@/shared/public-rpc-cache';
 import { SITE_VARIANT } from '@/config/variant';
 import { getCurrentLanguage } from '@/services/i18n';
 
@@ -14,6 +14,8 @@ import { getCurrentLanguage } from '@/services/i18n';
  * the digest then competed with the App chunk for bandwidth.
  */
 
+const UNADOPTED_PRE_HEADER_TIMEOUT_MS = 30_000;
+
 interface PrimedDigest {
   url: string;
   startedAt: number;
@@ -21,9 +23,17 @@ interface PrimedDigest {
   respondedAt: number | null;
   response: Promise<Response>;
   controller: AbortController;
+  preHeaderTimer: ReturnType<typeof setTimeout> | null;
 }
 
 let primed: PrimedDigest | null = null;
+
+function clearPreHeaderTimer(entry: PrimedDigest): void {
+  if (entry.preHeaderTimer !== null) {
+    clearTimeout(entry.preHeaderTimer);
+    entry.preHeaderTimer = null;
+  }
+}
 
 export function newsDigestUrl(variant: string, language: string): string {
   return toApiUrl(`/api/news/v1/list-feed-digest?variant=${variant}&lang=${language}`);
@@ -36,17 +46,58 @@ export function primeNewsDigest(): void {
   if (isDesktopRuntime()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-  const controller = new AbortController();
   // The data loader builds its digest URL from the same call.
   const url = newsDigestUrl(SITE_VARIANT, getCurrentLanguage());
+  let publicUrl: string;
+  try {
+    publicUrl = addPublicSharedRpcMarker(url);
+  } catch {
+    return;
+  }
+
+  const controller = new AbortController();
   const startedAt = performance.now();
-  // The same public, credential-less request the data loader makes.
-  const response = publicRpcFetch(url, { signal: controller.signal });
-  const entry: PrimedDigest = { url, startedAt, respondedAt: null, response, controller };
+  // Same public, credential-less GET as publicRpcFetch, without its 30 s
+  // AbortSignal.timeout: App.init can spend >30 s loading panel chunks before
+  // tryFetchDigest adopts the response, and a timeout firing after headers
+  // arrive aborts the unread body stream so resp.json() throws AbortError
+  // while the loader's own deadline is still unexpired (Sentry WORLDMONITOR-1D5).
+  // Once adopted, the loader's deadline owns the abort; preHeaderTimer only
+  // bounds an unadopted request whose headers never arrive.
+  let response: Promise<Response>;
+  try {
+    response = globalThis.fetch(publicUrl, {
+      method: 'GET',
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  } catch {
+    return;
+  }
+
+  const entry: PrimedDigest = {
+    url,
+    startedAt,
+    respondedAt: null,
+    response,
+    controller,
+    preHeaderTimer: null,
+  };
+  entry.preHeaderTimer = setTimeout(() => {
+    entry.preHeaderTimer = null;
+    if (primed !== entry || entry.respondedAt !== null) return;
+    primed = null;
+    controller.abort();
+  }, UNADOPTED_PRE_HEADER_TIMEOUT_MS);
+
   // A failed request is dropped so the loader fetches afresh instead of
   // adopting a stale rejection (the connection may have recovered). This
   // handler also keeps an unadopted failure from surfacing as unhandled.
-  response.then(() => { entry.respondedAt = performance.now(); }, () => {
+  response.then(() => {
+    clearPreHeaderTimer(entry);
+    entry.respondedAt = performance.now();
+  }, () => {
+    clearPreHeaderTimer(entry);
     if (primed === entry) primed = null;
   });
   primed = entry;
@@ -66,18 +117,20 @@ export function primedNewsDigestBudgetUsedMs(url: string): number {
 /**
  * Hands over the primed digest request once. A request for another variant or
  * language aborts it and returns null, so the caller fetches what it needs.
- * An abort of `signal` aborts the primed request.
+ * An abort of `signal` aborts the primed request with the same reason.
  */
 export function adoptPrimedNewsDigest(url: string, signal: AbortSignal): Promise<Response> | null {
   const current = primed;
   primed = null;
   if (!current) return null;
+  clearPreHeaderTimer(current);
   if (current.url !== url) {
     current.controller.abort();
     return null;
   }
-  if (signal.aborted) current.controller.abort();
-  else signal.addEventListener('abort', () => current.controller.abort(), { once: true });
+  const forwardAbort = () => current.controller.abort(signal.reason);
+  if (signal.aborted) forwardAbort();
+  else signal.addEventListener('abort', forwardAbort, { once: true });
   return current.response;
 }
 
@@ -87,7 +140,9 @@ export function adoptPrimedNewsDigest(url: string, signal: AbortSignal): Promise
  * behind for a subsequent App.init().
  */
 export function cancelPrimedNewsDigest(): void {
-  primed?.controller.abort();
+  if (!primed) return;
+  clearPreHeaderTimer(primed);
+  primed.controller.abort();
   primed = null;
 }
 
