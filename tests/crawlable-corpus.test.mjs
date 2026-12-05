@@ -2095,6 +2095,38 @@ describe('crawlable corpus generator', () => {
     }
   });
 
+  // Release-tag publishes pin the reference date to the tagged commit, so a
+  // tag published days after it was cut is judged by the snapshot it carried
+  // at release time (v2.11.9 failed both Docker publishes on this).
+  it('measures pulse age against SNAPSHOT_FRESHNESS_AS_OF when the workflow pins it', () => {
+    const fixtureRoot = mkdtempSync(join(tmpdir(), 'wm-pulse-as-of-'));
+    try {
+      const snapshotDir = join(fixtureRoot, 'docs', 'snapshots');
+      mkdirSync(snapshotDir, { recursive: true });
+      writeFileSync(
+        join(snapshotDir, 'crawlable-live-pulse-2026-01-12.json'),
+        JSON.stringify({
+          capturedAt: '2026-01-12', countries: [], chokepoints: [], crises: [], signalConvergence: {},
+        }),
+      );
+      const check = (asOf) => execFileSync(
+        process.execPath,
+        [join(repoRoot, 'scripts/check-crawlable-live-pulse.mjs')],
+        { cwd: fixtureRoot, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, SNAPSHOT_FRESHNESS_AS_OF: asOf } },
+      );
+      assert.match(check('2026-01-14'), /Live-pulse snapshot is fresh/);
+      assert.throws(() => check('2026-01-23'), {
+        status: 1,
+        stderr: /2026-01-12\.json is 11 days old \(max 10\) as of 2026-01-23/,
+      });
+      for (const invalid of ['soon', '2026-13-01', '2026-01-14T00:00:00Z']) {
+        assert.throws(() => check(invalid), { status: 1, stderr: /SNAPSHOT_FRESHNESS_AS_OF/ });
+      }
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
   // The refresh cron and the staleness ceiling are one contract. The ceiling
   // was 45 days against a monthly cron, which let pages headed "Approx.
   // 24-hour movement" ship on data up to six weeks old (#7530). Assert the two
@@ -7076,7 +7108,7 @@ describe('live-pulse snapshot injection (#7533)', () => {
   // #7533-allowlist: 2026-02-03 x2 2026-02-30 x2 2026-02-31 x1 2001-02-29 x1 — laterDate unit pin; invalid-calendar CII/chokepoint timestamp and crisis-editorial date fixtures
   // #7533-allowlist: 2026-03-04 x6 2026-03-14 x2 2026-04-09 x1 2026-05-01 x2 — laterDate unit pin; resolveChokepointObservation fallback constants
   // #7533-allowlist: 2026-05-28 x2 — datasetTemporalCoverage pure-function fixture
-  // #7533-allowlist: 2026-01-12 x1 — stale synthetic snapshot for the publishing freshness check
+  // #7533-allowlist: 2026-01-12 x4 2026-01-14 x2 2026-01-23 x2 2026-13-01 x1 — stale synthetic snapshot and SNAPSHOT_FRESHNESS_AS_OF reference dates for the publishing freshness check
   // #7533-allowlist: 2026-06-01 x2 2026-07-28 x3 — synthetic git-commit and sitemap stub dates
   // #7533-allowlist: 2026-08-08 x3 2026-08-09 x4 2026-08-10 x4 2026-08-11 x3 2026-08-12 x3 2026-08-13 x4 — sourcePageLastmod pure-function fixtures
   // #7533-allowlist: 2026-08-29 x5 — STORY_CAPTURED_AT synthetic story clock and static snapshot-path fixtures
