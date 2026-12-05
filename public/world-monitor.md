@@ -93,7 +93,7 @@ Human about page: https://www.worldmonitor.app/docs/about
 - [ai-search.md](https://www.worldmonitor.app/ai-search.md) — citable product facts, coverage counts, and pricing summary
 - [pricing.md](https://www.worldmonitor.app/pricing.md) — published USD plans, quotas, and license boundaries
 - [compare/](https://www.worldmonitor.app/compare/) — side-by-side comparisons with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, IMF PortWatch, and MCP servers
-- [agent/](https://www.worldmonitor.app/agent/) — one-command MCP connector and agent-skills setup for Claude, ChatGPT, Cursor, Codex, and Gemini CLI
+- [agent/](https://www.worldmonitor.app/agent/) — MCP connector setup guidance and one-command agent-skills install for Claude, ChatGPT, Cursor, Codex, and Gemini CLI
 - [agents.md](https://www.worldmonitor.app/agents.md) — how to call MCP, REST, and discovery files
 - [developers.md](https://www.worldmonitor.app/developers.md) — developer portal
 - [api-versioning.md](https://www.worldmonitor.app/api-versioning.md) — REST versioning and deprecation policy

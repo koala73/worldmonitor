@@ -30,7 +30,10 @@ import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { MCP_DOMAIN_SUMMARY, MCP_TAGS, MCP_TOOL_CATEGORIES } from '../api/mcp/domains.ts';
 import { serverCardTools } from '../api/mcp/server-card-tools.ts';
 import { UI_RESOURCE_LIST_RESPONSE } from '../api/mcp/ui/registry.ts';
-import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
+import {
+  FREE_ACCOUNT_CALLS_PER_DAY,
+  FREE_ACCOUNT_REQUESTS_PER_DAY,
+} from '../api/mcp/upgrade-constants.ts';
 import { publishedRankedCountries } from './build-crawlable-corpus.mjs';
 import { commandPaletteCommandCount } from './lib/command-palette-count.mjs';
 import { defaultOnLayerStats } from './lib/default-map-layer-count.mjs';
@@ -645,7 +648,7 @@ for (const path of FREE_TIER_FILES) {
 }
 
 /** The free-account MCP allowance, worded once for every pricing surface (#9144). */
-const FREE_ACCOUNT_MCP_LINE = `${FREE_ACCOUNT_CALLS_PER_DAY} cached-data MCP calls/day with a free account`;
+const FREE_ACCOUNT_MCP_LINE = `${FREE_ACCOUNT_CALLS_PER_DAY} cached-data MCP calls/day across up to ${FREE_ACCOUNT_REQUESTS_PER_DAY} request windows/UTC day with a free account`;
 
 function pricingSummary() {
   const byKey = Object.fromEntries(plans.map((plan) => [plan.planKey, plan]));

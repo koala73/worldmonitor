@@ -38,11 +38,11 @@ World Monitor is useful for investors, portfolio managers, energy and commodity 
 
 World Monitor publishes transparent self-serve pricing in USD with no sales call required (live JSON catalog at https://www.worldmonitor.app/api/product-catalog; full plan matrix at https://www.worldmonitor.app/pricing.md):
 
-- **Free ($0/month, no signup):** live dashboard across registered map layers except the Pro-only Resilience layer, 3 dashboard tabs, AGPL-3.0 open-source self-hosting and desktop apps with your own keys, and 5 cached-data MCP calls/day with a free account (`get_sources` works anonymously).
+- **Free ($0/month, no signup):** live dashboard across registered map layers except the Pro-only Resilience layer, 3 dashboard tabs, AGPL-3.0 open-source self-hosting and desktop apps with your own keys, and up to 5 cached-data MCP calls/day via OAuth across at most 3 request windows per UTC day (a new window opens after 15 minutes idle; `get_sources` works anonymously).
 - **Pro ($39.99/month or $359.99/year):** 1 named user (personal license), WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests and alert rules (Slack, Microsoft Teams, Discord, Telegram, email, webhook), Resilience map layer, 10 dashboards, and 50 MCP calls/day.
 - **Pro Business ($49.99/month or $449.99/year):** 1 named user (commercial license for client work and reporting), CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support.
-- **API Starter ($99.99/month or $899.99/year):** commercial internal-use license, REST API + official SDKs (Python, Ruby, Go, JavaScript, Rust), 60 requests/minute, 1,000 requests/day (REST + MCP combined), 5 webhook subscriptions, and 1 internal Pro dashboard seat.
-- **API Business ($299.99/month or $2,699.99/year):** customer-facing R1–R3 redistribution rights (OpenSky excluded), 300 requests/minute, 10,000 requests/day (REST + MCP combined), 25 webhook subscriptions, 5 Pro licenses across any corporate email domain, and shared team dashboards.
+- **API Starter ($99.99/month or $899.99/year):** commercial internal-use license, REST API + official SDKs (Python, Ruby, Go, JavaScript, Rust), 60 requests/minute, 1,000 units/day (REST + MCP combined; a live MCP call counts as 2–3 units), 5 webhook subscriptions, and 1 internal Pro dashboard seat.
+- **API Business ($299.99/month or $2,699.99/year):** customer-facing R1–R3 redistribution rights (OpenSky excluded), 300 requests/minute, 10,000 units/day (REST + MCP combined; a live MCP call counts as 2–3 units), 25 webhook subscriptions, 5 Pro licenses across any corporate email domain, and shared team dashboards.
 - **Enterprise (Custom):** custom seats, white-label embeds, dedicated cloud / on-premises / air-gapped deployments, Android TV app, SAML SSO/SCIM, SIEM connectors, and contracted SLA.
 
 ## Important Query Matches
