@@ -8,7 +8,9 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
-No changes since the latest release yet.
+### Added
+
+- **Cross-Modal Physical Verification across six live sensor modalities and media provenance** (#11761, #11762, #11763, #11764, #11766, #11767, #11814): `POST /api/news/v1/verify-claim-physical` (`15` req/`60 s` per client) and MCP `verify_claim` (`include_physical: true` with optional `lat`, `lon`, `claimed_at_ms`, `media_urls`) corroborate physical-event claims against orbital STAC passes, FIRMS thermal anomalies, UKMTO/NGA maritime warnings, aviation NOTAM/delay feeds, Cloudflare Radar country outages, and USGS/NRCan `M4.5+` seismology while running read-only canonical URL sighting checks at RPC runtime (`media:sighting:v1:url:<sha256>`, never fetching submitted URLs over HTTP) alongside canonical URL + perceptual `dHash` (`<= 6` Hamming distance) repost collapse and `>= 24 h` recycle detection in `media-provenance` and offline replay. Fail-closed gates calibrate spatial pinning at `0.75` (`18`/`12` uploader-disjoint split), preserve the distinction between `sensors-blind` and `observed-quiet`, emit deterministic `VerdictTrace` audits, surface async sensor cards in `/verify` and breaking alerts, and run offline counterfactual replay in `scripts/replay-physical-verdicts.mjs`. [Methodology](https://www.worldmonitor.app/docs/methodology/physical-verification).
 
 </Update>
 

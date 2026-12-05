@@ -198,7 +198,8 @@
                     "group": "News methodology",
                     "pages": [
                       "methodology/news-digest-and-briefing",
-                      "methodology/news-credibility"
+                      "methodology/news-credibility",
+                      "methodology/physical-verification"
                     ]
                   },
                   {
@@ -855,7 +856,8 @@
                     "group": "新闻方法论",
                     "pages": [
                       "zh/methodology/news-digest-and-briefing",
-                      "zh/methodology/news-credibility"
+                      "zh/methodology/news-credibility",
+                      "zh/methodology/physical-verification"
                     ]
                   },
                   {
