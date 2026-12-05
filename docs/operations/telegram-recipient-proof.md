@@ -32,18 +32,19 @@ TELEGRAM_WEBHOOK_SECRET="$(npx convex env get --deployment "${CONVEX_DEPLOYMENT_
 : "${TELEGRAM_BOT_TOKEN:?Could not read TELEGRAM_BOT_TOKEN from Convex}"
 : "${TELEGRAM_WEBHOOK_SECRET:?Could not read TELEGRAM_WEBHOOK_SECRET from Convex}"
 
-curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-  -H "Content-Type: application/json" \
-  -d "$(jq -nc \
-    --arg url "${CONVEX_SITE_URL%/}/api/telegram-pair-callback" \
-    --arg secret "${TELEGRAM_WEBHOOK_SECRET}" \
-    '{url: $url, secret_token: $secret, allowed_updates: ["message", "callback_query"]}')"
+WEBHOOK_URL="${CONVEX_SITE_URL%/}/api/telegram-pair-callback" \
+TELEGRAM_WEBHOOK_SECRET="${TELEGRAM_WEBHOOK_SECRET}" \
+  jq -nc '{url: env.WEBHOOK_URL, secret_token: env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"]}' \
+  | curl -fsS -X POST \
+      -K <(printf 'url = "https://api.telegram.org/bot%s/setWebhook"\n' "${TELEGRAM_BOT_TOKEN}") \
+      -H "Content-Type: application/json" \
+      --data-binary @-
 ```
 
 Verify with `getWebhookInfo` that `url` matches `${CONVEX_SITE_URL%/}/api/telegram-pair-callback` and `allowed_updates` contains both `"message"` and `"callback_query"`. Note that `getWebhookInfo` does not return or verify `secret_token`, so the live pairing test below is the only check that catches a deployment-to-secret mismatch:
 
 ```bash
-curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq .
+curl -fsS -K <(printf 'url = "https://api.telegram.org/bot%s/getWebhookInfo"\n' "${TELEGRAM_BOT_TOKEN}") | jq .
 ```
 
 ## Deployment and acceptance
