@@ -187,9 +187,27 @@ const CANADA_WILDFIRE_ERROR_CODES = new Set([
   'CWFIS_PRESCRIBED_FAILED',
   'CANADA_WILDFIRE_SOURCES_FAILED',
 ]);
-const WILDFIRE_CANONICAL_LARGE_CAP = 1_000;
 const NAVWARN_SECURITY_RE =
-  /\b(attack|attacked|missile|missiles|drone|drones|uav|usv|mine|mines|mined|mining|hostile|military|hazardous|hazard|prohibited|restricted|closure|closed|closure\s+area|live\s+fire|gunnery|piracy|hijack|seized|explosion|struck|torpedo|suspicious\s+approach|marad|ukmto)\b/i;
+  /\b(attack|attacked|missile|missiles|drone|drones|uav|usv|naval\s+mines?|sea\s+mines?|drifting\s+mines?|floating\s+mines?|mined|mine\s+danger|hostile|live\s+fire|gunnery|firing\s+exercise|weapons?\s+firing|piracy|pirate|hijack|hijacked|seized|seizure|boarded|explosion|struck|torpedo|suspicious\s+approach|armed\s+robbery|marad|ukmto|military\s+operations?|combat\s+operations?|war\s+risk)\b/i;
+
+const CLOSURE_OR_STOP_ALERT_RE =
+  /\b(closure|closed|ground\s+stop|runway\s+closed|airspace\s+closed|notam|tfr|suspended|halted|shutdown)\b/i;
+
+function isClosureOrGroundStopAlert(alert: AirportDelayAlert): boolean {
+  const dt = String(alert.delayType ?? '');
+  if (
+    dt === 'FLIGHT_DELAY_TYPE_CLOSURE' ||
+    dt === 'FLIGHT_DELAY_TYPE_GROUND_STOP' ||
+    dt === 'DELAY_TYPE_CLOSURE' ||
+    dt === 'DELAY_TYPE_GROUND_STOP'
+  ) {
+    return true;
+  }
+  const isMajorOrSevere =
+    alert.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ||
+    alert.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR';
+  return isMajorOrSevere && CLOSURE_OR_STOP_ALERT_RE.test(alert.reason ?? '');
+}
 
 export interface SensorAdapterContext {
   readonly spacetime: ResolvedSpacetime;
@@ -270,7 +288,9 @@ function checkRollingWindowCoverage(
   effectiveCoverageStartMs?: number,
   hasExplicitClaimedAt = true,
   maxLiveLagMs = LIVE_OBSERVATION_LAG_MS,
-): { readonly ok: true; readonly observedAtMs: number } | { readonly ok: false; readonly observation: SensorObservation } {
+):
+  | { readonly ok: true; readonly observedAtMs: number; readonly windowDescription: string }
+  | { readonly ok: false; readonly observation: SensorObservation } {
   if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
     return {
       ok: false,
@@ -339,9 +359,20 @@ function checkRollingWindowCoverage(
     };
   }
 
+  const fullWindowCovered =
+    spacetime.windowStartMs >= coverageStart &&
+    (spacetime.windowEndMs <= nowMs
+      ? fetchedAt >= spacetime.windowEndMs
+      : fetchedAt >= nowMs - maxLiveLagMs);
+
   return {
     ok: true,
-    observedAtMs: Math.min(fetchedAt, spacetime.windowEndMs),
+    observedAtMs: fullWindowCovered
+      ? Math.min(fetchedAt, spacetime.windowEndMs)
+      : Math.min(fetchedAt, coreEnd),
+    windowDescription: fullWindowCovered
+      ? 'during claimed window'
+      : 'during checked core event window (-6h/+2h around claim time)',
   };
 }
 
@@ -483,18 +514,10 @@ function matchThermalDetections(
   return matched;
 }
 
-function isThermalTruncationSafe(firesData: FiresSnapshot, activeWildfireKey: string): boolean {
+function isThermalTruncationSafe(firesData: FiresSnapshot): boolean {
   const detections = Array.isArray(firesData.fireDetections) ? firesData.fireDetections : [];
   const totalCount = firesData.pagination?.totalCount;
-  if (typeof totalCount !== 'number' || !Number.isFinite(totalCount) || totalCount <= detections.length) {
-    return true;
-  }
-  if (detections.length === 0) return false;
-  return (
-    activeWildfireKey === WILDFIRE_CANONICAL_KEY &&
-    detections.length >= WILDFIRE_CANONICAL_LARGE_CAP &&
-    detections.some((det) => det.source !== 'cwfis' && det.confidence === 'FIRE_CONFIDENCE_LOW')
-  );
+  return typeof totalCount !== 'number' || !Number.isFinite(totalCount) || totalCount <= detections.length;
 }
 
 async function queryThermalAdapter(
@@ -502,9 +525,10 @@ async function queryThermalAdapter(
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
   const { spacetime, resolution, nowMs, anchorMs, hasExplicitClaimedAt } = ctx;
-  const [bootstrapRead, bootstrapMetaRead, thermalRead, thermalMetaRead] = await Promise.all([
+  const [bootstrapRead, bootstrapMetaRead, canonicalMetaRead, thermalRead, thermalMetaRead] = await Promise.all([
     readCache(WILDFIRE_BOOTSTRAP_KEY, true),
     readCache(WILDFIRE_BOOTSTRAP_META_KEY, true),
+    readCache(WILDFIRE_META_KEY, true),
     readCache(THERMAL_ESCALATION_KEY, true),
     readCache(THERMAL_ESCALATION_META_KEY, true),
   ]);
@@ -516,6 +540,10 @@ async function queryThermalAdapter(
   let detections = Array.isArray(firesData?.fireDetections) ? (firesData.fireDetections as ExtendedFireDetection[]) : [];
   let matchedFires = matchThermalDetections(detections, spacetime);
 
+  const bootstrapFetchedAt =
+    extractTimestampMs(firesData?.fetchedAt) ||
+    extractSeedMetaFetchedAt(bootstrapMetaRead.status === 'hit' ? bootstrapMetaRead.value : null);
+  const bootstrapStale = bootstrapFetchedAt <= 0 || nowMs - bootstrapFetchedAt > FEED_STALE_MS;
   const bootstrapTotalCount = firesData?.pagination?.totalCount;
   const bootstrapTruncated =
     typeof bootstrapTotalCount === 'number' &&
@@ -524,13 +552,11 @@ async function queryThermalAdapter(
   const needsCanonicalFallback =
     !firesData ||
     !Array.isArray(firesData.fireDetections) ||
+    bootstrapStale ||
     (matchedFires.length === 0 && bootstrapTruncated);
 
   if (needsCanonicalFallback) {
-    const [canonicalRead, canonicalMetaRead] = await Promise.all([
-      readCache(WILDFIRE_CANONICAL_KEY, true),
-      readCache(WILDFIRE_META_KEY, true),
-    ]);
+    const canonicalRead = await readCache(WILDFIRE_CANONICAL_KEY, true);
     if (canonicalRead.status === 'hit' || canonicalRead.status === 'error' || !firesData) {
       firesRead = canonicalRead;
       metaRead = canonicalMetaRead;
@@ -563,10 +589,18 @@ async function queryThermalAdapter(
     extractTimestampMs(thermalData?.fetchedAt) ||
     extractSeedMetaFetchedAt(thermalMetaRead.status === 'hit' ? thermalMetaRead.value : null);
   const thermalFresh = thermalFetchedAt > 0 && nowMs - thermalFetchedAt <= FEED_STALE_MS;
+  const escalationUsable = Boolean(
+    thermalRead.status === 'hit' &&
+      thermalData &&
+      Array.isArray(thermalData.clusters) &&
+      thermalData.dataAvailable !== false &&
+      thermalFresh,
+  );
 
   const clusterRadiusKm = Math.max(spacetime.radiusKm, 50);
-  const clusters: readonly ThermalEscalationCluster[] =
-    thermalFresh && Array.isArray(thermalData?.clusters) ? thermalData.clusters : [];
+  const clusters: readonly ThermalEscalationCluster[] = escalationUsable
+    ? (thermalData!.clusters as readonly ThermalEscalationCluster[])
+    : [];
   const matchedClusters: Array<{ id: string; distanceKm: number; observedAtMs: number; zScore: number }> = [];
   for (const cl of clusters) {
     if (!cl || !cl.centroid) continue;
@@ -595,31 +629,26 @@ async function queryThermalAdapter(
     metaRead.status === 'hit'
       ? (metaRead.value as { fetchedAt?: unknown; sourceState?: unknown; errorCode?: unknown } | null)
       : null;
-  const metaSourceState = typeof metaValue?.sourceState === 'string' ? metaValue.sourceState : undefined;
-  const metaErrorCode = typeof metaValue?.errorCode === 'string' ? metaValue.errorCode : undefined;
+  const canonicalMetaValue =
+    canonicalMetaRead.status === 'hit'
+      ? (canonicalMetaRead.value as { fetchedAt?: unknown; sourceState?: unknown; errorCode?: unknown } | null)
+      : null;
   const isCanadaTarget = resolution.countryCode === 'CA';
-  const canadaOnlyDegraded =
-    metaSourceState !== undefined &&
-    metaSourceState !== 'ok' &&
-    metaErrorCode !== undefined &&
-    CANADA_WILDFIRE_ERROR_CODES.has(metaErrorCode);
-  const nonCanadaDegraded =
-    metaSourceState !== undefined &&
-    metaSourceState !== 'ok' &&
-    (!canadaOnlyDegraded || isCanadaTarget);
+  const healthMetaCandidates =
+    activeWildfireKey === WILDFIRE_CANONICAL_KEY ? [canonicalMetaValue] : [metaValue, canonicalMetaValue];
+  const nonCanadaDegraded = healthMetaCandidates.some((candidate) => {
+    const sourceState = typeof candidate?.sourceState === 'string' ? candidate.sourceState : undefined;
+    if (sourceState === undefined || sourceState === 'ok') return false;
+    const errorCode = typeof candidate?.errorCode === 'string' ? candidate.errorCode : undefined;
+    const canadaOnly = errorCode !== undefined && CANADA_WILDFIRE_ERROR_CODES.has(errorCode);
+    return !canadaOnly || isCanadaTarget;
+  });
 
   const partialFirms =
     firesData?._firmsPartial === true ||
     (firesData?._firmsState !== undefined && firesData._firmsState !== 'ok') ||
     (typeof firesData?._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
     nonCanadaDegraded;
-  const escalationUsable = Boolean(
-    thermalRead.status === 'hit' &&
-      thermalData &&
-      Array.isArray(thermalData.clusters) &&
-      thermalData.dataAvailable !== false &&
-      thermalFresh,
-  );
   const thermalSourceDegraded = partialFirms || firesRead.status === 'error' || !escalationUsable;
 
   if (matchedFires.length > 0 || matchedClusters.length > 0) {
@@ -725,11 +754,11 @@ async function queryThermalAdapter(
   }
 
   const totalCount = firesData.pagination?.totalCount;
-  if (!isThermalTruncationSafe(firesData, activeWildfireKey)) {
+  if (!isThermalTruncationSafe(firesData)) {
     return {
       modality: 'thermal',
       state: 'blind',
-      summary: `NASA FIRMS snapshot stored ${firesData.fireDetections.length} of ${totalCount} detections and may have omitted lower-FRP hotspots.`,
+      summary: `NASA FIRMS snapshot stored ${firesData.fireDetections.length} of ${totalCount} detections and may have omitted hotspots.`,
       sourceKey: activeWildfireKey,
       evidenceIds: [],
       reasonCode: 'thermal_detections_truncated',
@@ -754,7 +783,7 @@ async function queryThermalAdapter(
   return {
     modality: 'thermal',
     state: 'quiet',
-    summary: `No NASA FIRMS hotspot or thermal escalation detected within ${spacetime.radiusKm} km during claimed window.`,
+    summary: `No NASA FIRMS hotspot or thermal escalation detected within ${spacetime.radiusKm} km ${cov.windowDescription}.`,
     observedAtMs: cov.observedAtMs,
     sourceKey: activeWildfireKey,
     evidenceIds: [],
@@ -1104,6 +1133,7 @@ async function queryAviationAdapter(
     (needsIntl && (!intlValid || hasFailedIntlHub));
 
   const isAirspaceClaim = resolution.claimCategory === 'airspace_closure';
+  const requiresClosureEvidence = isAirspaceClaim && resolution.isExplicitClosureClaim === true;
   const allAlerts = [...faaAlerts, ...intlAlerts];
   const disruptionEvidence: string[] = [];
   const disruptionDetails: string[] = [];
@@ -1128,10 +1158,11 @@ async function queryAviationAdapter(
       return true;
     });
     const severeAlert = isAirspaceClaim
-      ? matchingAlerts.find(
-          (a) =>
-            a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ||
-            a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
+      ? matchingAlerts.find((a) =>
+          requiresClosureEvidence
+            ? isClosureOrGroundStopAlert(a)
+            : a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ||
+              a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
         )
       : undefined;
 
@@ -1158,7 +1189,7 @@ async function queryAviationAdapter(
       (a) =>
         a.severity === 'FLIGHT_DELAY_SEVERITY_MINOR' ||
         a.severity === 'FLIGHT_DELAY_SEVERITY_MODERATE' ||
-        (!isAirspaceClaim &&
+        ((!isAirspaceClaim || (requiresClosureEvidence && !isClosureOrGroundStopAlert(a))) &&
           (a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ||
             a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR')),
     );
@@ -1272,8 +1303,9 @@ function isWithinUkmtoRegionalBox(lat: number, lon: number): boolean {
 }
 
 function isWithinUkmtoMaritimeWater(lat: number, lon: number): boolean {
-  // Zone 1: Red Sea corridor (northern Gulf of Suez/Aqaba, central Red Sea, southern Bab el-Mandeb)
+  // Zone 1: Suez Canal corridor, Gulf of Suez/Aqaba, central Red Sea, southern Bab el-Mandeb
   if (
+    (lat >= 29.8 && lat <= 31.3 && lon >= 32.15 && lon <= 32.7) ||
     (lat >= 27.0 && lat <= 30.2 && lon >= 32.2 && lon <= 35.0) ||
     (lat >= 18.5 && lat < 27.0 && lon >= 35.2 && lon <= 39.5) ||
     (lat >= 12.5 && lat < 18.5 && lon >= 38.2 && lon <= 43.6)
@@ -1452,7 +1484,7 @@ async function queryMaritimeAdapter(
   return {
     modality: 'maritime',
     state: 'quiet',
-    summary: `UKMTO snapshot active inside AOR with no matching incident within ${Math.round(searchRadiusKm)} km.`,
+    summary: `UKMTO snapshot active inside AOR with no matching incident within ${Math.round(searchRadiusKm)} km ${cov.windowDescription}.`,
     observedAtMs: cov.observedAtMs,
     sourceKey: MARITIME_UKMTO_KEY,
     evidenceIds: [],
@@ -1465,6 +1497,17 @@ async function queryOutageAdapter(
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
   const { spacetime, resolution, nowMs, anchorMs } = ctx;
+  if (resolution.isPowerGridClaim) {
+    return {
+      modality: 'outage',
+      state: 'blind',
+      summary: 'Electrical power grid outages are not monitored by Cloudflare Radar / internet BGP telemetry.',
+      sourceKey: OUTAGE_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'outage_power_grid_not_monitored',
+    };
+  }
+
   const [outageRead, metaRead] = await Promise.all([
     readCache(OUTAGE_SEED_KEY, true),
     readCache(OUTAGE_META_KEY, true),
@@ -1561,17 +1604,6 @@ async function queryOutageAdapter(
     };
   }
 
-  if (resolution.isPowerGridClaim) {
-    return {
-      modality: 'outage',
-      state: 'blind',
-      summary: 'Electrical power grid outages are not monitored by Cloudflare Radar / internet BGP telemetry.',
-      sourceKey: OUTAGE_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'outage_power_grid_not_monitored',
-    };
-  }
-
   if (!resolution.isCountryScoped) {
     return {
       modality: 'outage',
@@ -1606,7 +1638,7 @@ async function queryOutageAdapter(
   return {
     modality: 'outage',
     state: 'quiet',
-    summary: `Cloudflare Radar / infrastructure outage feed is current with no matching outage in ${targetIso2} during window.`,
+    summary: `Cloudflare Radar / infrastructure outage feed is current with no matching outage in ${targetIso2} ${cov.windowDescription}.`,
     observedAtMs: cov.observedAtMs,
     sourceKey: OUTAGE_SEED_KEY,
     evidenceIds: [],
@@ -1619,6 +1651,21 @@ async function querySeismicAdapter(
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
   const { spacetime, resolution, nowMs } = ctx;
+  if (
+    resolution.claimCategory === 'seismic_event' &&
+    typeof resolution.claimedMagnitude === 'number' &&
+    resolution.claimedMagnitude < 4.5
+  ) {
+    return {
+      modality: 'seismic',
+      state: 'blind',
+      summary: `Claimed M${resolution.claimedMagnitude} earthquake falls below the M4.5+ seismic catalog threshold.`,
+      sourceKey: SEISMIC_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'seismic_below_catalog_magnitude_floor',
+    };
+  }
+
   const [seismicRead, metaRead] = await Promise.all([
     readCache(SEISMIC_SEED_KEY, true),
     readCache(SEISMIC_META_KEY, true),
@@ -1700,16 +1747,15 @@ async function querySeismicAdapter(
 
   if (
     resolution.claimCategory === 'seismic_event' &&
-    typeof resolution.claimedMagnitude === 'number' &&
-    resolution.claimedMagnitude < 4.5
+    resolution.claimedMagnitude == null
   ) {
     return {
       modality: 'seismic',
       state: 'blind',
-      summary: `Claimed M${resolution.claimedMagnitude} earthquake falls below the M4.5+ seismic catalog threshold.`,
+      summary: 'Claimed earthquake specifies no magnitude; absence of an M4.5+ catalog event cannot confirm no smaller tremor occurred.',
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: [],
-      reasonCode: 'seismic_below_catalog_magnitude_floor',
+      reasonCode: 'seismic_magnitude_unspecified_below_floor',
     };
   }
 
@@ -1743,7 +1789,7 @@ async function querySeismicAdapter(
   return {
     modality: 'seismic',
     state: 'quiet',
-    summary: `Seismic catalog current with no M4.5+ event within ${Math.round(searchRadiusKm)} km during window.`,
+    summary: `Seismic catalog current with no M4.5+ event within ${Math.round(searchRadiusKm)} km ${cov.windowDescription}.`,
     observedAtMs: cov.observedAtMs,
     sourceKey: SEISMIC_SEED_KEY,
     evidenceIds: [],

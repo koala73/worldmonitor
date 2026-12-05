@@ -432,7 +432,8 @@ export async function runEndToEndAdversarialReplay() {
         nowMs: T0,
         readCache: makeFrozenCache({
           'wildfire:fires-bootstrap:v1': { fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } },
-          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 60_000, sourceState: 'degraded', errorCode: 'BC_WILDFIRE_SOURCE_FAILED' },
+          'seed-meta:wildfire:fires-bootstrap': { fetchedAt: T0 - 60_000 },
+          'seed-meta:wildfire:fires': { fetchedAt: T0 - 60_000, sourceState: 'degraded', errorCode: 'BC_WILDFIRE_SOURCE_FAILED' },
           'thermal:escalation:v1': { fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true },
         }),
       },
@@ -561,9 +562,21 @@ export async function runEndToEndAdversarialReplay() {
     },
   ];
 
+  const defaultFrozenLoadNotams = async () => ({
+    data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: [] },
+    unavailable: false,
+  });
+
   const cases = [];
   for (const scenario of scenarios) {
-    const res = await runVerifyClaimPhysical(scenario.input, scenario.deps);
+    const scenarioDeps = {
+      ...scenario.deps,
+      sensorDeps: {
+        loadNotams: defaultFrozenLoadNotams,
+        ...(scenario.deps.sensorDeps ?? {}),
+      },
+    };
+    const res = await runVerifyClaimPhysical(scenario.input, scenarioDeps);
     const passed = Boolean(scenario.assertCase(res));
     cases.push({
       id: scenario.id,

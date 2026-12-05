@@ -367,7 +367,7 @@ describe('breaking-news physical corroboration badges (#11766)', () => {
     }
   });
 
-  it('rejects general non-physical alerts and quantizes claimedAtMs into 5-minute buckets for cache sharing', async () => {
+  it('rejects general non-physical alerts and preserves exact claimedAtMs while coalescing identical alerts', async () => {
     expect(
       isPhysicalEnrichmentEligible({
         headline: 'Transit workers labor strike enters fifth day',
@@ -405,36 +405,36 @@ describe('breaking-news physical corroboration badges (#11766)', () => {
       ),
     );
 
-    const bucketBase = Date.UTC(2026, 10, 10, 12, 0, 0);
+    const exactClaimMs = Date.UTC(2026, 10, 10, 12, 4, 59);
     emitAlert({
-      id: 'bucket-1',
+      id: 'exact-1',
       headline: 'Refinery fire near Abadan',
       lat: 30.35,
       lon: 48.28,
-      timestamp: new Date(bucketBase + 15_000),
+      timestamp: new Date(exactClaimMs),
     });
     await vi.waitFor(() => {
       expect(
-        document.querySelector('[data-alert-id="bucket-1"] .physical-corroboration-badge')?.textContent,
+        document.querySelector('[data-alert-id="exact-1"] .physical-corroboration-badge')?.textContent,
       ).toBe('Observed Quiet');
     });
 
     emitAlert({
-      id: 'bucket-2',
+      id: 'exact-2',
       headline: 'Refinery fire near Abadan',
       lat: 30.35,
       lon: 48.28,
-      timestamp: new Date(bucketBase + 120_000),
+      timestamp: new Date(exactClaimMs),
     });
     await vi.waitFor(() => {
       expect(
-        document.querySelector('[data-alert-id="bucket-2"] .physical-corroboration-badge')?.textContent,
+        document.querySelector('[data-alert-id="exact-2"] .physical-corroboration-badge')?.textContent,
       ).toBe('Observed Quiet');
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const reqInit = fetchMock.mock.calls[0]?.[1] as { body?: string } | undefined;
     const reqBody = JSON.parse(String(reqInit?.body ?? '{}')) as { claimedAtMs?: number };
-    expect(reqBody.claimedAtMs).toBe(bucketBase);
+    expect(reqBody.claimedAtMs).toBe(exactClaimMs);
   });
 });

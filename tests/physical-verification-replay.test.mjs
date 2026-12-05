@@ -168,7 +168,9 @@ test('counterfactual replay CLI outputs valid JSON on baseline and exits non-zer
 
 test('end-to-end adversarial replay executes all 10 frozen-Redis pipeline scenarios offline', async () => {
   const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
   globalThis.fetch = async () => {
+    fetchCalls += 1;
     throw new Error('End-to-end adversarial replay must run with zero live network fetches');
   };
   try {
@@ -177,6 +179,7 @@ test('end-to-end adversarial replay executes all 10 frozen-Redis pipeline scenar
     assert.equal(e2e.total, 10);
     assert.equal(e2e.passed, 10);
     assert.equal(e2e.failed, 0);
+    assert.equal(fetchCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }

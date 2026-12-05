@@ -82,6 +82,7 @@ interface CatalogEntry {
   readonly label: string;
   readonly aliases: readonly string[];
   readonly aliasMatchers: readonly CompiledPhrase[];
+  readonly cityAliasMatcher: CompiledPhrase | null;
   readonly lat: number;
   readonly lon: number;
   readonly countryCode: string | null;
@@ -108,6 +109,7 @@ export interface SpacetimeResolution {
   readonly isCountryScoped?: boolean;
   readonly claimedMagnitude?: number | null;
   readonly isPowerGridClaim?: boolean;
+  readonly isExplicitClosureClaim?: boolean;
   readonly abstentionReason: string | null;
 }
 
@@ -136,9 +138,9 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 
 export function extractClaimedMagnitude(claim: string, category: ClaimCategory): number | null {
   const explicitMag =
-    /\bmagnitude\s+(\d+(?:\.\d+)?)\b/i.exec(claim) ??
+    /\b(?:magnitude|mag\.?)(?:\s*[-:]\s*|\s+)(\d+(?:\.\d+)?)\b/i.exec(claim) ??
     /\b(\d+(?:\.\d+)?)\s*-?\s*magnitude\b/i.exec(claim);
-  const shortMag = category === 'seismic_event' ? /\bM\s?(\d(?:\.\d+)?)\b/i.exec(claim) : null;
+  const shortMag = category === 'seismic_event' ? /\bM(?:\s*-\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(claim) : null;
   const raw = explicitMag?.[1] ?? shortMag?.[1];
   if (!raw) return null;
   const parsed = Number.parseFloat(raw);
@@ -151,7 +153,18 @@ export function detectPowerGridClaim(claim: string): boolean {
       claim,
     );
   if (!hasPowerTerms) return false;
-  return !/\b(internet|bgp|telecom|telecommunications|fiber|fibre|cable|connectivity)\b/i.test(claim);
+  return !/\b(internet|bgp|telecom|telecommunications|fiber|fibre|connectivity|(?:subsea|undersea|submarine|internet|telecom|telecommunications|fiber|fibre|network|data|communications)\s+cables?)\b/i.test(
+    claim,
+  );
+}
+
+export function detectExplicitAirspaceClosureClaim(claim: string, category: ClaimCategory): boolean {
+  return (
+    category === 'airspace_closure' &&
+    /\b(notam|tfr|closed|closure|closes|closing|ground\s+stop|grounded|halted|suspended|restricted|restriction|shutdown|blocked)\b/i.test(
+      claim,
+    )
+  );
 }
 
 export function defaultRadiusKm(category: ClaimCategory): number {
@@ -262,6 +275,7 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       label: site.name,
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
+      cityAliasMatcher: null,
       lat: site.lat,
       lon: site.lon,
       countryCode: site.countryCode,
@@ -282,6 +296,7 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       label: cp.displayName,
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
+      cityAliasMatcher: null,
       lat: cp.lat,
       lon: cp.lon,
       countryCode: null,
@@ -296,12 +311,15 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
   }
 
   for (const airport of MONITORED_AIRPORTS) {
-    const rawNames = [airport.name, `${airport.city} airport`];
-    const aliases = [...new Set(rawNames.map(normalizeMatchText).filter((name) => name.length >= 4))];
+    const aliases = [...new Set([normalizeMatchText(airport.name)].filter((name) => name.length >= 4))];
+    const normalizedCityAirport = airport.city.trim()
+      ? normalizeMatchText(`${airport.city} airport`)
+      : '';
     entries.push({
       label: `${airport.name} (${airport.iata})`,
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
+      cityAliasMatcher: normalizedCityAirport.length >= 4 ? compilePhrase(normalizedCityAirport) : null,
       lat: airport.lat,
       lon: airport.lon,
       countryCode: null,
@@ -442,12 +460,12 @@ function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: re
   const normalizedClaim = normalizeMatchText(claim);
   const aviationContext = hasAviationContext(claim, category);
 
-  const matches: CatalogMatch[] = [];
+  const matches: Array<CatalogMatch & { readonly isCityOnlyAirport: boolean }> = [];
   for (const entry of catalog) {
-    let bestLen = 0;
+    let specificLen = 0;
     for (const matcher of entry.aliasMatchers) {
-      if (matcher.regex.test(normalizedClaim) && matcher.length > bestLen) {
-        bestLen = matcher.length;
+      if (matcher.regex.test(normalizedClaim) && matcher.length > specificLen) {
+        specificLen = matcher.length;
       }
     }
     if (
@@ -455,22 +473,35 @@ function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: re
       entry.iataMatchers &&
       matchesCompiledIata(claim, entry.iataMatchers, aviationContext)
     ) {
-      if (bestLen < entry.iata.length) {
-        bestLen = entry.iata.length;
+      if (specificLen < entry.iata.length) {
+        specificLen = entry.iata.length;
       }
     }
     if (entry.icao && entry.icaoRegex?.test(claim)) {
-      if (bestLen < entry.icao.length) {
-        bestLen = entry.icao.length;
+      if (specificLen < entry.icao.length) {
+        specificLen = entry.icao.length;
       }
     }
-    if (bestLen > 0) {
-      matches.push({ entry, matchedLength: bestLen });
+    if (specificLen > 0) {
+      matches.push({ entry, matchedLength: specificLen, isCityOnlyAirport: false });
+      continue;
+    }
+    if (entry.cityAliasMatcher?.regex.test(normalizedClaim)) {
+      matches.push({ entry, matchedLength: entry.cityAliasMatcher.length, isCityOnlyAirport: true });
     }
   }
 
-  matches.sort((a, b) => b.matchedLength - a.matchedLength || a.entry.label.localeCompare(b.entry.label));
-  return matches;
+  const hasSpecificAirport = matches.some((m) => m.entry.iata !== null && !m.isCityOnlyAirport);
+  const filtered = hasSpecificAirport ? matches.filter((m) => !m.isCityOnlyAirport) : matches;
+
+  filtered.sort(
+    (a, b) =>
+      Number(b.entry.iata !== null && !b.isCityOnlyAirport) -
+        Number(a.entry.iata !== null && !a.isCityOnlyAirport) ||
+      b.matchedLength - a.matchedLength ||
+      a.entry.label.localeCompare(b.entry.label),
+  );
+  return filtered.map(({ entry, matchedLength }) => ({ entry, matchedLength }));
 }
 
 function cleanCandidatePhrase(raw: string): string {
@@ -601,6 +632,7 @@ export async function resolveClaimSpacetime(
   const watchedSites = deps.watchedSites ?? defaultWatchedSites();
   const claimedMagnitude = extractClaimedMagnitude(input.claim, claimCategory);
   const isPowerGridClaim = detectPowerGridClaim(input.claim);
+  const isExplicitClosureClaim = detectExplicitAirspaceClosureClaim(input.claim, claimCategory);
 
   // Priority 1: Explicit valid coordinates supplied by caller.
   if (
@@ -640,6 +672,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: null,
     };
   }
@@ -660,6 +693,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: 'claim_not_physically_observable',
     };
   }
@@ -717,6 +751,7 @@ export async function resolveClaimSpacetime(
         isCountryScoped: false,
         claimedMagnitude,
         isPowerGridClaim,
+        isExplicitClosureClaim,
         abstentionReason: null,
       };
     }
@@ -742,6 +777,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: 'ambiguous_multiple_locations',
     };
   }
@@ -760,6 +796,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: 'location_unresolved',
     };
   }
@@ -777,6 +814,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: abstentionReason ?? 'location_unresolved',
     };
   }
@@ -805,6 +843,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: 'ambiguous_geocoder_candidates',
     };
   }
@@ -832,6 +871,7 @@ export async function resolveClaimSpacetime(
       isCountryScoped: false,
       claimedMagnitude,
       isPowerGridClaim,
+      isExplicitClosureClaim,
       abstentionReason: 'coarse_region_below_pin_threshold',
     };
   }
@@ -867,6 +907,7 @@ export async function resolveClaimSpacetime(
     isCountryScoped: Boolean(coarseAllowed && isCoarsePlace),
     claimedMagnitude,
     isPowerGridClaim,
+    isExplicitClosureClaim,
     abstentionReason: null,
   };
 }

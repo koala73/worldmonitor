@@ -321,11 +321,10 @@ export async function fetchBreakingPhysicalVerdict(
   const explicitCoords = hasExplicitAlertCoords(alert);
   const lat = explicitCoords ? alert.lat : undefined;
   const lon = explicitCoords ? alert.lon : undefined;
-  const BADGE_TIME_BUCKET_MS = 300_000;
   const rawTimeMs = alert.timestamp instanceof Date ? alert.timestamp.getTime() : undefined;
   const claimedAtMs =
     rawTimeMs !== undefined && isSupportedClaimedAtMs(rawTimeMs)
-      ? Math.floor(rawTimeMs / BADGE_TIME_BUCKET_MS) * BADGE_TIME_BUCKET_MS
+      ? Math.trunc(rawTimeMs)
       : undefined;
 
   const cacheKey = JSON.stringify({

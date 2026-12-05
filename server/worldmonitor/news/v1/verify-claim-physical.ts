@@ -42,7 +42,7 @@ import { queryPhysicalSensors, type PhysicalSensorsDeps } from './_physical-sens
 
 export const MAX_PHYSICAL_MEDIA_URLS = 5;
 export const MAX_MEDIA_URL_LENGTH = 2048;
-export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v1:';
+export const PHYSICAL_VERDICT_CACHE_KEY_PREFIX = 'physical:verdict:v2:';
 export const PHYSICAL_VERDICT_CACHE_TTL_SECONDS = 300;
 const PHYSICAL_VERDICT_CACHE_WRITE_BUDGET_MS = 250;
 const MIN_CLAIMED_AT_MS = Date.UTC(2000, 0, 1);

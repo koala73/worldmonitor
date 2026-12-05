@@ -705,7 +705,10 @@ describe('Hardened classification and category corroboration gates', () => {
   it('classifies seismic_event cleanly and rejects non-kinetic strikes, cyberattacks, bare attack/hit, and idiomatic fire claims', () => {
     assert.equal(classifyClaimCategory('M6.2 earthquake hits central Taiwan'), 'seismic_event');
     assert.equal(classifyClaimCategory('Magnitude 5.8 tremor felt near Athens'), 'seismic_event');
+    assert.equal(classifyClaimCategory('Magnitude-3.8 earthquake hits northern Tehran'), 'seismic_event');
     assert.equal(classifyClaimCategory('Dockworkers labor strike halts operations'), 'general');
+    assert.equal(classifyClaimCategory('Dockworkers go on strike at Rotterdam harbor'), 'general');
+    assert.equal(classifyClaimCategory('Trade summit held near Rotterdam harbor'), 'general');
     assert.equal(classifyClaimCategory('Prisoners begin hunger strike over conditions'), 'general');
     assert.equal(classifyClaimCategory('Transit workers go on strike in Berlin'), 'general');
     assert.equal(classifyClaimCategory('Cyberattack disrupts municipal web portal'), 'general');
@@ -717,6 +720,7 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Missile strike hits fuel depot near Bandar Abbas'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('Refinery fire reported at Abadan'), 'fire_industrial');
     assert.equal(classifyClaimCategory('Oil tanker attacked near Bab el-Mandeb'), 'maritime_incident');
+    assert.equal(classifyClaimCategory('Tanker strike near Strait of Hormuz'), 'maritime_incident');
     assert.equal(classifyClaimCategory('NOTAM airspace closure closes Beirut airport runway'), 'airspace_closure');
     assert.equal(classifyClaimCategory('Major internet outage across Tehran'), 'infra_outage');
   });

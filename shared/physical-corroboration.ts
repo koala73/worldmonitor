@@ -94,13 +94,15 @@ const AIRSPACE_SUBJECT_RE =
   /\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield)\b/i;
 const AIRSPACE_ACTION_RE =
   /\b(notam|ground stop|tfr|closed|closure|closes|closing|grounded|halted|suspended|diverted|restricted|restriction|shutdown|blocked|delays?|delayed|cancelled|canceled|disrupted|disruption)\b/i;
-const MARITIME_INCIDENT_RE =
+const MARITIME_SUBJECT_RE =
   /\b(tanker|tankers|vessel|vessels|ship|ships|shipping|ukmto|maritime|strait|hormuz|bab el-?mandeb|suez|malacca|bosporus|bosphorus|harbour|harbor|cargo|frigate|navy|naval|red sea)\b/i;
+const MARITIME_ACTION_RE =
+  /\b(ukmto|incident|incidents|attack|attacked|attacks|strike|strikes|struck|hit|hits|missile|missiles|drone|drones|torpedo|mine|mined|mining|piracy|hijack|hijacked|seized|seizure|boarded|boarding|collision|collided|grounded|grounding|aground|sunk|sinking|sank|capsize|capsized|explosion|explosions|blast|fire|fires|burning|blaze|distress|mayday|blockade|blockaded|closed|closure|disruption|disrupted|halted|suspended|harassed|intercepted|fired\s+upon|shelled|damaged|leak|spill|suspicious\s+approach)\b/i;
 const INFRA_OUTAGE_RE =
   /\b(internet|outage|outages|blackout|blackouts|telecom|telecommunications|fiber|fibre|submarine cable|undersea cable|bgp|connectivity|power outage|power grid|grid failure|grid outage)\b/i;
 const SEISMIC_EVENT_RE =
   /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
-const SEISMIC_MAGNITUDE_RE = /\b(?:magnitude\s+\d+(?:\.\d+)?|m[2-9]\.\d)\b/i;
+const SEISMIC_MAGNITUDE_RE = /\b(?:magnitude(?:\s*[-:]\s*|\s+)\d+(?:\.\d+)?|m[2-9]\.\d)\b/i;
 const KINETIC_STRONG_RE =
   /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombing|bombed|bombardment|shelling|shelled|artillery|explosion|explosions|detonation|blast|blasts|torpedo|ballistic)\b/i;
 const KINETIC_DRONE_RE =
@@ -122,7 +124,9 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
   if (AIRSPACE_SUBJECT_RE.test(claim) && AIRSPACE_ACTION_RE.test(claim)) {
     return 'airspace_closure';
   }
-  if (MARITIME_INCIDENT_RE.test(claim)) {
+  const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
+  const maritimeCleaned = strikeCleaned.replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ');
+  if (MARITIME_SUBJECT_RE.test(claim) && MARITIME_ACTION_RE.test(maritimeCleaned)) {
     return 'maritime_incident';
   }
   if (INFRA_OUTAGE_RE.test(claim)) {
@@ -131,7 +135,6 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
   if (SEISMIC_EVENT_RE.test(claim) || SEISMIC_MAGNITUDE_RE.test(claim)) {
     return 'seismic_event';
   }
-  const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
   if (
     KINETIC_STRONG_RE.test(claim) ||
     KINETIC_DRONE_RE.test(claim) ||
