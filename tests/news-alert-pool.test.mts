@@ -224,12 +224,23 @@ it('retains fresh beyond-cap wire items in alertOverflowItems without expanding 
     url: 'https://news.google.com/rss/search?q=site%3Areuters.com%20energy&hl=en-US&gl=US&ceid=US:en',
     lang: 'en',
   };
-  const burstXml = `<rss><channel>${Array.from({ length: ITEMS_PER_FEED + ALERT_OVERFLOW_MAX_PER_FEED + 10 }, (_, i) =>
-    `<item><title>Energy dispatch ${i} hits refinery</title>`
-    + `<link>https://news.google.com/rss/articles/story-${i}</link>`
-    + `<pubDate>${new Date(now - (i + 1) * 60_000).toUTCString()}</pubDate>`
-    + '<source url="https://www.reuters.com">Reuters</source></item>',
-  ).join('')}</channel></rss>`;
+  const burstXml = `<rss><channel>${[
+    ...Array.from({ length: ITEMS_PER_FEED }, (_, i) =>
+      `<item><title>Energy top ${i} hits refinery</title>`
+      + `<link>https://news.google.com/rss/articles/top-${i}</link>`
+      + `<pubDate>${new Date(now - (i + 1) * 60_000).toUTCString()}</pubDate>`
+      + '<source url="https://www.reuters.com">Reuters</source></item>'),
+    // A rejected beyond-cap opinion entry must not consume overflow capacity on non-full variants.
+    `<item><title>Opinion: Why crude margins stay volatile</title>`
+      + `<link>https://news.google.com/rss/articles/op-0</link>`
+      + `<pubDate>${new Date(now - (ITEMS_PER_FEED + 1) * 60_000).toUTCString()}</pubDate>`
+      + '<source url="https://www.reuters.com">Reuters</source></item>',
+    ...Array.from({ length: ALERT_OVERFLOW_MAX_PER_FEED + 5 }, (_, i) =>
+      `<item><title>Energy dispatch ${i} hits refinery</title>`
+      + `<link>https://news.google.com/rss/articles/story-${i}</link>`
+      + `<pubDate>${new Date(now - (ITEMS_PER_FEED + i + 2) * 60_000).toUTCString()}</pubDate>`
+      + '<source url="https://www.reuters.com">Reuters</source></item>'),
+  ].join('')}</channel></rss>`;
   const energyParsed = parseRssXml(burstXml, reutersEnergy, 'energy');
   assert.ok(energyParsed);
   assert.equal(energyParsed.items.length, ITEMS_PER_FEED);

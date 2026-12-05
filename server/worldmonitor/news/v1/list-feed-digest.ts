@@ -1586,11 +1586,7 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems
-    ? COUNTRY_ITEMS_PER_FEED
-    : retainAlertOverflow
-      ? Math.min(COUNTRY_ITEMS_PER_FEED, ITEMS_PER_FEED + ALERT_OVERFLOW_MAX_PER_FEED)
-      : ITEMS_PER_FEED;
+  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
   for (const [index, block] of matches.slice(0, parseLimit).entries()) {
