@@ -271,10 +271,6 @@ describe('SVG map missing-countries warning', () => {
   const missingCountryWarnings = (warn: { mock: { calls: unknown[][] } }): unknown[][] =>
     warn.mock.calls.filter(([message]: unknown[]) => String(message).includes('Base layer missing countries'));
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('stays quiet when the map renders again before the world topology arrives', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const map = createMap();
