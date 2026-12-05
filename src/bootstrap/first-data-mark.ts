@@ -29,7 +29,7 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
-function inViewport(element: Element): boolean {
+export function inViewport(element: Element): boolean {
   const rect = element.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return false;
   const height = window.innerHeight || document.documentElement.clientHeight;
@@ -43,11 +43,11 @@ function showsData(element: Element | null | undefined): element is Element {
 
 /**
  * Call right after real data was written. The candidate is checked again in
- * the next frame, before it paints: content that a later write, a lock or the
- * App's layout replaced by then never reached the screen, so it does not
- * count and leaves the measurement to the next candidate. The time recorded
- * is just after that frame, so a debounced or batched write is measured when
- * it reaches the screen, not when it was queued.
+ * the next frame and once more after that frame paints: content that a later
+ * write, a lock or the App's layout replaced in between never reached the
+ * screen, so it does not count and leaves the measurement to the next
+ * candidate. The time recorded is just after the paint, so a debounced or
+ * batched write is measured when it reaches the screen, not when it was queued.
  */
 export function reportFirstData(source: string, candidate: Element | FirstDataCandidate | null | undefined): void {
   if (reported || !candidate || typeof window === 'undefined' || typeof performance === 'undefined') return;
@@ -55,10 +55,13 @@ export function reportFirstData(source: string, candidate: Element | FirstDataCa
   if (!showsData(current())) return;
   requestAnimationFrame(() => {
     if (reported || !showsData(current())) return;
-    reported = true;
-    // Hidden before this frame means the data never painted while visible.
-    if (performance.now() >= firstHiddenAt) return;
+    const frameAt = performance.now();
+    // A timer queued from a frame callback runs after that frame paints.
     setTimeout(() => {
+      if (reported || !showsData(current())) return;
+      reported = true;
+      // Hidden before the frame means the data never painted while visible.
+      if (frameAt >= firstHiddenAt) return;
       const at = performance.now();
       try {
         performance.mark(FIRST_DATA_MARK, { startTime: at, detail: { source } });
@@ -68,6 +71,11 @@ export function reportFirstData(source: string, candidate: Element | FirstDataCa
       reportFirstDataRum(Math.round(at), source);
     }, 0);
   });
+}
+
+/** Whether the page has already recorded its first data, so callers can skip picking a candidate. */
+export function isFirstDataReported(): boolean {
+  return reported;
 }
 
 export function resetFirstDataForTesting(): void {

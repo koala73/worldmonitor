@@ -125,6 +125,19 @@ describe('NewsPanel first data', () => {
     expect(rum).toHaveBeenCalledWith(expect.any(Number), 'live-news');
   });
 
+  it('reports a visible headline when the first one is scrolled out of view', () => {
+    const above = { ...ON_SCREEN, top: -400, bottom: -300 } as DOMRect;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      return this.dataset.newsTitle === 'Scrolled past' ? above : ON_SCREEN;
+    });
+    const news = mountNews();
+    (news.panel as unknown as { renderFlat(items: NewsItem[]): void })
+      .renderFlat([item('Scrolled past'), item('Port approach closes after grounding')]);
+    settle();
+
+    expect(rum).toHaveBeenCalledWith(expect.any(Number), 'live-news');
+  });
+
   it('does not report a list made only of render-error cards', () => {
     const news = mountNews();
     vi.spyOn(NewsPanel.prototype as unknown as { renderClusterHtml(): string }, 'renderClusterHtml')

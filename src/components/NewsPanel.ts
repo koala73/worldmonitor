@@ -1,3 +1,4 @@
+import { inViewport } from '@/bootstrap/first-data-mark';
 import { Panel } from './Panel';
 import { WindowedList } from './VirtualList';
 import type { NewsItem, ClusteredEvent, DeviationLevel, RelatedAsset, RelatedAssetContext } from '@/types';
@@ -718,7 +719,7 @@ export class NewsPanel extends Panel {
 
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
       this.revealSearchItem();
-      this.reportDataPainted(this.firstRenderedNewsItem());
+      this.reportDataPainted(() => this.firstVisibleNewsItem());
     });
   }
 
@@ -805,7 +806,7 @@ export class NewsPanel extends Panel {
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
       this.revealSearchItem();
-      this.reportDataPainted(this.firstRenderedNewsItem());
+      this.reportDataPainted(() => this.firstVisibleNewsItem());
     } else {
       // Direct render for small lists
       const html = prepared
@@ -813,7 +814,7 @@ export class NewsPanel extends Panel {
         .join('');
       this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
         this.revealSearchItem();
-        this.reportDataPainted(this.firstRenderedNewsItem());
+        this.reportDataPainted(() => this.firstVisibleNewsItem());
       });
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
@@ -835,9 +836,21 @@ export class NewsPanel extends Panel {
       });
   }
 
-  /** The first headline that rendered; render-error cards are not data. */
-  private firstRenderedNewsItem(): Element | null {
-    return this.content.querySelector('.item:not(.item-render-error)');
+  /**
+   * The first headline that rendered and is on screen: a panel that kept its
+   * scroll position can have its first rows above the viewport. Render-error
+   * cards are not data.
+   */
+  private firstVisibleNewsItem(): Element | null {
+    const region = this.content.getBoundingClientRect();
+    for (const row of this.content.querySelectorAll('.item:not(.item-render-error)')) {
+      const rect = row.getBoundingClientRect();
+      // Rows run top to bottom: once one starts below the panel's scroll
+      // region, none after it is visible.
+      if (rect.top >= region.bottom) return null;
+      if (rect.bottom > region.top && inViewport(row)) return row;
+    }
+    return null;
   }
 
   private renderClusterHtmlSafely(
