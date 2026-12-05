@@ -210,7 +210,12 @@ async function fetchCommodityQuotes() {
         continue;
       }
       if (parsed) {
-        quotes.push(parsed);
+        const meta = commodityConfig.commodities.find(c => c.symbol === symbol);
+        quotes.push({
+          ...parsed,
+          name: meta?.name || parsed.name || symbol,
+          display: meta?.display || parsed.display || symbol,
+        });
         covered.add(symbol);
         console.log(`  [Yahoo] ${symbol}: $${parsed.price} (${parsed.change > 0 ? '+' : ''}${parsed.change}%)`);
       } else {

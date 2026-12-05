@@ -87,6 +87,11 @@ export interface AppContext {
   allNews: NewsItem[];
   newsByCategory: Record<string, NewsItem[]>;
   latestMarkets: MarketData[];
+  latestMarketsUpdatedAt?: number;
+  latestCommodities?: MarketData[];
+  latestCommoditiesUpdatedAt?: number;
+  latestCrypto?: MarketData[];
+  latestCryptoUpdatedAt?: number;
   latestPredictions: import('@/services/prediction').PredictionMarket[];
   latestTechEvents: Array<{ id: string; title: string; location: string; startDate: string; [key: string]: unknown }>;
   latestClusters: ClusteredEvent[];
