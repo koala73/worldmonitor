@@ -6,6 +6,7 @@
  * one. The cadence is kept and no promotion code ever rides on the change.
  */
 import { convexTest } from "convex-test";
+import { APIError } from "dodopayments";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
@@ -344,9 +345,13 @@ describe("switch action", () => {
 
     const t2 = await setup();
     previewChangePlan.mockRejectedValueOnce(
-      Object.assign(
-        new Error("409 A pending plan change already exists for this subscription. Please wait for the current payment to complete."),
-        { status: 409 },
+      APIError.generate(
+        409,
+        {
+          message: "A pending plan change already exists for this subscription. Please wait for the current payment to complete.",
+        },
+        undefined,
+        new Headers(),
       ),
     );
     await expect(run(t2, { confirm: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);

@@ -14,9 +14,11 @@ import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import {
   PLAN_CHANGE_CONFIRM_WORST_CASE_MS,
+  PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS,
   isPendingPlanChangeConflict,
   selectPlanChangeCandidate,
 } from "../payments/billing";
+import { handleSubscriptionPlanChanged } from "../payments/subscriptionHelpers";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -845,6 +847,53 @@ describe("switch action", () => {
       });
       expect(relayRes.status).toBe(502);
       expect(await relayRes.json()).toEqual({ error: "DODO_PLAN_CHANGE_ERROR" });
+    });
+
+    test("an expired local claim stops blocking previews and confirms", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS,
+      }));
+      previewChangePlan.mockResolvedValue(discountedPreview());
+      await expect(run(t, { confirm: false })).resolves.toMatchObject({ kind: "preview", toPlanKey: "pro_annual" });
+      expect(previewChangePlan).toHaveBeenCalledTimes(1);
+    });
+
+    test("a guarded confirm whose pre-change preview recheck hits Dodo 409 releases the claim and throws UPGRADE_IN_PROGRESS", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+      previewChangePlan.mockRejectedValueOnce(dodoConflict());
+
+      await expect(
+        run(t, { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: "USD" }),
+      ).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+      expect(changePlan).not.toHaveBeenCalled();
+      expect(await claims(t)).toEqual([]);
+    });
+
+    test("handleSubscriptionPlanChanged clears the upgrade claim when planKey changes, and preserves it on same-plan replay", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      const baseWebhook = {
+        subscription_id: "sub_pm_1",
+        customer: { customer_id: "cus_1", email: "user@example.test", name: "Test User" },
+        status: "active",
+        previous_billing_date: new Date(DURING).toISOString(),
+        next_billing_date: new Date(DURING + 365 * DAY_MS).toISOString(),
+      };
+      // Same-plan replay must not clear a live claim.
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: PRO_MONTHLY }, DURING + 10));
+      expect(await claims(t)).toHaveLength(1);
+
+      // Moving to the new product clears the claim immediately.
+      const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      expect(await claims(t)).toEqual([]);
     });
   });
 });
