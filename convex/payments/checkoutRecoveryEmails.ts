@@ -247,6 +247,7 @@ async function paymentGate(
   userId: string,
   episodeAt: number,
   step: RecoveryStep,
+  chosenPlanKey: string,
 ): Promise<PaymentGateResult> {
   const events = await ctx.db
     .query("paymentEvents")
@@ -288,7 +289,15 @@ async function paymentGate(
       if (marker?.action === "customer_notified") return { skip: "stuck_payment_notified" };
     }
   }
-  return { skip: null, authFailure: isAuthFailurePayment(payments[0]) };
+  // Keep suppression broad (above), but classify the failure copy only from
+  // charges belonging to the episode and plan this email describes.
+  const episodeEndAt = episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS + PAYMENT_CLOCK_SKEW_MS;
+  const latestEpisodePayment = payments.find(
+    (payment) =>
+      payment.occurredAt <= episodeEndAt &&
+      (payment.planKey === undefined || payment.planKey === chosenPlanKey),
+  );
+  return { skip: null, authFailure: isAuthFailurePayment(latestEpisodePayment) };
 }
 
 async function hasPaidAccess(ctx: QueryCtx | MutationCtx, userId: string, now: number): Promise<boolean> {
@@ -403,7 +412,7 @@ async function evaluateRecovery(
   if (!chosen) return skip("unsupported_product");
   const offered = step === "d2" ? annualPlanFor(chosen) : chosen;
 
-  const payment = await paymentGate(ctx, userId, episodeAt, step);
+  const payment = await paymentGate(ctx, userId, episodeAt, step, chosen.planKey);
   if (payment.skip) return skip(payment.skip);
   if (await hasPaidAccess(ctx, userId, now)) return skip("entitled");
 
@@ -693,6 +702,7 @@ const payloadValidator = v.object({
   html: v.string(),
   text: v.string(),
   unsubscribeUrl: v.union(v.string(), v.null()),
+  authFailure: v.optional(v.boolean()),
 });
 type StoredPayload = {
   to: string;
@@ -700,6 +710,7 @@ type StoredPayload = {
   html: string;
   text: string;
   unsubscribeUrl: string | null;
+  authFailure?: boolean;
 };
 
 /** The send's view of one claimed step, re-read from live state. */
@@ -734,8 +745,15 @@ export const storeCheckoutRecoveryPayload = internalMutation({
     if (claim.payload) {
       // A claim stored while the owner notice existed also carries planName,
       // price and ctaUrl. Nothing reads them; hand back only the email.
-      const { to, subject, html, text, unsubscribeUrl } = claim.payload;
-      return { to, subject, html, text, unsubscribeUrl };
+      const { to, subject, html, text, unsubscribeUrl, authFailure } = claim.payload;
+      return {
+        to,
+        subject,
+        html,
+        text,
+        unsubscribeUrl,
+        ...(authFailure !== undefined ? { authFailure } : {}),
+      };
     }
     await ctx.db.patch(claim._id, { payload: args.payload, productId: args.productId });
     return args.payload;
@@ -871,7 +889,14 @@ export const sendCheckoutRecoveryEmail = internalAction({
     const payload = await ctx.runMutation(internal.payments.checkoutRecoveryEmails.storeCheckoutRecoveryPayload, {
       ...args,
       productId: ready.productId,
-      payload: { to: ready.email, subject: built.subject, html: built.html, text: built.text, unsubscribeUrl },
+      payload: {
+        to: ready.email,
+        subject: built.subject,
+        html: built.html,
+        text: built.text,
+        unsubscribeUrl,
+        authFailure: ready.authFailure,
+      },
     });
     if (!payload) return drop("no_claim");
     // An earlier attempt's email, addressed to an address the account has
@@ -927,7 +952,7 @@ export const sendCheckoutRecoveryEmail = internalAction({
         event: "checkout_recovery_sent",
         ...args,
         planKey: ready.offeredPlanKey,
-        authFailure: ready.authFailure,
+        authFailure: payload.authFailure ?? ready.authFailure,
       }),
     );
     return { sent: true };

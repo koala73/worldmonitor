@@ -154,7 +154,13 @@ async function seedSession(
 async function seedPayment(
   t: T,
   status: "succeeded" | "failed" | "processing" | "requires_customer_action" | "cancelled",
-  overrides: Partial<{ userId: string; occurredAt: number; dodoPaymentId: string; rawPayload: Record<string, unknown> }> = {},
+  overrides: Partial<{
+    userId: string;
+    occurredAt: number;
+    dodoPaymentId: string;
+    planKey: string;
+    rawPayload: Record<string, unknown>;
+  }> = {},
 ) {
   await t.run(async (ctx) => {
     await ctx.db.insert("paymentEvents", {
@@ -164,7 +170,7 @@ async function seedPayment(
       amount: 3999,
       currency: "USD",
       status,
-      planKey: "pro_monthly",
+      planKey: overrides.planKey ?? "pro_monthly",
       rawPayload: overrides.rawPayload ?? {},
       occurredAt: overrides.occurredAt ?? Date.now(),
     });
@@ -2021,6 +2027,109 @@ describe("3DS authentication failure recovery", () => {
     expect(sends).toHaveLength(1);
     expect(sends[0]!.subject).toContain("not finished");
     expect(sends[0]!.html).not.toContain("Apple Pay");
+  });
+
+  test("an AUTHENTICATION_FAILURE after the episode's 24-hour window does not alter D2 copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+    // Buyer starts a new checkout on another plan after the original 24h episode
+    // and fails 3DS; quiet period passes before D2 scans.
+    const laterAt = episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS + 30 * MINUTE_MS;
+    await seedSession(t, { occurredAt: laterAt, productId: PRO_BUSINESS_MONTHLY });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_after_episode",
+      occurredAt: laterAt + MINUTE_MS,
+      planKey: "pro_business_monthly",
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+    vi.setSystemTime(laterAt + CHECKOUT_RECOVERY_D1_DELAY_MS + 10 * MINUTE_MS);
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.subject).toContain("Pro Annual");
+    expect(sends[1]!.html).not.toContain("bank verification");
+    expect(sends[1]!.html).not.toContain("Apple Pay");
+  });
+
+  test("an AUTHENTICATION_FAILURE on a different plan earlier in the same episode does not taint the newer chosen plan", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - 3 * HOUR_MS, productId: PRO_MONTHLY });
+    await seedPayment(t, "failed", {
+      dodoPaymentId: "pay_monthly_3ds",
+      occurredAt: Date.now() - 2 * HOUR_MS - 50 * MINUTE_MS,
+      planKey: "pro_monthly",
+      rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+    });
+    // Buyer switches to Pro Annual and leaves without submitting a charge.
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.subject).toContain("Pro Annual");
+    expect(sends[0]!.subject).toContain("not finished");
+    expect(sends[0]!.html).not.toContain("Apple Pay");
+  });
+
+  test("retrying a stored 3DS claim logs the stored authFailure variant even after a later non-3DS decline", async () => {
+    let attempt = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempt += 1;
+      if (attempt === 1) return new Response("upstream error", { status: 500 });
+      return new Response(JSON.stringify({ id: "re_retry_ok" }), { status: 200 });
+    });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const t = convexTest(schema, modules);
+      await seedAbandonedCheckout(t);
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_auth_initial",
+        occurredAt: Date.now() - 40 * MINUTE_MS,
+        rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+      });
+
+      // Attempt 1 stores the 3DS payload and fails with HTTP 500, leaving the claim open.
+      await runScan(t);
+      expect(resendSends(fetchMock)).toHaveLength(1);
+      const afterFirst = await ledgerRows(t);
+      expect(afterFirst).toHaveLength(1);
+      expect(afterFirst[0]).toMatchObject({ status: "claimed" });
+      expect(afterFirst[0]?.payload?.authFailure).toBe(true);
+
+      // A later non-3DS decline flips live ready.authFailure to false,
+      // while the stored claim payload still carries the 3DS copy.
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_decline_later",
+        occurredAt: Date.now() + 5 * MINUTE_MS,
+        rawPayload: { error_code: "CARD_DECLINED" },
+      });
+
+      vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+      await runScan(t);
+
+      const sends = resendSends(fetchMock);
+      expect(sends).toHaveLength(2);
+      expect(sends[1]!.subject).toContain("bank verification");
+      expect(sends[1]!.html).toContain("Apple Pay, Google Pay, or a different card");
+
+      const sentLogs = logSpy.mock.calls
+        .map((call) => {
+          try {
+            return JSON.parse(String(call[0])) as Record<string, unknown>;
+          } catch {
+            return null;
+          }
+        })
+        .filter((entry): entry is Record<string, unknown> => entry?.event === "checkout_recovery_sent");
+      expect(sentLogs).toHaveLength(1);
+      expect(sentLogs[0]!.authFailure).toBe(true);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
 
