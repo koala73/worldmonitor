@@ -1433,7 +1433,7 @@
     {
       "url": "https://armedconflicts.org/",
       "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
+      "ownerType": "competitor",
       "timesCited": 2,
       "promptIds": [
         "t11"
@@ -1456,7 +1456,7 @@
     {
       "url": "https://armedconflicts.org/how-many-wars-right-now.html",
       "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
+      "ownerType": "competitor",
       "timesCited": 2,
       "promptIds": [
         "t19"
@@ -3031,22 +3031,6 @@
       ]
     },
     {
-      "url": "https://acleddata.com/api/acled/%60**",
-      "domain": "acleddata.com",
-      "ownerType": "competitor",
-      "timesCited": 1,
-      "promptIds": [
-        "t08"
-      ],
-      "missedPromptIds": [
-        "t08"
-      ],
-      "wmCitedAlongsideCount": 0,
-      "competitorsInAnswers": [
-        "ACLED"
-      ]
-    },
-    {
       "url": "https://acleddata.com/api/acled/read",
       "domain": "acleddata.com",
       "ownerType": "competitor",
@@ -3223,7 +3207,7 @@
     {
       "url": "https://armedconflicts.org/acled-vs-ucdp-vs-cfr.html",
       "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
+      "ownerType": "competitor",
       "timesCited": 1,
       "promptIds": [
         "t03"
@@ -5236,45 +5220,6 @@
       ]
     },
     {
-      "url": "https://armedconflicts.org/",
-      "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
-      "timesCited": 2,
-      "promptIds": [
-        "t11"
-      ],
-      "missedPromptIds": [
-        "t11"
-      ],
-      "wmCitedAlongsideCount": 1,
-      "competitorsInAnswers": [
-        "ACLED",
-        "ArmedConflicts.org",
-        "CFR Global Conflict Tracker",
-        "DeepStateMap",
-        "ICG CrisisWatch",
-        "ISW",
-        "Liveuamap",
-        "UCDP"
-      ]
-    },
-    {
-      "url": "https://armedconflicts.org/how-many-wars-right-now.html",
-      "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
-      "timesCited": 2,
-      "promptIds": [
-        "t19"
-      ],
-      "missedPromptIds": [
-        "t19"
-      ],
-      "wmCitedAlongsideCount": 0,
-      "competitorsInAnswers": [
-        "UCDP"
-      ]
-    },
-    {
       "url": "https://avddemocracy.substack.com/p/avdd-strait-of-hormuz-sitrep-40b",
       "domain": "avddemocracy.substack.com",
       "ownerType": "community",
@@ -6412,25 +6357,6 @@
       "wmCitedAlongsideCount": 0,
       "competitorsInAnswers": [
         "ADS-B Exchange"
-      ]
-    },
-    {
-      "url": "https://armedconflicts.org/acled-vs-ucdp-vs-cfr.html",
-      "domain": "armedconflicts.org",
-      "ownerType": "editorial_or_other",
-      "timesCited": 1,
-      "promptIds": [
-        "t03"
-      ],
-      "missedPromptIds": [
-        "t03"
-      ],
-      "wmCitedAlongsideCount": 1,
-      "competitorsInAnswers": [
-        "ACLED",
-        "GDELT",
-        "Liveuamap",
-        "UCDP"
       ]
     },
     {

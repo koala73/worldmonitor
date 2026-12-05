@@ -106,7 +106,7 @@ const EXTRA_KNOWN_BRANDS = Object.freeze([
   { name: 'ConflictZone.io', aliases: ['conflictzone.io'] },
   { name: 'GeoConfirmed', aliases: ['geoconfirmed.org'] },
   { name: 'ArgosAtlas', aliases: ['argosatlas.com'] },
-  { name: 'ArmedConflicts.org', aliases: ['armedconflicts.org'], isEditorial: true },
+  { name: 'ArmedConflicts.org', aliases: ['armedconflicts.org'] },
 ]);
 
 const COMMUNITY_HOSTS = new Set([
@@ -260,10 +260,15 @@ export function normalizeUrl(rawUrl) {
   }
 }
 
-function extractInlineUrls(text) {
+export function extractInlineUrls(text) {
   if (typeof text !== 'string' || !text) return [];
-  const matches = text.match(/https?:\/\/[^\s"'<>)\]]+/g) ?? [];
-  return [...new Set(matches.map(normalizeUrl).filter(Boolean))];
+  const matches = text.match(/https?:\/\/[^\s"'<>)\]`]+/g) ?? [];
+  return [...new Set(
+    matches
+      .map((raw) => raw.replace(/(?:[*~_]|%60|[`'\"),.;:!?])+$/g, ''))
+      .map(normalizeUrl)
+      .filter(Boolean),
+  )];
 }
 
 function hostnameOf(url) {
@@ -400,6 +405,7 @@ export function extractClaudeCliStreamTrace(jsonlText) {
   const retrievedSeen = new Set();
   let text = '';
   let stopReason = 'end_turn';
+  let sawResult = false;
 
   for (const rawLine of String(jsonlText ?? '').split('\n')) {
     const line = rawLine.trim();
@@ -433,12 +439,14 @@ export function extractClaudeCliStreamTrace(jsonlText) {
         }
       }
     } else if (obj.type === 'result') {
+      sawResult = true;
       if (typeof obj.result === 'string') text = obj.result;
       if (obj.is_error || (typeof obj.subtype === 'string' && obj.subtype !== 'success')) {
         stopReason = obj.subtype || 'error';
       }
     }
   }
+  if (!sawResult) stopReason = 'missing_result';
 
   const citedUrls = extractInlineUrls(text);
   return {

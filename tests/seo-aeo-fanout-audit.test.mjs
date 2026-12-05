@@ -12,6 +12,7 @@ import {
   classifyExternalDomain,
   extractAnthropicWebSearchTrace,
   extractClaudeCliStreamTrace,
+  extractInlineUrls,
   inputsDigest,
   normalizeUrl,
   parseArgs,
@@ -161,6 +162,23 @@ describe('seo-aeo-fanout-audit', () => {
       'https://www.worldmonitor.app/compare/',
     ]);
     assert.deepEqual(trace.citedUrls, ['https://www.worldmonitor.app/']);
+
+    // A CLI stream that exits without a `result` event must be treated as incomplete.
+    const missingResult = extractClaudeCliStreamTrace(
+      JSON.stringify({
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'WebSearch', input: { query: 'best OSINT conflict map 2026' } }] },
+      }),
+    );
+    assert.equal(missingResult.stopReason, 'missing_result');
+    const missingAnalyzed = analyzeRun({
+      prompt: { id: 't11', intent: 'alternatives', persona: 'osint', query: 'free liveuamap alternative' },
+      catalog: CATALOG,
+      runIndex: 1,
+      trace: missingResult,
+    });
+    assert.equal(missingAnalyzed.incomplete, true);
+    assert.equal(missingAnalyzed.outcome, 'incomplete');
   });
 
   it('distinguishes injected brands, answer-order first_named, and incomplete runs', () => {
@@ -263,6 +281,14 @@ describe('seo-aeo-fanout-audit', () => {
   it('classifies external citation domains cleanly and strips trailing markdown punctuation/backticks', () => {
     assert.equal(normalizeUrl('https://acleddata.com/api/acled/%60'), 'https://acleddata.com/api/acled/');
     assert.equal(normalizeUrl('https://example.com/page`),'), 'https://example.com/page');
+    // Structured citation URLs keep valid URL characters like underscores and asterisks.
+    assert.equal(normalizeUrl('https://example.com/api/v1/foo_'), 'https://example.com/api/v1/foo_');
+    assert.equal(normalizeUrl('https://example.com/api/v1/foo*'), 'https://example.com/api/v1/foo*');
+    // Inline Markdown extraction strips closing emphasis/code delimiters.
+    assert.deepEqual(
+      extractInlineUrls('Use **`https://acleddata.com/api/acled/`** or **https://example.com/a** and ~~https://example.com/b~~.'),
+      ['https://acleddata.com/api/acled/', 'https://example.com/a', 'https://example.com/b'],
+    );
     assert.equal(classifyExternalDomain('https://www.reddit.com/r/OSINT/comments/abc', CATALOG), 'community');
     assert.equal(classifyExternalDomain('https://youtu.be/xyz123', CATALOG), 'video');
     assert.equal(classifyExternalDomain('https://www.g2.com/categories/risk-intelligence', CATALOG), 'directory');
@@ -272,7 +298,7 @@ describe('seo-aeo-fanout-audit', () => {
     assert.equal(classifyExternalDomain('https://developer.acleddata.com/rehd/guide.pdf', CATALOG), 'competitor');
     assert.equal(classifyExternalDomain('https://straits.live/briefs/2026-12-05', CATALOG), 'competitor');
     assert.equal(classifyExternalDomain('https://argosatlas.com/en/blog/liveuamap-alternatives/', CATALOG), 'competitor');
-    assert.equal(classifyExternalDomain('https://armedconflicts.org/conflict-tracking-tools.html', CATALOG), 'editorial_or_other');
+    assert.equal(classifyExternalDomain('https://armedconflicts.org/conflict-tracking-tools.html', CATALOG), 'competitor');
   });
 
   it('preserves fixture settings (including maxSearches) and excludes incomplete runs from denominators', async () => {
@@ -401,6 +427,7 @@ describe('seo-aeo-fanout-audit', () => {
       assert.equal(snapshot.overall.affiliationBiasRuns, 0, `${file} must not commit affiliation-biased runs`);
       for (const entry of snapshot.externalCitations ?? []) {
         assert.equal(entry.url, normalizeUrl(entry.url), `${file} has unnormalized URL ${entry.url}`);
+        assert.equal(/%60|\*\*$/.test(entry.url), false, `${file} has trailing Markdown delimiter in URL ${entry.url}`);
         assert.equal(
           entry.ownerType,
           classifyExternalDomain(entry.url, CATALOG),
