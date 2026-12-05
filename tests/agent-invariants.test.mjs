@@ -224,6 +224,14 @@ describe('enforce-agent-invariants', () => {
         0,
       );
       assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import * as utils from './_seed-utils.mjs';\nconst { runSeed } = utils;\nawait runSeed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
+        0,
+      );
+      assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import * as utils from './dry-run.mjs';\nconst { runSeed } = utils;\nawait runSeed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
+        1,
+      );
+      assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed } from './_seed-utils.mjs';\nawait runSeed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
         0,
       );
@@ -314,6 +322,15 @@ describe('enforce-agent-invariants', () => {
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
           "const headers = { Accept: 'application/json' }; await fetch('https://example.org/data', { headers });",
+          new Set(),
+        ).length,
+        1,
+      );
+      // Unrelated mutation of a shadowed `headers` in another scope must not hide top-level missing User-Agent
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; await fetch('https://example.org/data', { headers }); function other() { const headers = {}; headers.Accept = 'text/plain'; }",
           new Set(),
         ).length,
         1,

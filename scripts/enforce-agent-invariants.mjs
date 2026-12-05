@@ -482,16 +482,39 @@ export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_AL
     }
   }
 
-  // Track local aliases such as `runSeedImpl = runSeed` or `const seed = runSeed` derived from canonical imports.
+  // Track local aliases such as `runSeedImpl = runSeed`, `const seed = utils.runSeed`,
+  // or `const { runSeed: seed } = utils` derived from canonical imports.
   function collectAliases(node) {
-    if (
-      (ts.isParameter(node) || ts.isVariableDeclaration(node))
-      && ts.isIdentifier(node.name)
-      && node.initializer
-      && ts.isIdentifier(node.initializer)
-      && helperNames.has(node.initializer.text)
-    ) {
-      helperNames.add(node.name.text);
+    if (ts.isParameter(node) || ts.isVariableDeclaration(node)) {
+      if (ts.isIdentifier(node.name) && node.initializer) {
+        if (ts.isIdentifier(node.initializer) && helperNames.has(node.initializer.text)) {
+          helperNames.add(node.name.text);
+        } else if (
+          ts.isPropertyAccessExpression(node.initializer)
+          && ts.isIdentifier(node.initializer.expression)
+          && namespaceAliases.get(node.initializer.expression.text)?.has(node.initializer.name.text)
+        ) {
+          helperNames.add(node.name.text);
+        }
+      } else if (
+        ts.isObjectBindingPattern(node.name)
+        && node.initializer
+        && ts.isIdentifier(node.initializer)
+        && namespaceAliases.has(node.initializer.text)
+      ) {
+        const allowedExports = namespaceAliases.get(node.initializer.text);
+        for (const el of node.name.elements) {
+          if (!ts.isBindingElement(el) || !ts.isIdentifier(el.name)) continue;
+          const exported = el.propertyName
+            ? (ts.isIdentifier(el.propertyName) || ts.isStringLiteral(el.propertyName)
+              ? el.propertyName.text
+              : null)
+            : el.name.text;
+          if (exported && allowedExports.has(exported)) {
+            helperNames.add(el.name.text);
+          }
+        }
+      }
     }
     ts.forEachChild(node, collectAliases);
   }
@@ -693,39 +716,6 @@ function collectBindingNames(nameNode, out) {
   }
 }
 
-function collectMutatedIdentifiers(sf) {
-  const mutated = new Set();
-  function visit(node) {
-    if (
-      ts.isBinaryExpression(node)
-      && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-      && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-    ) {
-      const lhs = node.left;
-      if (ts.isIdentifier(lhs)) {
-        mutated.add(lhs.text);
-      } else if (
-        (ts.isElementAccessExpression(lhs) || ts.isPropertyAccessExpression(lhs))
-        && ts.isIdentifier(lhs.expression)
-      ) {
-        mutated.add(lhs.expression.text);
-      }
-    } else if (
-      ts.isCallExpression(node)
-      && ts.isPropertyAccessExpression(node.expression)
-      && node.expression.expression.getText(sf) === 'Object'
-      && node.expression.name.text === 'assign'
-      && node.arguments[0]
-      && ts.isIdentifier(node.arguments[0])
-    ) {
-      mutated.add(node.arguments[0].text);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(sf);
-  return mutated;
-}
-
 export function checkServerFetchUserAgent(
   file,
   code,
@@ -733,41 +723,29 @@ export function checkServerFetchUserAgent(
 ) {
   const violations = [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
-  const mutatedIds = collectMutatedIdentifiers(sf);
-  const scopeStack = [];
+  const scopesByNode = new Map();
 
-  function resolveLexicalHeadersObj(name) {
-    for (let i = scopeStack.length - 1; i >= 0; i--) {
-      if (scopeStack[i].has(name)) return scopeStack[i].get(name);
-    }
-    return null;
-  }
-
-  function collectScopeObjectLiterals(container) {
+  function buildScopeBindings(container) {
     const scope = new Map();
     if (ts.isFunctionLike(container) && container.parameters) {
       const paramNames = [];
       for (const param of container.parameters) {
         collectBindingNames(param.name, paramNames);
       }
-      for (const name of paramNames) scope.set(name, null);
+      for (const name of paramNames) scope.set(name, { literal: null, mutated: false });
     }
     const recordList = (declList) => {
       for (const decl of declList.declarations) {
         if (ts.isIdentifier(decl.name)) {
-          if (
-            decl.initializer
-            && ts.isObjectLiteralExpression(decl.initializer)
-            && !mutatedIds.has(decl.name.text)
-          ) {
-            scope.set(decl.name.text, decl.initializer);
+          if (decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
+            scope.set(decl.name.text, { literal: decl.initializer, mutated: false });
           } else {
-            scope.set(decl.name.text, null);
+            scope.set(decl.name.text, { literal: null, mutated: false });
           }
         } else {
           const boundNames = [];
           collectBindingNames(decl.name, boundNames);
-          for (const name of boundNames) scope.set(name, null);
+          for (const name of boundNames) scope.set(name, { literal: null, mutated: false });
         }
       }
     };
@@ -783,6 +761,67 @@ export function checkServerFetchUserAgent(
       if (ts.isVariableStatement(stmt)) recordList(stmt.declarationList);
     }
     return scope;
+  }
+
+  function resolveBinding(scopeStack, name) {
+    for (let i = scopeStack.length - 1; i >= 0; i--) {
+      if (scopeStack[i].has(name)) return scopeStack[i].get(name);
+    }
+    return null;
+  }
+
+  // Pass 1: build lexical scopes and mark mutations on the exact resolved binding.
+  const pass1Stack = [];
+  function markMutations(node) {
+    const pushed = isScopeBoundary(node);
+    if (pushed) {
+      const scope = buildScopeBindings(node);
+      scopesByNode.set(node, scope);
+      pass1Stack.push(scope);
+    }
+
+    if (
+      ts.isBinaryExpression(node)
+      && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+      && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      const lhs = node.left;
+      let targetName = null;
+      if (ts.isIdentifier(lhs)) {
+        targetName = lhs.text;
+      } else if (
+        (ts.isElementAccessExpression(lhs) || ts.isPropertyAccessExpression(lhs))
+        && ts.isIdentifier(lhs.expression)
+      ) {
+        targetName = lhs.expression.text;
+      }
+      if (targetName) {
+        const binding = resolveBinding(pass1Stack, targetName);
+        if (binding) binding.mutated = true;
+      }
+    } else if (
+      ts.isCallExpression(node)
+      && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.expression.getText(sf) === 'Object'
+      && node.expression.name.text === 'assign'
+      && node.arguments[0]
+      && ts.isIdentifier(node.arguments[0])
+    ) {
+      const binding = resolveBinding(pass1Stack, node.arguments[0].text);
+      if (binding) binding.mutated = true;
+    }
+
+    ts.forEachChild(node, markMutations);
+    if (pushed) pass1Stack.pop();
+  }
+  markMutations(sf);
+
+  const scopeStack = [];
+
+  function resolveLexicalHeadersObj(name) {
+    const binding = resolveBinding(scopeStack, name);
+    if (!binding || binding.mutated) return null;
+    return binding.literal;
   }
 
   function headerLiteralHasUserAgent(objLit) {
@@ -843,7 +882,7 @@ export function checkServerFetchUserAgent(
 
   function visit(node) {
     const pushed = isScopeBoundary(node);
-    if (pushed) scopeStack.push(collectScopeObjectLiterals(node));
+    if (pushed) scopeStack.push(scopesByNode.get(node));
 
     if (
       ts.isCallExpression(node)
