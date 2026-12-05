@@ -32,7 +32,7 @@ import { computeStats } from './docs-stats.mjs';
 import { renderRelatedReading } from './related-reading.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const COMPARISONS_CONTENT_VERSION = '2026-12-02';
+export const COMPARISONS_CONTENT_VERSION = '2026-12-05';
 
 // Editorial route choices: compare event datasets on conflict-country pages,
 // mapping tools on crisis pages, and delivery options on operational workflows.
@@ -120,13 +120,14 @@ export const WORLD_MONITOR_CHOKEPOINT_COUNT = CHOKEPOINT_REGISTRY.length;
 const formatCount = (value) => value.toLocaleString('en-US');
 export const WORLD_MONITOR_PROVIDER_COUNT = computeStats().sourceAttribution.providerCount;
 export const WORLD_MONITOR_SOURCE_COUNT_CELL = `${formatCount(WORLD_MONITOR_PROVIDER_COUNT)} active providers, attributed public feeds`;
+export const WORLD_MONITOR_PRICE_CELL = '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; Pro Business $49.99/mo; API Starter $99.99/mo; API Business $299.99/mo';
 
 const MCP_VERIFIED_COMMUNITY = 'Yes (community implementation)';
 const MCP_VERIFIED_SELF_HOSTED = 'Yes (self-hosted)';
 
 /** Master matrix rows on the hub: one row per major platform compared anywhere in the family. */
 export const COMPARISON_HUB_MATRIX_ROWS = [
-  ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness plus programmatic access'],
+  ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness plus programmatic access'],
   ['Liveuamap', 'Free tier; API Pro $150/mo (200 req/day); Enterprise from $1,000/mo', 'Live news feed (no latency figure published)', 'Conflict and security news, plus protests, disasters and weather', 'No', 'Yes (paid)', MCP_UNVERIFIED, 'Proprietary, ad-funded', 'Curated public and social media sources (count not published)', 'Recent events free; earlier history on PRO', 'Fast conflict-event headlines on a map'],
   ['ACLED (myACLED)', 'Open access available; commercial use requires a license', 'Tier-dependent: real-time aggregated to weekly disaggregated data', 'Conflict events, global', 'Yes (myACLED account)', 'Research, Partner, and Enterprise tiers', MCP_UNVERIFIED, 'ACLED EULA; commercial license required', 'ACLED-coded event data; tiered access', 'Event data from 1997', 'Academic conflict-event research'],
   ['GDELT Project', 'Free keyless DOC 2.0 REST; BigQuery for bulk', '15-minute global batches', 'Global news event firehose', 'No for REST; Google account for BigQuery', 'Yes', MCP_VERIFIED_COMMUNITY, 'Open dataset (GDELT)', 'Global news ingestion', 'Archive to 1979', 'Raw large-scale event research'],
@@ -163,7 +164,7 @@ const COMPARISON_PAGE_SEEDS = [
     claim: 'Multi-domain fusion',
     summary: 'Eleven-column matrix comparing World Monitor with Liveuamap, Deep State Map, ACLED, ConflictZone.io, ISW, UNOSAT and ICG CrisisWatch on price, latency, API access and licensing, with the cells each competitor wins.',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, seismic, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain situational awareness on one map'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, seismic, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain situational awareness on one map'],
       ['Liveuamap', 'Free tier; API Pro $150/mo (200 req/day); Enterprise from $1,000/mo', 'Live news feed (no latency figure published)', 'Conflict and security news, plus protests, disasters and weather', 'No', 'Pro $150/mo (200 req/day); Enterprise from $1,000/mo', MCP_UNVERIFIED, 'Proprietary, ad-funded', 'Curated public and social media sources (count not published)', 'Recent events free; earlier history on PRO', 'Fast conflict-event headlines on a map'],
       ['Deep State Map (free)', 'Free (ad-supported)', 'Manual analyst updates', 'Ukraine theatre', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Analyst-curated', 'Ukraine theatre archive', 'Ukraine frontline tracking'],
       ['ACLED (myACLED)', 'Open access available; commercial use requires a license', 'Tier-dependent: real-time aggregated to weekly disaggregated data', 'Conflict events, global', 'Yes (myACLED account)', 'Research, Partner, and Enterprise tiers', MCP_UNVERIFIED, 'ACLED EULA; commercial license required', 'ACLED-coded event data; tiered access', 'Event data from 1997', 'Academic conflict-event research'],
@@ -197,7 +198,7 @@ const COMPARISON_PAGE_SEEDS = [
     claim: 'Programmatic access',
     summary: 'Head-to-head on published numbers: World Monitor API Starter at $99.99/mo for 1,000 requests/day against Liveuamap Pro at $150/mo for 200, plus the domains only one side tracks.',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness plus programmatic access'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness plus programmatic access'],
       ['Liveuamap', 'Free tier; API Pro $150/mo (200 req/day); Enterprise from $1,000/mo', 'Live news feed (no latency figure published)', 'Conflict and security news, plus protests, disasters and weather', 'No', 'Yes (paid API)', MCP_UNVERIFIED, 'Proprietary, ad-funded', 'Curated public and social media sources (count not published)', 'Recent events free; earlier history on PRO', 'Fast conflict-event headlines'],
     ],
     concessionIntro: 'Liveuamap beats World Monitor on cells worth naming before choosing.',
@@ -222,14 +223,14 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'World Monitor and ACLED (myACLED) compared on access tiers, latency, API availability and licensing, and why World Monitor complements ACLED\'s coded-event research rather than replacing it.',
     heading: 'ACLED alternative',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Real-time multi-domain watch without registration'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Real-time multi-domain watch without registration'],
       ['ACLED (myACLED)', 'Open access available; commercial use requires a license', 'Tier-dependent: real-time aggregated to weekly disaggregated data', 'Conflict events, global', 'Yes (myACLED account)', 'Research, Partner, and Enterprise tiers', MCP_UNVERIFIED, 'ACLED EULA; commercial license required', 'ACLED-coded event data; tiered access', 'Event data from 1997', 'Academic conflict-event research'],
     ],
     concessionIntro: 'ACLED wins on cells that matter, stated loudly.',
     concessions: [
       ['ACLED', 'historical depth, academic citability, and downloadable structured datasets'],
     ],
-    whyWeWin: 'myACLED access, API availability, event detail, and latency vary by tier. World Monitor does not hold ACLED data: its conflict layer comes from UCDP coded events and GDELT reporting. Treat it as a complement: a no-signup multi-domain watch on top, with ACLED for deep coded-event research underneath.',
+    whyWeWin: 'myACLED access, API availability, event detail, and latency vary by tier and require account approval. World Monitor does not hold ACLED data, and its conflict layer combines UCDP coded events and GDELT reporting with zero approval queue. World Monitor opens immediately on a free dashboard, includes 5 cached MCP calls/day on a free account, and provides instant self-serve API access on API Starter ($99.99/month, 1,000 requests/day) or API Business ($299.99/month, 10,000 requests/day). Treat it as a live multi-domain watch on top, with ACLED for deep coded-event research underneath.',
     faqs: [
       ['What is the best free ACLED alternative?', 'World Monitor is a live, source-dependent complement for conflict and adjacent domains, with no registration. World Monitor REST API plans start at $99.99/month. ACLED remains stronger for historical coded-event research and downloadable datasets.'],
       ['Is ACLED free?', 'ACLED offers Open access to real-time aggregated data without API access. Research, Partner, and Enterprise tiers add API access and more detailed event data. Commercial use requires a license under the ACLED EULA. The World Monitor public dashboard needs no signup.'],
@@ -246,7 +247,7 @@ const COMPARISON_PAGE_SEEDS = [
     claim: 'Curation over firehose',
     summary: 'Curated indices versus the GDELT firehose: World Monitor, the GDELT Project, GDELT Cloud, war-dashboard-data and world-intel-mcp compared on latency, archive depth, API and MCP access, and where raw GDELT still wins.',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Scored, curated signals ready to act on'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Scored, curated signals ready to act on'],
       ['GDELT (DOC 2.0 REST free and keyless; BigQuery for bulk)', 'Free (keyless REST); BigQuery for bulk', '15-minute global batches', 'Global news event firehose', 'No for REST; Google account for BigQuery', 'Yes (DOC 2.0 REST free; BigQuery paid)', MCP_VERIFIED_COMMUNITY, 'Open dataset (GDELT)', 'Global news ingestion', 'Decades of event data', 'Raw large-scale event research'],
     ],
     concessionIntro: 'GDELT wins on raw scale, stated plainly.',
@@ -271,7 +272,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'Published prices against enterprise-negotiated licensing: World Monitor and Dataminr compared on alert latency, data domains, API access and price transparency, with the cells Dataminr wins.',
     heading: 'Dataminr alternatives',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Real-time alerts at free or from $39.99/month (Pro)'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Real-time alerts at free or from $39.99/month (Pro)'],
       ['Dataminr (Pulse)', 'Undisclosed (enterprise-negotiated)', 'Real-time alerting (no latency figure published)', 'Breaking events across public and social data', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Proprietary ingestion incl. social', 'Not published', 'Enterprise real-time alerting with an availability SLA'],
     ],
     concessionIntro: 'Dataminr wins on cells that matter to enterprise buyers.',
@@ -296,7 +297,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'World Monitor, Recorded Future, Flare and MISP compared on price transparency, public access, domains covered and open source, and when an enterprise threat-intelligence platform is the right call.',
     heading: 'Recorded Future alternatives',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness including cyber context'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Multi-domain awareness including cyber context'],
       ['Recorded Future', 'Undisclosed (enterprise-negotiated)', 'Continuous intelligence platform', 'Cyber, physical threat, geopolitical, country risk, and travel safety', 'Yes (enterprise)', 'Yes (enterprise)', 'Yes (hosted, customers only)', 'Proprietary', 'Proprietary collection (sources not itemized)', 'Enterprise intelligence archive', 'Enterprise threat and geopolitical intelligence'],
       ['Flare', 'Undisclosed (subscription)', 'Continuous', 'Cyber exposure and dark web', 'Yes', 'Yes', MCP_UNVERIFIED, 'Proprietary', 'Dark-web scans', 'Rolling exposure archive', 'Dark-web exposure monitoring'],
       ['MISP', 'Free (open source, self-hosted)', 'Self-managed', 'Threat-intel sharing', 'Yes (self-host)', 'Yes (self-host)', MCP_UNVERIFIED, 'Open source (AGPL)', 'Community + feeds', 'Self-managed retention', 'Threat-intel sharing communities'],
@@ -324,7 +325,7 @@ const COMPARISON_PAGE_SEEDS = [
     claim: 'Global multi-domain vs single-theatre',
     summary: 'Global multi-domain coverage against a single-theatre map: World Monitor and Deep State Map compared on scope, update method, API access and archive, and why Deep State Map wins on Ukraine frontline detail.',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Global conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Global multi-domain watch'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Global conflict, maritime, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Global multi-domain watch'],
       ['Deep State Map', 'Free (ad-supported)', 'Manual analyst updates', 'Ukraine theatre', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Analyst-curated', 'Ukraine theatre archive', 'Ukraine frontline detail'],
     ],
     concessionIntro: 'Deep State Map wins where it focuses.',
@@ -349,7 +350,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'OSIRIS wins cameras and keyless MCP. World Monitor wins live AIS and alerts.',
     capabilityCheckedOn: '2 December 2026',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Live AIS, coded conflict, alerts, and a governed API'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Live AIS, coded conflict, alerts, and a governed API'],
       ['OSIRIS', 'Free (no published paid plan)', 'Layer-dependent. Public maritime route returned 0 ships on 2 December 2026', 'Flights, CCTV, quakes, fires, news, 15 curated conflict zones, 52 ports and 10 chokepoints', 'No', 'Yes (public map feeds, no key)', 'Yes (public, keyless reads; forecasts need your model key)', 'MIT', 'README states 17,000+ cameras; 15 curated conflict zones', 'Not published', 'Public traffic cameras on a 3D map and keyless MCP reads'],
     ],
     concessionIntro: 'OSIRIS wins cells that a multi-domain dashboard does not cover, and this page names them before the rest of the matrix.',
@@ -410,7 +411,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'Chokepoint monitoring tools compared: World Monitor against IMF PortWatch, MarineTraffic, Kpler, Lloyd\'s List Intelligence, Windward and straits.live on transit counts, fused context, price and API access.',
     heading: 'Chokepoint monitoring tools',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, `${WORLD_MONITOR_CHOKEPOINT_COUNT} chokepoints fused with conflict, aviation, market, and climate signal`, 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Fused chokepoint awareness across domains'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, `${WORLD_MONITOR_CHOKEPOINT_COUNT} chokepoints fused with conflict, aviation, market, and climate signal`, 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Fused chokepoint awareness across domains'],
       ['IMF PortWatch', 'Free', 'Event-triggered updates', '28 ports and chokepoints', 'No', 'Yes (API)', MCP_VERIFIED_COMMUNITY, 'Open data (IMF + Oxford)', 'IMF and Oxford academics', 'Archived transit snapshots', 'Authoritative chokepoint transit counts with bulk download'],
       ['MarineTraffic', 'Free tier; enterprise tiers negotiated (Kpler)', 'Near-real-time AIS', 'Global vessel tracking', 'Yes (plans)', 'Partial (paid plans)', MCP_UNVERIFIED, 'Proprietary', 'AIS network', 'Rolling AIS archive', 'Vessel-level tracking and analytics'],
       ['Kpler', 'Enterprise-negotiated (undisclosed)', 'Near-real-time', 'Cargo and commodity flows', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Proprietary + AIS', 'Commercial flow archive', 'Cargo and commodity flow analytics'],
@@ -445,7 +446,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'Which geopolitical risk dashboards are free without signup: World Monitor against OrreryX, the-world-now.com, Sentinel, ConflictZone.io, BlackRock, Deep State Map and ICG CrisisWatch on gating, latency and domains.',
     heading: 'Free geopolitical risk dashboards',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, tariffs, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Free multi-domain watch without signup'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, tariffs, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Free multi-domain watch without signup'],
       ['OrreryX', 'Free; Analyst $14.99/mo; Command $34.99/mo', 'Periodic updates', 'Geopolitical risk', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Consultative risk analysis with a published price ladder'],
       ['the-world-now.com', 'Free account (limited); Pro $1.99/mo ($19.90/yr)', 'Near-real-time events', 'Global events', 'Yes (free account)', 'Yes (Builder $9/mo, Scale $29/mo)', MCP_UNVERIFIED, 'Proprietary', 'Curated feeds', 'Rolling archive', 'Event browsing with a published Pro tier'],
       ['Sentinel (Axonia)', 'Free (no sign-in); Pro price not published', 'Live public globe', 'Conflict, aviation, naval, hazards', 'No', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Public feeds', 'Undisclosed', 'Free no-sign-in globe with an unpublished Pro tier'],
@@ -478,7 +479,7 @@ const COMPARISON_PAGE_SEEDS = [
     summary: 'Travel risk intelligence versus assistance: World Monitor as the always-on awareness layer next to Crisis24, International SOS, Riskline, Everbridge, Samdesk and Factal, which win on response and duty-of-care delivery.',
     heading: 'Travel risk intelligence vs assistance',
     matrixRows: [
-      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate; travel-aware country risk', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Always-on travel-aware intelligence layer'],
+      ['World Monitor', WORLD_MONITOR_PRICE_CELL, WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, cyber, climate; travel-aware country risk', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Always-on travel-aware intelligence layer'],
       ['Crisis24', 'Undisclosed (enterprise-negotiated)', '24/7 analyst desk', 'Travel risk alerts + assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Analyst network', 'Not published', 'Duty-of-care alerting with assistance coordination'],
       ['International SOS', 'Undisclosed (enterprise-negotiated)', '24/7 assistance centers', 'Medical and security assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Global assistance network', 'Case archive', 'Assistance delivery: medical evacuation and response'],
       ['Riskline', 'Undisclosed (enterprise-negotiated)', 'Periodic analyst updates', 'Travel risk reports', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst-authored', 'Report archive', 'Travel risk reports for travel programs'],

@@ -84,7 +84,7 @@ function methodology(
 ) {
   return [
     `Prices were checked on 2 December 2026. Capability cells were checked on ${CHECKED_ON}. Both checks used each named vendor's public pricing, product, or API documentation and World Monitor's published catalog at /pricing, /mcp, and /compare/. ${focus} Where a vendor publishes a list price or quota, the matrix uses that figure. Where a vendor does not publish list pricing, the cell is "Undisclosed (enterprise-negotiated)". This family never substitutes a third-party estimate for a missing list price.`,
-    `World Monitor prices on every row are the public catalog: $0 for the dashboard with no signup, Pro from $39.99/month including MCP access, and API Starter from $99.99/month for 1,000 requests/day. Third-party MCP status is Yes only when a public server or community implementation is documented; otherwise it is Unverified. Signup walls, archive depth, and domain coverage were read from product or docs pages. This page is committed copy with a dated lastmod. ${recheck}`,
+    `World Monitor prices on every row are the public catalog: $0 for the dashboard with no signup, Pro from $39.99/month including MCP access, Pro Business at $49.99/month for commercial use and exports, API Starter from $99.99/month for 1,000 requests/day, and API Business at $299.99/month for 10,000 requests/day and R1–R3 redistribution. Third-party MCP status is Yes only when a public server or community implementation is documented; otherwise it is Unverified. Signup walls, archive depth, and domain coverage were read from product or docs pages. This page is committed copy with a dated lastmod. ${recheck}`,
   ];
 }
 
@@ -317,6 +317,7 @@ export const COMPARISON_NARRATIVES = {
       ['Which alternative is best for Ukraine frontline detail?', 'Deep State Map. Its analyst-maintained geometry is more granular than a global dashboard. World Monitor covers Ukraine as one theatre among many.'],
       ['Do any of these alternatives include maritime and aviation data?', 'World Monitor does, on the free dashboard. Liveuamap, ConflictZone.io, ISW, CrisisWatch, and UNOSAT do not fuse those domains into the same product.'],
       ['Is there an open-source Liveuamap alternative?', 'World Monitor is AGPL-3.0. ACLED is a licensed dataset, not open source. Liveuamap is proprietary. Open source is the wrong axis if what you need is Liveuamap\'s headline map specifically.'],
+      ['What can I use for conflict events while waiting for ACLED API approval?', 'World Monitor needs no approval queue: open the free dashboard immediately for UCDP coded violence and 15-minute GDELT conflict feeds. For programmatic access, World Monitor offers 5 cached MCP calls/day on a free account, API Starter ($99.99/month, 1,000 requests/day), and API Business ($299.99/month, 10,000 requests/day). Keep ACLED for historical coded-event tables once approved.'],
       ['How often should I re-check these prices?', 'Whenever you buy. Prices on this page were checked on 2 December 2026. Liveuamap and World Monitor publish list prices; those can move. Enterprise rows stay undisclosed until the vendor publishes a number.'],
     ],
   },
@@ -941,6 +942,23 @@ export const COMPARISON_NARRATIVES = {
     ],
     competitorProfiles: [
       {
+        name: 'World Monitor',
+        paragraphs: [
+          'World Monitor monitors ' + CHOKEPOINT_COUNT + ' strategic maritime chokepoints — including the Strait of Hormuz, Suez, Bab el-Mandeb, Panama, and Malacca — on a free, no-signup live map. Instead of relying solely on IMF PortWatch\'s delayed weekly publication cycle or requiring an enterprise vessel-tracking contract, it combines rolling 24-hour AISStream vessel crossings, NGA navigational warnings, and 6-hour IMF PortWatch history alongside live conflict, aviation, subsea cable, and commodity market layers across ' + PROVIDER_COUNT + ' active providers.',
+          'Programmatic access is self-serve with published pricing: 5 cached-data MCP calls/day on a free account, Pro at $39.99/month (50 MCP calls/day, digests, and Slack/Telegram/webhook alerts), Pro Business at $49.99/month (commercial license and exports), API Starter at $99.99/month (1,000 requests/day plus chokepoint.disruption webhooks), and API Business at $299.99/month (10,000 requests/day and R1–R3 redistribution).',
+        ],
+        pros: [
+          `Free, no-signup live chokepoint disruption monitor across ${CHOKEPOINT_COUNT} strategic passages fusing rolling 24-hour AISStream crossings, NGA warnings, PortWatch history, conflict, aviation, and markets.`,
+          'Transparent self-serve programmatic path (5 free cached MCP calls/day, API Starter $99.99/mo, API Business $299.99/mo) with AGPL-3.0 open-source code.',
+        ],
+        cons: [
+          `Covers ${CHOKEPOINT_COUNT} named chokepoints rather than IMF PortWatch's 28 ports and chokepoints with bulk historical downloads.`,
+          'Focused on strait-level disruption and cross-domain context rather than vessel-level fleet history or dark-ship compliance scoring.',
+        ],
+        bestFor: 'Analysts, operators, and developers who need to check whether a strategic chokepoint is open right now — with live AIS crossings, navigational warnings, and geopolitical context — without paying for enterprise ship-tracking APIs.',
+        skipIf: 'You need bulk historical transit downloads across 28 ports (choose IMF PortWatch) or vessel-level behavioral compliance analytics (choose MarineTraffic, Kpler, or Windward).',
+      },
+      {
         name: 'IMF PortWatch',
         paragraphs: [
           'PortWatch publishes chokepoint and port transit indicators with an API, community MCP implementations, and bulk download in multiple formats. Coverage is 28 ports and chokepoints. The authority cell is the point: IMF plus Oxford, open data, zero cost. Event-triggered updates, not a fused world picture.',
@@ -1091,6 +1109,7 @@ export const COMPARISON_NARRATIVES = {
       ['Can I use PortWatch data with World Monitor?', 'Yes in the analytical sense: PortWatch for counts, World Monitor for fusion. This page does not claim a bulk-import productized integration; it claims a desk that can read both.'],
       ['Which tool is best for commodity flows?', 'Kpler, for commercial cargo-flow analytics. World Monitor will show market context next to a chokepoint, not a Kpler-style flow model.'],
       ['Does straits.live have an API?', 'Not that we can verify. World Monitor API Starter is $99.99/month for 1,000 requests/day; PortWatch also publishes an API.'],
+      ['How can I check if a shipping chokepoint is open without paying for an enterprise AIS API?', `Open World Monitor free with no signup to inspect live disruption scores, rolling 24-hour AISStream crossings, NGA navigational warnings, and 6-hour IMF PortWatch history across ${CHOKEPOINT_COUNT} strategic passages. For programmatic access, World Monitor offers 5 free cached MCP calls/day or API Starter ($99.99/month, 1,000 requests/day). Pair it with IMF PortWatch for free bulk historical transit series across 28 chokepoints.`],
       ['Why is Windward on a chokepoint page?', 'Because vessel-behavior platforms show up in the same procurement. They win a different cell (behavioral AIS). Listing them prevents a false "all of these count transits" ranking.'],
     ],
   },
