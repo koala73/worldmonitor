@@ -13,14 +13,11 @@ import { getSignalAggregator, type SignalAggregator } from '@/app/lazy-services'
 import { CANADA_ROAD_FRESHNESS_IDS } from '@/services/canada-roads-freshness';
 import { getMilitaryFlightsModule, isFlightRuntimeStoppedError } from '@/services/military-flights-lazy';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
-import type { ClusteredEvent, Feed, NewsItem, MapLayers, MilitaryFlight } from '@/types';
+import type { ClusteredEvent, NewsItem, MapLayers, MilitaryFlight } from '@/types';
 import type { MarketData, InternetOutage } from '@/types';
 import type { TimeRange } from '@/components/MapContainer';
 import { TIME_RANGE_MS } from '@/utils/time-range';
 import {
-  FEEDS,
-  CANONICAL_FEEDS,
-  INTEL_SOURCES,
   SECTORS,
   COMMODITIES,
   MARKET_SYMBOLS,
@@ -30,6 +27,12 @@ import {
   isPanelInVariantDefaults,
   digestEditionsFor,
 } from '@/config';
+import {
+  FEEDS_META as FEEDS,
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+  type FeedMeta,
+} from '@/config/feeds-meta';
 import { resolveNewsCategories, enabledNewsCategoryKeys, type ResolvedCategory } from '@/config/feed-resolution';
 import { variantShipsOrUserEnabled } from './panel-data-gate';
 import { mergeSourceFairNewsItems } from '@/app/news-source-merge';
@@ -47,7 +50,6 @@ import {
   retainRicherScopedDigest,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
-import { INTEL_HOTSPOTS, CONFLICT_ZONES } from '@/config/geo';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
@@ -745,7 +747,7 @@ export class DataLoaderManager implements AppModule {
     category: string,
     editions: readonly string[],
     delivered: readonly NewsItem[],
-    feeds: readonly Feed[],
+    feeds: readonly Pick<FeedMeta, 'name' | 'digestLang'>[],
   ): Promise<NewsItem[]> {
     // A source the language's digest skips still has a cached row; reading it
     // would show this panel items it never had.
@@ -1670,7 +1672,22 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  private findFlashLocation(title: string): { lat: number; lon: number } | null {
+  private flashGeoModulePromise: Promise<typeof import('@/config/geo')> | null = null;
+
+  private getFlashGeoModule(): Promise<typeof import('@/config/geo')> {
+    if (!this.flashGeoModulePromise) {
+      this.flashGeoModulePromise = import('@/config/geo').catch((err) => {
+        this.flashGeoModulePromise = null;
+        throw err;
+      });
+    }
+    return this.flashGeoModulePromise;
+  }
+
+  private findFlashLocation(
+    title: string,
+    geo: Pick<typeof import('@/config/geo'), 'INTEL_HOTSPOTS' | 'CONFLICT_ZONES'>,
+  ): { lat: number; lon: number } | null {
     const tokens = tokenizeForMatch(title);
     let bestMatch: { lat: number; lon: number; matches: number } | null = null;
 
@@ -1686,14 +1703,14 @@ export class DataLoaderManager implements AppModule {
       return matches;
     };
 
-    for (const hotspot of INTEL_HOTSPOTS) {
+    for (const hotspot of geo.INTEL_HOTSPOTS) {
       const matches = countKeywordMatches(hotspot.keywords);
       if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
         bestMatch = { lat: hotspot.lat, lon: hotspot.lon, matches };
       }
     }
 
-    for (const conflict of CONFLICT_ZONES) {
+    for (const conflict of geo.CONFLICT_ZONES) {
       const matches = countKeywordMatches(conflict.keywords);
       if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
         bestMatch = { lat: conflict.center[1], lon: conflict.center[0], matches };
@@ -1714,19 +1731,31 @@ export class DataLoaderManager implements AppModule {
       }
     }
 
+    const candidates: Array<{ item: NewsItem; cacheKey: string }> = [];
     for (const item of items) {
       const cacheKey = `${item.source}|${item.link || item.title}`;
       const lastSeen = this.mapFlashCache.get(cacheKey);
       if (lastSeen && now - lastSeen < this.MAP_FLASH_COOLDOWN_MS) {
         continue;
       }
-
-      const location = this.findFlashLocation(item.title);
-      if (!location) continue;
-
-      this.ctx.map.flashLocation(location.lat, location.lon);
-      this.mapFlashCache.set(cacheKey, now);
+      candidates.push({ item, cacheKey });
     }
+    if (candidates.length === 0) return;
+
+    void this.getFlashGeoModule()
+      .then((geo) => {
+        if (this.ctx.isDestroyed || !this.ctx.map || !getAiFlowSettings().mapNewsFlash) return;
+        const flashNow = Date.now();
+        for (const { item, cacheKey } of candidates) {
+          const lastSeen = this.mapFlashCache.get(cacheKey);
+          if (lastSeen && flashNow - lastSeen < this.MAP_FLASH_COOLDOWN_MS) continue;
+          const location = this.findFlashLocation(item.title, geo);
+          if (!location) continue;
+          this.ctx.map.flashLocation(location.lat, location.lon);
+          this.mapFlashCache.set(cacheKey, flashNow);
+        }
+      })
+      .catch(() => {});
   }
 
   getTimeRangeWindowMs(range: TimeRange): number {
@@ -1974,10 +2003,32 @@ export class DataLoaderManager implements AppModule {
         return [];
       }
 
-      // Desktop outage fallback (KTD9): a capped, fixed prefix of the catalog
-      // feeds this UI language can read, so an outage's repeated attempts
-      // fetch the same few feeds.
-      const reachableFeeds = filterFeedsByLanguage(enabledFeeds, getCurrentLanguage());
+      // Desktop outage fallback (KTD9): load the full URL-bearing catalog only
+      // when outage fallback actually runs (preserving caller-provided URLs in
+      // direct unit tests), and fetch a capped, fixed prefix of the catalog
+      // feeds this UI language can read.
+      const hasUrls = enabledFeeds.every((f) => 'url' in f && (f as { url?: unknown }).url !== undefined);
+      const [{ fetchCategoryFeeds, getFeedFailures }, fullFeedsMod] = await Promise.all([
+        getRssModule(),
+        hasUrls ? Promise.resolve(null) : import('@/config/feeds'),
+      ]);
+      const enabledFullFeeds = hasUrls
+        ? (enabledFeeds as unknown as import('@/types').Feed[])
+        : (() => {
+          const catalogFeeds = (isCustom
+            ? fullFeedsMod!.CANONICAL_FEEDS[category]
+            : (fullFeedsMod!.FEEDS[category] ?? fullFeedsMod!.CANONICAL_FEEDS[category])) ?? [];
+          const byName = new Map<string, import('@/types').Feed[]>();
+          for (const feed of catalogFeeds) {
+            const queue = byName.get(feed.name);
+            if (queue) queue.push(feed);
+            else byName.set(feed.name, [feed]);
+          }
+          return enabledFeeds
+            .map((f) => byName.get(f.name)?.shift())
+            .filter((f): f is import('@/types').Feed => f !== undefined);
+        })();
+      const reachableFeeds = filterFeedsByLanguage(enabledFullFeeds, getCurrentLanguage());
       const fallbackFeeds = this.selectLimitedFeeds(reachableFeeds, this.outageFallbackCategoryFeedLimit);
       console.warn(`[News] Digest missing for "${category}", outage fallback fetching ${fallbackFeeds.length}/${reachableFeeds.length} feeds`);
 
@@ -2014,7 +2065,6 @@ export class DataLoaderManager implements AppModule {
         }
       };
 
-      const { fetchCategoryFeeds, getFeedFailures } = await getRssModule();
       const items = await fetchCategoryFeeds(fallbackFeeds, {
         batchSize: this.outageFallbackBatchSize,
         onBatch: (partialItems) => {
@@ -2184,12 +2234,21 @@ export class DataLoaderManager implements AppModule {
     }
 
     recordSelectedFreshness(false);
-    const fallbackIntelFeeds = this.selectLimitedFeeds(enabledIntelSources, this.outageFallbackIntelFeedLimit);
-    console.warn(`[News] Intel digest missing, outage fallback fetching ${fallbackIntelFeeds.length}/${enabledIntelSources.length} feeds`);
 
     let intel: NewsItem[];
     try {
-      const { fetchCategoryFeeds } = await getRssModule();
+      const [{ fetchCategoryFeeds }, fullFeedsMod] = await Promise.all([
+        getRssModule(),
+        import('@/config/feeds'),
+      ]);
+      const enabledFullIntelSources = fullFeedsMod.INTEL_SOURCES.filter(
+        (f) => !this.ctx.disabledSources.has(f.name),
+      );
+      const fallbackIntelFeeds = this.selectLimitedFeeds(
+        enabledFullIntelSources,
+        this.outageFallbackIntelFeedLimit,
+      );
+      console.warn(`[News] Intel digest missing, outage fallback fetching ${fallbackIntelFeeds.length}/${enabledFullIntelSources.length} feeds`);
       intel = await fetchCategoryFeeds(fallbackIntelFeeds, { batchSize: this.outageFallbackBatchSize });
     } catch (e) {
       recordSelectedFreshness(false);
@@ -2219,7 +2278,7 @@ export class DataLoaderManager implements AppModule {
    * categories aren't in the active edition's digest, so they're flagged
    * `isCustom` and read from the editions that carry them in loadNewsCategory().
    */
-  private resolveEnabledNewsCategories(): ResolvedCategory[] {
+  private resolveEnabledNewsCategories(): ResolvedCategory<FeedMeta>[] {
     return resolveNewsCategories(
       FEEDS,
       CANONICAL_FEEDS,

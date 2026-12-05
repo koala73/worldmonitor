@@ -43,6 +43,91 @@ footprint:
     description: Every chunk the /pro build emits, recorded so growth shows in review.
   embed-js:
     description: The partner embed loader, recorded so growth shows in review.
+  heavy-chunk:
+    description: Largest post-boot lazy chunks (map, media, settings, catalogs), recorded so growth shows by name.
+
+edge:
+  run: node .agents/uphill/metrics/edge.mjs
+  timeout: 2m
+  description: Minified bundle size of every tracked Vercel Edge API function (from scripts/check-edge-function-bundles.mjs).
+  # Vercel Edge functions cap at 4 MB; api/mcp already sits near 3.95 MB raw.
+  max-edge-js:
+    poor: 4MB
+    description: Keep the largest Vercel Edge function well under the 4 MB Edge limit.
+  max-edge-js-gzip:
+    poor: 1MB
+    description: Keep the largest Vercel Edge function's compressed bundle small for cold-start headroom.
+  p90-edge-js:
+    poor: 250kB
+    description: Keep 90th-percentile Edge function bundles lean so cold starts stay fast across API routes.
+  total-edge-js:
+    description: Combined minified size across all tracked Edge functions, recorded as a tripwire.
+  edge-entry:
+    description: Per-function minified bundle size, recorded so growing Edge routes show by name.
+
+startup:
+  run: node .agents/uphill/metrics/startup.mjs
+  timeout: 3m
+  description: Deterministic local Playwright boot probe against dist/dashboard.html on desktop (1440x900) and mobile (390x844) with stubbed /api/* responses.
+  loaded-script-bytes:
+    poor: 5500kB
+    description: Keep total raw JS fetched during default /dashboard boot small, including post-boot chunks triggered on load.
+  loaded-script-gzip:
+    poor: 1650kB
+    description: Keep total compressed JS fetched during default /dashboard boot small for slow mobile links.
+  startup-requests:
+    poor: 35
+    description: Keep eager /api/* requests during initial boot bounded; batch startup reads through /api/bootstrap.
+  dom-nodes:
+    poor: 5000
+    description: Keep initial rendered DOM node count bounded so first-load style and layout stay fast.
+  cls:
+    poor: 0.1
+    description: Reserve space for every late panel, banner, and strip so nothing shifts during local boot.
+  boot-health:
+    description: Boot both desktop and mobile /dashboard.html with zero page errors and zero failed asset loads.
+
+data-health:
+  run: node .agents/uphill/metrics/data-health.mjs
+  timeout: 1m
+  description: Live production cache freshness and seeder health from /api/health?compact=1.
+  fresh-pct:
+    better: higher
+    poor: 90
+    varies: true
+    description: Keep at least 99% of tracked Redis data keys fresh within their SLA.
+  unhealthy-keys:
+    poor: 15
+    varies: true
+    description: Minimize warning and critical data keys in /api/health.
+  crit-zero:
+    varies: true
+    description: Maintain zero critical data keys in production /api/health.
+  stale-content-zero:
+    varies: true
+    description: Maintain zero stale-content data keys in production /api/health.
+  coverage:
+    varies: true
+    description: Keep /api/health?compact=1 returning a fresh, complete verdict snapshot.
+
+ci:
+  run: node .agents/uphill/metrics/ci.mjs
+  timeout: 1m
+  description: Recent main-branch Test workflow duration and pass rate from GitHub Actions.
+  test-p50:
+    poor: 600s
+    description: Keep median main-branch Test workflow wall-clock time under 4 minutes.
+  test-p90:
+    poor: 900s
+    description: Keep 90th-percentile main-branch Test workflow wall-clock time under 6 minutes.
+  main-pass-pct:
+    better: higher
+    poor: 85
+    varies: true
+    description: Keep main-branch Test workflow pass rate at or above 98%.
+  coverage:
+    varies: true
+    description: Ensure enough recent completed main-branch Test runs exist to score CI velocity.
 
 field:
   run: node .agents/uphill/metrics/field.mjs

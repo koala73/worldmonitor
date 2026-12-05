@@ -21,7 +21,6 @@ import {
   VARIANT_DEFAULTS,
   getEffectivePanelConfig,
   getInitialPanelSettingsForVariant,
-  isPanelEntitled,
   enforceFreePanelLimit,
   restoreFreeMapPanelAccess,
   restoreProGatedPanels,
@@ -29,7 +28,6 @@ import {
   shouldDeferFreeTierEnforcement,
   FREE_MAX_PANELS,
   FREE_MAX_SOURCES,
-  countFreePanelCapUsage,
 } from '@/config';
 import {
   sanitizeLayersForVariant,
@@ -121,7 +119,7 @@ import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
 import { cancelPrimedNewsDigest, primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
-import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics, trackMapViewChange } from '@/services/analytics';
+import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics } from '@/services/analytics';
 import { preloadCountryGeometry, isCountryGeometryLoaded, getCountryNameByCode } from '@/services/country-geometry';
 import { getCurrentLanguage, initI18n, t, I18N_RESOURCES_LOADED_EVENT, type I18nResourcesLoadedDetail } from '@/services/i18n';
 import { initDeferredDashboardFonts } from '@/bootstrap/secondary-startup';
@@ -138,14 +136,14 @@ import {
   PUBLISHER_DIRECT_OPT_IN_SOURCES,
   computeDefaultDisabledSources,
   computeLegacyDefaultDisabledSources,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FREE_CAP_PROTECTED_SOURCES,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getLocaleBoostedSources,
   getStrategicDefaultSources,
   getTotalFeedCount,
-  INTEL_SOURCES,
-} from '@/config/feeds';
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import {
   computeCapDisabledSources,
   findFullyDisabledCategories,
@@ -185,27 +183,9 @@ import {
   type WebMcpAppBindings,
   type WebMcpExecutionOptions,
 } from '@/services/webmcp';
-import {
-  applyWebMcpMissionPreset,
-  applyWebMcpOpenAlerts,
-  applyWebMcpOpenMissionPicker,
-  applyWebMcpOpenSettings,
-  applyWebMcpSwitchMonitor,
-  getWebMcpDashboardContext,
-  getWebMcpMapLayerCatalogSnapshot,
-  listWebMcpDashboardPanels,
-  listWebMcpMissionPresets,
-  openWebMcpInvestigation,
-  runWebMcpPinInvestigation,
-  runWebMcpTripwireSubscription,
-  runWebMcpVoteInvestigation,
-  WEBMCP_UI_READY_TIMEOUT_MS,
-  waitForWebMcpUiReady,
-} from '@/app/webmcp-dashboard';
+import type { WebMcpLoadedAppBindings } from '@/app/webmcp-app-bindings';
+import { WEBMCP_UI_READY_TIMEOUT_MS, waitForWebMcpUiReady } from '@/app/webmcp-ui-ready';
 import type { MapLayerRuntimeAvailability } from '@/services/map-layer-runtime-availability';
-import { getWebMcpAccessContext, openWebMcpSignIn } from '@/app/webmcp-access';
-import { runDashboardActionBinding } from '@/app/dashboard-action-binding';
-import { selectWebMcpPanelTab } from '@/app/webmcp-panel-tab-binding';
 import { refreshDataFreshnessFromHealth } from '@/services/health-freshness';
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import type { SearchManager } from '@/app/search-manager';
@@ -213,7 +193,6 @@ import { RefreshScheduler } from '@/app/refresh-scheduler';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { DataLoaderManager } from '@/app/data-loader';
 import { EventHandlerManager } from '@/app/event-handlers';
-import { isCatalogPanelLive, waitUntilPanelLive } from '@/app/panel-enablement';
 import {
   FreeTierGate,
   panelGateStateChanged,
@@ -238,12 +217,13 @@ import {
   isCloudSyncEnabled,
   onSignIn as cloudPrefsSignIn,
   onSignOut as cloudPrefsSignOut,
+  prepareSignInDirtyKeyOwnership,
   setCloudBlobApplyExclusions,
   dropSkippedCloudBlobValues,
   type CloudPrefsAppliedDetail,
   type CloudPrefsSignInTerminalDetail,
 } from '@/utils/cloud-prefs-sync';
-import { prepareTabSyncSignIn, signOutTabSync, startTabSync, stopTabSync } from '@/services/tab-cloud-sync';
+import { signOutTabSync, startTabSyncForUser, stopTabSync } from '@/services/tab-cloud-sync-lazy';
 
 /**
  * Preference-blob keys that hold the active tab's panels. While tab records
@@ -308,19 +288,14 @@ import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
   WM_FOLLOWED_COUNTRIES_CAP_DROP,
-  addCountry,
-  getFollowed,
   installFollowedCountriesAuthListener,
-  isFollowFeatureEnabled,
-  isFollowed,
-  removeCountry,
-  serviceEntitlementState,
 } from '@/services/followed-countries';
 import {
   capturePendingCheckoutIntentFromUrl,
   initCheckoutWatchers,
-  resumePendingCheckout,
-} from '@/services/checkout';
+  loadPendingCheckoutIntent,
+} from '@/services/checkout-boot-state';
+import { CheckoutLoadRetryController } from '@/app/checkout-load-retry';
 import {
   clearStoredAnonIdentity,
   getFreshStoredAnonClaimToken,
@@ -2329,431 +2304,184 @@ export class App {
     }
   }
 
+  private webMcpBindingsPromise: Promise<WebMcpLoadedAppBindings> | null = null;
+
+  private async ensureWebMcpAppBindings(signal?: AbortSignal): Promise<WebMcpLoadedAppBindings> {
+    throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
+    if (!this.webMcpBindingsPromise) {
+      this.webMcpBindingsPromise = import('@/app/webmcp-app-bindings')
+        .then(({ createWebMcpAppBindings }) => createWebMcpAppBindings({
+          state: this.state,
+          panelLayout: this.panelLayout,
+          eventHandlers: this.eventHandlers,
+          dataLoader: this.dataLoader,
+          freeTierGate: this.freeTierGate,
+          lifecycleSignal: this.lifecycleController.signal,
+          getSearchManager: () => this.searchManager,
+          ensureSearchManager: () => this.ensureSearchManager(),
+          openWebMcpCountryBrief: (code, country, execution) => (
+            this.openWebMcpCountryBrief(code, country, execution)
+          ),
+          openSearch: (options) => this.openSearch(options),
+          waitForUiReady: (s) => this.waitForUiReady(s),
+          waitForDashboardReady: (requireMap, s) => this.waitForDashboardReady(requireMap, s),
+          getMapLayerRuntimeAvailability: this.getMapLayerRuntimeAvailability,
+        }))
+        .catch((err) => {
+          this.webMcpBindingsPromise = null;
+          throw err;
+        });
+    }
+    const bindingsPromise = this.webMcpBindingsPromise;
+    try {
+      await waitForWebMcpUiReady(
+        bindingsPromise.then(() => undefined),
+        this.appDestroyed,
+        WEBMCP_UI_READY_TIMEOUT_MS,
+        'WebMCP bindings',
+        signal,
+      );
+    } catch (error) {
+      throwIfWebMcpAborted(signal);
+      if (this.state.isDestroyed) {
+        throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+      }
+      throw error;
+    }
+    throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
+    return bindingsPromise;
+  }
+
   public getWebMcpBindings(): WebMcpAppBindings {
     return {
       openCountryBriefByCode: (code, country, execution) => (
         this.openWebMcpCountryBrief(code, country, execution)
       ),
       resolveCountryName: (code) => resolveCountryName(code),
-      openSearch: async (execution) => {
-        // openSearch() awaits UI readiness internally and throws on failure when
-        // throwOnFailure is set, so the agent receives a real success/failure.
-        // (Re-checking searchModal here would spuriously throw if a concurrent
-        // Cmd+K closed it between open and the check — #4403 review ADV-4.)
-        return this.openSearch({ throwOnFailure: true, signal: execution?.signal });
-      },
-      getDashboardContext: async (execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return getWebMcpDashboardContext(this.state, SITE_VARIANT);
-      },
-      listMapLayerCatalog: async (execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return getWebMcpMapLayerCatalogSnapshot(
-          this.state,
-          SITE_VARIANT,
-          hasPremiumAccess(getAuthState()),
-          t,
-          this.getMapLayerRuntimeAvailability(),
-        );
-      },
-      listDashboardPanels: async (query, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return listWebMcpDashboardPanels(this.state, SITE_VARIANT, query, {
-          isPanelAllowed: (panelId, config) => (
-            isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()))
-          ),
-        });
-      },
-      switchMonitor: async (monitor, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpSwitchMonitor(
-          this.state,
-          SITE_VARIANT,
-          monitor,
-          (variant) => this.eventHandlers.navigateToVisibleVariant(variant),
-        );
-      },
-      openSettings: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenSettings(this.state, SITE_VARIANT);
-      },
-      openAlerts: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenAlerts(this.state, SITE_VARIANT);
-      },
+      openSearch: async (execution) => (
+        this.openSearch({ throwOnFailure: true, signal: execution?.signal })
+      ),
+      getDashboardContext: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getDashboardContext(execution)
+      ),
+      listMapLayerCatalog: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listMapLayerCatalog(execution)
+      ),
+      listDashboardPanels: async (query, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listDashboardPanels(query, execution)
+      ),
+      switchMonitor: async (monitor, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).switchMonitor(monitor, execution)
+      ),
+      openSettings: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSettings(execution)
+      ),
+      openAlerts: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openAlerts(execution)
+      ),
       applyDashboardAction: async (action, execution) => {
-        return runDashboardActionBinding(this.state, action, {
-          waitForUiReady: () => this.waitForDashboardReady(false, execution?.signal),
-          waitForMapReady: () => this.waitForDashboardReady(true, execution?.signal),
-          getMapAuthorityToken: () => this.state.map?.getViewportAuthorityToken() ?? 0,
-          signal: execution?.signal,
-          applierOptions: {
-            getPanelConfig: (panelId) => getEffectivePanelConfig(panelId, SITE_VARIANT),
-            isPanelAllowed: (panelId, config) => (
-              isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()))
-            ),
-            hasPremiumAccess: () => hasPremiumAccess(getAuthState()),
-            applyViewChange: (viewAction) => {
-              if (viewAction.view) trackMapViewChange(viewAction.view);
-            },
-            getMapLayerRuntimeAvailability: this.getMapLayerRuntimeAvailability,
-            applyLayerChange: (layer, enabled, source) => (
-              this.eventHandlers.applyMapLayerChange(layer, enabled, source)
-            ),
-            requireMapModePersistence: true,
-          },
-          syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
-        });
+        const initialMapAuthorityToken = this.state.map?.getViewportAuthorityToken() ?? 0;
+        const bindings = await this.ensureWebMcpAppBindings(execution?.signal);
+        return bindings.applyDashboardAction(action, execution, initialMapAuthorityToken);
       },
-      selectPanelTab: async (panelId, tab, execution) => {
-        return selectWebMcpPanelTab(this.state.panels, panelId, tab, {
-          waitForUiReady: () => this.waitForDashboardReady(false, execution?.signal),
-          prepareTab: (_selectedPanelId, selectedTab, signal) => (
-            selectedTab === 'physical'
-              ? this.dataLoader.loadPhysicalPremiumComparison(signal)
-              : undefined
-          ),
-          signal: execution?.signal,
-        });
-      },
-      searchDashboard: async (query, scope, limit, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        let manager: SearchManager;
-        try {
-          manager = await raceWebMcpAbort(
-            this.ensureSearchManager(),
-            execution?.signal,
-          );
-          throwIfWebMcpAborted(execution?.signal);
-        } catch (error) {
-          if (this.state.isDestroyed) {
-            throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-          }
-          throw error;
-        }
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const result = await manager.searchDashboard(
-          query,
-          scope,
-          limit,
-          execution?.signal,
-        );
-        throwIfWebMcpAborted(execution?.signal);
-        return result;
-      },
-      openSearchResult: async (resultKey, execution) => {
-        // A capability can only exist after search_dashboard initialized the
-        // manager. Deny fabricated first-use keys without loading the lazy
-        // search chunk or demanding a map renderer.
-        const manager = this.searchManager;
-        if (!manager) {
-          return { ok: false, status: 'denied', reason: 'invalid_or_expired_key' } as const;
-        }
-        await this.waitForUiReady(execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return manager.openSearchResult(
-          resultKey,
-          () => this.waitForDashboardReady(true, execution?.signal),
-          execution?.signal,
-        );
-      },
-      applyDashboardTabAction: async (action, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpTabAction(action);
-      },
-      setPanelEnabled: async (panelId, enabled, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const result = this.eventHandlers.setPanelEnabledById(panelId, enabled);
-        // Map uses #mapSection, not ctx.panels / [data-panel]. After persist,
-        // do not abort on the caller signal: cancellation-required only gates a
-        // missing signal. The App lifecycle signal still cancels this waiter
-        // when destroy() runs, so a same-document re-init cannot wake the
-        // MutationObserver on replacement DOM.
-        if (
-          result.ok
-          && result.changed
-          && result.effectiveEnabled
-          && typeof panelId === 'string'
-          && panelId !== 'map'
-        ) {
-          try {
-            await waitUntilPanelLive({
-              isLive: () => isCatalogPanelLive(panelId, this.state.panels),
-              signal: this.lifecycleController.signal,
-            });
-          } catch (error) {
-            if (this.state.isDestroyed || this.lifecycleController.signal.aborted) {
-              throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-            }
-            throw error;
-          }
-        }
-        return result;
-      },
-      listMissionPresets: async (query, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return listWebMcpMissionPresets(this.state, SITE_VARIANT, query, {
-          hasPremium: hasPremiumAccess(getAuthState()),
-          hasFocus: this.panelLayout.canFocus(),
-          isPanelEntitled: (panelId) => {
-            const config = this.state.panelSettings[panelId]
-              ?? getEffectivePanelConfig(panelId, SITE_VARIANT);
-            if (!config) return true;
-            return isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()));
-          },
-        });
-      },
-      applyMissionPreset: async (presetId, execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return applyWebMcpMissionPreset(this.state, SITE_VARIANT, presetId, {
-          hasPremium: hasPremiumAccess(getAuthState()),
-          hasFocus: this.panelLayout.canFocus(),
-          isPanelEntitled: (panelId) => {
-            const config = this.state.panelSettings[panelId]
-              ?? getEffectivePanelConfig(panelId, SITE_VARIANT);
-            if (!config) return true;
-            return isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()));
-          },
-          apply: (id) => this.eventHandlers.applyMissionPresetForWebMcp(id),
-        });
-      },
-      openMissionPicker: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenMissionPicker(
-          this.state,
-          SITE_VARIANT,
-          () => this.eventHandlers.openMissionPresetPickerForWebMcp(),
-        );
-      },
-      listFollowedCountries: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const access = serviceEntitlementState();
-        const countries = getFollowed();
-        return {
-          ok: true,
-          enabled: isFollowFeatureEnabled(),
-          countries,
-          count: countries.length,
-          access,
-          limit: access === 'free' ? FREE_TIER_FOLLOW_LIMIT : null,
-        };
-      },
-      setCountryFollowed: async (iso2, followed, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        if (typeof followed !== 'boolean') {
-          return {
-            ok: false,
-            status: 'invalid',
-            reason: 'malformed_arguments',
-            message: 'followed must be a boolean.',
-          };
-        }
-        const code = typeof iso2 === 'string' ? iso2.trim().toUpperCase() : '';
-        const wasFollowed = isFollowed(code);
-        const result = await (followed ? addCountry(code) : removeCountry(code));
-        throwIfWebMcpAborted(execution?.signal);
-        if (result.ok) {
-          return {
-            ok: true,
-            status: wasFollowed === followed ? 'unchanged' : 'accepted',
-            iso2: code,
-            followed,
-            message: wasFollowed === followed
-              ? `Country ${code} already has the requested followed state.`
-              : `Country ${code} followed state change was accepted.`,
-          };
-        }
-        switch (result.reason) {
-          case 'INVALID_INPUT':
-            return {
-              ok: false,
-              status: 'invalid',
-              reason: 'invalid_country',
-              followed,
-              message: 'iso2 must identify a supported country.',
-            };
-          case 'FREE_CAP':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'free_cap',
-              limit: result.limit ?? FREE_TIER_FOLLOW_LIMIT,
-              message: 'The free followed-country limit is already in use.',
-            };
-          case 'ENTITLEMENT_LOADING':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'entitlement_loading',
-              message: 'Account access is still loading. Try again after it settles.',
-            };
-          case 'HANDOFF_PENDING':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'handoff_pending',
-              message: 'Followed-country state is still syncing. Try again after it settles.',
-            };
-          case 'STORAGE_FULL':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'storage_full',
-              message: 'The browser could not save the followed-country state.',
-            };
-          case 'DISABLED':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'disabled',
-              message: 'Followed countries are not available on this dashboard.',
-            };
-        }
-      },
-      getPanelLayout: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.getPanelLayoutSnapshot();
-      },
-      setPanelCollapsed: async (panelId, collapsed, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpSetPanelCollapsed(panelId, collapsed);
-      },
-      movePanel: async (panelId, region, index, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpMovePanel(panelId, region, index);
-      },
-      setPanelFullscreen: async (panelId, fullscreen, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpSetPanelFullscreen(panelId, fullscreen);
-      },
-      getAccessContext: async (execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return getWebMcpAccessContext({
-          enabledPanelUsed: countFreePanelCapUsage(this.state.panelSettings),
-          dashboardTabCount: this.panelLayout.getDashboardTabCount(),
-          freeTierFallbackActive: this.freeTierGate.authSettleDeadlineExceeded,
-        });
-      },
-      openSignIn: async (execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return openWebMcpSignIn(execution?.signal);
-      },
-      openInvestigation: async (investigationId, execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return openWebMcpInvestigation(this.state, investigationId, (id, opts) => {
-          this.panelLayout.openInvestigationWarRoom(id, opts);
-        });
-      },
-      pinInvestigationPanel: async (investigationId, pinned, confirmed, execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return runWebMcpPinInvestigation(this.state, investigationId, pinned, confirmed, SITE_VARIANT, execution?.signal);
-      },
-      setInvestigationTripwireSubscription: async (investigationId, subscribed, confirmed, execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return runWebMcpTripwireSubscription(this.state, investigationId, subscribed, confirmed, execution?.signal);
-      },
-      voteInvestigation: async (investigationId, verdict, confirmed, reasonCode, execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return runWebMcpVoteInvestigation(this.state, investigationId, verdict, confirmed, reasonCode, execution?.signal);
-      },
+      selectPanelTab: async (panelId, tab, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).selectPanelTab(panelId, tab, execution)
+      ),
+      searchDashboard: async (query, scope, limit, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).searchDashboard(query, scope, limit, execution)
+      ),
+      openSearchResult: async (resultKey, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSearchResult(resultKey, execution)
+      ),
+      applyDashboardTabAction: async (action, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).applyDashboardTabAction(action, execution)
+      ),
+      setPanelEnabled: async (panelId, enabled, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelEnabled(panelId, enabled, execution)
+      ),
+      listMissionPresets: async (query, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listMissionPresets(query, execution)
+      ),
+      applyMissionPreset: async (presetId, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).applyMissionPreset(presetId, execution)
+      ),
+      openMissionPicker: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openMissionPicker(execution)
+      ),
+      listFollowedCountries: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listFollowedCountries(execution)
+      ),
+      setCountryFollowed: async (iso2, followed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setCountryFollowed(iso2, followed, execution)
+      ),
+      getPanelLayout: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getPanelLayout(execution)
+      ),
+      setPanelCollapsed: async (panelId, collapsed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelCollapsed(panelId, collapsed, execution)
+      ),
+      movePanel: async (panelId, region, index, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).movePanel(panelId, region, index, execution)
+      ),
+      setPanelFullscreen: async (panelId, fullscreen, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelFullscreen(panelId, fullscreen, execution)
+      ),
+      getAccessContext: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getAccessContext(execution)
+      ),
+      openSignIn: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSignIn(execution)
+      ),
+      openInvestigation: async (investigationId, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openInvestigation(investigationId, execution)
+      ),
+      pinInvestigationPanel: async (investigationId, pinned, confirmed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).pinInvestigationPanel(investigationId, pinned, confirmed, execution)
+      ),
+      setInvestigationTripwireSubscription: async (investigationId, subscribed, confirmed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setInvestigationTripwireSubscription(investigationId, subscribed, confirmed, execution)
+      ),
+      voteInvestigation: async (investigationId, verdict, confirmed, reasonCode, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).voteInvestigation(investigationId, verdict, confirmed, reasonCode, execution)
+      ),
     };
   }
 
+  private readonly checkoutLoadRetry = new CheckoutLoadRetryController({
+    hasPendingIntent: () => loadPendingCheckoutIntent() !== null,
+    isDestroyed: () => this.state.isDestroyed,
+    openAuth: () => this.state.authModal?.open(),
+  });
+
+  private dismissCheckoutLoadRetryBanner(): void {
+    this.checkoutLoadRetry.dismiss();
+  }
+
+  private resumePendingCheckoutSafely(): void {
+    void this.checkoutLoadRetry.resume();
+  }
+
   /** Sync dashboard tabs with the signed-in account (#11141). */
-  private startDashboardTabSync(userId: string): void {
+  private startDashboardTabSync(userId: string): Promise<void> {
     // Runs on a sign-in, before cloud-prefs records it: panel values skipped
     // for the previous account must not be applied when the exclusions lift.
     dropSkippedCloudBlobValues();
-    const { willSync } = prepareTabSyncSignIn(userId, isCloudSyncEnabled(), this.panelLayout.getTabSyncHost());
-    if (!willSync) {
-      stopTabSync();
-      setCloudBlobApplyExclusions([]);
-      return;
-    }
-    setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS);
-    // When tab sync stops for good (no deployment, an error), the blob's
-    // panel keys go back to cloud-prefs so panel sync keeps working.
-    startTabSync(userId, this.panelLayout.getTabSyncHost(), () => setCloudBlobApplyExclusions([]));
+    return startTabSyncForUser({
+      userId,
+      cloudSyncEnabled: isCloudSyncEnabled(),
+      host: this.panelLayout.getTabSyncHost(),
+      onSyncReady: () => setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS),
+      // When tab sync stops for good (no deployment, an error), the blob's
+      // panel keys go back to cloud-prefs so panel sync keeps working.
+      onSyncDisabledOrStopped: () => setCloudBlobApplyExclusions([]),
+      isCurrent: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+    });
   }
 
   public async init(webMcpController: AbortController | null): Promise<void> {
@@ -3074,6 +2802,11 @@ export class App {
 
       if (userId !== null && userId !== _prevUserId) {
         const handoffGeneration = ++_convexWatchHandoffGeneration;
+        // Claim dirty-key ownership for `userId` synchronously (and retire any
+        // previous account's session on direct A -> B switches) before awaiting
+        // the lazy tab-sync chunk, so preference edits made during that wait
+        // cannot flush under the previous account and survive reconciliation.
+        prepareSignInDirtyKeyOwnership(userId);
         // The token fences a LATE completion from a previous attempt for the
         // same account (sign-in A -> sign-out -> sign-in A): the queue settles
         // that stale attempt before this one runs, and an id-only guard would
@@ -3092,7 +2825,7 @@ export class App {
 
         // Before cloud-prefs records this sign-in: tab sync reads which
         // account this browser's tabs came from.
-        this.startDashboardTabSync(userId);
+        const tabSyncPrepared = this.startDashboardTabSync(userId);
 
         // Rebind Convex watches to the real Clerk userId (was bound to anon UUID at init)
         // destroyEntitlementSubscription deliberately PRESERVES the last
@@ -3120,7 +2853,15 @@ export class App {
             rebindConvexAuthForWatchHandoff,
             initEntitlementSubscription,
             initSubscriptionWatch,
-            cloudPrefsSignIn: (nextUserId) => {
+            cloudPrefsSignIn: async (nextUserId) => {
+              await tabSyncPrepared.catch((err) => console.warn('[tab-sync] prepare failed:', err));
+              if (
+                this.state.isDestroyed
+                || handoffGeneration !== _convexWatchHandoffGeneration
+                || getAuthState().user?.id !== nextUserId
+              ) {
+                return;
+              }
               return cloudPrefsSignIn(nextUserId, SITE_VARIANT, {
                 handoffGeneration: preferenceHandoffGeneration,
               });
@@ -3249,9 +2990,9 @@ export class App {
             }
           })();
         }
-        void resumePendingCheckout({
-          openAuth: () => this.state.authModal?.open(),
-        });
+        if (loadPendingCheckoutIntent()) {
+          this.resumePendingCheckoutSafely();
+        }
         void this.resumeBillingPortal();
       } else if (userId === null && _prevUserId !== null) {
         // Clerk's mounted UserButton signs out through the SDK directly, so
@@ -3272,6 +3013,7 @@ export class App {
         resetEntitlementVerification();
         this.tierPreferenceHandoff.clear();
         this.pendingPreferenceHandoffGeneration = undefined;
+        this.dismissCheckoutLoadRetryBanner();
       }
       if (userId === null && _prevUserId === null && !session.isPending && !_authSettledOnce) {
         // The page loaded signed out: a session that ended with no page open
@@ -3390,9 +3132,7 @@ export class App {
     if (pendingCheckout) {
       // Checkout intent from /pro page redirect. Resume immediately if
       // already authenticated, otherwise the auth callback handles it.
-      void resumePendingCheckout({
-        openAuth: () => this.state.authModal?.open(),
-      });
+      this.resumePendingCheckoutSafely();
     }
     // Payment-email fallback (/dashboard?billing=portal): open the portal
     // now if signed in, else after the sign-in the auth listener observes.
@@ -4072,6 +3812,7 @@ export class App {
     this.webMcpController = null;
     this.tierPreferenceHandoff.clear();
     this.pendingPreferenceHandoffGeneration = undefined;
+    this.dismissCheckoutLoadRetryBanner();
     stopTabSync();
     this.viewportHydrationReady = false;
     this.viewportHydrationReadyAt = 0;

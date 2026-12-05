@@ -37,7 +37,7 @@ vi.mock('@/services/analysis-worker', () => ({
 }));
 
 await import('@/app/data-loader');
-const { INTEL_SOURCES } = await import('@/config');
+const { INTEL_SOURCES } = await import('@/config/feeds');
 
 interface SelectedNewsDigest {
   digest: ListFeedDigestResponse;

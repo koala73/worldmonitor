@@ -48,7 +48,6 @@ import {
 import { dashboardReferenceAnchorsHtml } from '@/utils/dashboard-site-links';
 import { safeStorageGet } from '@/utils/safe-storage';
 import {
-  CANONICAL_FEEDS,
   STORAGE_KEYS,
   SITE_VARIANT,
   ALL_PANELS,
@@ -59,6 +58,7 @@ import {
   countAvailableHiddenPanels,
   enforceFreePanelLimit,
 } from '@/config';
+import { CANONICAL_FEEDS_META as CANONICAL_FEEDS } from '@/config/feeds-meta';
 import { BETA_MODE } from '@/config/beta';
 import {
   DYNAMIC_PANEL_NATURAL_FOOTPRINTS,
@@ -89,7 +89,9 @@ import {
   handleCheckoutReturn,
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
-import { showCheckoutSuccess, consumePostCheckoutFlag, clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout';
+import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
+import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
+import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
   ProActivationBoot,
@@ -200,7 +202,7 @@ import {
   settleCheckoutReturnFocus,
 } from '@/services/checkout-return-state';
 import { resolveCheckoutContext, type CheckoutContext } from '../../shared/checkout-attribution';
-import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync';
+import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
 
 /** Every tab save is a possible edit to push to the account's synced tabs (#11141). */
 function saveTabsState(state: TabsState): TabsPersistReceipt {
@@ -691,14 +693,19 @@ export class PanelLayoutManager implements AppModule {
       // CTA. `email` is read from auth-state (authoritative on the main
       // app) and masked in the banner before rendering to keep the raw
       // address out of screenshots / screen-shares of the banner.
-      showCheckoutSuccess({
-        // The desktop marker acknowledges payment in an arbitrary browser;
-        // it cannot prove that browser is signed into the purchasing Clerk
-        // account. Keep that path informational instead of waiting on (or
-        // displaying) another browser identity's entitlement.
-        waitForEntitlement: !returnedFromDesktopBrowser,
-        accountAgnostic: returnedFromDesktopBrowser,
-        email: returnedFromDesktopBrowser ? null : getAuthState().user?.email ?? null,
+      const currentEmail = getAuthState().user?.email ?? null;
+      void showCheckoutSuccessSafely({
+        checkoutSuccess: {
+          // The desktop marker acknowledges payment in an arbitrary browser;
+          // it cannot prove that browser is signed into the purchasing Clerk
+          // account. Keep that path informational instead of waiting on (or
+          // displaying) another browser identity's entitlement.
+          waitForEntitlement: !returnedFromDesktopBrowser,
+          accountAgnostic: returnedFromDesktopBrowser,
+          email: returnedFromDesktopBrowser ? null : currentEmail,
+        },
+        isDestroyed: () => this.ctx.isDestroyed,
+        showFallbackToast: (message) => showToast(message),
       });
     } else if (returnResult.kind === 'failed') {
       trackCheckoutFailed(returnResult.rawStatus);

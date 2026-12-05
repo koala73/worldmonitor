@@ -205,6 +205,30 @@ describe('desktop outage fallback', () => {
     expect(await off.loadIntelNews(null, OPTIONS)).toEqual([]);
     expect(mocks.fetchCategoryFeeds).not.toHaveBeenCalled();
   });
+
+  it('hydrates URL-free FeedMeta entries lazily without overwriting or duplicating duplicate-name feeds', async () => {
+    const { CANONICAL_FEEDS } = await import('@/config/feeds');
+    const { CANONICAL_FEEDS_META } = await import('@/config/feeds-meta');
+    const metaFeeds = CANONICAL_FEEDS_META.layoffs ?? [];
+    const fullFeeds = CANONICAL_FEEDS.layoffs ?? [];
+    const dupMeta = metaFeeds.filter((f) => f.name === 'Layoffs.fyi');
+    const dupFull = fullFeeds.filter((f) => f.name === 'Layoffs.fyi');
+    expect(dupMeta.length).toBeGreaterThanOrEqual(2);
+    expect(dupFull.length).toBe(dupMeta.length);
+
+    const { loader, ctx } = await makeLoader();
+    // Disable every non-Layoffs.fyi source so both duplicate-name entries enter the top-3 fallback slice.
+    for (const f of metaFeeds) {
+      if (f.name !== 'Layoffs.fyi') ctx.disabledSources.add(f.name);
+    }
+
+    await loader.loadNewsCategory('layoffs', metaFeeds as unknown as FeedLike[], null, true, OPTIONS);
+
+    expect(mocks.fetchCategoryFeeds).toHaveBeenCalledTimes(1);
+    const requested = mocks.fetchCategoryFeeds.mock.calls[0]![0] as FeedLike[];
+    expect(requested.map((f) => f.url)).toEqual(dupFull.map((f) => f.url));
+    expect(new Set(requested.map((f) => f.url)).size).toBe(dupFull.length);
+  });
 });
 
 describe('web makes no direct feed requests', () => {
