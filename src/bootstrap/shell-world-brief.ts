@@ -98,5 +98,7 @@ export async function paintShellWorldBriefFromResponse(response: Response): Prom
   if (!isAcceptedInsightsSnapshot(insights)) return false;
   const brief = (insights as { worldBrief?: unknown }).worldBrief;
   if (typeof brief !== 'string' || !brief) return false;
+  // Re-check in the paint's task: the setting can change while the body is read.
+  if (!shellBriefWanted()) return false;
   return paintShellWorldBrief(document, brief);
 }

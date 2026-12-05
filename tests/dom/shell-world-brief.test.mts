@@ -140,6 +140,23 @@ describe('paintShellWorldBriefFromResponse', () => {
     expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(true);
   });
 
+  it('re-checks the AI Insights setting after the body is read', async () => {
+    let release!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        release = () => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ data: { insights: freshInsights() } })));
+          controller.close();
+        };
+      },
+    });
+    const pending = paintShellWorldBriefFromResponse(new Response(body, { status: 200 }));
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({ insights: { enabled: false } }));
+    release();
+    expect(await pending).toBe(false);
+    expect(firstPanel().hasAttribute('data-shell-brief')).toBe(false);
+  });
+
   it('does nothing once the App has replaced the skeleton', async () => {
     document.body.innerHTML = '<div id="app"><main id="main"></main></div>';
     expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(false);
