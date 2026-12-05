@@ -30,6 +30,7 @@ import {
 export const INDEXNOW_KEY = 'f25eec9ff48713a38c0a66a7f0628d46';
 const APEX_INDEXNOW_KEY = '315df476ff0a007d587f6a7455aa3e4e';
 const BLOG_DIR = new URL('../blog-site/src/content/blog/', import.meta.url);
+const BLOG_BEST_GUIDES_DIR = new URL('../blog-site/src/content/guides/best/', import.meta.url);
 const BLOG_AUTHORS_DIR = new URL('../blog-site/src/pages/authors/', import.meta.url);
 const GLOSSARY_SOURCE = new URL('../blog-site/src/data/glossary.ts', import.meta.url);
 const ROOT_SITEMAP = new URL('../public/sitemap.xml', import.meta.url);
@@ -105,12 +106,21 @@ function getBlogGlossaryUrls() {
   return slugs.map((slug) => `https://www.worldmonitor.app/blog/glossary/${slug}/`).sort();
 }
 
+function getBlogGuideUrls() {
+  return readdirSync(BLOG_BEST_GUIDES_DIR)
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => `https://www.worldmonitor.app/blog/best/${basename(file, '.md')}/`)
+    .sort();
+}
+
 function getBlogUrls() {
   return [
     'https://www.worldmonitor.app/blog/',
     'https://www.worldmonitor.app/blog/glossary/',
+    'https://www.worldmonitor.app/blog/guides/',
     ...getBlogAuthorUrls(),
     ...getBlogGlossaryUrls(),
+    ...getBlogGuideUrls(),
     ...getBlogPostUrls(),
   ];
 }

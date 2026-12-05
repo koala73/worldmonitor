@@ -1,7 +1,7 @@
 ---
 title: "Best global intelligence dashboards for macro analysts"
 description: "Compare global intelligence dashboards for macro analysts: World Monitor for live events, chokepoints and markets, ACLED for conflict data, Recorded Future."
-metaTitle: "Best global intelligence dashboards for macro analysts"
+metaTitle: "Best global intelligence dashboards for macro analysts (2026)"
 keywords: "Macro analysts, best global intelligence dashboards for macro analysts, geopolitics and markets dashboard, chokepoint shipping data, global intelligence tools"
 audience: "Macro analysts"
 pubDate: "2026-10-02"
@@ -109,7 +109,7 @@ For ACLED, check the [myACLED access table](https://acleddata.com/myacled-faqs) 
 
 ## Head-to-head comparisons
 
-- [World Monitor vs ACLED](/blog/vs/acled/)
-- [ACLED alternatives](/blog/alternatives/acled/)
-- [World Monitor vs Recorded Future](/blog/vs/recorded-future/)
-- [Recorded Future alternatives](/blog/alternatives/recorded-future/)
+- [World Monitor vs ACLED](/compare/worldmonitor-vs-acled/)
+- [ACLED alternatives](/compare/acled-alternatives/)
+- [World Monitor vs Recorded Future](/compare/worldmonitor-vs-recorded-future/)
+- [Recorded Future alternatives](/compare/recorded-future-alternatives/)

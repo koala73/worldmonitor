@@ -2672,7 +2672,7 @@ describe('crawlable corpus generator', () => {
       assert.equal(manifest.sections.accuracy.count, 1);
       assert.equal(manifest.sections.situation.count, 1);
       assert.equal(manifest.sections.situation.index, '/monitor-the-situation/');
-  assert.equal(manifest.sections.comparisons.count, 14);
+  assert.equal(manifest.sections.comparisons.count, 22);
       assert.equal(manifest.sections.sources.count, manifest.sections.sources.routes.length + 1);
       assert.ok(manifest.sections.sources.routes.length > 1);
       assert.equal(manifest.generatorContentVersion, '2026-09-01');
@@ -5751,8 +5751,10 @@ describe('crawlable corpus generator', () => {
           ld.some((entry) => entry['@type'] === 'FAQPage'),
           page.slug + ' must emit FAQPage JSON-LD (#7610)',
         );
-        const categorySlugs = ['liveuamap-alternatives', 'best-geopolitical-risk-dashboards',
-          'mcp-servers-for-geopolitical-data', 'chokepoint-monitoring-tools', 'free-geopolitical-risk-dashboards'];
+        const categorySlugs = ['liveuamap-alternatives', 'acled-alternatives', 'crisis24-alternatives',
+          'dataminr-alternatives', 'factal-alternatives', 'gdelt-alternatives', 'recorded-future-alternatives',
+          'best-geopolitical-risk-dashboards', 'mcp-servers-for-geopolitical-data', 'chokepoint-monitoring-tools',
+          'free-geopolitical-risk-dashboards'];
         if (categorySlugs.includes(page.slug)) {
           const itemList = ld.find((entry) => entry['@type'] === 'ItemList');
           assert.ok(itemList, page.slug + ' must emit ItemList JSON-LD (#7749)');
@@ -5814,9 +5816,17 @@ describe('crawlable corpus generator', () => {
           '/compare/chokepoint-monitoring-tools/',
           '/compare/free-geopolitical-risk-dashboards/',
           '/compare/travel-risk-intelligence-vs-assistance/',
+          '/compare/acled-alternatives/',
+          '/compare/crisis24-alternatives/',
+          '/compare/dataminr-alternatives/',
+          '/compare/factal-alternatives/',
+          '/compare/gdelt-alternatives/',
+          '/compare/recorded-future-alternatives/',
+          '/compare/worldmonitor-vs-crisis24/',
+          '/compare/worldmonitor-vs-factal/',
         ],
       );
-      assert.equal(manifest.sections.comparisons.count, 14);
+      assert.equal(manifest.sections.comparisons.count, 22);
 
       // Hub master matrix: independent literal expectations, not derived from
       // the exported rows the renderer itself consumes (#7610).
@@ -6321,7 +6331,7 @@ describe('crawlable corpus generator', () => {
       const compareTitle = compareWindow.document.querySelector('title')?.textContent ?? '';
       assert.equal(compareWindow.document.querySelector('meta[property="og:title"]')?.getAttribute('content'), compareTitle);
       assert.equal(compareWindow.document.querySelector('meta[name="twitter:title"]')?.getAttribute('content'), compareTitle);
-      assert.equal(compareTitle, 'Chokepoint Monitoring Tools: Hormuz, Suez | World Monitor');
+      assert.equal(compareTitle, 'Chokepoint Monitoring Tools (2026) | World Monitor');
       const compareDescription = compareWindow.document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '';
       assert.ok(compareDescription.startsWith('Compare chokepoint monitoring tools for Hormuz, Suez, and Malacca'), compareDescription);
     } finally {
