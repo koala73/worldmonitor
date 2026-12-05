@@ -228,6 +228,14 @@ describe('enforce-agent-invariants', () => {
         0,
       );
       assert.equal(
+        checkSeederRunSeed(
+          'scripts/seed-new.mjs',
+          "import * as utils from './_seed-utils.mjs';\nasync function main() { const seed = runSeed; await seed('d', 'r', 'k', fn, { ttlSeconds: 900 }); }\nconst { runSeed } = utils;\nawait main();",
+          new Set(),
+        ).length,
+        0,
+      );
+      assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', "import * as utils from './dry-run.mjs';\nconst { runSeed } = utils;\nawait runSeed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
         1,
       );
@@ -331,6 +339,24 @@ describe('enforce-agent-invariants', () => {
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
           "const headers = { Accept: 'application/json' }; await fetch('https://example.org/data', { headers }); function other() { const headers = {}; headers.Accept = 'text/plain'; }",
+          new Set(),
+        ).length,
+        1,
+      );
+      // Writes to unrelated header fields must preserve missing User-Agent detection
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; headers.Accept = 'text/plain'; Object.assign(headers, { 'X-Trace': '1' }); await fetch('https://example.org/data', { headers });",
+          new Set(),
+        ).length,
+        1,
+      );
+      // A later straight-line User-Agent assignment must not hide an earlier headerless fetch
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; await fetch('https://example.org/data', { headers }); headers['User-Agent'] = 'wm/1.0';",
           new Set(),
         ).length,
         1,
