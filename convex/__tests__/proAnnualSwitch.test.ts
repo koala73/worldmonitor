@@ -348,6 +348,41 @@ describe("switch action", () => {
     expect(changePlan).toHaveBeenCalledTimes(2);
   });
 
+  test("a decline from an earlier attempt is not read as this attempt's result", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    // The retry lands inside the skew window, so the earlier declined charge
+    // is listed beside this attempt's own charge, which then succeeds.
+    const earlier = { payment_id: "pay_earlier", status: "failed" };
+    listPayments
+      .mockResolvedValueOnce({ items: [earlier] })
+      .mockResolvedValueOnce({ items: [earlier, { payment_id: "pay_now", status: "processing" }] })
+      .mockResolvedValue({ items: [earlier, { payment_id: "pay_now", status: "succeeded" }] });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("when the pre-send payments read fails, a listed decline is not trusted", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    listPayments
+      .mockRejectedValueOnce(new Error("payments list timed out"))
+      .mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS);
+        return { items: [{ payment_id: "pay_unknown", status: "failed" }] };
+      });
+    // It cannot tell this decline from an earlier attempt's, so it answers as unconfirmed.
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(changePlan).toHaveBeenCalledTimes(1);
+    expect(await claims(t)).toHaveLength(1);
+    expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("plan_change_unconfirmed");
+  });
+
   test("the confirm waits for the plan to move before it answers upgraded", async () => {
     const t = await setup(DURING);
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -368,13 +403,16 @@ describe("switch action", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     changePlan.mockResolvedValue(undefined);
     retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
-    listPayments.mockImplementation(async () => {
-      // The whole confirm budget passes during the first read.
-      vi.setSystemTime(Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS);
-      return { items: [{ status: "processing" }] };
-    });
+    listPayments
+      .mockResolvedValueOnce({ items: [] })
+      .mockImplementation(async () => {
+        // The whole confirm budget passes during the first outcome read.
+        vi.setSystemTime(Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS);
+        return { items: [{ status: "processing" }] };
+      });
     await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
-    expect(listPayments).toHaveBeenCalledTimes(1);
+    // One read before the send, one after it.
+    expect(listPayments).toHaveBeenCalledTimes(2);
     expect(await claims(t)).toHaveLength(1);
     expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("plan_change_unconfirmed");
   });
