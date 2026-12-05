@@ -352,7 +352,7 @@ describe('CII docs drift guards', () => {
     );
     assert.match(
       countryDoc,
-      /conflict realtime family is covered when a Tier-1 country has an\s+ACLED event, an in-window UCDP event, or, while ACLED returns no events, a GDELT\s+country-events row with a nonzero conflict or protest count or a strike tally/i,
+      /conflict realtime family is covered when a Tier-1 country has an\s+ACLED event, an in-window UCDP event, or, while ACLED returns no events, a GDELT\s+country-events row with a positive conflict or protest count \(last 24 hours,\s+28-day baseline median, or last seven days\) or a strike tally/i,
       'country-instability-index doc must publish ACLED-or-UCDP-or-GDELT health coverage semantics',
     );
     assert.match(

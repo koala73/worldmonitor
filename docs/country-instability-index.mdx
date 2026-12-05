@@ -108,7 +108,8 @@ historical baseline floor. worldmonitor.app holds no ACLED data, so the ACLED
 terms are 0 there and the GDELT terms stand in. In the `riskScores` health/cache
 signal, the conflict realtime family is covered when a Tier-1 country has an
 ACLED event, an in-window UCDP event, or, while ACLED returns no events, a GDELT
-country-events row with a nonzero conflict or protest count or a strike tally.
+country-events row with a positive conflict or protest count (last 24 hours,
+28-day baseline median, or last seven days) or a strike tally.
 ACLED being dark does not cause `COVERAGE_PARTIAL` by itself. The check counts
 signal, not feed freshness: a fresh GDELT snapshot that holds only article rows
 does not cover the family, so quiet feeds can read `COVERAGE_PARTIAL` while every
