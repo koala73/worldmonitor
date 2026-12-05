@@ -16,6 +16,7 @@ import {
   resolveClaimSpacetime,
 } from '../worldmonitor/news/v1/_claim-spacetime';
 import { FIRMS_MONITORED_BBOXES, queryPhysicalSensors } from '../worldmonitor/news/v1/_physical-sensors';
+import { classifyUkmtoWaterSurface, UKMTO_LAND_MASK_ROWS } from '../worldmonitor/news/v1/_ukmto-water-mask';
 import {
   PHYSICAL_VERDICT_CACHE_KEY_PREFIX,
   PHYSICAL_VERDICT_CACHE_TTL_SECONDS,
@@ -295,7 +296,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     //    UKMTO inside AOR & fresh -> quiet, Aviation no airport nearby -> blind, Outage fresh -> quiet
     const oldSt = {
       ...spacetime,
-      lat: 25.0,
+      lat: 25.5,
       lon: 55.0,
       windowStartMs: T0 - 60 * 3_600_000,
       windowEndMs: T0 - 50 * 3_600_000,
@@ -318,7 +319,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
           'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
           'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
           'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
-          'orbital:point-passes:v1:25.00:55.00': hit({
+          'orbital:point-passes:v1:25.50:55.00': hit({
             stale: false,
             archiveStatus: 'complete',
             acquisitions: [
@@ -3894,7 +3895,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(staleOutageRejected.physicalState).toBe('unavailable');
     expect(staleOutageRejected.observations[0]?.reasonCode).toBe('outage_feed_stale');
 
-    // - UKMTO title header and scheduled gunnery exercise navwarnings do not corroborate maritime attacks, while real incident body still does
+    // - UKMTO title attack alert and scheduled missile firing exercise navwarnings do not corroborate maritime attacks, while real incident body still does
     const ukmtoTitleAndExerciseIgnored = await runVerifyClaimPhysical(
       { claim: 'Tanker attack in Strait of Hormuz', mediaUrls: [] },
       {
@@ -3904,8 +3905,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
           'maritime:navwarnings:v3': hit({
             dataAvailable: true,
             warnings: [
-              { id: 'nw-ukmto-dredge', issuedAt: T0 - 120_000, title: 'UKMTO WARNING 021-26', area: 'Strait of Hormuz', text: 'Temporary closure for routine dredging operations' },
-              { id: 'nw-gunnery', issuedAt: T0 - 120_000, title: 'NAVAREA IX', area: 'Strait of Hormuz', text: 'Scheduled naval gunnery live fire firing exercise' },
+              { id: 'nw-ukmto-dredge', issuedAt: T0 - 120_000, title: 'UKMTO WARNING: vessel attack alert 021-26', area: 'Strait of Hormuz', text: 'Temporary closure for routine dredging operations' },
+              { id: 'nw-missile-ex', issuedAt: T0 - 120_000, title: 'NAVAREA IX', area: 'Strait of Hormuz', text: 'Scheduled naval missile firing exercise' },
             ],
           }),
         }),
@@ -3930,5 +3931,356 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(realNavwarnBodyCorroborates.physicalState).toBe('sensor-corroborated');
     expect(realNavwarnBodyCorroborates.observations[0]?.reasonCode).toBe('maritime_navwarning_matched');
+
+    // 11. Fourth review round invariants:
+    // - Explicit runway/airport closure rejects restriction-grade NOTAMs (restrictedIcaos), while closedIcaos and non-closure restriction claims still corroborate
+    const restrictedNotamClosureRejected = await runVerifyClaimPhysical(
+      { claim: 'Runway 27 closed at JFK airport', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: ['KJFK'], reasons: { KJFK: 'TFR restriction' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(restrictedNotamClosureRejected.physicalState).toBe('sensors-blind');
+    expect(restrictedNotamClosureRejected.observations[0]?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+
+    const closedNotamCorroborates = await runVerifyClaimPhysical(
+      { claim: 'Runway 27 closed at JFK airport', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'Runway closed' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(closedNotamCorroborates.physicalState).toBe('sensor-corroborated');
+
+    const restrictionClaimAllowsRestrictedNotam = await runVerifyClaimPhysical(
+      { claim: 'NOTAM airspace restriction at JFK', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: ['KJFK'], reasons: { KJFK: 'TFR restriction' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(restrictionClaimAllowsRestrictedNotam.physicalState).toBe('sensor-corroborated');
+
+    // - Pinned general claim abstains as unobservable even when explicit coordinates sit on a fresh FIRMS hotspot
+    const pinnedGeneralAbstains = await runVerifyClaimPhysical(
+      { claim: 'Trade summit held near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'summit-hot', location: { latitude: 35.69, longitude: 51.39 }, frp: 80, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(pinnedGeneralAbstains.physicalState).toBe('media-only-unconfirmed');
+    expect(pinnedGeneralAbstains.verdictTrace.locationAbstained).toBe(true);
+    expect(pinnedGeneralAbstains.observations).toEqual([]);
+    expect(pinnedGeneralAbstains.verdictTrace.rulesEvaluated).toContain('rule:claim_not_physically_observable');
+
+    // - Real Natural Earth UKMTO mask parity + inland pins through resolveClaimSpacetime reject navwarning matches + coord-bound navwarnings
+    expect(UKMTO_LAND_MASK_ROWS.length).toBe(470);
+    expect(classifyUkmtoWaterSurface(26.5, 56.5)).toBe('maritime');
+    expect(classifyUkmtoWaterSurface(12.5, 43.3)).toBe('maritime');
+    expect(classifyUkmtoWaterSurface(30.5, 32.3)).toBe('maritime');
+    expect(classifyUkmtoWaterSurface(27.3, 56.8)).toBe('land');
+    expect(classifyUkmtoWaterSurface(22.93, 57.53)).toBe('land');
+    expect(classifyUkmtoWaterSurface(25.0, 55.3)).toBe('land');
+
+    const inlandPinHormozgan = await runVerifyClaimPhysical(
+      { claim: 'Tanker attack reported near Strait of Hormuz', lat: 27.3, lon: 56.8, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, stale: false, fetchedAt: T0 - 60_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-hormuz-real', issuedAt: T0 - 120_000, title: 'UKMTO WARNING', area: 'Strait of Hormuz', text: 'Vessel struck by missile attack in Strait of Hormuz' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(inlandPinHormozgan.physicalState).toBe('sensors-blind');
+    expect(inlandPinHormozgan.observations[0]?.reasonCode).toBe('maritime_inland_target');
+
+    const distantCoordsNavwarnIgnored = await runVerifyClaimPhysical(
+      { claim: 'Tanker attack in Strait of Hormuz', lat: 26.5, lon: 56.5, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, stale: false, fetchedAt: T0 - 60_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-bab-coords', issuedAt: T0 - 120_000, title: 'NAVAREA IX', area: 'Strait of Hormuz approach', text: 'Vessel attacked near 12-30.0N 043-18.0E transiting from Strait of Hormuz' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(distantCoordsNavwarnIgnored.physicalState).toBe('observed-quiet');
+
+    // - "A magnitude 5.2 explosion rocked the Isfahan refinery" classifies as kinetic_strike and ignores deep M5.2 tectonic quake & never-quiet rule
+    const magExplosionDeepQuake = await runVerifyClaimPhysical(
+      { claim: 'A magnitude 5.2 explosion rocked the Isfahan refinery', lat: 32.65, lon: 51.68, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'orbital:point-passes:v1:32.65:51.68': hit({ stale: false, archiveStatus: 'complete', acquisitions: [], passes: [] }),
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-isfahan-deep', magnitude: 5.2, depthKm: 45, occurredAt: T0 - 120_000, place: 'Isfahan', location: { latitude: 32.65, longitude: 51.68 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(magExplosionDeepQuake.verdictTrace.claimCategory).toBe('kinetic_strike');
+    expect(magExplosionDeepQuake.physicalState).toBe('sensors-blind');
+    expect(magExplosionDeepQuake.observations.find((o) => o.modality === 'seismic')?.reasonCode).toBe('seismic_below_detection_threshold');
+
+    // - "M: 10.0 earthquake" parses 10 and rejects M5.2 event outside tolerance band
+    expect(extractClaimedMagnitude('M: 10.0 earthquake near Tehran', 'seismic_event')).toBe(10);
+    const m10VsM52 = await runVerifyClaimPhysical(
+      { claim: 'M: 10.0 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-m52-only', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(m10VsM52.physicalState).toBe('observed-quiet');
+
+    // - Headline colon keeps aviation closure subject attached ("JFK runway: closed until further notice") while causal road closure stays unattached
+    expect(detectExplicitAirspaceClosureClaim('JFK runway: closed until further notice', 'airspace_closure')).toBe(true);
+    expect(detectExplicitAirspaceClosureClaim('Flight advisory: access road closed near JFK', 'airspace_closure')).toBe(false);
+    const colonClosureWithStorm = await runVerifyClaimPhysical(
+      { claim: 'JFK runway: closed until further notice', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', updatedAt: T0 - 120_000, reason: 'Thunderstorms' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(colonClosureWithStorm.physicalState).toBe('sensors-blind');
+    expect(colonClosureWithStorm.observations[0]?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+
+    // - Live country-scoped outage capped at -10h retention never describes +2h future in quiet summary
+    const iranCacheKey = await placeSearchCacheKey('iran');
+    const cappedOutages = Array.from({ length: 50 }, (_, idx) => ({
+      id: `cap-${idx}`,
+      title: `Other country ${idx}`,
+      country: 'US',
+      detectedAt: T0 - 10 * 3_600_000 + idx * 1000,
+    }));
+    const liveCoreOutageSummary = await runVerifyClaimPhysical(
+      { claim: 'Internet outage in Iran', mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          [iranCacheKey]: hit([{ name: 'Iran', lat: 32.4279, lon: 53.688, kind: 'country' }]),
+          'infra:outages:v1': hit({ fetchedAt: T0 - 60_000, outages: cappedOutages }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(liveCoreOutageSummary.physicalState).toBe('observed-quiet');
+    expect(liveCoreOutageSummary.observations[0]?.summary).toContain('through the latest feed snapshot');
+    expect(liveCoreOutageSummary.observations[0]?.summary).not.toContain('+2h');
+
+    // - Out-of-range FIRMS detection (lat 144.31, lon -128.61) is rejected before distance check
+    const outOfRangeFirms = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'bad-coord-1', location: { latitude: 144.31, longitude: -128.61 }, frp: 90, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(outOfRangeFirms.physicalState).toBe('observed-quiet');
+
+    // - Fresh out-of-window JFK NOTAM does not discard timely EWR FAA delay alert inside a custom window
+    const nycCustomWindowSt = {
+      lat: 40.66,
+      lon: -73.98,
+      radiusKm: 40,
+      windowStartMs: T0 - 2 * 3_600_000,
+      windowEndMs: T0 + 3_600_000,
+      source: 'cluster' as const,
+      locationConfidence: 0.85,
+    };
+    const ewrNotBlockedByOlderNotam = await queryPhysicalSensors(
+      nycCustomWindowSt,
+      {
+        resolvedSpacetime: nycCustomWindowSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: 'New York area',
+        countryCode: 'US',
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        targetAirportIata: null,
+        targetAirportIcao: null,
+        isExplicitClosureClaim: false,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { iata: 'EWR', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', updatedAt: T0 - 30 * 60_000, reason: 'Ground delay' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 3 * 3_600_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'Older window NOTAM' }, coveredIcaos: ['KJFK', 'KEWR'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(ewrNotBlockedByOlderNotam[0]?.state).toBe('corroborated');
+    expect(ewrNotBlockedByOlderNotam[0]?.evidenceIds).toEqual(['airport:EWR']);
+    expect(ewrNotBlockedByOlderNotam[0]?.observedAtMs).toBe(T0 - 30 * 60_000);
+
+    // - Seismic envelope freshness rejects stale wrapped payload even when seed-meta was refreshed with recordCount: 0
+    const staleEnvelopeRejected = await runVerifyClaimPhysical(
+      { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            _seed: { fetchedAt: T0 - 2 * 3_600_000, recordCount: 1, sourceVersion: 'usgs-v1', schemaVersion: 1, state: 'OK' },
+            data: {
+              earthquakes: [
+                { id: 'eq-env-stale', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+              ],
+            },
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000, recordCount: 0 }),
+        }),
+      },
+    );
+    expect(staleEnvelopeRejected.physicalState).toBe('unavailable');
+    expect(staleEnvelopeRejected.observations[0]?.reasonCode).toBe('seismic_feed_stale');
+
+    const zeroMetaOverBareCatalogRejected = await runVerifyClaimPhysical(
+      { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-bare-old', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000, recordCount: 0 }),
+        }),
+      },
+    );
+    expect(zeroMetaOverBareCatalogRejected.physicalState).toBe('unavailable');
+    expect(zeroMetaOverBareCatalogRejected.observations[0]?.reasonCode).toBe('seismic_feed_stale');
+
+    const freshEnvelopeCorroborates = await runVerifyClaimPhysical(
+      { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            _seed: { fetchedAt: T0 - 60_000, recordCount: 1, sourceVersion: 'usgs-v1', schemaVersion: 1, state: 'OK' },
+            data: {
+              earthquakes: [
+                { id: 'eq-env-fresh', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+              ],
+            },
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+        }),
+      },
+    );
+    expect(freshEnvelopeCorroborates.physicalState).toBe('sensor-corroborated');
   });
 });

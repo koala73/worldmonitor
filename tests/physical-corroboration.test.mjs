@@ -707,6 +707,10 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Magnitude 5.8 tremor felt near Athens'), 'seismic_event');
     assert.equal(classifyClaimCategory('Magnitude-3.8 earthquake hits northern Tehran'), 'seismic_event');
     assert.equal(classifyClaimCategory('Mw 5.2 earthquake near Tehran'), 'seismic_event');
+    assert.equal(classifyClaimCategory('Mw 5.2 near Tehran'), 'seismic_event');
+    assert.equal(classifyClaimCategory('A magnitude 5.2 explosion rocked the Isfahan refinery'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('A magnitude 5.2 strike hit Isfahan'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('M6.1 earthquake strikes central Taiwan'), 'seismic_event');
     assert.equal(classifyClaimCategory('Dockworkers labor strike halts operations'), 'general');
     assert.equal(classifyClaimCategory('Dockworkers go on strike at Rotterdam harbor'), 'general');
     assert.equal(classifyClaimCategory('Trade summit held near Rotterdam harbor'), 'general');
@@ -732,6 +736,7 @@ describe('Hardened classification and category corroboration gates', () => {
   });
 
   it('ignores corroboration from ineligible modalities without returning corroborated', () => {
+    assert.deepEqual(CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY.general, []);
     assert.deepEqual(CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY.infra_outage, ['outage']);
     const outageRes = assessPhysicalCorroboration(
       [makeObs('outage', 'quiet'), makeObs('seismic', 'corroborated')],

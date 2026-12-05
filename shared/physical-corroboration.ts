@@ -75,7 +75,7 @@ export const PRIMARY_MODALITIES_BY_CATEGORY: Readonly<Record<ClaimCategory, read
   airspace_closure: ['aviation'],
   infra_outage: ['outage'],
   seismic_event: ['seismic'],
-  general: ['orbital', 'thermal', 'maritime', 'aviation', 'outage', 'seismic'],
+  general: [],
 };
 
 export const CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY: Readonly<
@@ -87,7 +87,7 @@ export const CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY: Readonly<
   airspace_closure: ['aviation'],
   infra_outage: ['outage'],
   seismic_event: ['seismic'],
-  general: ['orbital', 'thermal', 'maritime', 'aviation', 'outage', 'seismic'],
+  general: [],
 };
 
 const AIRSPACE_SUBJECT_RE =
@@ -104,6 +104,7 @@ const SEISMIC_EVENT_RE =
   /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
 const SEISMIC_MAGNITUDE_RE =
   /\b(?:magnitude(?:\s*[-:]\s*|\s+)\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*-?\s*magnitude)\b/i;
+const SEISMIC_MW_SHORTHAND_RE = /\bMw(?:\s*[-:]\s*|\s*)[2-9]\.\d\b/;
 const KINETIC_STRONG_RE =
   /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombing|bombed|bombardment|shelling|shelled|artillery|explosion|explosions|detonation|blast|blasts|torpedo|ballistic)\b/i;
 const KINETIC_DRONE_RE =
@@ -137,15 +138,17 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
   if (INFRA_OUTAGE_RE.test(claim)) {
     return 'infra_outage';
   }
-  if (SEISMIC_EVENT_RE.test(claim) || SEISMIC_MAGNITUDE_RE.test(claim)) {
-    return 'seismic_event';
-  }
-  if (
+  const hasStrongKinetic =
     KINETIC_STRONG_RE.test(claim) ||
     KINETIC_DRONE_RE.test(claim) ||
-    KINETIC_QUALIFIED_ATTACK_RE.test(claim) ||
-    KINETIC_STRIKE_WORD_RE.test(strikeCleaned)
-  ) {
+    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
+  if (hasStrongKinetic) {
+    return 'kinetic_strike';
+  }
+  if (SEISMIC_EVENT_RE.test(claim)) {
+    return 'seismic_event';
+  }
+  if (KINETIC_STRIKE_WORD_RE.test(strikeCleaned)) {
     return 'kinetic_strike';
   }
   if (
@@ -154,6 +157,9 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
     BURNING_WORD_RE.test(burningCleaned)
   ) {
     return 'fire_industrial';
+  }
+  if (SEISMIC_MAGNITUDE_RE.test(claim) || SEISMIC_MW_SHORTHAND_RE.test(claim)) {
+    return 'seismic_event';
   }
   return 'general';
 }

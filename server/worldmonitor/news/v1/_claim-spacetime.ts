@@ -29,6 +29,7 @@ import COUNTRY_BBOXES from '../../../../shared/country-bboxes.js';
 import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import type { checkScopedRateLimit } from '../../../_shared/rate-limit';
 import { cachedFetchJsonWithMeta, readCachedJson } from '../../../_shared/redis';
+import { classifyUkmtoWaterSurface } from './_ukmto-water-mask';
 import {
   fetchNominatimPlaces,
   GeocoderBudgetError,
@@ -143,7 +144,7 @@ export function extractClaimedMagnitude(claim: string, category: ClaimCategory):
     /\b(\d+(?:\.\d+)?)\s*-?\s*magnitude\b/i.exec(claim);
   const shortMag =
     category === 'seismic_event'
-      ? /\b(?:M\s?w|Mw)(?:\s*[-:]\s*|\s*)(\d(?:\.\d+)?)\b|\bM(?:\s*[-:]\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(
+      ? /\b(?:M\s?w|Mw)(?:\s*[-:]\s*|\s*)(\d{1,2}(?:\.\d+)?)\b|\bM(?:\s*[-:]\s*|\s?)(\d{1,2}(?:\.\d+)?)\b/i.exec(
           claim,
         )
       : null;
@@ -167,16 +168,19 @@ export function detectPowerGridClaim(claim: string): boolean {
 
 const EXPLICIT_AIRSPACE_STANDALONE_CLOSURE_RE = /\b(ground\s+stop|no[-\s]?fly\s+zone)\b/i;
 const AIRSPACE_CLAUSE_SPLIT_RE =
-  /[,.;:]|\b(?:after|because|following|amid|due\s+to|while|when|since|causing|causes|caused|prompting|leading\s+to|triggering|sparking)\b/i;
+  /[,.;]|\b(?:after|because|following|amid|due\s+to|while|when|since|causing|causes|caused|prompting|leading\s+to|triggering|sparking)\b/i;
 const NON_AVIATION_INFRA_SRC =
   '(?:roads?|highways?|streets?|bridges?|tunnels?|rails?|railways?|trains?|subway|metro|lanes?|parking|checkpoints?|borders?)';
 const AVIATION_SUBJECT_CORE_SRC =
   '(?:airspace|airports?|runways?|tarmacs?|airfields?|flights?|departures?|arrivals?|landings?|takeoffs?|air\\s+traffic|aviation|airlines?|aircraft|planes?|jets?)';
 const CLOSURE_TERM_SRC =
-  '(?:closed|closure|closures|closes|close|closing|grounded|grounds|grounding|halted|halts|halt|halting|suspended|suspends|suspend|suspending|restricted|restriction|restrictions|restricts|restrict|restricting|shutdown|shutdowns|shut\\s+down|shuts\\s+down|shutting\\s+down|shut|shuts|blocked|blocks|block|blocking)';
-const AVIATION_NOTAM_DIRECT_CLOSURE_RE = new RegExp(`\\b(?:notams?|tfrs?)\\s+${CLOSURE_TERM_SRC}\\b`, 'i');
+  '(?:closed|closure|closures|closes|close|closing|grounded|grounds|grounding|halted|halts|halt|halting|suspended|suspends|suspend|suspending|shutdown|shutdowns|shut\\s+down|shuts\\s+down|shutting\\s+down|shut|shuts|blocked|blocks|block|blocking)';
+const AVIATION_NOTAM_DIRECT_CLOSURE_RE = new RegExp(
+  `\\b(?:notams?|tfrs?)(?:\\s*:\\s*|\\s+)${CLOSURE_TERM_SRC}\\b`,
+  'i',
+);
 const AVIATION_SUBJECT_BEFORE_CLOSURE_RE = new RegExp(
-  `\\b${AVIATION_SUBJECT_CORE_SRC}\\s+(?:(?!delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+\\s+){0,4}${CLOSURE_TERM_SRC}\\b`,
+  `\\b${AVIATION_SUBJECT_CORE_SRC}(?:\\s*:\\s*|\\s+)(?:(?!delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+(?:\\s*:\\s*|\\s+)){0,4}${CLOSURE_TERM_SRC}\\b`,
   'i',
 );
 const AVIATION_CLOSURE_BEFORE_SUBJECT_RE = new RegExp(
@@ -683,6 +687,27 @@ export async function resolveClaimSpacetime(
   const isPowerGridClaim = detectPowerGridClaim(input.claim);
   const isExplicitClosureClaim = detectExplicitAirspaceClosureClaim(input.claim, claimCategory);
 
+  // Reject claims with no physically observable phenomenon before coordinate pinning or resolution.
+  if (claimCategory === 'general') {
+    return {
+      resolvedSpacetime: null,
+      claimCategory,
+      placeLabel: '',
+      countryCode: null,
+      countryName: null,
+      surface: null,
+      nearbyWatchedSiteId: null,
+      targetAirportIata: null,
+      targetAirportIcao: null,
+      targetAirportConflict: false,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
+      isExplicitClosureClaim,
+      abstentionReason: 'claim_not_physically_observable',
+    };
+  }
+
   // Priority 1: Explicit valid coordinates supplied by caller.
   if (
     typeof input.lat === 'number' &&
@@ -691,6 +716,12 @@ export async function resolveClaimSpacetime(
     Number.isFinite(input.lon)
   ) {
     const nearest = findNearestWatchedSite(input.lat, input.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+    const derivedSurface =
+      nearest?.site.surface === 'land'
+        ? 'land'
+        : nearest?.site.surface === 'maritime'
+          ? 'maritime'
+          : classifyUkmtoWaterSurface(input.lat, input.lon);
     const namedAirports = matchNamedAirports(input.claim, claimCategory);
     const targetAirportIata = namedAirports.length === 1 ? namedAirports[0]!.iata : null;
     const targetAirportIcao = namedAirports.length === 1 ? namedAirports[0]!.icao : null;
@@ -713,7 +744,7 @@ export async function resolveClaimSpacetime(
       placeLabel: nearest?.site.name ?? '',
       countryCode,
       countryName: null,
-      surface: nearest?.site.surface ?? null,
+      surface: derivedSurface,
       nearbyWatchedSiteId: nearest?.site.id ?? null,
       targetAirportIata,
       targetAirportIcao,
@@ -723,27 +754,6 @@ export async function resolveClaimSpacetime(
       isPowerGridClaim,
       isExplicitClosureClaim,
       abstentionReason: null,
-    };
-  }
-
-  // Reject free-text claims without explicit coordinates that carry no physically observable phenomenon.
-  if (claimCategory === 'general') {
-    return {
-      resolvedSpacetime: null,
-      claimCategory,
-      placeLabel: '',
-      countryCode: null,
-      countryName: null,
-      surface: null,
-      nearbyWatchedSiteId: null,
-      targetAirportIata: null,
-      targetAirportIcao: null,
-      targetAirportConflict: false,
-      isCountryScoped: false,
-      claimedMagnitude,
-      isPowerGridClaim,
-      isExplicitClosureClaim,
-      abstentionReason: 'claim_not_physically_observable',
     };
   }
 
@@ -926,6 +936,12 @@ export async function resolveClaimSpacetime(
   }
 
   const nearest = findNearestWatchedSite(primary.lat, primary.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+  const derivedSurface =
+    nearest?.site.surface === 'land'
+      ? 'land'
+      : nearest?.site.surface === 'maritime'
+        ? 'maritime'
+        : classifyUkmtoWaterSurface(primary.lat, primary.lon);
   const resolvedCountryName = coarseAllowed ? phrase : null;
   const nameParts = primary.name.split(',');
   const geocoderCountry = nameParts[nameParts.length - 1]?.trim() ?? null;
@@ -949,7 +965,7 @@ export async function resolveClaimSpacetime(
     placeLabel: primary.name,
     countryCode,
     countryName: resolvedCountryName,
-    surface: nearest?.site.surface ?? null,
+    surface: derivedSurface,
     nearbyWatchedSiteId: nearest?.site.id ?? null,
     targetAirportIata: null,
     targetAirportIcao: null,
