@@ -138,19 +138,20 @@ export async function joinOrStartClerkLoad<T>(
   }
   const deadline = Date.now() + timeoutMs;
   let current = existing ?? start(timeoutMs);
-  let joinedExisting = existing !== null;
+  let canRetry = existing !== null;
+  let boundToDeadline = existing !== null;
   while (true) {
     let localTimedOut = false;
     try {
       const remainingMs = deadline - Date.now();
-      return await (joinedExisting
+      return await (boundToDeadline
         ? awaitWithDeadline(current, remainingMs, () => { localTimedOut = true; })
         : current);
     } catch (err) {
       const remainingMs = deadline - Date.now();
       if (
         localTimedOut
-        || !joinedExisting
+        || !canRetry
         || remainingMs <= 0
         || !(err instanceof Error)
         || err.name !== 'TimeoutError'
@@ -158,7 +159,8 @@ export async function joinOrStartClerkLoad<T>(
         throw err;
       }
       const next = getInFlight();
-      joinedExisting = next !== null;
+      canRetry = next !== null;
+      boundToDeadline = true;
       current = next ?? start(remainingMs);
     }
   }
