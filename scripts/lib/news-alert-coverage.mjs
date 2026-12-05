@@ -239,6 +239,9 @@ const VERDICT_LOG_CHARS = 40;
 const MIN_COMPOUND_CLAUSE_WORDS = 4;
 const MAX_COMPOUND_CLAUSES = 4;
 const RUBRIC_PREFIX = /^[^:]{1,40}:\s+/;
+// A `;` and whitespace, unless the `;` ends a character reference
+// ("cities &amp; US forces"): feeds do not always decode titles.
+const CLAUSE_SEPARATOR = /(?<!&(?:[a-z][a-z0-9]{1,31}|#[0-9]{1,7}|#x[0-9a-f]{1,6}));\s+/i;
 const CLAUSE_WORD = /[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu;
 // A capitalised outlet name of up to six words ("The Times of India").
 const PUBLISHER_NAME = String.raw`\p{Lu}[\p{L}\p{N}.'&]*(?:\s+(?:(?:of|the|and)\s+)?\p{Lu}[\p{L}\p{N}.'&]*){0,5}`;
@@ -256,13 +259,13 @@ function clauseWordCount(clause, { isFirst = false, isLast = false } = {}) {
 /**
  * Semicolon-separated clauses of a compound roundup headline, or [] when the
  * headline should stay on the single-anchor path. Requires whitespace after
- * `;` (so HTML entities never split) and at least four words per clause
+ * `;`, never splits at a character reference's `;`, and needs four words per clause
  * (excluding a leading rubric on the first and a publisher suffix on the last).
  */
 export function compoundClauses(title) {
   const text = cleanTitle(title);
-  if (!text || !/;\s+/.test(text)) return [];
-  const parts = text.split(/\s*;\s+/).map(s => s.trim()).filter(Boolean);
+  if (!text || !CLAUSE_SEPARATOR.test(text)) return [];
+  const parts = text.split(CLAUSE_SEPARATOR).map(s => s.trim()).filter(Boolean);
   if (parts.length < 2 || parts.length > MAX_COMPOUND_CLAUSES) return [];
   for (let i = 0; i < parts.length; i++) {
     if (clauseWordCount(parts[i], { isFirst: i === 0, isLast: i === parts.length - 1 }) < MIN_COMPOUND_CLAUSE_WORDS) {

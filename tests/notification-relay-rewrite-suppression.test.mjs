@@ -1026,6 +1026,11 @@ describe('semicolon-joined compound headlines', () => {
       RIYADH,
       'Riyadh targeted for third straight night; US fighter jet crashes near Iran; Pentagon says pilot is safe; Oil jumps five percent on supply fears; Gold hits a record high',
       'Sudan&apos;s capital bombed by RSF drones',
+      // A character reference's semicolon is not a clause separator, even
+      // when a space follows it.
+      'Iran targets Israeli cities &amp; US forces prepare new strikes',
+      'Israel strikes Gaza &#38; Lebanon border towns overnight again',
+      'Houthis claim attack on tanker &#x26; US destroyer in Red Sea',
       'Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe',
       'Two Italians killed in alleged Iranian drone attack on Kuwait; Tehran denies involvement',
       'Ukraine hits Russia with hundreds of drones; \u2018We intercepted 918\u2019 \u2013 Moscow',
