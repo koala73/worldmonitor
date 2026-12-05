@@ -980,7 +980,7 @@ test('customs-union and non-reporting economies make no request, and mirror-only
   countriesWithData = 197;
   await main();
   const reporterParams = comtradeUrls.map(h => new URL(h).searchParams);
-  for (const un of ['438', '492', '674', '412', '050']) {
+  for (const un of ['438', '492', '674', '412', '050', '583']) {
     assert.ok(!reporterParams.some(p => p.get('reporterCode') === un), `no reporter request for ${un}`);
   }
   const bdMirror = reporterParams.filter(p => p.get('partnerCode') === '050');
@@ -998,6 +998,8 @@ test('customs-union and non-reporting economies make no request, and mirror-only
   assert.equal(meta.countryCoverage.XK.state, 'not_reported');
   assert.equal(meta.countryCoverage.BD.state, 'mirror_observed');
   assert.equal(meta.countryCoverage.BD.basis, 'partner_mirror');
+  assert.equal(meta.countryCoverage.FM.state, 'mirror_observed');
+  assert.equal(meta.countryCoverage.FM.basis, 'partner_mirror');
 
   const sets = redisCommands.filter(c => c[0] === 'SET');
   assert.ok(!sets.some(c => c[1] === `${KEY_PREFIX}BD:v1`), 'mirror rows never reach the canonical key the scorers read');
