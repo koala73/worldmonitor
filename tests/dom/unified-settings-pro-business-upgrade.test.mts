@@ -392,4 +392,28 @@ describe('UnifiedSettings corporate-domain Pro Business & team-seat nudge', () =
     expect(internal.overlay.querySelector('.upgrade-corporate-callout')).toBeNull();
     expect(internal.overlay.querySelector('.upgrade-to-pro-business-btn')).not.toBeNull();
   });
+
+  it('preserves keyboard focus across same-user auth emissions (unchanged and changed email)', () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const billingBtn = internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')!;
+    billingBtn.focus();
+    expect(document.activeElement).toBe(billingBtn);
+
+    // Unchanged email auth emission skips DOM replacement and keeps exact focused node.
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')).toBe(billingBtn);
+    expect(document.activeElement).toBe(billingBtn);
+
+    // Changed email auth emission replaces the section and restores focus to Manage Billing.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@newcorp.io', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    const updatedBtn = internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')!;
+    expect(updatedBtn).not.toBe(billingBtn);
+    expect(document.activeElement).toBe(updatedBtn);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('newcorp.io');
+  });
 });

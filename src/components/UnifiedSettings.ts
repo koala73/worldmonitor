@@ -779,7 +779,7 @@ export class UnifiedSettings {
     document.body.appendChild(this.overlay);
     this.unsubscribeAuth = subscribeAuthState((state) => {
       this.handleAccountIdentityChange(state.user?.id ?? null);
-      this.replaceUpgradeSection();
+      this.replaceUpgradeSection({ skipIfUnchanged: true });
     });
     // The verdict can land after Settings is built (the first read is never
     // awaited), and it changes on refresh or a premium denial.
@@ -970,13 +970,33 @@ export class UnifiedSettings {
    * Swap the .upgrade-pro-section wrapper in place. Click handlers are
    * delegated at overlay level, so replacing the node needs no rebind.
    */
-  private replaceUpgradeSection(): void {
+  private replaceUpgradeSection(opts?: { skipIfUnchanged?: boolean }): void {
     const upgradeSection = this.overlay.querySelector('.upgrade-pro-section');
     if (!upgradeSection) return;
     const fresh = document.createElement('template');
     setTrustedHtml(fresh, trustedHtml(this.renderUpgradeSection().trim(), "legacy direct innerHTML migration"));
     const next = fresh.content.firstElementChild;
-    if (next) upgradeSection.replaceWith(next);
+    if (!next) return;
+    if (opts?.skipIfUnchanged && next.isEqualNode(upgradeSection)) return;
+
+    const activeEl = document.activeElement;
+    let restoreSelector: string | null = null;
+    if (activeEl instanceof HTMLElement && upgradeSection.contains(activeEl)) {
+      const escapeIdent = (s: string) =>
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(s)
+          : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+      const classes = [...activeEl.classList].filter((c) => c.length > 0);
+      if (classes.length > 0) {
+        restoreSelector = `${activeEl.tagName.toLowerCase()}.${classes.map(escapeIdent).join('.')}`;
+      }
+    }
+
+    upgradeSection.replaceWith(next);
+    if (restoreSelector) {
+      const restored = next.querySelector<HTMLElement>(restoreSelector);
+      if (restored?.isConnected) restored.focus();
+    }
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {
