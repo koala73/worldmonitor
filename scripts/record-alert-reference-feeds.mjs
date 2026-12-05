@@ -18,6 +18,7 @@
  * See scripts/lib/alert-reference-capture.mjs.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
 import { loadEnvFile } from './_env-file.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
@@ -43,7 +44,6 @@ import {
   rssFeedKey,
 } from './lib/alert-reference-capture.mjs';
 
-const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmonitor.app)';
 const GOOGLE_HELD_OFF = 'google backoff';
 const FETCH_TIMEOUT_MS = 10_000;
 // The largest reference feed is a ~1 MB Google search; the cap only stops a
@@ -234,7 +234,10 @@ export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args
     if (googleBackoff && isGoogleNews(feed.url)) return { error: GOOGLE_HELD_OFF };
     try {
       const res = await fetchImpl(feed.url, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
+        headers: {
+          ...rssFetchHeadersForHost(new URL(feed.url).hostname),
+          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+        },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
