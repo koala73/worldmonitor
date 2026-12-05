@@ -34,15 +34,17 @@ describe('fetchFeeds', () => {
     assert.equal(results.size, NATIVE.length);
   });
 
-  it('after a Google 429 the remaining searches are not requested or slept', async () => {
+  it('after a Google 429 the remaining searches are not requested or slept, and cursor points to the throttled search', async () => {
     const requested = [];
     const sleeps = [];
-    const { results, googleBackoff } = await fetchFeeds([...NATIVE, ...GOOGLE], {
+    const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds([...NATIVE, ...GOOGLE], {
       now: NOW, fetchGoogle: true,
       sleepImpl: async (ms) => { sleeps.push(ms); },
       fetchImpl: async (url) => { requested.push(url); return response(url.includes('news.google.com') ? 429 : 200); },
     });
     assert.equal(googleBackoff, true);
+    assert.equal(googleBudgetExceeded, false);
+    assert.equal(nextGoogleOffset, 0);
     assert.equal(requested.filter((u) => u.includes('news.google.com')).length, 1, 'sequential Google worker stops immediately after the first 429');
     assert.equal(sleeps.length, 0, 'held-off searches do not sleep');
     assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 1);
@@ -53,8 +55,9 @@ describe('fetchFeeds', () => {
     let inFlight = 0;
     let peak = 0;
     const sleeps = [];
-    await fetchFeeds(GOOGLE, {
+    const { googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(GOOGLE, {
       now: NOW, fetchGoogle: true,
+      googleOffset: 3,
       sleepImpl: async (ms) => { sleeps.push(ms); },
       fetchImpl: async () => {
         peak = Math.max(peak, ++inFlight);
@@ -64,30 +67,44 @@ describe('fetchFeeds', () => {
       },
     });
     assert.equal(peak, 1);
+    assert.equal(googleBackoff, false);
+    assert.equal(googleBudgetExceeded, false);
+    assert.equal(nextGoogleOffset, 0, 'completed batch resets cursor to 0');
     assert.deepEqual(sleeps, Array(GOOGLE.length - 1).fill(GOOGLE_REQUEST_DELAY_MS));
   });
 
-  it('stops Google searches once googleBudgetMs expires so native captures still save (#11492)', async () => {
-    let clock = NOW;
-    const requested = [];
-    const sleeps = [];
-    const { results, googleBackoff } = await fetchFeeds([...NATIVE, ...GOOGLE], {
-      now: NOW,
-      fetchGoogle: true,
-      googleBudgetMs: 1_000,
-      nowImpl: () => clock,
-      sleepImpl: async (ms) => { sleeps.push(ms); clock += ms; },
-      fetchImpl: async (url) => {
-        requested.push(url);
-        if (url.includes('news.google.com')) clock += 600;
-        return response(200);
-      },
-    });
-    assert.equal(googleBackoff, true);
-    assert.equal(requested.filter((u) => u.includes('news.google.com')).length, 2, 'stops once budget is exhausted');
-    assert.equal(sleeps.length, 1);
-    assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 2);
-    assert.ok(NATIVE.every((f) => results.get(f.url)?.items?.length === 1));
+  it('stops Google searches at googleBudgetMs without triggering backoff and rotates omitted tail searches across runs (#11492)', async () => {
+    const seenAcrossRuns = new Set();
+    let offset = 0;
+    for (let runIdx = 0; runIdx < 3; runIdx++) {
+      let clock = NOW + runIdx * 60 * 60_000;
+      const requested = [];
+      const sleeps = [];
+      const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds([...NATIVE, ...GOOGLE], {
+        now: clock,
+        fetchGoogle: true,
+        googleOffset: offset,
+        googleBudgetMs: 1_000,
+        nowImpl: () => clock,
+        sleepImpl: async (ms) => { sleeps.push(ms); clock += ms; },
+        fetchImpl: async (url) => {
+          requested.push(url);
+          if (url.includes('news.google.com')) clock += 600;
+          return response(200);
+        },
+      });
+      const googleReq = requested.filter((u) => u.includes('news.google.com'));
+      assert.equal(googleBackoff, false, 'budget exhaustion must not trigger cross-run backoff');
+      assert.equal(googleBudgetExceeded, true);
+      assert.equal(googleReq.length, 2, 'stops once budget is exhausted');
+      assert.equal(sleeps.length, 1);
+      assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google budget').length, GOOGLE.length - 2);
+      assert.ok(NATIVE.every((f) => results.get(f.url)?.items?.length === 1));
+      for (const u of googleReq) seenAcrossRuns.add(u);
+      offset = nextGoogleOffset;
+    }
+    assert.equal(offset, 0, 'wraps back to 0 after covering all 6 searches across 3 runs');
+    assert.equal(seenAcrossRuns.size, GOOGLE.length, 'every Google search is eventually captured with zero tail starvation');
   });
 
   it('sends the shared browser fetch headers so Akamai-fronted feeds like CBC do not tarpit', async () => {
@@ -180,5 +197,24 @@ describe('a record that gains a date', () => {
     const data = JSON.parse(readFileSync(path, 'utf8'));
     assert.deepEqual(data.records['2026-11-27'], { [field]: { title: 'moved' } });
     assert.deepEqual(data.records['2026-11-28'], { other: { title: 'keep' } });
+  });
+
+  it('the file store persists googleCursor across runs and preserves it on non-Google ticks', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'alert-ref-')), 'store.json');
+    const store = fileStore(path);
+    const first = await store.claimGoogle(FIRST);
+    assert.equal(first.fetch, true);
+    assert.equal(first.offset, 0);
+    await store.write(new Map(), { ts: FIRST }, new Map(), { googleCursor: 42 });
+
+    const skipped = await store.claimGoogle(FIRST + 20 * 60_000);
+    assert.equal(skipped.fetch, false);
+    assert.equal(skipped.offset, 42);
+    await store.write(new Map(), { ts: FIRST + 20 * 60_000 }, new Map());
+
+    const reloaded = fileStore(path);
+    const next = await reloaded.claimGoogle(FIRST + 60 * 60_000);
+    assert.equal(next.fetch, true);
+    assert.equal(next.offset, 42);
   });
 });

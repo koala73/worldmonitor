@@ -380,6 +380,18 @@ describe('coverage', () => {
     });
   }
 
+  it('tracks budget-limited Google runs separately from rate-limit backoffs (#11492)', () => {
+    const cPartial = audit([], {}, hourly({ googleBudgetExceeded: true, googleAnswered: 60 })).coverage;
+    assert.equal(cPartial.googleBudgetExceededRuns, 1);
+    assert.equal(cPartial.googleBackoffRuns, 0);
+    assert.equal(cPartial.googlePartialRuns, 1);
+
+    const cComplete = audit([], {}, hourly({ googleBudgetExceeded: true, googleAnswered: 95 })).coverage;
+    assert.equal(cComplete.googleBudgetExceededRuns, 1);
+    assert.equal(cComplete.googleBackoffRuns, 0);
+    assert.equal(cComplete.googleRuns, 24);
+  });
+
   it('runs logged before the Google schedule count as Google fetches', () => {
     assert.equal(audit([]).coverage.googleRuns, 72);
   });
