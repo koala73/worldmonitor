@@ -425,6 +425,41 @@ describe("pass expiry reminder", () => {
     } as never)).resolves.toBeNull();
   });
 
+  test("a partial refund after the reminder went out does not send it again", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_1" }), { status: 200 }));
+    try {
+      const t = await setup();
+      const paidAt = Date.now();
+      const end = paidAt + 30 * DAY_MS;
+      await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+      const reminder = {
+        userId: USER_ID, userEmail: "buyer@example.com", grantsPlanKey: "pro_monthly", accessUntil: end,
+      };
+      vi.setSystemTime(paidAt + 27 * DAY_MS);
+      await t.action(internal.payments.passEmails.sendPassExpiryReminder, reminder);
+      // Two days later, past Resend's 24-hour idempotency window, a partial
+      // refund leaves the end where it was and books the reminder again.
+      vi.setSystemTime(paidAt + 29 * DAY_MS);
+      await deliver(
+        t,
+        "wh_pass_partial",
+        passPayment("refund.succeeded", { refund_id: "ref_partial", is_partial: true, total_amount: 100 }),
+        paidAt + 29 * DAY_MS,
+      );
+      expect((await entitlement(t))!.validUntil).toBe(end);
+      await t.action(internal.payments.passEmails.sendPassExpiryReminder, reminder);
+
+      const reminderSends = fetchMock.mock.calls.filter(([url, init]) =>
+        String(url).includes("api.resend.com")
+        && String(((init as RequestInit).headers as Record<string, string>)["Idempotency-Key"]).startsWith("pass-reminder/"));
+      expect(reminderSends).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("refunding one of two stacked passes books a reminder for the new end", async () => {
     const t = await setup();
     const paidAt = Date.now();
