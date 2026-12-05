@@ -101,7 +101,8 @@ const LEGACY_MISSING_UA_ALLOWLIST = new Set([
   'scripts/seed-military-bases.mjs::r2Url',
   'scripts/seed-military-cii.mjs::url',
   'scripts/seed-webcams.mjs::url',
-  "server/worldmonitor/leads/v1/register-interest.ts::'https://api.resend.com/emails'",
+  'server/worldmonitor/infrastructure/v1/list-service-statuses.ts::service.statusPage',
+  "server/worldmonitor/leads/v1/register-interest.ts::'api.resend.com/emails'",
 ]);
 
 const BANNED_EDGE_NODE_MODULES = new Set([
@@ -167,6 +168,37 @@ export function checkFetchBind(file, code) {
   return violations;
 }
 
+function isTypeOnlyModuleDecl(node) {
+  if (ts.isImportDeclaration(node)) {
+    const clause = node.importClause;
+    if (!clause) return false;
+    if (clause.isTypeOnly) return true;
+    if (
+      !clause.name
+      && clause.namedBindings
+      && ts.isNamedImports(clause.namedBindings)
+      && clause.namedBindings.elements.length > 0
+      && clause.namedBindings.elements.every((el) => el.isTypeOnly)
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (ts.isExportDeclaration(node)) {
+    if (node.isTypeOnly) return true;
+    if (
+      node.exportClause
+      && ts.isNamedExports(node.exportClause)
+      && node.exportClause.elements.length > 0
+      && node.exportClause.elements.every((el) => el.isTypeOnly)
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 export function checkEdgeNodeImports(file, code) {
   if (NODE_ONLY_SERVER_FILES.has(file)) return [];
   const violations = [];
@@ -176,6 +208,7 @@ export function checkEdgeNodeImports(file, code) {
     let spec = null;
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+      && !isTypeOnlyModuleDecl(node)
       && node.moduleSpecifier
       && ts.isStringLiteral(node.moduleSpecifier)
     ) {
@@ -243,9 +276,61 @@ export function checkEnvParsersAndAbsHome(file, code) {
 }
 
 function stripProtoCommentsPreserveNewlines(content) {
-  return content
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
+  let out = '';
+  let i = 0;
+  let quote = null;
+
+  while (i < content.length) {
+    const ch = content[i];
+    const next = content[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < content.length) {
+        out += content[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      while (i < content.length && content[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      out += '  ';
+      i += 2;
+      while (i < content.length) {
+        if (content[i] === '*' && content[i + 1] === '/') {
+          out += '  ';
+          i += 2;
+          break;
+        }
+        out += content[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
 }
 
 export function checkProtoConventions(file, content, allowlist = LEGACY_PROTO_INT64_ALLOWLIST) {
@@ -377,9 +462,15 @@ export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_AL
   const helperNames = new Set(CANONICAL_SEEDER_HELPERS);
   let hasCanonicalOperation = false;
 
-  // Track aliases such as `runSeedImpl = runSeed` in default params or const declarations.
+  // Track aliases such as `import { runSeed as seed }`, `runSeedImpl = runSeed`, or `const seed = runSeed`.
   function collectAliases(node) {
     if (
+      ts.isImportSpecifier(node)
+      && node.propertyName
+      && helperNames.has(node.propertyName.text)
+    ) {
+      helperNames.add(node.name.text);
+    } else if (
       (ts.isParameter(node) || ts.isVariableDeclaration(node))
       && ts.isIdentifier(node.name)
       && node.initializer
@@ -458,6 +549,9 @@ function isScopeBoundary(node) {
     || ts.isBlock(node)
     || ts.isFunctionLike(node)
     || ts.isModuleBlock(node)
+    || ts.isForStatement(node)
+    || ts.isForInStatement(node)
+    || ts.isForOfStatement(node)
   );
 }
 
@@ -478,23 +572,35 @@ export function checkSeedOwnedRedisRawRead(
     return undefined;
   }
 
+  function recordDeclList(declList, scope) {
+    for (const decl of declList.declarations) {
+      if (!ts.isIdentifier(decl.name)) continue;
+      if (
+        decl.initializer
+        && (ts.isStringLiteral(decl.initializer) || ts.isNoSubstitutionTemplateLiteral(decl.initializer))
+      ) {
+        scope.set(decl.name.text, decl.initializer.text);
+      } else {
+        // Shadow outer constant when redeclared with a non-literal value.
+        scope.set(decl.name.text, null);
+      }
+    }
+  }
+
   function collectDirectScopeConsts(container) {
     const scope = new Map();
+    if (
+      (ts.isForStatement(container) || ts.isForInStatement(container) || ts.isForOfStatement(container))
+      && container.initializer
+      && ts.isVariableDeclarationList(container.initializer)
+    ) {
+      recordDeclList(container.initializer, scope);
+      return scope;
+    }
     const statements = container.statements ?? [];
     for (const stmt of statements) {
       if (!ts.isVariableStatement(stmt)) continue;
-      for (const decl of stmt.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name)) continue;
-        if (
-          decl.initializer
-          && (ts.isStringLiteral(decl.initializer) || ts.isNoSubstitutionTemplateLiteral(decl.initializer))
-        ) {
-          scope.set(decl.name.text, decl.initializer.text);
-        } else {
-          // Shadow outer constant when redeclared with a non-literal value.
-          scope.set(decl.name.text, null);
-        }
-      }
+      recordDeclList(stmt.declarationList, scope);
     }
     return scope;
   }
@@ -567,8 +673,101 @@ export function checkServerFetchUserAgent(
 ) {
   const violations = [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const scopeStack = [];
+
+  function resolveLexicalHeadersObj(name) {
+    for (let i = scopeStack.length - 1; i >= 0; i--) {
+      if (scopeStack[i].has(name)) return scopeStack[i].get(name);
+    }
+    return null;
+  }
+
+  function collectScopeObjectLiterals(container) {
+    const scope = new Map();
+    const recordList = (declList) => {
+      for (const decl of declList.declarations) {
+        if (!ts.isIdentifier(decl.name)) continue;
+        if (decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
+          scope.set(decl.name.text, decl.initializer);
+        } else {
+          scope.set(decl.name.text, null);
+        }
+      }
+    };
+    if (
+      (ts.isForStatement(container) || ts.isForInStatement(container) || ts.isForOfStatement(container))
+      && container.initializer
+      && ts.isVariableDeclarationList(container.initializer)
+    ) {
+      recordList(container.initializer);
+      return scope;
+    }
+    for (const stmt of container.statements ?? []) {
+      if (ts.isVariableStatement(stmt)) recordList(stmt.declarationList);
+    }
+    return scope;
+  }
+
+  function headerLiteralHasUserAgent(objLit) {
+    if (objLit.properties.some(ts.isSpreadAssignment)) return true;
+    return objLit.properties.some(
+      (p) => ts.isPropertyAssignment(p) && /^['"]?user-agent['"]?$/i.test(p.name.getText(sf)),
+    );
+  }
+
+  function inspectInitOptions(node, opt) {
+    if (!opt) {
+      violations.push({
+        rule: 'server-fetch-user-agent',
+        file,
+        line: lineOf(sf, node),
+        message: 'Server/seeder fetch() call omits options and headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
+      });
+      return;
+    }
+    if (!ts.isObjectLiteralExpression(opt)) return;
+    if (opt.properties.some(ts.isSpreadAssignment)) return;
+
+    const hdrProp = opt.properties.find(
+      (p) =>
+        (ts.isPropertyAssignment(p) && p.name.getText(sf).replace(/['"]/g, '') === 'headers')
+        || (ts.isShorthandPropertyAssignment(p) && p.name.text === 'headers'),
+    );
+    if (!hdrProp) {
+      violations.push({
+        rule: 'server-fetch-user-agent',
+        file,
+        line: lineOf(sf, node),
+        message: 'Server/seeder fetch() call is missing headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
+      });
+      return;
+    }
+
+    let hdrObj = null;
+    if (ts.isPropertyAssignment(hdrProp)) {
+      if (ts.isObjectLiteralExpression(hdrProp.initializer)) {
+        hdrObj = hdrProp.initializer;
+      } else if (ts.isIdentifier(hdrProp.initializer)) {
+        hdrObj = resolveLexicalHeadersObj(hdrProp.initializer.text);
+      }
+    } else if (ts.isShorthandPropertyAssignment(hdrProp)) {
+      hdrObj = resolveLexicalHeadersObj(hdrProp.name.text);
+    }
+
+    if (hdrObj && !headerLiteralHasUserAgent(hdrObj)) {
+      violations.push({
+        rule: 'server-fetch-user-agent',
+        file,
+        line: lineOf(sf, node),
+        message: 'Server/seeder fetch() headers omit "User-Agent" — include a descriptive User-Agent (e.g. CHROME_UA).',
+      });
+    }
+  }
 
   function visit(node) {
+    const pushed = isScopeBoundary(node);
+    if (pushed) scopeStack.push(collectScopeObjectLiterals(node));
+
     if (
       ts.isCallExpression(node)
       && /^(?:(?:globalThis\.)?fetch|fetchFn|fetchImpl|fetcher)$/.test(node.expression.getText(sf))
@@ -577,53 +776,27 @@ export function checkServerFetchUserAgent(
       if (!node.arguments.some(ts.isSpreadElement)) {
         const arg0 = node.arguments[0];
         if (!isInternalRedisOrConvexTarget(arg0, sf)) {
-          const target = (arg0?.getText(sf) ?? '').replace(/\s+/g, ' ');
+          const target = (arg0?.getText(sf) ?? '').replace(/\s+/g, ' ').replace(/https?:\/\//g, '');
           const callKey = `${file}::${target}`;
           if (!allowlist.has(callKey)) {
             const opt = node.arguments[1];
-            if (!opt) {
-              violations.push({
-                rule: 'server-fetch-user-agent',
-                file,
-                line: lineOf(sf, node),
-                message: 'Server/seeder fetch() call omits options and headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
-              });
-            } else if (ts.isObjectLiteralExpression(opt)) {
-              const hasOptSpread = opt.properties.some(ts.isSpreadAssignment);
-              if (!hasOptSpread) {
-                const hdrProp = opt.properties.find(
-                  (p) =>
-                    (ts.isPropertyAssignment(p) && p.name.getText(sf).replace(/['"]/g, '') === 'headers')
-                    || (ts.isShorthandPropertyAssignment(p) && p.name.text === 'headers'),
-                );
-                if (!hdrProp) {
-                  violations.push({
-                    rule: 'server-fetch-user-agent',
-                    file,
-                    line: lineOf(sf, node),
-                    message: 'Server/seeder fetch() call is missing headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
-                  });
-                } else if (ts.isPropertyAssignment(hdrProp) && ts.isObjectLiteralExpression(hdrProp.initializer)) {
-                  const hasHdrSpread = hdrProp.initializer.properties.some(ts.isSpreadAssignment);
-                  const hasUa = hdrProp.initializer.properties.some(
-                    (p) => ts.isPropertyAssignment(p) && /^['"]?user-agent['"]?$/i.test(p.name.getText(sf)),
-                  );
-                  if (!hasHdrSpread && !hasUa) {
-                    violations.push({
-                      rule: 'server-fetch-user-agent',
-                      file,
-                      line: lineOf(sf, node),
-                      message: 'Server/seeder fetch() headers omit "User-Agent" — include a descriptive User-Agent (e.g. CHROME_UA).',
-                    });
-                  }
-                }
-              }
+            if (
+              !opt
+              && arg0
+              && ts.isNewExpression(arg0)
+              && arg0.expression.getText(sf) === 'Request'
+            ) {
+              inspectInitOptions(node, arg0.arguments?.[1]);
+            } else {
+              inspectInitOptions(node, opt);
             }
           }
         }
       }
     }
     ts.forEachChild(node, visit);
+
+    if (pushed) scopeStack.pop();
   }
   visit(sf);
   return violations;

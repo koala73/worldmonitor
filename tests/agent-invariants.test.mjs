@@ -64,9 +64,21 @@ describe('enforce-agent-invariants', () => {
       );
     });
 
-    it('allows web fetch and explicit Node-only webhook delivery', () => {
+    it('allows web fetch, type-only imports/re-exports, and explicit Node-only webhook delivery', () => {
       assert.equal(
         checkEdgeNodeImports('api/foo.ts', 'export const x = globalThis.fetch;').length,
+        0,
+      );
+      assert.equal(
+        checkEdgeNodeImports('api/foo.ts', "export type { RequestOptions } from 'node:https';").length,
+        0,
+      );
+      assert.equal(
+        checkEdgeNodeImports('api/foo.ts', "export { type RequestOptions } from 'node:https';").length,
+        0,
+      );
+      assert.equal(
+        checkEdgeNodeImports('api/foo.ts', "import type { IncomingMessage } from 'node:http';").length,
         0,
       );
       assert.equal(
@@ -124,17 +136,19 @@ describe('enforce-agent-invariants', () => {
       assert.equal(v.length, 4);
     });
 
-    it('does not let an unannotated time field borrow an adjacent field annotation', () => {
+    it('does not let an unannotated time field borrow an adjacent field annotation or hide behind a quoted URL', () => {
       const adjacent = `
         syntax = "proto3";
         message Foo {
           int64 created_at = 1;
           int64 updated_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+          string source_url = 3 [(sebuf.http.field_examples) = { values: ["https://example.org"] }]; int64 fetched_at = 4;
         }
       `;
       const v = checkProtoConventions('proto/worldmonitor/foo/v1/foo.proto', adjacent, new Set());
-      assert.equal(v.length, 1);
+      assert.equal(v.length, 2);
       assert.match(v[0].message, /created_at/);
+      assert.match(v[1].message, /fetched_at/);
     });
 
     it('accepts compliant sebuf proto definitions including multi-line options', () => {
@@ -194,6 +208,14 @@ describe('enforce-agent-invariants', () => {
         1,
       );
       assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed as seed } from './_seed-utils.mjs';\nconsole.log('unused');", new Set()).length,
+        1,
+      );
+      assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed as seed } from './_seed-utils.mjs';\nawait seed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
+        0,
+      );
+      assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', 'await runSeed("d", "r", "k", fn, { ttlSeconds: 900 });', new Set()).length,
         0,
       );
@@ -240,6 +262,17 @@ describe('enforce-agent-invariants', () => {
         ).length,
         1,
       );
+
+      // Loop initializer const bindings are also resolved in their lexical scope
+      assert.equal(
+        checkSeedOwnedRedisRawRead(
+          'server/worldmonitor/foo/v1/get-foo.ts',
+          "for (const KEY = 'economic:fred:v1:FEDFUNDS:0'; ready;) { await getCachedJson(KEY); break; }",
+          keys,
+          new Set(),
+        ).length,
+        1,
+      );
     });
   });
 
@@ -269,6 +302,14 @@ describe('enforce-agent-invariants', () => {
         ).length,
         1,
       );
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; await fetch('https://example.org/data', { headers });",
+          new Set(),
+        ).length,
+        1,
+      );
       // Per-call allowlist exempts only the listed target, not a new call in the same file
       assert.equal(
         checkServerFetchUserAgent(
@@ -280,11 +321,19 @@ describe('enforce-agent-invariants', () => {
       );
     });
 
-    it('allows explicit User-Agent, shorthand { headers }, forwarding spreads, and Redis/Convex targets', () => {
+    it('allows explicit User-Agent, compliant shorthand { headers }, Request objects with User-Agent, forwarding spreads, and Redis/Convex targets', () => {
       assert.equal(
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
           "await fetch('https://example.org/data', { headers: { 'User-Agent': 'worldmonitor/1.0' }, signal: AbortSignal.timeout(5000) });",
+          new Set(),
+        ).length,
+        0,
+      );
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "await fetch(new Request('https://example.org/data', { headers: { 'User-Agent': 'worldmonitor/1.0' } }));",
           new Set(),
         ).length,
         0,
