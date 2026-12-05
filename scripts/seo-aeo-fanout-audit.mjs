@@ -260,20 +260,32 @@ export function normalizeUrl(rawUrl) {
   }
 }
 
+function maskNonProseSpans(lineBefore) {
+  // Replace earlier URLs and inline code spans with spaces of equal length so
+  // characters inside them (e.g. `/_docs` or `` `a*b` ``) never act as emphasis openers.
+  return lineBefore
+    .replace(/`[^`]*`/g, (m) => ' '.repeat(m.length))
+    .replace(/https?:\/\/[^\s"'<>)\]`]+/g, (m) => ' '.repeat(m.length));
+}
+
 function findUnclosedSingleDelimiter(lineBefore, char) {
   const escaped = escapeRegExp(char);
   // Mask runs of 2+ identical delimiters with spaces of the same length so indices match `lineBefore`.
   const masked = lineBefore.replace(new RegExp(`${escaped}{2,}`, 'g'), (m) => ' '.repeat(m.length));
-  if (masked.endsWith(char)) return masked.length - 1;
-  const openRe = char === '_'
-    ? /(?:^|[^a-zA-Z0-9_])_(?=[^\s_])/g
-    : new RegExp(`(?:^|[^${escaped}])${escaped}(?=[^\\s${escaped}])`, 'g');
-  const closeRe = char === '_'
-    ? /[^\s_]_(?=$|[^a-zA-Z0-9_])/g
-    : new RegExp(`[^\\s${escaped}]${escaped}(?=$|[^${escaped}])`, 'g');
-  return [...masked.matchAll(openRe)].length > [...masked.matchAll(closeRe)].length
-    ? masked.lastIndexOf(char)
-    : -1;
+  let openIdx = -1;
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] !== char) continue;
+    const prev = i > 0 ? masked[i - 1] : '';
+    const next = i + 1 < masked.length ? masked[i + 1] : '';
+    if (openIdx === -1) {
+      const canOpen = (i === 0 || /[\s([{"'\u2014\u2013-]/.test(prev)) && (next === '' || !/\s/.test(next));
+      if (canOpen) openIdx = i;
+    } else {
+      const canClose = i > openIdx + 1 && !/\s/.test(prev) && (next === '' || /[\s.,;:!?)\]}"'\u2014\u2013-]/.test(next));
+      if (canClose) openIdx = -1;
+    }
+  }
+  return openIdx;
 }
 
 export function extractInlineUrls(text) {
@@ -283,9 +295,10 @@ export function extractInlineUrls(text) {
   for (const match of text.matchAll(/https?:\/\/[^\s"'<>)\]`]+/g)) {
     let raw = match[0].replace(/(?:%60|[`'\"),.;:!?])+$/g, '');
     const lineStart = text.lastIndexOf('\n', match.index - 1) + 1;
-    let lineBefore = text.slice(lineStart, match.index);
+    const rawLineBefore = text.slice(lineStart, match.index);
     // Never strip emphasis delimiters inside Markdown link destinations like `[API](https://.../foo_)`.
-    if (!lineBefore.endsWith('(')) {
+    if (!rawLineBefore.endsWith('(')) {
+      let lineBefore = maskNonProseSpans(rawLineBefore);
       let peeled = true;
       while (peeled) {
         peeled = false;

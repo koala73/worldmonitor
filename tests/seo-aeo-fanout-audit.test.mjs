@@ -294,7 +294,9 @@ describe('seo-aeo-fanout-audit', () => {
           '*Source: https://example.com/report*.',
           '_Ref: https://example.com/notes_.',
           '* Bullet: https://example.com/api/v1/foo*',
+          '*Note*, https://example.com/api/v1/keep*',
           'foo_bar https://example.com/api/v1/bar_',
+          'See https://example.com/_docs and https://example.com/baz_.',
         ].join('\n'),
       ),
       [
@@ -305,7 +307,10 @@ describe('seo-aeo-fanout-audit', () => {
         'https://example.com/report',
         'https://example.com/notes',
         'https://example.com/api/v1/foo*',
+        'https://example.com/api/v1/keep*',
         'https://example.com/api/v1/bar_',
+        'https://example.com/_docs',
+        'https://example.com/baz_',
       ],
     );
     // Structured citation + Markdown link to the same trailing-underscore URL deduplicate cleanly.
