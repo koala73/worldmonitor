@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/openapi.md"
 
 # World Monitor OpenAPI Specification
 
-Last updated: July 7, 2026
+Last updated: December 5, 2026
 
 The World Monitor OpenAPI Specification is the machine-readable contract for the World Monitor REST API — the HTTP surface that exposes the same real-time global-intelligence tools and data as the [MCP server](https://www.worldmonitor.app/mcp-server.md) via granular REST endpoints, returning source-attributed structured JSON. Point your OpenAPI client, code generator, or agent at the spec to discover every endpoint, parameter, and response shape.
 
@@ -31,7 +31,7 @@ The YAML and JSON forms describe the same API: identical paths, operations, para
 
 ## Authentication
 
-Send the header `X-WorldMonitor-Key: wm_<40-hex>` on data calls (issue a key at https://www.worldmonitor.app/pro); discovery routes are public. Always send a descriptive `User-Agent` — the edge firewall challenges generic library agents (`curl/*`, `python-requests/*`), and a 403 means "retry with a real UA", not "endpoint missing". Rate limit: 60 requests/minute/key; honor `Retry-After` on 429. Full matrix: https://www.worldmonitor.app/docs/usage-auth · walkthrough: [auth.md](https://www.worldmonitor.app/auth.md)
+Send the header `X-WorldMonitor-Key: wm_<40-hex>` on data calls (issue a key at https://www.worldmonitor.app/pro); discovery routes are public. Always send a descriptive `User-Agent` — the edge firewall challenges generic library agents (`curl/*`, `python-requests/*`), and a 403 means "retry with a real UA", not "endpoint missing". Rate limits are plan-resolved and shared per user across keys and OAuth tokens: 60 requests/minute on Pro, Pro Business, and API Starter (1,000 requests/day), and 300 requests/minute on API Business (10,000 requests/day) and Enterprise; honor `Retry-After` on 429. Full matrix: https://www.worldmonitor.app/docs/usage-auth · pricing: [pricing.md](https://www.worldmonitor.app/pricing.md) · walkthrough: [auth.md](https://www.worldmonitor.app/auth.md)
 
 ## Use it
 
