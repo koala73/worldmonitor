@@ -188,7 +188,7 @@ function weatherAlertNotifyTitle(alert, now = Date.now()) {
   // Mid-sentence, "Extreme snow and Ice" reads as a typo, so the capitalised
   // words after the first are lowercased; acronyms such as "UV" are kept. A
   // headline fallback ("event — area") keeps its casing: it names places.
-  const label = event === alert?.event
+  const label = typeof event === 'string' && event === alert?.event
     ? event.split(' ').map((word, i) => (i > 0 && /^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word)).join(' ')
     : event;
   const hazard = label

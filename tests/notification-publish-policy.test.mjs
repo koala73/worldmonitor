@@ -155,6 +155,12 @@ describe('weather alert title', () => {
     assert.equal(title, 'Severe wind — Banff National Park warning: Banff, AB, Canada');
   });
 
+  it('does not throw on a non-string event from a malformed upstream record', () => {
+    const base = { source: 'swic', headline: '', severity: 'Extreme', areaDesc: 'Backa', countryCode: 'RS', expires: '' };
+    assert.equal(policy.weatherAlertNotifyTitle({ ...base, event: 42 }, NOW), 'Extreme 42 warning: Backa, Serbia');
+    assert.equal(policy.weatherAlertNotifyTitle({ ...base, event: ['Wind'] }, NOW), 'Extreme wind warning: Backa, Serbia');
+  });
+
   it('rebuilds a literal "CAP Alert" title from the area and country', () => {
     const title = policy.weatherAlertNotifyTitle({
       source: 'swic', event: 'CAP Alert', headline: 'CAP Alert', severity: 'Severe',
