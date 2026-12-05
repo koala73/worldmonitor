@@ -452,9 +452,6 @@ export function collectEscalationSignals(protests, outages, newsClusters) {
     ];
     const codes = [];
     const seen = new Set();
-    const coordCountry = c.lat != null && c.lon != null
-      ? normalizeToCode(undefined, c.lat, c.lon)
-      : undefined;
     for (const candidate of rawCandidates) {
       const resolved = normalizeToCode(candidate);
       if (resolved && !seen.has(resolved)) {
@@ -463,13 +460,15 @@ export function collectEscalationSignals(protests, outages, newsClusters) {
         if (codes.length >= 3) break;
       }
     }
-    if (codes.length === 0 && coordCountry) {
-      codes.push(coordCountry);
+    if (codes.length === 0) {
+      const byCoords = normalizeToCode(undefined, c.lat, c.lon);
+      if (byCoords) codes.push(byCoords);
     }
+    // Only single-country headlines keep headline coords in the seeder (which
+    // has centroids, not country borders); multi-country headlines omit coords
+    // so one location is never averaged into another country's card centroid.
+    const includeCoords = codes.length === 1;
     for (const code of codes) {
-      const includeCoords = coordCountry != null
-        ? coordCountry === code
-        : codes.length === 1;
       signals.push({
         type: 'news_severity',
         source: 'analysis-core',

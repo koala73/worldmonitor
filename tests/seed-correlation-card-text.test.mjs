@@ -68,6 +68,14 @@ describe('seeded correlation card text', () => {
         lastUpdated: now - 60_000,
       },
       {
+        primaryTitle: 'Armed clashes erupt in France',
+        threat: { level: 'high' },
+        lastUpdated: now - 60_000,
+        countryCodes: ['FR'],
+        lat: 48.86,
+        lon: 2.35,
+      },
+      {
         primaryTitle: 'IAEA Mission says Italy is Committed to Nuclear Safety',
         threat: { level: 'medium' },
         lastUpdated: now - 60_000,
@@ -79,12 +87,14 @@ describe('seeded correlation card text', () => {
         countryCodes: ['FR'],
       },
     ]);
-    assert.deepEqual(signals.map(s => s.country), ['RU', 'IR', 'LB']);
+    assert.deepEqual(signals.map(s => s.country), ['RU', 'IR', 'LB', 'FR']);
     const ruSignal = signals.find(s => s.country === 'RU');
     const irSignal = signals.find(s => s.country === 'IR');
-    assert.equal(irSignal.lat, 35.69);
+    const frSignal = signals.find(s => s.country === 'FR');
     assert.equal(ruSignal.lat, undefined);
-    assert.equal(ruSignal.lon, undefined);
+    assert.equal(irSignal.lat, undefined);
+    assert.equal(frSignal.lat, 48.86);
+    assert.equal(frSignal.lon, 2.35);
   });
 
   it('keeps disaster infra outages when only a GDELT unrest mention exists, while excluding recent verified conflict', () => {
