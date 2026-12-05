@@ -12,7 +12,13 @@ import { APIError } from "dodopayments";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { PLAN_CHANGE_CONFIRM_WORST_CASE_MS, selectPlanChangeCandidate } from "../payments/billing";
+import {
+  PLAN_CHANGE_CONFIRM_WORST_CASE_MS,
+  PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS,
+  isPendingPlanChangeConflict,
+  selectPlanChangeCandidate,
+} from "../payments/billing";
+import { handleSubscriptionActive, handleSubscriptionPlanChanged } from "../payments/subscriptionHelpers";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -729,6 +735,199 @@ describe("switch action", () => {
       previewChangePlan.mockResolvedValue(listPreview());
       const result = await t.withIdentity(USER).action(api.payments.billing.upgradeToProBusiness, { confirm: false });
       expect(result).not.toHaveProperty("acceptsQuoteGuards");
+    });
+  });
+
+  describe("pending plan-change conflict handling", () => {
+    const dodoConflict = () =>
+      APIError.generate(
+        409,
+        {
+          message: "A pending plan change already exists for this subscription. Please wait for the current payment to complete.",
+        },
+        undefined,
+        new Headers(),
+      );
+
+    test("isPendingPlanChangeConflict matches Dodo 409 pending-plan-change shapes and rejects other errors", () => {
+      expect(isPendingPlanChangeConflict(dodoConflict())).toBe(true);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(409, { code: "PENDING_PLAN_CHANGE", message: "conflict" }, undefined, new Headers()),
+        ),
+      ).toBe(true);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(409, { message: "Subscription already cancelled" }, undefined, new Headers()),
+        ),
+      ).toBe(false);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(502, { message: "A pending plan change already exists" }, undefined, new Headers()),
+        ),
+      ).toBe(false);
+      expect(isPendingPlanChangeConflict(new Error("A pending plan change already exists"))).toBe(false);
+      expect(isPendingPlanChangeConflict(null)).toBe(false);
+    });
+
+    test("a preview while a local claim is held answers in_progress without calling Dodo, and the relay returns 409", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "in_progress" });
+      await expect(
+        t.withIdentity(USER).action(api.payments.billing.upgradeToProBusiness, { confirm: false }),
+      ).resolves.toEqual({ kind: "in_progress" });
+      expect(previewChangePlan).not.toHaveBeenCalled();
+
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+      expect(previewChangePlan).not.toHaveBeenCalled();
+    });
+
+    test("a Dodo 409 pending plan change on preview answers in_progress and relays as 409 instead of 502", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      previewChangePlan.mockRejectedValue(dodoConflict());
+
+      await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "in_progress" });
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+    });
+
+    test("a Dodo 409 pending plan change on confirm releases the local claim and throws UPGRADE_IN_PROGRESS (409)", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+      changePlan.mockRejectedValue(dodoConflict());
+
+      await expect(run(t, { confirm: true, discounted: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+      expect(await claims(t)).toEqual([]);
+
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: true, discounted: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+    });
+
+    test("an unrelated Dodo 409 or 5xx on preview still throws DODO_PLAN_CHANGE_ERROR (502)", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const t = await setup(DURING);
+      previewChangePlan.mockRejectedValueOnce(
+        APIError.generate(409, { message: "Subscription state mismatch" }, undefined, new Headers()),
+      );
+      await expect(run(t, { confirm: false })).rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+
+      previewChangePlan.mockRejectedValueOnce(
+        APIError.generate(502, { message: "Bad gateway" }, undefined, new Headers()),
+      );
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(502);
+      expect(await relayRes.json()).toEqual({ error: "DODO_PLAN_CHANGE_ERROR" });
+    });
+
+    test("an expired local claim stops blocking previews and confirms", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS,
+      }));
+      previewChangePlan.mockResolvedValue(discountedPreview());
+      await expect(run(t, { confirm: false })).resolves.toMatchObject({ kind: "preview", toPlanKey: "pro_annual" });
+      expect(previewChangePlan).toHaveBeenCalledTimes(1);
+    });
+
+    test("a guarded confirm whose pre-change preview recheck hits Dodo 409 releases the claim and throws UPGRADE_IN_PROGRESS", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+      previewChangePlan.mockRejectedValueOnce(dodoConflict());
+
+      await expect(
+        run(t, { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: "USD" }),
+      ).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+      expect(changePlan).not.toHaveBeenCalled();
+      expect(await claims(t)).toEqual([]);
+    });
+
+    test("handleSubscriptionPlanChanged clears the upgrade claim when planKey changes, and preserves it on same-plan replay", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      const baseWebhook = {
+        subscription_id: "sub_pm_1",
+        customer: { customer_id: "cus_1", email: "user@example.test", name: "Test User" },
+        status: "active",
+        previous_billing_date: new Date(DURING).toISOString(),
+        next_billing_date: new Date(DURING + 365 * DAY_MS).toISOString(),
+      };
+      // Same-plan replay must not clear a live claim.
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: PRO_MONTHLY }, DURING + 10));
+      expect(await claims(t)).toHaveLength(1);
+
+      // Moving to the new product clears the claim immediately.
+      const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      expect(await claims(t)).toEqual([]);
+    });
+
+    test("handleSubscriptionActive arriving first clears the upgrade claim on plan transition and preserves it on same-plan replay", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      const baseWebhook = {
+        subscription_id: "sub_pm_1",
+        customer: { customer_id: "cus_1", email: "user@example.test", name: "Test User" },
+        status: "active",
+        previous_billing_date: new Date(DURING).toISOString(),
+        next_billing_date: new Date(DURING + 365 * DAY_MS).toISOString(),
+      };
+      // Same-plan subscription.updated/active replay must preserve the live claim.
+      const samePlanPayload = { ...baseWebhook, product_id: PRO_MONTHLY };
+      await t.run((ctx) => handleSubscriptionActive(ctx, samePlanPayload, DURING + 10, "wh_same_plan", samePlanPayload, "subscription.updated"));
+      expect(await claims(t)).toHaveLength(1);
+
+      // Active webhook landing first with the new plan clears the claim immediately.
+      const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+      const newPlanPayload = { ...baseWebhook, product_id: proAnnualProductId };
+      await t.run((ctx) => handleSubscriptionActive(ctx, newPlanPayload, DURING + 20, "wh_plan_active", newPlanPayload, "subscription.updated"));
+      expect(await claims(t)).toEqual([]);
+
+      // If a later switch creates a new claim before the trailing plan_changed arrives
+      // with the already-applied plan, plan_changed must not clear the newer claim.
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING + 25,
+      }));
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, newPlanPayload, DURING + 20));
+      expect(await claims(t)).toHaveLength(1);
     });
   });
 });

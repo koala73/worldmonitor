@@ -2589,6 +2589,11 @@ function isNotSwitchableResult(result: unknown): result is { kind: "not_switchab
     && typeof (result as { reason?: unknown }).reason === "string";
 }
 
+function isInProgressResult(result: unknown): result is { kind: "in_progress" } {
+  return typeof result === "object" && result !== null
+    && (result as { kind?: unknown }).kind === "in_progress";
+}
+
 async function planChangeRelayResponse(label: string, run: () => Promise<unknown>): Promise<Response> {
   try {
     const result = await run();
@@ -2596,6 +2601,9 @@ async function planChangeRelayResponse(label: string, run: () => Promise<unknown
     // the action returned it as a value.
     if (isNotSwitchableResult(result)) {
       return Response.json({ error: result.reason }, { status: 409 });
+    }
+    if (isInProgressResult(result)) {
+      return Response.json({ error: "UPGRADE_IN_PROGRESS" }, { status: 409 });
     }
     return Response.json(result, { status: 200 });
   } catch (err) {

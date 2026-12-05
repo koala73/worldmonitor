@@ -632,7 +632,9 @@ export type ProBusinessUpgradeResponse =
     }
   | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string }
   /** API Starter previews: no Pro to switch, so API Starter is bought as a new plan. */
-  | { kind: 'not_switchable'; reason: 'NO_UPGRADEABLE_PRO' | 'ALREADY_API_PLAN' | 'ACCOUNT_DELETION_IN_PROGRESS' };
+  | { kind: 'not_switchable'; reason: 'NO_UPGRADEABLE_PRO' | 'ALREADY_API_PLAN' | 'ACCOUNT_DELETION_IN_PROGRESS' }
+  /** Pro Business / Pro Yearly previews: another plan change is already pending on this subscription. */
+  | { kind: 'in_progress' };
 
 /**
  * Preview (confirm=false) or apply (confirm=true) the in-place Pro → Pro
