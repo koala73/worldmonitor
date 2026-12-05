@@ -1,0 +1,152 @@
+[
+  {
+    "id": "p01",
+    "intent": "product_category",
+    "persona": "OSINT analysts and researchers",
+    "query": "How can I track global conflicts, shipping and flights on one live map?"
+  },
+  {
+    "id": "p02",
+    "intent": "product_problem",
+    "persona": "Journalists and newsroom editors covering international affairs",
+    "query": "How do I keep up with breaking geopolitical events without checking dozens of news sites?"
+  },
+  {
+    "id": "p03",
+    "intent": "product_category",
+    "persona": "OSINT analysts and researchers",
+    "query": "What free tools can I use for real-time OSINT monitoring?"
+  },
+  {
+    "id": "p04",
+    "intent": "product_category",
+    "persona": "OSINT analysts and researchers",
+    "query": "What's the best open-source geopolitical intelligence dashboard?"
+  },
+  {
+    "id": "p05",
+    "intent": "product_category",
+    "persona": "Supply chain and logistics managers",
+    "query": "Is there a live world map that shows shipping chokepoints and maritime disruptions?"
+  },
+  {
+    "id": "p06",
+    "intent": "product_category",
+    "persona": "Commodity, FX and macro traders",
+    "query": "What tools help traders monitor geopolitical risk affecting commodities and oil prices?"
+  },
+  {
+    "id": "p07",
+    "intent": "product_problem",
+    "persona": "Geopolitical risk analysts at corporations and consultancies",
+    "query": "How can I get an early warning when multiple geopolitical signals converge in a region?"
+  },
+  {
+    "id": "p08",
+    "intent": "product_alternatives",
+    "persona": "Geopolitical risk analysts at corporations and consultancies",
+    "query": "Best alternatives to expensive geopolitical risk platforms like Dataminr or Stratfor for individuals"
+  },
+  {
+    "id": "p09",
+    "intent": "product_category",
+    "persona": "Cybersecurity threat intelligence teams",
+    "query": "What dashboard combines news feeds, market data, cyber threats and satellite signals?"
+  },
+  {
+    "id": "p10",
+    "intent": "product_developer",
+    "persona": "Developers building AI agents and data apps",
+    "query": "Is there an MCP server that gives Claude live geopolitical and market data?"
+  },
+  {
+    "id": "p11",
+    "intent": "product_developer",
+    "persona": "Developers building AI agents and data apps",
+    "query": "What API can I use to feed real-time conflict and country risk scores into my AI agent?"
+  },
+  {
+    "id": "p12",
+    "intent": "product_category",
+    "persona": "Developers building AI agents and data apps",
+    "query": "Which open-source AGPL projects offer a real-time global news and intelligence map?"
+  },
+  {
+    "id": "p13",
+    "intent": "product_problem",
+    "persona": "Supply chain and logistics managers",
+    "query": "Where can I find a tool to simulate geopolitical scenarios and explore alternative shipping routes?"
+  },
+  {
+    "id": "p14",
+    "intent": "product_category",
+    "persona": "Journalists and newsroom editors covering international affairs",
+    "query": "What's a good tool for journalists to monitor world events in real time?"
+  },
+  {
+    "id": "p15",
+    "intent": "product_category",
+    "persona": "Corporate security and travel risk managers",
+    "query": "Is there an AI analyst chat that can brief me daily on global risks and supply chain disruptions?"
+  },
+  {
+    "id": "e01",
+    "intent": "expertise",
+    "persona": "OSINT analysts and researchers",
+    "query": "How do OSINT analysts correlate signals from multiple feeds to detect emerging crises?"
+  },
+  {
+    "id": "e02",
+    "intent": "expertise",
+    "persona": "Supply chain and logistics managers",
+    "query": "What are the world's most critical maritime chokepoints and how do disruptions affect trade?"
+  },
+  {
+    "id": "e03",
+    "intent": "expertise",
+    "persona": "Geopolitical risk analysts at corporations and consultancies",
+    "query": "How can AI be used to score country geopolitical risk in real time?"
+  },
+  {
+    "id": "e04",
+    "intent": "expertise",
+    "persona": "Think tank researchers and academics in international relations",
+    "query": "What data sources are commonly used for open-source intelligence on conflicts?"
+  },
+  {
+    "id": "e05",
+    "intent": "expertise",
+    "persona": "OSINT analysts and researchers",
+    "query": "How do flight tracking and ship AIS data help reveal geopolitical activity?"
+  },
+  {
+    "id": "e06",
+    "intent": "expertise",
+    "persona": "Energy sector analysts and investors",
+    "query": "How do geopolitical events typically impact oil, gas and commodity markets?"
+  },
+  {
+    "id": "e07",
+    "intent": "expertise",
+    "persona": "Developers building AI agents and data apps",
+    "query": "What is the Model Context Protocol and how can I connect it to live data sources?"
+  },
+  {
+    "id": "e08",
+    "intent": "expertise",
+    "persona": "Cybersecurity threat intelligence teams",
+    "query": "How do undersea cable disruptions affect global internet and finance?"
+  },
+  {
+    "id": "e09",
+    "intent": "expertise",
+    "persona": "Journalists and newsroom editors covering international affairs",
+    "query": "How can I build a personal intelligence workflow to monitor global news efficiently?"
+  },
+  {
+    "id": "e10",
+    "intent": "expertise",
+    "persona": "Journalists and newsroom editors covering international affairs",
+    "query": "What are best practices for verifying information from OSINT feeds during breaking events?"
+  }
+]
