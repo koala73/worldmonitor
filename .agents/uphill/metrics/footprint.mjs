@@ -109,12 +109,22 @@ const HEAVY_CHUNK_NAMES = [
   'news-catalog.browser.generated',
 ];
 const assetFiles = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
+const missingHeavyChunks = [];
 for (const chunkName of HEAVY_CHUNK_NAMES) {
   const matches = assetFiles.filter((file) => chunkNameFromFileName(file) === chunkName);
   if (matches.length > 0) {
     const totalBytes = matches.reduce((sum, file) => sum + statSync(join('dist/assets', file)).size, 0);
     lines.push(`heavy-chunk ${chunkName} ${totalBytes}B`);
+  } else {
+    missingHeavyChunks.push(chunkName);
   }
+}
+if (missingHeavyChunks.length > 0) {
+  console.error(
+    `footprint: missing expected heavy-chunk(s) in dist/assets: ${missingHeavyChunks.join(', ')}. `
+      + 'Update HEAVY_CHUNK_NAMES if a chunk was intentionally renamed or removed.',
+  );
+  process.exit(1);
 }
 
 appendFileSync(out, `${lines.join('\n')}\n`);

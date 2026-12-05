@@ -52,7 +52,7 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 - **field needs `GOOGLE_API_KEY`.** It loads it through `loadEnvFile()`, so in an unlinked
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
 - **`field`, `synthetic`, `data-health`, and `ci` measure production or CI history, not the checkout.** `--compare` shows the same values on both sides and `uphill blame` cannot attribute them. A fix shows in `synthetic` after the next daily test and takes up to 28 days to show fully in `field`.
-- **`startup` reuses an existing `dist/dashboard.html` when present** (or runs an env-clean `VITE_VARIANT=full` build if missing). Run `footprint` first or rebuild `dist/` after editing `src/` before running `startup`.
+- **`startup` reuses an existing `dist/dashboard.html` when present** (or runs an env-clean `VITE_VARIANT=full` build if missing), executes one pass per viewport in headless Chromium (which exercises the SVG map rather than WebGL with stubbed `/api/*`), and serves as a fast deterministic lab proxy for script-load, DOM-size, and boot-error regressions rather than a substitute for real-user CrUX/DebugBear CLS. Run `footprint` first or rebuild `dist/` after editing `src/` before running `startup`.
 - **`synthetic` needs `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
 - **`ci` needs an authenticated `gh` CLI** (`gh auth status`). `edge`, `startup`, and `data-health` need no secrets.
 - **footprint builds without `SENTRY_AUTH_TOKEN` and `WM_EMIT_SOURCEMAPS`**, as CI does. With

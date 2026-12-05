@@ -90,6 +90,7 @@ import {
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
 import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
+import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
 import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
@@ -693,24 +694,19 @@ export class PanelLayoutManager implements AppModule {
       // app) and masked in the banner before rendering to keep the raw
       // address out of screenshots / screen-shares of the banner.
       const currentEmail = getAuthState().user?.email ?? null;
-      void import('@/services/checkout')
-        .then(({ showCheckoutSuccess }) => {
-          if (this.ctx.isDestroyed) return;
-          showCheckoutSuccess({
-            // The desktop marker acknowledges payment in an arbitrary browser;
-            // it cannot prove that browser is signed into the purchasing Clerk
-            // account. Keep that path informational instead of waiting on (or
-            // displaying) another browser identity's entitlement.
-            waitForEntitlement: !returnedFromDesktopBrowser,
-            accountAgnostic: returnedFromDesktopBrowser,
-            email: returnedFromDesktopBrowser ? null : currentEmail,
-          });
-        })
-        .catch((err) => {
-          console.error('[Checkout] Failed to load checkout confirmation banner:', err);
-          if (this.ctx.isDestroyed) return;
-          showToast('Payment confirmed — refresh if Pro features do not appear shortly.');
-        });
+      void showCheckoutSuccessSafely({
+        checkoutSuccess: {
+          // The desktop marker acknowledges payment in an arbitrary browser;
+          // it cannot prove that browser is signed into the purchasing Clerk
+          // account. Keep that path informational instead of waiting on (or
+          // displaying) another browser identity's entitlement.
+          waitForEntitlement: !returnedFromDesktopBrowser,
+          accountAgnostic: returnedFromDesktopBrowser,
+          email: returnedFromDesktopBrowser ? null : currentEmail,
+        },
+        isDestroyed: () => this.ctx.isDestroyed,
+        showFallbackToast: (message) => showToast(message),
+      });
     } else if (returnResult.kind === 'failed') {
       trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')

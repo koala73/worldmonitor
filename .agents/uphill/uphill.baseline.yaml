@@ -3,9 +3,9 @@
 
 footprint:
   initial-js: { baseline: 155972B, target: 140kB }
-  initial-js-gzip: { baseline: 55892B, target: 45kB }
-  app-js: { baseline: 1216773B, target: 530kB }
-  app-js-gzip: { baseline: 365783B, target: 160kB }
+  initial-js-gzip: { baseline: 55897B, target: 45kB }
+  app-js: { baseline: 1217690B, target: 530kB }
+  app-js-gzip: { baseline: 366214B, target: 160kB }
   initial-chunk:
     agent-ref: { baseline: 1729B }
     dashboard-tab-sync: { baseline: 260B }
@@ -104,12 +104,12 @@ edge:
 startup:
   loaded-script-bytes:
     "*": { target: 700kB }
-    desktop: { baseline: 5235451B }
-    mobile: { baseline: 4925144B }
+    desktop: { baseline: 5236368B }
+    mobile: { baseline: 4926061B }
   loaded-script-gzip:
     "*": { target: 220kB }
-    desktop: { baseline: 1560684B }
-    mobile: { baseline: 1473283B }
+    desktop: { baseline: 1561195B }
+    mobile: { baseline: 1473777B }
   startup-requests:
     "*": { target: 12 }
     desktop: { baseline: 3 }

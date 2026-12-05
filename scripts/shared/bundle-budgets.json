@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1216773
+      "raw": 1217690
     },
     "chunks": {
       "App": {
-        "raw": 746363,
+        "raw": 747280,
         "files": 1
       },
       "ai-flow-settings": {

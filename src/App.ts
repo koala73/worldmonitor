@@ -295,6 +295,7 @@ import {
   initCheckoutWatchers,
   loadPendingCheckoutIntent,
 } from '@/services/checkout-boot-state';
+import { CheckoutLoadRetryController } from '@/app/checkout-load-retry';
 import {
   clearStoredAnonIdentity,
   getFreshStoredAnonClaimToken,
@@ -2450,60 +2451,18 @@ export class App {
     };
   }
 
-  private checkoutLoadRetryBanner: HTMLElement | null = null;
+  private readonly checkoutLoadRetry = new CheckoutLoadRetryController({
+    hasPendingIntent: () => loadPendingCheckoutIntent() !== null,
+    isDestroyed: () => this.state.isDestroyed,
+    openAuth: () => this.state.authModal?.open(),
+  });
 
   private dismissCheckoutLoadRetryBanner(): void {
-    this.checkoutLoadRetryBanner?.remove();
-    this.checkoutLoadRetryBanner = null;
-  }
-
-  private showCheckoutLoadRetryBanner(): void {
-    this.dismissCheckoutLoadRetryBanner();
-    const banner = document.createElement('div');
-    banner.setAttribute('role', 'alert');
-    banner.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:10050;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;background:var(--surface-elevated,#14171d);border:1px solid var(--border-subtle,#2b313c);color:var(--text-primary,#f3f4f6);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.45)';
-    const msg = document.createElement('span');
-    msg.textContent = 'Could not load checkout. Your selection is saved.';
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.textContent = 'Retry checkout';
-    retryBtn.style.cssText = 'padding:4px 10px;border-radius:5px;border:none;background:var(--accent-primary,#22c55e);color:#041008;font-weight:600;cursor:pointer';
-    retryBtn.addEventListener('click', () => {
-      this.dismissCheckoutLoadRetryBanner();
-      this.resumePendingCheckoutSafely();
-    });
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Dismiss');
-    closeBtn.textContent = '×';
-    closeBtn.style.cssText = 'padding:0 4px;border:none;background:transparent;color:inherit;font-size:16px;cursor:pointer;opacity:.7';
-    closeBtn.addEventListener('click', () => this.dismissCheckoutLoadRetryBanner());
-    banner.append(msg, retryBtn, closeBtn);
-    document.body.appendChild(banner);
-    this.checkoutLoadRetryBanner = banner;
+    this.checkoutLoadRetry.dismiss();
   }
 
   private resumePendingCheckoutSafely(): void {
-    this.dismissCheckoutLoadRetryBanner();
-    void (async () => {
-      let resumePendingCheckout: typeof import('@/services/checkout').resumePendingCheckout;
-      try {
-        ({ resumePendingCheckout } = await import('@/services/checkout'));
-      } catch (err) {
-        console.error('[Checkout] Failed to load checkout module:', err);
-        if (this.state.isDestroyed || !loadPendingCheckoutIntent()) return;
-        this.showCheckoutLoadRetryBanner();
-        return;
-      }
-      if (this.state.isDestroyed) return;
-      try {
-        await resumePendingCheckout({
-          openAuth: () => this.state.authModal?.open(),
-        });
-      } catch (err) {
-        console.error('[Checkout] Failed to resume pending checkout:', err);
-      }
-    })();
+    void this.checkoutLoadRetry.resume();
   }
 
   /** Sync dashboard tabs with the signed-in account (#11141). */

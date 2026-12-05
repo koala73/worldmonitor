@@ -156,6 +156,22 @@ export function stopTabSync(): void {
  * Resolves after `prepareTabSyncSignIn` has run (and `startTabSync` if enabled)
  * so callers can sequence `cloudPrefsSignIn` strictly after exclusions are set.
  */
+/** Bound chunk import wait inside the 8s cloud-prefs preference handoff window. */
+const TAB_SYNC_LOAD_TIMEOUT_MS = 6_000;
+
+function loadTabCloudSyncWithTimeout(): Promise<TabCloudSyncRuntime> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      loadPromise = null;
+      reject(new Error(`tab-cloud-sync chunk did not load within ${TAB_SYNC_LOAD_TIMEOUT_MS}ms`));
+    }, TAB_SYNC_LOAD_TIMEOUT_MS);
+  });
+  return Promise.race([loadTabCloudSync(), timeout]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
 export async function startTabSyncForUser(options: {
   userId: string;
   cloudSyncEnabled: boolean;
@@ -181,7 +197,7 @@ export async function startTabSyncForUser(options: {
 
   let mod: TabCloudSyncRuntime;
   try {
-    mod = await loadTabCloudSync();
+    mod = await loadTabCloudSyncWithTimeout();
   } catch (err) {
     console.warn('[tab-sync] Failed to load tab-cloud-sync chunk:', err);
     if (pendingSignInGen === gen) clearPendingSignInMutations();

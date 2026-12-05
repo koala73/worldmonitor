@@ -31,9 +31,16 @@ const summary = payload?.summary;
 const checkedAtMs = Date.parse(payload?.checkedAt ?? '');
 const lines = [];
 
+const isFiniteCount = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 const coverageProblems = [];
-if (!summary || typeof summary.total !== 'number' || summary.total <= 0) {
+if (!summary || typeof summary.total !== 'number' || !Number.isFinite(summary.total) || summary.total <= 0) {
   coverageProblems.push('missing summary.total');
+}
+for (const field of ['ok', 'warn', 'crit', 'staleContent']) {
+  if (!summary || !isFiniteCount(summary[field])) {
+    coverageProblems.push(`missing summary.${field}`);
+  }
 }
 if (!Number.isFinite(checkedAtMs)) {
   coverageProblems.push('missing checkedAt');
@@ -44,14 +51,20 @@ if (!Number.isFinite(checkedAtMs)) {
 lines.push(
   coverageProblems.length === 0
     ? 'coverage pass'
-    : `coverage fail note "${coverageProblems.join('; ').replace(/"/g, '\\"')}"`,
+    : `coverage fail note "${coverageProblems.join('; ').replace(/[\r\n]+/g, ' ').replace(/"/g, '\\"')}"`,
 );
 
-if (summary && typeof summary.total === 'number' && summary.total > 0) {
-  const ok = Number(summary.ok ?? 0);
-  const warn = Number(summary.warn ?? 0);
-  const crit = Number(summary.crit ?? 0);
-  const staleContent = Number(summary.staleContent ?? 0);
+if (
+  summary
+  && typeof summary.total === 'number'
+  && Number.isFinite(summary.total)
+  && summary.total > 0
+  && isFiniteCount(summary.ok)
+  && isFiniteCount(summary.warn)
+  && isFiniteCount(summary.crit)
+  && isFiniteCount(summary.staleContent)
+) {
+  const { ok, warn, crit, staleContent } = summary;
   const freshPct = Number(((ok / summary.total) * 100).toFixed(2));
   const unhealthy = warn + crit;
 

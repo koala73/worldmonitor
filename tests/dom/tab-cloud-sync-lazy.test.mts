@@ -491,4 +491,36 @@ describe('tab-cloud-sync-lazy race guards', () => {
       startTabSyncSpy.mockRestore();
     }
   });
+
+  it('bounds a hanging tab-cloud-sync chunk load so sign-in handoff does not wait indefinitely', async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.doMock('@/services/tab-cloud-sync', () => new Promise(() => {}));
+
+    try {
+      const lazy = await import('@/services/tab-cloud-sync-lazy');
+      const onSyncReady = vi.fn();
+      const onSyncDisabledOrStopped = vi.fn();
+      const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+
+      const startPromise = lazy.startTabSyncForUser({
+        userId: 'user-timeout',
+        cloudSyncEnabled: true,
+        host,
+        onSyncReady,
+        onSyncDisabledOrStopped,
+        isCurrent: () => true,
+      });
+
+      await vi.advanceTimersByTimeAsync(6_000);
+      await startPromise;
+
+      expect(onSyncReady).not.toHaveBeenCalled();
+      expect(onSyncDisabledOrStopped).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
 });

@@ -133,11 +133,18 @@ export function createWebMcpAppBindings(host: WebMcpAppBindingsHost): WebMcpLoad
       throwIfWebMcpAborted(execution?.signal);
       return applyWebMcpOpenAlerts(host.state, SITE_VARIANT);
     },
-    applyDashboardAction: async (action, execution, initialMapAuthorityToken) => (
-      runDashboardActionBinding(host.state, action, {
+    applyDashboardAction: async (action, execution, initialMapAuthorityToken) => {
+      let consumedInitialToken = false;
+      return runDashboardActionBinding(host.state, action, {
         waitForUiReady: () => host.waitForDashboardReady(false, execution?.signal),
         waitForMapReady: () => host.waitForDashboardReady(true, execution?.signal),
-        getMapAuthorityToken: () => initialMapAuthorityToken ?? host.state.map?.getViewportAuthorityToken() ?? 0,
+        getMapAuthorityToken: () => {
+          if (!consumedInitialToken && initialMapAuthorityToken !== undefined) {
+            consumedInitialToken = true;
+            return initialMapAuthorityToken;
+          }
+          return host.state.map?.getViewportAuthorityToken() ?? 0;
+        },
         signal: execution?.signal,
         applierOptions: {
           getPanelConfig: (panelId) => getEffectivePanelConfig(panelId, SITE_VARIANT),
@@ -155,8 +162,8 @@ export function createWebMcpAppBindings(host: WebMcpAppBindingsHost): WebMcpLoad
           requireMapModePersistence: true,
         },
         syncUrlStateNow: () => host.eventHandlers.syncUrlStateNow(),
-      })
-    ),
+      });
+    },
     selectPanelTab: async (panelId, tab, execution) => (
       selectWebMcpPanelTab(host.state.panels, panelId, tab, {
         waitForUiReady: () => host.waitForDashboardReady(false, execution?.signal),
