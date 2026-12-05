@@ -848,7 +848,9 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     const full = await call('get_chokepoint_status', { chokepoint: 'hormuz' });
     const envelope = JSON.parse(full.body.result.content[0].text);
     assert.equal(envelope.stale, true, 'the bundle verdict is unchanged');
-    assert.equal(envelope.cached_at, iso(ago(210 * 24 * 60)));
+    // The reference tables (April baselines, weekly ref) do not set the age;
+    // the oldest live key, the failed port-activity index, does.
+    assert.equal(envelope.cached_at, iso(ago(5719)));
 
     const { body } = await call('get_chokepoint_status', { chokepoint: 'hormuz', response_mode: 'spoken' });
     assert.equal(body.error, undefined, JSON.stringify(body.error ?? {}));

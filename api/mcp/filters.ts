@@ -292,7 +292,7 @@ export function cacheEnvelope(dataProperties: Record<string, object>): object {
     properties: {
       cached_at: {
         type: ['string', 'null'],
-        description: 'ISO-8601 timestamp of the OLDEST contributing cache key, or null when no valid seed-meta is present.',
+        description: 'ISO-8601 timestamp of the OLDEST contributing cache key, not counting long-cadence reference tables unless only those were read, or null when any contributing seed-meta is missing.',
       },
       stale: {
         type: 'boolean',
