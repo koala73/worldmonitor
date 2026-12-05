@@ -89,7 +89,10 @@ Human about page: https://www.worldmonitor.app/docs/about
 - Trustpilot (claimed company profile): https://www.trustpilot.com/review/worldmonitor.app
 - G2 (claimed product profile): https://www.g2.com/products/world-monitor/reviews
 - Capterra (vendor listing): https://www.capterra.com/p/10304558/World-Monitor/
+- GetApp (vendor listing): https://www.getapp.com/all-software/a/world-monitor/
+- Software Advice (vendor listing): https://www.softwareadvice.com/product/811884-World-Monitor/
 - AlternativeTo: https://alternativeto.net/software/worldmonitor/about/
+- Product Hunt: https://www.producthunt.com/products/world-monitor
 
 ## For agents and developers
 
