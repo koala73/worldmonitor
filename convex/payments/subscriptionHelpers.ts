@@ -32,6 +32,11 @@ import { normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution
 import { acquisitionFromCheckoutMetadata } from "../../shared/acquisition-source";
 import type { ConversionContext } from "./subscriptionEmails";
 
+// Short delay on the webhook-triggered day-0 dunning send so a sibling
+// `payment.failed` webhook arriving right after `subscription.on_hold` lands in
+// `paymentEvents` before `getDunningContext` reads the decline code.
+export const DUNNING_DAY0_WEBHOOK_DELAY_MS = 15_000;
+
 export function isBusinessPlan(planKey: string): boolean {
   return PRODUCT_CATALOG[planKey]?.tierGroup === "api_business";
 }
@@ -93,6 +98,8 @@ interface DodoPaymentData {
   // requires_customer_action | …). On `payment.processing` this is where the
   // 3DS/SCA-pending state is surfaced. See derivePaymentEventStatus.
   status?: string;
+  // Decline code on `payment.failed` (e.g. INSUFFICIENT_FUNDS, INVALID_ACCOUNT).
+  error_code?: string | null;
 }
 
 /**
@@ -2238,12 +2245,15 @@ export async function handleSubscriptionOnHold(
   }
 
   // Day-0 dunning email (#4932), same non-blocking scheduler pattern as the
-  // welcome email. The action re-validates state (still on_hold, same
-  // episode, not suppressed, not already sent) before sending, so scheduling
-  // here is safe even if a recovery webhook lands in between.
+  // welcome email. A short delay lets a sibling `payment.failed` webhook that
+  // arrives just after `subscription.on_hold` land in `paymentEvents` first so
+  // day-0 can distinguish hard declines from retryable ones. The action
+  // re-validates live state (still on_hold, same episode, not suppressed, not
+  // already sent) before sending, so scheduling here is safe even if a
+  // recovery webhook lands in between.
   if (enteringHold && process.env.RESEND_API_KEY) {
     await ctx.scheduler.runAfter(
-      0,
+      DUNNING_DAY0_WEBHOOK_DELAY_MS,
       internal.payments.subscriptionEmails.sendDunningEmail,
       {
         dodoSubscriptionId: data.subscription_id,
