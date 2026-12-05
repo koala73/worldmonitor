@@ -742,6 +742,15 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Strikes hit Tehran, internet outage reported across Iran'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('Power outage strikes Tehran substation'), 'infra_outage');
     assert.equal(classifyClaimCategory('Major grid outage strikes Kyiv region'), 'infra_outage');
+    assert.equal(classifyClaimCategory('Wildfire strikes near Los Angeles'), 'fire_industrial');
+    assert.equal(classifyClaimCategory('Blaze strikes warehouse district near JFK'), 'fire_industrial');
+    assert.equal(classifyClaimCategory('Wildfire near JFK airport delays flights'), 'fire_industrial');
+    assert.equal(classifyClaimCategory('Wildfire near Tehran disrupts internet'), 'fire_industrial');
+    assert.equal(classifyClaimCategory('Heatwave strikes Athens'), 'general');
+    assert.equal(classifyClaimCategory('Air raid in Tehran, internet down in Iran'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Artillery shells hit depot near Tehran'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('M6.2 earthquake hits Tehran, knocking out internet'), 'seismic_event');
+    assert.equal(classifyClaimCategory('M6.2 earthquake hits Tokyo; airport flights delayed'), 'seismic_event');
     assert.equal(classifyClaimCategory('Refinery fire reported at Abadan'), 'fire_industrial');
     assert.equal(classifyClaimCategory('Oil tanker attacked near Bab el-Mandeb'), 'maritime_incident');
     assert.equal(classifyClaimCategory('Tanker burning near Suez'), 'maritime_incident');

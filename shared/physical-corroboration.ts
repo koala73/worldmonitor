@@ -104,13 +104,13 @@ const SEISMIC_EVENT_RE =
   /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
 const SEISMIC_MW_SHORTHAND_RE = /\bMw(?:\s*[-:]\s*|\s*)[2-9]\.\d\b/;
 const KINETIC_STRONG_RE =
-  /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombs?|bombed|bombing|bombardment|shelling|shelled|artillery|exploded|explodes?|exploding|explosion|explosions|explosives?|detonated|detonates?|detonating|detonation|detonations|warheads?|grenades?|mortars?|ieds?|blast|blasts|torpedo|ballistic)\b/i;
+  /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|air\s+raids?|airraids?|missile|missiles|rockets?|bombs?|bombed|bombing|bombardment|shelling|shelled|shells?|artillery|ordnance|munitions?|shrapnel|exploded|explodes?|exploding|explosion|explosions|explosives?|detonated|detonates?|detonating|detonation|detonations|warheads?|grenades?|mortars?|ieds?|blast|blasts|torpedo|ballistic)\b/i;
 const KINETIC_DRONE_RE =
   /\b(?:(?:attack|combat|kamikaze|one-way|armed|military|shahed|reconnaissance)\s+drones?|drones?\s+(?:strike|strikes|attack|attacks|swarm|hit|hits|struck|targeted|crashed|downed|shot|intercepted))\b/i;
 const KINETIC_QUALIFIED_ATTACK_RE =
   /\b(?:missile|rocket|drone|air|bomb|mortar|artillery|kinetic|terror|militant|insurgent|ballistic)\s+attacks?\b|\battacks?\s+(?:on|against|near|at)\s+(?:airbase|airfield|airport|base|refinery|depot|port|plant|embassy|convoy|power\s+plant|power\s+grid|substation|nuclear|facility|barracks|oilfield)\b/i;
 const NON_KINETIC_STRIKE_CLAUSE_RE =
-  /\b(?:labou?r|hunger|union|workers?|teachers?|nurses?|doctors?|pilots?|rail|railroad|transit|transport|airline|port|dockworkers?|miners?|general|wildcat|sit-down|sympathy|solidarity|climate|school|rent|buyers?|outages?|blackouts?)\s+strikes?\b|\b(?:on|go(?:ing|es)?\s+on|went\s+on|threaten(?:s|ed|ing)?\s+to)\s+strike\b|\bstrikes?\s+(?:vote|action|threat|talks?|deadline|notice|settlement|fund)\b/gi;
+  /\b(?:labou?r|hunger|union|workers?|teachers?|nurses?|doctors?|pilots?|rail|railroad|transit|transport|airline|port|dockworkers?|miners?|general|wildcat|sit-down|sympathy|solidarity|climate|school|rent|buyers?|outages?|blackouts?|wildfires?|fires?|blazes?|earthquakes?|quakes?|tremors?|tsunamis?|heatwaves?|cold\s+snaps?|storms?|thunderstorms?|hurricanes?|typhoons?|cyclones?|tornad(?:o|oes)|blizzards?|floods?|flooding|droughts?|frosts?|freezes?|lightning|birds?|landslides?|avalanches?|mudslides?|outbreaks?|epidemics?|pandemics?|famines?|crises|crisis|recessions?|disasters?|traged(?:y|ies)|panics?)\s+strikes?\b|\b(?:on|go(?:ing|es)?\s+on|went\s+on|threaten(?:s|ed|ing)?\s+to)\s+strike\b|\bstrikes?\s+(?:vote|action|threat|talks?|deadline|notice|settlement|fund)\b/gi;
 const KINETIC_STRIKE_WORD_RE = /\bstrikes?\b/i;
 const NON_THERMAL_FIRE_CLAUSE_RE =
   /\b(?:cease[-\s]?fire|under\s+fire|came\s+under\s+fire|line\s+of\s+fire|friendly\s+fire|hold\s+fire|cross[-\s]?fire|gun[-\s]?fire|small[-\s]?arms\s+fire|open(?:ed|s|ing)?\s+fire|return(?:ed|s|ing)?\s+fire|exchange(?:d|s|ing)?\s+fire|drew\s+fire|suppressing\s+fire|rapid\s+fire)\b/gi;
@@ -122,40 +122,50 @@ const BURNING_WORD_RE = /\bburning\b/i;
 /** Deterministic physical claim category classification ordered from specific to general. */
 export function classifyClaimCategory(claim: string): ClaimCategory {
   const strikeCleaned = claim.replace(NON_KINETIC_STRIKE_CLAUSE_RE, ' ');
-  const hasStrongKinetic =
-    KINETIC_STRONG_RE.test(claim) ||
-    KINETIC_DRONE_RE.test(claim) ||
-    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
-  const hasKineticWord = KINETIC_STRIKE_WORD_RE.test(strikeCleaned);
-  if (!hasStrongKinetic && !hasKineticWord && AIRSPACE_SUBJECT_RE.test(claim) && AIRSPACE_ACTION_RE.test(claim)) {
-    return 'airspace_closure';
-  }
   const fireCleaned = claim.replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ');
   const burningCleaned = claim.replace(NON_THERMAL_BURNING_RE, ' ');
   const maritimeCleaned = strikeCleaned
     .replace(NON_THERMAL_FIRE_CLAUSE_RE, ' ')
     .replace(NON_THERMAL_BURNING_RE, ' ');
+
+  const hasStrongKinetic =
+    KINETIC_STRONG_RE.test(claim) ||
+    KINETIC_DRONE_RE.test(claim) ||
+    KINETIC_QUALIFIED_ATTACK_RE.test(claim);
+  const hasKineticWord = KINETIC_STRIKE_WORD_RE.test(strikeCleaned);
+  const hasSeismic = SEISMIC_EVENT_RE.test(claim);
+  const hasFire =
+    FIRE_STRONG_RE.test(claim) ||
+    FIRE_WORD_RE.test(fireCleaned) ||
+    BURNING_WORD_RE.test(burningCleaned);
+
+  if (
+    !hasStrongKinetic &&
+    !hasKineticWord &&
+    !hasSeismic &&
+    !hasFire &&
+    AIRSPACE_SUBJECT_RE.test(claim) &&
+    AIRSPACE_ACTION_RE.test(claim)
+  ) {
+    return 'airspace_closure';
+  }
   if (MARITIME_SUBJECT_RE.test(claim) && MARITIME_ACTION_RE.test(maritimeCleaned)) {
     return 'maritime_incident';
-  }
-  if (!hasStrongKinetic && !hasKineticWord && INFRA_OUTAGE_RE.test(claim)) {
-    return 'infra_outage';
   }
   if (hasStrongKinetic) {
     return 'kinetic_strike';
   }
-  if (SEISMIC_EVENT_RE.test(claim)) {
+  if (hasSeismic) {
     return 'seismic_event';
+  }
+  if (hasFire) {
+    return 'fire_industrial';
+  }
+  if (!hasKineticWord && INFRA_OUTAGE_RE.test(claim)) {
+    return 'infra_outage';
   }
   if (hasKineticWord) {
     return 'kinetic_strike';
-  }
-  if (
-    FIRE_STRONG_RE.test(claim) ||
-    FIRE_WORD_RE.test(fireCleaned) ||
-    BURNING_WORD_RE.test(burningCleaned)
-  ) {
-    return 'fire_industrial';
   }
   if (SEISMIC_MW_SHORTHAND_RE.test(claim)) {
     return 'seismic_event';

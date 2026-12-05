@@ -4695,5 +4695,58 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(kineticWithInternetOutage.physicalState).toBe('sensors-blind');
     expect(kineticWithInternetOutage.observations.some((o) => o.modality === 'outage')).toBe(false);
     expect(kineticWithInternetOutage.observations.some((o) => o.modality === 'thermal')).toBe(true);
+
+    // 15. Eighth review round invariant:
+    // - Intransitive "strikes" on fire/weather claims cannot route fires into kinetic_strike where unrelated seismic/aviation corroborates
+    const fireStrikesQuietNotSeismic = await runVerifyClaimPhysical(
+      { claim: 'Blaze strikes warehouse district near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-tehran-shallow', magnitude: 5.1, depthKm: 5, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(fireStrikesQuietNotSeismic.verdictTrace.claimCategory).toBe('fire_industrial');
+    expect(fireStrikesQuietNotSeismic.physicalState).toBe('observed-quiet');
+    expect(fireStrikesQuietNotSeismic.observations.some((o) => o.modality === 'seismic')).toBe(false);
+
+    const fireStrikesNearJfkNotAviation = await runVerifyClaimPhysical(
+      { claim: 'Blaze strikes warehouse district near JFK', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: { orbital: quietOrbitalAdapter },
+          loadNotams: async () => ({
+            data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'Closed runway' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(fireStrikesNearJfkNotAviation.verdictTrace.claimCategory).toBe('fire_industrial');
+    expect(fireStrikesNearJfkNotAviation.physicalState).toBe('sensors-blind');
+    expect(fireStrikesNearJfkNotAviation.observations.some((o) => o.modality === 'aviation')).toBe(false);
   });
 });
