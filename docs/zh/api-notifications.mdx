@@ -31,7 +31,7 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 
 | action | 用途 |
 |--------|---------|
-| `create-pairing-token` | 生成一次性配对令牌(可选 `variant`),供移动端 / Tauri 客户端绑定推送渠道。 |
+| `create-pairing-token` | 生成一次性 Telegram 配对令牌(可选 `variant`)。用户向 WorldMonitor 机器人发送 `/start <token>` 并确认后,机器人将该聊天绑定为 `telegram` 渠道。 |
 | `set-channel` | 注册或更新渠道。对于 `webhook` 渠道,`webhookEnvelope` URL 仅接受 HTTPS,不得解析到私有/回环地址,并在存储前使用 AES-256-GCM 加密。可选字段:`email`、`webhookLabel`(截断至 100 字符)。 |
 | `set-web-push` | 为已登录用户注册浏览器 Web Push 订阅。 |
 | `delete-channel` | 按类型移除渠道(`email`、`webhook`、`telegram`、`web-push` 等)。 |

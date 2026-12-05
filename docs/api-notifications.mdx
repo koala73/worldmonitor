@@ -32,7 +32,7 @@ Action-dispatched writer. The body's `action` field selects the mutation:
 
 | action | Purpose |
 |--------|---------|
-| `create-pairing-token` | Mint a one-time pairing token (optional `variant`) for the mobile / Tauri client to bind a push channel. |
+| `create-pairing-token` | Mint a one-time Telegram pairing token (optional `variant`). The user sends `/start <token>` to the WorldMonitor bot and confirms, and the bot binds that chat as the `telegram` channel. |
 | `set-channel` | Register or update a channel. For `webhook` channels the `webhookEnvelope` URL is validated HTTPS-only, must not resolve to a private/loopback address, and is AES-256-GCM encrypted before storage. For `teams` channels the URL must also be a Microsoft Workflows webhook (see [Microsoft Teams](#microsoft-teams)). Optional `email`, `webhookLabel` (truncated to 100 chars). |
 | `set-web-push` | Register a browser Web Push subscription for the signed-in user. |
 | `send-test` | Queue a test card to the caller's connected `teams` channel. Other channel types return `400`. |
