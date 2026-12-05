@@ -268,8 +268,8 @@ describe('SVG map layout batching (#5017)', () => {
 });
 
 describe('SVG map missing-countries warning', () => {
-  const missingCountryWarnings = (warn: ReturnType<typeof vi.spyOn>): unknown[][] =>
-    warn.mock.calls.filter(([message]) => String(message).includes('Base layer missing countries'));
+  const missingCountryWarnings = (warn: { mock: { calls: unknown[][] } }): unknown[][] =>
+    warn.mock.calls.filter(([message]: unknown[]) => String(message).includes('Base layer missing countries'));
 
   afterEach(() => {
     vi.restoreAllMocks();
