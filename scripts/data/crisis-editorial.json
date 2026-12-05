@@ -395,7 +395,13 @@
         "why": "IOM recorded 252,181 people displaced since the June 2026 escalation as of 18 October; ACLED says the highlands decide whether the Houthis hold their coastal gains.",
         "trackedBy": "Armed Conflict Events"
       }
-    ]
+    ],
+    "analystBriefing": {
+      "heading": "Ask WM Analyst about live Red Sea exposure",
+      "question": "Can I ask an AI whether our Red Sea exposure got worse this week using live data?",
+      "prompt": "Did our Red Sea exposure get worse this week?",
+      "summary": "Open WM Analyst on the World Monitor dashboard (Cmd+K, then type \"analyst\" or \"ask\") to query World Monitor's live caches instead of relying on static articles. Each question runs fresh against current Bab el-Mandeb and Suez chokepoint readings, AIS vessel traffic, navigational warnings, conflict events, Country Instability Index scores, and market feeds, streaming a source-aware answer grounded in live cache snapshots. WM Analyst is included on Pro ($39.99/month) and Pro Business ($49.99/month); teams querying from Claude Desktop or their own AI agent can call the same live data through World Monitor's MCP server (analyze_situation, get_world_brief, and chokepoint status tools)."
+    }
   },
   {
     "slug": "sudan-conflict",

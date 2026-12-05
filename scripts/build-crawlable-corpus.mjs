@@ -1829,7 +1829,18 @@ export function normalizeCrisisEditorial(entries, crises) {
     });
     if (whatToWatch.length < 3 || whatToWatch.length > 5) throw new Error(`${where} needs 3-5 watch items`);
     const map = entry.map ? normalizeCrisisMapView(entry.map, where, question, lastReviewed) : null;
-    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch, map });
+    const analystBriefing = entry.analystBriefing
+      ? {
+        heading: editorialText(entry.analystBriefing.heading, `${where} analystBriefing heading`),
+        question: editorialText(entry.analystBriefing.question, `${where} analystBriefing question`),
+        prompt: editorialText(entry.analystBriefing.prompt, `${where} analystBriefing prompt`),
+        summary: editorialText(entry.analystBriefing.summary, `${where} analystBriefing summary`),
+      }
+      : null;
+    if (analystBriefing && !analystBriefing.question.endsWith('?')) {
+      throw new Error(`${where} analystBriefing question must end with a question mark`);
+    }
+    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch, map, analystBriefing });
   }
   const missing = crises.filter((crisis) => !bySlug.has(crisis.slug)).map((crisis) => crisis.slug);
   if (missing.length) throw new Error(`Crisis editorial missing for ${missing.join(', ')}`);
@@ -5730,6 +5741,12 @@ export function crisisFaqs({ crisis, pulse = null, publishedTotals = {}, publish
       answer: `In World Monitor's weekly snapshot published ${prettyDate(publishedDate)}, HAPI/HDX humanitarian conflict summaries record ${count.format(publishedTotals.eventsTotal)} conflict events and ${count.format(publishedTotals.fatalities)} fatalities across ${summed} for the reference period starting ${prettyDate(pulse.referencePeriod)}.${exclusion} These are monthly country-level summaries, not a complete casualty or incident ledger; the figures above may refresh to a newer month.`,
     });
   }
+  if (editorial.analystBriefing) {
+    faqs.push({
+      question: editorial.analystBriefing.question,
+      answer: editorial.analystBriefing.summary,
+    });
+  }
   faqs.push({
     question: `Which countries does the ${crisis.shortTitle} tracker cover?`,
     answer: `${listPhrase(crisis.coverage.map((country) => country.name))}. Events outside ${crisis.coverage.length === 1 ? 'this country' : 'these countries'} are not included in the totals on this page.`,
@@ -5890,7 +5907,8 @@ ${renderLiveDataLinks(crisisLiveLinks({ touchesOilChokepoint: relatedChokepoints
 ${renderRelatedReading(relatedReading, escapeHtml)}
       <h2>How to read this tracker</h2>
       <p>Use these monthly country summaries as a bounded pulse, then inspect the dashboard for event-level context, map layers, and other independent signals. The figures are not forecasts and should not be interpreted as a complete casualty or incident ledger. World Monitor's forecasts are graded separately, and that record is published on the <a href="/accuracy/">forecast accuracy scorecard</a>.</p>
-      <h2>Questions about the ${escapeHtml(crisis.shortTitle)}</h2>
+${crisis.editorial.analystBriefing ? `      <h2>${escapeHtml(crisis.editorial.analystBriefing.heading)}</h2>
+      <p>Need a direct check on a question such as “${escapeHtml(crisis.editorial.analystBriefing.prompt)}”? ${escapeHtml(crisis.editorial.analystBriefing.summary)} <a href="/docs/panels/chat-analyst">WM Analyst documentation</a> · <a href="/docs/mcp-quickstart">MCP quickstart</a>.</p>\n` : ''}      <h2>Questions about the ${escapeHtml(crisis.shortTitle)}</h2>
 ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
       <p class="source">Download: <a href="${escapeHtml(datasetDownloadHref(path, CRISIS_DATASET_DOWNLOAD))}">${CRISIS_DATASET_DOWNLOAD}</a>. Scope source: <a href="${CRISIS_REGISTRY_URL}" data-snapshot-source="${CRISIS_REGISTRY_PATH}">World Monitor crisis registry</a>. Maintained metrics: HAPI/HDX humanitarian conflict summaries from the UN OCHA <a href="https://data.humdata.org/hapi">Humanitarian API</a>.</p>`;
   const coveragePlaces = crisis.coverage.map((country) => ({
