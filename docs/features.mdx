@@ -488,21 +488,13 @@ A self-hosted deployment with its own ACLED credentials also adds ACLED Protests
 
 ### Severity Classification
 
-GDELT rows carry no severity. ACLED rows on a self-hosted deployment are High when the event has fatalities and Medium otherwise.
+The feed stores GDELT rows without a severity, and the dashboard shows them as low. ACLED rows on a self-hosted deployment are High when the event has fatalities and Medium otherwise.
 
 Events near intelligence hotspots are cross-referenced to provide geopolitical context.
 
-### Map Display Filtering
+### Map Display
 
-To reduce visual clutter and focus attention on significant events, the map displays only **high-severity protests and riots**:
-
-| Displayed | Event Type | Visual |
-|-----------|------------|--------|
-| Yes | Riot | Bright red marker |
-| Yes | High-severity protest | Red marker |
-| No | Medium/low-severity protest | Not shown on map |
-
-Lower-severity events are still tracked for CII scoring and data exports: they simply do not create map markers. This filtering prevents dense urban areas (which naturally generate more low-severity demonstrations) from overwhelming the map display.
+The map shows every protest row that has coordinates, grouped into clusters as you zoom out. It does not filter by severity. The dashboard displays GDELT media signals as low severity. Clusters that contain a high-severity row or a riot pulse, so they stand out from routine activity.
 
 ---
 

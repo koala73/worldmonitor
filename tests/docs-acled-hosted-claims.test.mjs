@@ -33,6 +33,9 @@ const FALSE_CLAIMS = [
   [/real-time conflict source|\*\*ACLED\*\* \(real-time\)|\*\*ACLED\*\*（实时）|实时冲突来源/, 'ACLED as the real-time conflict source'],
   [/falls back to UCDP alone|回退到仅 UCDP|degrades the conflict signal to UCDP-only|降级为仅 UCDP/, 'a UCDP-only fallback (GDELT terms stand in since CII v10)'],
   [/\| ACLED \| Armed conflict and protest event data|\| ACLED \| 武装冲突和抗议事件数据/, 'ACLED in a key-providers table'],
+  // setProtests in src/components/DeckGLMap.ts receives every event; only the
+  // pulse is limited to clusters with a high-severity row or a riot.
+  [/displays only \*\*high-severity protests|Not shown on map|仅显示\*\*高严重性|不在地图上显示/, 'a map that hides medium and low severity protests'],
 ];
 
 function assertNoFalseClaims(label, text) {
