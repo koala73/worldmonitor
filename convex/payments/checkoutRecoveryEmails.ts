@@ -952,7 +952,8 @@ export const sendCheckoutRecoveryEmail = internalAction({
         event: "checkout_recovery_sent",
         ...args,
         planKey: ready.offeredPlanKey,
-        authFailure: payload.authFailure ?? ready.authFailure,
+        // Pre-PR stored claims had no `authFailure` field and always held standard wording.
+        authFailure: payload.authFailure ?? false,
       }),
     );
     return { sent: true };

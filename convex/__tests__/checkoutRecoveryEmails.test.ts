@@ -2131,6 +2131,56 @@ describe("3DS authentication failure recovery", () => {
       logSpy.mockRestore();
     }
   });
+
+  test("retrying a pre-PR stored claim without authFailure logs false even if live state is a 3DS failure", async () => {
+    const fetchMock = mockResend();
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const t = convexTest(schema, modules);
+      await seedAbandonedCheckout(t);
+      const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
+      await seedPayment(t, "failed", {
+        dodoPaymentId: "pay_auth_live",
+        occurredAt: Date.now() - 40 * MINUTE_MS,
+        rawPayload: { error_code: "AUTHENTICATION_FAILURE" },
+      });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("checkoutRecoveryEmails", {
+          userId: USER_ID,
+          step: "d1",
+          episodeAt,
+          productId: PRO_MONTHLY,
+          status: "claimed",
+          claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_LEASE_MS - MINUTE_MS,
+          payload: {
+            to: EMAIL,
+            subject: "Your Pro Monthly checkout is not finished",
+            html: "<p>Legacy standard copy</p>",
+            text: "Legacy standard copy",
+            unsubscribeUrl: null,
+          },
+        });
+      });
+
+      await runScan(t);
+      expect(resendSends(fetchMock)).toHaveLength(1);
+      expect(resendSends(fetchMock)[0]!.subject).toBe("Your Pro Monthly checkout is not finished");
+
+      const sentLogs = logSpy.mock.calls
+        .map((call) => {
+          try {
+            return JSON.parse(String(call[0])) as Record<string, unknown>;
+          } catch {
+            return null;
+          }
+        })
+        .filter((entry): entry is Record<string, unknown> => entry?.event === "checkout_recovery_sent");
+      expect(sentLogs).toHaveLength(1);
+      expect(sentLogs[0]!.authFailure).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });
 
 describe("shared plumbing", () => {
