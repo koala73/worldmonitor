@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { RSS_BROWSER_UA, rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
 import { MAX_FEED_BYTES, fetchFeeds, fileStore, planWrites } from '../scripts/record-alert-reference-feeds.mjs';
 import { MAX_ITEMS_PER_FEED, lookupDays, parseFeedItems, recordField } from '../scripts/lib/alert-reference-capture.mjs';
 
@@ -58,6 +59,23 @@ describe('fetchFeeds', () => {
       },
     });
     assert.equal(peak, 2);
+  });
+
+  it('sends the shared browser fetch headers so Akamai-fronted feeds like CBC do not tarpit', async () => {
+    const cbc = feed('CBC News', 'https://www.cbc.ca/webfeed/rss/rss-world');
+    let sentHeaders;
+    const { results } = await fetchFeeds([cbc], {
+      now: NOW,
+      fetchGoogle: false,
+      fetchImpl: async (_url, init) => {
+        sentHeaders = init?.headers;
+        return response(200);
+      },
+    });
+    assert.equal(results.get(cbc.url)?.items?.length, 1);
+    assert.equal(sentHeaders['User-Agent'], RSS_BROWSER_UA);
+    assert.equal(sentHeaders['Accept-Language'], rssFetchHeadersForHost('www.cbc.ca')['Accept-Language']);
+    assert.doesNotMatch(sentHeaders['User-Agent'], /WorldMonitor\//);
   });
 });
 
