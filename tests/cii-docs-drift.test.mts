@@ -352,12 +352,12 @@ describe('CII docs drift guards', () => {
     );
     assert.match(
       countryDoc,
-      /conflict realtime\s+family is covered when either ACLED or an in-window UCDP feed is present/i,
-      'country-instability-index doc must publish ACLED-or-UCDP health coverage semantics',
+      /conflict realtime family is covered by the ACLED path, an in-window\s+UCDP feed, or, while ACLED returns no events, a live GDELT country-events\s+snapshot/i,
+      'country-instability-index doc must publish ACLED-or-UCDP-or-GDELT health coverage semantics',
     );
     assert.match(
       countryDoc,
-      /`COVERAGE_PARTIAL` only when ACLED is dark and UCDP is also absent, stale, or\s+outside the 2-year scoring window/i,
+      /ACLED being dark does not cause `COVERAGE_PARTIAL` by itself:[\s\S]{0,40}missing only when UCDP and the GDELT snapshot are also\s+absent, stale, or out of window/i,
       'country-instability-index doc must not imply ACLED auth missing alone causes COVERAGE_PARTIAL',
     );
     assert.match(
