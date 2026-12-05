@@ -20,7 +20,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 
 import { isCallerPremium } from '../../../_shared/premium-check';
-import { getCachedJson, setCachedJson } from '../../../_shared/redis';
+import { cachedFetchJsonWithMeta, getCachedJson } from '../../../_shared/redis';
 import { lazyFetchBilateralHs4 } from './_bilateral-hs4-lazy';
 import { ROUTE_IMPACT_KEY } from '../../../_shared/cache-keys';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
@@ -30,16 +30,12 @@ import COUNTRY_PORT_CLUSTERS from '../../../../scripts/shared/country-port-clust
 
 const CACHE_TTL_SECONDS = 86400; // 24h
 const TRANSIENT_CACHE_TTL_SECONDS = 120; // 2m negative cache for upstream unavailability
-const LOCAL_FALLBACK_MAX_ENTRIES = 200;
-const inFlightImpacts = new Map<string, Promise<GetRouteImpactResponse>>();
-const localFallbackImpacts = new Map<string, { value: GetRouteImpactResponse; expiresAt: number }>();
 
-function setLocalFallback(key: string, value: GetRouteImpactResponse, ttlSeconds: number): void {
-  if (localFallbackImpacts.size >= LOCAL_FALLBACK_MAX_ENTRIES) {
-    const oldestKey = localFallbackImpacts.keys().next().value;
-    if (oldestKey !== undefined) localFallbackImpacts.delete(oldestKey);
+class LazyFetchInFlightError extends Error {
+  constructor() {
+    super('lazy bilateral-hs4 fetch already in flight');
+    this.name = 'LazyFetchInFlightError';
   }
-  localFallbackImpacts.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
 }
 
 interface PortClusterEntry { nearestRouteIds: string[]; coastSide: string; }
@@ -248,34 +244,29 @@ export async function getRouteImpact(
 
   const cacheKey = ROUTE_IMPACT_KEY(fromIso2, toIso2, hs2);
   const loadImpact = async (): Promise<GetRouteImpactResponse> => {
-    const cached = await getCachedJson(cacheKey).catch(() => null) as unknown;
-    if (cached === '__WM_NEG__') return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
-    if (cached && typeof cached === 'object' && !Array.isArray(cached) && typeof (cached as GetRouteImpactResponse).comtradeSource === 'string') {
-      return cached as GetRouteImpactResponse;
+    try {
+      const { data } = await cachedFetchJsonWithMeta<GetRouteImpactResponse>(
+        cacheKey,
+        CACHE_TTL_SECONDS,
+        async () => {
+          const computed = await computeImpact({ fromIso2, toIso2, hs2 });
+          if (computed.comtradeSource === 'lazy') throw new LazyFetchInFlightError();
+          if (computed.comtradeSource === 'unavailable') return null;
+          return computed;
+        },
+        TRANSIENT_CACHE_TTL_SECONDS,
+        { isCallerLocalError: (err) => err instanceof LazyFetchInFlightError },
+      );
+      if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.comtradeSource !== 'string') {
+        return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
+      }
+      return data;
+    } catch (err) {
+      if (err instanceof LazyFetchInFlightError) {
+        return emptyResponse({ fromIso2, toIso2, hs2 }, 'lazy');
+      }
+      return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
     }
-
-    const localHit = localFallbackImpacts.get(cacheKey);
-    if (localHit) {
-      if (localHit.expiresAt > Date.now()) return localHit.value;
-      localFallbackImpacts.delete(cacheKey);
-    }
-
-    let pending = inFlightImpacts.get(cacheKey);
-    if (!pending) {
-      pending = (async () => {
-        const computed = await computeImpact({ fromIso2, toIso2, hs2 });
-        if (computed.comtradeSource !== 'lazy') {
-          const ttl = computed.comtradeSource === 'unavailable' ? TRANSIENT_CACHE_TTL_SECONDS : CACHE_TTL_SECONDS;
-          const written = await setCachedJson(cacheKey, computed, ttl).catch(() => false);
-          if (!written) setLocalFallback(cacheKey, computed, TRANSIENT_CACHE_TTL_SECONDS);
-        }
-        return computed;
-      })().finally(() => {
-        inFlightImpacts.delete(cacheKey);
-      });
-      inFlightImpacts.set(cacheKey, pending);
-    }
-    return pending;
   };
 
   const [result, resilienceScore] = await Promise.all([
