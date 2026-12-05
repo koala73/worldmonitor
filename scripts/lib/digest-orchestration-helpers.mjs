@@ -152,22 +152,56 @@ export function digestMemoKey(rule, windowStart) {
   return `${rule?.variant ?? 'full'}:${rule?.lang ?? 'en'}:${rule?.sensitivity ?? 'high'}:${windowStart}`;
 }
 
+const UNCACHEABLE_DIGEST_RESULT = Symbol('uncacheableDigestResult');
+
 /**
- * Build the memoized digestFor(cand) the cron hands to the compose flow.
- * Scoped to one run; Redis stays authoritative across runs.
- * @param {(rule: object, windowStart: number) => Promise<unknown[] | null | undefined>} buildDigest
+ * Wrap a non-cacheable buildDigest outcome (transient accumulator read failure,
+ * partial HMGET row error, or failed/incomplete SMEMBERS source hydration) so
+ * `createDigestMemo` returns the stories to the current caller without caching
+ * the degraded or failed result for subsequent users in the same run.
+ *
+ * @template T
+ * @param {T | null} [stories=null]
+ */
+export function uncacheableDigestResult(stories = null) {
+  return { [UNCACHEABLE_DIGEST_RESULT]: true, stories: stories ?? null };
+}
+
+/**
+ * Build the run-scoped memo over `buildDigest` shared by Pass 1 compose, the
+ * send loop (`digestFor.get`), and Pass 2 brief-only compose. Redis stays
+ * authoritative across runs.
+ *
+ * Confirmed empty pools (`null` / `[]`) are cached so repeated users with the
+ * same `(variant, lang, sensitivity, windowStart)` do not rebuild them. Results
+ * wrapped via `uncacheableDigestResult(...)` bypass the cache so transient
+ * Redis failures or incomplete reads can recover on the next caller.
+ *
+ * @param {(rule: object, windowStart: number) => Promise<unknown[] | { [UNCACHEABLE_DIGEST_RESULT]: true, stories: unknown[] | null } | null | undefined>} buildDigest
  * @param {{ nowMs: number, lookbackMs: number }} window
  */
 export function createDigestMemo(buildDigest, { nowMs, lookbackMs }) {
   const cache = new Map();
-  return async function digestFor(cand) {
-    const windowStart = digestWindowStartMs(cand.lastSentAt, nowMs, lookbackMs);
-    const key = digestMemoKey(cand.rule, windowStart);
+
+  async function get(rule, windowStart) {
+    const key = digestMemoKey(rule, windowStart);
     if (cache.has(key)) return cache.get(key);
-    const stories = (await buildDigest(cand.rule, windowStart)) ?? [];
+    const raw = await buildDigest(rule, windowStart);
+    if (raw && typeof raw === 'object' && UNCACHEABLE_DIGEST_RESULT in raw) {
+      return raw.stories ?? null;
+    }
+    const stories = raw ?? null;
     cache.set(key, stories);
     return stories;
-  };
+  }
+
+  async function digestFor(cand) {
+    const windowStart = digestWindowStartMs(cand.lastSentAt, nowMs, lookbackMs);
+    return (await get(cand.rule, windowStart)) ?? [];
+  }
+
+  digestFor.get = get;
+  return digestFor;
 }
 
 export async function pickWinningCandidateWithPool(annotated, digestFor, log, userId, tryCompose) {

@@ -81,60 +81,37 @@ export async function readJsonFromUpstashWithStatus(key, timeoutMs = 3_000, raw 
  */
 export async function readJsonBatchFromUpstashWithStatus(keys, timeoutMs = 3_000, raw = false) {
   if (keys.length === 0) return [];
+  const entries = await redisPipeline(keys.map((key) => ['GET', key]), timeoutMs, raw);
+  if (!entries) return keys.map(() => ({ status: 'error', value: null }));
 
-  const creds = getRedisCredentials();
-  if (!creds) return keys.map(() => ({ status: 'error', value: null }));
-
-  try {
-    const resp = await fetch(`${creds.url}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${creds.token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-edge/1.0',
-      },
-      body: JSON.stringify(keys.map((key) => ['GET', raw ? key : applyRedisKeyPrefix(key)])),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!resp.ok) return keys.map(() => ({ status: 'error', value: null }));
-
-    const entries = await resp.json();
-    if (!Array.isArray(entries) || entries.length !== keys.length) {
-      return keys.map(() => ({ status: 'error', value: null }));
+  return entries.map((entry) => {
+    if (
+      !entry
+      || typeof entry !== 'object'
+      || !Object.prototype.hasOwnProperty.call(entry, 'result')
+      || Object.prototype.hasOwnProperty.call(entry, 'error')
+    ) {
+      return { status: 'error', value: null };
     }
-
-    return entries.map((entry) => {
-      if (
-        !entry
-        || typeof entry !== 'object'
-        || !Object.prototype.hasOwnProperty.call(entry, 'result')
-        || Object.prototype.hasOwnProperty.call(entry, 'error')
-      ) {
-        return { status: 'error', value: null };
-      }
-      if (entry.result === null) return { status: 'miss', value: null };
-      try {
-        const parsed = typeof entry.result === 'string' ? JSON.parse(entry.result) : entry.result;
-        const value = unwrapEnvelope(parsed).data;
-        return value === undefined
-          ? { status: 'error', value: null }
-          : { status: 'hit', value };
-      } catch {
-        return { status: 'error', value: null };
-      }
-    });
-  } catch {
-    return keys.map(() => ({ status: 'error', value: null }));
-  }
+    if (entry.result === null) return { status: 'miss', value: null };
+    try {
+      const parsed = typeof entry.result === 'string' ? JSON.parse(entry.result) : entry.result;
+      const value = unwrapEnvelope(parsed).data;
+      return value === undefined
+        ? { status: 'error', value: null }
+        : { status: 'hit', value };
+    } catch {
+      return { status: 'error', value: null };
+    }
+  });
 }
 
 export async function readJsonFromUpstash(key, timeoutMs = 3_000, raw = false) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+  const creds = getRedisCredentials();
+  if (!creds) return null;
 
-  const resp = await fetch(`${url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const resp = await fetch(`${creds.url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
+    headers: { Authorization: `Bearer ${creds.token}` },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!resp.ok) return null;
@@ -239,22 +216,25 @@ export function readExistsFlags(results, keys) {
 }
 
 /**
- * Prefix the key argument of one pipeline command, mirroring
+ * Prefix the key argument(s) of one pipeline command, mirroring
  * `server/_shared/redis.ts::normalizePipelineCommand` so the two layers
- * behave identically: only the first string argument after the verb is a key,
- * and EVAL's KEYS are found via its key-count argument.
+ * behave identically: EVAL's KEYS are found via its key-count argument, MGET
+ * prefixes every string key argument, and all other commands prefix the first
+ * string argument after the verb.
  */
+const prefixArg = (item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item);
+
 function normalizePipelineCommand(command, raw) {
   if (raw || !Array.isArray(command) || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
   if (typeof verb !== 'string' || typeof key !== 'string') return [...command];
-  if (verb.toUpperCase() === 'EVAL') {
+  const upperVerb = verb.toUpperCase();
+  if (upperVerb === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
-    const keys = rest.slice(1, keyCount + 1).map((item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item));
-    return [verb, key, rest[0], ...keys, ...rest.slice(keyCount + 1)];
+    return [verb, key, rest[0], ...rest.slice(1, keyCount + 1).map(prefixArg), ...rest.slice(keyCount + 1)];
   }
-  return [verb, applyRedisKeyPrefix(key), ...rest];
+  return [verb, applyRedisKeyPrefix(key), ...(upperVerb === 'MGET' ? rest.map(prefixArg) : rest)];
 }
 
 /**
