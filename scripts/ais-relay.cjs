@@ -228,6 +228,13 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Extra request headers for hosts whose edge stalls the default set.
+// Smartraveller's Akamai edge stalls a request that claims to be Chrome
+// without Chrome's Sec-Fetch-Mode header (read ETIMEDOUT from Railway since
+// 2026-12-04); with `Sec-Fetch-Mode: cors` it answers 200 in under a second.
+const RSS_HOST_EXTRA_HEADERS = new Map([
+  ['www.smartraveller.gov.au', { 'Sec-Fetch-Mode': 'cors' }],
+]);
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -14767,6 +14774,7 @@ async function handleRelayRequest(req, res) {
             // gzip only: the body handler below decodes gzip and deflate, and
             // gzip is the one every server that compresses supports.
             'Accept-Encoding': 'gzip',
+            ...RSS_HOST_EXTRA_HEADERS.get(new URL(url).hostname),
             ...conditionalHeaders,
           },
           timeout: 15000,
