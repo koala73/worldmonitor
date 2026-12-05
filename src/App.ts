@@ -48,7 +48,7 @@ import { isOutagesConfigured } from '@/services/infrastructure';
 import { isAisConfigured, initAisStream, disconnectAisStream } from '@/services/maritime';
 import { enableFlightRuntime, stopLoadedFlightHistoryCleanup } from '@/services/military-flights-lazy';
 import { enableVesselRuntime, stopLoadedVesselHistoryCleanup } from '@/services/military-vessels-lazy';
-import { isProUser, isProTierResolved, loadWidgets, subscribeWidgetAccess } from '@/services/widget-store';
+import { getBrowserTesterKey, isProUser, isProTierResolved, loadWidgets, subscribeWidgetAccess } from '@/services/widget-store';
 import { startSelfHostKeyService } from '@/services/self-host-key';
 import { mlWorker } from '@/services/ml-worker';
 import { getAiFlowSettings, subscribeAiFlowChange, isHeadlineMemoryEnabled } from '@/services/ai-flow-settings';
@@ -115,7 +115,12 @@ import type { LiquidityShiftsPanel } from '@/components/LiquidityShiftsPanel';
 import type { NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelationPanel';
 import type { PositioningPanel } from '@/components/PositioningPanel';
 import type { GoldIntelligencePanel } from '@/components/GoldIntelligencePanel';
-import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
+import {
+  isDesktopRuntime,
+  registerBrowserTesterKeyProvider,
+  registerClerkTokenProvider,
+  waitForSidecarReady,
+} from '@/services/runtime';
 import { cancelPrimedNewsDigest, primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
@@ -284,7 +289,14 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { isClerkAuthEnabled } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
+
+// App already statically loads clerk.ts and widget-store.ts; register them with
+// runtime.ts so enrichInitForPremium never needs a dynamic import() once the
+// dashboard is running (a failed chunk import would otherwise stay cached and
+// strip Authorization headers for the rest of the tab).
+registerBrowserTesterKeyProvider(getBrowserTesterKey);
+registerClerkTokenProvider(getClerkToken);
 import {
   FREE_TIER_FOLLOW_LIMIT,
   WM_FOLLOWED_COUNTRIES_CAP_DROP,
