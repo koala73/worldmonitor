@@ -124,6 +124,15 @@ const PUBLIC_API_PATHS = new Set([
   '/api/llms.txt',
   '/api/product-catalog',
   '/api/download.md',
+  // Public, unauthenticated (security: []) GET RPCs declared in OpenAPI and
+  // PUBLIC_NO_AUTH_RPC_PATHS (server/gateway.ts). Letting agents and scanners
+  // reach them past the bot-UA gate exposes live 200 responses with the
+  // origin's IETF RateLimit-Policy / RateLimit-Limit headers.
+  '/api/scorecard/v1/list-five-factor-scorecards',
+  '/api/scorecard/v1/get-five-factor-scorecard',
+  '/api/scorecard/v1/get-bloc-scorecard',
+  '/api/intelligence/v1/get-china-decision-signals',
+  '/api/resilience/v1/get-runtime-manifest',
 ]);
 
 function isMarkdownTwinBypass(pathname: string, method: string, ua: string): boolean {
@@ -481,6 +490,8 @@ function route(request: Request) {
       headers: {
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
+        'RateLimit-Policy': '"default";q=600;w=60',
+        'RateLimit-Limit': '600',
         'X-Content-Type-Options': 'nosniff',
       },
     });

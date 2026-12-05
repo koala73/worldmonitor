@@ -733,4 +733,23 @@ describe('legacy root map-state links (#7660)', () => {
       }
     }
   });
+
+  it('allows agent and script UAs through to public security: [] OpenAPI GET RPCs', () => {
+    const PUBLIC_OPENAPI_GET_PATHS = [
+      '/api/scorecard/v1/list-five-factor-scorecards',
+      '/api/scorecard/v1/get-five-factor-scorecard',
+      '/api/scorecard/v1/get-bloc-scorecard',
+      '/api/intelligence/v1/get-china-decision-signals',
+      '/api/resilience/v1/get-runtime-manifest',
+    ];
+    for (const path of PUBLIC_OPENAPI_GET_PATHS) {
+      for (const ua of ['', 'ora-agent', GENERIC_CURL_UA, 'Mozilla/5.0 (compatible; OrankBot/1.0; +https://ora.ai)']) {
+        assert.equal(
+          call(`https://api.worldmonitor.app${path}`, ua),
+          undefined,
+          `${path} must bypass the bot gate for UA ${JSON.stringify(ua)}`,
+        );
+      }
+    }
+  });
 });
