@@ -618,6 +618,10 @@ export const seoAnswerPagesSpec: ReadoutSpecDefinition = {
   // Runs Wednesday 02:00 UTC (06:00 GST) so Tuesday's 05:17 UTC seo-gsc-weekly
   // workflow has collected and merged Tuesday's snapshot before evaluation.
   cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+  schedule: {
+    upstream: "crawlable-pulse-refresh Mon 04:41 UTC; seo-gsc-weekly Tue 05:17 UTC",
+    settlement: "Tuesday snapshot merged on main before Wednesday 02:00 UTC readout",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const result = await fetchSeoSnapshots({

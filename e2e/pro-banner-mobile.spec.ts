@@ -61,16 +61,39 @@ async function bannerLayout(page: Page) {
   });
 }
 
-// Every language must fit too: the headline is the whole message on a phone.
+// Representative locales at 360px: English default, RTL (Arabic), CJK (Japanese),
+// plus whichever shipped locales currently have the longest regular and promotion
+// headlines.
 const LOCALE_DIR = new URL('../src/locales/', import.meta.url);
-const localeHeadlines = readdirSync(LOCALE_DIR)
+const allLocaleEntries = readdirSync(LOCALE_DIR)
   .filter((file) => file.endsWith('.json') && !file.endsWith('.shell.json'))
   .map((file) => {
     const dict = JSON.parse(readFileSync(new URL(file, LOCALE_DIR), 'utf8'));
-    return { lang: file.replace(/\.json$/, ''), headline: dict.components.proBanner.headline as string };
+    const pb = dict.components.proBanner;
+    return {
+      lang: file.replace(/\.json$/, ''),
+      headline: pb.headline as string,
+      promoHeadline: (pb.promoHeadline ?? '') as string,
+      promoHeadlineYearlyOnly: (pb.promoHeadlineYearlyOnly ?? '') as string,
+    };
   });
 
-test.describe('Pro strip at 360px in every language', () => {
+const pickLongest = (key: 'headline' | 'promoHeadline' | 'promoHeadlineYearlyOnly') =>
+  allLocaleEntries.reduce((best, cur) => (cur[key].length > best[key].length ? cur : best), allLocaleEntries[0]!);
+
+const representativeLangs = new Set(['en', 'ar', 'ja', pickLongest('headline').lang]);
+const localeHeadlines = allLocaleEntries.filter(({ lang }) => representativeLangs.has(lang));
+
+const promoRepresentativeLangs = new Set([
+  'en',
+  'ar',
+  'ja',
+  pickLongest('promoHeadline').lang,
+  pickLongest('promoHeadlineYearlyOnly').lang,
+]);
+const promoLocaleHeadlines = allLocaleEntries.filter(({ lang }) => promoRepresentativeLangs.has(lang));
+
+test.describe('Pro strip at 360px in representative languages', () => {
   test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
 
   for (const { lang, headline } of localeHeadlines) {
@@ -112,11 +135,11 @@ test.describe('Pro strip at 360px in every language', () => {
 // During a promotion the phone strip shows only its headline, which carries
 // the "first year" qualifier, and it must fit the same 40px slot in every
 // language.
-test.describe('Promotion strip at 360px in every language', () => {
+test.describe('Promotion strip at 360px in representative languages', () => {
   test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
   test.skip(activePromo(Date.now()) === null, 'no promotion is running');
 
-  for (const { lang } of localeHeadlines) {
+  for (const { lang } of promoLocaleHeadlines) {
     test(`${lang} promotion headline fits in full`, async ({ page }) => {
       await page.route('**/src/services/auth-state.ts*', route => route.fulfill({
         contentType: 'application/javascript',

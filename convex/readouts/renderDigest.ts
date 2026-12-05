@@ -11,16 +11,18 @@ import {
   escapeEmailHtml,
 } from "../../shared/email-frame";
 import { normalizeFeedText } from "./adapters/index";
-import type {
-  DetailSlot,
-  DigestActiveRow,
-  DigestDetailSection,
-  DigestFinalItem,
-  DigestNeedsYouItem,
-  DigestRenderedData,
-  ImmediateAlertTrigger,
-  ReadoutVerdict,
-  SlotAccent,
+import {
+  type DetailSlot,
+  type DigestActiveRow,
+  type DigestDetailSection,
+  type DigestFinalItem,
+  type DigestNeedsYouItem,
+  type DigestRenderedData,
+  type ImmediateAlertTrigger,
+  READOUT_DIGEST_SCHEDULE,
+  type ReadoutVerdict,
+  type SlotAccent,
+  type SpecSchedule,
 } from "./types";
 
 const ACCENT_HEX: Record<SlotAccent, string> = {
@@ -68,6 +70,12 @@ function fmtTitleWithIssue(title: string, issue: number | null): string {
   const cleaned = clean(title);
   if (!issue || cleaned.includes(`#${issue}`)) return cleaned;
   return `${cleaned} (#${issue})`;
+}
+
+function formatScheduleLine(schedule: SpecSchedule): string {
+  const parts = [`Readout: ${clean(schedule.readout)}`, `Upstream: ${clean(schedule.upstream)}`];
+  if (schedule.settlement) parts.push(`Settle: ${clean(schedule.settlement)}`);
+  return parts.join(" · ");
 }
 
 /**
@@ -271,16 +279,21 @@ function renderActiveTableHtml(rows: DigestActiveRow[]): string {
     .map((row) => {
       const vColor = VERDICT_COLOR[row.verdict];
       const titleLine = `<strong style="color: #fff;">${escapeEmailHtml(fmtTitleWithIssue(row.title, row.linkedIssue))}</strong>`;
+      const cadenceLabel = row.schedule ? clean(row.schedule.readout) : row.cadence;
       const subLine =
         row.cadence === "weekly" && row.nextDueDate
-          ? `<div style="font-size: 11px; color: #777; margin-top: 2px;">weekly · evaluated ${escapeEmailHtml(fmtUtcTime(row.lastEvaluatedAt))} · next due ${escapeEmailHtml(row.nextDueDate)}</div>`
-          : `<div style="font-size: 11px; color: #777; margin-top: 2px;">${row.cadence} · evaluated ${escapeEmailHtml(fmtUtcTime(row.lastEvaluatedAt))}</div>`;
+          ? `<div style="font-size: 11px; color: #777; margin-top: 2px;">${escapeEmailHtml(cadenceLabel)} · evaluated ${escapeEmailHtml(fmtUtcTime(row.lastEvaluatedAt))} · next due ${escapeEmailHtml(row.nextDueDate)}</div>`
+          : `<div style="font-size: 11px; color: #777; margin-top: 2px;">${escapeEmailHtml(cadenceLabel)} · evaluated ${escapeEmailHtml(fmtUtcTime(row.lastEvaluatedAt))}</div>`;
+      const awaitingUpstreamLine =
+        row.verdict === "AWAITING" && row.schedule?.upstream
+          ? `<div style="font-size: 11px; color: #666; margin-top: 2px;">upstream: ${escapeEmailHtml(clean(row.schedule.upstream))}</div>`
+          : "";
       const metricLine =
         `<div>${escapeEmailHtml(clean(row.primaryValue))}</div>` +
         `<div style="font-size: 11px; color: #777; margin-top: 2px;">${escapeEmailHtml(clean(row.vsPassKill))}</div>`;
       return (
         `<tr>` +
-        `<td style="${TD}">${titleLine}${subLine}</td>` +
+        `<td style="${TD}">${titleLine}${subLine}${awaitingUpstreamLine}</td>` +
         `<td style="${TDR}"><span style="color: ${vColor}; font-weight: 700;">${row.verdict}</span></td>` +
         `<td style="${TD}">${metricLine}</td>` +
         `<td style="${TDR}">${escapeEmailHtml(clean(row.windowProgress))}</td>` +
@@ -316,11 +329,15 @@ function renderFinalReadoutsHtml(items: DigestFinalItem[]): string {
 }
 
 function renderDetailSectionHtml(section: DigestDetailSection): string {
+  const scheduleHtml = section.schedule
+    ? `<div style="font-size: 11px; color: #888; margin-top: 4px; line-height: 1.4;">${escapeEmailHtml(formatScheduleLine(section.schedule))}</div>`
+    : "";
   const header =
     `<div style="margin: 24px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #222;">` +
     `<span style="font-size: 14px; font-weight: 700; color: #fff;">${escapeEmailHtml(fmtTitleWithIssue(section.title, section.linkedIssue))}</span> ` +
     `<span style="font-size: 11px; color: ${VERDICT_COLOR[section.verdict]}; font-weight: 700; margin-left: 6px;">${section.verdict}</span> ` +
     `<span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeEmailHtml(clean(section.period))}</span>` +
+    scheduleHtml +
     `</div>`;
   const slotsHtml = section.slots.map(renderSlotHtml).filter(Boolean).join("\n");
   return `${header}\n${slotsHtml}`;
@@ -336,12 +353,13 @@ export function renderDailyDigestEmail(data: DigestRenderedData): {
   text: string;
 } {
   const subject = data.subject || buildDigestSubject(data.date, data.counts);
+  const digestSchedule = clean(data.digestSchedule ?? READOUT_DIGEST_SCHEDULE.summary);
   const hasRed = data.needsYou.some((i) => i.severity === "red");
   const hasAmber = !hasRed && data.needsYou.some((i) => i.severity === "amber");
   const accent = hasRed ? EMAIL_RED : hasAmber ? EMAIL_AMBER : EMAIL_ACCENT;
 
   const preheader = `Daily readout ${data.date}: ${data.needsYou.length} needing attention, ${data.activeRows.length} active specs`;
-  const intro = `Generated ${fmtUtcTime(data.generatedAt)} · ${data.activeRows.length} active · ${data.finalReadouts.length} final`;
+  const intro = `Generated ${fmtUtcTime(data.generatedAt)} · ${digestSchedule} · ${data.activeRows.length} active · ${data.finalReadouts.length} final`;
 
   const bodyHtml = [
     emailHeading(`Daily readout — ${data.date}`, escapeEmailHtml(intro)),
@@ -364,6 +382,7 @@ export function renderDailyDigestEmail(data: DigestRenderedData): {
   const textLines: string[] = [
     subject,
     `Generated: ${fmtUtcTime(data.generatedAt)}`,
+    `Schedule: ${digestSchedule}`,
     "",
     "=== NEEDS YOU ===",
   ];
@@ -381,10 +400,15 @@ export function renderDailyDigestEmail(data: DigestRenderedData): {
 
   textLines.push("", `=== ACTIVE SPECS (${data.activeRows.length}) ===`);
   for (const row of data.activeRows) {
+    const cadenceLabel = row.schedule ? clean(row.schedule.readout) : row.cadence;
     const duePart =
       row.cadence === "weekly" && row.nextDueDate ? ` | next due ${row.nextDueDate}` : "";
+    const awaitingUpstreamPart =
+      row.verdict === "AWAITING" && row.schedule?.upstream
+        ? ` | upstream: ${clean(row.schedule.upstream)}`
+        : "";
     textLines.push(
-      `- ${fmtTitleWithIssue(row.title, row.linkedIssue)} [${row.verdict}] | ${clean(row.primaryValue)} (${clean(row.vsPassKill)}) | ${clean(row.windowProgress)} | vs yesterday: ${clean(row.changeSinceYesterday)} | evaluated ${fmtUtcTime(row.lastEvaluatedAt)}${duePart}`,
+      `- ${fmtTitleWithIssue(row.title, row.linkedIssue)} [${row.verdict}] | ${cadenceLabel} | ${clean(row.primaryValue)} (${clean(row.vsPassKill)}) | ${clean(row.windowProgress)} | vs yesterday: ${clean(row.changeSinceYesterday)} | evaluated ${fmtUtcTime(row.lastEvaluatedAt)}${duePart}${awaitingUpstreamPart}`,
     );
   }
 
@@ -402,6 +426,9 @@ export function renderDailyDigestEmail(data: DigestRenderedData): {
       "",
       `=== ${fmtTitleWithIssue(section.title, section.linkedIssue)} [${section.verdict}] (${clean(section.period)}) ===`,
     );
+    if (section.schedule) {
+      textLines.push(`Schedule: ${formatScheduleLine(section.schedule)}`);
+    }
     for (const slot of section.slots) {
       const rendered = renderSlotText(slot);
       if (rendered) textLines.push(rendered);
@@ -425,10 +452,12 @@ export function renderImmediateAlertEmail(opts: {
   linkedIssue: number | null;
   date: string;
   generatedAt: number;
+  schedule?: SpecSchedule;
   trigger: ImmediateAlertTrigger;
 }): { subject: string; html: string; text: string } {
   const subject = `[WM] [ALERT] ${clean(opts.trigger.subjectDetail)}`;
   const preheader = `${fmtTitleWithIssue(opts.specTitle, opts.linkedIssue)}: ${clean(opts.trigger.label)}`;
+  const scheduleLine = opts.schedule ? formatScheduleLine(opts.schedule) : null;
 
   const bodyParts = [
     emailHeading(
@@ -437,6 +466,7 @@ export function renderImmediateAlertEmail(opts: {
     ),
     emailCard(
       `<div style="font-size: 13px; color: #fca5a5; line-height: 1.5;">${escapeEmailHtml(clean(opts.trigger.summary))}</div>` +
+        (scheduleLine ? emailNote(`Schedule: ${escapeEmailHtml(scheduleLine)}`) : "") +
         emailNote("This event will also appear in today's daily readout digest."),
       { label: clean(opts.trigger.label), color: EMAIL_RED },
     ),
@@ -456,6 +486,7 @@ export function renderImmediateAlertEmail(opts: {
     `Time: ${fmtUtcTime(opts.generatedAt)}`,
     `Spec: ${fmtTitleWithIssue(opts.specTitle, opts.linkedIssue)}`,
     `Alert: ${clean(opts.trigger.label)}`,
+    ...(scheduleLine ? [`Schedule: ${scheduleLine}`] : []),
     "",
     clean(opts.trigger.summary),
     "This event will also appear in today's daily readout digest.",

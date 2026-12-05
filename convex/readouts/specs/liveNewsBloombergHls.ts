@@ -248,6 +248,9 @@ export const liveNewsBloombergHlsSpec: ReadoutSpecDefinition = {
   minimumSample: "7 days (>= 1,000 /dashboard visits)",
   dataSources: ["umami"],
   cadence: { kind: "weekly", dayOfWeek: "thursday" },
+  schedule: {
+    upstream: "Live Umami /dashboard HLS failure events (rolling 7d)",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const windowEndMs = ctx.now;

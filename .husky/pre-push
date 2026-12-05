@@ -648,6 +648,11 @@ if changed '^(src/|server/|api/|scripts/lint-boundaries\.mjs$)'; then
   npm run lint:boundaries || exit 1
 fi
 
+if changed '^(src/|server/|api/|scripts/|proto/|scripts/enforce-agent-invariants\.mjs$)'; then
+  echo "Running agent-invariants check..."
+  npm run lint:agent-invariants || exit 1
+fi
+
 if changed '^(src/|scripts/enforce-safe-html\.mjs$)'; then
   echo "Running safe HTML sink check..."
   npm run lint:safe-html || exit 1

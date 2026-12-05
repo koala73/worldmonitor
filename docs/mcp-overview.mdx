@@ -691,7 +691,7 @@ Tool responses use the standard MCP content block format:
 }
 ```
 
-For cache tools, the JSON payload includes `cached_at` (ISO timestamp of the oldest contributing data point) and `stale` (boolean — `true` when any contributing seed exceeded its per-key freshness budget) so the model can reason about freshness.
+For cache tools, the JSON payload includes `cached_at` (ISO timestamp of the oldest contributing data point; long-cadence reference tables, such as an annual baselines registry, count toward `stale` but set it only when they are all that was read) and `stale` (boolean — `true` when any contributing seed exceeded its per-key freshness budget) so the model can reason about freshness.
 
 A few more fields appear only when relevant:
 

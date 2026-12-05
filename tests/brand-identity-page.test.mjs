@@ -177,6 +177,38 @@ describe('Organization JSON-LD NAP alignment', () => {
     );
   });
 
+  it('names the product review listings on every SoftwareApplication node', () => {
+    // G2, Capterra, GetApp, Software Advice, AlternativeTo and Product Hunt
+    // list the product, so the #software node claims them on each page that
+    // declares it, and the brand page lists the same URLs. Trustpilot reviews
+    // the company and stays on the Organization node only.
+    const listings = [
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://www.getapp.com/all-software/a/world-monitor/',
+      'https://www.softwareadvice.com/product/811884-World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+      'https://www.producthunt.com/products/world-monitor',
+    ];
+    const brand = read('public/world-monitor.md');
+    for (const file of ['index.html', 'pro-test/index.html', 'pro-test/welcome.html']) {
+      const apps = [...read(file).matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+        .map((match) => JSON.parse(match[1]))
+        .filter((block) => block['@type'] === 'SoftwareApplication');
+      assert.equal(apps.length, 1, `${file} must declare one SoftwareApplication node`);
+      for (const listing of listings) {
+        assert.ok(apps[0].sameAs.includes(listing), `${file} SoftwareApplication sameAs must include ${listing}`);
+      }
+      assert.ok(
+        !apps[0].sameAs.includes('https://www.trustpilot.com/review/worldmonitor.app'),
+        `${file} SoftwareApplication sameAs must not claim the company Trustpilot profile`,
+      );
+    }
+    for (const listing of listings) {
+      assert.ok(brand.includes(listing), `world-monitor.md must list ${listing}`);
+    }
+  });
+
   it('names each Wikidata item only on the node it identifies (#8699)', () => {
     // Two items, two entities: Q141437464 is the company, Q141237754 the web
     // application. A single page carries both, so the check is per node, not

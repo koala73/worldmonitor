@@ -504,6 +504,9 @@ export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
   minimumSample: "24h rolling window (continuous)",
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "daily" },
+  schedule: {
+    upstream: "Live Umami events + Convex checkoutSessionEvents (rolling 24h)",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const windowEndMs = ctx.now;

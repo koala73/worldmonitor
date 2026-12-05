@@ -7,7 +7,7 @@ World Monitor fuses attributed structured APIs, news and OSINT feeds, and operat
 
 Data flows one way: Railway seeders and edge functions fetch upstream sources on fixed cadences, normalize and cache the results in Redis, and the dashboard hydrates from those caches — so a burst of traffic never multiplies load on any provider. The [architecture guide](/architecture) covers the pipeline in depth, and the machine-audited inventory of every observed upstream host lives in the [full source inventory](/source-attribution).
 
-Compare the dashboard with its underlying event-data services: [World Monitor vs ACLED](https://www.worldmonitor.app/compare/worldmonitor-vs-acled/) and [World Monitor vs GDELT](https://www.worldmonitor.app/compare/worldmonitor-vs-gdelt/).
+Compare the dashboard with two event-data services: [World Monitor vs ACLED](https://www.worldmonitor.app/compare/worldmonitor-vs-acled/) and [World Monitor vs GDELT](https://www.worldmonitor.app/compare/worldmonitor-vs-gdelt/). World Monitor uses GDELT; worldmonitor.app holds no ACLED data.
 
 ## Optional country coverage
 
@@ -17,7 +17,7 @@ The Full edition offers four country-focused source choices for each of 197 revi
 
 | Domain | What you get | Representative providers |
 |--------|--------------|--------------------------|
-| [Geopolitics & Conflict](#geopolitics-%26-conflict) | Conflict events, protests, displacement, travel advisories, rocket alerts, prediction markets | ACLED, UCDP, GDELT, UNHCR/OCHA, Polymarket |
+| [Geopolitics & Conflict](#geopolitics-%26-conflict) | Conflict events, protests, displacement, travel advisories, rocket alerts, prediction markets | UCDP, GDELT, UNHCR/OCHA, Polymarket |
 | [Demographics & Human Capital](#demographics-%26-human-capital) | Age structure, education capacity, researchers, and industrial workforce | UN WPP, UNESCO UIS, World Bank WDI, ILOSTAT |
 | [Military & Strategic](#military-%26-strategic) | Bases, live military flights, naval activity, satellites, GPS jamming | adsb.lol, Wingbits, CelesTrak, gpsjam.org |
 | [News & OSINT](#news-%26-osint) | Tiered news feeds, Telegram OSINT, live TV and webcams | Reuters, BBC, AP, Al Jazeera, and reviewed Telegram channels |
@@ -37,9 +37,9 @@ Every feed carries a source tier, propaganda-risk rating, and state-affiliation 
 
 The core of the geopolitical variant: who is fighting, protesting, fleeing, and warning — merged from academically curated conflict databases, real-time event feeds, and official government advisories.
 
-- Active conflict zones with escalation tracking (UCDP + ACLED)
+- Curated active conflict zones, with UCDP conflict events
 - Intelligence hotspots with news correlation
-- Social unrest events (dual-source: ACLED protests + GDELT geo-events, Haversine-deduplicated)
+- Social unrest events (GDELT media signals)
 - Sanctions regimes
 - Refugee and displacement flows (UNHCR, IDMC, IOM DTM) and cross-border movements (UNHCR portal, UK Home Office, US CBP, Frontex, Panama)
 - Government travel advisories from three national agencies plus embassy and health feeds
@@ -52,7 +52,6 @@ The core of the geopolitical variant: who is fighting, protesting, fleeing, and 
 
 | Provider | Data | Link |
 |----------|------|------|
-| ACLED | Armed conflict and protest event data | [acleddata.com](https://acleddata.com) |
 | UCDP | Uppsala Conflict Data Program — conflict events | [ucdp.uu.se](https://ucdp.uu.se) |
 | GDELT | Global event, language, and tone database | [gdeltproject.org](https://www.gdeltproject.org) |
 | IMF PortWatch | Chokepoint transit intelligence | [portwatch.imf.org](https://portwatch.imf.org) |
@@ -69,22 +68,16 @@ The dashboard monitors Israel's Home Front Command (Pikud HaOref) alert system f
 
 **CII integration**: Active OREF alerts boost Israel's CII conflict component by up to 50 points (`25 + min(25, alertCount × 5)`). Rolling 24-hour history adds a secondary boost: 3–9 alerts in the window contribute +5, 10+ contribute +10 to the blended score. This means a sustained multi-wave rocket barrage drives Israel's CII significantly higher than a single isolated alert.
 
-### Dual-Source Protest Tracking
+### Protest and Unrest Events
 
-Protest data is sourced from two independent providers to reduce single-source bias:
+worldmonitor.app holds no ACLED data: it has no ACLED credentials or licence. Its unrest feed is GDELT alone.
 
-1. **ACLED** (Armed Conflict Location & Event Data) — 30-day window, tokenized API with Redis caching (10-minute TTL). Covers protests, riots, strikes, and demonstrations with actor attribution and fatality counts.
-2. **GDELT** (Global Database of Events, Language, and Tone) — 7-day geospatial event feed filtered to protest keywords. Events with mention count ≥5 are included; those above 30 are marked as `validated`.
+- **GDELT** — the GDELT bulk materializer reads GKG articles from the last two hours tagged `PROTEST`, `STRIKE` or `VIOLENT_UNREST`, groups them by location on a 0.1° grid (about 10 km), and keeps a location once at least five articles mention it. Each row is an unverified media signal with low confidence and no severity: unrest-related articles mention the place, but no local event is confirmed.
+- **ACLED (self-hosted only)** — a deployment that sets `ACLED_EMAIL` + `ACLED_PASSWORD` (OAuth, auto-refreshed) or a static `ACLED_ACCESS_TOKEN` also adds ACLED Protests events from the last 30 days, with actors and fatalities. Those rows carry a severity: High when the event has fatalities, Medium otherwise. Without credentials the ACLED fetch returns nothing.
 
-Events from both sources are **Haversine-deduplicated** on a 0.1° grid (~10km) with same-day matching. ACLED events take priority due to higher editorial confidence. Severity is classified as:
+Rows are merged only within one source: two rows from the same source on the same 0.1° cell and UTC day become one. An ACLED row and a GDELT row for the same place stay separate. [Incident feed retention](/incident-feed#retention-how-far-back-each-feed-goes) lists how far back each feed goes.
 
-- **High** — fatalities present or riot/clash keywords
-- **Medium** — standard protest/demonstration
-- **Low** — default
-
-Protest scoring is regime-aware: democratic countries use logarithmic scaling (routine protests don't trigger instability), while authoritarian states use linear scoring (every protest is significant). Fatalities and concurrent internet outages apply severity boosts.
-
-ACLED is authenticated: set either `ACLED_EMAIL` + `ACLED_PASSWORD` (OAuth, auto-refreshed) or a static `ACLED_ACCESS_TOKEN` on the API project. When ACLED auth is absent the fetch degrades gracefully to an empty result — but ACLED is also the **real-time conflict source** for the Country Instability Index, so without it CII conflict scoring falls back to UCDP alone. UCDP GED's ANNUAL release lags ~7 months, so the UCDP seeders additionally discover the newest monthly **GED Candidate** release (`YY.0.M`, published with about a month's lag) and merge it on top of the annual base — the candidate adds recency, the annual base supplies the depth the 2-year window needs, and the published payload reserves slots for both. That keeps recent conflict events inside the CII 2-year recency window, but the fallback can still read `COVERAGE_PARTIAL` on the `riskScores` health/cache signal when UCDP itself is quiet or the candidate merge is degraded (only the news family still covers, so the metric reads 1 of 2; cyber stopped counting in CII v14). The `get-risk-scores` RPC logs a `[CII] ACLED returned 0 events` warning when this happens. When the candidate merge stops working, `seed-meta:conflict:ucdp-events` carries `candidateVersion: null` and the content-age trio drives the `ucdpEvents` health entry to `STALE_CONTENT`.
+**CII inputs.** While ACLED returns no events, the Country Instability Index Conflict and Unrest components read GDELT terms from `gdelt:bulk:country-events:v1` in place of the ACLED terms, and UCDP supplies the conflict floors. The [CII risk-score methodology](/methodology/cii-risk-scores) gives the curves, and [health endpoints](/health-endpoints) explain how `riskScores` counts the conflict family. UCDP GED's annual release lags about seven months, so the UCDP seeders also discover the newest monthly **GED Candidate** release (`YY.0.M`, published with about a month's lag) and merge it on top of the annual base: the candidate adds recency, and the annual base supplies the depth the 2-year window needs. When the candidate merge stops working, `seed-meta:conflict:ucdp-events` carries `candidateVersion: null` and the content-age trio drives the `ucdpEvents` health entry to `STALE_CONTENT`.
 
 ### Displacement Tracking
 
