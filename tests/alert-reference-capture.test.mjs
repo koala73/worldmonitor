@@ -257,7 +257,8 @@ describe('Google schedule', () => {
 
   it('a live gate skips the searches and says why', () => {
     assert.deepEqual(googleDecision({ reason: 'schedule', until: NOW + 1 }, NOW), { fetch: false, skip: 'schedule' });
-    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 30 * 60_000), { fetch: false, skip: 'backoff' });
+    assert.equal(GOOGLE_BACKOFF_S, 15 * 60);
+    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 10 * 60_000), { fetch: false, skip: 'backoff' });
     assert.equal(googleDecision(googleBackoffGate(NOW), NOW + GOOGLE_BACKOFF_S * 1000).fetch, true);
   });
 });

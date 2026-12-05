@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { RSS_BROWSER_UA, rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
-import { MAX_FEED_BYTES, fetchFeeds, fileStore, planWrites } from '../scripts/record-alert-reference-feeds.mjs';
+import { GOOGLE_REQUEST_DELAY_MS, MAX_FEED_BYTES, fetchFeeds, fileStore, planWrites } from '../scripts/record-alert-reference-feeds.mjs';
 import { MAX_ITEMS_PER_FEED, lookupDays, parseFeedItems, recordField } from '../scripts/lib/alert-reference-capture.mjs';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -34,23 +34,28 @@ describe('fetchFeeds', () => {
     assert.equal(results.size, NATIVE.length);
   });
 
-  it('after a Google 429 the remaining searches are not requested', async () => {
+  it('after a Google 429 the remaining searches are not requested or slept', async () => {
     const requested = [];
+    const sleeps = [];
     const { results, googleBackoff } = await fetchFeeds([...NATIVE, ...GOOGLE], {
       now: NOW, fetchGoogle: true,
+      sleepImpl: async (ms) => { sleeps.push(ms); },
       fetchImpl: async (url) => { requested.push(url); return response(url.includes('news.google.com') ? 429 : 200); },
     });
     assert.equal(googleBackoff, true);
-    assert.ok(requested.filter((u) => u.includes('news.google.com')).length <= 2, 'at most the in-flight pair hit the throttle');
-    assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length >= GOOGLE.length - 2, true);
+    assert.equal(requested.filter((u) => u.includes('news.google.com')).length, 1, 'sequential Google worker stops immediately after the first 429');
+    assert.equal(sleeps.length, 0, 'held-off searches do not sleep');
+    assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 1);
     assert.ok(NATIVE.every((f) => results.get(f.url)?.items?.length === 1));
   });
 
-  it('fetches Google searches at most two at a time', async () => {
+  it('fetches Google searches sequentially with polite inter-request pacing (#11492)', async () => {
     let inFlight = 0;
     let peak = 0;
+    const sleeps = [];
     await fetchFeeds(GOOGLE, {
       now: NOW, fetchGoogle: true,
+      sleepImpl: async (ms) => { sleeps.push(ms); },
       fetchImpl: async () => {
         peak = Math.max(peak, ++inFlight);
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -58,7 +63,8 @@ describe('fetchFeeds', () => {
         return response(200);
       },
     });
-    assert.equal(peak, 2);
+    assert.equal(peak, 1);
+    assert.deepEqual(sleeps, Array(GOOGLE.length - 1).fill(GOOGLE_REQUEST_DELAY_MS));
   });
 
   it('sends the shared browser fetch headers so Akamai-fronted feeds like CBC do not tarpit', async () => {

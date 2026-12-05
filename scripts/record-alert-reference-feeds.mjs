@@ -75,7 +75,10 @@ async function readBoundedText(res) {
   return Buffer.concat(chunks).toString('utf8');
 }
 const FETCH_CONCURRENCY = 4;
-const GOOGLE_FETCH_CONCURRENCY = 2;
+// Sequential with a polite stagger so 135 Google News searches do not burst
+// ~15 req/s from one GHA runner IP and trip mid-batch 429/503 throttling (#11492).
+const GOOGLE_FETCH_CONCURRENCY = 1;
+export const GOOGLE_REQUEST_DELAY_MS = 250;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_S = REFERENCE_RETENTION_DAYS * 24 * 60 * 60;
 const MAX_PIPELINE_COMMANDS = 500;
@@ -223,11 +226,18 @@ export function fileStore(path) {
 
 /**
  * Fetches native feeds four at a time and, when `fetchGoogle`, Google News
- * searches two at a time. After a Google 429 or 503 the remaining searches
- * are not requested. A feed that answers but yields no item is empty.
+ * searches sequentially with polite inter-request pacing (`googleDelayMs`).
+ * After a Google 429 or 503 the remaining searches are not requested. A feed
+ * that answers but yields no item is empty.
  * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean}>}
  */
-export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args) => globalThis.fetch(...args) }) {
+export async function fetchFeeds(feeds, {
+  now,
+  fetchGoogle,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  googleDelayMs = GOOGLE_REQUEST_DELAY_MS,
+  sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
   let googleBackoff = false;
   const results = new Map();
   async function fetchOne(feed) {
@@ -250,15 +260,22 @@ export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
   }
-  const pool = async (queue, concurrency) => {
+  const pool = async (queue, concurrency, delayMs = 0) => {
+    let fetched = 0;
     const worker = async () => {
-      for (let feed = queue.shift(); feed; feed = queue.shift()) results.set(feed.url, await fetchOne(feed));
+      for (let feed = queue.shift(); feed; feed = queue.shift()) {
+        if (delayMs > 0 && fetched > 0 && !(googleBackoff && isGoogleNews(feed.url))) {
+          await sleepImpl(delayMs);
+        }
+        fetched++;
+        results.set(feed.url, await fetchOne(feed));
+      }
     };
     await Promise.all(Array.from({ length: concurrency }, worker));
   };
   await Promise.all([
     pool(feeds.filter((f) => !isGoogleNews(f.url)), FETCH_CONCURRENCY),
-    fetchGoogle ? pool(feeds.filter((f) => isGoogleNews(f.url)), GOOGLE_FETCH_CONCURRENCY) : null,
+    fetchGoogle ? pool(feeds.filter((f) => isGoogleNews(f.url)), GOOGLE_FETCH_CONCURRENCY, googleDelayMs) : null,
   ]);
   return { results, googleBackoff };
 }

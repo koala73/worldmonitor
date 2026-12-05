@@ -384,6 +384,30 @@ describe('coverage', () => {
     assert.equal(audit([]).coverage.googleRuns, 72);
   });
 
+  it('treats normal GitHub Actions midnight cron jitter (<= 60m) as complete, and flags starts past 60m as partial (#11492)', () => {
+    const mkDay = (firstMin) => {
+      const start = Date.parse(`${DAY}T00:00:00Z`);
+      const out = [{ ts: start - 8 * 60_000, failed: [], googleBackoff: false }];
+      for (let m = firstMin; m < 24 * 60; m += 20) out.push({ ts: start + m * 60_000, failed: [], googleBackoff: false });
+      return out;
+    };
+    const at56 = audit([], {}, mkDay(56)).coverage;
+    assert.equal(at56.partial, false);
+    assert.equal(at56.largestGapMs, 56 * 60_000);
+
+    const at61 = audit([], {}, mkDay(61)).coverage;
+    assert.equal(at61.partial, true);
+    assert.equal(at61.largestGapMs, 61 * 60_000);
+  });
+
+  it('counts pool-classified headlines as seen by the pipeline (#11492)', () => {
+    const title = 'Russian drone attacks kill eight, hit city centre, Zelenskiy says';
+    const rec = record('Reuters World', title, 'beyondCap', { rank: 12 });
+    const r = audit([rec], { titles: [{ title, origin: 'pool', english: true }] });
+    assert.equal(r.counts.alertable.seenExact, 1);
+    assert.equal(r.counts.alertable.lost, 0);
+  });
+
   it('a day with no runs is partial, not empty', () => {
     const c = audit([], {}, []).coverage;
     assert.equal(c.partial, true);

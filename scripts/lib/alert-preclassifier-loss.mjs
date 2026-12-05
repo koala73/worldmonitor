@@ -7,11 +7,14 @@
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
 import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
+import { MAX_CAPTURE_GAP_MS } from './alert-preclassifier-summary.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Two missed 20-minute ticks: a capture that began later than this after the
-// day started saw only part of the day.
-const PARTIAL_START_MS = 40 * 60 * 1000;
+// Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
+// routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when
+// the previous day's 23:47 tick ran normally, so a tighter cutoff falsely
+// flagged complete days as partial (#11492).
+const PARTIAL_START_MS = MAX_CAPTURE_GAP_MS;
 
 /** When every copy dated on `day` (YYYY-MM-DD) has had its chance to be captured. */
 export const auditableFrom = (day) => Date.parse(`${day}T00:00:00Z`) + DAY_MS + REFERENCE_WINDOW_MS;
