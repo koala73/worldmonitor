@@ -342,10 +342,12 @@ describe('DataLoaderManager lazy-loading regressions', () => {
     // Case B: disabling the layer while fetchSatelliteTLEs is in flight must not start propagation loop.
     vi.resetModules();
     const fetchGate = makeDeferred<Array<{ noradId: string }>>();
+    const fetchSatelliteTLEs = vi.fn(() => fetchGate.promise);
+    const initSatRecs = vi.fn(async () => [{ id: 'sat1' }]);
     const startPropagationLoop = vi.fn(() => () => {});
     vi.doMock('@/services/satellites', () => ({
-      fetchSatelliteTLEs: () => fetchGate.promise,
-      initSatRecs: vi.fn(async () => [{ id: 'sat1' }]),
+      fetchSatelliteTLEs,
+      initSatRecs,
       propagatePositions: vi.fn(() => [{ id: 'sat1', lat: 0, lon: 0 }]),
       setTrackedSatelliteTles: vi.fn(),
       startPropagationLoop,
@@ -367,11 +369,15 @@ describe('DataLoaderManager lazy-loading regressions', () => {
     });
 
     const pending = loaderB.loadSatellites();
+    await vi.waitFor(() => {
+      expect(fetchSatelliteTLEs).toHaveBeenCalledTimes(1);
+    });
     ctxB.mapLayers.satellites = false;
     loaderB.stopLayerActivity('satellites');
     fetchGate.resolve([{ noradId: '25544' }]);
     await pending;
 
+    expect(initSatRecs).not.toHaveBeenCalled();
     expect(ctxB.map.setSatellites).not.toHaveBeenCalled();
     expect(startPropagationLoop).not.toHaveBeenCalled();
 
