@@ -61,6 +61,7 @@ function resendSends(fetchMock: ReturnType<typeof mockResend>) {
     .filter(([url]) => String(url).includes("api.resend.com"))
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as {
       to: string[];
+      cc?: string[];
       subject: string;
       html: string;
     });
@@ -2110,5 +2111,182 @@ describe("hard-decline detection and copy", () => {
     }
     expect(day6Soft.subject).not.toContain("access pauses soon");
     expect(day6Hard.subject).not.toContain("access pauses soon");
+  });
+});
+
+describe("dunning dual-recipient CC on billing/login email mismatch", () => {
+  const BILLING_EMAIL = "finance@corp.example";
+  const LOGIN_EMAIL = "analyst@personal.example";
+
+  async function seedUser(t: ReturnType<typeof convexTest>, normalizedEmail: string, userId = USER_ID) {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId,
+        email: normalizedEmail,
+        normalizedEmail,
+        firstSeenAt: Date.now() - 30 * DAY_MS,
+        lastSeenAt: Date.now() - DAY_MS,
+      });
+    });
+  }
+
+  test("CCs the verified login email on dunning steps when billing and login emails differ", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - 7 * DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+    await seedUser(t, LOGIN_EMAIL);
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day6",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toEqual([LOGIN_EMAIL]);
+    expect(sends[0]!.html).not.toContain("bounced");
+
+    const rows = await ledgerRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.email).toBe(BILLING_EMAIL);
+  });
+
+  test("does not add CC when billing and login emails match case-insensitively", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: "Finance@Corp.Example" });
+    await seedUser(t, "finance@corp.example");
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day0",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual(["Finance@Corp.Example"]);
+    expect(sends[0]!.cc).toBeUndefined();
+  });
+
+  test.each(["bounce", "complaint", "manual"] as const)(
+    "omits CC when login email is transactionally suppressed (%s) but still delivers to billing email",
+    async (reason) => {
+      vi.useFakeTimers();
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = mockResend();
+      const t = convexTest(schema, modules);
+      const anchor = Date.now() - DAY_MS;
+      await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+      await seedUser(t, LOGIN_EMAIL);
+      await t.run(async (ctx) => {
+        await ctx.db.insert("emailSuppressions", {
+          normalizedEmail: LOGIN_EMAIL,
+          reason,
+          suppressedAt: Date.now() - DAY_MS,
+        });
+      });
+
+      const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+        dodoSubscriptionId: SUB_ID,
+        step: "dunning_day0",
+        episodeAt: anchor,
+      });
+      expect(result).toEqual({ sent: true });
+      const sends = resendSends(fetchMock);
+      expect(sends).toHaveLength(1);
+      expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+      expect(sends[0]!.cc).toBeUndefined();
+    },
+  );
+
+  test("still CCs login email when login email only has a marketing broadcast unsubscribe", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const anchor = Date.now() - DAY_MS;
+    await seedSub(t, { onHoldAt: anchor, email: BILLING_EMAIL });
+    await seedUser(t, LOGIN_EMAIL);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: LOGIN_EMAIL,
+        reason: "unsubscribe",
+        suppressedAt: Date.now() - DAY_MS,
+      });
+    });
+
+    const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day0",
+      episodeAt: anchor,
+    });
+    expect(result).toEqual({ sent: true });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toEqual([LOGIN_EMAIL]);
+  });
+
+  test("does NOT CC login email on winback_day30", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const cancelledAt = Date.now() - 35 * DAY_MS;
+    await seedSub(t, {
+      status: "cancelled",
+      cancelledAt,
+      currentPeriodEnd: Date.now() - 32 * DAY_MS,
+      email: BILLING_EMAIL,
+    });
+    await seedUser(t, LOGIN_EMAIL);
+
+    const winback = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "winback_day30",
+      episodeAt: cancelledAt,
+    });
+    expect(winback).toEqual({ sent: true });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toBeUndefined();
+  });
+
+  test("does NOT CC login email on cancellation_confirm", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const cancelledAt = Date.now() - 60_000;
+    await seedSub(t, {
+      status: "cancelled",
+      cancelledAt,
+      currentPeriodEnd: Date.now() + 15 * DAY_MS,
+      email: BILLING_EMAIL,
+    });
+    await seedUser(t, LOGIN_EMAIL);
+
+    const confirm = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "cancellation_confirm",
+      episodeAt: cancelledAt,
+    });
+    expect(confirm).toEqual({ sent: true });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([BILLING_EMAIL]);
+    expect(sends[0]!.cc).toBeUndefined();
   });
 });

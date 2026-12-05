@@ -79,6 +79,7 @@ async function sendEmail(
     replyTo: string | null;
     purpose?: EmailPurpose;
     from?: string;
+    cc?: readonly string[];
     headers?: Record<string, string>;
     idempotencyKey?: string;
   },
@@ -88,6 +89,7 @@ async function sendEmail(
       apiKey,
       from: options.from ?? FROM,
       to,
+      ...(options.cc && options.cc.length > 0 ? { cc: options.cc } : {}),
       subject,
       html,
       replyTo: options.replyTo,
@@ -1851,10 +1853,11 @@ export const sendDunningEmail = internalAction({
     }
 
     const isWinback = args.step === "winback_day30";
+    const isDunningStep = args.step.startsWith("dunning_");
     const purpose: EmailPurpose = isWinback ? "marketing" : "transactional";
 
     const resolveSend = async (): Promise<
-      | { ok: true; sub: DunningContext; recipientEmail: string; bouncedBillingEmail?: string }
+      | { ok: true; sub: DunningContext; recipientEmail: string; ccEmails: string[]; bouncedBillingEmail?: string }
       | { ok: false; reason: DunningSkipReason }
     > => {
       const sub = await ctx.runQuery(
@@ -1871,6 +1874,7 @@ export const sendDunningEmail = internalAction({
       if (!eligibility.ok) return eligibility;
 
       let recipientEmail = sub.email;
+      let ccEmails: string[] = [];
       let bouncedBillingEmail: string | undefined;
 
       if (!recipientEmail) {
@@ -1899,6 +1903,18 @@ export const sendDunningEmail = internalAction({
         if (!canFallbackToLogin) return { ok: false, reason: "suppressed" };
         bouncedBillingEmail = recipientEmail;
         recipientEmail = sub.loginEmail!;
+      } else if (
+        // Buyers often enter a separate corporate/finance billing inbox at
+        // checkout that does not bounce, so the dashboard user never sees
+        // failed-payment notices. CC their verified sign-in email on dunning
+        // steps whenever the two addresses differ and the login address is not
+        // transactionally suppressed.
+        isDunningStep &&
+        sub.loginEmail !== null &&
+        sub.loginEmail.toLowerCase() !== recipientEmail.toLowerCase() &&
+        !isSuppressionReasonBlocked(sub.loginEmailSuppressionReason, "transactional")
+      ) {
+        ccEmails = [sub.loginEmail];
       }
 
       const alreadySent = await ctx.runQuery(
@@ -1906,7 +1922,7 @@ export const sendDunningEmail = internalAction({
         args,
       );
       if (alreadySent) return { ok: false, reason: "already_sent" };
-      return { ok: true, sub, recipientEmail, bouncedBillingEmail };
+      return { ok: true, sub, recipientEmail, ccEmails, bouncedBillingEmail };
     };
 
     const first = await resolveSend();
@@ -1970,6 +1986,7 @@ export const sendDunningEmail = internalAction({
     const sent = await sendEmail(ctx, apiKey, fresh.recipientEmail, subject, html, {
       replyTo: ADMIN_EMAIL,
       purpose,
+      ...(fresh.ccEmails.length > 0 ? { cc: fresh.ccEmails } : {}),
       ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
     });
     if (!sent) {
@@ -1993,7 +2010,9 @@ export const sendDunningEmail = internalAction({
     console.log(
       fresh.bouncedBillingEmail
         ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (login-email fallback after billing bounce)`
-        : `[dunning] sent ${args.step} for ${args.dodoSubscriptionId}`,
+        : fresh.ccEmails.length > 0
+          ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (cc login email on billing/login mismatch)`
+          : `[dunning] sent ${args.step} for ${args.dodoSubscriptionId}`,
     );
     return { sent: true as const };
   },

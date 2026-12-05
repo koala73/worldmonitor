@@ -65,6 +65,19 @@ describe("buildResendEmailPayload", () => {
     expect(payload.headers).toEqual({ "X-Test": "1" });
     expect("headers" in buildResendEmailPayload(base)).toBe(false);
   });
+
+  test("normalizes and deduplicates cc against to, omitting cc when empty", () => {
+    expect("cc" in buildResendEmailPayload(base)).toBe(false);
+    expect(
+      "cc" in buildResendEmailPayload({ ...base, cc: [" ", "READER@example.com"] }),
+    ).toBe(false);
+    expect(
+      buildResendEmailPayload({
+        ...base,
+        cc: [" login@example.com ", "reader@example.com", "LOGIN@example.com", ""],
+      }).cc,
+    ).toEqual(["login@example.com"]);
+  });
 });
 
 describe("sendResendEmail", () => {
@@ -113,6 +126,37 @@ describe("sendResendEmail", () => {
       .toEqual({ sent: false, reason: "suppressed" });
     expect(await sendResendEmail(ctx as never, base)).toEqual({ sent: true, id: "email_1" });
     expect(resendBodies(fetchMock)).toHaveLength(1);
+  });
+
+  test("drops suppressed cc addresses while still delivering to an unsuppressed primary recipient", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "bounced@example.com",
+      reason: "bounce",
+      source: "test",
+    });
+    const fetchMock = okFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const ctx = { runQuery: (ref: never, args: never) => t.query(ref, args) };
+
+    const result = await sendResendEmail(ctx as never, {
+      ...base,
+      cc: ["bounced@example.com", "login@example.com"],
+    });
+    expect(result).toEqual({ sent: true, id: "email_1" });
+    expect(resendBodies(fetchMock)).toEqual([
+      expect.objectContaining({
+        to: ["reader@example.com"],
+        cc: ["login@example.com"],
+      }),
+    ]);
+
+    const onlySuppressedCc = await sendResendEmail(ctx as never, {
+      ...base,
+      cc: ["bounced@example.com"],
+    });
+    expect(onlySuppressedCc).toEqual({ sent: true, id: "email_1" });
+    expect("cc" in resendBodies(fetchMock)[1]!).toBe(false);
   });
 });
 
