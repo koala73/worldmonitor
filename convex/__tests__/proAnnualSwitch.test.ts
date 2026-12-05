@@ -18,7 +18,7 @@ import {
   isPendingPlanChangeConflict,
   selectPlanChangeCandidate,
 } from "../payments/billing";
-import { handleSubscriptionPlanChanged } from "../payments/subscriptionHelpers";
+import { handleSubscriptionActive, handleSubscriptionPlanChanged } from "../payments/subscriptionHelpers";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -894,6 +894,38 @@ describe("switch action", () => {
       const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
       await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
       expect(await claims(t)).toEqual([]);
+    });
+
+    test("handleSubscriptionActive arriving first clears the upgrade claim on plan transition and preserves it on same-plan replay", async () => {
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      const baseWebhook = {
+        subscription_id: "sub_pm_1",
+        customer: { customer_id: "cus_1", email: "user@example.test", name: "Test User" },
+        status: "active",
+        previous_billing_date: new Date(DURING).toISOString(),
+        next_billing_date: new Date(DURING + 365 * DAY_MS).toISOString(),
+      };
+      // Same-plan subscription.updated/active replay must preserve the live claim.
+      await t.run((ctx) => handleSubscriptionActive(ctx, { ...baseWebhook, product_id: PRO_MONTHLY }, DURING + 10));
+      expect(await claims(t)).toHaveLength(1);
+
+      // Active webhook landing first with the new plan clears the claim immediately.
+      const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+      await t.run((ctx) => handleSubscriptionActive(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      expect(await claims(t)).toEqual([]);
+
+      // If a later switch creates a new claim before the trailing plan_changed arrives
+      // with the already-applied plan, plan_changed must not clear the newer claim.
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING + 25,
+      }));
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      expect(await claims(t)).toHaveLength(1);
     });
   });
 });

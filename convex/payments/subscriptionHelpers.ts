@@ -1797,6 +1797,7 @@ export async function handleSubscriptionActive(
       accessEndsAt: undefined,
       cancelScheduledAt,
     });
+    await clearSettledPlanChangeClaim(ctx, existing.planKey, planKey, existing.dodoSubscriptionId);
     await notifyPlanUpgrade(ctx, existing, planKey, data, eventTimestamp);
   } else {
     await ctx.db.insert("subscriptions", {
@@ -2504,6 +2505,27 @@ async function notifyPlanUpgrade(
 }
 
 /**
+ * Clears the short-lived upgrade claim once a webhook moves the subscription
+ * row to a new plan. Same-plan replays leave any live claim untouched so a
+ * duplicate delivery cannot clear a subsequent switch's claim.
+ */
+async function clearSettledPlanChangeClaim(
+  ctx: MutationCtx,
+  previousPlanKey: string,
+  newPlanKey: string,
+  dodoSubscriptionId: string,
+): Promise<void> {
+  if (previousPlanKey === newPlanKey) return;
+  const upgradeClaim = await ctx.db
+    .query("proBusinessUpgradeClaims")
+    .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", dodoSubscriptionId))
+    .first();
+  if (upgradeClaim) {
+    await ctx.db.delete(upgradeClaim._id);
+  }
+}
+
+/**
  * Handles `subscription.plan_changed` -- upgrade or downgrade.
  *
  * Updates subscription plan and recomputes entitlements with new features.
@@ -2534,7 +2556,6 @@ export async function handleSubscriptionPlanChanged(
   if (eventTimestamp < existing.updatedAt) return;
 
   const newPlanKey = await resolvePlanKey(ctx, data.product_id);
-  const planChanged = existing.planKey !== newPlanKey;
   const leftBusinessPlan = isBusinessPlan(existing.planKey) && !isBusinessPlan(newPlanKey);
 
   await ctx.db.patch(existing._id, {
@@ -2550,18 +2571,7 @@ export async function handleSubscriptionPlanChanged(
     rawPayload: data,
     updatedAt: eventTimestamp,
   });
-  if (planChanged) {
-    // Once the subscription row moves to the new plan, the short-lived upgrade
-    // claim that bridged the webhook window is no longer needed; leave it alone
-    // on a same-plan replay so a duplicate delivery cannot clear a later switch.
-    const upgradeClaim = await ctx.db
-      .query("proBusinessUpgradeClaims")
-      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", existing.dodoSubscriptionId))
-      .first();
-    if (upgradeClaim) {
-      await ctx.db.delete(upgradeClaim._id);
-    }
-  }
+  await clearSettledPlanChangeClaim(ctx, existing.planKey, newPlanKey, existing.dodoSubscriptionId);
   await notifyPlanUpgrade(ctx, existing, newPlanKey, data, eventTimestamp);
 
   // Business Pro grants are tied to the owner's dodoSubscriptionId staying on
