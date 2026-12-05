@@ -142,6 +142,18 @@ describe('Organization JSON-LD NAP alignment', () => {
     ]) {
       assert.ok(org.sameAs.includes(edge), `Organization sameAs must include ${edge}`);
     }
+    // Claimed review-platform profiles: the Organization node and the brand
+    // page must name the same URLs.
+    const brand = read('public/world-monitor.md');
+    for (const review of [
+      'https://www.trustpilot.com/review/worldmonitor.app',
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+    ]) {
+      assert.ok(org.sameAs.includes(review), `Organization sameAs must include ${review}`);
+      assert.ok(brand.includes(review), `world-monitor.md must list ${review}`);
+    }
     assert.doesNotMatch(
       read('pro-test/welcome.html'),
       /pypi\.org\/project\/worldmonitor\//,

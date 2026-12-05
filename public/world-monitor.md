@@ -86,6 +86,10 @@ Human about page: https://www.worldmonitor.app/docs/about
 - WIRED feature: https://www.wired.com/story/world-monitor-elie-habib/
 - The Atlantic feature: https://www.theatlantic.com/technology/2026/03/world-monitor-situation-meme/686389/
 - El País feature: https://elpais.com/tecnologia/2026-03-16/el-riesgo-de-seguir-en-directo-el-conflicto-de-oriente-proximo-en-plataformas-hechas-con-ia-hacen-que-parezca-casi-como-un-videojuego.html
+- Trustpilot (claimed company profile): https://www.trustpilot.com/review/worldmonitor.app
+- G2 (claimed product profile): https://www.g2.com/products/world-monitor/reviews
+- Capterra (vendor listing): https://www.capterra.com/p/10304558/World-Monitor/
+- AlternativeTo: https://alternativeto.net/software/worldmonitor/about/
 
 ## For agents and developers
 
