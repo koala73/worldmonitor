@@ -184,6 +184,106 @@ describe("Clerk webhook user.created / user.updated sync", () => {
     expect(after?.termsAcceptedAt).toBe(before?.termsAcceptedAt);
   });
 
+  test("delayed webhook with an older timestamp cannot restore an old email or revert verification", async () => {
+    process.env[LIFECYCLE_EMAILS_ENABLED_ENV] = "true";
+    const t = convexTest(schema, modules);
+    const t0 = Date.now() - 20_000;
+    const t1 = Date.now() - 10_000;
+
+    // Newer browser ensureRecord / webhook already saved the new verified email at t1
+    await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "user_stale_webhook_1",
+      email: "new@example.com",
+      emailVerified: true,
+      createdAt: t0,
+      eventTimestampMs: t1,
+      eventType: "user.created",
+    });
+
+    // Delayed user.updated from t0 carrying the previous unverified address arrives later
+    const staleRes = await postClerkEvent(t, {
+      type: "user.updated",
+      timestamp: t0,
+      data: {
+        id: "user_stale_webhook_1",
+        created_at: t0,
+        updated_at: t0,
+        primary_email_address_id: "em_old",
+        email_addresses: [
+          { id: "em_old", email_address: "old@example.com", verification: { status: "unverified" } },
+        ],
+      },
+    });
+    expect(staleRes.status).toBe(200);
+
+    const row = await rowFor(t, "user_stale_webhook_1");
+    expect(row?.email).toBe("new@example.com");
+    expect(row?.normalizedEmail).toBe("new@example.com");
+    expect(row?.emailSeenAt).toBe(t1);
+
+    const enrollment = await t.run(async (ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", "user_stale_webhook_1"))
+        .first(),
+    );
+    expect(enrollment?.verifiedEmail).toBe("new@example.com");
+  });
+
+  test("out-of-order user.updated before user.created still stamps Terms and enrolls lifecycle when user.created arrives", async () => {
+    process.env[LIFECYCLE_EMAILS_ENABLED_ENV] = "true";
+    const t = convexTest(schema, modules);
+    const tCreated = Date.now() - 15_000;
+    const tUpdated = Date.now() - 10_000;
+
+    // 1. user.updated arrives first
+    const updRes = await postClerkEvent(t, {
+      type: "user.updated",
+      timestamp: tUpdated,
+      data: {
+        id: "user_out_of_order_1",
+        created_at: tCreated,
+        updated_at: tUpdated,
+        primary_email_address_id: "em_1",
+        email_addresses: [
+          { id: "em_1", email_address: "ordered@example.com", verification: { status: "verified" } },
+        ],
+      },
+    });
+    expect(updRes.status).toBe(200);
+    const afterUpdate = await rowFor(t, "user_out_of_order_1");
+    expect(afterUpdate?.termsVersion).toBeUndefined();
+
+    // 2. user.created arrives second (same email, verified) -> completes Terms + verified enrollment
+    const createdRes = await postClerkEvent(t, {
+      type: "user.created",
+      timestamp: tCreated,
+      data: {
+        id: "user_out_of_order_1",
+        created_at: tCreated,
+        primary_email_address_id: "em_1",
+        email_addresses: [
+          { id: "em_1", email_address: "ordered@example.com", verification: { status: "verified" } },
+        ],
+      },
+    });
+    expect(createdRes.status).toBe(200);
+
+    const afterCreated = await rowFor(t, "user_out_of_order_1");
+    expect(afterCreated?.termsVersion).toBe(TERMS_VERSION);
+    expect(afterCreated?.termsAcceptedAt).toBe(tCreated);
+    expect(afterCreated?.email).toBe("ordered@example.com");
+
+    const enrollment = await t.run(async (ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", "user_out_of_order_1"))
+        .first(),
+    );
+    expect(enrollment).not.toBeNull();
+    expect(enrollment?.verifiedEmail).toBe("ordered@example.com");
+  });
+
   test("user.updated for a pre-existing Clerk-only user inserts without fabricating Terms or lifecycle enrollment", async () => {
     process.env[LIFECYCLE_EMAILS_ENABLED_ENV] = "true";
     const t = convexTest(schema, modules);

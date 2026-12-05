@@ -6,6 +6,7 @@ import {
   ensureProUserRecord,
   __resetEnsureProUserForTests,
 } from '../pro-test/src/services/ensure-user.ts';
+import { captureAgentRefFromSearch, loadAgentRef } from '../shared/agent-client-source.js';
 import {
   extractClerkBackfillRecord,
   parseArgs,
@@ -179,6 +180,35 @@ describe('pro-test ensure-user client helper', () => {
     assert.equal(first, true);
     assert.equal(second, false);
     assert.equal(calls, 1);
+  });
+
+  it('reads saved first-touch agent ref from cookie storage and clears it after sync', async () => {
+    const store = new Map<string, string>();
+    const refStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    captureAgentRefFromSearch('?ref=agent-claude', refStorage);
+    assert.equal(loadAgentRef(refStorage), 'agent-claude');
+
+    let sentBody = '';
+    const fetchFn = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      sentBody = String(init?.body ?? '');
+      return Response.json({ ok: true, action: 'inserted' });
+    }) as unknown as typeof fetch;
+
+    const ok = await ensureProUserRecord({
+      userId: 'user_cookie_ref_1',
+      getConvexToken: async () => 'jwt_cookie',
+      fetchFn,
+      apiBase: 'https://www.worldmonitor.app/api',
+      refStorage,
+    });
+
+    assert.equal(ok, true);
+    assert.equal(JSON.parse(sentBody).signupRef, 'agent-claude');
+    assert.equal(loadAgentRef(refStorage), null);
   });
 });
 

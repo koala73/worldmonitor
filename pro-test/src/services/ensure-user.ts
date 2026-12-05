@@ -12,6 +12,12 @@
  */
 
 import {
+  agentRefCookieStorage,
+  clearAgentRef,
+  loadAgentRef,
+  type AgentRefStorage,
+} from '../../../shared/agent-client-source';
+import {
   fetchWithProFailover,
   resolveProApiBase,
   resolveProEndpointFallbackUrl,
@@ -30,10 +36,16 @@ export interface EnsureProUserPayload {
   signupRef?: string;
 }
 
+function defaultAgentRefStorage(): AgentRefStorage | null {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null;
+  return agentRefCookieStorage(document, window.location);
+}
+
 export function buildEnsureProUserPayload(env?: {
   language?: string | null;
   timeZone?: string | null;
   search?: string | null;
+  refStorage?: AgentRefStorage | null;
 }): EnsureProUserPayload {
   const rawLang =
     env && 'language' in env
@@ -63,19 +75,25 @@ export function buildEnsureProUserPayload(env?: {
     }
   }
 
-  let signupRef: string | undefined;
-  const rawSearch =
-    env && 'search' in env
-      ? env.search
-      : typeof window !== 'undefined'
-        ? window.location.search
-        : undefined;
-  if (rawSearch) {
-    try {
-      const ref = new URLSearchParams(rawSearch).get('ref')?.trim();
-      if (ref) signupRef = ref.slice(0, 64);
-    } catch {
-      signupRef = undefined;
+  // Prefer the first-touch agent ref cookie saved on arrival (`captureAgentRefFromSearch`
+  // in pro-test/src/main.tsx) so a visitor who navigates away from `?ref=` before signing
+  // up keeps attribution, matching `src/services/convex-client.ts`.
+  const storage = env && 'refStorage' in env ? env.refStorage : defaultAgentRefStorage();
+  let signupRef = loadAgentRef(storage) ?? undefined;
+  if (!signupRef) {
+    const rawSearch =
+      env && 'search' in env
+        ? env.search
+        : typeof window !== 'undefined'
+          ? window.location.search
+          : undefined;
+    if (rawSearch) {
+      try {
+        const ref = new URLSearchParams(rawSearch).get('ref')?.trim();
+        if (ref) signupRef = ref.slice(0, 64);
+      } catch {
+        signupRef = undefined;
+      }
     }
   }
 
@@ -101,6 +119,7 @@ export async function ensureProUserRecord(args: {
   fetchFn?: typeof fetch;
   apiBase?: string;
   payload?: EnsureProUserPayload;
+  refStorage?: AgentRefStorage | null;
 }): Promise<boolean> {
   const { userId } = args;
   if (!userId || ensuredUserIds.has(userId) || inFlightUserIds.has(userId)) {
@@ -115,9 +134,11 @@ export async function ensureProUserRecord(args: {
     }
     if (!token) return false;
 
+    const refStorage = 'refStorage' in args ? args.refStorage : defaultAgentRefStorage();
+    const payload = args.payload ?? buildEnsureProUserPayload({ refStorage });
     const apiBase = args.apiBase ?? resolveProApiBase();
     const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/me/ensure-user');
-    const body = JSON.stringify(args.payload ?? buildEnsureProUserPayload());
+    const body = JSON.stringify(payload);
     const doFetch = args.fetchFn ?? fetch;
 
     const resp = await fetchWithProFailover(
@@ -137,6 +158,9 @@ export async function ensureProUserRecord(args: {
 
     if (resp.ok) {
       ensuredUserIds.add(userId);
+      if (payload.signupRef && refStorage) {
+        clearAgentRef(refStorage);
+      }
       return true;
     }
     return false;

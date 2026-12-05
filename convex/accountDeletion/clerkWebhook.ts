@@ -41,6 +41,11 @@ function readClerkType(event: unknown): string | null {
   return typeof type === "string" ? type : null;
 }
 
+function readClerkTimestamp(event: unknown): number | undefined {
+  if (!event || typeof event !== "object") return undefined;
+  return readOptionalFiniteMs((event as { timestamp?: unknown }).timestamp);
+}
+
 export const clerkWebhookHandler = httpAction(async (ctx, request) => {
   const secret = requireEnv("CLERK_WEBHOOK_SECRET");
   const rawBody = await request.text();
@@ -72,12 +77,22 @@ export const clerkWebhookHandler = httpAction(async (ctx, request) => {
       return new Response("Missing user id", { status: 400 });
     }
     const { email, emailVerified } = extractClerkPrimaryEmail(data);
+    const createdAt = readOptionalFiniteMs(data?.created_at);
+    const updatedAt = readOptionalFiniteMs(data?.updated_at);
+    const envelopeTs = readClerkTimestamp(event);
+    // Use the event's own freshness timestamp (not delivery time) so delayed
+    // webhook retries cannot overwrite a newer primary email saved later.
+    const eventTimestampMs =
+      type === "user.created"
+        ? (createdAt ?? envelopeTs ?? updatedAt)
+        : (updatedAt ?? envelopeTs ?? createdAt);
     await ctx.runMutation(internal.users.syncFromClerkWebhook, {
       userId,
       email,
       emailVerified,
-      createdAt: readOptionalFiniteMs(data?.created_at),
+      createdAt,
       lastSignInAt: readOptionalFiniteMs(data?.last_sign_in_at),
+      eventTimestampMs,
       eventType: type,
     });
     return new Response("OK", { status: 200 });

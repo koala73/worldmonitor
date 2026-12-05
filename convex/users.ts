@@ -70,6 +70,7 @@ export interface ClerkUserPayloadLike {
   primary_email_address_id?: unknown;
   email_addresses?: unknown;
   created_at?: unknown;
+  updated_at?: unknown;
   last_sign_in_at?: unknown;
 }
 
@@ -503,6 +504,7 @@ export const syncFromClerkWebhook = internalMutation({
     emailVerified: v.boolean(),
     createdAt: v.optional(v.number()),
     lastSignInAt: v.optional(v.number()),
+    eventTimestampMs: v.optional(v.number()),
     eventType: v.union(v.literal("user.created"), v.literal("user.updated")),
   },
   handler: async (ctx, args) => {
@@ -517,6 +519,10 @@ export const syncFromClerkWebhook = internalMutation({
     const now = Date.now();
     const incomingEmail = (args.email ?? "").trim();
     const incomingNormalizedEmail = incomingEmail.toLowerCase();
+    const createdTs = clampPastTimestamp(args.createdAt, now);
+    const eventFreshnessMs =
+      clampPastTimestamp(args.eventTimestampMs, now) ?? createdTs ?? now;
+    const isCreated = args.eventType === "user.created";
 
     const existing = await ctx.db
       .query("users")
@@ -524,43 +530,78 @@ export const syncFromClerkWebhook = internalMutation({
       .unique();
 
     if (existing) {
-      if (existing.firstSeenAt >= getEffectiveLifecycleCutoffMs()) {
+      const existingFreshnessMs = existing.emailSeenAt ?? existing.lastSeenAt;
+      const isStaleEmailEvent =
+        Boolean(existing.email) && eventFreshnessMs < existingFreshnessMs;
+      const sameEmail =
+        incomingNormalizedEmail.length > 0 &&
+        existing.normalizedEmail === incomingNormalizedEmail;
+      const effectiveEmail =
+        !isStaleEmailEvent && incomingEmail.length > 0 ? incomingEmail : existing.email;
+      const effectiveVerified =
+        (!isStaleEmailEvent || sameEmail) && args.emailVerified;
+
+      const patch: Record<string, unknown> = {};
+      if (
+        !isStaleEmailEvent &&
+        incomingEmail.length > 0 &&
+        (existing.email !== incomingEmail ||
+          existing.normalizedEmail !== incomingNormalizedEmail)
+      ) {
+        patch.email = incomingEmail;
+        patch.normalizedEmail = incomingNormalizedEmail;
+        patch.emailSeenAt = eventFreshnessMs;
+        patch.lastSeenAt = Math.max(existing.lastSeenAt, eventFreshnessMs);
+      }
+
+      // Order-independent signup work: if `user.updated` arrived before
+      // `user.created`, complete Terms assent and lifecycle enrollment without
+      // overwriting any Terms already recorded by `ensureRecord` or checkout.
+      const createdFirstSeenAt = createdTs ?? existing.firstSeenAt;
+      if (isCreated && !existing.termsVersion && !existing.termsAcceptedAt) {
+        patch.termsAcceptedAt = createdFirstSeenAt;
+        patch.termsFirstAcceptedAt = existing.termsFirstAcceptedAt ?? createdFirstSeenAt;
+        patch.termsVersion = TERMS_VERSION;
+      }
+
+      const lifecycleOriginMs = isCreated
+        ? Math.min(existing.firstSeenAt, createdFirstSeenAt)
+        : existing.firstSeenAt;
+      if (isCreated && lifecycleOriginMs >= getEffectiveLifecycleCutoffMs()) {
+        await enrollNewAccountIfEligible(ctx, {
+          userId,
+          email: effectiveEmail,
+          emailVerified: effectiveVerified,
+          now,
+        });
+      }
+      if (!isStaleEmailEvent && lifecycleOriginMs >= getEffectiveLifecycleCutoffMs()) {
         await syncLifecycleEmailVerification(ctx, {
           userId,
-          email: incomingEmail.length > 0 ? incomingEmail : existing.email,
+          email: effectiveEmail,
           emailVerified: args.emailVerified,
           now,
         });
       }
 
-      const emailChanged =
-        incomingEmail.length > 0 &&
-        (existing.email !== incomingEmail ||
-          existing.normalizedEmail !== incomingNormalizedEmail);
-      if (!emailChanged) {
+      if (Object.keys(patch).length === 0) {
         return { ok: true as const, action: "unchanged" as const };
       }
 
-      await ctx.db.patch(existing._id, {
-        email: incomingEmail,
-        normalizedEmail: incomingNormalizedEmail,
-        emailSeenAt: now,
-        lastSeenAt: Math.max(existing.lastSeenAt, now),
-      });
+      await ctx.db.patch(existing._id, patch);
       return { ok: true as const, action: "patched" as const };
     }
 
-    const firstSeenAt = clampPastTimestamp(args.createdAt, now) ?? now;
+    const firstSeenAt = createdTs ?? now;
     const clampedLastSignIn = clampPastTimestamp(args.lastSignInAt, now);
     const lastSeenAt = Math.max(firstSeenAt, clampedLastSignIn ?? firstSeenAt);
-    const isCreated = args.eventType === "user.created";
 
     await ctx.db.insert("users", {
       userId,
       email: incomingEmail.length > 0 ? incomingEmail : undefined,
       normalizedEmail:
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
-      emailSeenAt: incomingEmail.length > 0 ? now : undefined,
+      emailSeenAt: incomingEmail.length > 0 ? eventFreshnessMs : undefined,
       firstSeenAt,
       lastSeenAt,
       ...(isCreated
