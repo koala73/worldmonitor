@@ -71,6 +71,32 @@ describe('reportFirstData', () => {
     expect(rum).toHaveBeenCalledWith(expect.any(Number), 'markets');
   });
 
+  it('lets a later candidate win when the first is removed before its frame', async () => {
+    const replaced = element();
+    reportFirstData('shell-brief', replaced);
+    replaced.remove();
+    reportFirstData('insights', element());
+    await nextFrame();
+
+    expect(marks()).toHaveLength(1);
+    expect(rum).toHaveBeenCalledTimes(1);
+    expect(rum).toHaveBeenCalledWith(expect.any(Number), 'insights');
+  });
+
+  it('keeps a paint that reached the screen before the tab was hidden', async () => {
+    reportFirstData('insights', element());
+    // Runs after the reporter's frame callback in the same frame, before its timer.
+    await new Promise<void>((done) => requestAnimationFrame(() => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      done();
+    }));
+    await nextFrame();
+
+    expect(marks()).toHaveLength(1);
+    expect(rum).toHaveBeenCalledWith(expect.any(Number), 'insights');
+  });
+
   it('drops the timing when the page was hidden before the data painted', async () => {
     reportFirstData('insights', element());
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');

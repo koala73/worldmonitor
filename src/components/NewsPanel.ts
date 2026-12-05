@@ -718,7 +718,7 @@ export class NewsPanel extends Panel {
 
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
       this.revealSearchItem();
-      this.reportDataPainted();
+      this.reportDataPainted(this.firstRenderedNewsItem());
     });
   }
 
@@ -805,7 +805,7 @@ export class NewsPanel extends Panel {
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
       this.revealSearchItem();
-      this.reportDataPainted();
+      this.reportDataPainted(this.firstRenderedNewsItem());
     } else {
       // Direct render for small lists
       const html = prepared
@@ -813,7 +813,7 @@ export class NewsPanel extends Panel {
         .join('');
       this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
         this.revealSearchItem();
-        this.reportDataPainted();
+        this.reportDataPainted(this.firstRenderedNewsItem());
       });
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
@@ -833,6 +833,11 @@ export class NewsPanel extends Panel {
       .catch(() => {
         this.relatedAssetTableRefreshPending = false;
       });
+  }
+
+  /** The first headline that rendered; render-error cards are not data. */
+  private firstRenderedNewsItem(): Element | null {
+    return this.content.querySelector('.item:not(.item-render-error)');
   }
 
   private renderClusterHtmlSafely(

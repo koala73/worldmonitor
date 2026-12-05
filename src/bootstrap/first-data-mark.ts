@@ -16,17 +16,17 @@ import { reportFirstDataRum } from './debugbear-rum';
 
 export const FIRST_DATA_MARK = 'wm:first-data';
 
+/** Returns the element showing the data, or null once it no longer does. */
+export type FirstDataCandidate = () => Element | null | undefined;
+
 let reported = false;
 // Like web-vitals: a page that started hidden, or went hidden before the data
 // painted, measures the tab switch rather than the load.
 let firstHiddenAt = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? 0 : Infinity;
-if (typeof document !== 'undefined' && firstHiddenAt === Infinity) {
-  const onVisibilityChange = () => {
-    if (document.visibilityState !== 'hidden') return;
-    firstHiddenAt = performance.now();
-    document.removeEventListener('visibilitychange', onVisibilityChange, true);
-  };
-  document.addEventListener('visibilitychange', onVisibilityChange, true);
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && firstHiddenAt === Infinity) firstHiddenAt = performance.now();
+  }, true);
 }
 
 function inViewport(element: Element): boolean {
@@ -37,19 +37,29 @@ function inViewport(element: Element): boolean {
   return rect.top < height && rect.bottom > 0 && rect.left < width && rect.right > 0;
 }
 
+function showsData(element: Element | null | undefined): element is Element {
+  return !!element && element.isConnected && inViewport(element);
+}
+
 /**
- * Call right after `element` received real data. The time recorded is the
- * next frame after the write, so a debounced or batched write is measured
- * when it reaches the screen, not when it was queued.
+ * Call right after real data was written. The candidate is checked again in
+ * the next frame, before it paints: content that a later write, a lock or the
+ * App's layout replaced by then never reached the screen, so it does not
+ * count and leaves the measurement to the next candidate. The time recorded
+ * is just after that frame, so a debounced or batched write is measured when
+ * it reaches the screen, not when it was queued.
  */
-export function reportFirstData(source: string, element: Element | null | undefined): void {
-  if (reported || !element || typeof window === 'undefined' || typeof performance === 'undefined') return;
-  if (!element.isConnected || !inViewport(element)) return;
-  reported = true;
+export function reportFirstData(source: string, candidate: Element | FirstDataCandidate | null | undefined): void {
+  if (reported || !candidate || typeof window === 'undefined' || typeof performance === 'undefined') return;
+  const current: FirstDataCandidate = typeof candidate === 'function' ? candidate : () => candidate;
+  if (!showsData(current())) return;
   requestAnimationFrame(() => {
+    if (reported || !showsData(current())) return;
+    reported = true;
+    // Hidden before this frame means the data never painted while visible.
+    if (performance.now() >= firstHiddenAt) return;
     setTimeout(() => {
       const at = performance.now();
-      if (at >= firstHiddenAt) return;
       try {
         performance.mark(FIRST_DATA_MARK, { startTime: at, detail: { source } });
       } catch {
