@@ -25,7 +25,8 @@ export function buildCompositePreviewData(date = "2026-12-08") {
   };
   return {
     date,
-    generatedAt: Date.parse(`${date}T14:35:00Z`),
+    generatedAt: Date.parse(`${date}T02:00:00Z`),
+    digestSchedule: "Daily 02:00 UTC (watchdog 03:30 UTC)",
     subject: buildDigestSubject(date, counts),
     counts,
     needsYou: [
@@ -91,6 +92,11 @@ export function buildCompositePreviewData(date = "2026-12-08") {
         title: "Pre-classifier critical alert loss (#11492)",
         linkedIssue: 11492,
         cadence: "daily",
+        schedule: {
+          readout: "Daily 02:00 UTC",
+          upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2)",
+          settlement: "36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3",
+        },
         verdict: "PASS",
         phase: "final",
         primaryLabel: "Lost critical (7d)",

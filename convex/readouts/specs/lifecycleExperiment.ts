@@ -374,6 +374,10 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
   minimumSample: ">= 20 mature Day 8+ accounts per arm",
   dataSources: ["convex-table"],
   cadence: { kind: "weekly", dayOfWeek: "monday" },
+  schedule: {
+    upstream: "Convex lifecycle-email-scan every 15m + live enrollment tables",
+    settlement: "Day 8+ cohort maturity",
+  },
 
   async isActive(ctx: SpecRunContext) {
     if (!ctx.runQuery) return { active: true };

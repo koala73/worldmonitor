@@ -350,6 +350,10 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
   minimumSample: "14 clean post-Black-Friday days (2026-12-07 to 2026-12-20)",
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "daily" },
+  schedule: {
+    upstream: "Live Umami chooser events + Convex subscriptions (fixed Dec 7–20 window)",
+    settlement: "Final readout 2026-12-21 02:00 UTC",
+  },
 
   async isActive(ctx: SpecRunContext) {
     if (ctx.now > CHECKOUT_READOUT_GRACE_END_MS) {

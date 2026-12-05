@@ -160,9 +160,48 @@ export type SpecWindow =
   | { kind: "rolling"; days: number }
   | { kind: "ongoing" };
 
+export const READOUT_DIGEST_SCHEDULE = {
+  dispatchHourUtc: 2,
+  dispatchMinuteUtc: 0,
+  watchdogHourUtc: 3,
+  watchdogMinuteUtc: 30,
+  dispatchUtc: "02:00 UTC",
+  watchdogUtc: "03:30 UTC",
+  summary: "Daily 02:00 UTC (watchdog 03:30 UTC)",
+} as const;
+
 export type SpecCadence =
   | { kind: "daily" }
   | { kind: "weekly"; dayOfWeek: Weekday };
+
+export interface SpecScheduleInput {
+  /** Upstream data / capture / audit schedule feeding this spec. */
+  upstream: string;
+  /** Optional settlement lag or digest visibility timing. */
+  settlement?: string;
+}
+
+export interface SpecSchedule extends SpecScheduleInput {
+  /** Readout evaluation cadence + UTC dispatch time, derived from `cadence`. */
+  readout: string;
+}
+
+export function formatReadoutSchedule(cadence: SpecCadence): string {
+  if (cadence.kind === "daily") return `Daily ${READOUT_DIGEST_SCHEDULE.dispatchUtc}`;
+  const day = cadence.dayOfWeek.charAt(0).toUpperCase() + cadence.dayOfWeek.slice(1);
+  return `Weekly ${day} ${READOUT_DIGEST_SCHEDULE.dispatchUtc}`;
+}
+
+export function buildSpecSchedule(spec: {
+  cadence: SpecCadence;
+  schedule: SpecScheduleInput;
+}): SpecSchedule {
+  return {
+    readout: formatReadoutSchedule(spec.cadence),
+    upstream: spec.schedule.upstream,
+    ...(spec.schedule.settlement ? { settlement: spec.schedule.settlement } : {}),
+  };
+}
 
 export interface SpecMetadata {
   id: string;
@@ -179,6 +218,7 @@ export interface SpecMetadata {
   minimumSample: string;
   dataSources: AdapterKind[];
   cadence: SpecCadence;
+  schedule: SpecSchedule;
   /** Increment when changing verdict/decision logic so cached weekly rows auto-recompute on next digest. */
   specVersion?: number;
 }
@@ -199,7 +239,8 @@ export interface SpecActiveGateResult {
   reason?: string;
 }
 
-export interface ReadoutSpecDefinition extends SpecMetadata {
+export interface ReadoutSpecDefinition extends Omit<SpecMetadata, "schedule"> {
+  schedule: SpecScheduleInput;
   isActive?: (ctx: SpecRunContext) => Promise<SpecActiveGateResult>;
   evaluate: (ctx: SpecRunContext) => Promise<SpecEvaluation>;
 }
@@ -221,6 +262,7 @@ export interface DigestActiveRow {
   title: string;
   linkedIssue: number | null;
   cadence: "daily" | "weekly";
+  schedule?: SpecSchedule;
   verdict: ReadoutVerdict | "AWAITING";
   phase: ReadoutPhase;
   primaryLabel: string;
@@ -251,12 +293,14 @@ export interface DigestDetailSection {
   period: string;
   verdict: ReadoutVerdict;
   phase: ReadoutPhase;
+  schedule?: SpecSchedule;
   slots: DetailSlot[];
 }
 
 export interface DigestRenderedData {
   date: string;
   generatedAt: number;
+  digestSchedule?: string;
   subject: string;
   counts: {
     readyToClose: number;

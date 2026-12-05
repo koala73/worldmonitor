@@ -296,6 +296,9 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   minimumSample: "14 days (>= 1,000 /dashboard visits)",
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+  schedule: {
+    upstream: "Live Umami /dashboard events + Convex active paying subscribers (fixed 14d window)",
+  },
   specVersion: 2,
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {

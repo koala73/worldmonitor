@@ -545,6 +545,10 @@ export const alertPreclassifierLossSpec: ReadoutSpecDefinition = {
   minimumSample: "7 consecutive complete UTC days",
   dataSources: ["redis-shadow"],
   cadence: { kind: "daily" },
+  schedule: {
+    upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2)",
+    settlement: "36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const result = await fetchPreclassifierWindow({

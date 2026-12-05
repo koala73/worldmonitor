@@ -361,6 +361,9 @@ export const signUpEscapeSpec: ReadoutSpecDefinition = {
   minimumSample: "14-day window (whole UTC days >= 1 for interim rate)",
   dataSources: ["umami", "clerk"],
   cadence: { kind: "weekly", dayOfWeek: "monday" },
+  schedule: {
+    upstream: "Live Umami escape events + Clerk daily signups (fixed 14d window)",
+  },
   specVersion: 2,
 
   async isActive(ctx: SpecRunContext) {
