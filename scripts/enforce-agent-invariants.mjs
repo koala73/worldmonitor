@@ -68,15 +68,15 @@ const LEGACY_SEEDER_META_ALLOWLIST = new Set([
   'scripts/seed-yield-curves-shared.mjs',
 ]);
 
-const CANONICAL_SEEDER_HELPERS = new Set([
-  'runSeed',
-  'runFredSeed',
-  'runBisSeed',
-  'runFoodPriceSource',
-  'runBundle',
-  'writeSeedMeta',
-  'writeFreshnessMetadata',
-  'writeExtraKeyWithMetaAtomically',
+const CANONICAL_SEEDER_MODULE_EXPORTS = new Map([
+  ['./_seed-utils.mjs', new Set([
+    'runSeed',
+    'writeSeedMeta',
+    'writeFreshnessMetadata',
+    'writeExtraKeyWithMetaAtomically',
+  ])],
+  ['./lib/food-prices-seed.mjs', new Set(['runFoodPriceSource'])],
+  ['./_bundle-runner.mjs', new Set(['runBundle'])],
 ]);
 
 // Grandfathered server/worldmonitor getCachedJson() calls matching health keys without raw=true.
@@ -459,18 +459,32 @@ export function checkPanelRegistration(componentFiles, panelLayoutSource) {
 export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_ALLOWLIST) {
   if (allowlist.has(file)) return [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
-  const helperNames = new Set(CANONICAL_SEEDER_HELPERS);
+  const helperNames = new Set();
+  const namespaceAliases = new Map();
   let hasCanonicalOperation = false;
 
-  // Track aliases such as `import { runSeed as seed }`, `runSeedImpl = runSeed`, or `const seed = runSeed`.
+  // Record only helpers imported from canonical seeder modules (aliased, unaliased, or namespace).
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const allowedExports = CANONICAL_SEEDER_MODULE_EXPORTS.get(stmt.moduleSpecifier.text);
+    if (!allowedExports) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings) continue;
+    if (ts.isNamedImports(bindings)) {
+      for (const spec of bindings.elements) {
+        const exported = spec.propertyName ? spec.propertyName.text : spec.name.text;
+        if (allowedExports.has(exported)) {
+          helperNames.add(spec.name.text);
+        }
+      }
+    } else if (ts.isNamespaceImport(bindings)) {
+      namespaceAliases.set(bindings.name.text, allowedExports);
+    }
+  }
+
+  // Track local aliases such as `runSeedImpl = runSeed` or `const seed = runSeed` derived from canonical imports.
   function collectAliases(node) {
     if (
-      ts.isImportSpecifier(node)
-      && node.propertyName
-      && helperNames.has(node.propertyName.text)
-    ) {
-      helperNames.add(node.name.text);
-    } else if (
       (ts.isParameter(node) || ts.isVariableDeclaration(node))
       && ts.isIdentifier(node.name)
       && node.initializer
@@ -489,12 +503,15 @@ export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_AL
 
     if (ts.isCallExpression(node)) {
       const expr = node.expression;
-      const calleeName = ts.isIdentifier(expr)
-        ? expr.text
-        : ts.isPropertyAccessExpression(expr)
-          ? expr.name.text
-          : null;
-      if (calleeName && helperNames.has(calleeName)) {
+      if (ts.isIdentifier(expr) && helperNames.has(expr.text)) {
+        hasCanonicalOperation = true;
+        return;
+      }
+      if (
+        ts.isPropertyAccessExpression(expr)
+        && ts.isIdentifier(expr.expression)
+        && namespaceAliases.get(expr.expression.text)?.has(expr.name.text)
+      ) {
         hasCanonicalOperation = true;
         return;
       }
@@ -666,6 +683,49 @@ function isInternalRedisOrConvexTarget(arg0, sf) {
   return false;
 }
 
+function collectBindingNames(nameNode, out) {
+  if (ts.isIdentifier(nameNode)) {
+    out.push(nameNode.text);
+  } else if (ts.isObjectBindingPattern(nameNode) || ts.isArrayBindingPattern(nameNode)) {
+    for (const el of nameNode.elements) {
+      if (ts.isBindingElement(el)) collectBindingNames(el.name, out);
+    }
+  }
+}
+
+function collectMutatedIdentifiers(sf) {
+  const mutated = new Set();
+  function visit(node) {
+    if (
+      ts.isBinaryExpression(node)
+      && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+      && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      const lhs = node.left;
+      if (ts.isIdentifier(lhs)) {
+        mutated.add(lhs.text);
+      } else if (
+        (ts.isElementAccessExpression(lhs) || ts.isPropertyAccessExpression(lhs))
+        && ts.isIdentifier(lhs.expression)
+      ) {
+        mutated.add(lhs.expression.text);
+      }
+    } else if (
+      ts.isCallExpression(node)
+      && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.expression.getText(sf) === 'Object'
+      && node.expression.name.text === 'assign'
+      && node.arguments[0]
+      && ts.isIdentifier(node.arguments[0])
+    ) {
+      mutated.add(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return mutated;
+}
+
 export function checkServerFetchUserAgent(
   file,
   code,
@@ -673,6 +733,7 @@ export function checkServerFetchUserAgent(
 ) {
   const violations = [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const mutatedIds = collectMutatedIdentifiers(sf);
   const scopeStack = [];
 
   function resolveLexicalHeadersObj(name) {
@@ -684,13 +745,29 @@ export function checkServerFetchUserAgent(
 
   function collectScopeObjectLiterals(container) {
     const scope = new Map();
+    if (ts.isFunctionLike(container) && container.parameters) {
+      const paramNames = [];
+      for (const param of container.parameters) {
+        collectBindingNames(param.name, paramNames);
+      }
+      for (const name of paramNames) scope.set(name, null);
+    }
     const recordList = (declList) => {
       for (const decl of declList.declarations) {
-        if (!ts.isIdentifier(decl.name)) continue;
-        if (decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
-          scope.set(decl.name.text, decl.initializer);
+        if (ts.isIdentifier(decl.name)) {
+          if (
+            decl.initializer
+            && ts.isObjectLiteralExpression(decl.initializer)
+            && !mutatedIds.has(decl.name.text)
+          ) {
+            scope.set(decl.name.text, decl.initializer);
+          } else {
+            scope.set(decl.name.text, null);
+          }
         } else {
-          scope.set(decl.name.text, null);
+          const boundNames = [];
+          collectBindingNames(decl.name, boundNames);
+          for (const name of boundNames) scope.set(name, null);
         }
       }
     };

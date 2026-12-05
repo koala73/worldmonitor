@@ -198,7 +198,7 @@ describe('enforce-agent-invariants', () => {
   });
 
   describe('seeder-runseed-and-meta', () => {
-    it('flags seeders that only mention runSeed or seed-meta in comments or unused imports', () => {
+    it('flags seeders without canonical helper calls from canonical modules or executable seed-meta literals', () => {
       assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', '// TODO: use runSeed and seed-meta:foo\nconsole.log("no meta");', new Set()).length,
         1,
@@ -212,11 +212,19 @@ describe('enforce-agent-invariants', () => {
         1,
       );
       assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed as seed } from './dry-run.mjs';\nawait seed();", new Set()).length,
+        1,
+      );
+      assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', 'await runSeed("d", "r", "k", fn, { ttlSeconds: 900 });', new Set()).length,
+        1,
+      );
+      assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed as seed } from './_seed-utils.mjs';\nawait seed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
         0,
       );
       assert.equal(
-        checkSeederRunSeed('scripts/seed-new.mjs', 'await runSeed("d", "r", "k", fn, { ttlSeconds: 900 });', new Set()).length,
+        checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed } from './_seed-utils.mjs';\nawait runSeed('d', 'r', 'k', fn, { ttlSeconds: 900 });", new Set()).length,
         0,
       );
       assert.equal(
@@ -342,6 +350,24 @@ describe('enforce-agent-invariants', () => {
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
           'const headers = { "User-Agent": "wm/1.0" }; await fetch(url, { headers, signal });',
+          new Set(),
+        ).length,
+        0,
+      );
+      // Parameter shadowing (simple & destructured) must not inherit an outer header literal
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; async function send(headers) { return fetch(url, { headers }); } async function send2({ headers }) { return fetch(url, { headers }); }",
+          new Set(),
+        ).length,
+        0,
+      );
+      // Mutated header objects must not be judged solely by their initial literal
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          "const headers = { Accept: 'application/json' }; headers['User-Agent'] = 'wm/1.0'; await fetch(url, { headers });",
           new Set(),
         ).length,
         0,
