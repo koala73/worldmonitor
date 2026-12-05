@@ -432,7 +432,7 @@ export async function runVerifyClaimPhysical(
         anchorMs,
         hasExplicitClaimedAt: input.claimedAtMs !== undefined,
         deadlineMs,
-        readCache,
+        ...(deps.readCache ? { readCache: deps.readCache } : {}),
         ...deps.sensorDeps,
       })
     : [];

@@ -710,6 +710,11 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Mw 5.2 near Tehran'), 'seismic_event');
     assert.equal(classifyClaimCategory('A magnitude 5.2 explosion rocked the Isfahan refinery'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('A magnitude 5.2 strike hit Isfahan'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Bomb exploded at magnitude 5.2 near Isfahan'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Warhead impact of magnitude 4.6 near depot'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Explosive device detonated near base'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Mortar and grenade attack near outpost'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Magnitude 4.6 object sighted over desert'), 'general');
     assert.equal(classifyClaimCategory('M6.1 earthquake strikes central Taiwan'), 'seismic_event');
     assert.equal(classifyClaimCategory('Dockworkers labor strike halts operations'), 'general');
     assert.equal(classifyClaimCategory('Dockworkers go on strike at Rotterdam harbor'), 'general');

@@ -235,6 +235,7 @@ export interface PhysicalSensorsDeps {
   readonly orbitalTimeoutMs?: number;
   readonly waitUntil?: (p: Promise<unknown>) => void;
   readonly readCache?: typeof readCachedJson;
+  readonly readSeismicCache?: typeof readCachedEnvelopeJson;
   readonly setCache?: typeof setCachedJson;
   readonly loadNotams?: typeof loadNotamClosures;
   readonly computeOrbitalPasses?: typeof computePointPasses;
@@ -504,6 +505,17 @@ function isReliableThermalDetection(det: ExtendedFireDetection | null | undefine
   return frp >= 30;
 }
 
+function isReliableThermalCluster(cl: ThermalEscalationCluster | null | undefined): boolean {
+  if (!cl || !cl.centroid) return false;
+  if (!/ELEVATED|SPIKE|PERSISTENT/i.test(String(cl.status ?? ''))) return false;
+  const confidence = String(cl.confidence ?? '').toUpperCase();
+  if (confidence !== 'THERMAL_CONFIDENCE_MEDIUM' && confidence !== 'THERMAL_CONFIDENCE_HIGH') {
+    return false;
+  }
+  const maxFrp = typeof cl.maxFrp === 'number' && Number.isFinite(cl.maxFrp) ? cl.maxFrp : 0;
+  return maxFrp >= 30;
+}
+
 function hasValidGeoCoord(lat: unknown, lon: unknown): boolean {
   return (
     typeof lat === 'number' &&
@@ -647,9 +659,8 @@ async function queryThermalAdapter(
     : [];
   const matchedClusters: Array<{ id: string; distanceKm: number; observedAtMs: number; zScore: number }> = [];
   for (const cl of clusters) {
-    if (!cl || !cl.centroid) continue;
-    if (!/ELEVATED|SPIKE|PERSISTENT/i.test(String(cl.status ?? ''))) continue;
-    const { latitude, longitude } = cl.centroid;
+    if (!isReliableThermalCluster(cl)) continue;
+    const { latitude, longitude } = cl.centroid!;
     if (!hasValidGeoCoord(latitude, longitude)) continue;
     const startMs = Date.parse(cl.firstDetectedAt || '');
     const endMs = Date.parse(cl.lastDetectedAt || '');
@@ -702,6 +713,10 @@ async function queryThermalAdapter(
       nowMs - firesFetchedAt <= FEED_STALE_MS,
   );
   const freshMatchedFires = firesFresh ? matchedFires : [];
+  const firmsCompleteAndFresh = Boolean(
+    firesData && firesFresh && !partialFirms && isThermalTruncationSafe(firesData),
+  );
+  const effectiveClusters = firmsCompleteAndFresh ? [] : matchedClusters;
   const thermalSourceDegraded =
     partialFirms || firesRead.status === 'error' || !firesFresh || !escalationUsable;
 
@@ -716,16 +731,16 @@ async function queryThermalAdapter(
     };
   }
 
-  if (freshMatchedFires.length > 0 || matchedClusters.length > 0) {
+  if (freshMatchedFires.length > 0 || effectiveClusters.length > 0) {
     const evidenceIds = [
       ...freshMatchedFires.slice(0, 3).map((m) => `firms:${m.id}`),
-      ...matchedClusters.slice(0, 2).map((c) => `thermal:${c.id}`),
+      ...effectiveClusters.slice(0, 2).map((c) => `thermal:${c.id}`),
     ];
-    const nearest = freshMatchedFires[0] ?? matchedClusters[0]!;
+    const nearest = freshMatchedFires[0] ?? effectiveClusters[0]!;
     return {
       modality: 'thermal',
       state: 'corroborated',
-      summary: `Thermal anomaly matched (${freshMatchedFires.length} FIRMS detections, ${matchedClusters.length} escalation clusters within ${Math.round(clusterRadiusKm)} km).`,
+      summary: `Thermal anomaly matched (${freshMatchedFires.length} FIRMS detections, ${effectiveClusters.length} escalation clusters within ${Math.round(clusterRadiusKm)} km).`,
       observedAtMs: nearest.observedAtMs,
       distanceKm: roundKm(nearest.distanceKm),
       sourceKey: freshMatchedFires.length > 0 ? activeWildfireKey : THERMAL_ESCALATION_KEY,
@@ -1249,12 +1264,11 @@ async function queryAviationAdapter(
         )
       : undefined;
 
-    const restrictionCorroborates = isRestricted && !requiresClosureEvidence;
-    if (isClosed || restrictionCorroborates || severeAlert) {
+    if (isClosed || severeAlert) {
       closestDisruptionKm = Math.min(closestDisruptionKm, distanceKm);
-      if (isClosed || restrictionCorroborates) {
+      if (isClosed) {
         disruptionEvidence.push(`notam:${airport.icao}`);
-        disruptionDetails.push(`${airport.icao} ${isClosed ? 'NOTAM closure' : 'NOTAM restriction'}`);
+        disruptionDetails.push(`${airport.icao} NOTAM closure`);
         if (notamFetchedAt > 0) observedDisruptionAtMs ??= notamFetchedAt;
       } else if (severeAlert) {
         disruptionEvidence.push(`airport:${airport.iata}`);
@@ -1267,7 +1281,7 @@ async function queryAviationAdapter(
       continue;
     }
 
-    if (isRestricted && requiresClosureEvidence) {
+    if (isRestricted) {
       if (!nonSevereDisruptedHub) {
         nonSevereDisruptedHub = {
           iata: airport.iata,
@@ -1952,7 +1966,7 @@ export async function queryPhysicalSensors(
   const deadlineMs = deps.deadlineMs ?? Date.now() + Math.max(defaultSensorTimeoutMs, defaultOrbitalTimeoutMs);
 
   const readCache = deps.readCache ?? readCachedJson;
-  const readSeismicCache = deps.readCache ?? readCachedEnvelopeJson;
+  const readSeismicCache = deps.readSeismicCache ?? deps.readCache ?? readCachedEnvelopeJson;
   const setCache = deps.setCache ?? setCachedJson;
   const loadNotams = deps.loadNotams ?? loadNotamClosures;
   const computeOrbitalPassesFn = deps.computeOrbitalPasses ?? computePointPasses;

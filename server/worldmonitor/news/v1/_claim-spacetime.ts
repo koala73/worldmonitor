@@ -156,12 +156,12 @@ export function extractClaimedMagnitude(claim: string, category: ClaimCategory):
 
 export function detectPowerGridClaim(claim: string): boolean {
   const explicitGridTerms =
-    /\b((?:power|electricity|electrical)\s+(?:outages?|grid|failures?|blackouts?|cuts?)|grid\s+(?:failure|outage|blackout)s?|substation)\b/i.test(
+    /\b((?:power|electric|electricity|electrical|mains|voltage|energy|utility)\s+(?:outages?|grid|grids?|supply|failures?|blackouts?|cuts?|collapse|down|disruption)|grid\s+(?:failure|outages?|blackouts?|collapse|down)s?|without\s+(?:power|electricity)|substation|load[-\s]?shed\w*|rolling\s+blackouts?)\b/i.test(
       claim,
     );
   if (explicitGridTerms) return true;
-  if (!/\bblackouts?\b/i.test(claim)) return false;
-  return !/\b(internet|bgp|telecom|telecommunications|fiber|fibre|connectivity|(?:subsea|undersea|submarine|internet|telecom|telecommunications|fiber|fibre|network|data|communications)\s+cables?)\b/i.test(
+  if (!/\b(outages?|blackouts?)\b/i.test(claim)) return false;
+  return !/\b(internet|bgp|telecom|telecommunications|isp|dns|routing|network|connectivity|cellular|mobile\s+data|broadband|wi-?fi|cyber|(?:fiber|fibre|subsea|undersea|submarine|internet|telecom|telecommunications|network|data|communications)\s+cables?)\b/i.test(
     claim,
   );
 }
@@ -174,17 +174,17 @@ const NON_AVIATION_INFRA_SRC =
 const AVIATION_SUBJECT_CORE_SRC =
   '(?:airspace|airports?|runways?|tarmacs?|airfields?|flights?|departures?|arrivals?|landings?|takeoffs?|air\\s+traffic|aviation|airlines?|aircraft|planes?|jets?)';
 const CLOSURE_TERM_SRC =
-  '(?:closed|closure|closures|closes|close|closing|grounded|grounds|grounding|halted|halts|halt|halting|suspended|suspends|suspend|suspending|shutdown|shutdowns|shut\\s+down|shuts\\s+down|shutting\\s+down|shut|shuts|blocked|blocks|block|blocking)';
+  '(?:closed|closure|closures|closes|close|closing|grounded|grounds|grounding|halted|halts|halt|halting|suspended|suspends|suspend|suspending|shutdown|shutdowns|shut\\s+down|shuts\\s+down|shutting\\s+down|shut|shuts|blocked|blocks|block|blocking|out\\s+of\\s+service|unusable|inoperable|no\\s+flights?|no\\s+landings?|no\\s+takeoffs?)';
 const AVIATION_NOTAM_DIRECT_CLOSURE_RE = new RegExp(
   `\\b(?:notams?|tfrs?)(?:\\s*:\\s*|\\s+)${CLOSURE_TERM_SRC}\\b`,
   'i',
 );
 const AVIATION_SUBJECT_BEFORE_CLOSURE_RE = new RegExp(
-  `\\b${AVIATION_SUBJECT_CORE_SRC}(?:\\s*:\\s*|\\s+)(?:(?!delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+(?:\\s*:\\s*|\\s+)){0,4}${CLOSURE_TERM_SRC}\\b`,
+  `\\b${AVIATION_SUBJECT_CORE_SRC}(?:\\s*:\\s*|\\s+)(?:(?!delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'/-]+(?:\\s*:\\s*|\\s+)){0,4}${CLOSURE_TERM_SRC}\\b`,
   'i',
 );
 const AVIATION_CLOSURE_BEFORE_SUBJECT_RE = new RegExp(
-  `(?<!\\b${NON_AVIATION_INFRA_SRC}\\s+)\\b${CLOSURE_TERM_SRC}\\s+(?:(?:of|on|to|for|down|all|the|some|most|local|regional|national)\\s+){0,2}(?:(?!near\\b|around\\b|outside\\b|by\\b|as\\b|delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+\\s+){0,2}${AVIATION_SUBJECT_CORE_SRC}\\b`,
+  `(?<!\\b${NON_AVIATION_INFRA_SRC}\\s+)\\b${CLOSURE_TERM_SRC}\\s+(?:(?:of|on|to|for|down|all|the|some|most|local|regional|national)\\s+){0,2}(?:(?!near\\b|around\\b|outside\\b|by\\b|as\\b|delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'/-]+\\s+){0,2}${AVIATION_SUBJECT_CORE_SRC}\\b`,
   'i',
 );
 

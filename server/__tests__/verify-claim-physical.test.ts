@@ -3347,6 +3347,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
               {
                 id: 'esc-unavail',
                 status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_HIGH',
+                maxFrp: 45,
+                totalFrp: 90,
                 centroid: { latitude: 35.69, longitude: 51.39 },
                 firstDetectedAt: new Date(T0 - 600_000).toISOString(),
                 lastDetectedAt: new Date(T0 - 120_000).toISOString(),
@@ -3845,6 +3848,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
               {
                 id: 'fresh-esc-1',
                 status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_HIGH',
+                maxFrp: 45,
+                totalFrp: 90,
                 centroid: { latitude: 35.69, longitude: 51.39 },
                 firstDetectedAt: new Date(T0 - 600_000).toISOString(),
                 lastDetectedAt: new Date(T0 - 120_000).toISOString(),
@@ -3977,7 +3983,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(closedNotamCorroborates.physicalState).toBe('sensor-corroborated');
 
-    const restrictionClaimAllowsRestrictedNotam = await runVerifyClaimPhysical(
+    // - Restriction-grade NOTAMs (restrictedIcaos) fail closed to blind rather than corroborating airspace or non-airspace claims
+    const restrictionNotamMappedToBlind = await runVerifyClaimPhysical(
       { claim: 'NOTAM airspace restriction at JFK', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
       {
         nowMs: T0,
@@ -3996,7 +4003,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         },
       },
     );
-    expect(restrictionClaimAllowsRestrictedNotam.physicalState).toBe('sensor-corroborated');
+    expect(restrictionNotamMappedToBlind.physicalState).toBe('sensors-blind');
+    expect(restrictionNotamMappedToBlind.observations[0]?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
 
     // - Pinned general claim abstains as unobservable even when explicit coordinates sit on a fresh FIRMS hotspot
     const pinnedGeneralAbstains = await runVerifyClaimPhysical(
@@ -4282,5 +4290,343 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       },
     );
     expect(freshEnvelopeCorroborates.physicalState).toBe('sensor-corroborated');
+
+    // 12. Fifth review round invariants:
+    // - Production runVerifyClaimPhysical (without deps.readCache) preserves _seed envelopes for seismic reads
+    const prevUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const prevUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const prevLocalMode = process.env.LOCAL_API_MODE;
+    const prevFetch = globalThis.fetch;
+    try {
+      process.env.UPSTASH_REDIS_REST_URL = 'https://mock-upstash.test';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+      delete process.env.LOCAL_API_MODE;
+
+      let envelopePayload: Record<string, unknown> = {
+        _seed: { fetchedAt: T0 - 2 * 3_600_000, recordCount: 1, sourceVersion: 'usgs-v1', schemaVersion: 1, state: 'OK' },
+        data: {
+          earthquakes: [
+            { id: 'eq-prod-env', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+          ],
+        },
+      };
+      let metaPayload: Record<string, unknown> = { fetchedAt: T0 - 60_000, recordCount: 0 };
+
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const prefix = 'https://mock-upstash.test/get/';
+        if (!url.startsWith(prefix)) {
+          return new Response(JSON.stringify({ result: null }), { status: 200 });
+        }
+        const key = decodeURIComponent(url.slice(prefix.length));
+        const val =
+          key === 'seismology:earthquakes:v1'
+            ? envelopePayload
+            : key === 'seed-meta:seismology:earthquakes'
+              ? metaPayload
+              : null;
+        return new Response(JSON.stringify({ result: val ? JSON.stringify(val) : null }), { status: 200 });
+      }) as typeof fetch;
+
+      const prodStaleEnvelopeRes = await runVerifyClaimPhysical(
+        { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+        { nowMs: T0 },
+      );
+      expect(prodStaleEnvelopeRes.physicalState).toBe('unavailable');
+      expect(prodStaleEnvelopeRes.observations[0]?.reasonCode).toBe('seismic_feed_stale');
+
+      envelopePayload = {
+        ...envelopePayload,
+        _seed: { fetchedAt: T0 - 60_000, recordCount: 1, sourceVersion: 'usgs-v1', schemaVersion: 1, state: 'OK' },
+      };
+      metaPayload = { fetchedAt: T0 - 2 * 3_600_000 };
+
+      const prodFreshEnvelopeRes = await runVerifyClaimPhysical(
+        { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+        { nowMs: T0 },
+      );
+      expect(prodFreshEnvelopeRes.physicalState).toBe('sensor-corroborated');
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevUpstashUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrl;
+      if (prevUpstashToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = prevUpstashToken;
+      if (prevLocalMode === undefined) delete process.env.LOCAL_API_MODE;
+      else process.env.LOCAL_API_MODE = prevLocalMode;
+    }
+
+    // - Bomb/detonation/warhead claims with magnitude classify as kinetic_strike and ignore deep quakes
+    const quietOrbitalAdapter = async () => ({
+      modality: 'orbital' as const,
+      state: 'quiet' as const,
+      summary: 'Clear orbital pass with no surface change detected',
+      observedAtMs: T0 - 120_000,
+      cloudCoverPct: 0,
+      sourceKey: 'orbital:point-passes:v1',
+      evidenceIds: ['orb-quiet-round5'],
+      reasonCode: 'orbital_no_change_detected',
+    });
+
+    const bombMagDeepQuakeIgnored = await runVerifyClaimPhysical(
+      { claim: 'Bomb exploded at magnitude 5.2 near Isfahan', lat: 32.65, lon: 51.68, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-isfahan-deep-2', magnitude: 5.2, depthKm: 45, occurredAt: T0 - 120_000, place: 'Isfahan', location: { latitude: 32.65, longitude: 51.68 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(bombMagDeepQuakeIgnored.verdictTrace.claimCategory).toBe('kinetic_strike');
+    expect(bombMagDeepQuakeIgnored.physicalState).toBe('sensors-blind');
+    const bombSeismicObs = bombMagDeepQuakeIgnored.observations.find((o) => o.modality === 'seismic');
+    expect(bombSeismicObs?.state).toBe('blind');
+    expect(bombSeismicObs?.reasonCode).toBe('seismic_below_detection_threshold');
+
+    // - Slash runway identifiers & "out of service" closures + restrictedIcaos never corroborate any category
+    expect(detectExplicitAirspaceClosureClaim('Runway 04L/22R closed at JFK airport', 'airspace_closure')).toBe(true);
+    expect(detectExplicitAirspaceClosureClaim('Runway 27 out of service at JFK airport', 'airspace_closure')).toBe(true);
+
+    const slashRunwayStormDelayBlind = await runVerifyClaimPhysical(
+      { claim: 'Runway 04L/22R closed at JFK airport', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { id: 'jfk-wx', iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', reason: 'Weather / Thunderstorms' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: ['KJFK'], reasons: { KJFK: 'TFR restriction' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(slashRunwayStormDelayBlind.physicalState).toBe('sensors-blind');
+    expect(slashRunwayStormDelayBlind.observations[0]?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+
+    const kineticNearRestrictedAirportIgnored = await runVerifyClaimPhysical(
+      { claim: 'Missile strike near JFK airport', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          adapters: { orbital: quietOrbitalAdapter },
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: ['KJFK'], reasons: { KJFK: 'VIP TFR' }, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(kineticNearRestrictedAirportIgnored.physicalState).toBe('sensors-blind');
+    const kineticAviObs = kineticNearRestrictedAirportIgnored.observations.find((o) => o.modality === 'aviation');
+    expect(kineticAviObs?.state).toBe('blind');
+    expect(kineticAviObs?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+
+    // - Electric / unattributed outages fail closed as power-grid unmonitored even under nationwide BGP outage
+    expect(detectPowerGridClaim('Electric outage across Iran leaves millions without power')).toBe(true);
+    expect(detectPowerGridClaim('Mains supply failure in Tehran')).toBe(true);
+    expect(detectPowerGridClaim('Outage across Iran')).toBe(true);
+    expect(detectPowerGridClaim('Telecom blackout reported in Tehran')).toBe(false);
+
+    const electricOutageBlind = await runVerifyClaimPhysical(
+      { claim: 'Electric outage across Iran leaves millions without power', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 60_000,
+            outages: [
+              { id: 'ir-net', title: 'Iran internet outage', country: 'IR', outageType: 'NATIONWIDE', severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: T0 - 120_000 },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(electricOutageBlind.physicalState).toBe('sensors-blind');
+    expect(electricOutageBlind.observations[0]?.reasonCode).toBe('outage_power_grid_not_monitored');
+
+    // - Thermal escalation cluster reliability floor & authoritative fresh FIRMS precedence
+    const lowConfLowFrpClusterQuiet = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'low-firms-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 4, confidence: 'FIRE_CONFIDENCE_LOW', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({
+            fetchedAt: T0 - 60_000,
+            dataAvailable: true,
+            clusters: [
+              {
+                id: 'esc-low-1',
+                status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_LOW',
+                maxFrp: 4,
+                totalFrp: 24,
+                centroid: { latitude: 35.69, longitude: 51.39 },
+                firstDetectedAt: new Date(T0 - 600_000).toISOString(),
+                lastDetectedAt: new Date(T0 - 120_000).toISOString(),
+                zScore: 5.5,
+              },
+            ],
+          }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(lowConfLowFrpClusterQuiet.physicalState).toBe('observed-quiet');
+
+    const highFrpLowConfFirmsAuthoritativeQuiet = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'low-firms-40', location: { latitude: 35.69, longitude: 51.39 }, frp: 40, confidence: 'FIRE_CONFIDENCE_LOW', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({
+            fetchedAt: T0 - 60_000,
+            dataAvailable: true,
+            clusters: [
+              {
+                id: 'esc-lowconf-authoritative',
+                status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_HIGH',
+                maxFrp: 40,
+                totalFrp: 240,
+                centroid: { latitude: 35.69, longitude: 51.39 },
+                firstDetectedAt: new Date(T0 - 600_000).toISOString(),
+                lastDetectedAt: new Date(T0 - 120_000).toISOString(),
+                zScore: 5.5,
+              },
+            ],
+          }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(highFrpLowConfFirmsAuthoritativeQuiet.physicalState).toBe('observed-quiet');
+
+    const staleFirmsLowClusterRejected = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 7 * 3_600_000,
+            fireDetections: [],
+            pagination: { totalCount: 0 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 7 * 3_600_000 }),
+          'thermal:escalation:v1': hit({
+            fetchedAt: T0 - 60_000,
+            dataAvailable: true,
+            clusters: [
+              {
+                id: 'esc-low-stale-1',
+                status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_LOW',
+                maxFrp: 4,
+                totalFrp: 24,
+                centroid: { latitude: 35.69, longitude: 51.39 },
+                firstDetectedAt: new Date(T0 - 600_000).toISOString(),
+                lastDetectedAt: new Date(T0 - 120_000).toISOString(),
+                zScore: 5.5,
+              },
+            ],
+          }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(staleFirmsLowClusterRejected.physicalState).toBe('unavailable');
+    expect(staleFirmsLowClusterRejected.degraded).toBe(true);
+    const lowClusterThermalObs = staleFirmsLowClusterRejected.observations.find((o) => o.modality === 'thermal');
+    expect(lowClusterThermalObs?.state).toBe('unavailable');
+    expect(lowClusterThermalObs?.reasonCode).toBe('thermal_feed_stale');
+
+    const staleFirmsSub30ClusterRejected = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 7 * 3_600_000,
+            fireDetections: [],
+            pagination: { totalCount: 0 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 7 * 3_600_000 }),
+          'thermal:escalation:v1': hit({
+            fetchedAt: T0 - 60_000,
+            dataAvailable: true,
+            clusters: [
+              {
+                id: 'esc-med-lowfrp',
+                status: 'STATUS_SPIKE',
+                confidence: 'THERMAL_CONFIDENCE_MEDIUM',
+                maxFrp: 12,
+                totalFrp: 60,
+                centroid: { latitude: 35.69, longitude: 51.39 },
+                firstDetectedAt: new Date(T0 - 600_000).toISOString(),
+                lastDetectedAt: new Date(T0 - 120_000).toISOString(),
+                zScore: 5.5,
+              },
+            ],
+          }),
+        }),
+        sensorDeps: { adapters: { orbital: quietOrbitalAdapter } },
+      },
+    );
+    expect(staleFirmsSub30ClusterRejected.physicalState).toBe('unavailable');
+    expect(staleFirmsSub30ClusterRejected.degraded).toBe(true);
+    const sub30ThermalObs = staleFirmsSub30ClusterRejected.observations.find((o) => o.modality === 'thermal');
+    expect(sub30ThermalObs?.state).toBe('unavailable');
+    expect(sub30ThermalObs?.reasonCode).toBe('thermal_feed_stale');
   });
 });

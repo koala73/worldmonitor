@@ -102,11 +102,9 @@ const INFRA_OUTAGE_RE =
   /\b(internet|outage|outages|blackout|blackouts|telecom|telecommunications|fiber|fibre|submarine cable|undersea cable|bgp|connectivity|power outage|power grid|grid failure|grid outage)\b/i;
 const SEISMIC_EVENT_RE =
   /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
-const SEISMIC_MAGNITUDE_RE =
-  /\b(?:magnitude(?:\s*[-:]\s*|\s+)\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*-?\s*magnitude)\b/i;
 const SEISMIC_MW_SHORTHAND_RE = /\bMw(?:\s*[-:]\s*|\s*)[2-9]\.\d\b/;
 const KINETIC_STRONG_RE =
-  /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombing|bombed|bombardment|shelling|shelled|artillery|explosion|explosions|detonation|blast|blasts|torpedo|ballistic)\b/i;
+  /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombs?|bombed|bombing|bombardment|shelling|shelled|artillery|exploded|explodes?|exploding|explosion|explosions|explosives?|detonated|detonates?|detonating|detonation|detonations|warheads?|grenades?|mortars?|ieds?|blast|blasts|torpedo|ballistic)\b/i;
 const KINETIC_DRONE_RE =
   /\b(?:(?:attack|combat|kamikaze|one-way|armed|military|shahed|reconnaissance)\s+drones?|drones?\s+(?:strike|strikes|attack|attacks|swarm|hit|hits|struck|targeted|crashed|downed|shot|intercepted))\b/i;
 const KINETIC_QUALIFIED_ATTACK_RE =
@@ -158,7 +156,7 @@ export function classifyClaimCategory(claim: string): ClaimCategory {
   ) {
     return 'fire_industrial';
   }
-  if (SEISMIC_MAGNITUDE_RE.test(claim) || SEISMIC_MW_SHORTHAND_RE.test(claim)) {
+  if (SEISMIC_MW_SHORTHAND_RE.test(claim)) {
     return 'seismic_event';
   }
   return 'general';
