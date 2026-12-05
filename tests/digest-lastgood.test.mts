@@ -1374,6 +1374,25 @@ describe('durable last-good wiring (#7084)', () => {
     assert.ok(Date.now() - started < 2_000, 'the absolute deadline must bound every unresolved tail');
   });
 
+  // The revocation read starts at t=0 and is usually long settled when a slow
+  // build (a rare language on a cold isolate) finishes past the deadline.
+  // Answering "unreadable" then threw the built digest away and served empty.
+  it('a value that already settled is returned even when the deadline has passed', async () => {
+    const settled = Promise.resolve({ urls: new Set<string>(), readable: true });
+    await settled;
+    const result = await mod.__testing__.settleBeforeDeadline(
+      settled,
+      Date.now() - 1,
+      { urls: new Set<string>(), readable: false },
+    );
+    assert.equal(result.readable, true);
+    const pending = await mod.__testing__.settleBeforeDeadline(new Promise(() => {}), Date.now() - 1, 'unavailable');
+    assert.equal(pending, 'unavailable', 'a past deadline never waits on an unsettled read');
+    const failed = Promise.reject(new Error('read failed'));
+    await failed.catch(() => {});
+    assert.equal(await mod.__testing__.settleBeforeDeadline(failed, Date.now() - 1, 'unavailable'), 'unavailable');
+  });
+
   it('a completed build is not relabeled as failed when publication crosses the response deadline', async () => {
     reset();
     let slot = mod.__testing__.beginDigestAttempt('full', 'en', new Date(NOW).toISOString());
