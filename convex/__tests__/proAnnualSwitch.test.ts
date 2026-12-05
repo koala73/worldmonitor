@@ -910,12 +910,14 @@ describe("switch action", () => {
         next_billing_date: new Date(DURING + 365 * DAY_MS).toISOString(),
       };
       // Same-plan subscription.updated/active replay must preserve the live claim.
-      await t.run((ctx) => handleSubscriptionActive(ctx, { ...baseWebhook, product_id: PRO_MONTHLY }, DURING + 10));
+      const samePlanPayload = { ...baseWebhook, product_id: PRO_MONTHLY };
+      await t.run((ctx) => handleSubscriptionActive(ctx, samePlanPayload, DURING + 10, "wh_same_plan", samePlanPayload, "subscription.updated"));
       expect(await claims(t)).toHaveLength(1);
 
       // Active webhook landing first with the new plan clears the claim immediately.
       const proAnnualProductId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
-      await t.run((ctx) => handleSubscriptionActive(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      const newPlanPayload = { ...baseWebhook, product_id: proAnnualProductId };
+      await t.run((ctx) => handleSubscriptionActive(ctx, newPlanPayload, DURING + 20, "wh_plan_active", newPlanPayload, "subscription.updated"));
       expect(await claims(t)).toEqual([]);
 
       // If a later switch creates a new claim before the trailing plan_changed arrives
@@ -924,7 +926,7 @@ describe("switch action", () => {
         dodoSubscriptionId: "sub_pm_1",
         claimedAt: DURING + 25,
       }));
-      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, { ...baseWebhook, product_id: proAnnualProductId }, DURING + 20));
+      await t.run((ctx) => handleSubscriptionPlanChanged(ctx, newPlanPayload, DURING + 20));
       expect(await claims(t)).toHaveLength(1);
     });
   });
