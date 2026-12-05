@@ -460,6 +460,19 @@ describe("pass expiry reminder", () => {
     }
   });
 
+  test("a reminder that finishes sending after the account is deleted records nothing", async () => {
+    const t = await setup();
+    // Deletion started while Resend was still answering the send.
+    await t.run((ctx) => ctx.db.insert("accountDeletions", {
+      userId: USER_ID, userIdHash: "hash", source: "self", status: "pending", step: "external",
+      startedAt: Date.now(), updatedAt: Date.now(),
+    }));
+    await t.mutation(internal.payments.passEmails.recordPassReminderSent, {
+      userId: USER_ID, accessUntil: Date.now() + 30 * DAY_MS,
+    });
+    expect(await t.run((ctx) => ctx.db.query("passReminderSends").collect())).toHaveLength(0);
+  });
+
   test("refunding one of two stacked passes books a reminder for the new end", async () => {
     const t = await setup();
     const paidAt = Date.now();

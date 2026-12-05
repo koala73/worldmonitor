@@ -291,6 +291,9 @@ export const sendPassExpiryReminder = internalAction({
 export const recordPassReminderSent = internalMutation({
   args: { userId: v.string(), accessUntil: v.number() },
   handler: async (ctx, args) => {
+    // A deletion that began while Resend answered may already have cleared
+    // this table; a row written now would outlive the account.
+    if (await billingDeletionForUser(ctx, args.userId)) return;
     if (await reminderSentFor(ctx, args.userId, args.accessUntil)) return;
     await ctx.db.insert("passReminderSends", { ...args, sentAt: Date.now() });
   },
