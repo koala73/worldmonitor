@@ -980,7 +980,7 @@ test('customs-union and non-reporting economies make no request, and mirror-only
   countriesWithData = 197;
   await main();
   const reporterParams = comtradeUrls.map(h => new URL(h).searchParams);
-  for (const un of ['438', '492', '674', '412', '050', '583']) {
+  for (const un of ['438', '492', '674', '412', '050', '583', '760', '862']) {
     assert.ok(!reporterParams.some(p => p.get('reporterCode') === un), `no reporter request for ${un}`);
   }
   const bdMirror = reporterParams.filter(p => p.get('partnerCode') === '050');
@@ -1000,6 +1000,11 @@ test('customs-union and non-reporting economies make no request, and mirror-only
   assert.equal(meta.countryCoverage.BD.basis, 'partner_mirror');
   assert.equal(meta.countryCoverage.FM.state, 'mirror_observed');
   assert.equal(meta.countryCoverage.FM.basis, 'partner_mirror');
+  // #11659: SY and VE last filed HS data in 2010 and 2013 (getDa), so they are mirror-only too.
+  for (const iso2 of ['SY', 'VE']) {
+    assert.equal(meta.countryCoverage[iso2].state, 'mirror_observed', `${iso2} coverage`);
+    assert.equal(meta.countryCoverage[iso2].basis, 'partner_mirror', `${iso2} basis`);
+  }
 
   const sets = redisCommands.filter(c => c[0] === 'SET');
   assert.ok(!sets.some(c => c[1] === `${KEY_PREFIX}BD:v1`), 'mirror rows never reach the canonical key the scorers read');
