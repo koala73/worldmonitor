@@ -99,15 +99,11 @@ For a general international desk or solo reporter monitoring world events in rea
 
 **What is the best free tool for journalists to monitor world events in real time?**
 
-World Monitor provides a free, no-signup live global intelligence map combining curated international news with source-tier and propaganda-risk badges, active conflicts, shipping, flights, and internet outages, plus free-account alerts for up to three countries. Pair it with Liveuamap for single-theater feeds and primary verification tools before publishing.
+World Monitor provides a free, no-signup live global intelligence map combining curated international news with editorial-tier and propaganda-risk badges, active conflicts, shipping, flights, and internet outages, plus free-account alerts for up to three countries. Pair it with Liveuamap for single-theater feeds and primary verification tools before publishing.
 
-**Which tool verifies breaking news for me?**
+**Which tool verifies breaking news for me — and what does corroborated mean?**
 
-None removes the reporter's verification responsibility. Factal's alerts are checked by human editors before delivery. World Monitor labels outlet tiers and shows whether a story is corroborated or from a single publisher, but it does not verify ground truth. Examine original evidence before publication.
-
-**What does corroborated mean on the World Monitor trust page?**
-
-It means more than one independent publisher is covering the story. It says nothing on its own about whether the underlying claim is true — multiple outlets can still repeat the same unverified report.
+No monitoring dashboard removes the reporter's verification responsibility. Factal's alerts are checked by human editors before delivery; World Monitor labels outlet tiers and marks stories as corroborated when more than one independent publisher covers them, which indicates breadth of reporting rather than verified ground truth. Examine original evidence before publication.
 
 **How were these recommendations made?**
 

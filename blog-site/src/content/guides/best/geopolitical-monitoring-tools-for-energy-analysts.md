@@ -101,13 +101,9 @@ For live chokepoint monitoring, geopolitical-to-commodity correlation, and trans
 
 Traders typically combine a live geopolitical and chokepoint dashboard such as World Monitor (free core map; Pro $39.99/month for alerts, WM Analyst chat, and scenario modeling) with physical cargo/inventory trackers (Kpler, Kayrros) and market terminals (Bloomberg, TradingView) to separate headline risk premia from actual physical supply disruptions.
 
-**Does World Monitor estimate oil flow through every chokepoint?**
+**Does World Monitor estimate oil flow at every chokepoint, and does a red score prove a shortage?**
 
-No. It shows live transit counts at 13 chokepoints and measures 7 of them against an EIA flow baseline. For the other six, treat the transit count as a traffic indicator rather than a barrel-per-day flow estimate.
-
-**Does a high chokepoint disruption score prove an energy shortage?**
-
-No. It flags elevated risk conditions to investigate. Actual supply effects depend on alternate routes, spare pipeline capacity, inventories, and strategic reserve releases.
+World Monitor shows live transit counts at 13 chokepoints and measures 7 of them against an EIA flow baseline; for the other six, treat transits as a traffic indicator rather than a barrel-per-day flow estimate. A high disruption score flags elevated risk conditions to investigate rather than proving a physical shortage without checking alternate routes, inventories, and spare capacity.
 
 **How were these recommendations made?**
 
