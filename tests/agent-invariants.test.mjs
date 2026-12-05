@@ -45,9 +45,13 @@ describe('enforce-agent-invariants', () => {
   });
 
   describe('no-edge-node-http-zlib', () => {
-    it('flags node:http, node:https, node:zlib and bare forms in api/ and server/', () => {
+    it('flags imports, re-exports, and require calls for node:http/https/zlib and bare forms', () => {
       assert.equal(
         checkEdgeNodeImports('api/foo.ts', "import https from 'node:https';").length,
+        1,
+      );
+      assert.equal(
+        checkEdgeNodeImports('api/foo.ts', "export { request } from 'node:https';").length,
         1,
       );
       assert.equal(
@@ -120,11 +124,29 @@ describe('enforce-agent-invariants', () => {
       assert.equal(v.length, 4);
     });
 
-    it('accepts compliant sebuf proto definitions', () => {
+    it('does not let an unannotated time field borrow an adjacent field annotation', () => {
+      const adjacent = `
+        syntax = "proto3";
+        message Foo {
+          int64 created_at = 1;
+          int64 updated_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+        }
+      `;
+      const v = checkProtoConventions('proto/worldmonitor/foo/v1/foo.proto', adjacent, new Set());
+      assert.equal(v.length, 1);
+      assert.match(v[0].message, /created_at/);
+    });
+
+    it('accepts compliant sebuf proto definitions including multi-line options', () => {
       const ok = `
         syntax = "proto3";
         message Foo {
-          int64 fetched_at = 1 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+          int64 fetched_at = 1 [
+            (sebuf.http.field_examples) = {
+              values: ["1700000000000"]
+            },
+            (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER
+          ];
         }
         service FooService {
           rpc GetFoo(Foo) returns (Foo) {
@@ -137,61 +159,96 @@ describe('enforce-agent-invariants', () => {
   });
 
   describe('panel-layout-registration', () => {
-    it('flags concrete leaf Panel subclasses missing from panel-layout.ts', () => {
+    it('flags concrete leaf Panel subclasses missing executable wiring (including type-import-only or comments)', () => {
       const components = [
         { file: 'src/components/BasePanel.ts', code: 'export class BaseListPanel extends Panel {}' },
         { file: 'src/components/AlphaPanel.ts', code: 'export class AlphaPanel extends BaseListPanel {}' },
         { file: 'src/components/OrphanPanel.ts', code: 'export class OrphanPanel extends Panel {}' },
+        { file: 'src/components/CommentedPanel.ts', code: 'export class CommentedPanel extends Panel {}' },
       ];
-      const v = checkPanelRegistration(components, 'new AlphaPanel();');
-      assert.equal(v.length, 1);
-      assert.match(v[0].message, /OrphanPanel/);
+      const layout = `
+        import type { OrphanPanel } from '@/components/OrphanPanel';
+        // TODO: register CommentedPanel
+        const a = new AlphaPanel();
+      `;
+      const v = checkPanelRegistration(components, layout);
+      assert.equal(v.length, 2);
+      assert.deepEqual(
+        v.map((x) => x.message).sort(),
+        [
+          'Concrete Panel subclass "CommentedPanel" is not wired in src/app/panel-layout.ts (and register its id in src/config/panels.ts).',
+          'Concrete Panel subclass "OrphanPanel" is not wired in src/app/panel-layout.ts (and register its id in src/config/panels.ts).',
+        ],
+      );
     });
   });
 
   describe('seeder-runseed-and-meta', () => {
-    it('flags seeders that omit runSeed and seed-meta writes', () => {
+    it('flags seeders that only mention runSeed or seed-meta in comments or unused imports', () => {
       assert.equal(
-        checkSeederRunSeed('scripts/seed-new.mjs', 'console.log("no meta");', new Set()).length,
+        checkSeederRunSeed('scripts/seed-new.mjs', '// TODO: use runSeed and seed-meta:foo\nconsole.log("no meta");', new Set()).length,
+        1,
+      );
+      assert.equal(
+        checkSeederRunSeed('scripts/seed-new.mjs', "import { runSeed } from './_seed-utils.mjs';\nconsole.log('unused');", new Set()).length,
         1,
       );
       assert.equal(
         checkSeederRunSeed('scripts/seed-new.mjs', 'await runSeed("d", "r", "k", fn, { ttlSeconds: 900 });', new Set()).length,
         0,
       );
-    });
-  });
-
-  describe('seed-owned-redis-raw-read', () => {
-    it('flags getCachedJson on seed-owned keys when raw=true is omitted', () => {
-      const keys = extractSeedOwnedHealthKeys("const SEED_META = { foo: 'foo:bar:v1' };");
       assert.equal(
-        checkSeedOwnedRedisRawRead(
-          'server/worldmonitor/foo/v1/get-foo.ts',
-          "const KEY = 'foo:bar:v1'; await getCachedJson(KEY);",
-          keys,
-          new Set(),
-        ).length,
-        1,
-      );
-      assert.equal(
-        checkSeedOwnedRedisRawRead(
-          'server/worldmonitor/foo/v1/get-foo.ts',
-          "const KEY = 'foo:bar:v1'; await getCachedJson(KEY, true);",
-          keys,
-          new Set(),
-        ).length,
+        checkSeederRunSeed('scripts/seed-new.mjs', 'const k = `${PREFIX}seed-meta:foo:bar`;', new Set()).length,
         0,
       );
     });
   });
 
+  describe('seed-owned-redis-raw-read', () => {
+    it('preserves uppercase letters and dots in health keys and resolves lexical const scopes', () => {
+      const keys = extractSeedOwnedHealthKeys(`
+        const SEED_META = {
+          fred: 'economic:fred:v1:FEDFUNDS:0',
+          arxiv: 'research:arxiv:v1:cs.AI::50',
+        };
+      `);
+      assert.ok(keys.has('economic:fred:v1:FEDFUNDS:0'));
+      assert.ok(keys.has('research:arxiv:v1:cs.AI::50'));
+
+      // Sibling functions with same variable name `KEY` must not cross-contaminate
+      const scoped = `
+        async function readAppKey() {
+          const KEY = 'app:ephemeral:v1';
+          return getCachedJson(KEY);
+        }
+        async function readSeedKey() {
+          const KEY = 'economic:fred:v1:FEDFUNDS:0';
+          return getCachedJson(KEY, true);
+        }
+      `;
+      assert.equal(
+        checkSeedOwnedRedisRawRead('server/worldmonitor/foo/v1/get-foo.ts', scoped, keys, new Set()).length,
+        0,
+      );
+
+      assert.equal(
+        checkSeedOwnedRedisRawRead(
+          'server/worldmonitor/foo/v1/get-foo.ts',
+          "const KEY = 'research:arxiv:v1:cs.AI::50'; await getCachedJson(KEY);",
+          keys,
+          new Set(),
+        ).length,
+        1,
+      );
+    });
+  });
+
   describe('server-fetch-user-agent', () => {
-    it('flags external server/seeder fetch() without User-Agent and allows compliant or Redis calls', () => {
+    it('flags headerless 1-arg fetch, missing headers, /get/ external paths, and new calls in partially-allowlisted files', () => {
       assert.equal(
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
-          "await fetch('https://example.org/data', { signal: AbortSignal.timeout(5000) });",
+          "await fetch('https://example.org/data');",
           new Set(),
         ).length,
         1,
@@ -199,7 +256,7 @@ describe('enforce-agent-invariants', () => {
       assert.equal(
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
-          "await fetch('https://example.org/data', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });",
+          "await fetch('https://example.org/get/data', { signal: AbortSignal.timeout(5000) });",
           new Set(),
         ).length,
         1,
@@ -212,10 +269,38 @@ describe('enforce-agent-invariants', () => {
         ).length,
         1,
       );
+      // Per-call allowlist exempts only the listed target, not a new call in the same file
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-aviation.mjs',
+          "await fetch(url, { signal }); await fetch('https://new.example.org/x', { signal });",
+          new Set(['scripts/seed-aviation.mjs::url']),
+        ).length,
+        1,
+      );
+    });
+
+    it('allows explicit User-Agent, shorthand { headers }, forwarding spreads, and Redis/Convex targets', () => {
       assert.equal(
         checkServerFetchUserAgent(
           'scripts/seed-demo.mjs',
           "await fetch('https://example.org/data', { headers: { 'User-Agent': 'worldmonitor/1.0' }, signal: AbortSignal.timeout(5000) });",
+          new Set(),
+        ).length,
+        0,
+      );
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          'const headers = { "User-Agent": "wm/1.0" }; await fetch(url, { headers, signal });',
+          new Set(),
+        ).length,
+        0,
+      );
+      assert.equal(
+        checkServerFetchUserAgent(
+          'scripts/seed-demo.mjs',
+          'const fwd = (...args) => globalThis.fetch(...args);',
           new Set(),
         ).length,
         0,
@@ -244,7 +329,7 @@ describe('enforce-agent-invariants', () => {
     });
   });
 
-  it('passes cleanly on the current repository', () => {
-    assert.deepEqual(runAllChecks(), []);
+  it('passes cleanly on the current repository (isolated from parallel bundle-runner fixtures)', () => {
+    assert.deepEqual(runAllChecks(undefined, { includeStrayBundleFixtures: false }), []);
   });
 });

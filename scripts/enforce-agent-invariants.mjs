@@ -10,7 +10,7 @@
  *   3. no-custom-env-or-home-literal — Bans direct .env file parsers outside canonical loaders and hardcoded /Users/ or /home/ literals.
  *   4. proto-sebuf-conventions       — Bans google.protobuf.Timestamp, requires sebuf.http.config on RPCs, and ratchets int64 time fields to INT64_ENCODING_NUMBER.
  *   5. panel-layout-registration     — Requires every leaf concrete Panel subclass in src/components/ to be wired into src/app/panel-layout.ts.
- *   6. seeder-runseed-and-meta       — Requires scripts/seed-*.mjs seeders to use runSeed (or canonical seeder wrapper / writeSeedMeta).
+ *   6. seeder-runseed-and-meta       — Requires scripts/seed-*.mjs seeders to invoke runSeed (or canonical seeder wrapper / writeSeedMeta).
  *   7. seed-owned-redis-raw-read     — Requires getCachedJson(key, true) in server/worldmonitor/ when reading known seed-owned keys from api/health.js.
  *   8. server-fetch-user-agent       — Requires User-Agent headers on external fetch()/fetchFn() calls in scripts/seed-*.mjs and server/worldmonitor/.
  *   9. no-stray-bundle-fixtures      — Flags leftover scripts/fixtures/_bundle-fixture-*.mjs test-run artifacts so interrupted runs never pollute diffs.
@@ -59,12 +59,24 @@ const LEGACY_PROTO_INT64_ALLOWLIST = new Set([
   'proto/worldmonitor/supply_chain/v1/get_chokepoint_history.proto:fetched_at',
 ]);
 
-// Legacy non-standard seeders exempt from runSeed/writeSeedMeta requirement.
+// Legacy non-standard seeders and shared option helpers exempt from direct runSeed/writeSeedMeta requirement.
 const LEGACY_SEEDER_META_ALLOWLIST = new Set([
   'scripts/seed-gta-update.mjs',
   'scripts/seed-infra.mjs',
   'scripts/seed-iran-events.mjs',
   'scripts/seed-military-maritime-news.mjs',
+  'scripts/seed-yield-curves-shared.mjs',
+]);
+
+const CANONICAL_SEEDER_HELPERS = new Set([
+  'runSeed',
+  'runFredSeed',
+  'runBisSeed',
+  'runFoodPriceSource',
+  'runBundle',
+  'writeSeedMeta',
+  'writeFreshnessMetadata',
+  'writeExtraKeyWithMetaAtomically',
 ]);
 
 // Grandfathered server/worldmonitor getCachedJson() calls matching health keys without raw=true.
@@ -78,32 +90,18 @@ const LEGACY_RAW_READ_ALLOWLIST = new Set([
 ]);
 
 // Grandfathered external fetch() calls in seeders / server handlers without an inline User-Agent header.
-// Keyed by file path + target expression so line shifts do not cause false positives, while new calls fail.
+// Keyed per call site by "<file>::<target-expression>" so new calls in these files are still enforced.
 const LEGACY_MISSING_UA_ALLOWLIST = new Set([
-  'scripts/seed-aviation.mjs',
-  'scripts/seed-cross-source-signals.mjs',
-  'scripts/seed-crypto-quotes.mjs',
-  'scripts/seed-crypto-sectors.mjs',
-  'scripts/seed-cve-reference.mjs',
-  'scripts/seed-eia-petroleum.mjs',
-  'scripts/seed-fear-greed.mjs',
-  'scripts/seed-forecasts.mjs',
-  'scripts/seed-gas-storage-countries.mjs',
-  'scripts/seed-gie-gas-storage.mjs',
-  'scripts/seed-global-tenders.mjs',
-  'scripts/seed-insights.mjs',
-  'scripts/seed-internet-outages.mjs',
-  'scripts/seed-military-bases.mjs',
-  'scripts/seed-military-cii.mjs',
-  'scripts/seed-regulatory-actions.mjs',
-  'scripts/seed-resilience-scores.mjs',
-  'scripts/seed-ucdp-events.mjs',
-  'scripts/seed-webcams.mjs',
-  'server/worldmonitor/economic/v1/_fetch-with-timeout.ts',
-  'server/worldmonitor/infrastructure/v1/list-service-statuses.ts',
-  'server/worldmonitor/leads/v1/register-interest.ts',
-  'server/worldmonitor/market/v1/_shared.ts',
-  'server/worldmonitor/news/v1/list-feed-digest.ts',
+  'scripts/seed-aviation.mjs::url',
+  'scripts/seed-cross-source-signals.mjs::url',
+  'scripts/seed-eia-petroleum.mjs::url',
+  'scripts/seed-forecasts.mjs::AXIOM_WM_API_USAGE_INGEST_URL',
+  'scripts/seed-forecasts.mjs::url',
+  'scripts/seed-jodi-oil.mjs::url',
+  'scripts/seed-military-bases.mjs::r2Url',
+  'scripts/seed-military-cii.mjs::url',
+  'scripts/seed-webcams.mjs::url',
+  "server/worldmonitor/leads/v1/register-interest.ts::'https://api.resend.com/emails'",
 ]);
 
 const BANNED_EDGE_NODE_MODULES = new Set([
@@ -113,6 +111,11 @@ const BANNED_EDGE_NODE_MODULES = new Set([
   'http',
   'https',
   'zlib',
+]);
+
+const HEADER_MOUNTED_PANELS = new Set([
+  // Lazily mounted by src/app/event-handlers.ts (header status popover), not panel-layout.ts.
+  'StatusPanel',
 ]);
 
 const CODE_EXT_RE = /\.[cm]?[jt]sx?$/;
@@ -171,7 +174,11 @@ export function checkEdgeNodeImports(file, code) {
 
   function visit(node) {
     let spec = null;
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+      && node.moduleSpecifier
+      && ts.isStringLiteral(node.moduleSpecifier)
+    ) {
       spec = node.moduleSpecifier.text;
     } else if (
       ts.isCallExpression(node)
@@ -235,55 +242,55 @@ export function checkEnvParsersAndAbsHome(file, code) {
   return violations;
 }
 
+function stripProtoCommentsPreserveNewlines(content) {
+  return content
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
+}
+
 export function checkProtoConventions(file, content, allowlist = LEGACY_PROTO_INT64_ALLOWLIST) {
   const violations = [];
-  const lines = content.split('\n');
+  const cleaned = stripProtoCommentsPreserveNewlines(content);
+  const lineAt = (offset) => content.slice(0, offset).split('\n').length;
 
-  lines.forEach((rawLine, idx) => {
-    const lineNo = idx + 1;
-    const stripped = rawLine.replace(/\/\/.*$/, '');
-    if (
-      stripped.includes('google.protobuf.Timestamp')
-      || stripped.includes('google/protobuf/timestamp.proto')
-    ) {
-      violations.push({
-        rule: 'proto-sebuf-conventions',
-        file,
-        line: lineNo,
-        message: 'Do not use google.protobuf.Timestamp — use int64 Unix epoch milliseconds with [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER].',
-      });
-    }
+  // Ban google.protobuf.Timestamp imports and field types
+  for (const m of cleaned.matchAll(/\bgoogle\.protobuf\.Timestamp\b|google\/protobuf\/timestamp\.proto/g)) {
+    violations.push({
+      rule: 'proto-sebuf-conventions',
+      file,
+      line: lineAt(m.index),
+      message: 'Do not use google.protobuf.Timestamp — use int64 Unix epoch milliseconds with [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER].',
+    });
+  }
 
-    const int64Match = stripped.match(/\bint64\s+(\w*(?:_at|_ms|timestamp|time))\s*=\s*\d+/);
-    if (int64Match) {
-      const fieldName = int64Match[1];
-      const windowText = lines.slice(idx, Math.min(lines.length, idx + 3)).join(' ');
-      if (!windowText.includes('INT64_ENCODING_NUMBER')) {
-        const key = `${file}:${fieldName}`;
-        if (!allowlist.has(key)) {
-          violations.push({
-            rule: 'proto-sebuf-conventions',
-            file,
-            line: lineNo,
-            message: `int64 time field "${fieldName}" must declare [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER].`,
-          });
-        }
+  // Inspect each int64 time field strictly through its own terminating semicolon
+  const int64FieldRe = /\bint64\s+(\w*(?:_at|_ms|timestamp|time))\s*=\s*\d+([^;]*);/g;
+  for (const m of cleaned.matchAll(int64FieldRe)) {
+    const fieldName = m[1];
+    const optionsSegment = m[2] ?? '';
+    if (!optionsSegment.includes('INT64_ENCODING_NUMBER')) {
+      const key = `${file}:${fieldName}`;
+      if (!allowlist.has(key)) {
+        violations.push({
+          rule: 'proto-sebuf-conventions',
+          file,
+          line: lineAt(m.index),
+          message: `int64 time field "${fieldName}" must declare [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER].`,
+        });
       }
     }
-  });
+  }
 
   // Check every rpc declaration has option (sebuf.http.config)
-  const noLineComments = content.replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
   const rpcRe = /\brpc\s+(\w+)\s*\([^)]*\)\s*returns\s*\([^)]*\)\s*(\{[^}]*\}|;)/g;
-  for (const m of noLineComments.matchAll(rpcRe)) {
+  for (const m of cleaned.matchAll(rpcRe)) {
     const rpcName = m[1];
     const body = m[2];
     if (!body.includes('sebuf.http.config')) {
-      const lineNo = content.slice(0, m.index).split('\n').length;
       violations.push({
         rule: 'proto-sebuf-conventions',
         file,
-        line: lineNo,
+        line: lineAt(m.index),
         message: `RPC "${rpcName}" is missing option (sebuf.http.config) = { path: "...", method: ... }.`,
       });
     }
@@ -292,10 +299,29 @@ export function checkProtoConventions(file, content, allowlist = LEGACY_PROTO_IN
   return violations;
 }
 
-const HEADER_MOUNTED_PANELS = new Set([
-  // Lazily mounted by src/app/event-handlers.ts (header status popover), not panel-layout.ts.
-  'StatusPanel',
-]);
+function collectExecutablePanelRefs(panelLayoutSource) {
+  const sf = ts.createSourceFile('src/app/panel-layout.ts', panelLayoutSource, ts.ScriptTarget.Latest, true);
+  const refs = new Set();
+
+  function visit(node) {
+    if (
+      ts.isImportDeclaration(node)
+      || ts.isTypeNode(node)
+      || ts.isTypeAliasDeclaration(node)
+      || ts.isInterfaceDeclaration(node)
+    ) {
+      return;
+    }
+    if (ts.isIdentifier(node)) {
+      refs.add(node.text);
+    } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      refs.add(node.text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return refs;
+}
 
 export function checkPanelRegistration(componentFiles, panelLayoutSource) {
   const violations = [];
@@ -327,11 +353,12 @@ export function checkPanelRegistration(componentFiles, panelLayoutSource) {
     visit(sf);
   }
 
+  const executableRefs = collectExecutablePanelRefs(panelLayoutSource);
+
   for (const panel of declaredPanels) {
     // Intermediate base classes (like TokenListPanel) are extended by concrete panels.
     if (extendedBaseNames.has(panel.name) || HEADER_MOUNTED_PANELS.has(panel.name)) continue;
-    const refRe = new RegExp(`\\b${panel.name}\\b`);
-    if (!refRe.test(panelLayoutSource)) {
+    if (!executableRefs.has(panel.name)) {
       violations.push({
         rule: 'panel-layout-registration',
         file: panel.file,
@@ -346,20 +373,91 @@ export function checkPanelRegistration(componentFiles, panelLayoutSource) {
 
 export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_ALLOWLIST) {
   if (allowlist.has(file)) return [];
-  const hasCanonical = /\b(?:runSeed|runFredSeed|runBisSeed|runFoodPriceSource|runBundle|writeSeedMeta|writeFreshnessMetadata|writeExtraKeyWithMetaAtomically)\b/.test(code)
-    || /seed-meta:/.test(code);
-  if (hasCanonical) return [];
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const helperNames = new Set(CANONICAL_SEEDER_HELPERS);
+  let hasCanonicalOperation = false;
+
+  // Track aliases such as `runSeedImpl = runSeed` in default params or const declarations.
+  function collectAliases(node) {
+    if (
+      (ts.isParameter(node) || ts.isVariableDeclaration(node))
+      && ts.isIdentifier(node.name)
+      && node.initializer
+      && ts.isIdentifier(node.initializer)
+      && helperNames.has(node.initializer.text)
+    ) {
+      helperNames.add(node.name.text);
+    }
+    ts.forEachChild(node, collectAliases);
+  }
+  collectAliases(sf);
+
+  function visit(node) {
+    if (hasCanonicalOperation) return;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression;
+      const calleeName = ts.isIdentifier(expr)
+        ? expr.text
+        : ts.isPropertyAccessExpression(expr)
+          ? expr.name.text
+          : null;
+      if (calleeName && helperNames.has(calleeName)) {
+        hasCanonicalOperation = true;
+        return;
+      }
+    }
+
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      if (node.text.includes('seed-meta:')) {
+        hasCanonicalOperation = true;
+        return;
+      }
+    } else if (ts.isTemplateExpression(node)) {
+      const parts = [node.head.text, ...node.templateSpans.map((s) => s.literal.text)];
+      if (parts.some((p) => p.includes('seed-meta:'))) {
+        hasCanonicalOperation = true;
+        return;
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+
+  if (hasCanonicalOperation) return [];
   return [{
     rule: 'seeder-runseed-and-meta',
     file,
     line: 1,
-    message: 'Seeder must use runSeed(...) from scripts/_seed-utils.mjs (or writeSeedMeta) so seed-meta:<key> is written and monitored.',
+    message: 'Seeder must invoke runSeed(...) from scripts/_seed-utils.mjs (or writeSeedMeta / seed-meta:<key>) so freshness is monitored.',
   }];
 }
 
 export function extractSeedOwnedHealthKeys(healthSource) {
-  return new Set(
-    [...healthSource.matchAll(/['"]([a-z0-9_-]+:[a-z0-9_:-]+)['"]/g)].map((m) => m[1]),
+  const sf = ts.createSourceFile('api/health.js', healthSource, ts.ScriptTarget.Latest, true);
+  const keys = new Set();
+  const keyRe = /^[A-Za-z0-9_.-]+:[A-Za-z0-9_.:-]+$/;
+
+  function visit(node) {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      if (keyRe.test(node.text) && !/^https?:/i.test(node.text)) {
+        keys.add(node.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return keys;
+}
+
+function isScopeBoundary(node) {
+  return (
+    ts.isSourceFile(node)
+    || ts.isBlock(node)
+    || ts.isFunctionLike(node)
+    || ts.isModuleBlock(node)
   );
 }
 
@@ -371,30 +469,51 @@ export function checkSeedOwnedRedisRawRead(
 ) {
   const violations = [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
-  const constStrings = new Map();
+  const scopeStack = [];
 
-  function collectConsts(node) {
-    if (
-      ts.isVariableDeclaration(node)
-      && ts.isIdentifier(node.name)
-      && node.initializer
-      && (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer))
-    ) {
-      constStrings.set(node.name.text, node.initializer.text);
+  function resolveLexicalConst(name) {
+    for (let i = scopeStack.length - 1; i >= 0; i--) {
+      if (scopeStack[i].has(name)) return scopeStack[i].get(name);
     }
-    ts.forEachChild(node, collectConsts);
+    return undefined;
   }
-  collectConsts(sf);
+
+  function collectDirectScopeConsts(container) {
+    const scope = new Map();
+    const statements = container.statements ?? [];
+    for (const stmt of statements) {
+      if (!ts.isVariableStatement(stmt)) continue;
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name)) continue;
+        if (
+          decl.initializer
+          && (ts.isStringLiteral(decl.initializer) || ts.isNoSubstitutionTemplateLiteral(decl.initializer))
+        ) {
+          scope.set(decl.name.text, decl.initializer.text);
+        } else {
+          // Shadow outer constant when redeclared with a non-literal value.
+          scope.set(decl.name.text, null);
+        }
+      }
+    }
+    return scope;
+  }
 
   function visit(node) {
+    const pushed = isScopeBoundary(node);
+    if (pushed) {
+      scopeStack.push(collectDirectScopeConsts(node));
+    }
+
     if (ts.isCallExpression(node) && node.expression.getText(sf) === 'getCachedJson') {
       const arg0 = node.arguments[0];
       const arg1 = node.arguments[1];
       let resolvedKey = null;
       if (arg0 && (ts.isStringLiteral(arg0) || ts.isNoSubstitutionTemplateLiteral(arg0))) {
         resolvedKey = arg0.text;
-      } else if (arg0 && ts.isIdentifier(arg0) && constStrings.has(arg0.text)) {
-        resolvedKey = constStrings.get(arg0.text);
+      } else if (arg0 && ts.isIdentifier(arg0)) {
+        const val = resolveLexicalConst(arg0.text);
+        if (typeof val === 'string') resolvedKey = val;
       }
       const isRawTrue = arg1 && arg1.getText(sf) === 'true';
       if (resolvedKey && seedOwnedKeys.has(resolvedKey) && !isRawTrue) {
@@ -408,10 +527,37 @@ export function checkSeedOwnedRedisRawRead(
         }
       }
     }
+
     ts.forEachChild(node, visit);
+
+    if (pushed) {
+      scopeStack.pop();
+    }
   }
   visit(sf);
   return violations;
+}
+
+function isInternalRedisOrConvexTarget(arg0, sf) {
+  if (!arg0) return false;
+  const text = arg0.getText(sf);
+  if (/(?:redis|upstash|convex)/i.test(text)) return true;
+  // Exempt Upstash REST templates like `${url}/pipeline`, `${url}/get/${k}`, `${url}/lrange/...`
+  // without exempting plain external URLs such as 'https://example.org/get/data'.
+  if (ts.isTemplateExpression(arg0)) {
+    const head = arg0.head.text;
+    const firstSpan = arg0.templateSpans[0];
+    const spanExpr = firstSpan?.expression.getText(sf) ?? '';
+    const afterFirst = firstSpan?.literal.text ?? '';
+    if (
+      head === ''
+      && /^(?:url|baseUrl|redisUrl|creds\.url|upstashUrl|endpoint)$/i.test(spanExpr)
+      && /^\/(?:pipeline|get|getdel|set|scan|lrange|strlen)(?:\/|$)/.test(afterFirst)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function checkServerFetchUserAgent(
@@ -419,7 +565,6 @@ export function checkServerFetchUserAgent(
   code,
   allowlist = LEGACY_MISSING_UA_ALLOWLIST,
 ) {
-  if (allowlist.has(file)) return [];
   const violations = [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
 
@@ -428,36 +573,52 @@ export function checkServerFetchUserAgent(
       ts.isCallExpression(node)
       && /^(?:(?:globalThis\.)?fetch|fetchFn|fetchImpl|fetcher)$/.test(node.expression.getText(sf))
     ) {
-      const target = node.arguments[0]?.getText(sf) ?? '';
-      if (/redis|upstash|\/pipeline|\/get\/|\/getdel\/|\/set\/|\/scan\/|\/lrange\/|\/strlen\/|convex/i.test(target)) {
-        return;
-      }
-      const opt = node.arguments[1];
-      if (opt && ts.isObjectLiteralExpression(opt)) {
-        const hasOptSpread = opt.properties.some(ts.isSpreadAssignment);
-        if (hasOptSpread) return;
-        const hdrProp = opt.properties.find(
-          (p) => ts.isPropertyAssignment(p) && p.name.getText(sf).replace(/['"]/g, '') === 'headers',
-        );
-        if (!hdrProp) {
-          violations.push({
-            rule: 'server-fetch-user-agent',
-            file,
-            line: lineOf(sf, node),
-            message: 'Server/seeder fetch() call is missing headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
-          });
-        } else if (ts.isObjectLiteralExpression(hdrProp.initializer)) {
-          const hasHdrSpread = hdrProp.initializer.properties.some(ts.isSpreadAssignment);
-          const hasUa = hdrProp.initializer.properties.some(
-            (p) => ts.isPropertyAssignment(p) && /^['"]?user-agent['"]?$/i.test(p.name.getText(sf)),
-          );
-          if (!hasHdrSpread && !hasUa) {
-            violations.push({
-              rule: 'server-fetch-user-agent',
-              file,
-              line: lineOf(sf, node),
-              message: 'Server/seeder fetch() headers omit "User-Agent" — include a descriptive User-Agent (e.g. CHROME_UA).',
-            });
+      // Forwarding wrappers such as `(...args) => globalThis.fetch(...args)` pass caller headers through.
+      if (!node.arguments.some(ts.isSpreadElement)) {
+        const arg0 = node.arguments[0];
+        if (!isInternalRedisOrConvexTarget(arg0, sf)) {
+          const target = (arg0?.getText(sf) ?? '').replace(/\s+/g, ' ');
+          const callKey = `${file}::${target}`;
+          if (!allowlist.has(callKey)) {
+            const opt = node.arguments[1];
+            if (!opt) {
+              violations.push({
+                rule: 'server-fetch-user-agent',
+                file,
+                line: lineOf(sf, node),
+                message: 'Server/seeder fetch() call omits options and headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
+              });
+            } else if (ts.isObjectLiteralExpression(opt)) {
+              const hasOptSpread = opt.properties.some(ts.isSpreadAssignment);
+              if (!hasOptSpread) {
+                const hdrProp = opt.properties.find(
+                  (p) =>
+                    (ts.isPropertyAssignment(p) && p.name.getText(sf).replace(/['"]/g, '') === 'headers')
+                    || (ts.isShorthandPropertyAssignment(p) && p.name.text === 'headers'),
+                );
+                if (!hdrProp) {
+                  violations.push({
+                    rule: 'server-fetch-user-agent',
+                    file,
+                    line: lineOf(sf, node),
+                    message: 'Server/seeder fetch() call is missing headers["User-Agent"] — include a descriptive User-Agent (e.g. CHROME_UA).',
+                  });
+                } else if (ts.isPropertyAssignment(hdrProp) && ts.isObjectLiteralExpression(hdrProp.initializer)) {
+                  const hasHdrSpread = hdrProp.initializer.properties.some(ts.isSpreadAssignment);
+                  const hasUa = hdrProp.initializer.properties.some(
+                    (p) => ts.isPropertyAssignment(p) && /^['"]?user-agent['"]?$/i.test(p.name.getText(sf)),
+                  );
+                  if (!hasHdrSpread && !hasUa) {
+                    violations.push({
+                      rule: 'server-fetch-user-agent',
+                      file,
+                      line: lineOf(sf, node),
+                      message: 'Server/seeder fetch() headers omit "User-Agent" — include a descriptive User-Agent (e.g. CHROME_UA).',
+                    });
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -483,10 +644,12 @@ export function checkNoStrayBundleFixtures(files) {
   return violations;
 }
 
-export function runAllChecks(root = REPO_ROOT) {
+export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = true } = {}) {
   const files = listRepoFiles(root);
   const violations = [];
-  violations.push(...checkNoStrayBundleFixtures(files));
+  if (includeStrayBundleFixtures) {
+    violations.push(...checkNoStrayBundleFixtures(files));
+  }
 
   const healthPath = path.join(root, 'api/health.js');
   const seedOwnedKeys = existsSync(healthPath)
