@@ -103,7 +103,7 @@ const INFRA_OUTAGE_RE =
 const SEISMIC_EVENT_RE =
   /\b(earthquake|earthquakes|quake|quakes|seismic|seismicity|tremor|tremors|aftershock|aftershocks|foreshock|tsunami)\b/i;
 const SEISMIC_MAGNITUDE_RE =
-  /\b(?:magnitude(?:\s*[-:]\s*|\s+)\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*-?\s*magnitude|mw(?:\s*[-:]\s*|\s*)[2-9]\.\d)\b/i;
+  /\b(?:magnitude(?:\s*[-:]\s*|\s+)\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*-?\s*magnitude)\b/i;
 const KINETIC_STRONG_RE =
   /\b(airstrike|airstrikes|air\s+strike|air\s+strikes|missile|missiles|rockets?|bombing|bombed|bombardment|shelling|shelled|artillery|explosion|explosions|detonation|blast|blasts|torpedo|ballistic)\b/i;
 const KINETIC_DRONE_RE =

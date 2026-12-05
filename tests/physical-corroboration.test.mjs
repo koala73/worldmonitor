@@ -720,6 +720,7 @@ describe('Hardened classification and category corroboration gates', () => {
     assert.equal(classifyClaimCategory('Firmware vM1.0 release notes published'), 'general');
     assert.equal(classifyClaimCategory('Firmware M6.2 release notes published'), 'general');
     assert.equal(classifyClaimCategory('MW 5 turbine capacity test in Munich'), 'general');
+    assert.equal(classifyClaimCategory('MW 5.2 turbine capacity test in Munich'), 'general');
 
     assert.equal(classifyClaimCategory('Missile strike hits fuel depot near Bandar Abbas'), 'kinetic_strike');
     assert.equal(classifyClaimCategory('Refinery fire reported at Abadan'), 'fire_industrial');

@@ -9,8 +9,10 @@ import type { CacheReadResult } from '../_shared/redis';
 import { drainResponseHeaders } from '../_shared/response-headers';
 import {
   classifyClaimCategory,
+  detectExplicitAirspaceClosureClaim,
   detectPowerGridClaim,
   extractCandidatePlacePhrase,
+  extractClaimedMagnitude,
   resolveClaimSpacetime,
 } from '../worldmonitor/news/v1/_claim-spacetime';
 import { FIRMS_MONITORED_BBOXES, queryPhysicalSensors } from '../worldmonitor/news/v1/_physical-sensors';
@@ -3356,7 +3358,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(unavailableClusterIgnored.physicalState).toBe('unavailable');
 
-    // 5. Core-window quiet summary never claims uncovered hours of a wider claimed window
+    // 5. Explicitly timestamped past claim fails closed to blind when 24h claimed window exceeds feed retention
     const anchor3hAgo = T0 - 3 * 3_600_000;
     const coreOnlyQuietRes = await runVerifyClaimPhysical(
       { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, claimedAtMs: anchor3hAgo, mediaUrls: [] },
@@ -3370,9 +3372,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         }),
       },
     );
-    expect(coreOnlyQuietRes.physicalState).toBe('observed-quiet');
-    expect(coreOnlyQuietRes.observations[0]?.summary).toContain('core event window');
-    expect(coreOnlyQuietRes.observations[0]?.observedAtMs).toBeLessThanOrEqual(anchor3hAgo + 2 * 3_600_000);
+    expect(coreOnlyQuietRes.physicalState).toBe('sensors-blind');
+    expect(coreOnlyQuietRes.observations[0]?.reasonCode).toBe('thermal_partial_window_coverage');
 
     // 6. Explicit closure claim rejects severe weather delay without closure/ground-stop, while delay claim still corroborates
     const closureWithThunderstorm = await runVerifyClaimPhysical(
@@ -3610,9 +3611,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(futureThermalMatch.physicalState).toBe('sensors-blind');
     expect(futureThermalMatch.observations[0]?.reasonCode).toBe('future_window_not_yet_observed');
 
-    // - Older escalation feed that does not reach coreEnd prevents false quiet claim across both thermal feeds
+    // - Older escalation feed that does not reach live coreEnd prevents false quiet claim across both thermal feeds
     const staleEscCoreRes = await runVerifyClaimPhysical(
-      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, claimedAtMs: anchor3hAgo, mediaUrls: [] },
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
       {
         nowMs: T0,
         readCache: makeCacheReader({
@@ -3625,6 +3626,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(staleEscCoreRes.physicalState).toBe('sensors-blind');
     expect(staleEscCoreRes.observations[0]?.reasonCode).toBe('thermal_partial_window_coverage');
+    expect(staleEscCoreRes.observations[0]?.sourceKey).toBe('thermal:escalation:v1');
 
     // - Maritime land target near chokepoint returns blind even with active security navwarning + stale UKMTO incident ignored
     const bandarAbbasLandSt = {
@@ -3697,5 +3699,236 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(staleUkmtoIncidentIgnored.physicalState).toBe('unavailable');
     expect(staleUkmtoIncidentIgnored.observations[0]?.reasonCode).toBe('maritime_snapshot_stale');
+
+    // 10. Third review round invariants:
+    // - "M: 4.3 earthquake" parses colon separator and fails closed below M4.5 floor; "M: 5.2 earthquake" corroborates
+    expect(extractClaimedMagnitude('M: 4.3 earthquake near Tehran', 'seismic_event')).toBe(4.3);
+    expect(extractClaimedMagnitude('M: 5.2 earthquake near Tehran', 'seismic_event')).toBe(5.2);
+    const mColon43DespiteM52 = await runVerifyClaimPhysical(
+      { claim: 'M: 4.3 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-colon-m52', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(mColon43DespiteM52.physicalState).toBe('sensors-blind');
+    expect(mColon43DespiteM52.observations[0]?.reasonCode).toBe('seismic_below_catalog_magnitude_floor');
+
+    const mColon52Matches = await runVerifyClaimPhysical(
+      { claim: 'M: 5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-colon-m52', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(mColon52Matches.physicalState).toBe('sensor-corroborated');
+
+    // - "Electricity outage disrupts internet in Tehran" is power-grid blind under BGP outage, while "Internet outage across Tehran" still corroborates
+    expect(detectPowerGridClaim('Electricity outage disrupts internet in Tehran')).toBe(true);
+    expect(detectPowerGridClaim('Internet outage across Tehran')).toBe(false);
+    const electricityOutageBlind = await runVerifyClaimPhysical(
+      { claim: 'Electricity outage disrupts internet in Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 60_000,
+            outages: [
+              { id: 'ir-bgp-3', title: 'Iran internet disruption', country: 'IR', outageType: 'NATIONWIDE', severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: T0 - 180_000 },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(electricityOutageBlind.physicalState).toBe('sensors-blind');
+    expect(electricityOutageBlind.observations[0]?.reasonCode).toBe('outage_power_grid_not_monitored');
+
+    const internetOutageMatches = await runVerifyClaimPhysical(
+      { claim: 'Internet outage across Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 60_000,
+            outages: [
+              { id: 'ir-bgp-3', title: 'Iran internet disruption', country: 'IR', outageType: 'NATIONWIDE', severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: T0 - 180_000 },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(internetOutageMatches.physicalState).toBe('sensor-corroborated');
+
+    // - Non-aviation road closure does not trigger explicit aviation closure requirement, while "NOTAM closes JFK runway" still does
+    expect(detectExplicitAirspaceClosureClaim('NOTAM reports flight delays at JFK after an access road closed', 'airspace_closure')).toBe(false);
+    expect(detectExplicitAirspaceClosureClaim('NOTAM closes JFK runway', 'airspace_closure')).toBe(true);
+    const roadClosureDelayRes = await runVerifyClaimPhysical(
+      { claim: 'NOTAM reports flight delays at JFK after an access road closed', lat: 40.6413, lon: -73.7781, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', updatedAt: T0 - 120_000, reason: 'Volume' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+        sensorDeps: {
+          loadNotams: async () => ({
+            data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+            unavailable: false,
+          }),
+        },
+      },
+    );
+    expect(roadClosureDelayRes.physicalState).toBe('sensor-corroborated');
+
+    // - Stale 7h-old bootstrap FIRMS hotspot cannot corroborate on canonical miss, while fresh escalation cluster still corroborates degraded
+    const staleBootstrapHotspotRejected = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 7 * 3_600_000,
+            fireDetections: [
+              { id: 'stale-boot-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 75, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 7 * 3_600_000 }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(staleBootstrapHotspotRejected.physicalState).toBe('unavailable');
+    expect(staleBootstrapHotspotRejected.observations[0]?.reasonCode).toBe('thermal_feed_stale');
+
+    const freshEscalationWithStaleFirms = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 7 * 3_600_000,
+            fireDetections: [
+              { id: 'stale-boot-2', location: { latitude: 35.69, longitude: 51.39 }, frp: 75, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 1 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 7 * 3_600_000 }),
+          'thermal:escalation:v1': hit({
+            fetchedAt: T0 - 60_000,
+            dataAvailable: true,
+            clusters: [
+              {
+                id: 'fresh-esc-1',
+                status: 'STATUS_SPIKE',
+                centroid: { latitude: 35.69, longitude: 51.39 },
+                firstDetectedAt: new Date(T0 - 600_000).toISOString(),
+                lastDetectedAt: new Date(T0 - 120_000).toISOString(),
+                zScore: 5.5,
+              },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(freshEscalationWithStaleFirms.physicalState).toBe('sensor-corroborated');
+    expect(freshEscalationWithStaleFirms.degraded).toBe(true);
+    expect(freshEscalationWithStaleFirms.observations[0]?.sourceKey).toBe('thermal:escalation:v1');
+
+    // - Stale 2h-old seismic catalog and stale 2h-old outage feed do not corroborate matching events
+    const staleSeismicCatalogRejected = await runVerifyClaimPhysical(
+      { claim: 'M5.2 earthquake near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'eq-stale', magnitude: 5.2, depthKm: 10, occurredAt: T0 - 120_000, place: 'Tehran', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+        }),
+      },
+    );
+    expect(staleSeismicCatalogRejected.physicalState).toBe('unavailable');
+    expect(staleSeismicCatalogRejected.observations[0]?.reasonCode).toBe('seismic_feed_stale');
+
+    const staleOutageRejected = await runVerifyClaimPhysical(
+      { claim: 'Internet outage across Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({
+            fetchedAt: T0 - 2 * 3_600_000,
+            outages: [
+              { id: 'ir-stale', title: 'Iran outage', country: 'IR', outageType: 'NATIONWIDE', severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: T0 - 120_000 },
+            ],
+          }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+        }),
+      },
+    );
+    expect(staleOutageRejected.physicalState).toBe('unavailable');
+    expect(staleOutageRejected.observations[0]?.reasonCode).toBe('outage_feed_stale');
+
+    // - UKMTO title header and scheduled gunnery exercise navwarnings do not corroborate maritime attacks, while real incident body still does
+    const ukmtoTitleAndExerciseIgnored = await runVerifyClaimPhysical(
+      { claim: 'Tanker attack in Strait of Hormuz', mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, stale: false, fetchedAt: T0 - 60_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-ukmto-dredge', issuedAt: T0 - 120_000, title: 'UKMTO WARNING 021-26', area: 'Strait of Hormuz', text: 'Temporary closure for routine dredging operations' },
+              { id: 'nw-gunnery', issuedAt: T0 - 120_000, title: 'NAVAREA IX', area: 'Strait of Hormuz', text: 'Scheduled naval gunnery live fire firing exercise' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(ukmtoTitleAndExerciseIgnored.physicalState).toBe('observed-quiet');
+
+    const realNavwarnBodyCorroborates = await runVerifyClaimPhysical(
+      { claim: 'Tanker attack in Strait of Hormuz', mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, stale: false, fetchedAt: T0 - 60_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-attack', issuedAt: T0 - 120_000, title: 'UKMTO WARNING 022-26', area: 'Strait of Hormuz', text: 'Vessel struck by missile attack in Strait of Hormuz' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(realNavwarnBodyCorroborates.physicalState).toBe('sensor-corroborated');
+    expect(realNavwarnBodyCorroborates.observations[0]?.reasonCode).toBe('maritime_navwarning_matched');
   });
 });

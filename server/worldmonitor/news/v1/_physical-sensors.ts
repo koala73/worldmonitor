@@ -189,7 +189,7 @@ const CANADA_WILDFIRE_ERROR_CODES = new Set([
   'CANADA_WILDFIRE_SOURCES_FAILED',
 ]);
 const NAVWARN_SECURITY_RE =
-  /\b(attack|attacked|missile|missiles|drone|drones|uav|usv|naval\s+mines?|sea\s+mines?|drifting\s+mines?|floating\s+mines?|mined|mine\s+danger|hostile|live\s+fire|gunnery|firing\s+exercise|weapons?\s+firing|piracy|pirate|hijack|hijacked|seized|seizure|boarded|explosion|struck|torpedo|suspicious\s+approach|armed\s+robbery|marad|ukmto|military\s+operations?|combat\s+operations?|war\s+risk)\b/i;
+  /\b(attack|attacked|attacking|missile|missiles|drone|drones|uav|usv|naval\s+mines?|sea\s+mines?|drifting\s+mines?|floating\s+mines?|mined|mine\s+danger|hostile|piracy|pirate|hijack|hijacked|seized|seizure|boarded|boarding|explosion|struck|torpedo|suspicious\s+approach|armed\s+robbery)\b/i;
 
 const CLOSURE_OR_STOP_ALERT_RE =
   /\b(closure|closed|ground\s+stop|runway\s+closed|airspace\s+closed|notam|tfr|suspended|halted|shutdown)\b/i;
@@ -343,6 +343,7 @@ function checkRollingWindowCoverage(
 
   if (
     coreStart < coverageStart ||
+    (hasExplicitClaimedAt && spacetime.windowStartMs < coverageStart) ||
     (hasExplicitClaimedAt && fetchedAt < anchorMs) ||
     (coreEnd <= nowMs && fetchedAt < coreEnd) ||
     (coreEnd > nowMs && fetchedAt < nowMs - maxLiveLagMs)
@@ -656,7 +657,17 @@ async function queryThermalAdapter(
     (firesData?._firmsState !== undefined && firesData._firmsState !== 'ok') ||
     (typeof firesData?._firmsFailedCalls === 'number' && firesData._firmsFailedCalls > 0) ||
     nonCanadaDegraded;
-  const thermalSourceDegraded = partialFirms || firesRead.status === 'error' || !escalationUsable;
+  const firesFetchedAt =
+    extractTimestampMs(firesData?.fetchedAt) || extractSeedMetaFetchedAt(metaValue);
+  const firesFresh = Boolean(
+    firesData &&
+      Array.isArray(firesData.fireDetections) &&
+      firesFetchedAt > 0 &&
+      nowMs - firesFetchedAt <= FEED_STALE_MS,
+  );
+  const freshMatchedFires = firesFresh ? matchedFires : [];
+  const thermalSourceDegraded =
+    partialFirms || firesRead.status === 'error' || !firesFresh || !escalationUsable;
 
   if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
     return {
@@ -669,19 +680,19 @@ async function queryThermalAdapter(
     };
   }
 
-  if (matchedFires.length > 0 || matchedClusters.length > 0) {
+  if (freshMatchedFires.length > 0 || matchedClusters.length > 0) {
     const evidenceIds = [
-      ...matchedFires.slice(0, 3).map((m) => `firms:${m.id}`),
+      ...freshMatchedFires.slice(0, 3).map((m) => `firms:${m.id}`),
       ...matchedClusters.slice(0, 2).map((c) => `thermal:${c.id}`),
     ];
-    const nearest = matchedFires[0] ?? matchedClusters[0]!;
+    const nearest = freshMatchedFires[0] ?? matchedClusters[0]!;
     return {
       modality: 'thermal',
       state: 'corroborated',
-      summary: `Thermal anomaly matched (${matchedFires.length} FIRMS detections, ${matchedClusters.length} escalation clusters within ${Math.round(clusterRadiusKm)} km).`,
+      summary: `Thermal anomaly matched (${freshMatchedFires.length} FIRMS detections, ${matchedClusters.length} escalation clusters within ${Math.round(clusterRadiusKm)} km).`,
       observedAtMs: nearest.observedAtMs,
       distanceKm: roundKm(nearest.distanceKm),
-      sourceKey: matchedFires.length > 0 ? activeWildfireKey : THERMAL_ESCALATION_KEY,
+      sourceKey: freshMatchedFires.length > 0 ? activeWildfireKey : THERMAL_ESCALATION_KEY,
       evidenceIds,
       reasonCode: 'thermal_anomaly_matched',
       ...(thermalSourceDegraded ? { sourceDegraded: true } : {}),
@@ -703,8 +714,7 @@ async function queryThermalAdapter(
     };
   }
 
-  const fetchedAt =
-    extractTimestampMs(firesData.fetchedAt) || extractSeedMetaFetchedAt(metaValue);
+  const fetchedAt = firesFetchedAt;
 
   if (fetchedAt <= 0 || nowMs - fetchedAt > FEED_STALE_MS) {
     return {
@@ -1438,7 +1448,8 @@ async function queryMaritimeAdapter(
         if (!warning || typeof warning.issuedAt !== 'number' || warning.issuedAt <= 0) continue;
         if (warning.issuedAt < spacetime.windowStartMs || warning.issuedAt > spacetime.windowEndMs) continue;
         const rawText = `${warning.title ?? ''} ${warning.area ?? ''} ${warning.text ?? ''}`;
-        if (!NAVWARN_SECURITY_RE.test(rawText)) continue;
+        const securityText = `${warning.area ?? ''} ${warning.text ?? ''}`;
+        if (!NAVWARN_SECURITY_RE.test(securityText)) continue;
         const text = rawText.toLowerCase();
         const chokepoint = nearbyChokepoints.find(
           (cp) =>
@@ -1577,6 +1588,21 @@ async function queryOutageAdapter(
     };
   }
 
+  const fetchedAt =
+    extractTimestampMs(outageData.fetchedAt) ||
+    extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
+
+  if (fetchedAt <= 0 || nowMs - fetchedAt > OUTAGE_STALE_MS) {
+    return {
+      modality: 'outage',
+      state: 'unavailable',
+      summary: 'Infrastructure outage feed freshness timestamp is missing or stale.',
+      sourceKey: OUTAGE_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'outage_feed_stale',
+    };
+  }
+
   // Cloudflare Radar outage records carry country centroids, not event coordinates,
   // so matching uses normalized ISO2 country codes instead of local marker radius.
   const countryMatches: Array<{ id: string; title: string; observedAtMs: number; nationwide: boolean }> = [];
@@ -1625,21 +1651,6 @@ async function queryOutageAdapter(
       sourceKey: OUTAGE_SEED_KEY,
       evidenceIds: countryMatches.slice(0, 5).map((m) => `outage:${m.id}`),
       reasonCode: 'outage_subnational_scope_unverifiable',
-    };
-  }
-
-  const fetchedAt =
-    extractTimestampMs(outageData.fetchedAt) ||
-    extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
-
-  if (fetchedAt <= 0 || nowMs - fetchedAt > OUTAGE_STALE_MS) {
-    return {
-      modality: 'outage',
-      state: 'unavailable',
-      summary: 'Infrastructure outage feed freshness timestamp is missing or stale.',
-      sourceKey: OUTAGE_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'outage_feed_stale',
     };
   }
 
@@ -1734,6 +1745,18 @@ async function querySeismicAdapter(
     };
   }
 
+  const fetchedAt = extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
+  if (fetchedAt <= 0 || nowMs - fetchedAt > SEISMIC_STALE_MS) {
+    return {
+      modality: 'seismic',
+      state: 'unavailable',
+      summary: 'Seismic catalog freshness timestamp is missing or stale.',
+      sourceKey: SEISMIC_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'seismic_feed_stale',
+    };
+  }
+
   const surfaceEventOnly =
     resolution.claimCategory === 'kinetic_strike' || resolution.claimCategory === 'general';
   const expectedMagnitude =
@@ -1803,18 +1826,6 @@ async function querySeismicAdapter(
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: [],
       reasonCode: 'seismic_magnitude_unspecified_below_floor',
-    };
-  }
-
-  const fetchedAt = extractSeedMetaFetchedAt(metaRead.status === 'hit' ? metaRead.value : null);
-  if (fetchedAt <= 0 || nowMs - fetchedAt > SEISMIC_STALE_MS) {
-    return {
-      modality: 'seismic',
-      state: 'unavailable',
-      summary: 'Seismic catalog freshness timestamp is missing or stale.',
-      sourceKey: SEISMIC_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'seismic_feed_stale',
     };
   }
 

@@ -143,7 +143,7 @@ export function extractClaimedMagnitude(claim: string, category: ClaimCategory):
     /\b(\d+(?:\.\d+)?)\s*-?\s*magnitude\b/i.exec(claim);
   const shortMag =
     category === 'seismic_event'
-      ? /\b(?:M\s?w|Mw)(?:\s*[-:]\s*|\s*)(\d(?:\.\d+)?)\b|\bM(?:\s*-\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(
+      ? /\b(?:M\s?w|Mw)(?:\s*[-:]\s*|\s*)(\d(?:\.\d+)?)\b|\bM(?:\s*[-:]\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(
           claim,
         )
       : null;
@@ -155,7 +155,7 @@ export function extractClaimedMagnitude(claim: string, category: ClaimCategory):
 
 export function detectPowerGridClaim(claim: string): boolean {
   const explicitGridTerms =
-    /\b(power\s+outage|power\s+grid|grid\s+failure|grid\s+outage|electrical\s+grid|substation)\b/i.test(
+    /\b((?:power|electricity|electrical)\s+(?:outages?|grid|failures?|blackouts?|cuts?)|grid\s+(?:failure|outage|blackout)s?|substation)\b/i.test(
       claim,
     );
   if (explicitGridTerms) return true;
@@ -165,13 +165,38 @@ export function detectPowerGridClaim(claim: string): boolean {
   );
 }
 
+const EXPLICIT_AIRSPACE_STANDALONE_CLOSURE_RE = /\b(ground\s+stop|no[-\s]?fly\s+zone)\b/i;
+const AIRSPACE_CLAUSE_SPLIT_RE =
+  /[,.;:]|\b(?:after|because|following|amid|due\s+to|while|when|since|causing|causes|caused|prompting|leading\s+to|triggering|sparking)\b/i;
+const NON_AVIATION_INFRA_SRC =
+  '(?:roads?|highways?|streets?|bridges?|tunnels?|rails?|railways?|trains?|subway|metro|lanes?|parking|checkpoints?|borders?)';
+const AVIATION_SUBJECT_CORE_SRC =
+  '(?:airspace|airports?|runways?|tarmacs?|airfields?|flights?|departures?|arrivals?|landings?|takeoffs?|air\\s+traffic|aviation|airlines?|aircraft|planes?|jets?)';
+const CLOSURE_TERM_SRC =
+  '(?:closed|closure|closures|closes|close|closing|grounded|grounds|grounding|halted|halts|halt|halting|suspended|suspends|suspend|suspending|restricted|restriction|restrictions|restricts|restrict|restricting|shutdown|shutdowns|shut\\s+down|shuts\\s+down|shutting\\s+down|shut|shuts|blocked|blocks|block|blocking)';
+const AVIATION_NOTAM_DIRECT_CLOSURE_RE = new RegExp(`\\b(?:notams?|tfrs?)\\s+${CLOSURE_TERM_SRC}\\b`, 'i');
+const AVIATION_SUBJECT_BEFORE_CLOSURE_RE = new RegExp(
+  `\\b${AVIATION_SUBJECT_CORE_SRC}\\s+(?:(?!delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+\\s+){0,4}${CLOSURE_TERM_SRC}\\b`,
+  'i',
+);
+const AVIATION_CLOSURE_BEFORE_SUBJECT_RE = new RegExp(
+  `(?<!\\b${NON_AVIATION_INFRA_SRC}\\s+)\\b${CLOSURE_TERM_SRC}\\s+(?:(?:of|on|to|for|down|all|the|some|most|local|regional|national)\\s+){0,2}(?:(?!near\\b|around\\b|outside\\b|by\\b|as\\b|delays?\\b|delayed\\b|disrupt\\w*\\b|${NON_AVIATION_INFRA_SRC}\\b)[\\w'-]+\\s+){0,2}${AVIATION_SUBJECT_CORE_SRC}\\b`,
+  'i',
+);
+
 export function detectExplicitAirspaceClosureClaim(claim: string, category: ClaimCategory): boolean {
-  return (
-    category === 'airspace_closure' &&
-    /\b(ground\s+stop|closed|closure|closes|close|closing|grounded|grounds|halted|halts|halt|suspended|suspends|suspend|restricted|restriction|restricts|restrict|shutdown|shut|shuts|blocked|blocks|block)\b/i.test(
-      claim,
-    )
-  );
+  if (category !== 'airspace_closure') return false;
+  for (const clause of claim.split(AIRSPACE_CLAUSE_SPLIT_RE)) {
+    if (
+      EXPLICIT_AIRSPACE_STANDALONE_CLOSURE_RE.test(clause) ||
+      AVIATION_NOTAM_DIRECT_CLOSURE_RE.test(clause) ||
+      AVIATION_SUBJECT_BEFORE_CLOSURE_RE.test(clause) ||
+      AVIATION_CLOSURE_BEFORE_SUBJECT_RE.test(clause)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function defaultRadiusKm(category: ClaimCategory): number {
