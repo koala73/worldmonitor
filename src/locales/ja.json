@@ -1384,7 +1384,8 @@
         "storageFacilities": "保管施設",
         "fuelShortages": "燃料不足",
         "liveTankers": "タンカーのライブ位置情報",
-        "hormuzBypass": "ホルムズ迂回・瀬取り"
+        "hormuzBypass": "ホルムズ迂回・瀬取り",
+        "aiLabs": "AI研究ラボ"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Alberta Emergency Alert、B.C. Evacuation Orders and Alerts、SaskAlert による州の公共安全警報",
           "notamAirspace": "FAA NOTAMの一時的飛行制限および制限空域、危険空域、禁止空域。現在有効、または24時間以内に開始予定",
           "no2Activity": "Sentinel-5P の NO2 活動の方向（167 か国と 32 の工業クラスター）: 直近 56 日間のウィンドウを過去数年の同じ日付と比較し、10% のデッドバンドを適用。改変された Copernicus Sentinel データを含みます。",
-          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。"
+          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。",
+          "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ"
         },
         "notes": {
           "timeAffects": "影響: 地震、気象、抗議活動、障害"
@@ -4584,6 +4586,20 @@
       "high": "活発な動き",
       "elevated": "動きの高まり",
       "recent": "最近の言及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企業",
+        "academic": "学術",
+        "government": "政府",
+        "nonprofit": "非営利団体",
+        "industry": "産業",
+        "researchInstitute": "研究機関"
+      },
+      "founded": "設立年",
+      "parent": "親組織",
+      "focusAreas": "重点分野",
+      "labsCount": "{{count}} ラボ"
     }
   },
   "signals": {

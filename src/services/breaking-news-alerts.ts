@@ -20,6 +20,7 @@ import {
   evidenceFromItem,
   type Corroboration,
 } from '@/utils/corroboration-flag';
+import type { PhysicalBadgeVerdict } from '@/services/physical-verdict-badge';
 import {
   isStorageAvailable,
   safeStorageGetChecked,
@@ -52,6 +53,14 @@ export interface BreakingAlert {
   description?: string;
   /** Computed once at creation: an alert is an immutable snapshot, so it cannot drift. */
   corroboration: Corroboration;
+  /** Optional explicit coordinates from a caller/feed; heuristic RSS coords stay off the banner. */
+  lat?: number;
+  lon?: number;
+  locationName?: string;
+  /** Marks high-impact/located alerts eligible for non-blocking physical badge enrichment. */
+  physicalLookup?: boolean;
+  /** Pre-resolved physical corroboration summary when supplied upfront or cached. */
+  physicalVerdict?: PhysicalBadgeVerdict;
 }
 
 export interface AlertSettings {
@@ -335,6 +344,12 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
 
     if (isBetter) {
       bestEffectiveMs = itemEffectiveMs;
+      const hasLocationHint =
+        Boolean(item.locationName) ||
+        (typeof item.lat === 'number' &&
+          Number.isFinite(item.lat) &&
+          typeof item.lon === 'number' &&
+          Number.isFinite(item.lon));
       best = {
         id: key,
         headline: item.title,
@@ -345,6 +360,8 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
         origin: 'rss_alert',
         importanceScore: item.importanceScore,
         ...(item.snippet ? { description: item.snippet } : {}),
+        ...(item.locationName ? { locationName: item.locationName } : {}),
+        ...(level === 'critical' || hasLocationHint ? { physicalLookup: true } : {}),
         corroboration: assessCorroboration(evidenceFromItem(item)),
       };
     }

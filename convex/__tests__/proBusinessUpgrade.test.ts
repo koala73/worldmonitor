@@ -5,7 +5,8 @@ import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS, selectProBusinessUpgradeCandidate } from "../payments/billing";
 import schema from "../schema";
 
-const { previewChangePlan, changePlan, retrieve } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+  listPayments: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -14,10 +15,17 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
+    payments = { list: listPayments };
   },
 }));
 
 const modules = import.meta.glob("../**/*.ts");
+
+// After changePlan the confirm waits for the charge; by default it went through.
+beforeEach(() => {
+  listPayments.mockReset();
+  listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+});
 const USER = { subject: "user_pro_upgrade", tokenIdentifier: "clerk|user_pro_upgrade" };
 const NOW = Date.now();
 const DAY_MS = 86_400_000;

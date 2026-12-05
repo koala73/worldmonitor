@@ -13,7 +13,8 @@ import { selectPlanChangeCandidate } from "../payments/billing";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
-const { previewChangePlan, changePlan, retrieve } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+  listPayments: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -22,10 +23,17 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
+    payments = { list: listPayments };
   },
 }));
 
 const modules = import.meta.glob("../**/*.ts");
+
+// After changePlan the confirm waits for the charge; by default it went through.
+beforeEach(() => {
+  listPayments.mockReset();
+  listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+});
 const USER = { subject: "user_api_switch", tokenIdentifier: "clerk|user_api_switch" };
 // Inside the running promotion when there is one, so a code would show up if it leaked.
 const NOW = ACTIVE_PROMO ? ACTIVE_PROMO.endsAtMs - 60 * 60 * 1000 : new Date("2026-11-27T10:00:00Z").getTime();

@@ -133,6 +133,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
 import { resolveTradeRouteSegments, TRADE_ROUTES as TRADE_ROUTES_LIST, type TradeRouteSegment, type TradeRouteStatus } from '@/config/trade-routes';
@@ -397,6 +398,9 @@ function getOverlayColors() {
       ? [180, 120, 0, 220] as [number, number, number, number]
       : [255, 200, 0, 200] as [number, number, number, number],
     cloudRegion: [150, 100, 255, 180] as [number, number, number, number],
+    aiLab: isLight
+      ? [219, 39, 119, 220] as [number, number, number, number]
+      : [255, 105, 180, 200] as [number, number, number, number],
     stockExchange: isLight
       ? [20, 120, 200, 220] as [number, number, number, number]
       : [80, 200, 255, 210] as [number, number, number, number],
@@ -2574,6 +2578,9 @@ export class DeckGLMap {
       if (mapLayers.cloudRegions) {
         layers.push(this.createCloudRegionsLayer());
       }
+      if (mapLayers.aiLabs) {
+        layers.push(this.createAILabsLayer());
+      }
       if (mapLayers.techEvents && this.techEvents.length > 0) {
         layers.push(...this.createTechEventClusterLayers());
       }
@@ -4704,6 +4711,19 @@ export class DeckGLMap {
     });
   }
 
+  private createAILabsLayer(): ScatterplotLayer {
+    return new ScatterplotLayer({
+      id: 'ai-labs-layer',
+      data: AI_RESEARCH_LAB_SITES,
+      getPosition: (d) => [d.lon, d.lat],
+      getRadius: 6000,
+      getFillColor: COLORS.aiLab,
+      radiusMinPixels: 3,
+      radiusMaxPixels: 8,
+      pickable: true,
+    });
+  }
+
   private createCloudRegionsLayer(): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'cloud-regions-layer',
@@ -5621,7 +5641,9 @@ export class DeckGLMap {
       case 'accelerators-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.city)}</div>` };
       case 'cloud-regions-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.provider)}</strong><br/>${text(obj.region)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(String(obj.provider ?? '').toUpperCase())} · ${text(obj.city)}</div>` };
+      case 'ai-labs-layer':
+        return { html: `<div class="deckgl-tooltip"><strong>${text((obj.labs ?? []).map((lab: { name: string }) => lab.name).join(' · '))}</strong><br/>${text(obj.city)}</div>` };
       case 'tech-events-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${text(obj.location)}</div>` };
       case 'irradiators-layer':
@@ -6147,6 +6169,7 @@ export class DeckGLMap {
       'tech-hqs-layer': 'techHQ',
       'accelerators-layer': 'accelerator',
       'cloud-regions-layer': 'cloudRegion',
+      'ai-labs-layer': 'aiLab',
       'tech-events-layer': 'techEvent',
       'apt-groups-layer': 'apt',
       'minerals-layer': 'mineral',
@@ -6661,6 +6684,7 @@ export class DeckGLMap {
       helpItem(label('cloudRegions'), 'techCloudRegions'),
       helpItem(label('techHQs'), 'techHQs'),
       helpItem(label('accelerators'), 'techAccelerators'),
+      helpItem(label('aiLabs'), 'techAILabs'),
       helpItem(label('techEvents'), 'techEvents'),
     ])}
         ${helpSection('infrastructure', [

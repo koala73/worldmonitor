@@ -12737,6 +12737,75 @@ button.popup-link {
   color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
+/* AI research lab markers */
+.ai-lab-marker {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
+  transform-origin: center;
+  z-index: 53;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+}
+
+.ai-lab-marker:focus-visible {
+  outline: 2px solid var(--text, #fff);
+  outline-offset: 3px;
+}
+
+.ai-lab-marker:hover {
+  transform: translate(-50%, -50%) scale(calc(var(--marker-scale, 1) * 1.3));
+}
+
+.ai-lab-icon {
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  filter: drop-shadow(0 0 4px var(--semantic-critical));
+}
+
+.ai-lab-label {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  padding: 2px 4px;
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  margin-top: 2px;
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  pointer-events: none;
+}
+
+.ai-lab-marker:hover .ai-lab-label,
+.ai-lab-marker:focus-visible .ai-lab-label {
+  opacity: 1;
+}
+
+.map-wrapper[data-labels-hidden-aiLabs="true"] .ai-lab-label {
+  display: none;
+}
+
+/* AI lab site popup: one entry per lab sharing a location */
+.ai-lab-site-entry + .ai-lab-site-entry {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-lab-site-name {
+  margin-bottom: 6px;
+}
+
 /* Accelerator popup header */
 .popup-header.accelerator {
   background: rgba(51, 26, 16, 0.08);
@@ -23185,6 +23254,59 @@ body.has-critical-banner .panels-grid {
 .breaking-alert .propaganda-badge,
 .breaking-alert .provenance-fact {
   margin-left: 0;
+}
+
+.physical-corroboration-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.34;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.physical-corroboration-badge:hover {
+  text-decoration: underline;
+}
+
+.physical-corroboration-badge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.physical-corroboration-badge--corroborated {
+  color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--green) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--quiet {
+  color: var(--semantic-low-text, var(--semantic-low));
+  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
+}
+
+.physical-corroboration-badge--contested {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--blind {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint, 12%), transparent);
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line, 35%), transparent);
+}
+
+.physical-corroboration-badge--media-only {
+  color: var(--text-dim);
+  background: transparent;
+  border-color: var(--border);
 }
 
 [data-theme="light"] .breaking-alert {

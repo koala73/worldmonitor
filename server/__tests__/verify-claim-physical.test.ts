@@ -10,6 +10,10 @@ import { drainResponseHeaders } from '../_shared/response-headers';
 import { classifyClaimCategory, extractCandidatePlacePhrase, resolveClaimSpacetime } from '../worldmonitor/news/v1/_claim-spacetime';
 import { FIRMS_MONITORED_BBOXES, queryPhysicalSensors } from '../worldmonitor/news/v1/_physical-sensors';
 import {
+  PHYSICAL_VERDICT_CACHE_KEY_PREFIX,
+  PHYSICAL_VERDICT_CACHE_TTL_SECONDS,
+  buildPhysicalVerdictCacheKey,
+  isValidCachedPhysicalResponse,
   runVerifyClaimPhysical,
   validateVerifyClaimPhysicalInput,
   verifyClaimPhysical,
@@ -2267,5 +2271,318 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(example?.verdictTrace?.sensorsQueried).toEqual(['orbital', 'thermal']);
     expect(example?.verdictTrace?.finalState).toBe('sensor-corroborated');
     expect(example?.caveat).toBe(PHYSICAL_VERDICT_CAVEAT);
+  });
+
+  it('builds physical:verdict:v1 cache keys distinguishing claim casing, internal whitespace, media multiplicity, fine coords, and timestamps (#11766)', async () => {
+    const k1 = await buildPhysicalVerdictCacheKey({
+      claim: '  Tanker fire near Equator ',
+      lat: 0,
+      lon: -0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/b.jpg', 'https://cdn.example.org/a.jpg'],
+    });
+    const kReorderedMedia = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kDuplicateMedia = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg', 'https://cdn.example.org/a.jpg'],
+    });
+    const kDifferentCase = await buildPhysicalVerdictCacheKey({
+      claim: 'tanker fire near equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kExtraWhitespace = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker  fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kFineCoordDiff = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0.00001,
+      lon: 0,
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kOmittedCoords = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      claimedAtMs: T0,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+    const kDifferentTime = await buildPhysicalVerdictCacheKey({
+      claim: 'Tanker fire near Equator',
+      lat: 0,
+      lon: 0,
+      claimedAtMs: T0 + 60_000,
+      mediaUrls: ['https://cdn.example.org/a.jpg', 'https://cdn.example.org/b.jpg'],
+    });
+
+    expect(k1.startsWith(PHYSICAL_VERDICT_CACHE_KEY_PREFIX)).toBe(true);
+    expect(k1).toBe(kReorderedMedia);
+    expect(kDuplicateMedia).not.toBe(k1);
+    expect(kDifferentCase).not.toBe(k1);
+    expect(kExtraWhitespace).not.toBe(k1);
+    expect(kFineCoordDiff).not.toBe(k1);
+    expect(kOmittedCoords).not.toBe(k1);
+    expect(kDifferentTime).not.toBe(k1);
+  });
+
+  it('serves valid clean physical:verdict:v1 hits without re-querying sensors and skips caching degraded responses (#11766)', async () => {
+    const cleanReadCache = async (key: string, raw?: boolean) => {
+      if (key === 'wildfire:fires:v1' && raw === true) {
+        return hit({
+          fetchedAt: T0 - 60_000,
+          fireDetections: [
+            {
+              id: 'firms-hit-1',
+              location: { latitude: 26.56, longitude: 56.25 },
+              brightness: 370,
+              frp: 82,
+              confidence: 'FIRE_CONFIDENCE_HIGH',
+              satellite: 'VIIRS',
+              detectedAt: T0 - 30_000,
+              region: 'Strait of Hormuz',
+              dayNight: 'D',
+              possibleExplosion: true,
+              source: 'FIRMS',
+              kind: 'hotspot',
+              emergency: false,
+              agencyFireId: '',
+              agencyCode: '',
+              fireSize: 0,
+            },
+          ],
+        });
+      }
+      if (key === 'seed-meta:wildfire:fires' && raw === true) {
+        return hit({ fetchedAt: T0 - 60_000 });
+      }
+      if (key === 'thermal:escalation:v1' && raw === true) {
+        return hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true });
+      }
+      return { status: 'miss' as const };
+    };
+
+    const orbitalCleanAdapter = async () => ({
+      modality: 'orbital' as const,
+      state: 'blind' as const,
+      summary: 'uninspected clear SAR',
+      sourceKey: 'orbital:point-passes:v1',
+      evidenceIds: ['stac:S1_CLEAN'],
+      reasonCode: 'orbital_imagery_uninspected',
+    });
+
+    const req = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const ctx = { request: req, pathParams: {}, headers: {} } as ServerContext;
+    const writes: Array<{ key: string; value: unknown; ttl: number; raw?: boolean }> = [];
+    const writeCache = vi.fn(async (key: string, value: unknown, ttl: number, raw?: boolean) => {
+      writes.push({ key, value, ttl, raw });
+      return true;
+    });
+
+    const cleanRes = await verifyClaimPhysicalWithDeps(
+      ctx,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: cleanReadCache,
+        writeCache,
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+
+    const expectedKey = await buildPhysicalVerdictCacheKey({
+      claim: 'Refinery fire at storage depot',
+      lat: 26.56,
+      lon: 56.25,
+      claimedAtMs: T0,
+      mediaUrls: [],
+    });
+    expect(cleanRes.physicalState).toBe('sensor-corroborated');
+    expect(cleanRes.degraded).toBe(false);
+    expect(writeCache).toHaveBeenCalledTimes(1);
+    expect(writes[0]?.key).toBe(expectedKey);
+    expect(writes[0]?.ttl).toBe(PHYSICAL_VERDICT_CACHE_TTL_SECONDS);
+    expect(writes[0]?.raw).toBe(false);
+    expect(writes[0]?.value).toEqual(cleanRes);
+    expect(drainResponseHeaders(req)?.['X-No-Cache']).toBeUndefined();
+
+    // Subsequent warm cache hit short-circuits both spacetime resolution and sensor queries
+    const geocodeClaim = 'Refinery fire in Testport';
+    const geocodeExpectedKey = await buildPhysicalVerdictCacheKey({
+      claim: geocodeClaim,
+      claimedAtMs: T0,
+      mediaUrls: [],
+    });
+    const missSpacetimeRead = vi.fn(async () => ({ status: 'miss' as const }));
+    const missCachedFetch = vi.fn(async () => ({
+      data: [
+        {
+          name: 'Testport',
+          lat: 26.56,
+          lon: 56.25,
+          kind: 'city',
+          countryCode: 'IR',
+          source: 'nominatim',
+        },
+      ] as never,
+      source: 'fresh' as const,
+      leader: true,
+    }));
+    const geocodeMissReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const geocodeMissRes = await verifyClaimPhysicalWithDeps(
+      { request: geocodeMissReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: geocodeClaim, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: async () => ({ status: 'miss' as const }),
+        writeCache: vi.fn(async () => true),
+        spacetimeDeps: {
+          readCache: missSpacetimeRead,
+          cachedFetch: missCachedFetch,
+          checkRateLimit: async () => ({ allowed: true, degraded: false, remaining: 5, limit: 6, resetAt: T0 + 1_000 }),
+          watchedSites: [],
+        },
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(geocodeMissRes.physicalState).toBe('sensor-corroborated');
+    expect(missSpacetimeRead).toHaveBeenCalledTimes(1);
+    expect(missCachedFetch).toHaveBeenCalledTimes(1);
+
+    const hitOrbitalSpy = vi.fn(orbitalCleanAdapter);
+    const hitSpacetimeRead = vi.fn(async () => ({ status: 'miss' as const }));
+    const hitCachedFetch = vi.fn(async () => ({ data: [] as never, source: 'fresh' as const, leader: true }));
+    const hitReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const hitRes = await verifyClaimPhysicalWithDeps(
+      { request: hitReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: geocodeClaim, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) =>
+          key === geocodeExpectedKey && raw === false ? hit(geocodeMissRes) : { status: 'miss' as const },
+        writeCache: vi.fn(async () => true),
+        spacetimeDeps: {
+          readCache: hitSpacetimeRead,
+          cachedFetch: hitCachedFetch,
+          watchedSites: [],
+        },
+        sensorDeps: { adapters: { orbital: hitOrbitalSpy } },
+      },
+    );
+    expect(hitRes).toEqual(geocodeMissRes);
+    expect(hitSpacetimeRead).not.toHaveBeenCalled();
+    expect(hitCachedFetch).not.toHaveBeenCalled();
+    expect(hitOrbitalSpy).not.toHaveBeenCalled();
+
+    // Corrupted, degraded, or claim-mismatched cached entries are ignored and recomputed; degraded fresh results are never written
+    expect(isValidCachedPhysicalResponse({ ...cleanRes, degraded: true })).toBe(false);
+    expect(isValidCachedPhysicalResponse(cleanRes, 'Different claim')).toBe(false);
+    expect(isValidCachedPhysicalResponse({ bad: true })).toBe(false);
+
+    // Mismatched cached verdictTrace.claim forces recompute instead of serving wrong claim's verdict
+    const wrongClaimRes: VerifyClaimPhysicalResponse = {
+      ...cleanRes,
+      verdictTrace: { ...cleanRes.verdictTrace, claim: 'refinery fire at storage depot' },
+    };
+    const mismatchReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const recomputed = await verifyClaimPhysicalWithDeps(
+      { request: mismatchReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: async (key, raw) => {
+          if (key === expectedKey && raw === false) return hit(wrongClaimRes);
+          return cleanReadCache(key, raw);
+        },
+        writeCache: vi.fn(async () => true),
+        spacetimeDeps: { watchedSites: [] },
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(recomputed.verdictTrace.claim).toBe('Refinery fire at storage depot');
+
+    // A stalled Redis cache write is capped well below the full handler deadline
+    const startMs = Date.now();
+    const stalledReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const stalledRes = await verifyClaimPhysicalWithDeps(
+      { request: stalledReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        deadlineMs: Date.now() + 8_000,
+        readCache: cleanReadCache,
+        writeCache: () => new Promise<boolean>(() => {}),
+        sensorDeps: {
+          readCache: cleanReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(stalledRes.physicalState).toBe('sensor-corroborated');
+    expect(Date.now() - startMs).toBeLessThan(1_000);
+
+    const degradedReadCache = async (key: string, raw?: boolean) => {
+      if (key === expectedKey && raw === false) return hit({ ...cleanRes, degraded: true });
+      if (key === 'wildfire:fires:v1') return errRead('redis timeout');
+      return cleanReadCache(key, raw);
+    };
+    const degradedReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const degradedWrite = vi.fn(async () => true);
+    const degradedRes = await verifyClaimPhysicalWithDeps(
+      { request: degradedReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: degradedReadCache,
+        writeCache: degradedWrite,
+        sensorDeps: {
+          readCache: degradedReadCache,
+          adapters: { orbital: orbitalCleanAdapter },
+        },
+      },
+    );
+    expect(degradedRes.degraded).toBe(true);
+    expect(degradedWrite).not.toHaveBeenCalled();
+    expect(drainResponseHeaders(degradedReq)?.['X-No-Cache']).toBe('1');
+
+    // Expired deadline skips both verdict cache read and write
+    const expiredRead = vi.fn(async () => hit(cleanRes));
+    const expiredWrite = vi.fn(async () => true);
+    const expiredReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+    const expiredRes = await verifyClaimPhysicalWithDeps(
+      { request: expiredReq, pathParams: {}, headers: {} } as ServerContext,
+      { claim: 'Refinery fire at storage depot', claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        deadlineMs: Date.now() - 10,
+        readCache: expiredRead,
+        writeCache: expiredWrite,
+      },
+    );
+    expect(expiredRes.degraded).toBe(true);
+    expect(expiredRead).not.toHaveBeenCalled();
+    expect(expiredWrite).not.toHaveBeenCalled();
   });
 });

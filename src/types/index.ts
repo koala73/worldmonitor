@@ -745,6 +745,7 @@ export interface MapLayers {
   accelerators: boolean;
   techHQs: boolean;
   techEvents: boolean;
+  aiLabs: boolean;
   // Finance variant layers
   stockExchanges: boolean;
   financialCenters: boolean;
@@ -1456,6 +1457,16 @@ export interface AIResearchLab {
   notableWork?: string[];
   publications?: number;
   faculty?: number;
+}
+
+/** One map pin: every AI research lab at the same coordinates. */
+export interface AIResearchLabSite {
+  id: string;
+  lat: number;
+  lon: number;
+  city?: string;
+  country: string;
+  labs: AIResearchLab[];
 }
 
 export interface StartupEcosystem {

@@ -1337,7 +1337,8 @@
         "storageFacilities": "Installations de stockage",
         "fuelShortages": "Pénuries de carburant",
         "liveTankers": "Positions des pétroliers en direct",
-        "hormuzBypass": "Contournement d’Ormuz STS"
+        "hormuzBypass": "Contournement d’Ormuz STS",
+        "aiLabs": "Laboratoires de recherche en IA"
       },
       "tooltip": {
         "earthquake": "Tremblement de terre",
@@ -1541,7 +1542,8 @@
           "canadaAlerts": "Alertes provinciales de sécurité publique d’Alberta Emergency Alert, B.C. Evacuation Orders and Alerts et SaskAlert",
           "notamAirspace": "Restrictions de vol temporaires et espaces aériens restreints, dangereux et interdits selon les NOTAMs de la FAA, en vigueur maintenant ou à partir des 24 prochaines heures",
           "no2Activity": "Direction de l’activité NO2 de Sentinel-5P pour 167 pays et 32 pôles industriels : la dernière fenêtre de 56 jours comparée aux mêmes dates des années précédentes, après une bande morte de 10 %. Contient des données Copernicus Sentinel modifiées.",
-          "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure."
+          "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure.",
+          "techAILabs": "Laboratoires de recherche en IA des secteurs privé, universitaire, gouvernemental et à but non lucratif"
         },
         "notes": {
           "timeAffects": "Affecte : tremblements de terre, conditions météorologiques, manifestations, pannes"
@@ -4644,6 +4646,20 @@
       "high": "Activité élevée",
       "elevated": "Activité accrue",
       "recent": "Mentions récentes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "ENTREPRISE",
+        "academic": "UNIVERSITAIRE",
+        "government": "GOUVERNEMENTAL",
+        "nonprofit": "À BUT NON LUCRATIF",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "INSTITUT DE RECHERCHE"
+      },
+      "founded": "FONDÉ",
+      "parent": "PARENT",
+      "focusAreas": "DOMAINES DE FOCUS",
+      "labsCount": "{{count}} LABORATOIRES"
     }
   },
   "signals": {

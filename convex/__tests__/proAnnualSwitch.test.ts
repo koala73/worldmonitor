@@ -16,7 +16,8 @@ import { PLAN_CHANGE_CONFIRM_WORST_CASE_MS, selectPlanChangeCandidate } from "..
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
-const { previewChangePlan, changePlan, retrieve } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+  listPayments: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -25,10 +26,17 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
+    payments = { list: listPayments };
   },
 }));
 
 const modules = import.meta.glob("../**/*.ts");
+
+// After changePlan the confirm waits for the charge; by default it went through.
+beforeEach(() => {
+  listPayments.mockReset();
+  listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+});
 const USER = { subject: "user_pro_switch", tokenIdentifier: "clerk|user_pro_switch" };
 const PROMO = ACTIVE_PROMO!;
 const DURING = PROMO.endsAtMs - 60 * 60 * 1000;
@@ -319,6 +327,110 @@ describe("switch action", () => {
     expect(changePlan.mock.calls[0]).toEqual(previewChangePlan.mock.calls[0]!.slice(0, 2));
   });
 
+  // Production 2026-12-04: Dodo accepted changePlan, then declined the card six
+  // seconds later. on_payment_failure=prevent_change kept Pro Monthly, but the
+  // confirm had already answered "upgraded" and held the claim, so the user's
+  // retry was refused as UPGRADE_IN_PROGRESS for two minutes.
+  test("a charge Dodo declines after accepting the change is reported, and a retry is admitted", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    listPayments.mockResolvedValue({ items: [{ status: "failed" }] });
+    await expect(run(t, { confirm: true, discounted: true })).rejects.toThrow(/PLAN_CHANGE_PAYMENT_FAILED/);
+    expect(listPayments.mock.calls[0]![0]).toMatchObject({ subscription_id: "sub_pm_1" });
+    expect(await claims(t)).toEqual([]);
+
+    // The user fixes the card and confirms again: the change goes out.
+    listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(changePlan).toHaveBeenCalledTimes(2);
+  });
+
+  test("a decline from an earlier attempt is not read as this attempt's result", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    // The retry lands inside the skew window, so the earlier declined charge
+    // is listed beside this attempt's own charge, which then succeeds.
+    const earlier = { payment_id: "pay_earlier", status: "failed" };
+    listPayments
+      .mockResolvedValueOnce({ items: [earlier] })
+      .mockResolvedValueOnce({ items: [earlier, { payment_id: "pay_now", status: "processing" }] })
+      .mockResolvedValue({ items: [earlier, { payment_id: "pay_now", status: "succeeded" }] });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("a payment that succeeded before the send is not read as this attempt's success", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    // A renewal settled inside the skew window, then this attempt's charge is declined.
+    const renewal = { payment_id: "pay_renewal", status: "succeeded" };
+    listPayments
+      .mockResolvedValueOnce({ items: [renewal] })
+      .mockResolvedValue({ items: [renewal, { payment_id: "pay_now", status: "failed" }] });
+    await expect(run(t, { confirm: true, discounted: true })).rejects.toThrow(/PLAN_CHANGE_PAYMENT_FAILED/);
+    expect(await claims(t)).toEqual([]);
+  });
+
+  test("when the pre-send payments read fails, a listed decline is not trusted", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    listPayments
+      .mockRejectedValueOnce(new Error("payments list timed out"))
+      .mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS);
+        return { items: [{ payment_id: "pay_unknown", status: "failed" }] };
+      });
+    // It cannot tell this decline from an earlier attempt's, so it answers as unconfirmed.
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(changePlan).toHaveBeenCalledTimes(1);
+    expect(await claims(t)).toHaveLength(1);
+    expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("plan_change_unconfirmed");
+  });
+
+  test("the confirm waits for the plan to move before it answers upgraded", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    changePlan.mockResolvedValue(undefined);
+    listPayments.mockResolvedValue({ items: [] });
+    // Before the change, then still Pro Monthly while the charge runs, then Pro Yearly.
+    retrieve
+      .mockResolvedValueOnce({ product_id: PRO_MONTHLY })
+      .mockResolvedValueOnce({ product_id: PRO_MONTHLY })
+      .mockResolvedValue({ product_id: PRO_ANNUAL });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(retrieve).toHaveBeenCalledTimes(3);
+  });
+
+  test("a charge still pending at the confirm's deadline answers as before and keeps the claim", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    changePlan.mockResolvedValue(undefined);
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    listPayments
+      .mockResolvedValueOnce({ items: [] })
+      .mockImplementation(async () => {
+        // The whole confirm budget passes during the first outcome read.
+        vi.setSystemTime(Date.now() + PLAN_CHANGE_CONFIRM_WORST_CASE_MS);
+        return { items: [{ status: "processing" }] };
+      });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+    // One read before the send, one after it.
+    expect(listPayments).toHaveBeenCalledTimes(2);
+    expect(await claims(t)).toHaveLength(1);
+    expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("plan_change_unconfirmed");
+  });
+
   test("a confirm of a list-price quote sends no code, even while the offer runs", async () => {
     const t = await setup(DURING);
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -547,6 +659,12 @@ describe("switch action", () => {
     const ended = await post({ userId: USER.subject, confirm: true, discounted: true });
     expect(ended.status).toBe(409);
     expect(await ended.json()).toEqual({ error: "PROMO_ENDED" });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    changePlan.mockResolvedValue(undefined);
+    listPayments.mockResolvedValue({ items: [{ status: "failed" }] });
+    const declined = await post({ userId: USER.subject, confirm: true, discounted: false });
+    expect(declined.status).toBe(409);
+    expect(await declined.json()).toEqual({ error: "PLAN_CHANGE_PAYMENT_FAILED" });
   });
 
   // Each plan change has its own entry point, so a deploy that predates the

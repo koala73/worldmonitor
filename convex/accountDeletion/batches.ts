@@ -57,6 +57,7 @@ export const PERSONAL_DELETE_TABLES = [
   "userDashboardTabVersionFloors",
   "emailEngagementEvents",
   "checkoutRecoveryEmails",
+  "passReminderSends",
   "users",
   "investigationVotes",
   "investigationSubscriptions",
@@ -108,6 +109,11 @@ export function personalRowsQuery(
       return ctx.db
         .query("billingEmailUpdateAttempts")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "passReminderSends":
+      return ctx.db
+        .query("passReminderSends")
+        .withIndex("by_userId_accessUntil", (q) => q.eq("userId", userId))
         ;
     case "notificationChannels":
       return ctx.db

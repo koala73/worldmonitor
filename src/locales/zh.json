@@ -1384,7 +1384,8 @@
         "storageFacilities": "储存设施",
         "fuelShortages": "燃料短缺",
         "liveTankers": "油轮实时位置",
-        "hormuzBypass": "霍尔木兹绕行与过驳"
+        "hormuzBypass": "霍尔木兹绕行与过驳",
+        "aiLabs": "AI 研究实验室"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "来自 Alberta Emergency Alert、B.C. 疏散令与警报及 SaskAlert 的省级公共安全警报",
           "notamAirspace": "FAA NOTAM 中的临时飞行限制和受限、危险及禁飞空域，当前生效或将在 24 小时内生效",
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
-          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。"
+          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
+          "techAILabs": "企业、大学、政府和非营利 AI 研究实验室"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -4584,6 +4586,20 @@
       "high": "高活跃度",
       "elevated": "活跃度上升",
       "recent": "最近提及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企业",
+        "academic": "学术",
+        "government": "政府",
+        "nonprofit": "非营利",
+        "industry": "产业",
+        "researchInstitute": "研究所"
+      },
+      "founded": "成立于",
+      "parent": "所属机构",
+      "focusAreas": "关注领域",
+      "labsCount": "{{count}} 个实验室"
     }
   },
   "signals": {

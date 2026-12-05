@@ -3,7 +3,6 @@ import type { AppContext } from '@/app/app-context';
 import type { DomainAdapter, SignalEvidence } from '../types';
 import { matchCountryNamesInText, getCountryNameByCode } from '@/services/country-geometry';
 import { normalizeToCountryCode } from '../country-normalization';
-import { isVerifiedUnrestEvent } from './unrest-verification';
 import type { ProtestEventType } from '@/types';
 
 // v1 weights: displacement and cii_delta deferred — renormalized to sum to 1.0.
@@ -21,7 +20,7 @@ const UNREST_EVENT_LABELS: Record<ProtestEventType, string> = {
   civil_unrest: 'Civil unrest',
 };
 
-const ESCALATION_KEYWORDS = /\b((?:military|armed|air)\s*(?:strike|attack|offensive)|invasion|bombing|missile|airstrike|shelling|drone\s+strike|war(?:fare)?|ceasefire|martial\s+law|armed\s+clash(?:es)?|gunfire|coup(?:\s+attempt)?|insurgent|rebel|militia|terror(?:ist|ism)|hostage|siege|blockade|mobiliz(?:ation|e)|escalat(?:ion|ing|e)|retaliat|deploy(?:ment|ed)|incursion|annex(?:ation|ed)|occupation|humanitarian\s+crisis|refugee|evacuat|nuclear|chemical\s+weapon|biological\s+weapon)\b/i;
+const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed|border|violent|deadly|police|military|street)\s+clash(?:es)?|clashes\s+(?:in|erupt|break\s+out|leave|kill)|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
 
 export const escalationAdapter: DomainAdapter = {
   domain: 'escalation',
@@ -38,28 +37,33 @@ export const escalationAdapter: DomainAdapter = {
     const windowMs = 48 * 60 * 60 * 1000;
     const cache = ctx.intelligenceCache;
 
-    // Conflict/protest events — ProtestSeverity is 'low' | 'medium' | 'high'
+    // Conflict/unrest events (GDELT + structured unrest) — ProtestSeverity is 'low' | 'medium' | 'high'
     const protests = cache.protests?.events ?? [];
     for (const p of protests) {
-      if (!isVerifiedUnrestEvent(p)) continue;
       const age = now - (p.time?.getTime?.() ?? now);
       if (age > windowMs) continue;
 
       const normalizedCountry = normalizeToCountryCode(p.country, p.lat, p.lon);
       if (!normalizedCountry) continue;
 
+      const isGdelt = p.sourceType === 'gdelt';
       const severityMap: Record<string, number> = { high: 85, medium: 55, low: 30 };
-      const severity = severityMap[p.severity] ?? 40;
+      // GDELT rows are media-derived unrest signals (severity 30 so GDELT alone
+      // scores 13.5 < 20 and only fires on cross-domain convergence).
+      const severity = isGdelt ? 30 : (severityMap[p.severity] ?? 30);
+      const labelPrefix = isGdelt
+        ? 'Unrest signal'
+        : (UNREST_EVENT_LABELS[p.eventType] ?? 'Unrest event');
 
       signals.push({
         type: 'conflict_event',
-        source: 'signal-aggregator',
+        source: isGdelt ? 'gdelt' : 'signal-aggregator',
         severity,
         lat: p.lat,
         lon: p.lon,
         country: normalizedCountry,
         timestamp: p.time?.getTime?.() ?? now,
-        label: `${UNREST_EVENT_LABELS[p.eventType] ?? 'Unrest event'}: ${p.title}`,
+        label: `${labelPrefix}: ${p.title}`,
         rawData: p,
       });
     }
@@ -90,7 +94,7 @@ export const escalationAdapter: DomainAdapter = {
       });
     }
 
-    // High-severity news clusters — extract country from title
+    // High-severity news clusters — extract countries from title (up to 3 per headline)
     const clusters = ctx.latestClusters ?? [];
     for (const c of clusters) {
       if (!c.threat || c.threat.level === 'info' || c.threat.level === 'low') continue;
@@ -102,22 +106,41 @@ export const escalationAdapter: DomainAdapter = {
         : c.threat.level === 'high' ? 65
         : 45;
 
-      // Extract country from title text
       const matchedCountries = matchCountryNamesInText(c.primaryTitle);
-      const normalizedCountry = normalizeToCountryCode(matchedCountries[0], c.lat, c.lon);
-      if (!normalizedCountry) continue;
+      const seen = new Set<string>();
+      const resolvedCodes: string[] = [];
+      const coordCountry = c.lat != null && c.lon != null
+        ? normalizeToCountryCode(undefined, c.lat, c.lon)
+        : undefined;
 
-      signals.push({
-        type: 'news_severity',
-        source: 'analysis-core',
-        severity,
-        lat: c.lat,
-        lon: c.lon,
-        country: normalizedCountry,
-        timestamp: c.lastUpdated.getTime(),
-        label: c.primaryTitle,
-        rawData: c,
-      });
+      for (const candidate of matchedCountries) {
+        const normalizedCountry = normalizeToCountryCode(candidate);
+        if (!normalizedCountry) continue;
+        if (seen.has(normalizedCountry)) continue;
+        seen.add(normalizedCountry);
+        resolvedCodes.push(normalizedCountry);
+        if (resolvedCodes.length >= 3) break;
+      }
+      if (resolvedCodes.length === 0 && coordCountry) {
+        resolvedCodes.push(coordCountry);
+      }
+
+      for (const normalizedCountry of resolvedCodes) {
+        const includeCoords = coordCountry != null
+          ? coordCountry === normalizedCountry
+          : resolvedCodes.length === 1;
+        signals.push({
+          type: 'news_severity',
+          source: 'analysis-core',
+          severity,
+          lat: includeCoords ? c.lat : undefined,
+          lon: includeCoords ? c.lon : undefined,
+          country: normalizedCountry,
+          timestamp: c.lastUpdated.getTime(),
+          label: c.primaryTitle,
+          rawData: c,
+        });
+      }
     }
 
     // Only keep outage signals for countries that also have conflict events

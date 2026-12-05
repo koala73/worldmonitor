@@ -1,4 +1,4 @@
-import type { AIResearchLab } from '@/types';
+import type { AIResearchLab, AIResearchLabSite } from '@/types';
 
 // Academic AI research institutions, AI safety organizations, and major research labs
 // Focused on frontier AI research, safety, and academic contributions
@@ -489,6 +489,90 @@ export const AI_RESEARCH_LABS: AIResearchLab[] = [
     foundedYear: 2011,
     focusAreas: ['Machine Learning', 'Engineering AI', 'ICT for Development'],
     description: 'Established in 2011 with the Government of Rwanda. Based at Kigali Innovation City since 2019.',
+  },
+  {
+    id: 'mak-ai',
+    name: 'Makerere University Centre for Artificial Intelligence (Mak-AI)',
+    type: 'academic',
+    parent: 'Makerere University',
+    city: 'Kampala',
+    country: 'Uganda',
+    lat: 0.335,
+    lon: 32.568,
+    focusAreas: ['AI for Health', 'Agriculture', 'African Language NLP', 'Environment and Climate'],
+    description: 'AI and data science research centre at Makerere University.',
+  },
+  {
+    id: 'sunbird-ai',
+    name: 'Sunbird AI',
+    type: 'nonprofit',
+    city: 'Kampala',
+    country: 'Uganda',
+    lat: 0.3389,
+    lon: 32.6058,
+    foundedYear: 2019,
+    focusAreas: ['African Languages', 'Speech', 'Large Language Models'],
+    description: 'Uganda-based non-profit building open African-language AI, including the Sunflower LLM for 67 African languages.',
+  },
+  {
+    id: 'data-science-nigeria',
+    name: 'Data Science Nigeria',
+    type: 'nonprofit',
+    city: 'Lagos',
+    country: 'Nigeria',
+    lat: 6.5059,
+    lon: 3.3785,
+    foundedYear: 2016,
+    focusAreas: ['Machine Learning', 'AI for Development', 'AI Talent'],
+    description: 'Lagos-based AI organisation whose research won paper awards at ICLR 2024 and ICLR 2025.',
+  },
+  {
+    id: 'ncair-nigeria',
+    name: 'National Centre for Artificial Intelligence and Robotics (NCAIR)',
+    type: 'government',
+    parent: 'NITDA',
+    city: 'Abuja',
+    country: 'Nigeria',
+    lat: 9.059,
+    lon: 7.438,
+    focusAreas: ['Large Language Models', 'Robotics', 'African Languages'],
+    description: 'Nigerian government AI and robotics centre under NITDA; publishes the open-source N-ATLaS multilingual LLM.',
+  },
+  {
+    id: 'ibm-research-johannesburg',
+    name: 'IBM Research Africa, Johannesburg',
+    type: 'industry',
+    parent: 'IBM',
+    city: 'Johannesburg',
+    country: 'South Africa',
+    lat: -26.1934,
+    lon: 28.0335,
+    focusAreas: ['Earth Observation AI', 'Health', 'Agriculture'],
+    description: 'IBM Research\'s Johannesburg lab, opened in 2016 as the second IBM Research Africa site.',
+  },
+  {
+    id: 'instadeep-tunis',
+    name: 'InstaDeep Tunis',
+    type: 'industry',
+    city: 'Tunis',
+    country: 'Tunisia',
+    lat: 36.8065,
+    lon: 10.1815,
+    focusAreas: ['Reinforcement Learning', 'Generative AI', 'Tunisian Arabic NLP'],
+    description: 'InstaDeep\'s Tunis office, home to its Tunis-based AI researchers.',
+  },
+  {
+    id: 'egypt-aic',
+    name: 'Applied Innovation Center (AIC)',
+    type: 'government',
+    parent: 'Ministry of Communications and Information Technology',
+    city: 'Cairo',
+    country: 'Egypt',
+    lat: 30.0444,
+    lon: 31.2357,
+    foundedYear: 2020,
+    focusAreas: ['Arabic NLP', 'Large Language Models'],
+    description: 'Egyptian MCIT research centre that developed the Karnak Arabic-English LLM.',
   },
   // North America: National AI institutes, top CSRankings AI groups and corporate AI labs, up to five per country
   {
@@ -1271,3 +1355,19 @@ export const AI_RESEARCH_LABS: AIResearchLab[] = [
     notableWork: ['WEKA', 'MOA'],
   },
 ];
+
+/**
+ * One site per distinct location. Some labs share a building (BAIR and CHAI) or
+ * have only a city-level address, and separate pins at identical coordinates
+ * would hide all but the top one at every zoom.
+ */
+export const AI_RESEARCH_LAB_SITES: AIResearchLabSite[] = /*#__PURE__*/ (() => {
+  const sites = new Map<string, AIResearchLabSite>();
+  for (const lab of AI_RESEARCH_LABS) {
+    const key = `${lab.lat},${lab.lon}`;
+    const site = sites.get(key);
+    if (site) site.labs.push(lab);
+    else sites.set(key, { id: lab.id, lat: lab.lat, lon: lab.lon, city: lab.city, country: lab.country, labs: [lab] });
+  }
+  return [...sites.values()];
+})();

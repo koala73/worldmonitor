@@ -625,7 +625,8 @@
         "storageFacilities": "Lagranläggningar",
         "fuelShortages": "Bränslebrister",
         "liveTankers": "Livepositioner för tankfartyg",
-        "hormuzBypass": "Hormuz-omledning STS"
+        "hormuzBypass": "Hormuz-omledning STS",
+        "aiLabs": "AI-forskningslaboratorier"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -830,7 +831,8 @@
           "canadaAlerts": "Provinsiella varningar om allmän säkerhet från Alberta Emergency Alert, B.C. Evacuation Orders and Alerts och SaskAlert",
           "notamAirspace": "Tillfälliga flygbegränsningar och begränsat, farligt och förbjudet luftrum från FAA NOTAMs, gäller nu eller börjar inom 24 timmar",
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
-          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen."
+          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
+          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer"
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -4194,6 +4196,20 @@
       "high": "Hög aktivitet",
       "elevated": "Förhöjd aktivitet",
       "recent": "Senaste omnämnanden"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "FÖRETAG",
+        "academic": "AKADEMISK",
+        "government": "STATLIG",
+        "nonprofit": "IDEELL",
+        "industry": "INDUSTRI",
+        "researchInstitute": "FORSKNINGSINSTITUT"
+      },
+      "founded": "GRUNDAD",
+      "parent": "MODERORGANISATION",
+      "focusAreas": "FOKUSOMRÅDEN",
+      "labsCount": "{{count}} LABB"
     }
   },
   "signals": {

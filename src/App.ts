@@ -1054,7 +1054,7 @@ export class App {
       const panel = this.state.panels['news-market-correlation'] as NewsMarketCorrelationPanel | undefined;
       if (panel) primeTask('news-market-correlation', () => panel.fetchData());
     }
-    if (shouldPrimeAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex'])) {
+    if (shouldPrimeAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'economic-correlation'])) {
       primeTask('markets', () => this.dataLoader.loadMarkets());
     }
     if (shouldPrime('polymarket')) {
@@ -1777,6 +1777,8 @@ export class App {
       allNews: [],
       newsByCategory: {},
       latestMarkets: [],
+      latestCommodities: [],
+      latestCrypto: [],
       latestPredictions: [],
       latestTechEvents: [],
       latestClusters: [],
@@ -4240,7 +4242,7 @@ export class App {
           name: 'markets',
           fn: () => this.dataLoader.loadMarkets(),
           intervalMs: REFRESH_INTERVALS.markets,
-          condition: () => this.isAnyPanelNearViewport(['markets', 'heatmap', 'commodities', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens']),
+          condition: () => this.isAnyPanelNearViewport(['markets', 'heatmap', 'commodities', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens', 'economic-correlation']),
         },
         {
           name: 'predictions',

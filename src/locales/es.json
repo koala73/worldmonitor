@@ -1214,7 +1214,8 @@
         "storageFacilities": "Instalaciones de almacenamiento",
         "fuelShortages": "Escasez de combustible",
         "liveTankers": "Posiciones de buques tanque en vivo",
-        "hormuzBypass": "Desvío de Ormuz STS"
+        "hormuzBypass": "Desvío de Ormuz STS",
+        "aiLabs": "Laboratorios de Investigación en IA"
       },
       "layersTitle": "capas",
       "layerSearch": "Buscar capas...",
@@ -1425,7 +1426,8 @@
           "canadaAlerts": "Alertas provinciales de seguridad pública de Alberta Emergency Alert, B.C. Evacuation Orders and Alerts y SaskAlert",
           "notamAirspace": "Restricciones de vuelo temporales y espacio aéreo restringido, de peligro y prohibido de NOTAMs de la FAA, en vigencia ahora o comenzando dentro de 24 horas",
           "no2Activity": "Dirección de la actividad de NO2 de Sentinel-5P para 167 países y 32 clústeres industriales: la última ventana de 56 días frente a las mismas fechas de años anteriores, tras una banda muerta del 10 %. Contiene datos modificados de Copernicus Sentinel.",
-          "reservoirLevels": "Nivel de la superficie del agua en embalses y lagos estratégicos según el lidar satelital ICESat-2 de la NASA, frente al nivel habitual del mes. La NASA publica cada pasada unos dos meses después de medirla."
+          "reservoirLevels": "Nivel de la superficie del agua en embalses y lagos estratégicos según el lidar satelital ICESat-2 de la NASA, frente al nivel habitual del mes. La NASA publica cada pasada unos dos meses después de medirla.",
+          "techAILabs": "Laboratorios de investigación en IA de empresas, universidades, gobiernos y organizaciones sin fines de lucro"
         },
         "notes": {
           "timeAffects": "Afecta: terremotos, clima, protestas, apagones"
@@ -4644,6 +4646,20 @@
       "high": "Alta actividad",
       "elevated": "Actividad elevada",
       "recent": "Menciones recientes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIVO",
+        "academic": "ACADÉMICO",
+        "government": "GUBERNAMENTAL",
+        "nonprofit": "SIN FINES DE LUCRO",
+        "industry": "INDUSTRIAL",
+        "researchInstitute": "INSTITUTO DE INVESTIGACIÓN"
+      },
+      "founded": "FUNDADO",
+      "parent": "ENTIDAD MATRIZ",
+      "focusAreas": "ÁREAS DE ENFOQUE",
+      "labsCount": "{{count}} LABORATORIOS"
     }
   },
   "signals": {

@@ -1538,7 +1538,8 @@
         "storageFacilities": "Vituo vya Hifadhi",
         "fuelShortages": "Upungufu wa Mafuta",
         "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa",
-        "hormuzBypass": "Njia Mbadala ya Hormuz STS"
+        "hormuzBypass": "Njia Mbadala ya Hormuz STS",
+        "aiLabs": "Maabara za Utafiti wa AI"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",
@@ -1736,7 +1737,8 @@
           "canadaAlerts": "Tahadhari za usalama wa umma za majimbo kutoka Alberta Emergency Alert, B.C. Evacuation Orders and Alerts na SaskAlert.",
           "notamAirspace": "Vikwazo vya kuruka kwa muda na anga yenye vikwazo, hatari na iliyokatazwa kutoka kwa NOTAMs za FAA, inayotumika sasa au kuanza ndani ya saa 24",
           "no2Activity": "Mwelekeo wa shughuli za NO2 kutoka Sentinel-5P kwa nchi 167 na makundi 32 ya viwanda: dirisha la hivi karibuni la siku 56 ikilinganishwa na tarehe zile zile za miaka iliyopita, baada ya ukanda usiohesabiwa wa 10%. Ina data iliyorekebishwa ya Copernicus Sentinel.",
-          "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa."
+          "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa.",
+          "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida"
         },
         "notes": {
           "timeAffects": "Athari: Matetemeko ya Ardhi, Hali ya Hewa, Maandamano, Kukatika"
@@ -4683,6 +4685,20 @@
       "high": "Shughuli ya Juu",
       "elevated": "Shughuli ya Kuinuka",
       "recent": "Kutaja Hivi Karibuni"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORETI",
+        "academic": "ELIMU",
+        "government": "SERIKALI",
+        "nonprofit": "SHIRIKA LISILO LA FAIDA",
+        "industry": "SEKTA YA VIWANDA",
+        "researchInstitute": "TAASISI YA UTAFITI"
+      },
+      "founded": "KUANZISHWA",
+      "parent": "TAASISI MAMA",
+      "focusAreas": "MAENEO YA MTAZAMO",
+      "labsCount": "MAABARA {{count}}"
     }
   },
   "signals": {

@@ -1388,7 +1388,8 @@
         "storageFacilities": "Depolama Tesisleri",
         "fuelShortages": "Yakıt Kıtlıkları",
         "liveTankers": "Canlı Tanker Konumları",
-        "hormuzBypass": "Hormuç Baypas STS"
+        "hormuzBypass": "Hormuç Baypas STS",
+        "aiLabs": "AI Araştırma Laboratuvarları"
       },
       "tooltip": {
         "earthquake": "Deprem",
@@ -1586,7 +1587,8 @@
           "canadaAlerts": "Alberta Emergency Alert, B.C. Evacuation Orders and Alerts ve SaskAlert kaynaklı il düzeyinde kamu güvenliği uyarıları",
           "notamAirspace": "FAA NOTAM'larından geçici uçuş kısıtlamaları ve sınırlı, tehlikeli ve yasaklı hava sahaları; şu anda yürürlükte olan veya 24 saat içinde başlayacak olanlar",
           "no2Activity": "167 ülke ve 32 sanayi kümesi için Sentinel-5P NO2 faaliyet yönü: son 56 günlük pencerenin önceki yılların aynı tarihleriyle karşılaştırması, %10 ölü bant sonrası. Değiştirilmiş Copernicus Sentinel verileri içerir.",
-          "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar."
+          "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar.",
+          "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları"
         },
         "notes": {
           "timeAffects": "Etkiler: Depremler, Hava Durumu, Protestolar, Kesintiler"
@@ -4614,6 +4616,20 @@
       "high": "Yüksek aktivite",
       "elevated": "Artan aktivite",
       "recent": "Son bahsedilmeler"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KURUMSAL",
+        "academic": "AKADEMİK",
+        "government": "DEVLET",
+        "nonprofit": "KAR AMACI GÜTMEYEN",
+        "industry": "ENDÜSTRİ",
+        "researchInstitute": "ARAŞTIRMA ENSTİTÜSÜ"
+      },
+      "founded": "KURULUŞ TARIHI",
+      "parent": "ANA KURULUŞ",
+      "focusAreas": "ODAK ALANLARI",
+      "labsCount": "{{count}} LABORATUVAR"
     }
   },
   "signals": {

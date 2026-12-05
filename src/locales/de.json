@@ -1224,7 +1224,8 @@
         "storageFacilities": "Speicheranlagen",
         "fuelShortages": "Treibstoffmangel",
         "liveTankers": "Live-Tankerpositionen",
-        "hormuzBypass": "Hormus-Umgehung STS"
+        "hormuzBypass": "Hormus-Umgehung STS",
+        "aiLabs": "AI-Forschungslabore"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1429,7 +1430,8 @@
           "canadaAlerts": "Provinzielle öffentliche Sicherheitswarnungen von Alberta Emergency Alert, B.C. Evacuation Orders and Alerts und SaskAlert",
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
-          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung."
+          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore"
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -4614,6 +4616,20 @@
       "high": "Hohe Aktivität",
       "elevated": "Erhöhte Aktivität",
       "recent": "Aktuelle Erwähnungen"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "UNTERNEHMEN",
+        "academic": "AKADEMISCH",
+        "government": "REGIERUNG",
+        "nonprofit": "GEMEINNÜTZIG",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "FORSCHUNGSINSTITUT"
+      },
+      "founded": "GEGRÜNDET",
+      "parent": "ÜBERGEORDNET",
+      "focusAreas": "SCHWERPUNKTBEREICHE",
+      "labsCount": "{{count}} LABORE"
     }
   },
   "signals": {

@@ -626,7 +626,8 @@
         "storageFacilities": "Instalações de armazenamento",
         "fuelShortages": "Escassez de combustível",
         "liveTankers": "Posições de navios-tanque em tempo real",
-        "hormuzBypass": "Desvio de Ormuz STS"
+        "hormuzBypass": "Desvio de Ormuz STS",
+        "aiLabs": "Laboratórios de Pesquisa em IA"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",
@@ -837,7 +838,8 @@
           "canadaAlerts": "Alertas provinciais de segurança pública do Alberta Emergency Alert, B.C. Evacuation Orders and Alerts e SaskAlert",
           "notamAirspace": "Restrições temporárias de voo e espaço aéreo restrito, perigoso e proibido dos NOTAMs da FAA, em vigência agora ou começando nas próximas 24 horas",
           "no2Activity": "Direção da atividade de NO2 do Sentinel-5P para 167 países e 32 polos industriais: a janela mais recente de 56 dias comparada com as mesmas datas de anos anteriores, após uma banda morta de 10%. Contém dados Copernicus Sentinel modificados.",
-          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição."
+          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição.",
+          "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos"
         },
         "notes": {
           "timeAffects": "Afeta: terremotos, clima, protestos, interrupções"
@@ -4222,6 +4224,20 @@
       "high": "Atividade alta",
       "elevated": "Atividade elevada",
       "recent": "Menções recentes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIVO",
+        "academic": "ACADÊMICO",
+        "government": "GOVERNAMENTAL",
+        "nonprofit": "SEM FINS LUCRATIVOS",
+        "industry": "INDUSTRIAL",
+        "researchInstitute": "INSTITUTO DE PESQUISA"
+      },
+      "founded": "FUNDADO",
+      "parent": "ENTIDADE-MÃE",
+      "focusAreas": "ÁREAS DE FOCO",
+      "labsCount": "{{count}} LABORATÓRIOS"
     }
   },
   "signals": {

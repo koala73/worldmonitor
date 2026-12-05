@@ -1588,6 +1588,7 @@
         "startupHubs": "Startup Hubs",
         "techHQs": "Tech HQs",
         "accelerators": "Accelerators",
+        "aiLabs": "AI Research Labs",
         "cloudRegions": "Cloud Regions",
         "aiDataCenters": "AI Data Centers",
         "underseaCables": "Undersea Cables",
@@ -1793,6 +1794,7 @@
           "techCloudRegions": "AWS, Azure, GCP data center regions",
           "techHQs": "Headquarters of major tech companies",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups locations",
+          "techAILabs": "Corporate, university, government and non-profit AI research labs",
           "infraCables": "Major undersea fiber optic cables (internet backbone)",
           "infraDatacenters": "AI compute clusters >=10,000 GPUs",
           "infraOutages": "Internet blackouts and service disruptions",
@@ -4099,6 +4101,20 @@
       },
       "founded": "FOUNDED",
       "notableAlumni": "NOTABLE ALUMNI"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATE",
+        "academic": "ACADEMIC",
+        "government": "GOVERNMENT",
+        "nonprofit": "NON-PROFIT",
+        "industry": "INDUSTRY",
+        "researchInstitute": "RESEARCH INSTITUTE"
+      },
+      "founded": "FOUNDED",
+      "parent": "PARENT",
+      "focusAreas": "FOCUS AREAS",
+      "labsCount": "{{count}} LABS"
     },
     "techEvent": {
       "days": {
