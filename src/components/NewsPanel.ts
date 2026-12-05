@@ -716,7 +716,10 @@ export class NewsPanel extends Panel {
       })
       .join('');
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => this.revealSearchItem());
+    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.revealSearchItem();
+      this.reportDataPainted();
+    });
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -802,12 +805,16 @@ export class NewsPanel extends Panel {
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
       this.revealSearchItem();
+      this.reportDataPainted();
     } else {
       // Direct render for small lists
       const html = prepared
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
-      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => this.revealSearchItem());
+      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+        this.revealSearchItem();
+        this.reportDataPainted();
+      });
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
   }

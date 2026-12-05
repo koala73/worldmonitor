@@ -1,4 +1,5 @@
 import { isDesktopRuntime } from '../services/runtime';
+import { reportFirstData } from '@/bootstrap/first-data-mark';
 import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
@@ -853,6 +854,17 @@ export class Panel {
       this.statusBadgeEl.removeAttribute('aria-label');
     }
     this.statusBadgeEl.style.display = 'inline-flex';
+  }
+
+  /**
+   * Call once real fetched content is written (from a `setSafeContent`
+   * callback, so a debounced write counts when it lands). Feeds the
+   * `wm:first-data` north-star timing; only the first on-screen report per
+   * page counts. Never call it for loading, empty, error or locked states.
+   */
+  protected reportDataPainted(): void {
+    if (this._locked) return;
+    reportFirstData(this.panelId, this.content);
   }
 
   protected clearDataBadge(): void {

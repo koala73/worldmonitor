@@ -223,7 +223,7 @@ export class InsightsPanel extends Panel {
     this.setSafeContent(unsafeRawHtml(
       this.renderWorldBrief(brief, sources, scope),
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
-    ));
+    ), () => this.reportDataPainted());
   }
 
   private extractISQInput(cluster: ClusteredEvent): SignalQualityInput {
@@ -404,7 +404,7 @@ export class InsightsPanel extends Panel {
         this.setSafeContent(unsafeRawHtml(
           this.renderWorldBrief(serverInsights.worldBrief, InsightsPanel.serverBriefSources(serverInsights), 'world'),
           'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
-        ));
+        ), () => this.reportDataPainted());
       }
 
       let sentiments: Array<{ label: string; score: number }> | null = null;
@@ -623,7 +623,7 @@ export class InsightsPanel extends Panel {
         ${breakingHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerInsights(
@@ -668,7 +668,7 @@ export class InsightsPanel extends Panel {
         ${storiesHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerStories(
