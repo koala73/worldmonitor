@@ -1,0 +1,143 @@
+---
+title: "物理验证"
+description: "全面解析 World Monitor 跨模态物理验证方法论：结合轨道卫星影像、FIRMS 火点、海事警告、航空 NOTAM、网络中断与地震传感器的三态读取、媒体 dHash 溯源及失败关闭门控，严格区分传感器盲区与确认无异常，避免将未观测或受阻数据误判为物理平静状态。"
+---
+
+# 物理验证
+
+跨模态物理验证（Cross-Modal Physical Verification）将描述物理世界事件的说法或标题，对照 World Monitor 实时领域传感器与历史媒体指纹进行核查。它不给说法打"真/假"分数，而是回答一个更具体、可证伪的问题：在所声称的时间与空间窗口内，独立物理数据源是否观测到异常、无遮挡主传感器是否观测到平静，抑或传感器当时无法有效观测该事件？
+
+> **从这里开始。** `"Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it."`（仅衡量传感器可观测性，而非真实性裁决：`corroborated` 表示物理数据源在声称窗口内记录到异常；`blind` 或 `unavailable` 表示传感器未能观测。）— `PHYSICAL_VERDICT_CAVEAT`
+
+物理验证与头条报道覆盖检查（`verify_claim`）及 IFCN 事实核查并行执行，绝不替代二者。真实发生的新闻事件也可能因为云层遮挡、震级低于目录阈值或位于区域监测边界之外而返回 `sensors-blind` 或 `media-only-unconfirmed`；除非所有必需主传感器均在清晰状态下完成观测，否则系统绝不会把未获佐证的说法归类为 `observed-quiet`。
+
+## 判定状态与三态读取不变量
+
+针对解析出的时空窗口，每个被查询的传感器都会输出一个**读取结果（Read Outcome）**（`SENSOR_READ_STATES`），综合合成器则输出唯一的聚合状态 `physicalState`（`PHYSICAL_CLAIM_STATES`）：
+
+### 单传感器读取结果
+
+| 结果状态 | 含义 |
+| --- | --- |
+| `corroborated` | 传感器数据源新鲜、覆盖已解析的空间足迹与时间窗口，且命中了异常或中断判定条件。 |
+| `quiet` | 主数据源新鲜、完整且无遮挡地覆盖了已解析足迹与保留窗口，未观测到匹配异常。 |
+| `blind` | 观测受阻、不在地理覆盖范围内、低于目录阈值、未归档、未经人工目视检查，或时间窗口位于未来。 |
+| `unavailable` | 上游缓存或服务超时、失败、缺失，或超出新鲜度阈值（`degraded: true`）。 |
+
+### 聚合 `physicalState` 判定
+
+| `physicalState` | UI 徽章 | 触发条件 |
+| --- | --- | --- |
+| `sensor-corroborated` | Sensor-Corroborated | 位置定位置信度通过阈值（`>= 0.75`）、未触发旧素材复用覆写，且至少一个适配该类别的传感器返回 `corroborated`。 |
+| `observed-quiet` | Observed Quiet | 位置已可靠锚定，该说法类别的**全部**主模态均返回无遮挡 `quiet`，且没有任何传感器返回 `blind` 或 `unavailable`。 |
+| `sensors-blind` | Sensors Blind | 相关传感器返回 `blind` 或 `unavailable`、主模态覆盖缺失或仅部分覆盖，或在缺乏文本/媒体证据时位置弃权。 |
+| `media-only-unconfirmed` | Media-Only (Unconfirmed) | 存在文本或媒体证据，但位置置信度低于 `0.75`（`rule:location_confidence_gate`）或未查询任何传感器（`rule:media_only_fallback`）。 |
+| `contested-or-recycled` | Recycled / Contested | 提交的至少一个媒体 URL 命中了早于当前窗口 `>= 24h` 的历史目击记录，触发 `rule:recycled_media_override`。 |
+| `unavailable` | Feeds Unavailable | 所有查询传感器均返回 `unavailable`，或未查询任何传感器且不存在文本/媒体证据。 |
+
+### 三态读取不变量与 `VerdictTrace`
+
+`shared/physical-corroboration.ts` 强制执行一条硬性失败关闭不变量：**盲区遥测、不可用缓存、超窗数据源或缺失主模态覆写，绝不能坍缩为 `observed-quiet`**。生产合成器与离线 CI 回放都会显式校验：一旦 `state === 'observed-quiet'` 与任何 `blind`/`unavailable` 观测或缺失 `PRIMARY_MODALITIES_BY_CATEGORY` 共存，立即报错失败。
+
+判定合成按固定顺序执行四项确定性规则，并完整记录进 `VerdictTrace`（`rules_evaluated`、`overrides`、`sensors_queried`、`evidence_ids`、`final_state`）：
+
+1. `rule:sensor_aggregation`：对照主模态完整性评估符合类别资格的传感器佐证（`rule:ineligible_corroboration_ignored` 记录被忽略的非适配模态；`rule:missing_primary_modality`、`rule:partial_primary_coverage` 与 `rule:sensor_blind_or_unavailable` 保持 `sensors-blind`）。
+2. `rule:location_confidence_gate`：当坐标缺失、弃权或 `locationConfidence` 低于 `DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE`（`0.75`）时，将暂定传感器结果覆写为 `media-only-unconfirmed`（存在文本或媒体证据）或 `sensors-blind` / `unavailable`。
+3. `rule:media_only_fallback`：存在文本或媒体证据但未查询到任何传感器时，将 `unavailable` 映射为 `media-only-unconfirmed`。
+4. `rule:recycled_media_override`：当媒体溯源检测到跨窗口复用（间隔 `>= 24h`）时，即使当前窗口存在其他传感器异常，也强制覆写为 `contested-or-recycled`，并在覆写原因中附上 `prior_seen_at` 与 `prior_title`。
+
+当任一被查询传感器返回 `unavailable` 或标记 `sourceDegraded: true` 时，响应中的 `degraded` 设为 `true`，且不会写入 CDN 缓存或 `300 s` 的 Redis 结果缓存（`physical:verdict:v2:`）。
+
+## 说法分类与模态适配资格
+
+`classifyClaimCategory` 按确定性模式优先级将说法划入 `7` 个类别（`kinetic_strike`、`fire_industrial`、`maritime_incident`、`airspace_closure`、`infra_outage`、`seismic_event`、`general`）：
+
+1. `airspace_closure` — 优先检测，但明确要求不含打击、动能武器、地震或火灾线索。
+2. `maritime_incident` — 船只、海峡、港口及海上袭击线索。
+3. 强动能打击线索 -> `kinetic_strike`。
+4. 地震线索 -> `seismic_event`。
+5. 火灾与工业爆炸线索 -> `fire_industrial`。
+6. 基础设施与网络中断线索（在不含动能武器词时）-> `infra_outage`。
+7. 其余动能武器关键词 -> `kinetic_strike`。
+8. `Mw` 震级简写模式 -> `seismic_event`。
+9. 默认兜底 -> `general`。
+
+每个类别规定了判定 `observed-quiet` 所需的**主模态**与允许触发 `sensor-corroborated` 的**可佐证模态**，并在未命中更小站点半径时使用默认检索半径：
+
+| 类别 | 默认半径 | 主模态（Quiet 必需） | 可佐证模态 |
+| --- | --- | --- | --- |
+| `kinetic_strike` | `35 km` | `orbital`、`thermal`、`seismic` | `orbital`、`thermal`、`seismic`、`aviation`、`maritime` |
+| `fire_industrial` | `35 km` | `thermal` | `thermal`、`orbital` |
+| `maritime_incident` | `75 km` | `maritime` | `maritime`、`orbital` |
+| `airspace_closure` | `100 km` | `aviation` | `aviation` |
+| `infra_outage` | `150 km` | `outage` | `outage` |
+| `seismic_event` | `100 km` | `seismic` | `seismic` |
+| `general` | `50 km` | *（无）* | *（无）* |
+
+## 时空解析与上传者隔离的定位置信度校准
+
+传感器查询解析后的空间足迹（`lat`、`lon`、`radius_km`）与围绕 `claimed_at_ms` 展开的时间窗口（允许范围：`2000-01-01T00:00:00Z` 至 `now + 24h`，向前扩展 `CLAIM_LOOKBACK_MS = 24 h`，向后扩展 `CLAIM_LOOKAHEAD_MS = 6 h`）。`server/worldmonitor/news/v1/_claim-spacetime.ts` 按三层优先级（`SPACETIME_SOURCES`）确定位置：
+
+1. **`explicit`（置信度 `1.00`）：** 调用方在请求中显式传入合法 `lat` 与 `lon`（`[-90, 90]`、`[-180, 180]`）。
+2. **`cluster`（置信度 `0.85`）：** 精确匹配 World Monitor 维护的关注站点 / 设施目录；若多个候选站点间距超过 `150 km`，位置锚定自动弃权（`0.55`，`ambiguous_multiple_locations`）。
+3. **`geocoder`（Nominatim 受限地理编码）：** 使用 Redis 缓存 `geocode:search:v2:<sha256>`（命中 `7 天`、负缓存 `24 小时`、单次超时 `3 秒`）。遇到粗粒度国家/地区级命中（`coarse_region_below_pin_threshold`）、远距离多义候选（`ambiguous_geocoder_candidates`）、限流（`geocoder_rate_limited`）、预算耗尽（`geocoder_budget_exhausted`）或服务错误（`geocoder_unavailable`）时均失败关闭为 `abstained`。
+
+### 为什么定位阈值设为 `0.75`
+
+仅在随机切分的数据上评估定位模型往往会记住高频频道或摄影师特征。`DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` 在 `tests/fixtures/physical-verify/uploader-holdout.json` 的合成上传者隔离（uploader-disjoint）评估夹具集（`18` 条参考夹具样本与 `12` 条未见过上传者的评估夹具样本，采用 `.example` 域名与模式化 `dHash` 值，而非真实观测到的线上数据）上完成校准，确保未见过上传者的错误坐标定位数为零。
+
+## 六类传感器适配器与失败关闭边界
+
+所有适配器都在 `8000 ms` 处理器总预算（`TOTAL_HANDLER_BUDGET_MS`）、每传感器超时限制（标准 `4000 ms`，轨道 `6000 ms`）、并发上限（`MAX_INFLIGHT_VERDICTS = 256`）以及严格的时间覆盖门控内运行：
+
+- **未来窗口拦截：** 锚定时间超出当前时间 `FUTURE_WINDOW_TOLERANCE_MS`（`60 s`）的说法标记为 `blind`（`future_window_not_yet_observed`）。
+- **核心覆盖与实时延迟：** 仅当数据源快照完整覆盖核心事件窗口（锚点前 `6 h` 至后 `2 h`；显式传入 `claimed_at_ms` 时还须覆盖 `windowStartMs`）且持续窗口的采集滞后不超过 `LIVE_OBSERVATION_LAG_MS`（`1 h`）时才允许判定 `quiet`，不完整覆盖一律失败关闭为 `blind`（`*_partial_window_coverage`）。
+
+| 模态 | 底层数据源 / 缓存键 | 新鲜度与保留窗 | 结构性盲区与失败关闭规则 |
+| --- | --- | --- | --- |
+| `orbital` | STAC `orbital:point-passes:v1`（Sentinel-1 SAR、Sentinel-2 / Landsat 光学；缓存 `10 分钟`） | 校验归档完整性与目录新鲜度 | 光学云量 `>= 40%`（`orbital_cloud_obscured`）、无重叠采集（`orbital_no_pass_in_window`、`orbital_no_published_acquisition`）返回 `blind`；目录过期或部分归档失败返回 `unavailable`。依据 `#10708` 策略已禁用自动变化评分，因此即使无云过境也返回 `blind`（`orbital_imagery_uninspected`）并附带 `stac:*` / `site:*` 供人工核查——绝不输出 `quiet`。 |
+| `thermal` | NASA FIRMS（`wildfire:fires:v1`、`wildfire:fires-bootstrap:v1`、`thermal:escalation:v1`） | `6 h` 过期阈值；`24 h` 保留窗口 | 通过 `isReliableThermalDetection` 与 `isReliableThermalCluster` 覆盖 `9` 个 `FIRMS_MONITORED_BBOXES` 区域框。边界外或部分覆盖返回 `blind`；截断检测（`thermal_detections_truncated`）与缺失/过期缓存绝不判定为 `quiet`。 |
+| `maritime` | UKMTO 与 NGA 航行警告（`maritime:ukmto-incidents:v1`、`maritime:navwarnings:v3`） | `6 h` 过期阈值 | 通过 `NAVWARN_ROUTINE_OR_EXERCISE_RE` 过滤例行演习/水文测绘，并用 `NAVWARN_INCIDENT_RE` 与 `NGA_COORD_RE` 识别敌对事件与坐标。内陆坐标（`maritime_inland_target`）或 UKMTO 责任区之外（`maritime_outside_ukmto_aor`）返回 `blind`。 |
+| `aviation` | NOTAM 关闭（`aviation:notam:closures:v2`）、FAA 延误（`aviation:delays:faa:v1`）、国际延误（`aviation:delays:intl:v3`） | NOTAM `240 分钟`；FAA `90 分钟`；国际 `120 分钟` | 匹配关闭与停飞警报。未被监测机场（`aviation_airport_not_covered`、`aviation_no_monitored_airport_nearby`）、具名机场冲突（`aviation_named_airport_conflict`）及未归档历史窗口返回 `blind`；实时正常起降返回 `quiet`。 |
+| `outage` | Cloudflare Radar 国家级断网（`infra:outages:v1`） | `60 分钟` 过期；`7 天` 保留窗 | Cloudflare Radar 仅提供归一化 ISO2 国家质心事件。电网故障说法（`outage_power_grid_not_monitored`）、缺少全国总断网支撑的点位级说法（`outage_point_scope_not_monitored`、`outage_subnational_scope_unverifiable`）及未解析国家返回 `blind`。 |
+| `seismic` | USGS / NRCan 目录（`seismology:earthquakes:v1`） | `60 分钟` 过期；`7 天` 保留；`M4.5+` 目录门槛（`±1.0` 容差） | 目录聚焦 `M4.5+` 地震。低于目录门槛（`seismic_below_catalog_magnitude_floor`）、低于检测阈值（`seismic_below_detection_threshold`）或未给出震级的说法（`seismic_magnitude_unspecified_below_floor`）返回 `blind` 而非 `quiet`。 |
+
+## 媒体溯源、转发合并与旧图复用检测
+
+每条说法最多可附带 `5` 个公开 HTTPS `media_urls`（单条最长 `2048` 字符）。`VerifyClaimPhysical` 从不通过 HTTP 抓取调用方提交的 `media_urls`，并对 `media:sighting:v1:*` 存储保持**严格只读**，从根源上防止 SSRF 及提交负载污染历史目击索引：
+
+- **规范化 URL 查询与条件降级规则：** 在 RPC 运行时，`verify-claim-physical.ts` 剥离跟踪参数与图片代理前缀，只读查询 Redis 中的 `media:sighting:v1:meta` 与各 URL 对应的 `media:sighting:v1:url:<sha256>`。仅当 URL 目击读取失败（`read.status === 'error'`），或所提交 URL 未返回有效目击行且索引元数据（`media:sighting:v1:meta`）缺失或不可用时，媒体历史查询才将 `degraded` 设为 `true`。当 `media:sighting:v1:meta` 有效存在时，未命中历史记录属于正常的阴性结果（`degraded: false`）；同样，若所有提交 URL 均返回了有效目击行，即使缺少索引元数据也不会使媒体查询降级。
+- **在线精确 URL 核查与输入提供 `dHash` 时的感知分组：** `VerifyClaimPhysical` 在线上从规范化公开 HTTPS `media_urls` 构建当前提交项时**不计算也不附带** `dHash` 指纹。已存储的历史目击记录仅通过**精确规范化 URL**或**精确 `dHash`** 关联当前条目，因此历史库中的指纹不会对不同提交 URL 触发汉明距离相似性聚类——若两条不同在线 URL 各自匹配的历史记录拥有相似（但不完全相同）的 `dHash`，它们仍作为独立来源处理。仅当**输入媒体条目本身直接提供** `dHash` 指纹（例如离线回放夹具或预先带指纹的输入，`MEDIA_SIGHTING_TTL_SECONDS = 30 天`）时，`server/_shared/media-provenance.ts`（`collapseMediaProvenance`）才执行汉明距离 `<= 6` 的 `dHash` 聚类（`DEFAULT_DHASH_HAMMING_THRESHOLD`，上限 `MAX_MEDIA_ITEMS_PER_CLAIM = 32`），并将转发合并为一个 `PhysicalMediaOrigin`（`origin_id`、`canonical_url`、`item_count`、`repost_count`、`first_seen_at`、`first_seen_uploader`）。
+- **跨窗口复用检测：** 只要命中比当前说法早至少 `24 h`（`DEFAULT_RECYCLED_WINDOW_GAP_MS`）的历史目击记录，即标记 `recycled_across_windows: true` 并触发 `rule:recycled_media_override`，将 `physicalState` 切换为 `contested-or-recycled`。
+
+## 外部接口与反事实回放门禁
+
+| 接口表面 | 路径 / 入口 | 作用与运行时策略 |
+| --- | --- | --- |
+| HTTP / RPC API | `POST /api/news/v1/verify-claim-physical` | 公开接口，每客户端每 `60 s` 限流 `15` 次；协议定义见 `proto/worldmonitor/news/v1/verify_claim_physical.proto`。 |
+| MCP 工具 | 启用 `include_physical: true` 的 `verify_claim` | 支持可选 `lat`、`lon`、`claimed_at_ms` 与 `media_urls`；与标题及事实核查并发运行，不缩减其超时预算。详见[信号与核查工具](/zh/mcp-tools/signals)。 |
+| 核查工作台 | `/verify`（`src/components/claim-card.ts`） | 在覆盖判定卡下方异步渲染位置足迹图、弃权提示、六模态传感器矩阵、媒体来源轨迹及可折叠的 `VerdictTrace`。 |
+| 突发警报徽章 | `src/services/physical-verdict-badge.ts` | 为突发横幅附加徽章（`8000 ms` 超时、`5 分钟`正常缓存、`60 s` 限流冷却、最多缓存 `64` 条），跳过 `oref_siren` 与 `general`。 |
+| 反事实回放门禁 | `scripts/replay-physical-verdicts.mjs` | 对 `14` 条一阶段事件用例、`8` 个五阶段归档数据包、`10` 条端到端用例以及 `tests/fixtures/physical-verify/uploader-holdout.json` 的合成 `18`/`12` 上传者隔离夹具划分执行回放与策略对比（`--min-confidence`、`--max-hamming`、`--fail-on-diff`），强制零不变量违规。 |
+
+## 物理验证不是什么
+
+- 它**不是**二元的"真 / 假"事实裁决，也不是编辑部事实核查评级。
+- 它**不执行**自动像素级损毁评估；清晰的 Sentinel-1/Sentinel-2 采集一律以 `blind`（`orbital_imagery_uninspected`）返回 STAC 条目供人工复核。
+- 它**不验证**电网故障、仅凭国家质心网络断网指标的局部街区断网，或低于 `M4.5` 的小型地震。
+- 它**不覆盖或改变**新闻覆盖佐证数（`assessCorroboration`）及 IFCN 事实核查引用。
+
+## 源文件
+
+- 核心佐证契约与合成器：`shared/physical-corroboration.ts`
+- RPC 处理器与校验：`server/worldmonitor/news/v1/verify-claim-physical.ts`
+- 时空与地理编码解析器：`server/worldmonitor/news/v1/_claim-spacetime.ts`
+- 领域传感器适配器：`server/worldmonitor/news/v1/_physical-sensors.ts`
+- 媒体溯源与 dHash 合并：`server/_shared/media-provenance.ts`
+- Proto 契约：`proto/worldmonitor/news/v1/verify_claim_physical.proto`
+- MCP 集成：`api/mcp/registry/nlp-tools.ts`
+- UI 与警报徽章：`src/components/claim-card.ts`、`src/services/physical-verdict-badge.ts`
+- 反事实回放门禁：`scripts/replay-physical-verdicts.mjs`
+- 相关方法论：[新闻可信度](/zh/methodology/news-credibility)、[轨道变化信号](/zh/methodology/orbital-change-signal)、[热异常升级](/zh/methodology/thermal-escalation)、[信号与核查工具](/zh/mcp-tools/signals)
+
+_本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.app/blog/authors/elie-habib/) 维护。已发布的修订记录保存在[更正日志](/zh/corrections)。_

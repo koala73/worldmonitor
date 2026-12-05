@@ -1,0 +1,143 @@
+---
+title: "Physical Verification"
+description: "How World Monitor checks claims against orbital, thermal, maritime, aviation, outage, and seismic sensors with media provenance and fail-closed gates."
+---
+
+# Physical Verification
+
+Cross-Modal Physical Verification tests claims describing physical-world events against live World Monitor domain sensors and historical media fingerprints. Rather than scoring whether a claim is "true" or "false," it answers a narrower, falsifiable question: did independent physical feeds observe an anomaly in the claimed place and window, did unobstructed primary sensors observe quiet, or were sensors unable to observe the event?
+
+> **Start here.** `"Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it."` — `PHYSICAL_VERDICT_CAVEAT`
+
+Physical verification runs alongside—never instead of—headline coverage checks (`verify_claim`) and IFCN fact-check lookups. A valid news event can be `sensors-blind` or `media-only-unconfirmed` (for example under thick cloud cover, below a catalog magnitude floor, or outside a regional bounding box), and an uncorroborated claim is never upgraded into `observed-quiet` unless every required primary sensor clearly observed the claimed spacetime.
+
+## Verdict States and the Read Outcome Invariant
+
+Each queried sensor emits a **Read Outcome** (`SENSOR_READ_STATES`) for the resolved spacetime, while the synthesizer emits one aggregate `physicalState` (`PHYSICAL_CLAIM_STATES`):
+
+### Per-sensor read outcomes
+
+| Outcome | Meaning |
+| --- | --- |
+| `corroborated` | The sensor feed was fresh, covered the resolved footprint and time window, and matched an anomaly or disruption criterion. |
+| `quiet` | The primary feed was fresh, covered the full resolved footprint and retention window without obstruction, and observed no matching anomaly. |
+| `blind` | Coverage was obstructed, geographically uncovered, sub-catalog, sub-threshold, unarchived, uninspected, or temporally in the future. |
+| `unavailable` | The upstream cache or service timed out, failed, was missing, or exceeded its staleness threshold (`degraded: true`). |
+
+### Aggregate `physicalState` verdicts
+
+| `physicalState` | UI Badge | When Emitted |
+| --- | --- | --- |
+| `sensor-corroborated` | Sensor-Corroborated | Location cleared the pinning threshold (`>= 0.75`), no recycled-media override fired, and at least one category-eligible sensor returned `corroborated`. |
+| `observed-quiet` | Observed Quiet | Location cleared pinning, **every** primary modality for the claim category returned an unobstructed `quiet`, and zero sensors returned `blind` or `unavailable`. |
+| `sensors-blind` | Sensors Blind | Relevant sensors returned `blind` or `unavailable`, primary coverage was missing or partial, or location abstained without text or media evidence. |
+| `media-only-unconfirmed` | Media-Only (Unconfirmed) | Text or media evidence exists, but location confidence stayed below `0.75` (`rule:location_confidence_gate`) or zero sensors were queried (`rule:media_only_fallback`). |
+| `contested-or-recycled` | Recycled / Contested | At least one submitted media URL matched a historical sighting from a prior window (`>= 24h` earlier), triggering `rule:recycled_media_override`. |
+| `unavailable` | Feeds Unavailable | All queried sensors returned `unavailable`, or zero sensors were queried without text or media evidence. |
+
+### The Three-Way Read Outcome Invariant and `VerdictTrace`
+
+A hard fail-closed invariant governs aggregation in `shared/physical-corroboration.ts`: **blind telemetry, unavailable caches, out-of-window feeds, or missing primary modalities can never collapse into `observed-quiet`**. Both the production synthesizer and offline CI replay explicitly fail if `state === 'observed-quiet'` ever coincides with any `blind` or `unavailable` observation or any missing `PRIMARY_MODALITIES_BY_CATEGORY` entry.
+
+Verdict synthesis runs four deterministic rule stages recorded into `VerdictTrace` (`rules_evaluated`, `overrides`, `sensors_queried`, `evidence_ids`, `final_state`):
+
+1. `rule:sensor_aggregation`: Evaluates category-eligible corroborations against primary coverage completeness (`rule:ineligible_corroboration_ignored` records ignored non-eligible modalities; `rule:missing_primary_modality`, `rule:partial_primary_coverage`, and `rule:sensor_blind_or_unavailable` preserve `sensors-blind`).
+2. `rule:location_confidence_gate`: Overrides provisional sensor states to `media-only-unconfirmed` (when text/media evidence is present) or `sensors-blind` / `unavailable` whenever coordinates are missing, abstained, or have `locationConfidence` below `DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE` (`0.75`).
+3. `rule:media_only_fallback`: Maps zero-sensor `unavailable` results with text or media evidence to `media-only-unconfirmed`.
+4. `rule:recycled_media_override`: Overrides even sensor-corroborated provisional states to `contested-or-recycled` when media provenance detects reuse across a `>= 24h` gap (`prior_seen_at` and `prior_title` are attached to the override explanation).
+
+When any queried sensor returns `unavailable` or sets `sourceDegraded: true`, `degraded` is set to `true` and the API response is excluded from CDN/response caching (`physical:verdict:v2:` writes only non-degraded verdicts for `300 s`).
+
+## Claim Classification and Modality Eligibility
+
+`classifyClaimCategory` assigns each claim deterministically by ordered pattern precedence (`kinetic_strike`, `fire_industrial`, `maritime_incident`, `airspace_closure`, `infra_outage`, `seismic_event`, or `general`):
+
+1. `airspace_closure` — checked first, but explicitly gated so strike, kinetic-weapon, seismic, and fire cues take precedence.
+2. `maritime_incident` — maritime vessels, straits, ports, and attacks at sea.
+3. Strong kinetic cues -> `kinetic_strike`.
+4. Seismic cues -> `seismic_event`.
+5. Fire and industrial explosion cues -> `fire_industrial`.
+6. Infrastructure and internet outage cues (when no kinetic-weapon cue is present) -> `infra_outage`.
+7. Remaining kinetic-weapon keywords -> `kinetic_strike`.
+8. `Mw` seismic magnitude shorthand -> `seismic_event`.
+9. Fallback -> `general`.
+
+Each category defines **primary modalities** (all of which must be clearly observed before `observed-quiet` is possible) and **corroboration-eligible modalities** (only these may elevate `physicalState` to `sensor-corroborated`), plus a default search radius when no smaller site radius applies:
+
+| Category | Default Radius | Primary Modalities (for Quiet) | Corroboration-Eligible Modalities |
+| --- | --- | --- | --- |
+| `kinetic_strike` | `35 km` | `orbital`, `thermal`, `seismic` | `orbital`, `thermal`, `seismic`, `aviation`, `maritime` |
+| `fire_industrial` | `35 km` | `thermal` | `thermal`, `orbital` |
+| `maritime_incident` | `75 km` | `maritime` | `maritime`, `orbital` |
+| `airspace_closure` | `100 km` | `aviation` | `aviation` |
+| `infra_outage` | `150 km` | `outage` | `outage` |
+| `seismic_event` | `100 km` | `seismic` | `seismic` |
+| `general` | `50 km` | *(none)* | *(none)* |
+
+## Spacetime Resolution and Uploader-Disjoint Pinning
+
+Sensors query a resolved spatial footprint (`lat`, `lon`, `radius_km`) and temporal window around `claimed_at_ms` (accepted range: `2000-01-01T00:00:00Z` through `now + 24h`), expanded by `CLAIM_LOOKBACK_MS` (`24 h` before the claim) and `CLAIM_LOOKAHEAD_MS` (`6 h` after the claim). Spatial resolution in `server/worldmonitor/news/v1/_claim-spacetime.ts` follows a three-tier precedence (`SPACETIME_SOURCES`):
+
+1. **`explicit` (`1.00` confidence):** Caller-supplied `lat` and `lon` within valid bounds (`[-90, 90]`, `[-180, 180]`).
+2. **`cluster` (`0.85` confidence):** Direct match against World Monitor's curated watched-site / facility catalog. If distinct matched candidates sit more than `150 km` apart, spatial pinning abstains (`0.55`, `ambiguous_multiple_locations`).
+3. **`geocoder` (Nominatim bounded search):** Cached in Redis under `geocode:search:v2:<sha256>` (`7 d` hit TTL, `24 h` negative TTL, `3 s` upstream timeout). Coarse country/region hits (`coarse_region_below_pin_threshold`), spatially separated candidates (`ambiguous_geocoder_candidates`), rate limits (`geocoder_rate_limited`), budget expiry (`geocoder_budget_exhausted`), and lookup errors (`geocoder_unavailable`) fail closed into `abstained`.
+
+### Why the pinning threshold is `0.75`
+
+Location extractors trained on OSINT posts can memorize prolific channels or photographers unless evaluated on unseen uploaders. `DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` is calibrated against the synthetic uploader-disjoint fixture set in `tests/fixtures/physical-verify/uploader-holdout.json` (`18` reference fixture samples across `12` unseen-uploader evaluation fixture samples using `.example` hosts and patterned `dHash` values, not observed production uploader data) so zero out-of-sample false pins cross the gate.
+
+## The Six Sensor Adapters and Fail-Closed Boundaries
+
+All adapters enforce per-sensor timeouts (`4000 ms` standard, `6000 ms` orbital) inside the `8000 ms` overall handler deadline (`TOTAL_HANDLER_BUDGET_MS`), bounded concurrency (`MAX_INFLIGHT_VERDICTS = 256`), and strict temporal coverage guards:
+
+- **Future windows:** Claims anchored more than `FUTURE_WINDOW_TOLERANCE_MS` (`60 s`) ahead of current time emit `blind` (`future_window_not_yet_observed`).
+- **Core coverage & live lag:** To emit `quiet`, feed snapshots must cover the `6 h` lookback / `2 h` lookahead core event window (plus `windowStartMs` when `claimed_at_ms` is explicit) and remain within `LIVE_OBSERVATION_LAG_MS` (`1 h`) for ongoing windows; partial coverage fails closed to `blind` (`*_partial_window_coverage`).
+
+| Modality | Backing Feeds / Cache Keys | Freshness & Retention | Structural Blind Spots & Fail-Closed Rules |
+| --- | --- | --- | --- |
+| `orbital` | STAC `orbital:point-passes:v1` (Sentinel-1 SAR, Sentinel-2 / Landsat optical; `10 min` cache TTL) | Archive completeness + catalog freshness checked | Optical cloud cover `>= 40%` (`orbital_cloud_obscured`), missing acquisition (`orbital_no_pass_in_window`, `orbital_no_published_acquisition`), stale/partial archive (`unavailable`). Automated change scoring is disabled per `#10708`, so even clear passes return `blind` (`orbital_imagery_uninspected`) with `stac:*` / `site:*` IDs—never `quiet`. |
+| `thermal` | NASA FIRMS (`wildfire:fires:v1`, `wildfire:fires-bootstrap:v1`, `thermal:escalation:v1`) | `6 h` stale cutoff; `24 h` retention window | Monitored across `9` regional `FIRMS_MONITORED_BBOXES` via `isReliableThermalDetection` and `isReliableThermalCluster`. Partial/outside footprints emit `blind`; truncated feeds (`thermal_detections_truncated`) or stale/missing caches never yield `quiet`. |
+| `maritime` | UKMTO & NGA navigation warnings (`maritime:ukmto-incidents:v1`, `maritime:navwarnings:v3`) | `6 h` stale cutoff | Filters routine drills/hydrographic notices (`NAVWARN_ROUTINE_OR_EXERCISE_RE`) vs hostile incidents (`NAVWARN_INCIDENT_RE`) and extracts NGA coordinates. Inland locations (`maritime_inland_target`) or targets outside UKMTO AoR (`maritime_outside_ukmto_aor`) emit `blind`. |
+| `aviation` | NOTAM closures (`aviation:notam:closures:v2`), FAA delays (`aviation:delays:faa:v1`), intl delays (`aviation:delays:intl:v3`) | NOTAM `240 min`; FAA `90 min`; intl `120 min` | Corroborates closure/ground-stop alerts. Unmonitored airports (`aviation_airport_not_covered`, `aviation_no_monitored_airport_nearby`), named-airport mismatches (`aviation_named_airport_conflict`), and unarchived historical windows emit `blind`; normal ops emit `quiet`. |
+| `outage` | Cloudflare Radar country outages (`infra:outages:v1`) | `60 min` stale cutoff; `7 d` retention | Cloudflare Radar emits country centroids via ISO2 normalization. Power-grid claims (`outage_power_grid_not_monitored`), point-scoped claims without nationwide totals (`outage_point_scope_not_monitored`, `outage_subnational_scope_unverifiable`), and unresolved countries emit `blind`. |
+| `seismic` | USGS / NRCan catalog (`seismology:earthquakes:v1`) | `60 min` stale cutoff; `7 d` retention; `M4.5+` floor (`±1.0` tolerance) | Catalog covers `M4.5+` earthquakes. Tremors claiming below-floor magnitudes (`seismic_below_catalog_magnitude_floor`), below detection threshold (`seismic_below_detection_threshold`), or without specified magnitude (`seismic_magnitude_unspecified_below_floor`) emit `blind` instead of `quiet`. |
+
+## Media Provenance, Repost Collapse, and Recycled Footage
+
+Up to `5` public HTTPS `media_urls` (max `2048` characters each) may accompany a claim. `VerifyClaimPhysical` never fetches caller-submitted `media_urls` over HTTP and is **strictly read-only** against the `media:sighting:v1:*` store, preventing SSRF and preventing request payloads from poisoning shared sighting history:
+
+- **Canonical URL lookup & conditional degradation:** At RPC runtime, `verify-claim-physical.ts` strips tracking parameters and image-proxy wrappers and reads `media:sighting:v1:meta` alongside each URL's `media:sighting:v1:url:<sha256>` key in Redis. Media history lookup marks `degraded: true` when a URL sighting read errors (`read.status === 'error'`) or when a submitted URL returns no valid sighting rows while index metadata (`media:sighting:v1:meta`) is missing or empty. When valid index metadata is present, a URL miss is a clean negative lookup (`degraded: false`); likewise, missing metadata does not degrade media if every submitted URL returns valid sighting rows.
+- **Exact live URL checks vs. input-supplied perceptual `dHash` grouping:** Because `VerifyClaimPhysical` builds current submitted items from canonicalized public HTTPS `media_urls` **without** `dHash` fingerprints, stored sightings attach only via **exact canonical URL** or **exact `dHash`**. Stored fingerprints never trigger Hamming-similarity grouping across distinct submitted URLs—two different live URLs whose stored sightings carry similar (non-identical) `dHash` values remain separate origins. `server/_shared/media-provenance.ts` (`collapseMediaProvenance`) performs perceptual Hamming-distance grouping (`<= 6`, `DEFAULT_DHASH_HAMMING_THRESHOLD`, capped at `MAX_MEDIA_ITEMS_PER_CLAIM = 32`, `MEDIA_SIGHTING_TTL_SECONDS = 30 d`) only when the input media items themselves supply `dHash` fingerprints (such as offline replay fixtures or pre-fingerprinted inputs), collapsing reposts into one `PhysicalMediaOrigin` (`origin_id`, `canonical_url`, `item_count`, `repost_count`, `first_seen_at`, `first_seen_uploader`).
+- **Cross-window recycle detection:** Any historical sighting predating the claim by at least `24 h` (`DEFAULT_RECYCLED_WINDOW_GAP_MS`) marks `recycled_across_windows: true` and triggers `rule:recycled_media_override`, flipping `physicalState` to `contested-or-recycled` even if current-window sensors see activity elsewhere.
+
+## Surfaces and Counterfactual Replay
+
+| Surface | Path / Entry | Role and Runtime Policy |
+| --- | --- | --- |
+| HTTP / RPC API | `POST /api/news/v1/verify-claim-physical` | Public endpoint rate-limited to `15` requests per `60 s` per client; schema in `proto/worldmonitor/news/v1/verify_claim_physical.proto`. |
+| MCP Tool | `verify_claim` with `include_physical: true` | Accepts optional `lat`, `lon`, `claimed_at_ms`, and `media_urls`; executes concurrently without shrinking the headline or fact-check deadline. See [Signal & Verification Tools](/mcp-tools/signals). |
+| Claim Verifier UI | `/verify` (`src/components/claim-card.ts`) | Renders resolved footprint SVG pin, abstention hints, per-sensor matrix, media origin trail, and collapsible `VerdictTrace` asynchronously below coverage cards. |
+| Breaking Alert Badges | `src/services/physical-verdict-badge.ts` | Enriches breaking banners (`8000 ms` timeout, `5 min` clean verdict cache, `60 s` rate-limit cooldown, max `64` entries). Excludes `oref_siren` and `general` alerts. |
+| Counterfactual Replay Gate | `scripts/replay-physical-verdicts.mjs` | Evaluates `14` Phase-1 incidents, `8` Phase-5 archive packets, `10` end-to-end verification cases, and the synthetic `18`/`12` `uploader-holdout.json` fixture split, diffing policy shifts (`--min-confidence`, `--max-hamming`, `--fail-on-diff`) while enforcing zero invariant violations. |
+
+## What Physical Verification Is Not
+
+- It is **not** a binary "true / false" truth judgment or an editorial fact-check rating.
+- It does **not** perform automated pixel-level bomb-damage assessment; clear Sentinel-1/Sentinel-2 acquisitions return `blind` (`orbital_imagery_uninspected`) with STAC item IDs for human review.
+- It does **not** verify electrical power grids, subnational neighborhood blackouts from country-centroid internet feeds, or sub-`M4.5` earthquakes from global teleseismic feeds.
+- It does **not** suppress or alter headline coverage counts (`assessCorroboration`) or IFCN fact-check citations.
+
+## Source Files
+
+- Core corroboration contract & synthesizer: `shared/physical-corroboration.ts`
+- RPC handler & validation: `server/worldmonitor/news/v1/verify-claim-physical.ts`
+- Spacetime & geocoding resolver: `server/worldmonitor/news/v1/_claim-spacetime.ts`
+- Domain sensor adapters: `server/worldmonitor/news/v1/_physical-sensors.ts`
+- Media provenance & dHash collapse: `server/_shared/media-provenance.ts`
+- Proto contract: `proto/worldmonitor/news/v1/verify_claim_physical.proto`
+- MCP integration: `api/mcp/registry/nlp-tools.ts`
+- UI & alert badges: `src/components/claim-card.ts`, `src/services/physical-verdict-badge.ts`
+- Counterfactual replay gate: `scripts/replay-physical-verdicts.mjs`
+- Related methodologies: [News Credibility](/methodology/news-credibility), [Orbital Change Signal](/methodology/orbital-change-signal), [Thermal Escalation](/methodology/thermal-escalation), [Signal & Verification Tools](/mcp-tools/signals)
+
+_Methodology maintained by [Elie Habib](https://www.worldmonitor.app/blog/authors/elie-habib/), founder of World Monitor. Published revisions are recorded in the [corrections log](/corrections)._

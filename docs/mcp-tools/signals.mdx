@@ -89,16 +89,23 @@ The result reports `found`, `state` (the coverage verdict; `not-found` when the 
 
 `factChecks.state` is `ok` when the lookup ran (an empty `items` list then means none was found) and `unavailable` or `not-configured` when it did not. A failed lookup never fails the tool. Ratings come from the Google Fact Check Tools API.
 
+Set `include_physical: true` to run [Cross-Modal Physical Verification](/methodology/physical-verification) concurrently without shrinking the headline or fact-check deadline. The card gains a `physical` block reporting `physicalState` (`sensor-corroborated`, `media-only-unconfirmed`, `contested-or-recycled`, `observed-quiet`, `sensors-blind`, `unavailable`), `degraded`, per-modality `observations` (`orbital`, `thermal`, `maritime`, `aviation`, `outage`, `seismic`), collapsed `mediaOrigins`, `verdictTrace`, and the sensor-observability `caveat`.
+
 **Parameters (tool-specific):**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `claim` | string | The claim or headline to check, as one statement, up to 300 characters. Its numbers and dates are checked against matched headlines in `figures`. Required. |
 | `variant` | `string: full / tech` | Headlines to search: `full` searches every fresh headline in the English full-edition feed caches (the full digest when that search is unavailable), `tech` the Tech dashboard digest. Omitted means `full`. |
+| `include_physical` | boolean | When `true`, also queries WorldMonitor's physical sensor feeds (`orbital`, `thermal`, `maritime`, `aviation`, `outage`, `seismic`) and media provenance for a `physical` block alongside coverage and fact-checks. Optional; defaults to `false`. |
+| `lat` | number | Optional explicit target latitude in decimal degrees (`-90` to `90`) when `include_physical` is `true`. Supplying explicit `lat` and `lon` pins sensors with confidence `1.0`. |
+| `lon` | number | Optional explicit target longitude in decimal degrees (`-180` to `180`) when `include_physical` is `true`. Must stay within `[-180, 180]`. |
+| `claimed_at_ms` | integer | Optional claimed event timestamp in Unix epoch milliseconds (accepted range: `2000-01-01T00:00:00Z` through `now + 24h`) when `include_physical` is `true`. |
+| `media_urls` | string[] | Optional public HTTPS media URLs attached to the claim (up to `5` URLs, max `2048` characters each) canonicalized for read-only origin collapse and prior-window sighting lookup (`media:sighting:v1:url:<sha256>`; never fetched over HTTP) when `include_physical` is `true`. |
 
-- **API endpoints:** `GET /api/news/v1/list-feed-digest`, `GET /api/news/v1/search-fact-checks`, `GET /api/news/v1/search-claim-headlines`
+- **API endpoints:** `GET /api/news/v1/list-feed-digest`, `GET /api/news/v1/search-fact-checks`, `GET /api/news/v1/search-claim-headlines`, `POST /api/news/v1/verify-claim-physical` (when `include_physical` is `true`)
 - **Access:** `subscription` — requires a Pro subscription.
-- **Kind:** deterministic local compute over the fresh-headline window (the last 96 hours), not a historical index. No LLM.
+- **Kind:** deterministic local compute over the fresh-headline window (the last 96 hours), not a historical index, plus deterministic spacetime resolution and sensor-feed aggregation when `include_physical` is `true`. No LLM.
 - **Quota:** standard — every call consumes the MCP daily reservation.
 
 <CodeGroup>
@@ -111,6 +118,26 @@ curl -s https://worldmonitor.app/mcp \
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
     "params":{"name":"verify_claim","arguments":{"claim":"Trump strikes diesel deal with Putin"}}
+  }'
+```
+
+```bash With physical sensors
+curl -s https://worldmonitor.app/mcp \
+  -H "X-WorldMonitor-Key: $WM_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "jsonrpc":"2.0","id":2,
+    "method":"tools/call",
+    "params":{
+      "name":"verify_claim",
+      "arguments":{
+        "claim":"Fuel depot fire reported near Tuapse",
+        "include_physical":true,
+        "lat":44.1,
+        "lon":39.07,
+        "media_urls":["https://cdn.example.com/depot-plume.jpg"]
+      }
+    }
   }'
 ```
 
