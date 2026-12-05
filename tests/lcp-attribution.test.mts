@@ -103,6 +103,7 @@ describe('lcp attribution helpers', () => {
     // so the new branch cannot have been inserted ahead of a more specific one.
     assert.equal(__testing__.closestAttributionLabel(inside('#mapContainer')), 'map-container');
     assert.equal(__testing__.closestAttributionLabel(inside('.skeleton-shell')), 'shell');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-brief]', '.skeleton-shell')), 'shell-brief');
     assert.equal(__testing__.closestAttributionLabel(inside('.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.site-footer', '.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.nothing-known')), '');

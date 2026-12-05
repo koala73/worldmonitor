@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 155972
+    "raw": 159634
   },
   "chunks": {
     "agent-ref": {
@@ -19,7 +19,7 @@
       "files": 1
     },
     "debugbear-rum": {
-      "raw": 4720,
+      "raw": 8382,
       "files": 1
     },
     "dom-fallbacks": {
