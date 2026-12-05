@@ -1,8 +1,24 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { gateRelayStoryLink } = require('./publisher-link-relay-gate.cjs');
 const NEWS_CATALOG = require('../shared/news-catalog.json');
 const { headlineInOtherLanguage } = require('./headline-language.cjs');
+
+// 7-day retention + 1-day buffer matching shadow:score-log:v5 so the 36-hour-
+// settled pre-classifier loss audit (#11492) sees every alert-pool headline
+// the relay classified even after its 24h `:pool:<variant>` cache key expires.
+const POOL_CLASSIFIED_KEY_PREFIX = 'shadow:alert-pool-classified:v1:';
+const POOL_CLASSIFIED_TTL_SECONDS = 8 * 86_400;
+
+function poolClassifiedDayKey(msOrDay) {
+  const day = typeof msOrDay === 'string' ? msOrDay : new Date(msOrDay).toISOString().slice(0, 10);
+  return `${POOL_CLASSIFIED_KEY_PREFIX}${day}`;
+}
+
+function poolClassifiedField(title) {
+  return crypto.createHash('sha256').update(String(title)).digest('hex').slice(0, 16);
+}
 
 // The relay classifies the English digest, which also carries local-language
 // outlets (fetchInAllLanguages). Their headlines are labelled for the
@@ -144,4 +160,13 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
   return candidates;
 }
 
-module.exports = { buildClassifyCandidateMap, isStaleDigestReplay, candidateLinkFor, isOtherLanguageCandidate };
+module.exports = {
+  buildClassifyCandidateMap,
+  isStaleDigestReplay,
+  candidateLinkFor,
+  isOtherLanguageCandidate,
+  POOL_CLASSIFIED_KEY_PREFIX,
+  POOL_CLASSIFIED_TTL_SECONDS,
+  poolClassifiedDayKey,
+  poolClassifiedField,
+};

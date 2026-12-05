@@ -86,7 +86,13 @@ const {
   X_SHARED_COVERAGE_MODEL,
   xPostBudgetServiceStatus,
 } = require('./lib/x-post-budget.cjs');
-const { buildClassifyCandidateMap, isStaleDigestReplay } = require('./lib/digest-stale-gate.cjs');
+const {
+  buildClassifyCandidateMap,
+  isStaleDigestReplay,
+  POOL_CLASSIFIED_TTL_SECONDS,
+  poolClassifiedDayKey,
+  poolClassifiedField,
+} = require('./lib/digest-stale-gate.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -6170,6 +6176,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
     const classifiedSet = new Set();
     const labelled = [];
+    const poolClassifiedFields = [];
     for (const entry of llmResult) {
       const idx = entry?.i;
       if (typeof idx !== 'number' || idx < 0 || idx >= chunk.length) continue;
@@ -6185,6 +6192,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
       classified++;
       labelled.push({ title: chunk[idx], level });
       for (const title of copiesOf(chunk[idx])) {
+        const copyMeta = allTitles.get(title);
+        if (copyMeta?.fromPool && !copyMeta.otherLanguage) {
+          poolClassifiedFields.push(poolClassifiedField(title), JSON.stringify({ t: title, l: level }));
+        }
         // Attribute newly classified title to country stats (global dedup via seenTitles)
         if (inSummary(title) && !seenTitles.has(title)) {
           seenTitles.add(title);
@@ -6199,6 +6210,21 @@ async function seedClassifyForVariant(variant, seenTitles) {
         if (level === 'critical' || level === 'high') {
           publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(chunk[idx]) });
         }
+      }
+    }
+
+    if (poolClassifiedFields.length > 0) {
+      const dayKey = poolClassifiedDayKey(classifyNow);
+      try {
+        const rows = await upstashPipeline([
+          ['HSET', dayKey, ...poolClassifiedFields],
+          ['EXPIRE', dayKey, POOL_CLASSIFIED_TTL_SECONDS],
+        ]);
+        if (!Array.isArray(rows) || rows.length !== 2 || rows.some((r) => !r || r.error)) {
+          console.warn(`[Classify] pool audit ledger write unconfirmed for ${variant} (${dayKey})`);
+        }
+      } catch (e) {
+        console.warn('[Classify] pool audit ledger write error:', e?.message || e);
       }
     }
 
