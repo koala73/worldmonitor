@@ -941,6 +941,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/me/ensure-user.ts",
+      "category": "internal-helper",
+      "reason": "Thin authenticated relay for the /pro marketing bundle (pro-test/, which intentionally bundles no Convex client) to call Convex /api/users/ensure-record on sign-up/sign-in so /pro-only accounts receive a canonical Convex users row immediately instead of waiting for a /dashboard visit. Not a product data API: delegates identity and validation directly to api.users.ensureRecord.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/embed/entitlement.ts",
       "category": "internal-helper",
       "reason": "Auth bootstrap for the partner /embed iframe (#6599). Returns whether an embedding account's API key (X-WorldMonitor-Key) may render an allowlisted panel. Not a product data API: panel payloads stay on existing sebuf RPCs. Cookie and viewer session tokens are stripped/rejected so entitlement is keyed to the partner account, not the page visitor. Shape is unversioned by design — allowed boolean plus panel id.",

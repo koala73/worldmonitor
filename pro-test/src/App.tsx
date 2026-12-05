@@ -20,6 +20,7 @@ import {
 } from './services/checkout';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
+import { ensureProUserRecord } from './services/ensure-user';
 import { hasLiveClientSession } from './services/clerk-session';
 import { createTimeoutSignal, isTimeoutOrAbortError } from './services/timeout-signal';
 import { PricingSection } from './components/PricingSection';
@@ -277,6 +278,13 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
     (async () => {
       try {
         const clerk = await ensureClerk();
+        // Best-effort sync of the canonical Convex `users` row for /pro-only
+        // sign-ups (runs at most once per userId per page load, never blocks
+        // entitlement resolution or checkout).
+        void ensureProUserRecord({
+          userId,
+          getConvexToken: () => clerk.session?.getToken({ template: 'convex' }).catch(() => null) ?? Promise.resolve(null),
+        });
         // Clerk can expose `user` before its session-token endpoint is
         // ready; a first null return is a known transient, not a final
         // "no token." Retry once after a 2s gap — same pattern as
