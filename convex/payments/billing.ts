@@ -4490,8 +4490,8 @@ function listPlanChangePayments(
  * next poll; neither signal by the deadline is "unconfirmed".
  *
  * `priorPaymentIds` are the payments already in the window before changePlan
- * went out. A retry soon after a decline sees that decline in the window, and
- * it is not this attempt's result. When the pre-send read failed (null), a
+ * went out: an earlier attempt's decline or a renewal that settled just
+ * before. Neither is this attempt's result, so both checks skip them. When the pre-send read failed (null), a
  * decline cannot be told apart from an earlier one, so only success or the
  * deadline answers.
  */
@@ -4513,12 +4513,12 @@ async function awaitPlanChangeOutcome(
     ]);
     if (subscription.status === "fulfilled" && subscription.value?.product_id === toProductId) return "applied";
     if (payments.status === "fulfilled") {
-      const items = payments.value?.items ?? [];
+      // Payments listed before the send belong to earlier charges, whatever their status.
+      const items = (payments.value?.items ?? []).filter((p) =>
+        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)));
       if (items.some((p) => p.status === "succeeded")) return "applied";
-      const declined = items.some((p) =>
-        DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")) &&
-        priorPaymentIds !== null &&
-        !(typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)));
+      const declined = priorPaymentIds !== null &&
+        items.some((p) => DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")));
       if (declined) return "payment_failed";
     }
     const waitMs = Math.min(PLAN_CHANGE_OUTCOME_POLL_MS, deadline - Date.now());

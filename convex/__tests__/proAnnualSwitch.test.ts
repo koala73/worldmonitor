@@ -364,6 +364,20 @@ describe("switch action", () => {
     expect(await claims(t)).toHaveLength(1);
   });
 
+  test("a payment that succeeded before the send is not read as this attempt's success", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    // A renewal settled inside the skew window, then this attempt's charge is declined.
+    const renewal = { payment_id: "pay_renewal", status: "succeeded" };
+    listPayments
+      .mockResolvedValueOnce({ items: [renewal] })
+      .mockResolvedValue({ items: [renewal, { payment_id: "pay_now", status: "failed" }] });
+    await expect(run(t, { confirm: true, discounted: true })).rejects.toThrow(/PLAN_CHANGE_PAYMENT_FAILED/);
+    expect(await claims(t)).toEqual([]);
+  });
+
   test("when the pre-send payments read fails, a listed decline is not trusted", async () => {
     const t = await setup(DURING);
     vi.spyOn(console, "log").mockImplementation(() => {});
