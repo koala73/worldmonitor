@@ -176,12 +176,14 @@ import { describeFreshness } from '@/services/persistent-cache';
 import { CountryIntelLazyManager } from '@/app/country-intel-lazy';
 import { resolveCountryName } from '@/app/resolve-country-name';
 import {
+  DashboardBindingError,
   isWebMcpAbortError,
   raceWebMcpAbort,
   throwIfWebMcpAborted,
   type WebMcpAppBindings,
   type WebMcpExecutionOptions,
 } from '@/services/webmcp';
+import type { WebMcpLoadedAppBindings } from '@/app/webmcp-app-bindings';
 import { WEBMCP_UI_READY_TIMEOUT_MS, waitForWebMcpUiReady } from '@/app/webmcp-ui-ready';
 import type { MapLayerRuntimeAvailability } from '@/services/map-layer-runtime-availability';
 import { refreshDataFreshnessFromHealth } from '@/services/health-freshness';
@@ -204,6 +206,8 @@ import { initialRegionFromCache, resolveUserRegion, resolvePreciseUserCoordinate
 import { showProBanner } from '@/components/ProBanner';
 import type { BreakingAlert } from '@/services/breaking-news-alerts';
 import { getAuthState, initAuthState, subscribeAuthState } from '@/services/auth-state';
+import { installSignUpResume } from '@/services/sign-up-resume';
+import { createSignUpResumeOverlay } from '@/components/SignUpResumeOverlay';
 import {
   CLOUD_PREFS_APPLIED_EVENT,
   CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
@@ -2297,10 +2301,13 @@ export class App {
     }
   }
 
-  private webMcpBindingsPromise: Promise<Required<WebMcpAppBindings>> | null = null;
+  private webMcpBindingsPromise: Promise<WebMcpLoadedAppBindings> | null = null;
 
-  private ensureWebMcpAppBindings(signal?: AbortSignal): Promise<Required<WebMcpAppBindings>> {
+  private async ensureWebMcpAppBindings(signal?: AbortSignal): Promise<WebMcpLoadedAppBindings> {
     throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
     if (!this.webMcpBindingsPromise) {
       this.webMcpBindingsPromise = import('@/app/webmcp-app-bindings')
         .then(({ createWebMcpAppBindings }) => createWebMcpAppBindings({
@@ -2325,7 +2332,27 @@ export class App {
           throw err;
         });
     }
-    return raceWebMcpAbort(this.webMcpBindingsPromise, signal);
+    const bindingsPromise = this.webMcpBindingsPromise;
+    try {
+      await waitForWebMcpUiReady(
+        bindingsPromise.then(() => undefined),
+        this.appDestroyed,
+        WEBMCP_UI_READY_TIMEOUT_MS,
+        'WebMCP bindings',
+        signal,
+      );
+    } catch (error) {
+      throwIfWebMcpAborted(signal);
+      if (this.state.isDestroyed) {
+        throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+      }
+      throw error;
+    }
+    throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
+    return bindingsPromise;
   }
 
   public getWebMcpBindings(): WebMcpAppBindings {
@@ -2355,9 +2382,11 @@ export class App {
       openAlerts: async (execution) => (
         (await this.ensureWebMcpAppBindings(execution?.signal)).openAlerts(execution)
       ),
-      applyDashboardAction: async (action, execution) => (
-        (await this.ensureWebMcpAppBindings(execution?.signal)).applyDashboardAction(action, execution)
-      ),
+      applyDashboardAction: async (action, execution) => {
+        const initialMapAuthorityToken = this.state.map?.getViewportAuthorityToken() ?? 0;
+        const bindings = await this.ensureWebMcpAppBindings(execution?.signal);
+        return bindings.applyDashboardAction(action, execution, initialMapAuthorityToken);
+      },
       selectPanelTab: async (panelId, tab, execution) => (
         (await this.ensureWebMcpAppBindings(execution?.signal)).selectPanelTab(panelId, tab, execution)
       ),
@@ -2456,18 +2485,25 @@ export class App {
 
   private resumePendingCheckoutSafely(): void {
     this.dismissCheckoutLoadRetryBanner();
-    void import('@/services/checkout')
-      .then(({ resumePendingCheckout }) => {
-        if (this.state.isDestroyed) return;
-        return resumePendingCheckout({
-          openAuth: () => this.state.authModal?.open(),
-        });
-      })
-      .catch((err) => {
+    void (async () => {
+      let resumePendingCheckout: typeof import('@/services/checkout').resumePendingCheckout;
+      try {
+        ({ resumePendingCheckout } = await import('@/services/checkout'));
+      } catch (err) {
         console.error('[Checkout] Failed to load checkout module:', err);
         if (this.state.isDestroyed || !loadPendingCheckoutIntent()) return;
         this.showCheckoutLoadRetryBanner();
-      });
+        return;
+      }
+      if (this.state.isDestroyed) return;
+      try {
+        await resumePendingCheckout({
+          openAuth: () => this.state.authModal?.open(),
+        });
+      } catch (err) {
+        console.error('[Checkout] Failed to resume pending checkout:', err);
+      }
+    })();
   }
 
   /** Sync dashboard tabs with the signed-in account (#11141). */
@@ -2709,17 +2745,7 @@ export class App {
     // Verify OAuth OTT and hydrate auth session BEFORE any UI subscribes to auth state
     await initAuthState();
     initAuthAnalytics();
-    if (isClerkAuthEnabled() && !getAuthState().user) {
-      void Promise.all([
-        import('@/services/sign-up-resume'),
-        import('@/components/SignUpResumeOverlay'),
-      ])
-        .then(([{ installSignUpResume }, { createSignUpResumeOverlay }]) => {
-          if (this.state.isDestroyed || getAuthState().user) return;
-          installSignUpResume(createSignUpResumeOverlay());
-        })
-        .catch(() => {});
-    }
+    installSignUpResume(createSignUpResumeOverlay());
     installCloudPrefsSync(SITE_VARIANT);
     window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, this.handleCloudPrefsApplied);
     window.addEventListener(
@@ -2867,7 +2893,7 @@ export class App {
             initEntitlementSubscription,
             initSubscriptionWatch,
             cloudPrefsSignIn: async (nextUserId) => {
-              await tabSyncPrepared;
+              await tabSyncPrepared.catch((err) => console.warn('[tab-sync] prepare failed:', err));
               if (
                 this.state.isDestroyed
                 || handoffGeneration !== _convexWatchHandoffGeneration
@@ -3026,6 +3052,7 @@ export class App {
         resetEntitlementVerification();
         this.tierPreferenceHandoff.clear();
         this.pendingPreferenceHandoffGeneration = undefined;
+        this.dismissCheckoutLoadRetryBanner();
       }
       if (userId === null && _prevUserId === null && !session.isPending && !_authSettledOnce) {
         // The page loaded signed out: a session that ended with no page open

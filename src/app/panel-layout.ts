@@ -706,7 +706,11 @@ export class PanelLayoutManager implements AppModule {
             email: returnedFromDesktopBrowser ? null : currentEmail,
           });
         })
-        .catch(() => {});
+        .catch((err) => {
+          console.error('[Checkout] Failed to load checkout confirmation banner:', err);
+          if (this.ctx.isDestroyed) return;
+          showToast('Payment confirmed — refresh if Pro features do not appear shortly.');
+        });
     } else if (returnResult.kind === 'failed') {
       trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')

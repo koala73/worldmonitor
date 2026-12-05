@@ -1377,6 +1377,7 @@ export function onSignIn(
   options: CloudPrefsSignInOptions = {},
 ): Promise<void> {
   if (!isEnabled()) {
+    _pendingSignInMetadataUserId = null;
     // The account handoff still needs a real terminal signal when cloud sync
     // is feature-disabled or unavailable in the desktop runtime. Without it,
     // tier-owned preferences remain deferred until the expiry timer fires.

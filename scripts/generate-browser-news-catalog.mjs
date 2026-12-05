@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Writes the browser's slice of shared/news-catalog.json to
-// src/config/news-catalog.browser.generated.ts. The browser bundle imports
-// the slice so it ships only what the browser serves (no server-only fields,
-// notes or server placements). It is a TS module rather than JSON because Vite
-// inlines large JSON as an escaped JSON.parse string, which costs ~5 KB here.
+// src/config/news-catalog.browser.generated.ts and its compact URL-free
+// metadata companion to src/config/news-catalog.meta.generated.ts (so startup
+// code that needs source names/flags does not ship feed URLs). The browser
+// bundle imports the slice so it ships only what the browser serves (no
+// server-only fields, notes or server placements). It is a TS module rather
+// than JSON because Vite inlines large JSON as an escaped JSON.parse string,
+// which costs ~5 KB here.
 // It also writes scripts/shared/news-digest-editions.json, the edition list
 // the relay's classify loop iterates, so the relay image ships a few bytes
 // instead of the whole catalog and does not redeploy on every feed edit, and

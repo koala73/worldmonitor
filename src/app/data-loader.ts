@@ -2018,9 +2018,14 @@ export class DataLoaderManager implements AppModule {
           const catalogFeeds = (isCustom
             ? fullFeedsMod!.CANONICAL_FEEDS[category]
             : (fullFeedsMod!.FEEDS[category] ?? fullFeedsMod!.CANONICAL_FEEDS[category])) ?? [];
-          const byName = new Map(catalogFeeds.map((f) => [f.name, f]));
+          const byName = new Map<string, import('@/types').Feed[]>();
+          for (const feed of catalogFeeds) {
+            const queue = byName.get(feed.name);
+            if (queue) queue.push(feed);
+            else byName.set(feed.name, [feed]);
+          }
           return enabledFeeds
-            .map((f) => byName.get(f.name))
+            .map((f) => byName.get(f.name)?.shift())
             .filter((f): f is import('@/types').Feed => f !== undefined);
         })();
       const reachableFeeds = filterFeedsByLanguage(enabledFullFeeds, getCurrentLanguage());

@@ -271,7 +271,7 @@ describe('dashboard tab sync App wiring', () => {
       [
         'const tabSyncPrepared = this.startDashboardTabSync(userId);',
         'void startAccountAuthHandoff({',
-        'await tabSyncPrepared;',
+        'await tabSyncPrepared.catch(',
         'cloudPrefsSignIn(nextUserId, SITE_VARIANT',
       ],
       'sign-in',

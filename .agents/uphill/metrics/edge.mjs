@@ -26,12 +26,28 @@ if (entries.length === 0) {
   process.exit(1);
 }
 
+const outStemFor = (file) => {
+  const ext = path.posix.extname(file);
+  return `${file.slice(0, -ext.length)}-${ext.slice(1)}`;
+};
+const stemCounts = new Map();
+for (const file of entries) {
+  const stem = file.slice(0, -path.posix.extname(file).length);
+  stemCounts.set(stem, (stemCounts.get(stem) ?? 0) + 1);
+}
+const outToName = new Map(
+  entries.map((file) => {
+    const stem = file.slice(0, -path.posix.extname(file).length);
+    return [outStemFor(file), (stemCounts.get(stem) ?? 0) > 1 ? file : stem];
+  }),
+);
+
 const outdir = path.join(root, '.uphill-edge-virtual-out');
 const result = await build({
   absWorkingDir: root,
   entryPoints: entries.map((file) => ({
     in: file,
-    out: `${file.slice(0, -path.posix.extname(file).length)}`,
+    out: outStemFor(file),
   })),
   outdir,
   write: false,
@@ -45,9 +61,10 @@ const result = await build({
 const rows = result.outputFiles
   .map((output) => {
     const rel = path.relative(outdir, output.path).replace(/\\/g, '/').replace(/\.js$/, '');
+    const name = outToName.get(rel) ?? rel;
     const raw = output.contents.length;
     const gz = gzipSync(output.contents, { level: 9 }).length;
-    return { name: rel, raw, gz };
+    return { name, raw, gz };
   })
   .sort((a, b) => b.raw - a.raw || a.name.localeCompare(b.name));
 

@@ -68,7 +68,15 @@ export interface WebMcpAppBindingsHost {
   getMapLayerRuntimeAvailability(): MapLayerRuntimeAvailability;
 }
 
-export function createWebMcpAppBindings(host: WebMcpAppBindingsHost): Required<WebMcpAppBindings> {
+export type WebMcpLoadedAppBindings = Omit<Required<WebMcpAppBindings>, 'applyDashboardAction'> & {
+  applyDashboardAction(
+    action: unknown,
+    execution?: WebMcpExecutionOptions,
+    initialMapAuthorityToken?: number,
+  ): ReturnType<NonNullable<WebMcpAppBindings['applyDashboardAction']>>;
+};
+
+export function createWebMcpAppBindings(host: WebMcpAppBindingsHost): WebMcpLoadedAppBindings {
   return {
     openCountryBriefByCode: (code, country, execution) => (
       host.openWebMcpCountryBrief(code, country, execution)
@@ -125,11 +133,11 @@ export function createWebMcpAppBindings(host: WebMcpAppBindingsHost): Required<W
       throwIfWebMcpAborted(execution?.signal);
       return applyWebMcpOpenAlerts(host.state, SITE_VARIANT);
     },
-    applyDashboardAction: async (action, execution) => (
+    applyDashboardAction: async (action, execution, initialMapAuthorityToken) => (
       runDashboardActionBinding(host.state, action, {
         waitForUiReady: () => host.waitForDashboardReady(false, execution?.signal),
         waitForMapReady: () => host.waitForDashboardReady(true, execution?.signal),
-        getMapAuthorityToken: () => host.state.map?.getViewportAuthorityToken() ?? 0,
+        getMapAuthorityToken: () => initialMapAuthorityToken ?? host.state.map?.getViewportAuthorityToken() ?? 0,
         signal: execution?.signal,
         applierOptions: {
           getPanelConfig: (panelId) => getEffectivePanelConfig(panelId, SITE_VARIANT),

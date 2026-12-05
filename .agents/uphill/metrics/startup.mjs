@@ -68,12 +68,24 @@ const MIME_TYPES = {
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
+    const distPrefix = `${DIST_DIR}${path.sep}`;
     const server = createServer((req, res) => {
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-      let pathname = decodeURIComponent(reqUrl.pathname);
+      let pathname;
+      try {
+        pathname = decodeURIComponent(reqUrl.pathname);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
       if (pathname === '/' || pathname === '/dashboard') pathname = '/dashboard.html';
       const filePath = path.resolve(DIST_DIR, `.${pathname}`);
-      if (!filePath.startsWith(DIST_DIR) || !existsSync(filePath) || statSync(filePath).isDirectory()) {
+      if (
+        (filePath !== DIST_DIR && !filePath.startsWith(distPrefix))
+        || !existsSync(filePath)
+        || statSync(filePath).isDirectory()
+      ) {
         res.writeHead(404);
         res.end('Not found');
         return;
@@ -202,7 +214,13 @@ try {
     if (problems.length === 0) {
       lines.push(`${profile.subject}: boot-health pass`);
     } else {
-      const note = problems.slice(0, 3).join('; ').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const note = problems
+        .slice(0, 3)
+        .join('; ')
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .slice(0, 240);
       lines.push(`${profile.subject}: boot-health fail note "${note}"`);
     }
 

@@ -72,8 +72,9 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 1. Before the change, run `npx uphill@0.0.14` from an env-clean worktree and note the
    scores and the top opportunities.
 2. For a bundle change, run `npx uphill@0.0.14 --compare origin/main footprint` on the branch
-   after `git fetch origin`. The "Against origin/main" section lists each size that moved. Only
-   startup chunks are recorded one by one; the App graph, `/pro` and the embed show as totals.
+   after `git fetch origin`. The "Against origin/main" section lists each size that moved. Startup
+   chunks (`initial-chunk`) and the heaviest post-boot lazy chunks (`heavy-chunk`) are recorded one
+   by one; the App graph, `/pro` and the embed show as totals.
 3. After it deploys, re-run `synthetic` the day after the next DebugBear test, and `field`
    over the following weeks.
 4. Accept the new values with `--update` and commit `uphill.baseline.yaml` with the change.

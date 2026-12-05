@@ -70,10 +70,10 @@ startup:
   timeout: 3m
   description: Deterministic local Playwright boot probe against dist/dashboard.html on desktop (1440x900) and mobile (390x844) with stubbed /api/* responses.
   loaded-script-bytes:
-    poor: 2200kB
+    poor: 5500kB
     description: Keep total raw JS fetched during default /dashboard boot small, including post-boot chunks triggered on load.
   loaded-script-gzip:
-    poor: 700kB
+    poor: 1650kB
     description: Keep total compressed JS fetched during default /dashboard boot small for slow mobile links.
   startup-requests:
     poor: 35

@@ -16,6 +16,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
+  chunkNameFromFileName,
   deferredDashboardAppDependencies,
   initialDashboardAssetNames,
   measureDistChunks,
@@ -109,9 +110,10 @@ const HEAVY_CHUNK_NAMES = [
 ];
 const assetFiles = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
 for (const chunkName of HEAVY_CHUNK_NAMES) {
-  const match = assetFiles.find((file) => file.replace(/-[A-Za-z0-9_-]{8}\.js$/, '') === chunkName);
-  if (match) {
-    lines.push(`heavy-chunk ${chunkName} ${statSync(join('dist/assets', match)).size}B`);
+  const matches = assetFiles.filter((file) => chunkNameFromFileName(file) === chunkName);
+  if (matches.length > 0) {
+    const totalBytes = matches.reduce((sum, file) => sum + statSync(join('dist/assets', file)).size, 0);
+    lines.push(`heavy-chunk ${chunkName} ${totalBytes}B`);
   }
 }
 

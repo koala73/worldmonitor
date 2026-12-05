@@ -3,9 +3,9 @@
 
 footprint:
   initial-js: { baseline: 155972B, target: 140kB }
-  initial-js-gzip: { baseline: 55889B, target: 45kB }
-  app-js: { baseline: 1211520B, target: 530kB }
-  app-js-gzip: { baseline: 363928B, target: 160kB }
+  initial-js-gzip: { baseline: 55892B, target: 45kB }
+  app-js: { baseline: 1216773B, target: 530kB }
+  app-js-gzip: { baseline: 365783B, target: 160kB }
   initial-chunk:
     agent-ref: { baseline: 1729B }
     dashboard-tab-sync: { baseline: 260B }
@@ -32,8 +32,8 @@ footprint:
     maplibre: { baseline: 1020187B }
     news-catalog.browser.generated: { baseline: 165243B }
     panels-intel: { baseline: 418994B }
-    search-manager: { baseline: 183901B }
-    source-provenance: { baseline: 169830B }
+    search-manager: { baseline: 183897B }
+    source-provenance: { baseline: 174421B }
 
 edge:
   max-edge-js: { baseline: 3950889B, target: 1MB }
@@ -104,16 +104,16 @@ edge:
 startup:
   loaded-script-bytes:
     "*": { target: 700kB }
-    desktop: { baseline: 5229745B }
-    mobile: { baseline: 4919438B }
+    desktop: { baseline: 5235451B }
+    mobile: { baseline: 4925144B }
   loaded-script-gzip:
     "*": { target: 220kB }
-    desktop: { baseline: 1558802B }
-    mobile: { baseline: 1471380B }
+    desktop: { baseline: 1560684B }
+    mobile: { baseline: 1473283B }
   startup-requests:
     "*": { target: 12 }
-    desktop: { baseline: 8 }
-    mobile: { baseline: 8 }
+    desktop: { baseline: 3 }
+    mobile: { baseline: 3 }
   dom-nodes:
     "*": { target: 1500 }
     desktop: { baseline: 1544 }

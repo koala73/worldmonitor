@@ -8,11 +8,11 @@ export interface ResolvableFeed {
 
 /** Stable dedup key for a feed — handles full Feed (with URL) and URL-free FeedMeta. */
 function feedKey(feed: ResolvableFeed): string {
-  if (feed.dedupKey !== undefined) return feed.dedupKey;
+  if (feed.dedupKey !== undefined) return `\0d:${feed.dedupKey}`;
   if (feed.url !== undefined) {
-    return typeof feed.url === 'string' ? feed.url : JSON.stringify(feed.url);
+    return `\0u:${typeof feed.url === 'string' ? feed.url : JSON.stringify(feed.url)}`;
   }
-  return feed.name;
+  return `\0n:${feed.name}`;
 }
 
 /**

@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1211066
+      "raw": 1216773
     },
     "chunks": {
       "App": {
-        "raw": 740683,
+        "raw": 746363,
         "files": 1
       },
       "ai-flow-settings": {
@@ -141,7 +141,7 @@
         "files": 1
       },
       "feeds-meta": {
-        "raw": 59506,
+        "raw": 59533,
         "files": 1
       },
       "geo-convergence-lazy": {

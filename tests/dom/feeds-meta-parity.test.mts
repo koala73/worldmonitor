@@ -17,15 +17,30 @@ import {
   getLocaleBoostedSources,
   type FeedMeta,
 } from '@/config/feeds-meta';
+import {
+  BROWSER_NEWS_CATALOG,
+} from '@/config/news-catalog.browser.generated';
+import {
+  BROWSER_NEWS_CATALOG_META,
+} from '@/config/news-catalog.meta.generated';
+import {
+  browserCategoryFeedMeta,
+  browserCategoryFeeds,
+} from '../../shared/news-catalog-browser';
 import type { Feed } from '@/types';
 
 function projectMeta(feed: Feed | FeedMeta) {
+  const urlLangs = 'url' in feed
+    ? (typeof feed.url === 'object' ? Object.keys(feed.url) : null)
+    : (feed.urlLangs ? [...feed.urlLangs] : null);
   return {
     name: feed.name,
+    type: feed.type ?? null,
     lang: feed.lang ?? null,
     digestLang: feed.digestLang ?? null,
     strategicDefault: Boolean(feed.strategicDefault),
     fetchInAllLanguages: Boolean(feed.fetchInAllLanguages),
+    urlLangs,
   };
 }
 
@@ -47,6 +62,13 @@ describe('feeds-meta parity with full URL-bearing feeds catalog', () => {
     expectMapParity(ON_DEMAND_FEEDS, ON_DEMAND_FEEDS_META);
     expectMapParity(CANONICAL_FEEDS, CANONICAL_FEEDS_META);
     expect(INTEL_SOURCES_META.map(projectMeta)).toEqual(INTEL_SOURCES.map(projectMeta));
+
+    for (const edition of Object.keys(BROWSER_NEWS_CATALOG.editions) as Array<keyof typeof BROWSER_NEWS_CATALOG.editions>) {
+      expectMapParity(
+        browserCategoryFeeds(BROWSER_NEWS_CATALOG, edition),
+        browserCategoryFeedMeta(BROWSER_NEWS_CATALOG_META, edition),
+      );
+    }
   });
 
   it('preserves multi-URL language matching via urlLangs for non-English locales', () => {
