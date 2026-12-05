@@ -11,7 +11,7 @@ World Monitor 将上游主机——结构化 API、新闻与 OSINT 订阅源、�
 
 | 领域 | 你将获得什么 | 代表性提供商 |
 |------|--------------|--------------|
-| [地缘政治与冲突](#地缘政治与冲突) | 冲突事件、抗议、流离失所、旅行公告、火箭警报、预测市场 | ACLED、UCDP、GDELT、UNHCR/OCHA、Polymarket |
+| [地缘政治与冲突](#地缘政治与冲突) | 冲突事件、抗议、流离失所、旅行公告、火箭警报、预测市场 | UCDP、GDELT、UNHCR/OCHA、Polymarket |
 | [军事与战略](#军事与战略) | 军事基地、实时军机、海军活动、卫星、GPS 干扰 | adsb.lol、Wingbits、CelesTrak、gpsjam.org |
 | [新闻与 OSINT](#新闻与-osint) | 数百个分级新闻源、Telegram OSINT、直播电视与网络摄像头 | Reuters、BBC、AP、Al Jazeera、Telegram 频道 |
 | [金融与经济](#金融与经济) | 市场、宏观序列、央行、加密货币、贸易流向 | FRED、ECB、BIS、Eurostat、World Bank、CoinGecko |
@@ -30,9 +30,9 @@ World Monitor 将上游主机——结构化 API、新闻与 OSINT 订阅源、�
 
 地缘政治变体的核心：谁在交战、抗议、逃离、发出警告——融合学术策展的冲突数据库、实时事件源与官方政府公告。
 
-- 正在发生的冲突区域并跟踪局势升级（UCDP + ACLED）
+- 精选的活跃冲突区域，并附 UCDP 冲突事件
 - 情报热点并关联新闻
-- 社会动荡事件（双源：ACLED 抗议 + GDELT 地理事件，经 Haversine 半正矢公式去重）
+- 社会动荡事件（GDELT 媒体信号）
 - 制裁机制
 - 难民与流离失所流向（UNHCR、IDMC、IOM DTM）以及跨境流动（UNHCR 门户、英国内政部、美国 CBP、Frontex、巴拿马）
 - 来自三个国家机构以及大使馆与卫生机构源的政府旅行公告
@@ -45,7 +45,6 @@ World Monitor 将上游主机——结构化 API、新闻与 OSINT 订阅源、�
 
 | 提供商 | 数据 | 链接 |
 |----------|------|------|
-| ACLED | 武装冲突和抗议事件数据 | [acleddata.com](https://acleddata.com) |
 | UCDP | 乌普萨拉冲突数据项目 — 冲突事件 | [ucdp.uu.se](https://ucdp.uu.se) |
 | GDELT | 全球事件、语言和语调数据库 | [gdeltproject.org](https://www.gdeltproject.org) |
 | IMF PortWatch | 咽喉要道过境情报 | [portwatch.imf.org](https://portwatch.imf.org) |
@@ -62,22 +61,16 @@ World Monitor 将上游主机——结构化 API、新闻与 OSINT 订阅源、�
 
 **CII 集成**：活跃的 OREF 警报会将以色列的 CII 冲突分项最高提升 50 分（`25 + min(25, alertCount × 5)`）。滚动 24 小时历史提供二次加成：窗口内 3–9 次警报贡献 +5，10+ 次贡献 +10，计入综合分。这意味着持续的多波次火箭弹齐射会将以色列的 CII 推得远高于单次孤立警报。
 
-### 双源抗议跟踪
+### 抗议与动荡事件
 
-抗议数据来自两个独立提供商，以降低单一来源的偏差：
+worldmonitor.app 不持有任何 ACLED 数据：它没有 ACLED 凭据或许可。其动荡数据源只有 GDELT。
 
-1. **ACLED**（武装冲突地点与事件数据）— 30 天窗口，令牌化 API 并带 Redis 缓存（10 分钟 TTL）。覆盖抗议、骚乱、罢工和示威，并带行为者归因和死亡人数。
-2. **GDELT**（全球事件、语言与语调数据库）— 7 天地理空间事件源，过滤为抗议关键词。提及次数 ≥5 的事件被纳入；高于 30 的标记为 `validated`。
+- **GDELT** — GDELT 批量物化器读取最近两小时内带 `PROTEST`、`STRIKE` 或 `VIOLENT_UNREST` 主题标签的 GKG 文章，按 0.1° 网格（约 10 公里）的地点分组，至少有五篇文章提及的地点才会保留。每条记录都是未经核实的媒体信号，置信度低且没有严重性：与动荡相关的文章提到了该地点，但当地事件未经确认。
+- **ACLED（仅自托管）** — 设置了 `ACLED_EMAIL` + `ACLED_PASSWORD`（OAuth，自动刷新）或静态 `ACLED_ACCESS_TOKEN` 的部署，还会加入最近 30 天的 ACLED 抗议（Protests）事件，并带行为者和死亡人数。这些记录带有严重性：有死亡时为高，否则为中。没有凭据时，ACLED 获取不返回任何内容。
 
-两个来源的事件在 0.1° 网格（约 10 公里）上经 **Haversine 半正矢去重**，并按同日匹配。ACLED 事件因更高的编辑置信度而优先。严重性分级如下：
+记录只在同一来源内合并：同一来源在同一 0.1° 网格和同一 UTC 日的两条记录合并为一条。同一地点的 ACLED 记录和 GDELT 记录保持分开。各数据源可回溯的时间见[事件订阅源保留期](/zh/incident-feed)。
 
-- **高** — 存在死亡或骚乱/冲突关键词
-- **中** — 标准抗议/示威
-- **低** — 默认
-
-抗议评分是体制感知的：民主国家使用对数缩放（常规抗议不会触发动荡），而威权国家使用线性评分（每次抗议都很重要）。死亡人数和并发互联网中断应用严重性加成。
-
-ACLED 需要鉴权：在 API 项目上设置 `ACLED_EMAIL` + `ACLED_PASSWORD`（OAuth，自动刷新）或一个静态 `ACLED_ACCESS_TOKEN`。当 ACLED 鉴权缺失时，获取会优雅降级为空结果 — 但 ACLED 也是国家不稳定指数的**实时冲突来源**，因此没有它，CII 冲突评分会回退到仅 UCDP。由于 UCDP GED 的年度版本滞后约 7 个月，UCDP 种子任务还会发现最新的月度 **GED Candidate** 版本（`YY.0.M`，约一个月滞后发布）并将其合并到年度基线之上 — candidate 提供近期性，年度基线提供 2 年窗口所需的深度，发布负载为两者都保留槽位。这使近期冲突事件保持在 CII 2 年时效窗口内，但当 UCDP 本身静默或 candidate 合并降级时，`riskScores` 健康/缓存信号仍可能读到 `COVERAGE_PARTIAL`（只有新闻族仍覆盖，因此该指标读数为 2 之 1；网络族自 CII v14 起不再计入）。发生这种情况时，`get-risk-scores` RPC 会记录一条 `[CII] ACLED returned 0 events` 警告。当 candidate 合并停止工作时，`seed-meta:conflict:ucdp-events` 携带 `candidateVersion: null`，内容年龄三元组会将 `ucdpEvents` 健康条目驱动为 `STALE_CONTENT`。
+**CII 输入。** 当 ACLED 不返回事件时，国家不稳定指数的冲突与动荡分项改为读取 `gdelt:bulk:country-events:v1` 中的 GDELT 项，替代 ACLED 项；UCDP 提供冲突下限。曲线见 [CII 风险评分方法论](/zh/methodology/cii-risk-scores)，`riskScores` 如何计算冲突族见[健康端点](/zh/health-endpoints)。UCDP GED 的年度版本滞后约 7 个月，因此 UCDP 种子任务还会发现最新的月度 **GED Candidate** 版本（`YY.0.M`，约一个月滞后发布）并将其合并到年度基线之上：candidate 提供近期性，年度基线提供 2 年窗口所需的深度。当 candidate 合并停止工作时，`seed-meta:conflict:ucdp-events` 携带 `candidateVersion: null`，内容年龄三元组会将 `ucdpEvents` 健康条目驱动为 `STALE_CONTENT`。
 
 ### 流离失所跟踪
 
