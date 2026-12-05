@@ -94,12 +94,37 @@ export function injectScript(
   });
 }
 
+function awaitWithDeadline<T>(
+  promise: Promise<T>,
+  remainingMs: number,
+  onLocalTimeout: () => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onLocalTimeout();
+      const err = new Error('[clerk] timed out loading Clerk');
+      err.name = 'TimeoutError';
+      reject(err);
+    }, Math.max(0, remainingMs));
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 /**
  * Join an in-flight Clerk load or start a new one. When `freshTimeout` is true
  * (interactive/eager calls) and a pre-existing in-flight load fails with
- * `TimeoutError`, retry once with the remaining portion of `timeoutMs` from
- * when this caller entered so a nearly-expired background preload does not cut
- * short a user's Sign In or Checkout click.
+ * `TimeoutError`, retry until this caller's `timeoutMs` budget expires so a
+ * nearly-expired background preload or earlier retry does not cut short a
+ * user's Sign In or Checkout click, while also bounding the wait to `timeoutMs`.
  */
 export async function joinOrStartClerkLoad<T>(
   getInFlight: () => Promise<T> | null,
@@ -115,12 +140,17 @@ export async function joinOrStartClerkLoad<T>(
   let current = existing ?? start(timeoutMs);
   let joinedExisting = existing !== null;
   while (true) {
+    let localTimedOut = false;
     try {
-      return await current;
+      const remainingMs = deadline - Date.now();
+      return await (joinedExisting
+        ? awaitWithDeadline(current, remainingMs, () => { localTimedOut = true; })
+        : current);
     } catch (err) {
       const remainingMs = deadline - Date.now();
       if (
-        !joinedExisting
+        localTimedOut
+        || !joinedExisting
         || remainingMs <= 0
         || !(err instanceof Error)
         || err.name !== 'TimeoutError'

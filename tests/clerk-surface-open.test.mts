@@ -464,6 +464,7 @@ describe('joinOrStartClerkLoad timeout-budget recovery', () => {
 
     // Background preload starts at t=0 (times out at 40ms).
     const preload = joinOrStartClerkLoad(() => inFlight, (ms) => startWithTimeout(ms), false, 40);
+    const preloadRejection = assert.rejects(preload, { name: 'TimeoutError' });
     // First eager caller joins at ~10ms (budget 45ms -> expires ~55ms).
     await new Promise((r) => setTimeout(r, 10));
     const firstEager = joinOrStartClerkLoad(
@@ -475,6 +476,7 @@ describe('joinOrStartClerkLoad timeout-budget recovery', () => {
       true,
       45,
     );
+    const firstEagerRejection = assert.rejects(firstEager, { name: 'TimeoutError' });
     // Second eager caller joins at ~32ms (budget 90ms -> expires ~122ms).
     await new Promise((r) => setTimeout(r, 22));
     const secondEager = joinOrStartClerkLoad(
@@ -488,10 +490,28 @@ describe('joinOrStartClerkLoad timeout-budget recovery', () => {
       90,
     );
 
-    await assert.rejects(preload, { name: 'TimeoutError' });
-    await assert.rejects(firstEager, { name: 'TimeoutError' });
+    await preloadRejection;
+    await firstEagerRejection;
     assert.equal(await secondEager, 'loaded-for-second-caller');
     assert.equal(retryTimeouts.length, 2);
+  });
+
+  it('bounds a joining caller to its own timeoutMs even when the shared load has a longer timeout', async () => {
+    const { joinOrStartClerkLoad } = await import('../shared/clerk-umd-loader.ts');
+    let settledShared = false;
+    const shared = new Promise<string>((resolve) => {
+      setTimeout(() => {
+        settledShared = true;
+        resolve('slow-shared');
+      }, 150);
+    });
+
+    await assert.rejects(
+      () => joinOrStartClerkLoad(() => shared, () => shared, true, 25),
+      { name: 'TimeoutError' },
+    );
+    assert.equal(settledShared, false, 'joining caller must reject at its own 25ms deadline without waiting 150ms');
+    await shared;
   });
 });
 
