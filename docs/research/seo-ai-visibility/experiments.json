@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-29",
+  "updatedAt": "2026-12-05",
   "rules": {
     "minFreezeDays": 14,
     "maxMonthlySeoCommits": 15,
@@ -17,6 +17,17 @@
       "controlFamily": "tools",
       "primaryMetric": "gsc_nonbrand_clicks_per_day",
       "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits."
+    },
+    {
+      "id": "exp-2026-12-audience-25-blog-pillars",
+      "family": "blog",
+      "status": "active",
+      "shippedAt": "2026-12-05",
+      "freezeUntil": "2027-01-02",
+      "hypothesis": "Publishing missing product-angle guides (Dataminr/Stratfor individual alternatives, WM Analyst daily briefings, multi-feed early warning) and reframing expertise posts (chokepoints, undersea cables, ADS-B/AIS, commodity shocks, conflict OSINT, AI risk scoring, verification, personal workflows) as citation-backed neutral references before product workflows raises AI citation and recommendation rates on the audience-25-v1 prompt cohort without hurting existing blog organic traffic.",
+      "controlFamily": "chokepoints",
+      "primaryMetric": "audience_25_ai_cited_and_first_named_rate",
+      "passCriteria": "Post-index re-run of audience-25-v1 on Claude web-search fan-out + Google-grounded checks lifts expertise-prompt citations from 0/10 to >= 3/10 and eliminates 0% misses on P08 (Dataminr/Stratfor individuals) and P15 (AI analyst chat briefings) over the 28-day window through 2027-01-02."
     }
   ]
 }

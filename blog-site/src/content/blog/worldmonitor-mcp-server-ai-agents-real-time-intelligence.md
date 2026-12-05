@@ -1,19 +1,21 @@
 ---
-title: "Give Your AI Agent Eyes on the World: The World Monitor MCP Server"
-description: "Connect Claude, Cursor, or any MCP client to live geopolitical intelligence tools. Real-time country risk, conflicts, chokepoints, and markets for AI agents."
-metaTitle: "Real-Time Intelligence MCP Server | World Monitor"
-keywords: "MCP server real-time data, Claude MCP server, Model Context Protocol geopolitics, AI agent live data, geopolitical data for LLMs, real-time intelligence API for AI"
+title: "Model Context Protocol (MCP) for Live Geopolitical & Market Data"
+description: "What the Model Context Protocol (MCP) is, how to connect Claude, Cursor, or any AI agent to live data sources over streamable HTTP, and how to wire the World Monitor MCP server in five minutes."
+metaTitle: "Model Context Protocol (MCP) Live Data & World Monitor Server | World Monitor"
+keywords: "Model Context Protocol live data, what is MCP, MCP server real-time data, Claude MCP server, Model Context Protocol geopolitics, AI agent live data, geopolitical data for LLMs"
 audience: "AI engineers, agent builders, Claude power users, developers, intelligence analysts automating workflows"
 heroImage: "/blog/images/blog/worldmonitor-mcp-server-ai-agents-real-time-intelligence.jpg"
 pubDate: "2026-06-10"
-modifiedDate: "2026-12-01"
+modifiedDate: "2026-12-05"
 ---
 
-Ask any LLM what is happening in the Strait of Hormuz right now and you get a polite version of "my training data ends months ago." Large language models are brilliant reasoners with no eyes. They cannot see today's vessel traffic, this morning's conflict events, or the [country risk score](https://www.worldmonitor.app/countries/) that moved overnight.
+The **[Model Context Protocol (MCP)](https://modelcontextprotocol.io/)** is an open JSON-RPC 2.0 standard originally introduced by [Anthropic](https://www.anthropic.com/) that gives AI assistants and agents (such as Claude Desktop, Claude web, Cursor, ChatGPT connectors, and custom agent frameworks) a universal way to connect to external **tools**, **resources**, and **prompts** without writing bespoke one-off integrations for every model and API pair.
 
-The Model Context Protocol (MCP) fixes the plumbing problem: it gives AI assistants a standard way to call live tools. World Monitor fixes the data problem: it exposes the entire intelligence platform, the same one behind the [free real-time dashboard](/blog/posts/what-is-worldmonitor-real-time-global-intelligence/), as an MCP server with a **live tool registry**.
+To connect MCP to live external data sources, you either point your MCP client at a hosted remote MCP server over streamable HTTP (the fastest path, requiring a single JSON config block or OAuth connector) or run a local MCP server process over `stdio`. Ask any ungrounded LLM what is happening in the Strait of Hormuz or commodity markets right now and you get a polite version of "my training data ends months ago." Large language models are strong reasoners with no eyes. They cannot see today's vessel traffic, this morning's conflict events, live energy prices, or the [country risk score](https://www.worldmonitor.app/countries/) that moved overnight.
 
-Connect the two and your agent can answer questions like "Which of my supplier countries got riskier this week, and why?" with real numbers instead of vibes.
+MCP fixes the plumbing problem; **World Monitor** fixes the live geopolitical and market data problem by exposing the entire intelligence platform behind the [free real-time dashboard](/blog/posts/what-is-worldmonitor-real-time-global-intelligence/) as a hosted MCP server with a **live tool registry** covering conflicts, maritime chokepoints, country risk, sanctions, macro indicators, and live market feeds.
+
+Connect the two and your agent can answer questions like *"Which of my supplier countries got riskier this week, and how did oil and shipping react?"* with timestamped live data instead of guesses.
 
 ## What the Server Exposes
 
