@@ -3,8 +3,11 @@
  * tests and the render script can call it directly.
  *
  * Both emails have one action, the button, and show the price that button
- * charges. D1 is worded to be true whether the buyer left the payment form,
- * left the bank's confirmation step, or was declined.
+ * charges. When the latest payment attempt failed or stalled on 3DS / bank
+ * verification (`authFailure`), the copy explains that verification did not
+ * clear and suggests trying Apple Pay, Google Pay, or a different card.
+ * Otherwise D1 is worded to be true whether the buyer left the payment form
+ * or was declined.
  */
 
 import {
@@ -38,6 +41,8 @@ export type CheckoutRecoveryEmailInput = {
   ctaUrl: string;
   /** Null when the one-click URL could not be signed. */
   unsubscribeUrl: string | null;
+  /** True when the latest charge in the episode failed or stalled on 3DS / bank verification. */
+  authFailure?: boolean;
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -86,7 +91,25 @@ type Copy = {
   note: string;
 };
 
-function d1Copy(chosen: RecoveryPlan): Copy {
+const WALLET_FALLBACK_TIP =
+  "Trying Apple Pay, Google Pay, or a different card usually avoids the bank verification step.";
+
+function d1Copy(chosen: RecoveryPlan, authFailure: boolean): Copy {
+  if (authFailure) {
+    return {
+      subject: `Your ${chosen.planName} checkout did not clear bank verification`,
+      preheader: `Try Apple Pay, Google Pay, or another card — ${chosen.planName} is ${priceLine(chosen)}.`,
+      heading: `Your ${chosen.planName} checkout did not clear bank verification`,
+      intro: `Your bank or card issuer did not finish verifying your ${chosen.planName} payment, so the plan is not active yet.`,
+      facts: [
+        ["Plan", chosen.planName],
+        ["Price", priceLine(chosen)],
+      ],
+      body: `The button below opens checkout again for the same plan. ${WALLET_FALLBACK_TIP}`,
+      button: "Finish checkout",
+      note: "If checkout still will not go through, reply to this email and we will help.",
+    };
+  }
   return {
     subject: `Your ${chosen.planName} checkout is not finished`,
     preheader: `${chosen.planName} is ${priceLine(chosen)}. The button opens checkout for the same plan.`,
@@ -102,7 +125,7 @@ function d1Copy(chosen: RecoveryPlan): Copy {
   };
 }
 
-function d2Copy(chosen: RecoveryPlan, offered: RecoveryPlan): Copy {
+function d2Copy(chosen: RecoveryPlan, offered: RecoveryPlan, authFailure: boolean): Copy {
   const yearCents = firstPeriodCents(offered);
   const savingCents = chosen.period === "monthly" && offered.period === "annual" ? chosen.priceCents * 12 - yearCents : 0;
   const perMonth = formatUsd(Math.round(yearCents / 12));
@@ -110,15 +133,21 @@ function d2Copy(chosen: RecoveryPlan, offered: RecoveryPlan): Copy {
   if (savingCents <= 0) {
     return {
       subject: `${offered.planName} is ${priceLine(offered)}`,
-      preheader: `Your ${offered.planName} checkout is still unfinished. The button opens it again.`,
+      preheader: authFailure
+        ? `Your ${offered.planName} payment stopped at bank verification. Try Apple Pay, Google Pay, or another card.`
+        : `Your ${offered.planName} checkout is still unfinished. The button opens it again.`,
       heading: `Your ${offered.planName} checkout is still unfinished`,
-      intro: `You started a checkout for ${offered.planName} and the payment did not complete.`,
+      intro: authFailure
+        ? `Your ${offered.planName} payment did not clear bank verification, so the plan is not active yet.`
+        : `You started a checkout for ${offered.planName} and the payment did not complete.`,
       facts: [
         ["Plan", offered.planName],
         ["Price", priceLine(offered)],
         ...(offered.period === "annual" ? [["Per month", `About ${perMonth}`] as [string, string]] : []),
       ],
-      body: "The button below opens checkout again for the same plan.",
+      body: authFailure
+        ? `The button below opens checkout again for the same plan. ${WALLET_FALLBACK_TIP}`
+        : "The button below opens checkout again for the same plan.",
       button: "Finish checkout",
       note: last,
     };
@@ -128,14 +157,18 @@ function d2Copy(chosen: RecoveryPlan, offered: RecoveryPlan): Copy {
     subject: `${offered.planName}: ${formatUsd(yearCents)} ${offered.promo ? "for the first year" : "a year"}, ${formatUsd(savingCents)} less than paying monthly`,
     preheader: `About ${perMonth} a month, against ${formatUsd(chosen.priceCents)} on ${chosen.planName}.`,
     heading: "The yearly plan costs less",
-    intro: `You started a checkout for ${chosen.planName} at ${priceLine(chosen)} and the payment did not complete. The same plan billed yearly costs less.`,
+    intro: authFailure
+      ? `Your ${chosen.planName} checkout at ${priceLine(chosen)} did not clear bank verification. The same plan billed yearly costs less.`
+      : `You started a checkout for ${chosen.planName} at ${priceLine(chosen)} and the payment did not complete. The same plan billed yearly costs less.`,
     facts: [
       ["Plan", offered.planName],
       ["Price", priceLine(offered)],
       ["Per month", `About ${perMonth}`],
       ["Saving", `${formatUsd(savingCents)} ${span}, against paying monthly`],
     ],
-    body: `The button below opens checkout for ${offered.planName}.`,
+    body: authFailure
+      ? `The button below opens checkout for ${offered.planName}. ${WALLET_FALLBACK_TIP}`
+      : `The button below opens checkout for ${offered.planName}.`,
     button: `Get ${offered.planName}`,
     note: `${chosen.planName} is still ${priceLine(chosen)} on the pricing page. ${last}`,
   };
@@ -147,7 +180,8 @@ export function buildCheckoutRecoveryEmail(input: CheckoutRecoveryEmailInput): {
   html: string;
   text: string;
 } {
-  const copy = input.step === "d1" ? d1Copy(input.chosen) : d2Copy(input.chosen, input.offered);
+  const authFailure = input.authFailure ?? false;
+  const copy = input.step === "d1" ? d1Copy(input.chosen, authFailure) : d2Copy(input.chosen, input.offered, authFailure);
   const promoLine = input.offered.promo
     ? `The first-${input.offered.period === "annual" ? "year" : "month"} price applies to checkouts finished before ${formatUtcMinute(input.offered.promo.endsAtMs)}.`
     : null;
