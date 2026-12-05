@@ -26,7 +26,7 @@ import {
   summarizeAlertQuality,
 } from "../readouts/specs/alertQuality";
 import { evaluateLifecycleReadout } from "../readouts/specs/lifecycleExperiment";
-import { READOUT_SPECS, validateSpecRegistry } from "../readouts/specs/registry";
+import { READOUT_SPECS, toSpecMetadata, validateSpecRegistry } from "../readouts/specs/registry";
 import {
   ANSWER_PAGE_QUESTION_IDS,
   evaluateSeoAnswerPages,
@@ -710,6 +710,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       minimumSample: "100 checkouts",
       dataSources: ["convex-table"],
       cadence: { kind: "daily" },
+      schedule: { upstream: "Live Convex checkout table" },
       async evaluate(ctx) {
         return {
           experimentId: "pricing-banner-test",
@@ -743,6 +744,18 @@ describe("golden parity across all five ported readouts + extensibility", () => 
 
     // Reject duplicate ID
     expect(() => validateSpecRegistry([...READOUT_SPECS, READOUT_SPECS[0]!])).toThrow(/Duplicate/);
+
+    // Reject missing/blank upstream schedule
+    expect(() =>
+      validateSpecRegistry([{ ...syntheticSpec, id: "missing-schedule", schedule: { upstream: "   " } }]),
+    ).toThrow(/schedule\.upstream/);
+
+    // Every registered spec exposes derived readout + non-empty upstream schedule via toSpecMetadata
+    for (const spec of READOUT_SPECS) {
+      const meta = toSpecMetadata(spec);
+      expect(meta.schedule.readout).toMatch(/^(Daily|Weekly (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)) 02:00 UTC$/);
+      expect(meta.schedule.upstream.trim().length).toBeGreaterThan(0);
+    }
     // Reject reserved __ prefix
     expect(() =>
       validateSpecRegistry([{ ...syntheticSpec, id: "__digest__" }]),

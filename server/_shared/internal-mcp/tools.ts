@@ -46,7 +46,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'list_experiments',
     description:
-      'List all registered experiment and acceptance-check readout specs with their hypothesis, thresholds, linked GitHub issue, cadence, lifecycle status, and latest evaluation verdict.',
+      'List all registered experiment and acceptance-check readout specs with their hypothesis, thresholds, linked GitHub issue, cadence, readout/upstream schedule, lifecycle status, and latest evaluation verdict.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

@@ -408,4 +408,116 @@ describe("generic digest & immediate-alert renderer", () => {
       expect(src).not.toContain(specId);
     }
   });
+
+  test("renders digest, active-row, detail-section, and immediate-alert schedules in both HTML and plain text with escaping", () => {
+    const preclassifierSchedule = {
+      readout: "Daily 02:00 UTC",
+      upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2)",
+      settlement: "36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3",
+    };
+    const awaitingSchedule = {
+      readout: "Weekly Wednesday 02:00 UTC",
+      upstream: "seo-gsc-weekly Tue 05:17 UTC <script>bad()</script>",
+    };
+    const data: DigestRenderedData = {
+      date: "2026-12-08",
+      generatedAt: Date.parse("2026-12-08T02:00:00Z"),
+      digestSchedule: "Daily 02:00 UTC (watchdog 03:30 UTC)",
+      subject: "[WM] Daily readout 2026-12-08: 2 running",
+      counts: {
+        readyToClose: 0,
+        kill: 0,
+        broken: 0,
+        guardrailAlerts: 0,
+        inconclusiveAction: 0,
+        running: 2,
+      },
+      needsYou: [],
+      activeRows: [
+        {
+          experimentId: "alert-preclassifier-loss",
+          title: "Pre-classifier critical alert loss",
+          linkedIssue: 11492,
+          cadence: "daily",
+          schedule: preclassifierSchedule,
+          verdict: "PASS",
+          phase: "running",
+          primaryLabel: "Lost critical (7d)",
+          primaryValue: "0 lost critical (5/7d)",
+          vsPassKill: "pass 0/7d clean",
+          windowProgress: "day 5 of 7 audited",
+          lastEvaluatedAt: Date.parse("2026-12-08T02:00:00Z"),
+          period: "2026-12-08",
+          nextDueDate: null,
+          changeSinceYesterday: "unchanged",
+        },
+        {
+          experimentId: "seo-answer-pages",
+          title: "SEO & AI-answer visibility",
+          linkedIssue: 11509,
+          cadence: "weekly",
+          schedule: awaitingSchedule,
+          verdict: "AWAITING",
+          phase: "running",
+          primaryLabel: "AI answer mentions",
+          primaryValue: "awaiting first run",
+          vsPassKill: ">=2/5 engines",
+          windowProgress: "awaiting first run on 2026-12-09",
+          lastEvaluatedAt: null,
+          period: null,
+          nextDueDate: "2026-12-09",
+          changeSinceYesterday: "new",
+        },
+      ],
+      finalReadouts: [],
+      detailSections: [
+        {
+          experimentId: "alert-preclassifier-loss",
+          title: "Pre-classifier critical alert loss",
+          linkedIssue: 11492,
+          period: "2026-12-08",
+          verdict: "PASS",
+          phase: "running",
+          schedule: preclassifierSchedule,
+          slots: [],
+        },
+      ],
+    };
+
+    const out = renderDailyDigestEmail(data);
+    // Digest header schedule
+    expect(out.html).toContain("Daily 02:00 UTC (watchdog 03:30 UTC)");
+    expect(out.text).toContain("Schedule: Daily 02:00 UTC (watchdog 03:30 UTC)");
+    // Active rows show full cadence schedule + upstream for AWAITING specs
+    expect(out.html).toContain("Daily 02:00 UTC · evaluated 2026-12-08 02:00 UTC");
+    expect(out.html).toContain("Weekly Wednesday 02:00 UTC · evaluated never · next due 2026-12-09");
+    expect(out.html).toContain("upstream: seo-gsc-weekly Tue 05:17 UTC &lt;script&gt;bad()&lt;/script&gt;");
+    expect(out.html).not.toContain("<script>bad()");
+    expect(out.text).toContain("| Daily 02:00 UTC |");
+    expect(out.text).toContain("| Weekly Wednesday 02:00 UTC |");
+    expect(out.text).toContain("| upstream: seo-gsc-weekly Tue 05:17 UTC");
+    // Detail section schedule line (readout + upstream + settle)
+    const expectedDetailLine =
+      "Readout: Daily 02:00 UTC · Upstream: Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2) · Settle: 36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3";
+    expect(out.html).toContain(expectedDetailLine);
+    expect(out.text).toContain(`Schedule: ${expectedDetailLine}`);
+
+    // Immediate alert email also includes schedule when provided
+    const alert = renderImmediateAlertEmail({
+      specTitle: "Pre-classifier critical alert loss",
+      linkedIssue: 11492,
+      date: "2026-12-08",
+      generatedAt: Date.parse("2026-12-08T02:00:00Z"),
+      schedule: preclassifierSchedule,
+      trigger: {
+        eventKey: "lost_critical_2026-12-05",
+        label: "Lost critical alerts before classifier",
+        subjectDetail: "Alert loss audit 2026-12-05: 1 critical lost before classifier",
+        summary: "1 critical story never reached the classifier on 2026-12-05.",
+      },
+    });
+    expect(alert.html).toContain(`Schedule: ${expectedDetailLine}`);
+    expect(alert.text).toContain(`Schedule: ${expectedDetailLine}`);
+    expect(alert.text).toContain("This event will also appear in today's daily readout digest.");
+  });
 });

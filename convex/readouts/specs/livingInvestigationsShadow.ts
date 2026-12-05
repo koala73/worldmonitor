@@ -377,6 +377,10 @@ export const livingInvestigationsShadowSpec: ReadoutSpecDefinition = {
   minimumSample: ">= 20 resolved shadow tripwires and >= 14 days",
   dataSources: ["convex-table", "redis-shadow"],
   cadence: { kind: "daily" },
+  schedule: {
+    upstream: "Railway seed-investigations every 30m (*/30 * * * *) + Convex shadow tables",
+    settlement: "72h outcome SLA",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     if (!ctx.runQuery) {
