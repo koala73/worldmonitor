@@ -136,7 +136,7 @@ import { searchLinksPath } from '../scripts/search-links.mjs';
 import { MAX_RELATED_COUNTRIES } from '../scripts/country-related-links.mjs';
 import { ACCURACY_CONTENT_VERSION } from '../scripts/build-accuracy-page.mjs';
 import { SITUATION_CONTENT_VERSION, SITUATION_PAGE_INPUT_PATHS } from '../scripts/build-situation-page.mjs';
-import { COMPARISONS_CONTENT_VERSION } from '../scripts/build-comparison-pages.mjs';
+import { COMPARISONS_CONTENT_VERSION, WORLD_MONITOR_PRICE_CELL } from '../scripts/build-comparison-pages.mjs';
 import { shiftLivePulseDates } from './helpers/shift-live-pulse-dates.mjs';
 import { rawCatalogProviderNames, rawManifestActiveEntries } from './helpers/raw-catalog-providers.mjs';
 import { validate as validateJsonSchema } from './helpers/json-schema-mini.mjs';
@@ -5796,7 +5796,7 @@ describe('crawlable corpus generator', () => {
       }
       // First data row must carry both a product cell and a real price cell.
       assert.ok(
-        compareHub.includes('<td>World Monitor</td><td>$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo</td>'),
+        compareHub.includes(`<td>World Monitor</td><td>${WORLD_MONITOR_PRICE_CELL}</td>`),
         'hub master matrix first row must carry Product and Price cells',
       );
 
