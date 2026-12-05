@@ -83,6 +83,7 @@ interface CatalogEntry {
   readonly aliases: readonly string[];
   readonly aliasMatchers: readonly CompiledPhrase[];
   readonly cityAliasMatcher: CompiledPhrase | null;
+  readonly cityNormalized: string | null;
   readonly lat: number;
   readonly lon: number;
   readonly countryCode: string | null;
@@ -140,19 +141,25 @@ export function extractClaimedMagnitude(claim: string, category: ClaimCategory):
   const explicitMag =
     /\b(?:magnitude|mag\.?)(?:\s*[-:]\s*|\s+)(\d+(?:\.\d+)?)\b/i.exec(claim) ??
     /\b(\d+(?:\.\d+)?)\s*-?\s*magnitude\b/i.exec(claim);
-  const shortMag = category === 'seismic_event' ? /\bM(?:\s*-\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(claim) : null;
-  const raw = explicitMag?.[1] ?? shortMag?.[1];
+  const shortMag =
+    category === 'seismic_event'
+      ? /\b(?:M\s?w|Mw)(?:\s*[-:]\s*|\s*)(\d(?:\.\d+)?)\b|\bM(?:\s*-\s*|\s?)(\d(?:\.\d+)?)\b/i.exec(
+          claim,
+        )
+      : null;
+  const raw = explicitMag?.[1] ?? shortMag?.[1] ?? shortMag?.[2];
   if (!raw) return null;
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) && parsed > 0 && parsed <= 10 ? parsed : null;
 }
 
 export function detectPowerGridClaim(claim: string): boolean {
-  const hasPowerTerms =
-    /\b(power\s+outage|power\s+grid|grid\s+failure|grid\s+outage|blackout|blackouts|electrical\s+grid|substation)\b/i.test(
+  const explicitGridTerms =
+    /\b(power\s+outage|power\s+grid|grid\s+failure|grid\s+outage|electrical\s+grid|substation)\b/i.test(
       claim,
     );
-  if (!hasPowerTerms) return false;
+  if (explicitGridTerms) return true;
+  if (!/\bblackouts?\b/i.test(claim)) return false;
   return !/\b(internet|bgp|telecom|telecommunications|fiber|fibre|connectivity|(?:subsea|undersea|submarine|internet|telecom|telecommunications|fiber|fibre|network|data|communications)\s+cables?)\b/i.test(
     claim,
   );
@@ -161,7 +168,7 @@ export function detectPowerGridClaim(claim: string): boolean {
 export function detectExplicitAirspaceClosureClaim(claim: string, category: ClaimCategory): boolean {
   return (
     category === 'airspace_closure' &&
-    /\b(notam|tfr|closed|closure|closes|closing|ground\s+stop|grounded|halted|suspended|restricted|restriction|shutdown|blocked)\b/i.test(
+    /\b(ground\s+stop|closed|closure|closes|close|closing|grounded|grounds|halted|halts|halt|suspended|suspends|suspend|restricted|restriction|restricts|restrict|shutdown|shut|shuts|blocked|blocks|block)\b/i.test(
       claim,
     )
   );
@@ -276,6 +283,7 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
       cityAliasMatcher: null,
+      cityNormalized: null,
       lat: site.lat,
       lon: site.lon,
       countryCode: site.countryCode,
@@ -297,6 +305,7 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
       cityAliasMatcher: null,
+      cityNormalized: null,
       lat: cp.lat,
       lon: cp.lon,
       countryCode: null,
@@ -312,14 +321,14 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
 
   for (const airport of MONITORED_AIRPORTS) {
     const aliases = [...new Set([normalizeMatchText(airport.name)].filter((name) => name.length >= 4))];
-    const normalizedCityAirport = airport.city.trim()
-      ? normalizeMatchText(`${airport.city} airport`)
-      : '';
+    const cityNormalized = normalizeMatchText(airport.city);
+    const normalizedCityAirport = cityNormalized ? normalizeMatchText(`${cityNormalized} airport`) : '';
     entries.push({
       label: `${airport.name} (${airport.iata})`,
       aliases,
       aliasMatchers: aliases.map(compilePhrase),
       cityAliasMatcher: normalizedCityAirport.length >= 4 ? compilePhrase(normalizedCityAirport) : null,
+      cityNormalized: cityNormalized || null,
       lat: airport.lat,
       lon: airport.lon,
       countryCode: null,
@@ -435,25 +444,27 @@ function matchNamedAirports(claim: string, category: ClaimCategory): readonly (t
   const normalizedClaim = normalizeMatchText(claim);
   const aviationContext = hasAviationContext(claim, category);
   const specificMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
+  const specificCities = new Set<string>();
   for (const compiled of COMPILED_AIRPORTS) {
     const matchedName = compiled.nameMatcher?.regex.test(normalizedClaim) ?? false;
     const matchedIata = matchesCompiledIata(claim, compiled.iataMatchers, aviationContext);
     const matchedIcao = compiled.icaoRegex.test(claim);
     if (matchedName || matchedIata || matchedIcao) {
       specificMatches.push(compiled.airport);
+      const cityNorm = normalizeMatchText(compiled.airport.city);
+      if (cityNorm) specificCities.add(cityNorm);
     }
-  }
-  if (specificMatches.length > 0) {
-    return specificMatches;
   }
 
   const cityMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
   for (const compiled of COMPILED_AIRPORTS) {
+    const cityNorm = normalizeMatchText(compiled.airport.city);
+    if (cityNorm && specificCities.has(cityNorm)) continue;
     if (compiled.cityAirportMatcher?.regex.test(normalizedClaim)) {
       cityMatches.push(compiled.airport);
     }
   }
-  return cityMatches;
+  return [...specificMatches, ...cityMatches];
 }
 
 function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: readonly CatalogEntry[]): CatalogMatch[] {
@@ -491,8 +502,21 @@ function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: re
     }
   }
 
-  const hasSpecificAirport = matches.some((m) => m.entry.iata !== null && !m.isCityOnlyAirport);
-  const filtered = hasSpecificAirport ? matches.filter((m) => !m.isCityOnlyAirport) : matches;
+  const specificAirportCities = new Set<string>();
+  for (const m of matches) {
+    if (m.entry.iata !== null && !m.isCityOnlyAirport && m.entry.cityNormalized) {
+      specificAirportCities.add(m.entry.cityNormalized);
+    }
+  }
+  const filtered =
+    specificAirportCities.size > 0
+      ? matches.filter(
+          (m) =>
+            !m.isCityOnlyAirport ||
+            !m.entry.cityNormalized ||
+            !specificAirportCities.has(m.entry.cityNormalized),
+        )
+      : matches;
 
   filtered.sort(
     (a, b) =>

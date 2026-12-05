@@ -59,6 +59,7 @@ const AVIATION_LIVE_LOOKBACK_TOLERANCE_MS = 2 * HOUR_MS;
 const LIVE_OBSERVATION_LAG_MS = 1 * HOUR_MS;
 const OUTAGE_FEED_LIMIT = 50;
 const FUTURE_WINDOW_TOLERANCE_MS = 60_000;
+const SEISMIC_MAGNITUDE_TOLERANCE = 1.0;
 const DEFAULT_SENSOR_TIMEOUT_MS = 4_000;
 const ORBITAL_SENSOR_TIMEOUT_MS = 6_000;
 const ORBITAL_CACHE_TTL_SECONDS = 600;
@@ -359,20 +360,26 @@ function checkRollingWindowCoverage(
     };
   }
 
-  const fullWindowCovered =
+  const fullPastWindowCovered =
     spacetime.windowStartMs >= coverageStart &&
-    (spacetime.windowEndMs <= nowMs
-      ? fetchedAt >= spacetime.windowEndMs
-      : fetchedAt >= nowMs - maxLiveLagMs);
+    spacetime.windowEndMs <= nowMs &&
+    fetchedAt >= spacetime.windowEndMs;
+  const liveWindowCovered =
+    spacetime.windowStartMs >= coverageStart &&
+    spacetime.windowEndMs > nowMs &&
+    fetchedAt >= nowMs - maxLiveLagMs;
 
   return {
     ok: true,
-    observedAtMs: fullWindowCovered
-      ? Math.min(fetchedAt, spacetime.windowEndMs)
-      : Math.min(fetchedAt, coreEnd),
-    windowDescription: fullWindowCovered
+    observedAtMs:
+      fullPastWindowCovered || liveWindowCovered
+        ? Math.min(fetchedAt, spacetime.windowEndMs)
+        : Math.min(fetchedAt, coreEnd),
+    windowDescription: fullPastWindowCovered
       ? 'during claimed window'
-      : 'during checked core event window (-6h/+2h around claim time)',
+      : liveWindowCovered
+        ? 'through the latest feed snapshot in the live window'
+        : 'during checked core event window (-6h/+2h around claim time)',
   };
 }
 
@@ -651,6 +658,17 @@ async function queryThermalAdapter(
     nonCanadaDegraded;
   const thermalSourceDegraded = partialFirms || firesRead.status === 'error' || !escalationUsable;
 
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
+    return {
+      modality: 'thermal',
+      state: 'blind',
+      summary: 'Claimed window lies in the future and has not been observed by thermal sensors.',
+      sourceKey: activeWildfireKey,
+      evidenceIds: [],
+      reasonCode: 'future_window_not_yet_observed',
+    };
+  }
+
   if (matchedFires.length > 0 || matchedClusters.length > 0) {
     const evidenceIds = [
       ...matchedFires.slice(0, 3).map((m) => `firms:${m.id}`),
@@ -667,17 +685,6 @@ async function queryThermalAdapter(
       evidenceIds,
       reasonCode: 'thermal_anomaly_matched',
       ...(thermalSourceDegraded ? { sourceDegraded: true } : {}),
-    };
-  }
-
-  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
-    return {
-      modality: 'thermal',
-      state: 'blind',
-      summary: 'Claimed window lies in the future and has not been observed by thermal sensors.',
-      sourceKey: activeWildfireKey,
-      evidenceIds: [],
-      reasonCode: 'future_window_not_yet_observed',
     };
   }
 
@@ -780,11 +787,32 @@ async function queryThermalAdapter(
     return cov.observation;
   }
 
+  const escCov = checkRollingWindowCoverage(
+    spacetime,
+    nowMs,
+    anchorMs,
+    thermalFetchedAt,
+    FIRMS_RETENTION_MS,
+    'thermal',
+    THERMAL_ESCALATION_KEY,
+    undefined,
+    hasExplicitClaimedAt,
+  );
+  if (!escCov.ok) {
+    return escCov.observation;
+  }
+
+  const observedAtMs = Math.min(cov.observedAtMs, escCov.observedAtMs);
+  const windowDescription =
+    cov.windowDescription === escCov.windowDescription
+      ? cov.windowDescription
+      : 'during checked core event window (-6h/+2h around claim time)';
+
   return {
     modality: 'thermal',
     state: 'quiet',
-    summary: `No NASA FIRMS hotspot or thermal escalation detected within ${spacetime.radiusKm} km ${cov.windowDescription}.`,
-    observedAtMs: cov.observedAtMs,
+    summary: `No NASA FIRMS hotspot or thermal escalation detected within ${spacetime.radiusKm} km ${windowDescription}.`,
+    observedAtMs,
     sourceKey: activeWildfireKey,
     evidenceIds: [],
     reasonCode: 'thermal_no_hotspot_in_window',
@@ -1327,7 +1355,32 @@ async function queryMaritimeAdapter(
   ctx: SensorAdapterContext,
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
-  const { spacetime, resolution, nowMs, hasExplicitClaimedAt } = ctx;
+  const { spacetime, resolution, nowMs, anchorMs, hasExplicitClaimedAt } = ctx;
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
+    return {
+      modality: 'maritime',
+      state: 'blind',
+      summary: 'Claimed window lies in the future and has not been observed by maritime sensors.',
+      sourceKey: MARITIME_UKMTO_KEY,
+      evidenceIds: [],
+      reasonCode: 'future_window_not_yet_observed',
+    };
+  }
+
+  if (resolution.surface === 'land' || !isWithinUkmtoMaritimeWater(spacetime.lat, spacetime.lon)) {
+    const inland = resolution.surface === 'land' || isWithinUkmtoRegionalBox(spacetime.lat, spacetime.lon);
+    return {
+      modality: 'maritime',
+      state: 'blind',
+      summary: inland
+        ? 'Target coordinates lie on inland territory outside UKMTO maritime waters.'
+        : 'Target coordinates lie outside UKMTO voluntary reporting area (Red Sea / Persian Gulf / Indian Ocean).',
+      sourceKey: MARITIME_UKMTO_KEY,
+      evidenceIds: [],
+      reasonCode: inland ? 'maritime_inland_target' : 'maritime_outside_ukmto_aor',
+    };
+  }
+
   const [ukmtoRead, navWarnRead] = await Promise.all([
     readCache(MARITIME_UKMTO_KEY, true),
     readCache(MARITIME_NAVWARN_KEY, false),
@@ -1337,7 +1390,7 @@ async function queryMaritimeAdapter(
   const ukmto = readUkmtoSnapshot(ukmtoPayload, nowMs);
   const searchRadiusKm = Math.max(spacetime.radiusKm, 100);
 
-  if (ukmto.dataAvailable) {
+  if (ukmto.dataAvailable && !ukmto.stale) {
     const matchedIncidents = ukmto.incidents
       .map((inc) => ({
         inc,
@@ -1419,17 +1472,6 @@ async function queryMaritimeAdapter(
     }
   }
 
-  if (isOutsideFutureWindow(spacetime, nowMs)) {
-    return {
-      modality: 'maritime',
-      state: 'blind',
-      summary: 'Claimed window lies in the future and has not been observed by maritime sensors.',
-      sourceKey: MARITIME_UKMTO_KEY,
-      evidenceIds: [],
-      reasonCode: 'future_window_not_yet_observed',
-    };
-  }
-
   if (!ukmto.dataAvailable) {
     return {
       modality: 'maritime',
@@ -1438,20 +1480,6 @@ async function queryMaritimeAdapter(
       sourceKey: MARITIME_UKMTO_KEY,
       evidenceIds: [],
       reasonCode: 'maritime_ukmto_unavailable',
-    };
-  }
-
-  if (resolution.surface === 'land' || !isWithinUkmtoMaritimeWater(spacetime.lat, spacetime.lon)) {
-    const inland = resolution.surface === 'land' || isWithinUkmtoRegionalBox(spacetime.lat, spacetime.lon);
-    return {
-      modality: 'maritime',
-      state: 'blind',
-      summary: inland
-        ? 'Target coordinates lie on inland territory outside UKMTO maritime waters.'
-        : 'Target coordinates lie outside UKMTO voluntary reporting area (Red Sea / Persian Gulf / Indian Ocean).',
-      sourceKey: MARITIME_UKMTO_KEY,
-      evidenceIds: [],
-      reasonCode: inland ? 'maritime_inland_target' : 'maritime_outside_ukmto_aor',
     };
   }
 
@@ -1505,6 +1533,17 @@ async function queryOutageAdapter(
       sourceKey: OUTAGE_SEED_KEY,
       evidenceIds: [],
       reasonCode: 'outage_power_grid_not_monitored',
+    };
+  }
+
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
+    return {
+      modality: 'outage',
+      state: 'blind',
+      summary: 'Claimed window lies in the future and has not been observed by outage sensors.',
+      sourceKey: OUTAGE_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'future_window_not_yet_observed',
     };
   }
 
@@ -1650,7 +1689,7 @@ async function querySeismicAdapter(
   ctx: SensorAdapterContext,
   readCache: typeof readCachedJson,
 ): Promise<SensorObservation> {
-  const { spacetime, resolution, nowMs } = ctx;
+  const { spacetime, resolution, nowMs, anchorMs } = ctx;
   if (
     resolution.claimCategory === 'seismic_event' &&
     typeof resolution.claimedMagnitude === 'number' &&
@@ -1663,6 +1702,17 @@ async function querySeismicAdapter(
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: [],
       reasonCode: 'seismic_below_catalog_magnitude_floor',
+    };
+  }
+
+  if (isOutsideFutureWindow(spacetime, nowMs) || anchorMs > nowMs + FUTURE_WINDOW_TOLERANCE_MS) {
+    return {
+      modality: 'seismic',
+      state: 'blind',
+      summary: 'Claimed window lies in the future and has not been observed by seismic sensors.',
+      sourceKey: SEISMIC_SEED_KEY,
+      evidenceIds: [],
+      reasonCode: 'future_window_not_yet_observed',
     };
   }
 
@@ -1686,6 +1736,10 @@ async function querySeismicAdapter(
 
   const surfaceEventOnly =
     resolution.claimCategory === 'kinetic_strike' || resolution.claimCategory === 'general';
+  const expectedMagnitude =
+    resolution.claimCategory === 'seismic_event' && typeof resolution.claimedMagnitude === 'number'
+      ? resolution.claimedMagnitude
+      : null;
   const searchRadiusKm = Math.max(spacetime.radiusKm, 75);
   const matchedQuakes = seismicData.earthquakes
     .filter((q) => q && q.location && typeof q.occurredAt === 'number' && Number.isFinite(q.occurredAt))
@@ -1701,7 +1755,11 @@ async function querySeismicAdapter(
         (!surfaceEventOnly ||
           typeof q.depthKm !== 'number' ||
           !Number.isFinite(q.depthKm) ||
-          q.depthKm <= 10),
+          q.depthKm <= 10) &&
+        (expectedMagnitude === null ||
+          (typeof q.magnitude === 'number' &&
+            Number.isFinite(q.magnitude) &&
+            Math.abs(q.magnitude - expectedMagnitude) <= SEISMIC_MAGNITUDE_TOLERANCE)),
     )
     .sort((a, b) => a.distanceKm - b.distanceKm || b.q.magnitude - a.q.magnitude);
 
@@ -1718,17 +1776,6 @@ async function querySeismicAdapter(
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: matchedQuakes.slice(0, 5).map(({ q }) => `seismic:${q.id}`),
       reasonCode: 'seismic_event_matched',
-    };
-  }
-
-  if (isOutsideFutureWindow(spacetime, nowMs)) {
-    return {
-      modality: 'seismic',
-      state: 'blind',
-      summary: 'Claimed window lies in the future and has not been observed by seismic sensors.',
-      sourceKey: SEISMIC_SEED_KEY,
-      evidenceIds: [],
-      reasonCode: 'future_window_not_yet_observed',
     };
   }
 
@@ -1786,10 +1833,17 @@ async function querySeismicAdapter(
     return cov.observation;
   }
 
+  let bandLabel = 'M4.5+';
+  if (expectedMagnitude !== null) {
+    const minMag = Math.max(4.5, expectedMagnitude - SEISMIC_MAGNITUDE_TOLERANCE);
+    const maxMag = Math.min(10, expectedMagnitude + SEISMIC_MAGNITUDE_TOLERANCE);
+    bandLabel = `matching M${minMag.toFixed(1)}–M${maxMag.toFixed(1)}`;
+  }
+
   return {
     modality: 'seismic',
     state: 'quiet',
-    summary: `Seismic catalog current with no M4.5+ event within ${Math.round(searchRadiusKm)} km ${cov.windowDescription}.`,
+    summary: `Seismic catalog current with no ${bandLabel} event within ${Math.round(searchRadiusKm)} km ${cov.windowDescription}.`,
     observedAtMs: cov.observedAtMs,
     sourceKey: SEISMIC_SEED_KEY,
     evidenceIds: [],
