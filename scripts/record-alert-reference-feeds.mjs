@@ -301,7 +301,8 @@ export async function fetchFeeds(feeds, {
     } catch (err) {
       if (google && nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
+        // Retry the interrupted search with a full timeout on the next batch.
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
       }
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }

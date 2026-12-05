@@ -107,6 +107,39 @@ describe('fetchFeeds', () => {
     assert.equal(seenAcrossRuns.size, GOOGLE.length, 'every Google search is eventually captured with zero tail starvation');
   });
 
+  it('retries a Google search interrupted by the clamped batch-deadline abort on the next run (#11492)', async () => {
+    let clock = NOW;
+    let calls = 0;
+    const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(GOOGLE, {
+      now: NOW,
+      fetchGoogle: true,
+      googleBudgetMs: 1_000,
+      googleDelayMs: 250,
+      nowImpl: () => clock,
+      sleepImpl: async (ms) => { clock += ms; },
+      fetchImpl: async (_url, init) => {
+        calls++;
+        if (calls === 1) {
+          clock += 600;
+          return response(200);
+        }
+        // Second search starts at +850ms with 150ms left; wait for the clamped abort signal.
+        await new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => {
+            clock = NOW + 1_000;
+            reject(init.signal.reason);
+          }, { once: true });
+        });
+      },
+    });
+    assert.equal(googleBackoff, false);
+    assert.equal(googleBudgetExceeded, true);
+    assert.equal(results.get(GOOGLE[0].url)?.items?.length, 1);
+    assert.equal(results.get(GOOGLE[1].url)?.error, 'timeout');
+    assert.equal(results.get(GOOGLE[2].url)?.error, 'google budget');
+    assert.equal(nextGoogleOffset, 1, 'interrupted search is retried first next run with a full timeout');
+  });
+
   it('sends the shared browser fetch headers so Akamai-fronted feeds like CBC do not tarpit', async () => {
     const cbc = feed('CBC News', 'https://www.cbc.ca/webfeed/rss/rss-world');
     let sentHeaders;
