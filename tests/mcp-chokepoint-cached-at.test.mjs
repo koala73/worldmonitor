@@ -52,3 +52,19 @@ test('a missing reference meta still nulls cached_at and marks stale', () => {
   assert.equal(result.cached_at, null);
   assert.equal(result.stale, true);
 });
+
+test('every dataset maps to one of the tool\'s freshness checks', async () => {
+  const { CHOKEPOINT_DATASET_FRESHNESS_KEYS } = await import('../api/mcp/_chokepoint-snapshot.ts');
+  const datasets = tool.inputSchema.properties.dataset.items.enum;
+  assert.deepEqual(Object.keys(CHOKEPOINT_DATASET_FRESHNESS_KEYS).sort(), [...datasets].sort());
+  assert.deepEqual(Object.values(CHOKEPOINT_DATASET_FRESHNESS_KEYS).sort(), checks.map(check => check.key).sort());
+});
+
+test('a fetchedAt beyond the Date range reads as missing instead of throwing', () => {
+  const metas = checks.map(check => check.key === 'seed-meta:supply_chain:transit-summaries'
+    ? { ...meta(check), fetchedAt: 8.64e15 + 1 }
+    : meta(check));
+  const result = evaluateFreshness(checks.map(plain), metas, NOW);
+  assert.equal(result.cached_at, null);
+  assert.equal(result.stale, true);
+});

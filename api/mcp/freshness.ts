@@ -4,6 +4,8 @@ import { buildContentFreshnessAssessment, getActiveContentFreshnessActivationWin
 // @ts-expect-error — JS module, no declaration file
 import { assessContentAge } from '../_content-age.js';
 
+const MAX_DATE_MS = 8.64e15;
+
 function parseFiniteRecordCount(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   if (typeof raw === 'string' && raw.trim() !== '') {
@@ -44,7 +46,8 @@ export function evaluateFreshness(
       ? Number((meta as { fetchedAt: unknown }).fetchedAt)
       : Number.NaN;
 
-    if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) {
+    // Beyond the Date range toISOString() throws; such a stamp is as unusable as a missing one.
+    if (!Number.isFinite(fetchedAt) || fetchedAt <= 0 || fetchedAt > MAX_DATE_MS) {
       hasAllValidMeta = false;
       stale = true;
       continue;

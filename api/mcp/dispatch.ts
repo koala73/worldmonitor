@@ -3,7 +3,7 @@ import { buildAttributionRider, mergeAttributionRider } from '../../shared/attri
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.
 import { unwrapEnvelope } from '../_seed-envelope.js';
-import { chokepointCacheIdentity, chokepointSourcePolicy, type ChokepointPanelRead } from './_chokepoint-snapshot';
+import { CHOKEPOINT_DATASET_FRESHNESS_KEYS, chokepointCacheIdentity, chokepointSourcePolicy, type ChokepointPanelRead } from './_chokepoint-snapshot';
 import { newsIntelligenceFreshness, newsIntelligenceReuseUntil, type NewsIntelligencePanelRead } from './_news-intelligence-snapshot';
 import { resolveCountryArg, resolveCountryFilter } from './_country-args';
 import { validateToolArgs } from './_validate-args';
@@ -313,6 +313,15 @@ async function executeCacheTool(
     unreadable = indices.filter(index => !dataReads[index]!.ok).map(index => labels[index]!);
     activationUnknown &&= required.includes('_countries');
     chokepointPolicy = chokepointSourcePolicy(data, unwrapped.map(value => value._seed), metas, params, evaluatedAt, activationStates.size === activationKeys.length);
+  } else if (tool.name === 'get_chokepoint_status' && argStrList(params.dataset).length > 0) {
+    // This tool declares no _datasetKeys (the panel policy reads its six
+    // sources by position), so a dataset call still reads and judges every
+    // key. `stale` stays the bundle verdict; `cached_at` dates only the
+    // returned sections, so a baselines-only read carries the baselines stamp
+    // rather than a live seed's.
+    const selectedChecks = new Set(chokepointCacheIdentity(params).dataset.map(label => CHOKEPOINT_DATASET_FRESHNESS_KEYS[label]));
+    const indices = freshnessChecks.flatMap((check, index) => selectedChecks.has(check.key) ? [index] : []);
+    cached_at = evaluateFreshness(indices.map(index => freshnessChecks[index]!), indices.map(index => metas[index]), evaluatedAt, activationStates).cached_at;
   }
 
   const reuseUntil = panel === 'chokepoints' ? chokepointPolicy!.reuseUntil : panel === 'natural-disasters'
