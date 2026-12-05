@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadEnvFile } from "./_env-file.mjs";
 import { buildDigestSubject, renderDailyDigestEmail } from "../convex/readouts/renderDigest.ts";
+import { READOUT_DIGEST_SCHEDULE } from "../convex/readouts/types.ts";
 
 loadEnvFile();
 
@@ -26,7 +27,7 @@ export function buildCompositePreviewData(date = "2026-12-08") {
   return {
     date,
     generatedAt: Date.parse(`${date}T02:00:00Z`),
-    digestSchedule: "Daily 02:00 UTC (watchdog 03:30 UTC)",
+    digestSchedule: READOUT_DIGEST_SCHEDULE.summary,
     subject: buildDigestSubject(date, counts),
     counts,
     needsYou: [

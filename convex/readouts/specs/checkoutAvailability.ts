@@ -505,7 +505,7 @@ export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "daily" },
   schedule: {
-    upstream: "Live Umami events + Convex checkoutSessions (rolling 24h)",
+    upstream: "Live Umami events + Convex checkoutSessionEvents (rolling 24h)",
   },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {

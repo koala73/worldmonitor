@@ -160,14 +160,24 @@ export type SpecWindow =
   | { kind: "rolling"; days: number }
   | { kind: "ongoing" };
 
+const fmtUtcClock = (hour: number, minute: number): string =>
+  `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} UTC`;
+
+const DIGEST_DISPATCH_HOUR_UTC = 2;
+const DIGEST_DISPATCH_MINUTE_UTC = 0;
+const DIGEST_WATCHDOG_HOUR_UTC = 3;
+const DIGEST_WATCHDOG_MINUTE_UTC = 30;
+const DIGEST_DISPATCH_UTC = fmtUtcClock(DIGEST_DISPATCH_HOUR_UTC, DIGEST_DISPATCH_MINUTE_UTC);
+const DIGEST_WATCHDOG_UTC = fmtUtcClock(DIGEST_WATCHDOG_HOUR_UTC, DIGEST_WATCHDOG_MINUTE_UTC);
+
 export const READOUT_DIGEST_SCHEDULE = {
-  dispatchHourUtc: 2,
-  dispatchMinuteUtc: 0,
-  watchdogHourUtc: 3,
-  watchdogMinuteUtc: 30,
-  dispatchUtc: "02:00 UTC",
-  watchdogUtc: "03:30 UTC",
-  summary: "Daily 02:00 UTC (watchdog 03:30 UTC)",
+  dispatchHourUtc: DIGEST_DISPATCH_HOUR_UTC,
+  dispatchMinuteUtc: DIGEST_DISPATCH_MINUTE_UTC,
+  watchdogHourUtc: DIGEST_WATCHDOG_HOUR_UTC,
+  watchdogMinuteUtc: DIGEST_WATCHDOG_MINUTE_UTC,
+  dispatchUtc: DIGEST_DISPATCH_UTC,
+  watchdogUtc: DIGEST_WATCHDOG_UTC,
+  summary: `Daily ${DIGEST_DISPATCH_UTC} (watchdog ${DIGEST_WATCHDOG_UTC})`,
 } as const;
 
 export type SpecCadence =
