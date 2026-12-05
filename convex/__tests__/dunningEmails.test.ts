@@ -22,6 +22,7 @@ import {
   reserveResendSlotWithOccRetry,
   RESEND_SLOT_OCC_MAX_ATTEMPTS,
   buildDunningEmail,
+  formatAccessEndDate,
   isHardDeclineErrorCode,
   extractPaymentErrorCode,
 } from "../payments/subscriptionEmails";
@@ -2030,5 +2031,80 @@ describe("hard-decline detection and copy", () => {
     expect(sends).toHaveLength(1);
     expect(sends[0]!.subject).toContain("Your World Monitor payment failed");
     expect(sends[0]!.html).not.toMatch(/automatic retries won't/);
+  });
+
+  test("queued dunning_day25 keeps the legacy 28-day cutoff while dunning_day21 enforces the 24-day cutoff", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    // 26 days old: past the new 24-day cutoff, still inside the retired 28-day cutoff.
+    const holdAt = Date.now() - 26 * DAY_MS;
+    await seedSub(t, { onHoldAt: holdAt, currentPeriodEnd: holdAt - DAY_MS });
+
+    const day21 = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day21",
+      episodeAt: holdAt,
+    });
+    expect(day21).toEqual({ sent: false, reason: "too_old" });
+
+    const day25 = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+      dodoSubscriptionId: SUB_ID,
+      step: "dunning_day25",
+      episodeAt: holdAt,
+    });
+    expect(day25).toEqual({ sent: true });
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(resendSends(fetchMock)[0]!.subject).toContain("Final notice");
+  });
+
+  test.each(["dunning_day7", "dunning_day25"] as const)(
+    "sendDunningEmail skips dunning_day21 when retired final notice %s was already recorded",
+    async (retiredFinalStep) => {
+      vi.useFakeTimers();
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = mockResend();
+      const t = convexTest(schema, modules);
+      const holdAt = Date.now() - 22 * DAY_MS;
+      await seedSub(t, { onHoldAt: holdAt, currentPeriodEnd: Date.now() + 5 * DAY_MS });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("dunningEmails", {
+          dodoSubscriptionId: SUB_ID,
+          step: retiredFinalStep,
+          episodeAt: holdAt,
+          email: EMAIL,
+          sentAt: Date.now() - 1_000,
+        });
+      });
+
+      const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
+        dodoSubscriptionId: SUB_ID,
+        step: "dunning_day21",
+        episodeAt: holdAt,
+      });
+      expect(result).toEqual({ sent: false, reason: "already_sent" });
+      expect(resendSends(fetchMock)).toHaveLength(0);
+    },
+  );
+
+  test("day-6 and hard day-0 cite the subscription deadline (paidUntil) when comp coverage extends further", () => {
+    const ctaUrl = "https://www.worldmonitor.app/api/customer-portal";
+    const graceEnd = Date.now() + 1 * DAY_MS;
+    const compEnd = Date.now() + 45 * DAY_MS;
+    const graceStr = formatAccessEndDate(graceEnd);
+    const compStr = formatAccessEndDate(compEnd);
+
+    const day6Soft = buildDunningEmail("dunning_day6", "Pro (Monthly)", ctaUrl, compEnd, graceEnd, undefined, undefined, false);
+    const day6Hard = buildDunningEmail("dunning_day6", "Pro (Monthly)", ctaUrl, compEnd, graceEnd, undefined, undefined, true);
+    const day0Hard = buildDunningEmail("dunning_day0", "Pro (Monthly)", ctaUrl, compEnd, graceEnd, undefined, undefined, true);
+
+    for (const email of [day6Soft, day6Hard, day0Hard]) {
+      expect(email.html).toContain(graceStr);
+      expect(email.html).not.toContain(compStr);
+      expect(email.html).toContain("Your access continues for now");
+    }
+    expect(day6Soft.subject).not.toContain("access pauses soon");
+    expect(day6Hard.subject).not.toContain("access pauses soon");
   });
 });

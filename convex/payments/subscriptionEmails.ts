@@ -1102,10 +1102,11 @@ export const sendReactivationEmail = internalAction({
 // cron scan. Measured from live Dodo retry history (Apr–Dec 2026), Dodo's own
 // on-hold emails fire on days 1, 3, 5 and 7 and its 8-attempt retry schedule
 // finishes at day 22.5 (retries at 0.5, 1.5, 3.5, 6.5, 10.5, 15.5 and 22.5d):
-//   - day-6 lands 24h before paid access pauses on day 7 (without colliding
-//     with Dodo's day-5/day-7 mail) during the days 0–7 peak card-update window
-//   - day-14 lands ahead of Dodo's day-15.5 retry #7
-//   - day-21 final notice lands 36h before Dodo's final day-22.5 retry #8
+//   - day-6 runs on the first daily scan at >=6d (up to 24h before paid access
+//     pauses on day 7, less if the hold began shortly after a scan or pacing
+//     delays delivery) without colliding with Dodo's day-5/day-7 mail
+//   - day-14 runs ahead of Dodo's day-15.5 retry #7
+//   - day-21 final notice runs up to 36h before Dodo's final day-22.5 retry #8
 // Every send is re-validated against live state (still on_hold, same episode,
 // recipient not suppressed, step not already sent) so recovery/replay races
 // are safe.
@@ -1351,16 +1352,26 @@ export const wasDunningStepSent = internalQuery({
     episodeAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db
-      .query("dunningEmails")
-      .withIndex("by_sub_step_episode", (q) =>
-        q
-          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
-          .eq("step", args.step)
-          .eq("episodeAt", args.episodeAt),
-      )
-      .first();
-    return row !== null;
+    const hasStep = async (step: DunningStep) =>
+      (await ctx.db
+        .query("dunningEmails")
+        .withIndex("by_sub_step_episode", (q) =>
+          q
+            .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+            .eq("step", step)
+            .eq("episodeAt", args.episodeAt),
+        )
+        .first()) !== null;
+    if (await hasStep(args.step)) return true;
+    // Enforce the retired "final notice" promise at send time as well as in the
+    // daily scan: if a pre-deploy dunning_day7 or dunning_day25 recorded while
+    // another dunning reminder for the same episode was queued/paced, do not
+    // follow a final notice with another email.
+    if (args.step.startsWith("dunning_")) {
+      if (args.step !== "dunning_day7" && (await hasStep("dunning_day7"))) return true;
+      if (args.step !== "dunning_day25" && (await hasStep("dunning_day25"))) return true;
+    }
+    return false;
   },
 });
 
@@ -1446,6 +1457,12 @@ export function buildDunningEmail(
   // Access can outlive the paid period (a comp grant), so the "ends with your
   // paid period" wording is only true while the paid period itself covers.
   const paidCovered = paidUntil === undefined ? stillCovered : paidUntil > Date.now();
+  // When another coverage source (e.g. a comp grant) outlives this
+  // subscription's own grace/paid deadline, use the subscription's `paidUntil`
+  // for payment-fix deadlines rather than promising the later comp date.
+  const hasExtendedOtherCoverage =
+    stillCovered && paidCovered && typeof paidUntil === "number" && typeof accessUntil === "number" && accessUntil > paidUntil;
+  const deadlineUntil = paidCovered && typeof paidUntil === "number" ? paidUntil : accessUntil;
   const bounceNoteHtml = bouncedBillingEmail
     ? `<p style="font-size: 13px; color: #999; margin: 12px 0 0; line-height: 1.5;">Sent to your sign-in email because billing messages to <strong style="color: #fff;">${escapeHtml(bouncedBillingEmail)}</strong> bounced — update your billing email in World Monitor Settings so future receipts and payment notices reach you.</p>`
     : "";
@@ -1461,8 +1478,10 @@ export function buildDunningEmail(
             : `Action needed: your card was declined — add a new card to restore access`,
           html: dunningEmailShell(
             "Your card was permanently declined.",
-            (stillCovered
-              ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} charge was rejected by your bank or card issuer, so automatic retries won't go through. Your access continues until ${formatAccessEndDate(accessUntil!)} — add a different payment method before then and your subscription resumes immediately. No new checkout needed.</p>`
+            (stillCovered && paidCovered
+              ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} charge was rejected by your bank or card issuer, so automatic retries won't go through. ${hasExtendedOtherCoverage ? `Your access continues for now; add a different payment method before ${formatAccessEndDate(deadlineUntil!)}` : `Your access continues until ${formatAccessEndDate(deadlineUntil!)} — add a different payment method before then`} and your subscription resumes immediately. No new checkout needed.</p>`
+              : stillCovered
+              ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} charge was rejected by your bank or card issuer, so automatic retries won't go through. Your access continues until ${formatAccessEndDate(accessUntil!)}; add a different payment method to resume your subscription without a new checkout.</p>`
               : `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} charge was rejected by your bank or card issuer, so automatic retries won't go through. Paid access has already ended. Add a different payment method to restore briefs, alerts and Pro panels immediately. No new checkout needed.</p>`) + bounceNoteHtml,
             ctaLabel,
             ctaUrl,
@@ -1486,20 +1505,25 @@ export function buildDunningEmail(
       };
     }
     case "dunning_day6": {
-      const subject = stillCovered && paidCovered
+      const pausesSoon = stillCovered && paidCovered && !hasExtendedOtherCoverage;
+      const subject = pausesSoon
         ? `Reminder: your ${planName} access pauses soon — ${hardDecline ? "add a new payment method" : "update your payment method"}`
         : stillCovered
         ? `Reminder: ${hardDecline ? "add a new payment method" : "update your payment method"} to keep ${planName}`
         : `Reminder: ${hardDecline ? "add a new payment method" : "update your payment method"} to restore ${planName}`;
       const headline = hardDecline
         ? "Action needed — automatic retries won't fix this card."
-        : stillCovered && paidCovered
+        : pausesSoon
         ? "Your access pauses soon — 2 minutes to fix."
         : "Still paused — 2 minutes to fix.";
-      const bodyHtml = stillCovered && paidCovered
+      const bodyHtml = pausesSoon
         ? hardDecline
-          ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} card was rejected by your bank, so automatic retries won't succeed, and your access pauses on ${formatAccessEndDate(accessUntil!)}. Adding a different payment method takes about two minutes and keeps briefs, alerts and your Pro panels running.</p>`
-          : `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} payment is still failing, and your access pauses on ${formatAccessEndDate(accessUntil!)}. Updating your card takes about two minutes and keeps briefs, alerts and your Pro panels running without interruption.</p>`
+          ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} card was rejected by your bank, so automatic retries won't succeed, and your access pauses on ${formatAccessEndDate(deadlineUntil!)}. Adding a different payment method takes about two minutes and keeps briefs, alerts and your Pro panels running.</p>`
+          : `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} payment is still failing, and your access pauses on ${formatAccessEndDate(deadlineUntil!)}. Updating your card takes about two minutes and keeps briefs, alerts and your Pro panels running without interruption.</p>`
+        : stillCovered && paidCovered
+        ? hardDecline
+          ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} card was rejected by your bank, so automatic retries won't succeed. Your access continues for now; add a different payment method before ${formatAccessEndDate(deadlineUntil!)} to keep your ${planName} subscription running.</p>`
+          : `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} payment is still failing. Your access continues for now; update your card before ${formatAccessEndDate(deadlineUntil!)} to keep your ${planName} subscription running.</p>`
         : stillCovered
         ? hardDecline
           ? `<p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your ${planName} card was rejected by your bank, so automatic retries won't succeed. Your access continues for now; once it ends, briefs, alerts and your Pro panels stop. Adding a different payment method takes about two minutes and keeps everything running.</p>`
@@ -1799,7 +1823,13 @@ function evaluateDunningEligibility(
   if (sub.currentPeriodEnd <= now && sub.hasLiveSub) {
     return { ok: false, reason: "resubscribed" };
   }
-  if (sub.currentPeriodEnd <= now && now - episodeAt > DUNNING_ENDED_PERIOD_MAX_AGE_MS) {
+  // Keep the retired 28-day cutoff for queued `dunning_day25` sends so
+  // in-flight pre-deploy jobs are not dropped as too_old by the 24-day window.
+  const endedPeriodMaxAgeMs =
+    step === "dunning_day25"
+      ? DUNNING_DAY25_AGE_MS + 3 * DAY_MS
+      : DUNNING_ENDED_PERIOD_MAX_AGE_MS;
+  if (sub.currentPeriodEnd <= now && now - episodeAt > endedPeriodMaxAgeMs) {
     return { ok: false, reason: "too_old" };
   }
   return { ok: true };
