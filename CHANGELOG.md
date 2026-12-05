@@ -4,6 +4,10 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+## [2.11.10] - 2026-12-05
+
+No changelog entries were recorded for this release.
+
 ## [2.11.9] - 2026-11-26
 
 ### Added
