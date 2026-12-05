@@ -67,7 +67,7 @@ import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';
 import type { RadiationObservation } from '@/services/radiation';
 import { ArcLayer } from '@deck.gl/layers';
-import type { WeatherAlert } from '@/services/weather';
+import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
 import type { CanadaRoadRecord } from '@/services/canada-roads';
 import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
@@ -156,7 +156,7 @@ import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
-import { MapPopup, type PopupType } from './MapPopup';
+import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
@@ -718,6 +718,8 @@ export class DeckGLMap {
   private hotspots: HotspotWithBreaking[];
   private earthquakes: Earthquake[] = [];
   private weatherAlerts: WeatherAlert[] = [];
+  /** The alerts behind each drawn weather marker, keyed by the marker's alert (#11863). */
+  private weatherAlertGroups = new Map<WeatherAlert, WeatherAlert[]>();
   private canadaRoads: CanadaRoadRecord[] = [];
   private canadaAlerts: CanadaAlert[] = [];
   private outages: InternetOutage[] = [];
@@ -3973,12 +3975,14 @@ export class DeckGLMap {
   }
 
   private createWeatherLayer(alerts: WeatherAlert[]): ScatterplotLayer {
-    // Filter weather alerts that have centroid coordinates
-    const alertsWithCoords = alerts.filter(a => a.centroid && a.centroid.length === 2);
+    // One marker per point, showing its most severe alert: stacked markers at a
+    // shared centroid left all but the top one unclickable (#11863).
+    const groups = groupWeatherAlertsByPoint(alerts);
+    this.weatherAlertGroups = new Map(groups.map((group) => [group[0]!, group]));
 
     return new ScatterplotLayer({
       id: 'weather-layer',
-      data: alertsWithCoords,
+      data: groups.map((group) => group[0]!),
       getPosition: (d) => d.centroid as [number, number], // centroid is [lon, lat]
       getRadius: 25000,
       getFillColor: (d) => {
@@ -6182,13 +6186,16 @@ export class DeckGLMap {
       'fires-layer': 'fireDetection',
     };
 
-    const popupType = layerToPopupType[layerId];
+    let popupType = layerToPopupType[layerId];
     if (!popupType) return;
     // Only a satellite detection opens a fire popup, and only with Orbital Watch on (#10713).
     if (popupType === 'fireDetection' && !fireDetectionPopupData(info.object)) return;
 
     // For synthetic storm layers, unwrap the backing NaturalEvent
     let data = info.object?._event ?? info.object;
+    if (layerId === 'weather-layer') {
+      ({ type: popupType, data } = weatherPopupContent(this.weatherAlertGroups.get(info.object) ?? [info.object]));
+    }
     if (layerId === 'conflict-zones-layer' && info.object.properties) {
       // Find the full conflict zone data from config
       const conflictId = info.object.properties.id;

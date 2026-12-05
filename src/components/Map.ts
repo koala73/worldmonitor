@@ -21,7 +21,7 @@ import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/servic
 import { getNaturalEventIcon } from '@/services/eonet';
 import type { WeatherAlert } from '@/services/weather';
 import type { RadiationObservation } from '@/services/radiation';
-import { getSeverityColor } from '@/services/weather';
+import { getSeverityColor, groupWeatherAlertsByPoint } from '@/services/weather';
 import { getThreatColor } from '@/services/threat-classifier';
 import { startSmartPollLoop, type SmartPollLoopHandle } from '@/services/smart-poll-loop';
 import { scheduleAfterFirstPaint, yieldToMain } from '@/utils/after-paint';
@@ -52,7 +52,7 @@ import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNT
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
 import { tokenizeForMatch, matchKeyword, findMatchingKeywords } from '@/utils/keyword-match';
-import { MapPopup } from './MapPopup';
+import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
 import { createCrossBorderMarker, crossBorderMarkerOffsets } from './cross-border-marker';
@@ -3009,10 +3009,11 @@ export class MapComponent {
       });
     }
 
-    // Weather Alerts (severity icons)
+    // Weather Alerts (severity icons): one marker per point, showing its most
+    // severe alert and opening every alert there (#11863).
     if (this.state.layers.weather) {
-      slices.weather.forEach((alert) => {
-        if (this.isOverlayMarkerCut(alert)) return;
+      groupWeatherAlertsByPoint(this.keepBudgetedMarkers(slices.weather)).forEach((group) => {
+        const alert = group[0]!;
         const pos = projection(alert.centroid as [number, number]);
         if (!pos) return;
 
@@ -3031,8 +3032,7 @@ export class MapComponent {
           e.stopPropagation();
           const rect = this.container.getBoundingClientRect();
           this.popup.show({
-            type: 'weather',
-            data: alert,
+            ...weatherPopupContent(group),
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
           });

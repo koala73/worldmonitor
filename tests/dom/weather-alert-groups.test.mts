@@ -1,0 +1,106 @@
+// Weather alerts that share one map point must all be reachable (#11863).
+// On 2026-12-05 the WMO SWIC feed placed 7 red Serbian snow-and-ice warnings
+// on one country centroid; the map drew 7 stacked markers and only the top
+// one could be clicked. The fixture mirrors that payload.
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MapPopup, weatherPopupContent } from '@/components/MapPopup';
+import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
+import { initTestI18n } from './helpers/i18n.mts';
+
+beforeAll(() => initTestI18n());
+
+const SERBIA: [number, number] = [21.005859, 44.016521];
+const REGIONS = ['Backa', 'Srem', 'Banat', 'Pomoravlje', 'Belgrade', 'Sumadija', 'Western Serbia'];
+
+const alert = (overrides: Partial<WeatherAlert>): WeatherAlert => ({
+  id: `swic-${overrides.areaDesc ?? 'x'}`,
+  event: 'Snow and Ice red',
+  severity: 'Extreme',
+  headline: `Snow and Ice ${overrides.areaDesc ?? 'x'} red`,
+  description: `Snow and Ice ${overrides.areaDesc ?? 'x'} red`,
+  areaDesc: 'x',
+  onset: new Date(Date.now() - 3_600_000),
+  expires: new Date(Date.now() + 3_600_000),
+  coordinates: [],
+  centroid: SERBIA,
+  countryCode: 'RS',
+  source: 'swic',
+  ...overrides,
+});
+
+const serbian = REGIONS.map((areaDesc) => alert({ areaDesc }));
+
+describe('groupWeatherAlertsByPoint', () => {
+  it('puts every alert at one point in one group', () => {
+    const lone = alert({ areaDesc: 'Oslo', centroid: [10.75, 59.91], countryCode: 'NO' });
+    const groups = groupWeatherAlertsByPoint([...serbian, lone]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.map((a) => a.areaDesc)).toEqual(REGIONS);
+    expect(groups[1]).toEqual([lone]);
+  });
+
+  it('leads each group with its most severe alert so the marker shows the worst one', () => {
+    const minor = alert({ areaDesc: 'Novi Sad', severity: 'Minor' });
+    const severe = alert({ areaDesc: 'Nis', severity: 'Severe' });
+    const extreme = alert({ areaDesc: 'Belgrade', severity: 'Extreme' });
+    const [group] = groupWeatherAlertsByPoint([minor, severe, extreme]);
+    expect(group!.map((a) => a.severity)).toEqual(['Extreme', 'Severe', 'Minor']);
+  });
+
+  it('skips alerts without a centroid', () => {
+    expect(groupWeatherAlertsByPoint([alert({ centroid: undefined })])).toEqual([]);
+  });
+});
+
+describe('weather popup for co-located alerts', () => {
+  let container: HTMLElement;
+  let popup: MapPopup;
+  const click = (selector: string) => {
+    const button = document.querySelector<HTMLButtonElement>(selector);
+    expect(button?.tagName).toBe('BUTTON');
+    button!.click();
+  };
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    popup = new MapPopup(container);
+  });
+  afterEach(() => {
+    popup.hide('replacement');
+    container.remove();
+  });
+
+  it('lists all seven alerts and opens each one, with Back returning to the list', () => {
+    popup.show({ ...weatherPopupContent(serbian), x: 10, y: 10 });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[data-weather-index]')];
+    expect(items.map((item) => item.textContent)).toEqual(REGIONS.map((region) => expect.stringContaining(region)));
+
+    REGIONS.forEach((region, index) => {
+      click(`[data-weather-index="${index}"]`);
+      expect(document.querySelector('.popup-headline')?.textContent).toBe(`Snow and Ice ${region} red`);
+      expect(document.querySelector('.popup-back')).toBe(document.activeElement);
+      click('.popup-back');
+      expect(document.querySelectorAll('[data-weather-index]')).toHaveLength(REGIONS.length);
+      expect(document.activeElement?.getAttribute('data-weather-index')).toBe(String(index));
+    });
+  });
+
+  it('opens a lone alert directly, without a list or Back button', () => {
+    popup.show({ ...weatherPopupContent([serbian[0]!]), x: 10, y: 10 });
+    expect(document.querySelector('[data-weather-index]')).toBeNull();
+    expect(document.querySelector('.popup-back')).toBeNull();
+    expect(document.querySelector('.popup-headline')?.textContent).toBe('Snow and Ice Backa red');
+  });
+
+  it('hides the description when it repeats the headline', () => {
+    popup.show({ type: 'weather', data: alert({ areaDesc: 'Backa', description: '  snow and ice   BACKA red ' }), x: 10, y: 10 });
+    expect(document.querySelector('.popup-headline')?.textContent).toBe('Snow and Ice Backa red');
+    expect(document.querySelector('.popup-body > .popup-description')).toBeNull();
+  });
+
+  it('keeps a description that adds information', () => {
+    popup.show({ type: 'weather', data: alert({ areaDesc: 'Backa', description: 'Up to 30 cm of snow and black ice.' }), x: 10, y: 10 });
+    expect(document.querySelector('.popup-body > .popup-description')?.textContent).toBe('Up to 30 cm of snow and black ice.');
+  });
+});

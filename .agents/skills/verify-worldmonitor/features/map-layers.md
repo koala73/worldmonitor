@@ -23,6 +23,10 @@ Run `wm-verify.sh drive .agents/skills/verify-worldmonitor/steps/notam-airspace.
 Run `wm-verify.sh drive .agents/skills/verify-worldmonitor/steps/aircraft-emergencies.mjs --name aircraft-emergencies`. Set `WM_VERIFY_MOBILE=1` for 390px mobile, or `WM_VERIFY_HEADED=1` for a real GPU desktop map. The step explicitly uses synthetic responses and a controlled clock. It does not prove live provider detection.
 Set `WM_VERIFY_HEADED=1 WM_VERIFY_CURRENT_ONLY=1` for a separate current-signal visual check with native animation timers. It waits for the DeckGL overlay to mount and selects the synthetic Washington marker at the fixed desktop viewport.
 
+- `weather-colocated` opens a Weather Alerts marker that several alerts share. Every alert at the point is listed, each one opens, and Back returns to the list. A description that repeats the headline is hidden.
+
+Run `wm-verify.sh drive .agents/skills/verify-worldmonitor/steps/weather-colocated-alerts.mjs --name weather-colocated` with `WM_VERIFY_HEADED=1` for deck.gl, or `WM_VERIFY_MOBILE=1` for the SVG map at 390px. The step serves the 7 WMO SWIC Serbia warnings that shared one centroid on 2026-12-05, with times moved to the drive's clock, plus one lone alert. It does not prove live feed data. The DOM companion is `npm run test:dom -- tests/dom/weather-alert-groups.test.mts`.
+
 ## Displacement on the mobile SVG map
 
 Open `/dashboard?layers=displacement` and tap **Show Map**. UNHCR origin-to-asylum routes, IOM DTM regional figures and routes, and IDMC event points share the Displacement layer with existing cross-border markers. Tap a circle or route diamond for the count, source, and available date/context. The feeds are separate measures; do not sum them.
