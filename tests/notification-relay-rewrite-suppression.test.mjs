@@ -86,7 +86,7 @@ function alert(title) {
   };
 }
 
-function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStatus = 200, anthropicVerdict = null, anthropicStatus = 200, embedStatus = 200, coverage = {} } = {}) {
+function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStatus = 200, anthropicVerdict = null, anthropicStatus = 200, embedStatus = 200, coverage = {}, vector = vectorFor } = {}) {
   const zsets = new Map();
   // Publisher history per exact headline, as the digest writes it.
   for (const [title, families] of Object.entries(coverage)) {
@@ -187,7 +187,7 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
       calls.embed++;
       if (state.embedStatus !== 200) return { ok: false, status: state.embedStatus, json: async () => ({}) };
       const { input } = JSON.parse(opts.body);
-      return { ok: true, status: 200, json: async () => ({ data: input.map((t, index) => ({ index, embedding: vectorFor(t) })) }) };
+      return { ok: true, status: 200, json: async () => ({ data: input.map((t, index) => ({ index, embedding: vector(t) })) }) };
     }
     if (host === 'openrouter.ai' && path.endsWith('/chat/completions')) {
       const body = JSON.parse(opts.body);
@@ -742,6 +742,191 @@ describe('rewrite judge deadline', () => {
     } finally {
       Date.now = realNow;
       Object.assign(console, orig);
+    }
+  });
+});
+
+// On 2026-12-05 Gulf News joined two already-alerted stories with a semicolon
+// ("Middle East War: Riyadh targeted for third straight night; US fighter jet
+// crashes near Iran"). The single-anchor prompt split 1 and 0 and alerted all
+// 28 subscribers again.
+describe('semicolon-joined compound headlines', () => {
+  const RIYADH = 'Iran war live: Yemen\u2019s Houthis target Riyadh for third consecutive night';
+  const JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
+  const ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+
+  function topicVector(text) {
+    const v = new Array(512).fill(0);
+    const r = /riyadh/i.test(text);
+    const j = /fighter jet|f-16/i.test(text);
+    if (r && j) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
+    else if (r) v[0] = 1;
+    else if (j) v[1] = 1;
+    else v[2] = 1;
+    return v;
+  }
+
+  it('skips only users who already received every matched anchor, without merging cross-story coverage', async () => {
+    const h = installHarness({
+      users: ['user-both', 'user-riyadh'],
+      verdict: '{"same": 0}',
+      vector: topicVector,
+      coverage: { [RIYADH]: ['al-jazeera'], [JET]: ['reuters'], [ROUNDUP]: ['gulf-news'] },
+    });
+    try {
+      await relay.processEvent(alert(RIYADH));
+      h.state.users = ['user-both', 'user-jet'];
+      await relay.processEvent(alert(JET));
+      assert.deepEqual(h.sentTo(), ['chat-user-both', 'chat-user-riyadh', 'chat-user-both', 'chat-user-jet']);
+
+      h.calls.sends.length = 0;
+      h.calls.judgeBodies.length = 0;
+      h.state.users = ['user-both', 'user-riyadh', 'user-jet', 'user-none'];
+      h.state.verdict = ['{"same": [1, 2]}', '{"same": [1, 2]}'];
+      await relay.processEvent(alert(ROUNDUP));
+
+      assert.deepEqual(h.sentTo(), ['chat-user-riyadh', 'chat-user-jet', 'chat-user-none'], 'only users with both anchors are skipped');
+      assert.equal(h.calls.judgeBodies.length, 2);
+      const body = h.calls.judgeBodies[0];
+      assert.equal(body.response_format.json_schema.name, 'compound_rewrite_verdict');
+      assert.equal(body.response_format.json_schema.schema.properties.same.type, 'array');
+      assert.match(body.messages[0].content, /multiple clauses with semicolons/);
+      assert.match(body.messages[1].content, /Yemen.*Riyadh/);
+      assert.match(body.messages[1].content, /US fighter jet believed shot down/);
+      const record = h.record();
+      assert.equal(record.skippedUsers, 1);
+      assert.equal(record.reachedUsers, 3);
+      assert.equal(record.anchorIds.length, 2);
+      assert.equal(record.coverageMerged, false, 'two distinct stories must not cross-merge publisher history');
+    } finally { h.restore(); }
+  });
+
+  it('merges coverage when a compound headline matches a single earlier anchor', async () => {
+    const SINGLE_SEMI = 'US F-16 crashes near Strait of Hormuz; Pentagon said to suspect Iran downed it with missile - The Times of Israel';
+    const h = installHarness({
+      users: ['user-1'],
+      verdict: ['{"same": [1]}', '{"same": [1]}'],
+      vector: topicVector,
+      coverage: { [JET]: ['reuters'], [SINGLE_SEMI]: ['times-of-israel'] },
+    });
+    try {
+      await relay.processEvent(alert(JET));
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(SINGLE_SEMI));
+      assert.deepEqual(h.sentTo(), []);
+      const record = h.record();
+      assert.equal(record.anchorIds.length, 1);
+      assert.equal(record.coverageMerged, true);
+    } finally { h.restore(); }
+  });
+
+  it('keeps the alert when either compound vote returns [] or splits', async () => {
+    for (const verdict of [['{"same": []}', '{"same": []}'], ['{"same": [1, 2]}', '{"same": []}'], ['{"same": 1}', '{"same": 1}']]) {
+      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: topicVector });
+      try {
+        await relay.processEvent(alert(RIYADH));
+        await relay.processEvent(alert(JET));
+        h.calls.sends.length = 0;
+        h.state.verdict = [...verdict];
+        await relay.processEvent(alert(ROUNDUP));
+        assert.deepEqual(h.sentTo(), ['chat-user-1'], `verdict ${verdict.join(' / ')} must keep the alert`);
+      } finally { h.restore(); }
+    }
+  });
+
+  it('sends the array JSON schema to Anthropic when OpenRouter refuses a compound check', async () => {
+    process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
+    const h = installHarness({
+      users: ['user-1'],
+      verdict: '{"same": 0}',
+      vector: topicVector,
+    });
+    try {
+      await relay.processEvent(alert(RIYADH));
+      await relay.processEvent(alert(JET));
+      h.calls.sends.length = 0;
+      h.state.judgeStatus = 402;
+      h.state.anthropicVerdict = ['{"same": [1, 2]}', '{"same": [1, 2]}'];
+      await relay.processEvent(alert(ROUNDUP));
+      assert.deepEqual(h.sentTo(), [], 'Anthropic fallback must skip the compound repeat');
+      assert.equal(h.calls.anthropicBodies.length, 2);
+      assert.equal(h.calls.anthropicBodies[0].output_config.format.schema.properties.same.type, 'array');
+    } finally { h.restore(); }
+  });
+
+  it('interleaves per-clause candidates so many anchors on one story cannot crowd out the other clause', async () => {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    const now = Date.now();
+    const riyadhAnchors = Array.from({ length: 8 }, (_, i) => [
+      JSON.stringify({ id: `full:r${i}`, title: `Riyadh targeted by Houthi missiles update ${i + 1}` }),
+      String(now - (i + 1) * 60_000),
+    ]).flat();
+    const jetAnchor = [JSON.stringify({ id: 'full:jet', title: JET }), String(now - 9 * 60_000)];
+    const pipeline = async () => [{ result: [...riyadhAnchors, ...jetAnchor] }];
+    const embed = async titles => titles.map(t => {
+      if (/riyadh/i.test(t) && /fighter jet/i.test(t)) return [0.9, 0.43589];
+      if (/riyadh/i.test(t)) return [1, 0];
+      return [0, 1];
+    });
+    let prompt = '';
+    const judge = async (_system, user) => { prompt = user; return '{"same": [1, 2]}'; };
+    const decision = await lib.findRewriteAnchor(alert(ROUNDUP), { now, pipeline, embed, judge });
+    assert.match(prompt, /1\. .*Riyadh targeted/, 'clause 1 top anchor takes slot 1');
+    assert.match(prompt, /2\. .*US fighter jet believed shot down/, 'clause 2 top anchor takes slot 2 despite 8 Riyadh anchors');
+    assert.deepEqual(decision.anchorIds, ['full:r0', 'full:jet']);
+  });
+
+  it('interleaves word-overlap candidates across clauses when embeddings fail', async () => {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    const now = Date.now();
+    const riyadhAnchors = Array.from({ length: 8 }, (_, i) => [
+      JSON.stringify({ id: `full:r${i}`, title: `Middle East War Riyadh targeted third straight night report ${i + 1}` }),
+      String(now - (i + 1) * 60_000),
+    ]).flat();
+    const jetAnchor = [JSON.stringify({ id: 'full:jet', title: JET }), String(now - 9 * 60_000)];
+    const pipeline = async () => [{ result: [...riyadhAnchors, ...jetAnchor] }];
+    const embed = async () => { throw new Error('provider 503'); };
+    let prompt = '';
+    const judge = async (_system, user) => { prompt = user; return '{"same": [1, 2]}'; };
+    const decision = await lib.findRewriteAnchor(alert(ROUNDUP), { now, pipeline, embed, judge });
+    assert.equal(decision.retrieval, 'words');
+    assert.match(prompt, /2\. .*US fighter jet believed shot down/);
+    assert.deepEqual(decision.anchorIds, ['full:r0', 'full:jet']);
+  });
+
+  it('splits only full semicolon-separated clauses and leaves ordinary or short-addendum headlines untouched', async () => {
+    const { compoundClauses } = await import('../scripts/lib/news-alert-coverage.mjs');
+    assert.deepEqual(compoundClauses(ROUNDUP), [
+      'Middle East War: Riyadh targeted for third straight night',
+      'US fighter jet crashes near Iran',
+    ]);
+    assert.deepEqual(compoundClauses('Iran war live: Tehran says no progress in US talks; Yemen\u2019s Ras Isa hit'), [
+      'Iran war live: Tehran says no progress in US talks',
+      'Yemen\u2019s Ras Isa hit',
+    ]);
+    for (const single of [
+      RIYADH,
+      'Sudan&apos;s capital bombed by RSF drones',
+      'Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe',
+      'Two Italians killed in alleged Iranian drone attack on Kuwait; Tehran denies involvement',
+      'Ukraine hits Russia with hundreds of drones; \u2018We intercepted 918\u2019 \u2013 Moscow',
+      'Tanker hit in Strait of Hormuz; crew safe - Reuters',
+      'Middle East War: Riyadh targeted; US fighter jet crashes near Iran',
+    ]) {
+      assert.deepEqual(compoundClauses(single), [], single);
+    }
+  });
+
+  it('parses only valid non-empty integer arrays for compound verdicts', async () => {
+    const { parseCompoundRewriteVerdict } = await import('../scripts/lib/news-alert-coverage.mjs');
+    assert.deepEqual(parseCompoundRewriteVerdict('{"same": [1, 2]}', 3), [0, 1]);
+    assert.deepEqual(parseCompoundRewriteVerdict('{"same": [2, 2, 1]}', 3), [1, 0]);
+    assert.deepEqual(parseCompoundRewriteVerdict('```json\n{"same":[1]}\n```', 2), [0]);
+    for (const bad of [
+      '{"same": []}', '{"same": 1}', '{"same": [0]}', '{"same": [1, 0]}', '{"same": [1, 4]}',
+      '{"same": [1.5]}', '{"same": ["1"]}', '{"same": [1], "extra": true}', 'noise {"same": [1]}', null,
+    ]) {
+      assert.equal(parseCompoundRewriteVerdict(bad, 3), null, String(bad));
     }
   });
 });

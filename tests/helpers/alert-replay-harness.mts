@@ -89,8 +89,8 @@ export interface Wording {
 
 export interface Match { candidate: string; earlier: string; similarity: number; same?: boolean }
 
-/** The repeat check's two production replies for one shortlist: 0, or the 1-based earlier headline. */
-export interface RewriteVerdict { candidate: string; earlier: string[]; votes: number[] }
+/** The repeat check's two production replies for one shortlist: 0 or 1-based index, or 1-based indices for a compound headline. */
+export interface RewriteVerdict { candidate: string; earlier: string[]; votes: Array<number | number[]> }
 
 export interface Incident {
   id: string;
@@ -328,20 +328,48 @@ export function recordedMatcher(incident: Incident) {
   const find = (candidate: string, earlier: string) =>
     incident.matches?.find((m) => sameTitle(m.candidate, candidate) && sameTitle(m.earlier, earlier));
   const embed: Embed = async (texts) => {
-    const vectors: number[][] = [texts.map((_, i) => (i === 0 ? 1 : 0))];
-    texts.slice(1).forEach((text, i) => {
-      const similarity = find(texts[0]!, text)?.similarity;
-      if (similarity === undefined) {
-        missing.push(`similarity of ${JSON.stringify(texts[0])} to ${JSON.stringify(text)}`);
-        throw new Error('no recorded similarity');
-      }
-      vectors.push(texts.map((_, j) => (j === 0 ? similarity : j === i + 1 ? Math.sqrt(1 - similarity ** 2) : 0)));
+    const queryCount = 1 + rewrite.compoundClauses(texts[0] ?? '').length;
+    if (queryCount === 1) {
+      const vectors: number[][] = [texts.map((_, i) => (i === 0 ? 1 : 0))];
+      texts.slice(1).forEach((text, i) => {
+        const similarity = find(texts[0]!, text)?.similarity;
+        if (similarity === undefined) {
+          missing.push(`similarity of ${JSON.stringify(texts[0])} to ${JSON.stringify(text)}`);
+          throw new Error('no recorded similarity');
+        }
+        vectors.push(texts.map((_, j) => (j === 0 ? similarity : j === i + 1 ? Math.sqrt(1 - similarity ** 2) : 0)));
+      });
+      return vectors;
+    }
+    const queries = texts.slice(0, queryCount);
+    const anchors = texts.slice(queryCount);
+    const dim = anchors.length + queries.length;
+    const queryVectors = queries.map((query, q) => {
+      const vec = new Array<number>(dim).fill(0);
+      let sumSq = 0;
+      anchors.forEach((anchor, i) => {
+        const similarity = find(query, anchor)?.similarity;
+        if (similarity === undefined) {
+          missing.push(`similarity of ${JSON.stringify(query)} to ${JSON.stringify(anchor)}`);
+          throw new Error('no recorded similarity');
+        }
+        vec[i] = similarity;
+        sumSq += similarity ** 2;
+      });
+      if (sumSq > 1 + 1e-9) throw new Error(`recorded similarities for ${JSON.stringify(query)} exceed unit norm (${sumSq})`);
+      vec[anchors.length + q] = Math.sqrt(Math.max(0, 1 - sumSq));
+      return vec;
     });
-    return vectors;
+    const anchorVectors = anchors.map((_, i) => {
+      const vec = new Array<number>(dim).fill(0);
+      vec[i] = 1;
+      return vec;
+    });
+    return [...queryVectors, ...anchorVectors];
   };
   const rewriteCalls = new Map<RewriteVerdict, number>();
   const judge: Judge = async (systemPrompt, userPrompt) => {
-    if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT) {
+    if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT || systemPrompt === rewrite.REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT) {
       const asked = parseRewritePrompt(userPrompt);
       const record = incident.rewrites?.find((r) => sameTitle(rewrite.judgedHeadline(r.candidate), asked.candidate)
         && r.earlier.length === asked.earlier.length && r.earlier.every((t, i) => sameTitle(t, asked.earlier[i]!)));
