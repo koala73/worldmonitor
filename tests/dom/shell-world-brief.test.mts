@@ -52,6 +52,22 @@ describe('shellBriefText', () => {
     expect(text.length).toBeLessThanOrEqual(SHELL_BRIEF_MAX_CHARS);
     expect(text.endsWith('sites.')).toBe(true);
   });
+
+  it('keeps the ellipsis cut within the cap', () => {
+    const text = shellBriefText('x'.repeat(SHELL_BRIEF_MAX_CHARS * 2));
+    expect(text.length).toBeLessThanOrEqual(SHELL_BRIEF_MAX_CHARS);
+    expect(text.endsWith('…')).toBe(true);
+  });
+
+  it('keeps prose that starts like a section header', () => {
+    const raw = ['WHAT THIS MEANS FOR MARKETS', 'What this means for oil transit is higher war-risk premiums.'].join('\n');
+    expect(shellBriefText(raw)).toBe('What this means for oil transit is higher war-risk premiums.');
+  });
+
+  it('strips indented headings and bullets', () => {
+    const raw = ['  ## SITUATION NOW', '  - Talks resume Monday.', '  * Shipping reroutes.'].join('\n');
+    expect(shellBriefText(raw)).toBe('Talks resume Monday. Shipping reroutes.');
+  });
 });
 
 describe('paintShellWorldBrief', () => {
@@ -160,6 +176,14 @@ describe('paintShellWorldBriefFromResponse', () => {
   it('does nothing once the App has replaced the skeleton', async () => {
     document.body.innerHTML = '<div id="app"><main id="main"></main></div>';
     expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(false);
+  });
+
+  it('cancels a body it will not read', async () => {
+    variant.value = 'tech';
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
+    expect(await paintShellWorldBriefFromResponse(new Response(body, { status: 200 }))).toBe(false);
+    expect(cancelled).toBe(true);
   });
 });
 

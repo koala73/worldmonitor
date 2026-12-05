@@ -1,5 +1,5 @@
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
-import { paintShellWorldBriefFromResponse } from '@/bootstrap/shell-world-brief';
+import { isShellBriefWanted, paintShellWorldBriefFromResponse } from '@/bootstrap/shell-world-brief';
 
 /**
  * Starts the fast bootstrap tier from the dashboard entry script, before the
@@ -55,7 +55,7 @@ export function primeBootstrapFastTier(): void {
  * lazy chunk queues behind the App chunk and lands after the skeleton is gone.
  */
 function paintShellBriefFrom(resp: Response): void {
-  if (!resp.ok || typeof document === 'undefined' || !document.querySelector('.skeleton-shell')) return;
+  if (!resp.ok || !isShellBriefWanted()) return;
   let copy: Response;
   try {
     copy = resp.clone();
