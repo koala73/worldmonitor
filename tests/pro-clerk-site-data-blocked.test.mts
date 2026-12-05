@@ -15,6 +15,8 @@ interface ClerkHarness {
 interface HarnessOptions {
   /** Script URLs containing one of these substrings fire `error` on their first injection only. */
   failOnce?: string[];
+  /** Delay before firing `load` on injected scripts (defaults to microtask). */
+  delayMs?: number;
   /** Globals already present before ensureClerk(), as when another surface loaded them. */
   preset?: { clerk?: boolean; ui?: boolean };
   moduleUrl?: string;
@@ -79,7 +81,7 @@ afterEach(() => {
 async function loadClerkService(
   localStorage: () => unknown,
   options: HarnessOptions = {},
-): Promise<{ ensureClerk(): Promise<unknown> }> {
+): Promise<{ ensureClerk(opts?: { freshTimeout?: boolean; timeoutMs?: number }): Promise<unknown> }> {
   const instance = {
     async load(opts: Record<string, unknown>) {
       globalThis.__proClerkSiteDataHarness.loadCalls += 1;
@@ -123,9 +125,13 @@ async function loadClerkService(
             queueMicrotask(() => script._emit('error'));
             return;
           }
-          if (script.src.includes('clerk.browser.js')) windowObj.Clerk = instance;
-          if (script.src.includes('ui.browser.js')) windowObj.__internal_ClerkUICtor = function FakeUi() {};
-          queueMicrotask(() => script._emit('load'));
+          const emitLoad = () => {
+            if (script.src.includes('clerk.browser.js')) windowObj.Clerk = instance;
+            if (script.src.includes('ui.browser.js')) windowObj.__internal_ClerkUICtor = function FakeUi() {};
+            script._emit('load');
+          };
+          if (typeof options.delayMs === 'number') setTimeout(emitLoad, options.delayMs);
+          else queueMicrotask(emitLoad);
         },
       },
     },
@@ -244,4 +250,25 @@ it('installs a capture-phase guard that cancels only Clerk virtual-router links'
     if (originalAnchor) Object.defineProperty(globalThis, 'HTMLAnchorElement', originalAnchor);
     else Reflect.deleteProperty(globalThis, 'HTMLAnchorElement');
   }
+});
+
+it('reuses in-flight preload tags and finishes an interactive ensureClerk() that joins just before preload timeout', async () => {
+  const { ensureClerk } = await loadClerkService(() => ({}), { delayMs: 65 });
+
+  // Background preload with a short timeout (25ms); scripts arrive at ~65ms.
+  const preload = ensureClerk({ freshTimeout: false, timeoutMs: 25 });
+  await new Promise((r) => setTimeout(r, 12));
+
+  // Interactive click joins the preload 13ms before it times out, with a 120ms budget.
+  const interactive = ensureClerk({ timeoutMs: 120 });
+
+  await assert.rejects(preload, { name: 'TimeoutError' });
+  const loaded = await interactive;
+  assert.equal(loaded, globalThis.__proClerkSiteDataHarness.instance);
+  assert.equal(globalThis.__proClerkSiteDataHarness.loadCalls, 1);
+  assert.equal(
+    globalThis.__proClerkSiteDataHarness.scriptsInjected.length,
+    2,
+    'interactive retry must reuse the two in-flight preload <script> tags without injecting duplicates',
+  );
 });
