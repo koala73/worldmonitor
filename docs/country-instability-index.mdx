@@ -106,11 +106,13 @@ annual releases that lag real time, recent kinetic conflict is carried by
 GDELT conflict coverage and the cross-source signal feed; UCDP supplies the
 historical baseline floor. worldmonitor.app holds no ACLED data, so the ACLED
 terms are 0 there and the GDELT terms stand in. In the `riskScores` health/cache
-signal, the conflict realtime family is covered by the ACLED path, an in-window
-UCDP feed, or, while ACLED returns no events, a live GDELT country-events
-snapshot. ACLED being dark does not cause `COVERAGE_PARTIAL` by itself: the
-conflict family is missing only when UCDP and the GDELT snapshot are also
-absent, stale, or out of window (see [health endpoints](/health-endpoints) and
+signal, the conflict realtime family is covered when a Tier-1 country has an
+ACLED event, an in-window UCDP event, or, while ACLED returns no events, a GDELT
+country-events row with a nonzero conflict or protest count or a strike tally.
+ACLED being dark does not cause `COVERAGE_PARTIAL` by itself. The check counts
+signal, not feed freshness: a fresh GDELT snapshot that holds only article rows
+does not cover the family, so quiet feeds can read `COVERAGE_PARTIAL` while every
+feed is healthy (see [health endpoints](/health-endpoints) and
 [Data Sources](/data-sources#protest-and-unrest-events)).
 
 ## Instability Levels
