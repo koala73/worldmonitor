@@ -76,6 +76,46 @@ describe('fast bootstrap tier prefetch', () => {
     assert.equal(harness.getBootstrapHydrationState().tiers.fast.source, 'live');
   });
 
+  it('still hands App the full response after the boot skeleton reads its copy', async () => {
+    // With the skeleton on screen, the entry script clones the primed response
+    // to paint the World Brief. The App must still adopt an unread body.
+    const selectors: string[] = [];
+    const g = globalThis as { document?: unknown };
+    g.document = {
+      querySelector: (selector: string) => {
+        selectors.push(selector);
+        return selector === '.skeleton-shell' ? {} : null;
+      },
+    };
+    const insights = {
+      worldBrief: 'Ceasefire holds.',
+      topStories: [{ primaryTitle: 'Ceasefire holds' }],
+      generatedAt: new Date(Date.now() - 60_000).toISOString(),
+    };
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ data: { insights }, missing: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      harness.primeBootstrapFastTier();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(
+        selectors.includes('.skeleton-shell .skeleton-grid .skeleton-panel'),
+        'the skeleton painter must have read the cloned body',
+      );
+      await harness.fetchBootstrapData();
+      assert.equal(harness.getBootstrapHydrationState().tiers.fast.source, 'live');
+      assert.equal(urls.filter((u) => u.includes('tier=fast')).length, 1);
+    } finally {
+      delete g.document;
+    }
+  });
+
   it('fetches normally when nothing was primed', async () => {
     const urls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {

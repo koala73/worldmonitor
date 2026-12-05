@@ -177,6 +177,7 @@ function closestAttributionLabel(element: Element): string {
   const panel = element.closest<HTMLElement>('[data-panel-id]');
   if (panel?.dataset.panelId) return `panel:${panel.dataset.panelId}`;
   if (element.closest('[data-shell-lcp]')) return 'shell-lcp';
+  if (element.closest('[data-shell-brief]')) return 'shell-brief';
   if (element.closest('.skeleton-shell')) return 'shell';
   if (element.closest('#mapContainer')) return 'map-container';
   if (element.closest('#mapSection')) return 'map-section';
