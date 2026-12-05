@@ -111,7 +111,7 @@ describe('live chokepoint hub', () => {
 
     assert.deepEqual(hormuzCells(html), { score: '85', status: 'Red', congestion: 'Low' });
     assert.match(html, /<caption>Live chokepoint status reading updated /);
-    assert.match(html, /<p>The live [^<]+ reading gives the highest disruption score to Strait of Hormuz, each at 85\/100\./);
+    assert.match(html, /<p>The live [^<]+ reading gives the highest disruption score to Strait of Hormuz, at 85\/100\./);
     assert.match(html, /in this reading all 13 waterways publish an AIS congestion reading/);
     assert.match(html, /Sources: World Monitor live chokepoint status reading \(/);
     assert.doesNotMatch(html, /weekly pulse snapshot and World Monitor chokepoint registry\. Published/);
@@ -119,7 +119,7 @@ describe('live chokepoint hub', () => {
 
     const nodes = ldNodes(html);
     const faq = nodes.find((node) => node['@type'] === 'FAQPage');
-    assert.match(faq.mainEntity[0].acceptedAnswer.text, /Strait of Hormuz, each at 85\/100/);
+    assert.match(faq.mainEntity[0].acceptedAnswer.text, /Strait of Hormuz, at 85\/100/);
     const list = nodes.find((node) => String(node['@id']).endsWith('#status-list'));
     const hormuz = list.itemListElement.find((element: { name: string }) => element.name === 'Strait of Hormuz');
     const properties = Object.fromEntries(hormuz.item.additionalProperty.map((property: { name: string; value: unknown }) => [property.name, property.value]));

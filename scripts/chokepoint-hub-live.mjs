@@ -145,7 +145,7 @@ export function chokepointHubFaqs(rows, { live = false } = {}) {
   return [
     {
       question: 'Which maritime chokepoints are most disrupted?',
-      answer: `The ${live ? 'live' : 'published'} ${formatStaticDateTime(updatedAt)} ${reading} gives the highest disruption score to ${formatProseList(mostDisruptedNames)}, each at ${formatScore(highestScore, OBSERVED_EVIDENCE)}/100. The table covers all ${rows.length} tracked waterways and shows each source timestamp. A higher score means more current pressure, but the badge is a risk signal and does not declare unrestricted passage or operational closure.`,
+      answer: `The ${live ? 'live' : 'published'} ${formatStaticDateTime(updatedAt)} ${reading} gives the highest disruption score to ${formatProseList(mostDisruptedNames)}, ${mostDisruptedNames.length === 1 ? 'at' : 'each at'} ${formatScore(highestScore, OBSERVED_EVIDENCE)}/100. The table covers all ${rows.length} tracked waterways and shows each source timestamp. A higher score means more current pressure, but the badge is a risk signal and does not declare unrestricted passage or operational closure.`,
     },
     {
       question: 'How does World Monitor score chokepoint status?',
