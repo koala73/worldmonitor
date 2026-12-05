@@ -85,7 +85,7 @@ export const COMPARISON_MEASUREMENTS = {
     'GDELT ingestion follows 15-minute batches, earthquake workers poll USGS and Natural Resources Canada every 5 minutes, and UCDP Candidate releases publish monthly. Those are collection schedules, not guaranteed incident-detection or response SLAs. Check official travel advisories and your assistance provider before making traveler-safety decisions.',
   ],
   'dataminr-alternatives': [
-    'World Monitor derives breaking-event awareness from attributed public feeds across ' + PROVIDER_COUNT + ' active providers, including GDELT 15-minute news batches, UCDP conflict records, and instrument feeds such as USGS earthquakes and AISStream vessel positions. Each news alert links to the original report, labels outlet editorial tier, and states how many independent publishers carry the story.',
+    'World Monitor derives breaking-event awareness from attributed public feeds across ' + PROVIDER_COUNT + ' active providers, including GDELT 15-minute news batches, UCDP conflict records, and instrument feeds such as USGS earthquakes and AISStream vessel positions. Each news alert includes the source name, links to the original report, and states how many independent publishers carry the story; outlet editorial tiers live in the News panel and get_sources MCP tool.',
     'Collection schedules—15-minute GDELT batches, 5-minute seismic polls, monthly UCDP Candidate releases, and continuous AIS messages—are not contractual detection-latency SLAs or proprietary social firehoses. Verify displayed reports against the linked primary source before triggering high-stakes operational responses.',
   ],
   'factal-alternatives': [
@@ -1558,7 +1558,7 @@ export const COMPARISON_NARRATIVES = {
         ],
         pros: [
           'Free live multi-domain map with no access application and published paid pricing for alerts, API, and MCP.',
-          'Outbound alert routing to Slack, Teams, Discord, Telegram, email, and signed webhooks with source-tier badges.',
+          'Outbound alert routing to Slack, Teams, Discord, Telegram, email, and signed webhooks, plus source-tier badges in the News panel and get_sources.',
         ],
         cons: [
           'Not a researcher-coded statistical dataset; map counts must not replace ACLED event counts in longitudinal studies.',
@@ -1771,7 +1771,7 @@ export const COMPARISON_NARRATIVES = {
         name: 'World Monitor',
         paragraphs: [
           `World Monitor publishes self-serve prices on /pro ($0 dashboard, $39.99/mo Pro, $99.99/mo API Starter) with no sales call. Alert rules filter by event type, severity, and country and deliver to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks across ${PROVIDER_COUNT} active providers.`,
-          'Real-time news alerts link to the original report and state how many independent publishers carry each story alongside outlet tier badges. Developers get REST, Python/Go/Ruby SDKs, an npm CLI, and MCP.',
+          'Real-time news alerts include the source name, link to the original report, and state how many independent publishers carry each story; outlet editorial tiers and propaganda-risk bands are visible in the News panel and via the free get_sources MCP tool. Developers get REST, Python/Go/Ruby SDKs, an npm CLI, and MCP.',
         ],
         pros: [
           'Published self-serve pricing, multi-channel alert routing (Slack, Teams, signed webhooks), and REST/SDK/MCP access.',
@@ -1860,18 +1860,18 @@ export const COMPARISON_NARRATIVES = {
     ],
     whyWeWinBody: [
       `World Monitor is the transparent, self-serve alternative to enterprise alerting retainers. Anyone can open the live multi-domain map free across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints, then add Pro alert rules ($39.99/mo) to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks without a sales call.`,
-      'Every news alert links directly to the original report and displays independent publisher count and source-tier badges, giving analysts auditable provenance instead of a black-box score, while REST API Starter ($99.99/mo), SDKs, CLI, and MCP expose the exact same live feeds to internal applications and AI agents.',
+      'Every news alert links directly to the original report with its source name and independent publisher count, while the News panel and free get_sources MCP tool expose outlet editorial tier and propaganda-risk badges—giving analysts auditable provenance instead of a black-box score, with REST API Starter ($99.99/mo), SDKs, CLI, and MCP on the same live feeds.',
     ],
     extraFaqs: [
       ['Does World Monitor have an enterprise availability SLA like Dataminr?', 'Standard self-serve plans do not include a contractual SLA; SLA guarantees are available by Enterprise contract.'],
       ['Can World Monitor geofence alerts around a specific office address?', 'No. World Monitor alert rules are scoped by country, event type, severity, and monitored maritime chokepoints rather than street-address radii.'],
-      ['How does World Monitor help verify breaking news alerts?', 'Alerts link to the primary report, display each outlet\'s editorial tier and propaganda-risk band, and state how many independent publishers carry the story.'],
+      ['How does World Monitor help verify breaking news alerts?', 'Delivered alerts link to the primary report with the source name and state how many independent publishers carry the story, while the News panel and get_sources MCP tool display each outlet\'s editorial tier and propaganda-risk band.'],
       ['Does Dataminr publish list pricing?', 'No. Dataminr pricing is enterprise-negotiated and undisclosed publicly.'],
       ['Which Dataminr alternative includes an MCP server for AI agents?', 'World Monitor includes MCP access starting with a free cached quota and full access on Pro ($39.99/mo). Recorded Future offers hosted MCP for licensed enterprise customers.'],
       ['How do Dataminr alternatives compare for small teams without a 24/7 SOC?', 'Self-serve tools like World Monitor let a small team configure country and severity rules in minutes and receive scheduled daily or twice-daily digests alongside critical real-time alerts, avoiding the seat minimums and procurement cycles of enterprise alerting suites.'],
       ['Can I ingest breaking alerts into my own SIEM or internal dashboard?', 'World Monitor Pro and API plans deliver HMAC-SHA256 signed webhooks alongside REST API endpoints, Python/Go/Ruby SDKs, and MCP so internal receivers can verify signatures and route alerts into any downstream queue.'],
       ['How long does it take to pilot World Monitor alongside Dataminr?', 'You can open the public dashboard immediately with no signup and configure Pro country, event-type, and severity alert rules in under ten minutes, making a one-week parallel trial straightforward with zero procurement delay.'],
-      ['Does World Monitor publish source reliability badges on breaking alerts?', 'Yes. Every news item and digest entry displays the outlet editorial tier (1 to 4), propaganda-risk band, and independent publisher count where known, and developers can inspect any outlet programmatically via the free get_sources MCP tool.'],
+      ['Where can analysts check outlet reliability badges?', 'The News panel displays each outlet\'s editorial tier (1 to 4) and propaganda-risk band, and developers can query those labels programmatically for any outlet via the free get_sources MCP tool; delivered alerts carry the source name, report link, and independent publisher count.'],
     ],
   },
 
@@ -1937,7 +1937,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     evaluationHeading: 'How to evaluate Factal alternatives',
     evaluationProse: [
-      'Start by testing whether your team genuinely requires human journalists to verify every breaking alert before it hits chat, or whether source-linked alerts displaying each outlet\'s editorial tier (1 to 4) and independent publisher count give your analysts enough context to judge rapidly.',
+      'Start by testing whether your team genuinely requires human journalists to verify every breaking alert before it hits chat, or whether source-linked alerts displaying the source name and independent publisher count—paired with outlet editorial tiers (1 to 4) in the News panel and get_sources MCP tool—give your analysts enough context to judge rapidly.',
       'For small security teams, macro analysts, and developers, Factal\'s unpublished flat team fee can be hard to benchmark without a sales cycle, and Factal focuses strictly on physical incidents rather than maritime chokepoint transits, aviation disruptions, sovereign macro risk, or financial markets. Conversely, for large newsrooms and global corporate security operations with dozens of seats, Factal\'s unlimited-user flat fee and 24/7 editor chat can deliver strong value once quoted.',
       'Compare alert delivery channels (Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks), developer integration effort (REST, SDKs, CLI, and MCP), historical retention (World Monitor\'s 180-day event history versus Factal\'s archive back to 2018), and total annual spend at your exact team size.',
     ],
@@ -1961,7 +1961,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     whyWeWinBody: [
       `World Monitor gives teams transparent pricing and self-serve control that sales-gated alerting desks do not. Open the free map across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints with no account, then add Pro ($39.99/mo) for real-time alert rules and scheduled digests to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
-      'Every news alert links directly to its original report and states editorial tier (1–4) and independent publisher count, while REST API Starter ($99.99/mo), Python/Go/Ruby SDKs, the npm CLI, and hosted MCP expose the same live intelligence to internal tools and AI agents.',
+      'Every news alert links directly to its original report with the source name and independent publisher count (while editorial tier 1–4 and propaganda-risk labels live in the News panel and free get_sources MCP tool), and REST API Starter ($99.99/mo), Python/Go/Ruby SDKs, the npm CLI, and hosted MCP expose the same live intelligence to internal tools and AI agents.',
     ],
     extraFaqs: [
       ['How far back does World Monitor event history go compared to Factal?', 'World Monitor retains structured event history for 180 days, while Factal documents an incident archive back to 2018.'],
@@ -1986,7 +1986,7 @@ export const COMPARISON_NARRATIVES = {
       {
         name: 'World Monitor',
         paragraphs: [
-          `World Monitor groups headlines from multiple outlets covering the same story into a single cluster with the primary link, up to eight outlets with editorial tier badges, and an independent publisher count. Clusters are queryable via the get_news_clusters MCP tool and REST digests across ${PROVIDER_COUNT} active providers.`,
+          `World Monitor groups headlines from multiple outlets covering the same story into a single cluster with the primary link, up to eight outlets with editorial tier badges, and an independent publisher count. Grouped clusters are queryable via the get_news_clusters MCP tool, while the REST feed digest (listFeedDigest) returns the underlying individual headlines with their links and corroboration counts across ${PROVIDER_COUNT} active providers.`,
           'Stored history records across conflict, unrest, maritime, cyber, and other domains are retained for 180 days with stable IDs. News clusters cover a rolling 96-hour window with no long-term archive, and GDELT-derived unrest rows remain clearly labelled as low-confidence media signals.',
         ],
         pros: [
@@ -2077,7 +2077,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     whyWeWinBody: [
       `World Monitor solves GDELT\'s signal-to-noise problem for live operational monitoring and AI agents. Instead of fifty duplicate rows for one story, news clusters group multi-outlet coverage across ${PROVIDER_COUNT} active providers, attach editorial tier and propaganda-risk badges alongside the primary report link, and report how many independent publishers carry the story.`,
-      'You can inspect clusters on the free no-signup dashboard, query get_news_clusters and get_sources over MCP, pull structured REST digests with 180-day event history, or route filtered alerts to Slack, Teams, Discord, Telegram, email, and HMAC-SHA256 signed webhooks.',
+      'You can inspect clusters on the free no-signup dashboard, query get_news_clusters and get_sources over MCP, pull individual headlines with corroboration counts from the REST feed digest (listFeedDigest) plus 180-day event history, or route filtered alerts to Slack, Teams, Discord, Telegram, email, and HMAC-SHA256 signed webhooks.',
     ],
     extraFaqs: [
       ['How long does World Monitor retain news clusters and event history?', 'World Monitor keeps news clusters for 96 hours and structured event history across conflict, unrest, maritime, cyber, and other domains for 180 days.'],
@@ -2309,7 +2309,7 @@ export const COMPARISON_NARRATIVES = {
         name: 'World Monitor',
         paragraphs: [
           `World Monitor opens free with no account and publishes all paid prices on /pro. The map fuses conflict, protests, ${CHOKEPOINT_COUNT} maritime chokepoints, aviation, outages, hazards, cyber, and markets across ${PROVIDER_COUNT} active providers. Pro ($39.99/mo) delivers alert rules by country, event type, and severity to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
-          'News alerts link to the original report, label editorial tier (1–4) and propaganda risk, and state how many independent publishers carry each story. Developers get REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP access, with 180-day structured event history.',
+          'News alerts include the source name, link to the original report, and state how many independent publishers carry each story; outlet editorial tiers (1–4) and propaganda-risk bands are visible in the News panel and via the free get_sources MCP tool. Developers get REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP access, with 180-day structured event history.',
         ],
         pros: [
           'Published self-serve pricing ($0 map, $39.99/mo Pro, $99.99/mo API), native Slack/Teams/HMAC webhook routing, and MCP server.',
@@ -2355,7 +2355,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     extraFaqs: [
       ['Does World Monitor have 24/7 editor chat like Factal?', 'No. World Monitor does not staff a 24/7 journalist verification or editor chat desk.'],
-      ['How does World Monitor indicate whether a breaking story is corroborated?', 'News alerts and digests state how many independent publishers carry each story (when known) and display each outlet\'s editorial tier (1–4) and propaganda-risk band.'],
+      ['How does World Monitor indicate whether a breaking story is corroborated?', 'Delivered news alerts and digests include the source name, report link, and independent publisher count (when known), while the News panel and free get_sources MCP tool display each outlet\'s editorial tier (1–4) and propaganda-risk band.'],
       ['What is World Monitor\'s event history window compared to Factal?', 'World Monitor retains structured event history for 180 days; Factal documents an incident archive back to 2018.'],
       ['Does Factal integrate with Everbridge or International SOS?', 'Yes. Factal\'s public partners page lists integrations with Everbridge, International SOS, Esri ArcGIS, Ontic, and others.'],
       ['Can I use World Monitor with Claude or ChatGPT via MCP?', 'Yes. World Monitor provides a hosted MCP server (5 free cached calls/day on a free account, expanding on Pro and API plans). Factal MCP status is unverified.'],

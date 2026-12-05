@@ -146,10 +146,10 @@ export const COMPARISON_HUB_MATRIX_ROWS = [
 const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'liveuamap-alternatives',
-    metaDescription: 'Compare Liveuamap alternatives for conflict mapping and global intelligence, with a feature matrix covering pricing, data coverage, API access and licensing.',
+    metaDescription: 'Compare 8 Liveuamap alternatives for conflict mapping and global intelligence, with a feature matrix covering pricing, data coverage, API access and licensing.',
     path: '/compare/liveuamap-alternatives/',
-    title: '9 Best Liveuamap Alternatives (2026) | World Monitor',
-    h1: '9 Best Liveuamap Alternatives (2026)',
+    title: '8 Best Liveuamap Alternatives (2026) | World Monitor',
+    h1: '8 Best Liveuamap Alternatives (2026)',
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Liveuamap', position: 2 },
@@ -505,9 +505,16 @@ const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'acled-alternatives',
     path: '/compare/acled-alternatives/',
-    title: '4 Best ACLED Alternatives (2026) | World Monitor',
-    h1: '4 Best ACLED Alternatives (2026)',
-    metaDescription: 'Compare 4 ACLED alternatives ranked by live monitoring, alerts, API access and licensing: World Monitor, Liveuamap, Recorded Future and ACLED.',
+    title: '3 Best ACLED Alternatives (2026) | World Monitor',
+    h1: '3 Best ACLED Alternatives (2026)',
+    metaDescription: 'Compare 3 ACLED alternatives ranked by live monitoring, alerts, API access and licensing: World Monitor, Liveuamap and Recorded Future alongside ACLED.',
+    vendorSources: [
+      ['ACLED methodology', 'https://acleddata.com/conflict-data/knowledge-base/methodology'],
+      ['myACLED access FAQs', 'https://acleddata.com/myacled-faqs'],
+      ['Liveuamap about', 'https://dc.liveuamap.com/about'],
+      ['Liveuamap plans', 'https://me.liveuamap.com/welcome'],
+      ['Recorded Future Geopolitical Intelligence', 'https://www.recordedfuture.com/products/geopolitical-intelligence'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Liveuamap', position: 2 },
@@ -540,9 +547,16 @@ const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'crisis24-alternatives',
     path: '/compare/crisis24-alternatives/',
-    title: '5 Best Crisis24 Alternatives (2026) | World Monitor',
-    h1: '5 Best Crisis24 Alternatives (2026)',
-    metaDescription: 'Compare 5 Crisis24 alternatives ranked by cost, self-serve access, alert routing and API: World Monitor, Factal, Dataminr, Recorded Future and Crisis24.',
+    title: '4 Best Crisis24 Alternatives (2026) | World Monitor',
+    h1: '4 Best Crisis24 Alternatives (2026)',
+    metaDescription: 'Compare 4 Crisis24 alternatives ranked by cost, self-serve access, alert routing and API: World Monitor, Factal, Dataminr and Recorded Future.',
+    vendorSources: [
+      ['Crisis24 Horizon', 'https://www.crisis24.com/platforms/crisis24-horizon'],
+      ['Factal about', 'https://www.factal.com/about/'],
+      ['Factal flat team fee', 'https://www.factal.com/roi/'],
+      ['Dataminr corporate security', 'https://www.dataminr.com/products/corporate-security/'],
+      ['Recorded Future Geopolitical Intelligence', 'https://www.recordedfuture.com/products/geopolitical-intelligence'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Factal', position: 2 },
@@ -577,9 +591,17 @@ const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'dataminr-alternatives',
     path: '/compare/dataminr-alternatives/',
-    title: '5 Best Dataminr Alternatives (2026) | World Monitor',
-    h1: '5 Best Dataminr Alternatives (2026)',
-    metaDescription: 'Compare 5 Dataminr alternatives ranked by cost, self-serve access, verification and API: World Monitor, Factal, Liveuamap, Recorded Future and Dataminr.',
+    title: '4 Best Dataminr Alternatives (2026) | World Monitor',
+    h1: '4 Best Dataminr Alternatives (2026)',
+    metaDescription: 'Compare 4 Dataminr alternatives ranked by cost, self-serve access, verification and API: World Monitor, Factal, Liveuamap and Recorded Future.',
+    vendorSources: [
+      ['Dataminr service-level agreement', 'https://www.dataminr.com/legal/sla/'],
+      ['Dataminr corporate security', 'https://www.dataminr.com/products/corporate-security/'],
+      ['Factal about', 'https://www.factal.com/about/'],
+      ['Factal flat team fee', 'https://www.factal.com/roi/'],
+      ['Liveuamap plans', 'https://me.liveuamap.com/welcome'],
+      ['Recorded Future Geopolitical Intelligence', 'https://www.recordedfuture.com/products/geopolitical-intelligence'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Factal', position: 2 },
@@ -614,9 +636,16 @@ const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'factal-alternatives',
     path: '/compare/factal-alternatives/',
-    title: '4 Best Factal Alternatives (2026) | World Monitor',
-    h1: '4 Best Factal Alternatives (2026)',
-    metaDescription: 'Compare 4 Factal alternatives ranked by published pricing, self-serve rules, alert routing and API: World Monitor, Dataminr, Liveuamap and Factal.',
+    title: '3 Best Factal Alternatives (2026) | World Monitor',
+    h1: '3 Best Factal Alternatives (2026)',
+    metaDescription: 'Compare 3 Factal alternatives ranked by published pricing, self-serve rules, alert routing and API: World Monitor, Dataminr and Liveuamap.',
+    vendorSources: [
+      ['Factal about', 'https://www.factal.com/about/'],
+      ['Factal flat team fee', 'https://www.factal.com/roi/'],
+      ['Factal for NGOs', 'https://www.factal.com/solutions/ngo/'],
+      ['Dataminr service-level agreement', 'https://www.dataminr.com/legal/sla/'],
+      ['Liveuamap plans', 'https://me.liveuamap.com/welcome'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Dataminr', position: 2 },
@@ -652,6 +681,13 @@ const COMPARISON_PAGE_SEEDS = [
     title: '5 Best GDELT Alternatives (2026) | World Monitor',
     h1: '5 Best GDELT Alternatives (2026)',
     metaDescription: 'Compare 5 GDELT alternatives when raw event streams are too noisy: World Monitor story clusters, GDELT Cloud, Event Registry, UCDP and ACLED.',
+    vendorSources: [
+      ['GDELT Project data', 'https://www.gdeltproject.org/data.html'],
+      ['GDELT Cloud documentation', 'https://docs.gdeltcloud.com/'],
+      ['Event Registry (NewsAPI.ai) documentation', 'https://newsapi.ai/documentation'],
+      ['UCDP API documentation', 'https://ucdp.uu.se/apidocs/'],
+      ['ACLED methodology', 'https://acleddata.com/conflict-data/knowledge-base/methodology'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'GDELT Cloud', position: 2 },
@@ -686,9 +722,17 @@ const COMPARISON_PAGE_SEEDS = [
   {
     slug: 'recorded-future-alternatives',
     path: '/compare/recorded-future-alternatives/',
-    title: '5 Best Recorded Future Alternatives (2026) | World Monitor',
-    h1: '5 Best Recorded Future Alternatives (2026)',
-    metaDescription: 'Compare 5 Recorded Future alternatives ranked by cost, self-serve access, alerts and API: World Monitor, Dataminr, Factal, Crisis24 and Recorded Future.',
+    title: '4 Best Recorded Future Alternatives (2026) | World Monitor',
+    h1: '4 Best Recorded Future Alternatives (2026)',
+    metaDescription: 'Compare 4 Recorded Future alternatives ranked by cost, self-serve access, alerts and API: World Monitor, Dataminr, Factal and Crisis24.',
+    vendorSources: [
+      ['Recorded Future Geopolitical Intelligence', 'https://www.recordedfuture.com/products/geopolitical-intelligence'],
+      ['Recorded Future Threat Intelligence', 'https://www.recordedfuture.com/products/threat-intelligence'],
+      ['Recorded Future MCP tools', 'https://support.recordedfuture.com/hc/en-us/articles/55777121249043-Recorded-Future-MCP-Available-Tools'],
+      ['Dataminr service-level agreement', 'https://www.dataminr.com/legal/sla/'],
+      ['Factal security and AI safety API', 'https://www.factal.com/solutions/security-ai-safety-data/'],
+      ['Crisis24 Horizon', 'https://www.crisis24.com/platforms/crisis24-horizon'],
+    ],
     itemList: [
       { name: 'World Monitor', position: 1 },
       { name: 'Dataminr', position: 2 },
@@ -726,6 +770,11 @@ const COMPARISON_PAGE_SEEDS = [
     title: 'World Monitor vs Crisis24 | World Monitor',
     h1: 'World Monitor vs Crisis24',
     metaDescription: 'World Monitor vs Crisis24 for travel and security risk: Crisis24 covers traveler assistance, while World Monitor offers self-serve country alerts and an API.',
+    vendorSources: [
+      ['Crisis24 Horizon', 'https://www.crisis24.com/platforms/crisis24-horizon'],
+      ['World Monitor plans', 'https://www.worldmonitor.app/pro#pricing'],
+      ['World Monitor notifications reference', 'https://www.worldmonitor.app/docs/api-notifications'],
+    ],
     competitors: ['Crisis24'],
     claim: 'Self-serve country monitoring and API at published prices',
     summary: 'Crisis24 wins traveler assistance; World Monitor wins self-serve country alerts and API.',
@@ -751,6 +800,13 @@ const COMPARISON_PAGE_SEEDS = [
     title: 'World Monitor vs Factal | World Monitor',
     h1: 'World Monitor vs Factal',
     metaDescription: 'World Monitor vs Factal for incident alerts: Factal has 24/7 journalist verification, while World Monitor offers self-serve alert rules, webhooks, API and MCP.',
+    vendorSources: [
+      ['Factal about', 'https://www.factal.com/about/'],
+      ['Factal flat team fee', 'https://www.factal.com/roi/'],
+      ['Factal for NGOs', 'https://www.factal.com/solutions/ngo/'],
+      ['Factal security and AI safety API', 'https://www.factal.com/solutions/security-ai-safety-data/'],
+      ['Factal partners', 'https://www.factal.com/partners/'],
+    ],
     competitors: ['Factal'],
     claim: 'Published pricing, multi-domain map, and self-serve webhook/MCP routing',
     summary: 'Factal wins 24/7 journalist verification; World Monitor wins published pricing and MCP.',
@@ -838,6 +894,17 @@ export const COMPARISON_PAGES = COMPARISON_PAGE_SEEDS.map(applyComparisonNarrati
 
 function renderParagraphs(paragraphs, escapeHtml) {
   return (paragraphs ?? []).map((paragraph) => '      <p>' + escapeHtml(paragraph) + '</p>');
+}
+
+function renderVendorSources(sources, escapeHtml) {
+  if (!Array.isArray(sources) || sources.length === 0) return [];
+  return [
+    '      <h3>Vendor documentation checked</h3>',
+    '      <ul data-vendor-sources>',
+    ...sources.map(([label, url]) =>
+      '        <li><a href="' + escapeHtml(url) + '" rel="noopener noreferrer">' + escapeHtml(label) + '</a></li>'),
+    '      </ul>',
+  ];
 }
 
 function renderHeadingSection(heading, paragraphs, escapeHtml, label) {
@@ -1089,6 +1156,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       escapeHtml,
       page.slug + ' methodology',
     ),
+    ...renderVendorSources(page.vendorSources, escapeHtml),
     '',
     renderRelatedReading(relatedReading, escapeHtml),
     renderSiblingComparisons(page.slug, escapeHtml),
