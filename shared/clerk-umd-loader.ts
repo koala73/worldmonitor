@@ -108,21 +108,28 @@ export async function joinOrStartClerkLoad<T>(
   timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
 ): Promise<T> {
   const existing = getInFlight();
-  const startedAt = Date.now();
-  try {
-    return await (existing ?? start(timeoutMs));
-  } catch (err) {
-    if (
-      freshTimeout
-      && existing !== null
-      && err instanceof Error
-      && err.name === 'TimeoutError'
-    ) {
-      const remainingMs = timeoutMs - (Date.now() - startedAt);
-      if (remainingMs > 0) {
-        return await (getInFlight() ?? start(remainingMs));
+  if (!freshTimeout) {
+    return existing ?? start(timeoutMs);
+  }
+  const deadline = Date.now() + timeoutMs;
+  let current = existing ?? start(timeoutMs);
+  let joinedExisting = existing !== null;
+  while (true) {
+    try {
+      return await current;
+    } catch (err) {
+      const remainingMs = deadline - Date.now();
+      if (
+        !joinedExisting
+        || remainingMs <= 0
+        || !(err instanceof Error)
+        || err.name !== 'TimeoutError'
+      ) {
+        throw err;
       }
+      const next = getInFlight();
+      joinedExisting = next !== null;
+      current = next ?? start(remainingMs);
     }
-    throw err;
   }
 }

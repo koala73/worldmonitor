@@ -440,6 +440,59 @@ describe('joinOrStartClerkLoad timeout-budget recovery', () => {
     );
     assert.equal(startCalls, 1);
   });
+
+  it('keeps a later eager caller waiting through an earlier eager retry timeout until its own budget expires', async () => {
+    const { joinOrStartClerkLoad } = await import('../shared/clerk-umd-loader.ts');
+    let inFlight: Promise<string> | null = null;
+    const retryTimeouts: number[] = [];
+
+    const makeTimeout = () => Object.assign(new Error('[clerk] timed out loading'), { name: 'TimeoutError' });
+    const startWithTimeout = (ms: number, resolveAtMs?: number) => {
+      const p = new Promise<string>((resolve, reject) => {
+        if (resolveAtMs !== undefined && resolveAtMs <= ms) {
+          setTimeout(() => resolve('loaded-for-second-caller'), resolveAtMs);
+        } else {
+          setTimeout(() => {
+            if (inFlight === p) inFlight = null;
+            reject(makeTimeout());
+          }, ms);
+        }
+      });
+      inFlight = p;
+      return p;
+    };
+
+    // Background preload starts at t=0 (times out at 40ms).
+    const preload = joinOrStartClerkLoad(() => inFlight, (ms) => startWithTimeout(ms), false, 40);
+    // First eager caller joins at ~10ms (budget 45ms -> expires ~55ms).
+    await new Promise((r) => setTimeout(r, 10));
+    const firstEager = joinOrStartClerkLoad(
+      () => inFlight,
+      (ms) => {
+        retryTimeouts.push(ms);
+        return startWithTimeout(ms);
+      },
+      true,
+      45,
+    );
+    // Second eager caller joins at ~32ms (budget 90ms -> expires ~122ms).
+    await new Promise((r) => setTimeout(r, 22));
+    const secondEager = joinOrStartClerkLoad(
+      () => inFlight,
+      (ms) => {
+        retryTimeouts.push(ms);
+        // Scripts arrive 20ms into the second retry (~75ms total), well inside secondEager's budget.
+        return startWithTimeout(ms, 20);
+      },
+      true,
+      90,
+    );
+
+    await assert.rejects(preload, { name: 'TimeoutError' });
+    await assert.rejects(firstEager, { name: 'TimeoutError' });
+    assert.equal(await secondEager, 'loaded-for-second-caller');
+    assert.equal(retryTimeouts.length, 2);
+  });
 });
 
 describe('toDashboardAuthUnavailableReason & auth-unavailable DOM bridge', () => {
