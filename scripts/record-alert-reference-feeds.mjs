@@ -289,7 +289,9 @@ export async function fetchFeeds(feeds, {
       });
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && google) {
         googleBackoff = true;
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        // Advance past the attempted search so one persistently failing query
+        // cannot wedge the cursor and starve healthy searches.
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
       }
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await readBoundedText(res), now);
@@ -299,7 +301,7 @@ export async function fetchFeeds(feeds, {
     } catch (err) {
       if (google && nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
       }
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }

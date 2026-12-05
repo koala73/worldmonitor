@@ -34,7 +34,7 @@ describe('fetchFeeds', () => {
     assert.equal(results.size, NATIVE.length);
   });
 
-  it('after a Google 429 the remaining searches are not requested or slept, and cursor points to the throttled search', async () => {
+  it('after a Google 429 the remaining searches are not requested or slept, and cursor advances past the attempted search', async () => {
     const requested = [];
     const sleeps = [];
     const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds([...NATIVE, ...GOOGLE], {
@@ -44,7 +44,7 @@ describe('fetchFeeds', () => {
     });
     assert.equal(googleBackoff, true);
     assert.equal(googleBudgetExceeded, false);
-    assert.equal(nextGoogleOffset, 0);
+    assert.equal(nextGoogleOffset, 1, 'advances past the attempted throttled search so a persistently failing query cannot starve others');
     assert.equal(requested.filter((u) => u.includes('news.google.com')).length, 1, 'sequential Google worker stops immediately after the first 429');
     assert.equal(sleeps.length, 0, 'held-off searches do not sleep');
     assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 1);
