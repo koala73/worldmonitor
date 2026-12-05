@@ -35,7 +35,7 @@ missing source cannot silently become a zero or a site-wide vanity score.
 - `fanout/<date>.json` and `fanout/<date>.md` — unbiased Claude query fan-out
   and citation audits from `scripts/seo-aeo-fanout-audit.mjs`: exact web-search
   queries Claude writes before recommending, unprompted brands injected into the
-  first search, `cited_not_top_pick` World Monitor pages, and a non-competitor
+  first search, `cited_not_first_named` World Monitor pages, and a non-competitor
   third-party citation outreach queue. See `fanout/README.md`.
 - `scripts/seo-weekly-baseline.mjs` — turns one date's snapshots into
   `baselines/<date>.json` and `scorecards/<date>.md`. See

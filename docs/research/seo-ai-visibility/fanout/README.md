@@ -11,8 +11,12 @@ This directory records **how Claude searches before it recommends**:
 - **Query fan-out modifiers:** which search modifiers (`2026`, `comparison`/`vs`,
   `pricing`/`free`, `api`/`mcp`, `best`/`top`) Claude appends.
 - **Three separate outcomes:** named (`mentioned`), `worldmonitor.app` linked
-  (`cited`), and ordered first (`top_pick`), plus `cited_not_top_pick` pages that
-  already rank in retrieval yet lose the recommendation.
+  (`cited`), and named first in the post-search answer (`first_named`, an
+  answer-order heuristic rather than an LLM endorsement judge), plus
+  `cited_not_first_named` pages that already rank in retrieval while a
+  competitor is named ahead of World Monitor. Truncated or unresolved
+  `pause_turn` runs are recorded as `incomplete` and excluded from visibility
+  denominators.
 - **Third-party citation outreach queue:** external non-competitor URLs cited on
   missed prompts, classified by owner type (`editorial_or_other`, `community`,
   `video`, `directory`, `institutional`).
@@ -27,9 +31,21 @@ native `web_search_20250305` tool and a neutral system prompt, eliminating OAuth
 identity leakage.
 
 The optional `--backend claude-cli` mode reproduces local `claude -p --output-format stream-json`
-probing in an isolated temporary directory and flags any affiliation disclosure in
-`affiliationBiasRuns`. Committed snapshots under this directory must have
-`affiliationBiasRuns === 0` (enforced by `tests/seo-aeo-fanout-audit.test.mjs`).
+probing in an isolated temporary directory and forwards `--model` (while rejecting
+`--max-searches`, because the CLI does not enforce a search cap and records
+`maxSearches: null` / uncapped). Note two backend differences:
+
+1. **Citation counts are not comparable across backends:** `claude-cli` counts
+   only URLs printed verbatim in the final answer text, whereas `anthropic-api`
+   also reads structured citation metadata. A page cited without an inline URL
+   can appear as `cited` / `cited_not_first_named` in an API run and be missed
+   in a CLI run.
+2. **Affiliation detection is a heuristic:** `affiliationBiasRuns` matches a
+   fixed phrase regex (`AFFILIATION_LEAK_RE`). A count of `0` means no tracked
+   disclosure phrase matched; it does **not** prove identity isolation or the
+   absence of affiliation bias. Committed snapshots under this directory should
+   come from `anthropic-api` and must have `affiliationBiasRuns === 0` (checked
+   by `tests/seo-aeo-fanout-audit.test.mjs`).
 
 ## Running it
 

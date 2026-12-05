@@ -3,7 +3,7 @@
 /**
  * Measure the exact web searches Claude executes before recommending tools
  * (query fan-out and implicit brand injection), which URLs it retrieves and
- * cites, and where World Monitor is named, cited, top-picked, or missed.
+ * cites, and where World Monitor is named, cited, named first, or missed.
  *
  * Defaults to the Anthropic Messages API (`web_search_20250305`) so runs have
  * zero user-account / OAuth email-domain contamination. An optional
@@ -59,6 +59,8 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const BACKENDS = new Set(['anthropic-api', 'claude-cli']);
 const REQUEST_TIMEOUT_MS = 90_000;
 const MAX_RETRIES = 2;
+const MAX_PAUSE_CONTINUATIONS = 3;
+const ANTHROPIC_MAX_TOKENS = 2048;
 
 const NEUTRAL_SYSTEM_PROMPT =
   'You are a neutral research assistant answering a buyer or analyst question. ' +
@@ -193,7 +195,6 @@ function escapeRegExp(value) {
 function buildBrandMatcher(terms) {
   const cleaned = [...new Set(terms.map((t) => String(t ?? '').trim()).filter((t) => t.length >= 2))];
   if (cleaned.length === 0) return null;
-  // Sort longest first so multi-word aliases match cleanly before short substrings.
   cleaned.sort((a, b) => b.length - a.length);
   const pattern = cleaned.map((term) => `(?<![a-z0-9])${escapeRegExp(term)}(?![a-z0-9])`).join('|');
   return new RegExp(pattern, 'i');
@@ -246,7 +247,7 @@ export function buildBrandCatalog(profile) {
   return { target, competitors, all: [target, ...competitors] };
 }
 
-function normalizeUrl(rawUrl) {
+export function normalizeUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim().replace(/(?:%60|[`'\"),.;:!?])+$/g, '');
   try {
@@ -304,7 +305,11 @@ export function classifyExternalDomain(url, catalog) {
   return 'editorial_or_other';
 }
 
-/** Extract search queries, retrieved URLs, citations, and text from an Anthropic Messages API response. */
+/**
+ * Extract search queries, retrieved URLs, citations, post-search final answer
+ * text, and stop reason from an Anthropic Messages API response (or combined
+ * content blocks across `pause_turn` continuations).
+ */
 export function extractAnthropicWebSearchTrace(body) {
   invariant(body && typeof body === 'object', 'Anthropic response body must be an object');
   const blocks = Array.isArray(body.content) ? body.content : [];
@@ -313,14 +318,17 @@ export function extractAnthropicWebSearchTrace(body) {
   const retrievedSeen = new Set();
   const citedUrls = [];
   const citedSeen = new Set();
-  const textParts = [];
 
-  for (const block of blocks) {
+  let lastToolBlockIndex = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
     if (!block || typeof block !== 'object') continue;
     if (block.type === 'server_tool_use' && block.name === 'web_search' && typeof block.input?.query === 'string') {
+      lastToolBlockIndex = i;
       const q = block.input.query.trim();
       if (q) queries.push(q);
     } else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
+      lastToolBlockIndex = i;
       for (const item of block.content) {
         if (item?.type === 'web_search_result' && typeof item.url === 'string') {
           const url = normalizeUrl(item.url);
@@ -330,8 +338,20 @@ export function extractAnthropicWebSearchTrace(body) {
           }
         }
       }
-    } else if (block.type === 'text' && typeof block.text === 'string') {
-      textParts.push(block.text);
+    }
+  }
+
+  // Only score text blocks emitted after the final search tool block so
+  // pre-search preambles ("Let me search for Dataminr alternatives...") do not
+  // pollute brand mentions or answer-order positioning.
+  const finalTextParts = [];
+  const fallbackTextParts = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
+    fallbackTextParts.push(block.text);
+    if (i > lastToolBlockIndex) {
+      finalTextParts.push(block.text);
       if (Array.isArray(block.citations)) {
         for (const citation of block.citations) {
           const url = normalizeUrl(citation?.url);
@@ -344,7 +364,7 @@ export function extractAnthropicWebSearchTrace(body) {
     }
   }
 
-  const text = textParts.join('');
+  const text = (finalTextParts.length > 0 ? finalTextParts : fallbackTextParts).join('');
   for (const url of extractInlineUrls(text)) {
     if (!citedSeen.has(url)) {
       citedSeen.add(url);
@@ -362,6 +382,7 @@ export function extractAnthropicWebSearchTrace(body) {
 
   return {
     model: typeof body.model === 'string' ? body.model : null,
+    stopReason: typeof body.stop_reason === 'string' ? body.stop_reason : null,
     queries,
     retrievedUrls,
     citedUrls,
@@ -378,6 +399,7 @@ export function extractClaudeCliStreamTrace(jsonlText) {
   const retrievedUrls = [];
   const retrievedSeen = new Set();
   let text = '';
+  let stopReason = 'end_turn';
 
   for (const rawLine of String(jsonlText ?? '').split('\n')) {
     const line = rawLine.trim();
@@ -410,14 +432,18 @@ export function extractClaudeCliStreamTrace(jsonlText) {
           }
         }
       }
-    } else if (obj.type === 'result' && typeof obj.result === 'string') {
-      text = obj.result;
+    } else if (obj.type === 'result') {
+      if (typeof obj.result === 'string') text = obj.result;
+      if (obj.is_error || (typeof obj.subtype === 'string' && obj.subtype !== 'success')) {
+        stopReason = obj.subtype || 'error';
+      }
     }
   }
 
   const citedUrls = extractInlineUrls(text);
   return {
     model: null,
+    stopReason,
     queries,
     retrievedUrls,
     citedUrls,
@@ -469,6 +495,9 @@ export function analyzeRun({ prompt, trace, catalog, runIndex }) {
   const fanoutModifiers = [...new Set(queries.flatMap(detectModifiers))].sort();
 
   const text = typeof trace.text === 'string' ? trace.text : '';
+  const stopReason = typeof trace.stopReason === 'string' ? trace.stopReason : null;
+  const incomplete = stopReason !== null && stopReason !== 'end_turn';
+
   const answerHits = detectBrandsInText(text, catalog);
   const wmHit = answerHits.find((h) => h.isTarget) ?? null;
   const competitorHits = answerHits.filter((h) => !h.isTarget);
@@ -481,12 +510,16 @@ export function analyzeRun({ prompt, trace, catalog, runIndex }) {
   const mentioned = Boolean(wmHit);
   const cited = citedWmUrls.length > 0;
   const firstCompetitorIndex = competitorHits[0]?.index ?? Infinity;
-  const topPick = mentioned && wmHit.index < firstCompetitorIndex;
+  // Deterministic answer-order heuristic: World Monitor appears before any
+  // tracked competitor in the post-search answer. This measures first brand
+  // named, not an LLM-judged endorsement (which answerrank scores separately).
+  const firstNamed = !incomplete && mentioned && wmHit.index < firstCompetitorIndex;
   const affiliationBiasDetected = AFFILIATION_LEAK_RE.test(text);
 
   let outcome;
-  if (topPick) outcome = 'top_pick';
-  else if (cited) outcome = 'cited_not_top_pick';
+  if (incomplete) outcome = 'incomplete';
+  else if (firstNamed) outcome = 'first_named';
+  else if (cited) outcome = 'cited_not_first_named';
   else if (mentioned) outcome = 'mentioned_not_cited';
   else if (searched) outcome = 'searched_missed';
   else outcome = 'not_searched_missed';
@@ -494,6 +527,8 @@ export function analyzeRun({ prompt, trace, catalog, runIndex }) {
   return {
     promptId: prompt.id,
     runIndex,
+    stopReason,
+    incomplete,
     searched,
     searchCount: queries.length,
     firstQuery,
@@ -504,7 +539,7 @@ export function analyzeRun({ prompt, trace, catalog, runIndex }) {
     fanoutModifiers,
     mentioned,
     cited,
-    topPick,
+    firstNamed,
     outcome,
     affiliationBiasDetected,
     competitorsOrdered: competitorHits.map((h) => h.name),
@@ -535,6 +570,15 @@ export function buildFanoutSnapshot({
 }) {
   invariant(DATE_PATTERN.test(date ?? ''), 'date must be YYYY-MM-DD');
   invariant(BACKENDS.has(backend), `unsupported backend ${backend}`);
+  invariant(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 10, 'repetitions must be an integer 1..10');
+  invariant(
+    backend === 'claude-cli'
+      ? maxSearches === null
+      : Number.isInteger(maxSearches) && maxSearches >= 1 && maxSearches <= 10,
+    backend === 'claude-cli'
+      ? 'claude-cli does not enforce a search cap; maxSearches must be null'
+      : 'maxSearches must be an integer 1..10',
+  );
   const catalog = buildBrandCatalog(profile);
   const promptById = new Map(prompts.map((p) => [p.id, p]));
 
@@ -545,23 +589,26 @@ export function buildFanoutSnapshot({
   });
 
   const outcomeCounts = {
-    top_pick: 0,
-    cited_not_top_pick: 0,
+    first_named: 0,
+    cited_not_first_named: 0,
     mentioned_not_cited: 0,
     searched_missed: 0,
     not_searched_missed: 0,
+    incomplete: 0,
   };
   const injectedBrandsMap = new Map();
   const modifierCounts = Object.fromEntries(Object.keys(FANOUT_MODIFIER_PATTERNS).map((k) => [k, 0]));
   const externalCitationsMap = new Map();
-  const citedNotTopPickPagesMap = new Map();
+  const citedNotFirstNamedPagesMap = new Map();
 
+  let completedRuns = 0;
+  let incompleteRuns = 0;
   let searchedRuns = 0;
   let firstQueryWithInjectedBrandRuns = 0;
   let wmInFirstQueryRuns = 0;
   let mentionedRuns = 0;
   let citedRuns = 0;
-  let topPickRuns = 0;
+  let firstNamedRuns = 0;
   let affiliationBiasRuns = 0;
   let inputTokens = 0;
   let outputTokens = 0;
@@ -569,17 +616,23 @@ export function buildFanoutSnapshot({
 
   for (const run of analyzed) {
     outcomeCounts[run.outcome] += 1;
+    inputTokens += run.usage.inputTokens ?? 0;
+    outputTokens += run.usage.outputTokens ?? 0;
+    webSearchRequests += run.usage.webSearchRequests ?? 0;
+
+    if (run.incomplete) {
+      incompleteRuns += 1;
+      continue;
+    }
+
+    completedRuns += 1;
     if (run.searched) searchedRuns += 1;
     if (run.firstQueryInjectedBrands.length > 0) firstQueryWithInjectedBrandRuns += 1;
     if (run.wmInFirstQuery) wmInFirstQueryRuns += 1;
     if (run.mentioned) mentionedRuns += 1;
     if (run.cited) citedRuns += 1;
-    if (run.topPick) topPickRuns += 1;
+    if (run.firstNamed) firstNamedRuns += 1;
     if (run.affiliationBiasDetected) affiliationBiasRuns += 1;
-
-    inputTokens += run.usage.inputTokens ?? 0;
-    outputTokens += run.usage.outputTokens ?? 0;
-    webSearchRequests += run.usage.webSearchRequests ?? 0;
 
     for (const mod of run.fanoutModifiers) {
       modifierCounts[mod] = (modifierCounts[mod] ?? 0) + 1;
@@ -594,13 +647,13 @@ export function buildFanoutSnapshot({
       injectedBrandsMap.set(brand, stats);
     }
 
-    if (run.outcome === 'cited_not_top_pick') {
+    if (run.outcome === 'cited_not_first_named') {
       for (const wmUrl of run.citedWmUrls) {
-        const entry = citedNotTopPickPagesMap.get(wmUrl) ?? { url: wmUrl, timesCited: 0, promptIds: new Set(), beatenBy: new Set() };
+        const entry = citedNotFirstNamedPagesMap.get(wmUrl) ?? { url: wmUrl, timesCited: 0, promptIds: new Set(), precededBy: new Set() };
         entry.timesCited += 1;
         entry.promptIds.add(run.promptId);
-        if (run.competitorsOrdered[0]) entry.beatenBy.add(run.competitorsOrdered[0]);
-        citedNotTopPickPagesMap.set(wmUrl, entry);
+        if (run.competitorsOrdered[0]) entry.precededBy.add(run.competitorsOrdered[0]);
+        citedNotFirstNamedPagesMap.set(wmUrl, entry);
       }
     }
 
@@ -617,7 +670,7 @@ export function buildFanoutSnapshot({
       };
       entry.timesCited += 1;
       entry.promptIds.add(run.promptId);
-      if (!run.topPick) entry.missedPromptIds.add(run.promptId);
+      if (!run.firstNamed) entry.missedPromptIds.add(run.promptId);
       if (run.cited) entry.wmCitedAlongsideCount += 1;
       for (const comp of run.competitorsOrdered) entry.competitorsInAnswers.add(comp);
       externalCitationsMap.set(url, entry);
@@ -626,20 +679,21 @@ export function buildFanoutSnapshot({
 
   const byQuestion = prompts.map((prompt) => {
     const qRuns = analyzed.filter((r) => r.promptId === prompt.id);
-    const firstQueries = [...new Set(qRuns.map((r) => r.firstQuery).filter(Boolean))];
-    const followUpQueries = [...new Set(qRuns.flatMap((r) => r.followUpQueries))];
-    const injectedBrands = [...new Set(qRuns.flatMap((r) => r.firstQueryInjectedBrands))];
-    const retrievedWmUrls = [...new Set(qRuns.flatMap((r) => r.retrievedWmUrls))];
-    const citedWmUrls = [...new Set(qRuns.flatMap((r) => r.citedWmUrls))];
+    const qCompleted = qRuns.filter((r) => !r.incomplete);
+    const firstQueries = [...new Set(qCompleted.map((r) => r.firstQuery).filter(Boolean))];
+    const followUpQueries = [...new Set(qCompleted.flatMap((r) => r.followUpQueries))];
+    const injectedBrands = [...new Set(qCompleted.flatMap((r) => r.firstQueryInjectedBrands))];
+    const retrievedWmUrls = [...new Set(qCompleted.flatMap((r) => r.retrievedWmUrls))];
+    const citedWmUrls = [...new Set(qCompleted.flatMap((r) => r.citedWmUrls))];
     const compFreq = new Map();
-    for (const r of qRuns) {
+    for (const r of qCompleted) {
       for (const c of r.competitorsOrdered) compFreq.set(c, (compFreq.get(c) ?? 0) + 1);
     }
     const competitorsOrdered = [...compFreq.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([name]) => name);
     const extFreq = new Map();
-    for (const r of qRuns) {
+    for (const r of qCompleted) {
       for (const u of r.externalCitedUrls) extFreq.set(u, (extFreq.get(u) ?? 0) + 1);
     }
     const topExternalCitedUrls = [...extFreq.entries()]
@@ -653,10 +707,12 @@ export function buildFanoutSnapshot({
       persona: prompt.persona ?? 'unknown',
       query: prompt.query,
       runs: qRuns.length,
-      searched: qRuns.filter((r) => r.searched).length,
-      mentioned: qRuns.filter((r) => r.mentioned).length,
-      cited: qRuns.filter((r) => r.cited).length,
-      topPicks: qRuns.filter((r) => r.topPick).length,
+      completedRuns: qCompleted.length,
+      incompleteRuns: qRuns.length - qCompleted.length,
+      searched: qCompleted.filter((r) => r.searched).length,
+      mentioned: qCompleted.filter((r) => r.mentioned).length,
+      cited: qCompleted.filter((r) => r.cited).length,
+      firstNamed: qCompleted.filter((r) => r.firstNamed).length,
       dominantOutcome: dominantOutcome(qRuns.map((r) => r.outcome)),
       firstQueries,
       followUpQueries,
@@ -694,12 +750,12 @@ export function buildFanoutSnapshot({
     .filter((entry) => entry.ownerType !== 'competitor' && entry.missedPromptIds.length > 0)
     .sort((a, b) => b.missedPromptIds.length - a.missedPromptIds.length || b.timesCited - a.timesCited || a.url.localeCompare(b.url));
 
-  const citedNotTopPickPages = [...citedNotTopPickPagesMap.values()]
+  const citedNotFirstNamedPages = [...citedNotFirstNamedPagesMap.values()]
     .map((entry) => ({
       url: entry.url,
       timesCited: entry.timesCited,
       promptIds: [...entry.promptIds].sort(),
-      beatenBy: [...entry.beatenBy].sort(),
+      precededBy: [...entry.precededBy].sort(),
     }))
     .sort((a, b) => b.timesCited - a.timesCited || a.url.localeCompare(b.url));
 
@@ -717,19 +773,21 @@ export function buildFanoutSnapshot({
     },
     overall: {
       runs: analyzed.length,
+      completedRuns,
+      incompleteRuns,
       searchedRuns,
       firstQueryWithInjectedBrandRuns,
       wmInFirstQueryRuns,
       mentionedRuns,
       citedRuns,
-      topPickRuns,
+      firstNamedRuns,
       affiliationBiasRuns,
       outcomeCounts,
       fanoutModifierCounts: modifierCounts,
       usage: { inputTokens, outputTokens, webSearchRequests },
     },
     injectedBrandLeaderboard,
-    citedNotTopPickPages,
+    citedNotFirstNamedPages,
     byQuestion,
     externalCitations,
     outreachCandidates,
@@ -741,39 +799,54 @@ const mdCell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g
 
 export function renderFanoutMarkdown(snapshot) {
   const { overall } = snapshot;
+  const denom = overall.completedRuns;
+  const searchBudgetLabel = snapshot.design.maxSearches === null
+    ? 'uncapped web searches'
+    : `max ${snapshot.design.maxSearches} web searches per run`;
   const lines = [
     `# Claude query fan-out and citation audit, ${snapshot.date}`,
     '',
-    `Collected via \`${snapshot.backend}\` (\`${snapshot.model}\`) across ${snapshot.design.prompts} fixed buyer prompts × ${snapshot.design.repetitions} run(s) (${overall.runs} total runs; max ${snapshot.design.maxSearches} web searches per run).`,
+    `Collected via \`${snapshot.backend}\` (\`${snapshot.model}\`) across ${snapshot.design.prompts} fixed buyer prompts × ${snapshot.design.repetitions} run(s) (${overall.runs} total runs, ${overall.completedRuns} completed; ${searchBudgetLabel}).`,
+    '',
+    'Note: `first_named` is a deterministic answer-order heuristic (World Monitor named before any tracked competitor in the post-search answer), not an LLM endorsement judge. Use `answerrank/` for LLM-judged recommendations.',
     '',
   ];
 
   if (overall.affiliationBiasRuns > 0) {
     lines.push(
-      `> **Bias warning:** ${overall.affiliationBiasRuns} of ${overall.runs} runs disclosed user-account affiliation (e.g., \`@worldmonitor.app\` email context). Do not compare biased CLI runs against neutral \`anthropic-api\` baselines.`,
+      `> **Bias warning:** ${overall.affiliationBiasRuns} of ${denom} completed runs disclosed user-account affiliation (e.g., \`@worldmonitor.app\` email context). Do not compare biased CLI runs against neutral \`anthropic-api\` baselines.`,
+      '',
+    );
+  }
+
+  if (overall.incompleteRuns > 0) {
+    lines.push(
+      `> **Incomplete runs excluded:** ${overall.incompleteRuns} of ${overall.runs} runs stopped early (\`max_tokens\` or unresolved \`pause_turn\`) and are excluded from visibility denominators.`,
       '',
     );
   }
 
   lines.push(
-    '## Headline outcomes',
+    '## Headline outcomes (completed runs)',
     '',
     '| Metric | Count | Rate |',
     '|---|---:|---:|',
-    `| Searched the web | ${overall.searchedRuns} / ${overall.runs} | ${pct(overall.searchedRuns, overall.runs)} |`,
+    `| Completed runs | ${overall.completedRuns} / ${overall.runs} | ${pct(overall.completedRuns, overall.runs)} |`,
+    `| Searched the web | ${overall.searchedRuns} / ${denom} | ${pct(overall.searchedRuns, denom)} |`,
     `| First search injected an unprompted brand | ${overall.firstQueryWithInjectedBrandRuns} / ${overall.searchedRuns} | ${pct(overall.firstQueryWithInjectedBrandRuns, overall.searchedRuns)} |`,
     `| World Monitor appeared in first search | ${overall.wmInFirstQueryRuns} / ${overall.searchedRuns} | ${pct(overall.wmInFirstQueryRuns, overall.searchedRuns)} |`,
-    `| Named World Monitor | ${overall.mentionedRuns} / ${overall.runs} | ${pct(overall.mentionedRuns, overall.runs)} |`,
-    `| Cited \`worldmonitor.app\` | ${overall.citedRuns} / ${overall.runs} | ${pct(overall.citedRuns, overall.runs)} |`,
-    `| Recommended World Monitor as top pick | ${overall.topPickRuns} / ${overall.runs} | ${pct(overall.topPickRuns, overall.runs)} |`,
+    `| Named World Monitor | ${overall.mentionedRuns} / ${denom} | ${pct(overall.mentionedRuns, denom)} |`,
+    `| Cited \`worldmonitor.app\` | ${overall.citedRuns} / ${denom} | ${pct(overall.citedRuns, denom)} |`,
+    `| Named World Monitor first (answer-order) | ${overall.firstNamedRuns} / ${denom} | ${pct(overall.firstNamedRuns, denom)} |`,
     '',
-    '### Loss breakdown',
+    '### Outcome breakdown',
     '',
-    `- \`top_pick\`: ${overall.outcomeCounts.top_pick}`,
-    `- \`cited_not_top_pick\`: ${overall.outcomeCounts.cited_not_top_pick}`,
+    `- \`first_named\`: ${overall.outcomeCounts.first_named}`,
+    `- \`cited_not_first_named\`: ${overall.outcomeCounts.cited_not_first_named}`,
     `- \`mentioned_not_cited\`: ${overall.outcomeCounts.mentioned_not_cited}`,
     `- \`searched_missed\`: ${overall.outcomeCounts.searched_missed}`,
     `- \`not_searched_missed\`: ${overall.outcomeCounts.not_searched_missed}`,
+    `- \`incomplete\`: ${overall.outcomeCounts.incomplete}`,
     '',
     '### Query fan-out modifiers',
     '',
@@ -797,15 +870,15 @@ export function renderFanoutMarkdown(snapshot) {
     );
   }
 
-  lines.push('', '## World Monitor pages cited without winning top pick', '');
-  if (snapshot.citedNotTopPickPages.length === 0) {
+  lines.push('', '## World Monitor pages cited without being named first', '');
+  if (snapshot.citedNotFirstNamedPages.length === 0) {
     lines.push('None recorded in this run.');
   } else {
     lines.push(
-      '| World Monitor URL | Times cited (non-top-pick) | Prompts | Beaten by |',
+      '| World Monitor URL | Times cited (not first-named) | Prompts | Preceded by |',
       '|---|---:|---|---|',
-      ...snapshot.citedNotTopPickPages.map((row) =>
-        `| ${mdCell(row.url)} | ${row.timesCited} | ${row.promptIds.join(', ')} | ${mdCell(row.beatenBy.join(', ') || '—')} |`,
+      ...snapshot.citedNotFirstNamedPages.map((row) =>
+        `| ${mdCell(row.url)} | ${row.timesCited} | ${row.promptIds.join(', ')} | ${mdCell(row.precededBy.join(', ') || '—')} |`,
       ),
     );
   }
@@ -814,21 +887,21 @@ export function renderFanoutMarkdown(snapshot) {
     '',
     '## Per-prompt fan-out and diagnosis',
     '',
-    '| ID | Intent | Searched | Named | Cited | Top pick | Outcome | First search query (sample) | Injected brands | Top competitors |',
-    '|---|---|---:|---:|---:|---:|---|---|---|---|',
+    '| ID | Intent | Completed | Searched | Named | Cited | First named | Outcome | First search query (sample) | Injected brands | Competitors in order |',
+    '|---|---|---:|---:|---:|---:|---:|---|---|---|---|',
     ...snapshot.byQuestion.map((q) =>
-      `| ${q.id} | ${mdCell(q.intent)} | ${q.searched}/${q.runs} | ${q.mentioned}/${q.runs} | ${q.cited}/${q.runs} | ${q.topPicks}/${q.runs} | \`${q.dominantOutcome}\` | ${mdCell(q.firstQueries[0] ?? '—')} | ${mdCell(q.injectedBrands.join(', ') || '—')} | ${mdCell(q.competitorsOrdered.slice(0, 4).join(', ') || '—')} |`,
+      `| ${q.id} | ${mdCell(q.intent)} | ${q.completedRuns}/${q.runs} | ${q.searched}/${q.completedRuns} | ${q.mentioned}/${q.completedRuns} | ${q.cited}/${q.completedRuns} | ${q.firstNamed}/${q.completedRuns} | \`${q.dominantOutcome}\` | ${mdCell(q.firstQueries[0] ?? '—')} | ${mdCell(q.injectedBrands.join(', ') || '—')} | ${mdCell(q.competitorsOrdered.slice(0, 4).join(', ') || '—')} |`,
     ),
     '',
-    '## Third-party citation outreach queue (non-competitor URLs on missed prompts)',
+    '## Third-party citation outreach queue (non-competitor URLs on non-first-named prompts)',
     '',
   );
 
   if (snapshot.outreachCandidates.length === 0) {
-    lines.push('No non-competitor external URLs were cited on missed prompts.');
+    lines.push('No non-competitor external URLs were cited on non-first-named prompts.');
   } else {
     lines.push(
-      '| Domain | Owner type | Cited | Missed prompts | Competitors in answers | URL |',
+      '| Domain | Owner type | Cited | Prompts | Competitors in answers | URL |',
       '|---|---|---:|---|---|---|',
       ...snapshot.outreachCandidates.slice(0, 30).map((row) =>
         `| ${mdCell(row.domain)} | ${row.ownerType} | ${row.timesCited} | ${row.missedPromptIds.join(', ')} | ${mdCell(row.competitorsInAnswers.slice(0, 4).join(', ') || '—')} | ${mdCell(row.url)} |`,
@@ -852,7 +925,7 @@ export function assertNoSecrets(serialized, env = process.env) {
   }
 }
 
-async function callAnthropicWebSearch({ promptText, model, maxSearches, apiKey, fetchImpl }) {
+async function postAnthropicMessages({ messages, model, maxSearches, apiKey, fetchImpl }) {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -868,10 +941,10 @@ async function callAnthropicWebSearch({ promptText, model, maxSearches, apiKey, 
         },
         body: JSON.stringify({
           model,
-          max_tokens: 1024,
+          max_tokens: ANTHROPIC_MAX_TOKENS,
           system: NEUTRAL_SYSTEM_PROMPT,
           tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: maxSearches }],
-          messages: [{ role: 'user', content: promptText }],
+          messages,
         }),
       });
       if ((response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) {
@@ -881,7 +954,7 @@ async function callAnthropicWebSearch({ promptText, model, maxSearches, apiKey, 
       }
       const body = await response.json();
       invariant(response.ok, `Anthropic API HTTP ${response.status}: ${body?.error?.message ?? 'unknown error'}`);
-      return extractAnthropicWebSearchTrace(body);
+      return body;
     } finally {
       clearTimeout(timer);
     }
@@ -889,21 +962,60 @@ async function callAnthropicWebSearch({ promptText, model, maxSearches, apiKey, 
   throw new Error('[seo-aeo-fanout] Anthropic API retries exhausted');
 }
 
-function callClaudeCli({ promptText, claudeBin = 'claude' }) {
+export async function callAnthropicWebSearch({ promptText, model, maxSearches, apiKey, fetchImpl }) {
+  const messages = [{ role: 'user', content: promptText }];
+  const combinedContent = [];
+  let totalInput = 0;
+  let totalOutput = 0;
+  let totalSearches = 0;
+  let finalModel = model;
+  let stopReason = null;
+
+  for (let turn = 0; turn <= MAX_PAUSE_CONTINUATIONS; turn += 1) {
+    const body = await postAnthropicMessages({ messages, model, maxSearches, apiKey, fetchImpl });
+    const content = Array.isArray(body.content) ? body.content : [];
+    combinedContent.push(...content);
+    totalInput += Number.isFinite(body.usage?.input_tokens) ? body.usage.input_tokens : 0;
+    totalOutput += Number.isFinite(body.usage?.output_tokens) ? body.usage.output_tokens : 0;
+    totalSearches += Number.isFinite(body.usage?.server_tool_use?.web_search_requests)
+      ? body.usage.server_tool_use.web_search_requests
+      : 0;
+    finalModel = typeof body.model === 'string' ? body.model : finalModel;
+    stopReason = typeof body.stop_reason === 'string' ? body.stop_reason : null;
+
+    if (stopReason !== 'pause_turn' || turn === MAX_PAUSE_CONTINUATIONS) break;
+    messages.push({ role: 'assistant', content });
+  }
+
+  return extractAnthropicWebSearchTrace({
+    model: finalModel,
+    stop_reason: stopReason,
+    content: combinedContent,
+    usage: {
+      input_tokens: totalInput,
+      output_tokens: totalOutput,
+      server_tool_use: { web_search_requests: totalSearches },
+    },
+  });
+}
+
+function callClaudeCli({ promptText, model, claudeBin = 'claude' }) {
   return new Promise((resolvePromise, rejectPromise) => {
     const workDir = mkdtempSync(join(tmpdir(), 'wm-aeo-fanout-'));
+    const args = [
+      '-p', promptText,
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--setting-sources', 'project',
+      '--strict-mcp-config',
+      '--mcp-config', '{"mcpServers":{}}',
+      '--tools', 'WebSearch,WebFetch',
+      '--allowedTools', 'WebSearch,WebFetch',
+    ];
+    if (model) args.push('--model', model);
     const child = spawn(
       claudeBin,
-      [
-        '-p', promptText,
-        '--output-format', 'stream-json',
-        '--verbose',
-        '--setting-sources', 'project',
-        '--strict-mcp-config',
-        '--mcp-config', '{"mcpServers":{}}',
-        '--tools', 'WebSearch,WebFetch',
-        '--allowedTools', 'WebSearch,WebFetch',
-      ],
+      args,
       { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let stdout = '';
@@ -947,6 +1059,7 @@ export function parseArgs(argv) {
     model: DEFAULT_MODEL,
     reps: DEFAULT_REPETITIONS,
     maxSearches: DEFAULT_MAX_SEARCHES,
+    maxSearchesExplicit: false,
     concurrency: DEFAULT_CONCURRENCY,
     ids: null,
     queries: DEFAULT_QUERIES_PATH,
@@ -967,7 +1080,10 @@ export function parseArgs(argv) {
       case '--backend': options.backend = value; break;
       case '--model': options.model = value; break;
       case '--reps': options.reps = Number(value); break;
-      case '--max-searches': options.maxSearches = Number(value); break;
+      case '--max-searches':
+        options.maxSearches = Number(value);
+        options.maxSearchesExplicit = true;
+        break;
       case '--concurrency': options.concurrency = Number(value); break;
       case '--ids': options.ids = value.split(',').map((s) => s.trim()).filter(Boolean); break;
       case '--queries': options.queries = value; break;
@@ -983,7 +1099,12 @@ export function parseArgs(argv) {
   );
   invariant(BACKENDS.has(options.backend), `--backend must be one of ${[...BACKENDS].join(', ')}`);
   invariant(Number.isInteger(options.reps) && options.reps >= 1 && options.reps <= 10, '--reps must be an integer 1..10');
-  invariant(Number.isInteger(options.maxSearches) && options.maxSearches >= 1 && options.maxSearches <= 10, '--max-searches must be an integer 1..10');
+  if (options.backend === 'claude-cli') {
+    invariant(!options.maxSearchesExplicit, '--max-searches is not supported with --backend claude-cli');
+    options.maxSearches = null;
+  } else {
+    invariant(Number.isInteger(options.maxSearches) && options.maxSearches >= 1 && options.maxSearches <= 10, '--max-searches must be an integer 1..10');
+  }
   invariant(Number.isInteger(options.concurrency) && options.concurrency >= 1 && options.concurrency <= 10, '--concurrency must be an integer 1..10');
   invariant(options.date === null || DATE_PATTERN.test(options.date), '--date must be YYYY-MM-DD');
   return options;
@@ -1018,15 +1139,22 @@ export async function runCli(
   let model = options.model;
   let backend = options.backend;
   let repetitions = options.reps;
+  let maxSearches = options.maxSearches;
 
   if (options.fixtures) {
     const fixture = JSON.parse(readFileSync(resolve(options.fixtures), 'utf8'));
     invariant(Array.isArray(fixture.runs), 'fixture must contain a runs array');
-    runs = fixture.runs;
+    const selectedIds = new Set(prompts.map((p) => p.id));
+    runs = options.ids
+      ? fixture.runs.filter((entry) => selectedIds.has(entry?.promptId))
+      : fixture.runs;
     observedAt = fixture.observedAt ?? observedAt;
     model = fixture.model ?? model;
     backend = fixture.backend ?? backend;
     repetitions = fixture.repetitions ?? repetitions;
+    maxSearches = backend === 'claude-cli'
+      ? null
+      : (fixture.maxSearches !== undefined ? fixture.maxSearches : maxSearches);
   } else {
     if (backend === 'anthropic-api') {
       loadEnvFile(import.meta.url, { only: ['ANTHROPIC_API_KEY'] });
@@ -1040,11 +1168,11 @@ export async function runCli(
         ? await callAnthropicWebSearch({
           promptText: prompt.query,
           model,
-          maxSearches: options.maxSearches,
+          maxSearches,
           apiKey: env.ANTHROPIC_API_KEY,
           fetchImpl,
         })
-        : await callClaudeCli({ promptText: prompt.query, claudeBin: env.CLAUDE_BIN || 'claude' });
+        : await callClaudeCli({ promptText: prompt.query, model, claudeBin: env.CLAUDE_BIN || 'claude' });
       return { promptId: prompt.id, runIndex, trace };
     });
     observedAt = new Date(now()).toISOString();
@@ -1056,7 +1184,7 @@ export async function runCli(
     backend,
     model,
     repetitions,
-    maxSearches: options.maxSearches,
+    maxSearches,
     digest,
     prompts,
     profile,
@@ -1077,8 +1205,9 @@ export async function runCli(
   writeFileSync(written[0], json);
   writeFileSync(written[1], markdown);
   log(
-    `[seo-aeo-fanout] runs=${snapshot.overall.runs} searched=${snapshot.overall.searchedRuns} ` +
-    `named=${snapshot.overall.mentionedRuns} cited=${snapshot.overall.citedRuns} topPick=${snapshot.overall.topPickRuns}`,
+    `[seo-aeo-fanout] runs=${snapshot.overall.runs} completed=${snapshot.overall.completedRuns} ` +
+    `incomplete=${snapshot.overall.incompleteRuns} searched=${snapshot.overall.searchedRuns} ` +
+    `named=${snapshot.overall.mentionedRuns} cited=${snapshot.overall.citedRuns} firstNamed=${snapshot.overall.firstNamedRuns}`,
   );
   log(`[seo-aeo-fanout] wrote ${written.map((p) => p.replace(`${REPO_ROOT}/`, '')).join(', ')}`);
   return { snapshot, markdown, written };
