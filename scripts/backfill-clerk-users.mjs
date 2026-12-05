@@ -93,6 +93,13 @@ export function extractClerkBackfillRecord(user) {
     email = verified?.email ?? addresses.map(readAddr).find(Boolean)?.email;
   }
 
+  const updatedAt =
+    typeof user.updated_at === 'number' &&
+    Number.isFinite(user.updated_at) &&
+    user.updated_at > 0
+      ? user.updated_at
+      : undefined;
+
   const lastSignInAt =
     typeof user.last_sign_in_at === 'number' &&
     Number.isFinite(user.last_sign_in_at) &&
@@ -104,6 +111,7 @@ export function extractClerkBackfillRecord(user) {
     userId,
     ...(email ? { email } : {}),
     createdAt,
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
     ...(lastSignInAt !== undefined ? { lastSignInAt } : {}),
   };
 }
@@ -165,8 +173,10 @@ export async function runBackfill(argv = process.argv.slice(2)) {
     skippedInvalid: 0,
   };
 
+  const PAGE_OVERLAP = 10;
   let offset = opts.offset;
   let remaining = opts.limit;
+  const seenUserIds = new Set();
 
   while (remaining > 0) {
     const pageLimit = Math.min(DEFAULT_CLERK_PAGE_SIZE, remaining);
@@ -175,10 +185,16 @@ export async function runBackfill(argv = process.argv.slice(2)) {
 
     const records = [];
     for (const rawUser of page) {
-      totals.scanned += 1;
       const record = extractClerkBackfillRecord(rawUser);
-      if (record) records.push(record);
-      else totals.skippedInvalid += 1;
+      if (!record) {
+        totals.scanned += 1;
+        totals.skippedInvalid += 1;
+        continue;
+      }
+      if (seenUserIds.has(record.userId)) continue;
+      seenUserIds.add(record.userId);
+      totals.scanned += 1;
+      records.push(record);
     }
 
     for (let i = 0; i < records.length; i += opts.batchSize) {
@@ -195,8 +211,12 @@ export async function runBackfill(argv = process.argv.slice(2)) {
       totals.skippedInvalid += res.skippedInvalid ?? 0;
     }
 
-    offset += page.length;
-    if (Number.isFinite(remaining)) remaining -= page.length;
+    // Overlap full pages by a small margin (deduped via `seenUserIds`) so
+    // mid-run account deletions shifting lower offsets cannot skip records.
+    const reachedEnd = page.length < pageLimit;
+    const step = reachedEnd || page.length <= PAGE_OVERLAP ? page.length : page.length - PAGE_OVERLAP;
+    offset += step;
+    if (Number.isFinite(remaining)) remaining -= records.length;
     console.log(
       JSON.stringify({
         event: 'clerk_users_backfill_progress',
@@ -204,7 +224,7 @@ export async function runBackfill(argv = process.argv.slice(2)) {
         ...totals,
       }),
     );
-    if (page.length < pageLimit) break;
+    if (reachedEnd) break;
   }
 
   console.log(JSON.stringify({ event: 'clerk_users_backfill_complete', ...totals }, null, 2));

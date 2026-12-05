@@ -126,6 +126,15 @@ function clampPastTimestamp(raw: number | undefined, now: number): number | unde
   return Math.min(raw, now);
 }
 
+const TERMS_VERSION_EFFECTIVE_MS = Date.parse(`${TERMS_VERSION}T00:00:00Z`);
+
+function canStampCurrentTermsForSignup(createdAtMs: number): boolean {
+  // Only stamp `TERMS_VERSION` on a `user.created` webhook when the account
+  // was created on or after the effective date of the version now deployed,
+  // so a delayed delivery across a Terms bump cannot attribute a newer version.
+  return !Number.isFinite(TERMS_VERSION_EFFECTIVE_MS) || createdAtMs >= TERMS_VERSION_EFFECTIVE_MS;
+}
+
 function isValidTimezone(tz: string): boolean {
   // Use try/catch around `new Intl.DateTimeFormat(undefined, { timeZone })`
   // rather than `Intl.supportedValuesOf('timeZone').includes(...)`. The
@@ -530,35 +539,47 @@ export const syncFromClerkWebhook = internalMutation({
       .unique();
 
     if (existing) {
-      const existingFreshnessMs = existing.emailSeenAt ?? existing.lastSeenAt;
+      // Compare against `emailSeenAt` only (never `lastSeenAt`, which browser
+      // calls or settings writes can move without observing an email). When
+      // `emailSeenAt` is absent, freshness is unknown so we allow reconciliation.
       const isStaleEmailEvent =
-        Boolean(existing.email) && eventFreshnessMs < existingFreshnessMs;
-      const sameEmail =
-        incomingNormalizedEmail.length > 0 &&
-        existing.normalizedEmail === incomingNormalizedEmail;
+        Boolean(existing.email) &&
+        existing.emailSeenAt !== undefined &&
+        eventFreshnessMs < existing.emailSeenAt;
       const effectiveEmail =
         !isStaleEmailEvent && incomingEmail.length > 0 ? incomingEmail : existing.email;
-      const effectiveVerified =
-        (!isStaleEmailEvent || sameEmail) && args.emailVerified;
+      // Fail closed on stale events: never let an older event claim verification
+      // over a newer observation, even if the email string matches.
+      const effectiveVerified = !isStaleEmailEvent && args.emailVerified;
 
       const patch: Record<string, unknown> = {};
-      if (
-        !isStaleEmailEvent &&
+      const emailChanged =
         incomingEmail.length > 0 &&
         (existing.email !== incomingEmail ||
-          existing.normalizedEmail !== incomingNormalizedEmail)
-      ) {
+          existing.normalizedEmail !== incomingNormalizedEmail);
+      const emailFreshnessAdvanced =
+        incomingEmail.length > 0 &&
+        (existing.emailSeenAt === undefined || eventFreshnessMs > existing.emailSeenAt);
+
+      if (!isStaleEmailEvent && (emailChanged || emailFreshnessAdvanced)) {
         patch.email = incomingEmail;
         patch.normalizedEmail = incomingNormalizedEmail;
         patch.emailSeenAt = eventFreshnessMs;
-        patch.lastSeenAt = Math.max(existing.lastSeenAt, eventFreshnessMs);
+        if (emailChanged) {
+          patch.lastSeenAt = Math.max(existing.lastSeenAt, eventFreshnessMs);
+        }
       }
 
       // Order-independent signup work: if `user.updated` arrived before
       // `user.created`, complete Terms assent and lifecycle enrollment without
       // overwriting any Terms already recorded by `ensureRecord` or checkout.
       const createdFirstSeenAt = createdTs ?? existing.firstSeenAt;
-      if (isCreated && !existing.termsVersion && !existing.termsAcceptedAt) {
+      if (
+        isCreated &&
+        !existing.termsVersion &&
+        !existing.termsAcceptedAt &&
+        canStampCurrentTermsForSignup(createdFirstSeenAt)
+      ) {
         patch.termsAcceptedAt = createdFirstSeenAt;
         patch.termsFirstAcceptedAt = existing.termsFirstAcceptedAt ?? createdFirstSeenAt;
         patch.termsVersion = TERMS_VERSION;
@@ -604,7 +625,7 @@ export const syncFromClerkWebhook = internalMutation({
       emailSeenAt: incomingEmail.length > 0 ? eventFreshnessMs : undefined,
       firstSeenAt,
       lastSeenAt,
-      ...(isCreated
+      ...(isCreated && canStampCurrentTermsForSignup(firstSeenAt)
         ? {
             termsAcceptedAt: firstSeenAt,
             termsFirstAcceptedAt: firstSeenAt,
@@ -641,6 +662,7 @@ export const backfillFromClerkBatch = internalMutation({
         userId: v.string(),
         email: v.optional(v.string()),
         createdAt: v.number(),
+        updatedAt: v.optional(v.number()),
         lastSignInAt: v.optional(v.number()),
       }),
     ),
@@ -682,6 +704,11 @@ export const backfillFromClerkBatch = internalMutation({
 
       const incomingEmail = (record.email ?? "").trim();
       const incomingNormalizedEmail = incomingEmail.toLowerCase();
+      // Preserve Clerk's snapshot timestamp (`updatedAt`, fallback `firstSeenAt`)
+      // for `emailSeenAt` so a concurrent or newer Clerk webhook is never
+      // rejected as stale behind the backfill's execution wall clock.
+      const clampedUpdatedAt = clampPastTimestamp(record.updatedAt, now);
+      const snapshotEmailSeenAt = Math.max(firstSeenAt, clampedUpdatedAt ?? firstSeenAt);
 
       const existing = await ctx.db
         .query("users")
@@ -694,7 +721,7 @@ export const backfillFromClerkBatch = internalMutation({
             await ctx.db.patch(existing._id, {
               email: incomingEmail,
               normalizedEmail: incomingNormalizedEmail,
-              emailSeenAt: now,
+              emailSeenAt: snapshotEmailSeenAt,
             });
           }
           patchedEmail += 1;
@@ -713,7 +740,7 @@ export const backfillFromClerkBatch = internalMutation({
           email: incomingEmail.length > 0 ? incomingEmail : undefined,
           normalizedEmail:
             incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
-          emailSeenAt: incomingEmail.length > 0 ? now : undefined,
+          emailSeenAt: incomingEmail.length > 0 ? snapshotEmailSeenAt : undefined,
           firstSeenAt,
           lastSeenAt,
         });

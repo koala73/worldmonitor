@@ -161,15 +161,42 @@ describe("Clerk webhook user.created / user.updated sync", () => {
       userId: "user_email_update_1",
       email: "first@example.com",
       emailVerified: true,
+      eventTimestampMs: createdAt,
       eventType: "user.updated",
     });
     expect(unchangedRes).toEqual({ ok: true, action: "unchanged" });
 
+    // Newer observation repeating the stored email advances emailSeenAt so an
+    // earlier delayed A->B event cannot revert the A->B->A round-trip.
+    const t2 = Date.now() - 5_000;
+    const t1 = Date.now() - 10_000;
+    const repeatNewer = await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "user_email_update_1",
+      email: "first@example.com",
+      emailVerified: true,
+      eventTimestampMs: t2,
+      eventType: "user.updated",
+    });
+    expect(repeatNewer).toEqual({ ok: true, action: "patched" });
+    expect((await rowFor(t, "user_email_update_1"))?.emailSeenAt).toBe(t2);
+
+    const delayedMiddle = await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "user_email_update_1",
+      email: "stale-middle@example.com",
+      emailVerified: true,
+      eventTimestampMs: t1,
+      eventType: "user.updated",
+    });
+    expect(delayedMiddle).toEqual({ ok: true, action: "unchanged" });
+    expect((await rowFor(t, "user_email_update_1"))?.email).toBe("first@example.com");
+
     const res = await postClerkEvent(t, {
       type: "user.updated",
+      timestamp: Date.now(),
       data: {
         id: "user_email_update_1",
         created_at: createdAt,
+        updated_at: Date.now(),
         primary_email_address_id: "em_2",
         email_addresses: [
           { id: "em_2", email_address: "second@example.com", verification: { status: "verified" } },
@@ -254,7 +281,8 @@ describe("Clerk webhook user.created / user.updated sync", () => {
     const afterUpdate = await rowFor(t, "user_out_of_order_1");
     expect(afterUpdate?.termsVersion).toBeUndefined();
 
-    // 2. user.created arrives second (same email, verified) -> completes Terms + verified enrollment
+    // 2. user.created arrives second (older timestamp tCreated < tUpdated) ->
+    // completes Terms + enrollment while failing closed on stale verification.
     const createdRes = await postClerkEvent(t, {
       type: "user.created",
       timestamp: tCreated,
@@ -281,7 +309,49 @@ describe("Clerk webhook user.created / user.updated sync", () => {
         .first(),
     );
     expect(enrollment).not.toBeNull();
-    expect(enrollment?.verifiedEmail).toBe("ordered@example.com");
+    expect(enrollment?.verifiedEmail).toBeUndefined();
+  });
+
+  test("row without emailSeenAt still reconciles email even when lastSeenAt is newer, and pre-TERMS_VERSION user.created omits Terms", async () => {
+    const t = convexTest(schema, modules);
+    const tOld = Date.UTC(2026, 3, 10, 0, 0, 0);
+    const tEmailChange = Date.now() - 30_000;
+    const tBrowserNoEmail = Date.now() - 5_000;
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_no_email_seen_at",
+        email: "legacy@example.com",
+        normalizedEmail: "legacy@example.com",
+        firstSeenAt: tOld,
+        lastSeenAt: tBrowserNoEmail,
+      });
+    });
+
+    const res = await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "user_no_email_seen_at",
+      email: "updated@example.com",
+      emailVerified: true,
+      eventTimestampMs: tEmailChange,
+      eventType: "user.updated",
+    });
+    expect(res).toEqual({ ok: true, action: "patched" });
+    const updatedRow = await rowFor(t, "user_no_email_seen_at");
+    expect(updatedRow?.email).toBe("updated@example.com");
+    expect(updatedRow?.emailSeenAt).toBe(tEmailChange);
+
+    // Delayed user.created from before TERMS_VERSION effective date must not stamp newer TERMS_VERSION
+    await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "user_pre_terms_created",
+      email: "early@example.com",
+      emailVerified: true,
+      createdAt: tOld,
+      eventTimestampMs: tOld,
+      eventType: "user.created",
+    });
+    const earlyRow = await rowFor(t, "user_pre_terms_created");
+    expect(earlyRow?.termsVersion).toBeUndefined();
+    expect(earlyRow?.termsAcceptedAt).toBeUndefined();
   });
 
   test("user.updated for a pre-existing Clerk-only user inserts without fabricating Terms or lifecycle enrollment", async () => {
@@ -413,7 +483,7 @@ describe("users:backfillFromClerkBatch", () => {
     });
 
     const records = [
-      { userId: "user_new_1", email: "New1@Example.com", createdAt: apr2026, lastSignInAt: may2026 },
+      { userId: "user_new_1", email: "New1@Example.com", createdAt: apr2026, updatedAt: may2026, lastSignInAt: may2026 },
       { userId: "user_new_1", email: "New1@Example.com", createdAt: apr2026 }, // duplicate in batch
       { userId: "user_existing_full", email: "overwrite@example.com", createdAt: apr2026 },
       { userId: "user_missing_email", email: "Found@Example.com", createdAt: apr2026 },
@@ -447,6 +517,7 @@ describe("users:backfillFromClerkBatch", () => {
     expect(inserted?.normalizedEmail).toBe("new1@example.com");
     expect(inserted?.firstSeenAt).toBe(apr2026);
     expect(inserted?.lastSeenAt).toBe(may2026);
+    expect(inserted?.emailSeenAt).toBe(may2026);
     expect(inserted?.termsAcceptedAt).toBeUndefined();
     expect(inserted?.termsVersion).toBeUndefined();
 

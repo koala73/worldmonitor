@@ -227,6 +227,7 @@ describe('scripts/backfill-clerk-users.mjs helpers', () => {
     const rec = extractClerkBackfillRecord({
       id: 'user_123',
       created_at: 1775800000000,
+      updated_at: 1775900000000,
       last_sign_in_at: 1776000000000,
       primary_email_address_id: 'em_b',
       email_addresses: [
@@ -238,6 +239,7 @@ describe('scripts/backfill-clerk-users.mjs helpers', () => {
       userId: 'user_123',
       email: 'b@example.com',
       createdAt: 1775800000000,
+      updatedAt: 1775900000000,
       lastSignInAt: 1776000000000,
     });
   });
