@@ -133,6 +133,20 @@ describe('weather alert title', () => {
     );
   });
 
+  it('sentence-cases a title-case WMO event name but keeps acronyms', () => {
+    const snow = { source: 'swic', event: 'Snow and Ice red', headline: 'Snow and Ice red', severity: 'Extreme',
+      areaDesc: 'Backa', countryCode: 'RS', expires: '' };
+    assert.equal(policy.weatherAlertNotifyTitle(snow, NOW), 'Extreme snow and ice red warning: Backa, Serbia');
+    assert.equal(
+      policy.weatherAlertNotifyTitle({ ...snow, severity: '', event: 'Coastal Event', headline: 'Coastal Event' }, NOW),
+      'Coastal event warning: Backa, Serbia',
+    );
+    assert.equal(
+      policy.weatherAlertNotifyTitle({ ...snow, event: 'High UV Index', headline: 'High UV Index' }, NOW),
+      'Extreme high UV index warning: Backa, Serbia',
+    );
+  });
+
   it('rebuilds a literal "CAP Alert" title from the area and country', () => {
     const title = policy.weatherAlertNotifyTitle({
       source: 'swic', event: 'CAP Alert', headline: 'CAP Alert', severity: 'Severe',
