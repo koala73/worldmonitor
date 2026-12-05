@@ -414,6 +414,9 @@ export class DataLoaderManager implements AppModule {
 
   private boundMarketWatchlistHandler: (() => void) | null = null;
   private satellitePropagationCleanup: (() => void) | null = null;
+  private satelliteLoadGeneration = 0;
+  private activeSatelliteLoadGeneration: number | null = null;
+  private satelliteReloadPending = false;
   private dailyBriefGeneration = 0;
   private _stockAnalysisGeneration = 0;
   private readonly marketLoadGuard = new LatestRequestGuard();
@@ -1425,7 +1428,15 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'happy' && CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) tasks.push({ name: 'cyberThreats', task: () => runGuarded('cyberThreats', () => this.loadCyberThreats()) });
     if (IRAN_ATTACKS_ENABLED && SITE_VARIANT !== 'happy' && !isDesktopRuntime() && (this.ctx.mapLayers.iranAttacks || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture']))) tasks.push({ name: 'iranAttacks', task: () => runGuarded('iranAttacks', () => this.loadIranEvents()) });
     if (SITE_VARIANT !== 'happy' && (this.ctx.mapLayers.techEvents || SITE_VARIANT === 'tech')) tasks.push({ name: 'techEvents', task: () => runGuarded('techEvents', () => this.loadTechEvents()) });
-    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) tasks.push({ name: 'satellites', task: () => runGuarded('satellites', () => this.loadSatellites()) });
+    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) {
+      tasks.push({
+        name: 'satellites',
+        task: async () => {
+          await runGuarded('satellites', () => this.loadSatellites());
+          await this.drainPendingSatelliteReload();
+        },
+      });
+    }
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.webcams) tasks.push({ name: 'webcams', task: () => runGuarded('webcams', () => this.loadWebcams()) });
     if (SITE_VARIANT !== 'happy' && (shouldLoad('sanctions-pressure') || this.ctx.mapLayers.sanctions)) {
       tasks.push({ name: 'sanctions', task: () => runGuarded('sanctions', () => this.loadSanctionsPressure()) });
@@ -1499,7 +1510,21 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadDataForLayer(layer: keyof MapLayers): Promise<void> {
-    if (this.ctx.isDestroyed || this.ctx.inFlight.has(layer)) return;
+    if (this.ctx.isDestroyed) return;
+    if (this.ctx.inFlight.has(layer)) {
+      // If satellites was disabled mid-load and re-enabled before the canceled
+      // request released its in-flight lock, queue a replacement load instead
+      // of silently dropping the re-enable.
+      if (
+        layer === 'satellites'
+        && this.activeSatelliteLoadGeneration !== null
+        && this.activeSatelliteLoadGeneration !== this.satelliteLoadGeneration
+      ) {
+        this.satelliteReloadPending = true;
+      }
+      return;
+    }
+    if (layer === 'satellites') this.satelliteReloadPending = false;
     this.ctx.inFlight.add(layer);
     this.ctx.map?.setLayerLoading(layer, true);
     try {
@@ -1532,7 +1557,7 @@ export class DataLoaderManager implements AppModule {
           await this.loadCyberThreats();
           break;
         case 'ais':
-          await Promise.all([this.loadAisSignals(), this.loadUkmtoIncidents()]);
+          await Promise.allSettled([this.loadAisSignals(), this.loadUkmtoIncidents()]);
           break;
         case 'cables':
           await Promise.all([this.loadCableActivity(), this.loadCableHealth()]);
@@ -1562,7 +1587,9 @@ export class DataLoaderManager implements AppModule {
           break;
         case 'satellites': {
           await this.loadSatellites();
-          this.loadImageryFootprints();
+          if (!this.ctx.isDestroyed && this.ctx.mapLayers?.satellites !== false && !this.satelliteReloadPending) {
+            this.loadImageryFootprints();
+          }
           break;
         }
         case 'webcams':
@@ -1593,49 +1620,94 @@ export class DataLoaderManager implements AppModule {
           await this.loadReservoirLevels();
           break;
       }
+    } catch (error) {
+      console.error(`[App] Failed to load layer "${layer}":`, error);
     } finally {
       this.ctx.inFlight.delete(layer);
       this.ctx.map?.setLayerLoading(layer, false);
     }
+    if (layer === 'satellites') {
+      await this.drainPendingSatelliteReload();
+    }
+  }
+
+  private async drainPendingSatelliteReload(): Promise<void> {
+    if (!this.satelliteReloadPending) return;
+    this.satelliteReloadPending = false;
+    if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) return;
+    await this.loadDataForLayer('satellites');
   }
 
   async loadSatellites(): Promise<void> {
     this.stopSatellitePropagation();
-    const {
-      fetchSatelliteTLEs,
-      initSatRecs,
-      propagatePositions,
-      setTrackedSatelliteTles,
-      startPropagationLoop,
-    } = await import('@/services/satellites');
-    const data = await fetchSatelliteTLEs();
-    if (!data || data.length === 0) {
-      // Confirmed empty, expired, or unavailable without last-good data:
-      // clear the layer instead of leaving the previous orbits on the map.
-      this.cachedSatRecs = [];
-      setTrackedSatelliteTles([]);
-      this.ctx.map?.setSatellites([]);
-      return;
-    }
+    const generation = this.satelliteLoadGeneration;
+    this.activeSatelliteLoadGeneration = generation;
     try {
-      this.cachedSatRecs = await initSatRecs(data);
-      // The card's element-set lookup follows the records the layer draws, not the last fetch.
-      setTrackedSatelliteTles(data, this.cachedSatRecs);
-    } catch (err) {
-      console.error('[satellites] failed to initialize satellite propagation', err);
-      this.cachedSatRecs = [];
-      setTrackedSatelliteTles([]);
-      this.ctx.map?.setSatellites([]);
-      return;
+      let mod: typeof import('@/services/satellites');
+      try {
+        mod = await import('@/services/satellites');
+      } catch (err) {
+        console.error('[satellites] failed to load satellites module', err);
+        return;
+      }
+      const isSatelliteLoadStale = (): boolean => (
+        this.ctx.isDestroyed
+        || this.ctx.mapLayers?.satellites === false
+        || generation !== this.satelliteLoadGeneration
+      );
+      if (isSatelliteLoadStale()) return;
+      const {
+        fetchSatelliteTLEs,
+        initSatRecs,
+        propagatePositions,
+        setTrackedSatelliteTles,
+        startPropagationLoop,
+      } = mod;
+      const data = await fetchSatelliteTLEs();
+      if (isSatelliteLoadStale()) return;
+      if (!data || data.length === 0) {
+        // Confirmed empty, expired, or unavailable without last-good data:
+        // clear the layer instead of leaving the previous orbits on the map.
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
+        return;
+      }
+      try {
+        this.cachedSatRecs = await initSatRecs(data);
+        if (isSatelliteLoadStale()) {
+          this.cachedSatRecs = [];
+          return;
+        }
+        // The card's element-set lookup follows the records the layer draws, not the last fetch.
+        setTrackedSatelliteTles(data, this.cachedSatRecs);
+      } catch (err) {
+        console.error('[satellites] failed to initialize satellite propagation', err);
+        if (isSatelliteLoadStale()) return;
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
+        return;
+      }
+      const positions = propagatePositions(this.cachedSatRecs);
+      this.ctx.map?.setSatellites(positions);
+      this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
+        if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) {
+          this.stopSatellitePropagation();
+          return;
+        }
+        this.ctx.map?.setSatellites(pos);
+      }, 3000);
+    } finally {
+      if (this.activeSatelliteLoadGeneration === generation) {
+        this.activeSatelliteLoadGeneration = null;
+      }
     }
-    const positions = propagatePositions(this.cachedSatRecs);
-    this.ctx.map?.setSatellites(positions);
-    this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
-      this.ctx.map?.setSatellites(pos);
-    }, 3000);
   }
 
   private stopSatellitePropagation(): void {
+    this.satelliteLoadGeneration += 1;
+    this.satelliteReloadPending = false;
     this.satellitePropagationCleanup?.();
     this.satellitePropagationCleanup = null;
   }
@@ -2647,9 +2719,19 @@ export class DataLoaderManager implements AppModule {
 
       const locatedClusters = this.ctx.latestClusters
         .filter((c): c is typeof c & { lat: number; lon: number } => c.lat != null && c.lon != null);
-      const { assessCorroboration, evidenceFromCluster } = locatedClusters.length > 0
-        ? await import('@/utils/corroboration-flag')
-        : { assessCorroboration: null, evidenceFromCluster: null };
+      let assessCorroboration: typeof import('@/utils/corroboration-flag').assessCorroboration | null = null;
+      let evidenceFromCluster: typeof import('@/utils/corroboration-flag').evidenceFromCluster | null = null;
+      if (locatedClusters.length > 0) {
+        try {
+          const mod = await import('@/utils/corroboration-flag');
+          assessCorroboration = mod.assessCorroboration;
+          evidenceFromCluster = mod.evidenceFromCluster;
+        } catch (err) {
+          // Keep committed clusters, Insights, Threat Timeline, and map pins intact
+          // if the optional corroboration-flag chunk fails to load.
+          console.warn('[App] Corroboration flag chunk failed to load; plotting news pins without verdict:', err);
+        }
+      }
       if (!this.isCurrentNewsLoad(generation)) return;
       const geoLocated = locatedClusters.map(c => ({
         lat: c.lat,
@@ -2658,7 +2740,9 @@ export class DataLoaderManager implements AppModule {
         threatLevel: c.threat?.level ?? 'info',
         timestamp: c.lastUpdated,
         // #9213: the verdict the News panel shows for this cluster.
-        corroboration: assessCorroboration!(evidenceFromCluster!(c)),
+        ...(assessCorroboration && evidenceFromCluster
+          ? { corroboration: assessCorroboration(evidenceFromCluster(c)) }
+          : {}),
       }));
       if (geoLocated.length > 0 || landed) {
         this.ctx.map?.setNewsLocations(geoLocated);
@@ -5533,7 +5617,14 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadKindnessData(): Promise<void> {
-    const { fetchKindnessData } = await import('@/services/kindness-data');
+    let fetchKindnessData: typeof import('@/services/kindness-data').fetchKindnessData;
+    try {
+      ({ fetchKindnessData } = await import('@/services/kindness-data'));
+    } catch (err) {
+      console.warn('[App] Kindness data module failed to load:', err);
+      return;
+    }
+    if (this.ctx.isDestroyed || this.ctx.mapLayers?.kindness === false) return;
     const kindnessItems = fetchKindnessData(
       this.ctx.happyAllItems.map(item => ({
         title: item.title,
@@ -5555,11 +5646,15 @@ export class DataLoaderManager implements AppModule {
     this.callPanel('species', 'setData', species);
     this.ctx.map?.setSpeciesRecoveryZones(species);
     if (SITE_VARIANT === 'happy' && species.length > 0) {
-      const { checkMilestones } = await import('@/services/celebration');
-      checkMilestones({
-        speciesRecoveries: species.map(s => ({ name: s.commonName, status: s.recoveryStatus })),
-        newSpeciesCount: species.length,
-      });
+      try {
+        const { checkMilestones } = await import('@/services/celebration');
+        checkMilestones({
+          speciesRecoveries: species.map(s => ({ name: s.commonName, status: s.recoveryStatus })),
+          newSpeciesCount: species.length,
+        });
+      } catch {
+        // Celebration milestones are optional and must not fail species loading.
+      }
     }
   }
 
@@ -5568,10 +5663,14 @@ export class DataLoaderManager implements AppModule {
     const result = await fetchRenewableEnergyData();
     this.callPanel('renewable', 'setData', result);
     if (SITE_VARIANT === 'happy' && result.state === 'live' && result.data?.globalPercentage) {
-      const { checkMilestones } = await import('@/services/celebration');
-      checkMilestones({
-        renewablePercent: result.data.globalPercentage,
-      });
+      try {
+        const { checkMilestones } = await import('@/services/celebration');
+        checkMilestones({
+          renewablePercent: result.data.globalPercentage,
+        });
+      } catch {
+        // Celebration milestones are optional and must not abort EIA capacity loading.
+      }
     }
     try {
       const capacity = await fetchEnergyCapacity();

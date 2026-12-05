@@ -83,8 +83,12 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, onSubscriptionChange } from '@/services/billing';
-import { deriveBillingUxState, getBillingBannerVariant } from '@/services/billing-state';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
+import {
+  BILLING_BANNER_DISMISS_KEYS,
+  deriveBillingUxState,
+  getBillingBannerVariant,
+} from '@/services/billing-state';
 import {
   handleCheckoutReturn,
   resolveCheckoutReturnRouting,
@@ -543,6 +547,7 @@ export class PanelLayoutManager implements AppModule {
   private analystHudInitGeneration = 0;
   private analystHudOpenEpoch = 0;
   private analystHudReadyPromise: Promise<AnalystFloatingHud | null> | null = null;
+  private loadAnalystFloatingHud: (() => Promise<AnalystFloatingHud | null>) | null = null;
   private restoreInvestigationReveal: { sessionToken: number; restore: () => void } | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
   private boundRevealPanelHandler: ((e: Event) => void) | null = null;
@@ -902,7 +907,8 @@ export class PanelLayoutManager implements AppModule {
 
   /**
    * Open WM Analyst (chat-analyst) in place via the floating HUD window/sheet,
-   * falling back to scrolling the grid slot when the HUD is not mounted.
+   * awaiting or retrying the lazy HUD chunk when needed, and falling back to
+   * scrolling the grid slot when the HUD cannot mount.
    */
   private revealAnalystPanel(
     attemptsLeft = 12,
@@ -913,6 +919,26 @@ export class PanelLayoutManager implements AppModule {
       void this.analystFloatingHud.open({ surface, angle: 'open' });
       return;
     }
+    const hudLoader = this.analystHudReadyPromise
+      ?? (this.loadAnalystFloatingHud ? this.loadAnalystFloatingHud() : null);
+    if (hudLoader) {
+      const initGen = this.analystHudInitGeneration;
+      const openEpoch = this.analystHudOpenEpoch;
+      void hudLoader.then((hud) => {
+        if (this.ctx.isDestroyed || initGen !== this.analystHudInitGeneration || openEpoch !== this.analystHudOpenEpoch) return;
+        if (hud) {
+          void hud.open({ surface, angle: 'open' });
+          return;
+        }
+        this.scrollToAnalystGridSlot(attemptsLeft);
+      });
+      return;
+    }
+    this.scrollToAnalystGridSlot(attemptsLeft);
+  }
+
+  private scrollToAnalystGridSlot(attemptsLeft: number): void {
+    if (this.ctx.isDestroyed || typeof document === 'undefined') return;
     const key = 'chat-analyst';
     this.ctx.panels[key]?.show();
     const el = document.querySelector(`[data-panel="${key}"]`);
@@ -921,7 +947,7 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
     if (attemptsLeft <= 0) return;
-    window.setTimeout(() => this.revealAnalystPanel(attemptsLeft - 1, surface), 80);
+    window.setTimeout(() => this.scrollToAnalystGridSlot(attemptsLeft - 1), 80);
   }
 
   private async ensureAnalystPanelInstance(): Promise<AnalystPanelHandle | null> {
@@ -1085,6 +1111,7 @@ export class PanelLayoutManager implements AppModule {
       this.analystHudReadyPromise = loadPromise;
       return loadPromise;
     };
+    this.loadAnalystFloatingHud = loadHud;
 
     void loadHud();
 
@@ -1490,6 +1517,7 @@ export class PanelLayoutManager implements AppModule {
     this.analystHudInitGeneration += 1;
     this.analystHudOpenEpoch += 1;
     this.analystHudReadyPromise = null;
+    this.loadAnalystFloatingHud = null;
     this.analystMobileStripPlaceholder?.remove();
     this.analystMobileStripPlaceholder = null;
     this.analystFloatingHud?.destroy();
@@ -3883,7 +3911,19 @@ export class PanelLayoutManager implements AppModule {
       if (disposed || loading || realUnsub) return;
       const sub = getSubscription();
       const state = deriveBillingUxState(sub, getEntitlementState(), Date.now());
-      if (!getBillingBannerVariant(state, sub?.billingEmailBounced === true)) return;
+      if (!getBillingBannerVariant(state, sub?.billingEmailBounced === true)) {
+        // Mirror initPaymentFailureBanner(): clear session dismissal flags when
+        // billing is confirmed healthy so a future billing episode in this tab
+        // still shows. Wait until the subscription watch has settled so an early
+        // entitlement event on reload cannot wipe a dismissal before an on_hold
+        // or bounced-email subscription snapshot arrives.
+        if (isSubscriptionLoaded()) {
+          try {
+            for (const key of BILLING_BANNER_DISMISS_KEYS) sessionStorage.removeItem(key);
+          } catch { /* noop */ }
+        }
+        return;
+      }
       loading = true;
       void import('@/components/payment-failure-banner')
         .then(({ initPaymentFailureBanner }) => {
