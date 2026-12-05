@@ -37,10 +37,15 @@ vi.mock('@/services/desktop-runtime', async (importOriginal) => ({
   isDesktopRuntime: () => false,
 }));
 
+const authListeners = new Set<(state: AuthSession) => void>();
+
 vi.mock('@/services/auth-state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/auth-state')>()),
   getAuthState: () => session,
-  subscribeAuthState: () => () => {},
+  subscribeAuthState: (cb: (state: AuthSession) => void) => {
+    authListeners.add(cb);
+    return () => { authListeners.delete(cb); };
+  },
 }));
 
 // Entitled, and the entitlement snapshot has already resolved (non-null), so
@@ -151,6 +156,9 @@ const openBillingPortal = vi.hoisted(() => vi.fn(async (_win?: unknown) => ({ ou
 
 const showToast = vi.hoisted(() => vi.fn((_message: string) => {}));
 vi.mock('@/utils/toast', () => ({ showToast }));
+
+const openExternalUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
+vi.mock('@/services/external-navigation', () => ({ openExternalUrl }));
 
 const { UnifiedSettings } = await import('@/components/UnifiedSettings');
 
@@ -289,5 +297,123 @@ describe('UnifiedSettings Pro -> Pro Business upgrade', () => {
     expect(button).not.toBeNull();
     expect(button).not.toBe(original);
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe('UnifiedSettings corporate-domain Pro Business & team-seat nudge', () => {
+  afterEach(() => {
+    session.user = { id: 'A', name: 'Owner A', email: 'owner@example.com', role: 'pro' };
+    startProBusinessUpgrade.mockClear();
+    openExternalUrl.mockClear();
+  });
+
+  it.each(['pro_monthly', 'pro_monthly_mcp', 'pro_annual'])('renders the corporate callout for active %s on a corporate domain', async (planKey) => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription(planKey);
+    const html = await renderSettled();
+    expect(html).toContain('data-corporate-upgrade-nudge="acme-intel.com"');
+    expect(html).toContain('Using World Monitor at acme-intel.com?');
+    expect(html).toContain('Pro is a personal license for one user.');
+    expect(html).toContain(BUTTON);
+    expect(html).toContain('class="upgrade-corporate-team-link"');
+    expect(html).toContain('/pro#pricing');
+  });
+
+  it.each([
+    'analyst@gmail.com',
+    'analyst@proton.me',
+    'analyst@outlook.com',
+    'staff@worldmonitor.app',
+    'owner@example.com',
+  ])('keeps the plain upgrade button without corporate callout for %s', async (email) => {
+    session.user = { id: 'A', name: 'User', email, role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    const html = await renderSettled();
+    expect(html).toContain(BUTTON);
+    expect(html).not.toContain('upgrade-corporate-callout');
+  });
+
+  it('opens the in-place Pro Business upgrade flow when clicking the button inside the corporate callout', async () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const calloutBtn = internal.overlay.querySelector<HTMLButtonElement>('.upgrade-corporate-callout .upgrade-to-pro-business-btn');
+    expect(calloutBtn).not.toBeNull();
+    calloutBtn!.click();
+    await vi.waitFor(() => expect(startProBusinessUpgrade).toHaveBeenCalledTimes(1));
+    expect(startProBusinessUpgrade.mock.calls[0]?.[0]).toBe('pro_monthly');
+  });
+
+  it('hands the team-seats link to openExternalUrl on desktop', async () => {
+    settings.destroy();
+    settings = new UnifiedSettings({ ...config(), isDesktopApp: true });
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const link = internal.overlay.querySelector<HTMLAnchorElement>('.upgrade-corporate-team-link');
+    expect(link).not.toBeNull();
+    link!.click();
+    await vi.waitFor(() => expect(openExternalUrl).toHaveBeenCalledTimes(1));
+    expect(openExternalUrl.mock.calls[0]?.[0]).toMatch(/\/pro#pricing$/);
+  });
+
+  it('escapes HTML-significant characters in the corporate domain', async () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme"<img>.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    const html = await renderSettled();
+    expect(html).not.toContain('<img>');
+    expect(html).toContain('&lt;img&gt;');
+  });
+
+  it('redraws the corporate upgrade callout when the same signed-in user changes email while Account is open', () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('acme-intel.com');
+
+    // Same user id 'A', updated primary email to a different corporate domain.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@newcorp.io', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('newcorp.io');
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout-title')?.textContent).toBe('Using World Monitor at newcorp.io?');
+
+    // Same user id 'A', switched to a personal Gmail address -> callout removed.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@gmail.com', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')).toBeNull();
+    expect(internal.overlay.querySelector('.upgrade-to-pro-business-btn')).not.toBeNull();
+  });
+
+  it('preserves keyboard focus across same-user auth emissions (unchanged and changed email)', () => {
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@acme-intel.com', role: 'pro' };
+    subscriptionLoaded = true;
+    mockSubscription = proSubscription('pro_monthly');
+    settings.open('account');
+    const internal = settings as unknown as SettingsInternals;
+    const billingBtn = internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')!;
+    billingBtn.focus();
+    expect(document.activeElement).toBe(billingBtn);
+
+    // Unchanged email auth emission skips DOM replacement and keeps exact focused node.
+    for (const cb of authListeners) cb(session);
+    expect(internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')).toBe(billingBtn);
+    expect(document.activeElement).toBe(billingBtn);
+
+    // Changed email auth emission replaces the section and restores focus to Manage Billing.
+    session.user = { id: 'A', name: 'Analyst', email: 'analyst@newcorp.io', role: 'pro' };
+    for (const cb of authListeners) cb(session);
+    const updatedBtn = internal.overlay.querySelector<HTMLButtonElement>('.manage-billing-btn')!;
+    expect(updatedBtn).not.toBe(billingBtn);
+    expect(document.activeElement).toBe(updatedBtn);
+    expect(internal.overlay.querySelector('.upgrade-corporate-callout')?.getAttribute('data-corporate-upgrade-nudge')).toBe('newcorp.io');
   });
 });

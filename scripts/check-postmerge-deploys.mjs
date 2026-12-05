@@ -97,6 +97,7 @@ export const MONITORED_WORKFLOWS = Object.freeze([
       'shared/acquisition-source.ts',
       'shared/audience-profile.ts',
       'shared/email-frame.ts',
+      'shared/free-email-domains.ts',
       'shared/investigation-domain-core.js',
       'scripts/shared/investigation-domain-core.js',
       'shared/investigation-domain.ts',

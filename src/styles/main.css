@@ -28949,6 +28949,49 @@ body.map-width-resizing {
 .switch-to-yearly-btn:hover,
 .switch-to-api-starter-btn:hover { border-color: var(--text-dim); }
 
+/* Corporate-domain nudge inside Settings → Account for personal Pro owners. */
+.upgrade-corporate-callout {
+  margin: 4px 0 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.upgrade-corporate-callout-title {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.upgrade-corporate-callout-desc {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.upgrade-corporate-callout .upgrade-to-pro-business-btn {
+  margin-bottom: 8px;
+}
+
+.upgrade-corporate-callout-team {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.upgrade-corporate-team-link {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.upgrade-corporate-team-link:hover { opacity: 0.85; }
+
 /* Paused plan: updating the card is the only way back, so the button takes
    the card's attention tone (the same text-on-surface pairing as the plan
    name, which keeps contrast in every theme). */
