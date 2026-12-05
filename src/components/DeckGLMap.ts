@@ -718,8 +718,6 @@ export class DeckGLMap {
   private hotspots: HotspotWithBreaking[];
   private earthquakes: Earthquake[] = [];
   private weatherAlerts: WeatherAlert[] = [];
-  /** The alerts behind each drawn weather marker, keyed by the marker's alert (#11863). */
-  private weatherAlertGroups = new Map<WeatherAlert, WeatherAlert[]>();
   private canadaRoads: CanadaRoadRecord[] = [];
   private canadaAlerts: CanadaAlert[] = [];
   private outages: InternetOutage[] = [];
@@ -3974,21 +3972,19 @@ export class DeckGLMap {
     });
   }
 
-  private createWeatherLayer(alerts: WeatherAlert[]): ScatterplotLayer {
+  private createWeatherLayer(alerts: WeatherAlert[]): ScatterplotLayer<WeatherAlert[]> {
     // One marker per point, showing its most severe alert: stacked markers at a
-    // shared centroid left all but the top one unclickable (#11863).
-    const groups = groupWeatherAlertsByPoint(alerts);
-    this.weatherAlertGroups = new Map(groups.map((group) => [group[0]!, group]));
-
-    return new ScatterplotLayer({
+    // shared centroid left all but the top one unclickable (#11863). Each datum
+    // is the point's whole group, so a picked marker always carries its alerts.
+    return new ScatterplotLayer<WeatherAlert[]>({
       id: 'weather-layer',
-      data: groups.map((group) => group[0]!),
-      getPosition: (d) => d.centroid as [number, number], // centroid is [lon, lat]
+      data: groupWeatherAlertsByPoint(alerts),
+      getPosition: ([lead]) => lead!.centroid as [number, number], // centroid is [lon, lat]
       getRadius: 25000,
-      getFillColor: (d) => {
-        if (d.severity === 'Extreme') return [255, 0, 0, 200] as [number, number, number, number];
-        if (d.severity === 'Severe') return [255, 100, 0, 180] as [number, number, number, number];
-        if (d.severity === 'Moderate') return [255, 170, 0, 160] as [number, number, number, number];
+      getFillColor: ([lead]) => {
+        if (lead!.severity === 'Extreme') return [255, 0, 0, 200] as [number, number, number, number];
+        if (lead!.severity === 'Severe') return [255, 100, 0, 180] as [number, number, number, number];
+        if (lead!.severity === 'Moderate') return [255, 170, 0, 160] as [number, number, number, number];
         return COLORS.weather;
       },
       radiusMinPixels: 8,
@@ -5771,13 +5767,14 @@ export class DeckGLMap {
       case 'repair-ships-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.repairShip'))}</strong><br/>${text(repairShipStatusLabel(obj.status))}</div>` };
       case 'weather-layer': {
-        const areaDesc = typeof obj.areaDesc === 'string' ? obj.areaDesc : '';
+        const lead = obj[0];
+        const areaDesc = typeof lead.areaDesc === 'string' ? lead.areaDesc : '';
         const area = areaDesc ? `<br/><small>${text(areaDesc.slice(0, 50))}${areaDesc.length > 50 ? '...' : ''}</small>` : '';
-        const issuedBy = typeof obj.issuedBy === 'string' && obj.issuedBy ? `<br/>${text(obj.issuedBy)}` : '';
-        const marine = [obj.wind, obj.seaState, obj.visibility].filter((value) => typeof value === 'string' && value).join(' · ');
+        const issuedBy = typeof lead.issuedBy === 'string' && lead.issuedBy ? `<br/>${text(lead.issuedBy)}` : '';
+        const marine = [lead.wind, lead.seaState, lead.visibility].filter((value) => typeof value === 'string' && value).join(' · ');
         const marineLine = marine ? `<br/><small>${text(marine)}</small>` : '';
-        const sourceLine = obj.sourceUrl ? `<br/><small>${text(String(obj.sourceUrl))}</small>` : '';
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.event || t('components.deckgl.layers.weatherAlerts'))}</strong><br/>${text(popupSeverityLabel(obj.severity, { upper: false }))}${issuedBy}${area}${marineLine}${sourceLine}</div>` };
+        const sourceLine = lead.sourceUrl ? `<br/><small>${text(String(lead.sourceUrl))}</small>` : '';
+        return { html: `<div class="deckgl-tooltip"><strong>${text(lead.event || t('components.deckgl.layers.weatherAlerts'))}</strong><br/>${text(popupSeverityLabel(lead.severity, { upper: false }))}${issuedBy}${area}${marineLine}${sourceLine}</div>` };
       }
       case 'canada-roads-layer':
       case 'canada-roads-paths-layer': {
@@ -6194,7 +6191,7 @@ export class DeckGLMap {
     // For synthetic storm layers, unwrap the backing NaturalEvent
     let data = info.object?._event ?? info.object;
     if (layerId === 'weather-layer') {
-      ({ type: popupType, data } = weatherPopupContent(this.weatherAlertGroups.get(info.object) ?? [info.object]));
+      ({ type: popupType, data } = weatherPopupContent(info.object as WeatherAlert[]));
     }
     if (layerId === 'conflict-zones-layer' && info.object.properties) {
       // Find the full conflict zone data from config

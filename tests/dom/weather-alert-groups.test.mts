@@ -2,7 +2,7 @@
 // On 2026-12-05 the WMO SWIC feed placed 7 red Serbian snow-and-ice warnings
 // on one country centroid; the map drew 7 stacked markers and only the top
 // one could be clicked. The fixture mirrors that payload.
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapPopup, weatherPopupContent } from '@/components/MapPopup';
 import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
 import { initTestI18n } from './helpers/i18n.mts';
@@ -102,6 +102,28 @@ describe('weather popup for co-located alerts', () => {
   it('keeps a description that adds information', () => {
     popup.show({ type: 'weather', data: alert({ areaDesc: 'Backa', description: 'Up to 30 cm of snow and black ice.' }), x: 10, y: 10 });
     expect(document.querySelector('.popup-body > .popup-description')?.textContent).toBe('Up to 30 cm of snow and black ice.');
+  });
+});
+
+describe('deck.gl weather markers', () => {
+  // The committed layer must carry its own groups. A side lookup rebuilt by the
+  // next createWeatherLayer call drifts from the layer on screen when that
+  // rebuild is never committed (buildLayers throws, the catch keeps the old layer).
+  it('opens the whole group from a committed marker after a later, uncommitted rebuild', async () => {
+    const { DeckGLMap } = await import('@/components/DeckGLMap');
+    const show = vi.fn();
+    const map = Object.assign(Object.create(DeckGLMap.prototype), { popup: { show } });
+    const committed = map.createWeatherLayer(serbian);
+    map.createWeatherLayer(serbian.map((a) => ({ ...a }))); // refreshed feed, build then fails
+    map.handleClick({ layer: { id: 'weather-layer' }, object: committed.props.data[0], x: 10, y: 10 });
+    expect(show).toHaveBeenCalledOnce();
+    const shown = show.mock.calls[0]![0];
+    expect(shown.type).toBe('weatherGroup');
+    expect(shown.data.alerts.map((a: WeatherAlert) => a.areaDesc)).toEqual(REGIONS);
+    // The hover tooltip describes the marker's lead alert.
+    const tooltip = map.getTooltip({ layer: { id: 'weather-layer' }, object: committed.props.data[0] });
+    expect(tooltip.html).toContain('Snow and Ice red');
+    expect(tooltip.html).toContain('Backa');
   });
 });
 
