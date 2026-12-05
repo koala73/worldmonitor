@@ -146,6 +146,13 @@ import {
   EIA_OIL_TRANSIT_BASELINES,
   TRADE_ROUTES_OBSERVED_AT,
 } from './chokepoint-page-content.mjs';
+import {
+  chokepointHubFaqs,
+  chokepointHubItemProperties,
+  chokepointHubRow,
+  renderChokepointHubLiveSection,
+  renderChokepointHubSourceLine,
+} from './chokepoint-hub-live.mjs';
 import { EIA_OIL_TRANSIT_BASELINES_PATH, EIA_OIL_TRANSIT_REFERENCE_YEAR, EIA_OIL_TRANSIT_SOURCE } from './chokepoint-eia-baselines.mjs';
 import { buildMicrostateCoverageStoryContent } from './microstate-coverage-stories.mjs';
 import { buildUnrankedCountryInventory } from './unranked-country-inventory.mjs';
@@ -4445,27 +4452,6 @@ ${analysis.readingGuide ? `      <h2>How to use this evidence</h2>
   return html;
 }
 
-const CHOKEPOINT_HUB_STATUS_LABELS = new Set(['Green', 'Yellow', 'Red']);
-const CHOKEPOINT_HUB_CONGESTION_LABELS = new Set([
-  'Low',
-  'Normal',
-  'Elevated',
-  'High',
-  'Not reported',
-]);
-
-function publishedPulseLabel(value, allowed) {
-  if (typeof value !== 'string') return '';
-  const label = value.trim();
-  return allowed.has(label) ? label : '';
-}
-
-function chokepointHubStatusForScore(score) {
-  if (score < 20) return 'Green';
-  if (score < 50) return 'Yellow';
-  return 'Red';
-}
-
 export function buildChokepointHubRows(chokepoints, livePulse) {
   const registryIds = chokepoints.map((chokepoint) => chokepoint.id);
   const registryIdSet = new Set(registryIds);
@@ -4481,29 +4467,11 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
   }
   return chokepoints.map((chokepoint) => {
     const pulse = livePulse?.chokepoints?.[chokepoint.id];
-    const rawScore = pulse?.disruptionScore;
-    let score = Number.NaN;
-    if (typeof rawScore === 'number') {
-      score = rawScore;
-    } else if (typeof rawScore === 'string' && /^\d+(?:\.\d+)?$/.test(rawScore)) {
-      score = Number(rawScore);
-    }
-    const status = publishedPulseLabel(pulse?.status, CHOKEPOINT_HUB_STATUS_LABELS);
-    const aisSnapshotAvailable = pulse?.aisSnapshotAvailable === true;
-    const congestion = aisSnapshotAvailable
-      ? publishedPulseLabel(pulse?.congestion, CHOKEPOINT_HUB_CONGESTION_LABELS)
-      : 'Not reported';
     const asOf = String(pulse?.asOf || '').trim();
     const asOfMs = Date.parse(asOf);
     const capturedAtMs = livePulse?.capturedAtMs;
     if (
       !pulse
-      || !Number.isFinite(score)
-      || score < 0
-      || score > 100
-      || !status
-      || !congestion
-      || status !== chokepointHubStatusForScore(score)
       || !isCanonicalIsoInstant(asOf)
       || !Number.isFinite(capturedAtMs)
       || asOfMs < capturedAtMs - MAX_LIVE_SNAPSHOT_AGE_MS
@@ -4511,15 +4479,22 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
     ) {
       throw new Error(`Chokepoint hub pulse is invalid for ${chokepoint.id}`);
     }
-    return {
-      chokepoint,
-      region: CHOKEPOINT_CONTENT[chokepoint.id]?.region || 'Strategic maritime waterway',
-      score,
-      status,
-      congestion,
-      aisSnapshotAvailable,
-      asOf,
-    };
+    try {
+      return chokepointHubRow({
+        id: chokepoint.id,
+        slug: chokepoint.slug,
+        displayName: chokepoint.displayName,
+        region: CHOKEPOINT_CONTENT[chokepoint.id]?.region || 'Strategic maritime waterway',
+      }, {
+        score: pulse.disruptionScore,
+        status: pulse.status,
+        congestion: pulse.congestion,
+        aisSnapshotAvailable: pulse.aisSnapshotAvailable,
+        asOf,
+      });
+    } catch {
+      throw new Error(`Chokepoint hub pulse is invalid for ${chokepoint.id}`);
+    }
   });
 }
 
@@ -4530,19 +4505,6 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
     .map((row) => row.asOf)
     .sort((left, right) => Date.parse(left) - Date.parse(right))
     .at(-1);
-  const highestScore = Math.max(...chokepointHubRows.map((row) => row.score));
-  const mostDisruptedNames = chokepointHubRows
-    .filter((row) => row.score === highestScore)
-    .map((row) => row.chokepoint.displayName);
-  // State the coverage this snapshot actually has. The answer used to assert
-  // four scoring inputs flatly while the detail pages withheld three of them,
-  // so the hub contradicted the pages it indexes (#7530).
-  const congestionPublished = chokepointHubRows.filter((row) => row.aisSnapshotAvailable).length;
-  const congestionCoverageClause = congestionPublished === chokepointHubRows.length
-    ? `in this snapshot all ${chokepointHubRows.length} waterways publish an AIS congestion reading`
-    : congestionPublished === 0
-      ? `in this snapshot the AIS snapshot is unavailable, so none of the ${chokepointHubRows.length} waterways publish an AIS congestion reading`
-      : `in this snapshot ${congestionPublished} of ${chokepointHubRows.length} waterways publish an AIS congestion reading`;
   // The committed EIA series covers 7 of the 13 tracked waterways. Publish the
   // EIA row name alongside ours wherever the registry maps them differently
   // (Dover Strait draws on the Danish Straits row), so the substitution is
@@ -4551,20 +4513,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
     .map((row) => ({ row, eia: EIA_OIL_TRANSIT_BASELINES.byRegistryId[row.chokepoint.id] }))
     .filter(({ eia }) => eia)
     .sort((left, right) => right.eia.mbd - left.eia.mbd);
-  const hubFaqs = [
-    {
-      question: 'Which maritime chokepoints are most disrupted?',
-      answer: `The published ${formatStaticDateTime(updatedAt)} snapshot gives the highest disruption score to ${formatProseList(mostDisruptedNames)}, each at ${formatScore(highestScore, OBSERVED_EVIDENCE)}/100. The table covers all ${chokepointHubRows.length} tracked waterways and shows each source timestamp. A higher score means more current pressure, but the badge is a risk signal and does not declare unrestricted passage or operational closure.`,
-    },
-    {
-      question: 'How does World Monitor score chokepoint status?',
-      answer: `World Monitor scores each waterway 0-100 from ${formatProseList(CHOKEPOINT_SCORE_INPUTS.map((input) => input.label))}. ${formatProseList(CHOKEPOINT_SCORE_CONTEXT_ONLY)} are published as context rather than score inputs. Each source controls only its own values, so unavailable evidence is withheld rather than published as a measured zero or a calm reading — ${congestionCoverageClause}. The methodology documents the inputs and score bands.`,
-    },
-    {
-      question: 'Why do some chokepoint pages show fewer metrics than others?',
-      answer: 'A metric appears only when the source behind it reported for that snapshot. Navigational warnings, AIS disruptions and AIS congestion each depend on their own feed. The latest daily transit count, its 7-day average and the week-over-week movement are IMF PortWatch figures and are withheld together when PortWatch has no history for the waterway; the year-earlier comparison is omitted when no baseline was stored. Unavailable values can appear as an em dash or be hidden, depending on the metric, so a sparse page means missing evidence, not a calm waterway. Published revisions to these rules are in the corrections log.',
-    },
-  ];
+  const hubFaqs = chokepointHubFaqs(chokepointHubRows);
   const datasetId = `${absoluteUrl(baseUrl, path)}#status-dataset`;
   const itemListId = `${absoluteUrl(baseUrl, path)}#status-list`;
   const itemListElement = chokepointHubRows.map((row, index) => {
@@ -4578,13 +4527,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
         '@type': 'Place',
         name: row.chokepoint.displayName,
         url,
-        additionalProperty: [
-          { '@type': 'PropertyValue', name: 'Disruption score', value: row.score, minValue: 0, maxValue: 100 },
-          { '@type': 'PropertyValue', name: 'Status', value: row.status },
-          ...(row.aisSnapshotAvailable
-            ? [{ '@type': 'PropertyValue', name: 'AIS congestion', value: row.congestion }]
-            : []),
-        ],
+        additionalProperty: chokepointHubItemProperties(row),
       },
     };
   });
@@ -4593,15 +4536,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
       <p class="lede">${escapeHtml(description)}</p>
       <p>For the step-by-step monitoring procedure, see <a href="/use-cases/monitor-supply-chain-disruptions/">Monitor supply chain disruptions</a>.</p>
       <p>${hubDashboardCta('chokepoints', baseUrl)}</p>
-${hubFaqs.map((faq) => `      <h2 data-chokepoint-hub-faq>${escapeHtml(faq.question)}</h2>
-      <p>${escapeHtml(faq.answer)}</p>`).join('\n')}
-      <div class="table-scroll"><table data-chokepoint-status>
-        <caption>Published chokepoint status snapshot updated ${escapeHtml(formatStaticDateTime(updatedAt))}</caption>
-        <thead><tr><th scope="col">Chokepoint</th><th scope="col">Region</th><th scope="col">Disruption score</th><th scope="col">Status</th><th scope="col">AIS congestion</th><th scope="col">Updated</th></tr></thead>
-        <tbody>
-${chokepointHubRows.map((row) => `          <tr><td><a href="/chokepoints/${row.chokepoint.slug}/">${escapeHtml(row.chokepoint.displayName)}</a></td><td data-hub-region>${escapeHtml(row.region)}</td><td><data data-hub-score value="${escapeHtml(row.score)}">${escapeHtml(formatScore(row.score, OBSERVED_EVIDENCE))}</data></td><td data-hub-status>${escapeHtml(row.status)}</td><td data-hub-congestion>${escapeHtml(row.congestion)}</td><td><time data-hub-updated datetime="${escapeHtml(row.asOf)}">${escapeHtml(formatStaticDateTime(row.asOf))}</time></td></tr>`).join('\n')}
-        </tbody>
-      </table></div>
+${renderChokepointHubLiveSection(chokepointHubRows)}
       <h2>How much oil moves through each waterway</h2>
       <p>Disruption scores describe current pressure, not importance. The committed ${escapeHtml(String(EIA_OIL_TRANSIT_BASELINES.referenceYear))} ${escapeHtml(EIA_OIL_TRANSIT_BASELINES.source)} series gives a volume baseline for ${oilTransitRows.length} of the ${chokepointHubRows.length} tracked waterways, which is what separates a high score on a marginal strait from a high score on a corridor that moves a fifth of seaborne oil. Where our name and the EIA row differ, both are shown — the Dover Strait page draws on the EIA Danish Straits row.</p>
       <div class="table-scroll"><table data-chokepoint-oil-transit>
@@ -4635,7 +4570,7 @@ ${chokepointHubRows.map((row) => {
       <p>The ${chokepointHubRows.length} waterways come from a committed registry, not from whatever is in the news. Each has a detail page carrying the same four-source status block, the modelled corridors that route through it, and its alternatives when it is unavailable. A waterway enters the registry because traffic there has no cheap substitute — the test is substitutability, not incident count — so the list changes rarely and changes are recorded in the corrections log.</p>
       <h2>What these pages are not</h2>
       <p>They are not a navigation product and not an open/closed declaration. A score is a triage signal built from the sources named above; it does not authorise or discourage a transit, and it carries no view on the legality or safety of any particular voyage. Daily transit counts are IMF PortWatch figures from satellite AIS, published with a lag of several days, not a port authority figure, and the oil volumes above are a ${escapeHtml(String(EIA_OIL_TRANSIT_BASELINES.referenceYear))} annual-average baseline rather than current throughput.</p>
-      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)} ${CHOKEPOINT_REGISTRY_PATH}">Sources: World Monitor weekly pulse snapshot and World Monitor chokepoint registry. Published ${escapeHtml(prettyDate(livePulse.capturedAt))}. Methodology: <a href="/docs/methodology/chokepoints">chokepoint disruption scoring</a>. Published revisions: <a href="/docs/corrections">corrections log</a>.</p>`;
+${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTRY_PATH, publishedLabel: prettyDate(livePulse.capturedAt) })}`;
   return pageDocument({
     baseUrl,
     path,

@@ -848,7 +848,17 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     const full = await call('get_chokepoint_status', { chokepoint: 'hormuz' });
     const envelope = JSON.parse(full.body.result.content[0].text);
     assert.equal(envelope.stale, true, 'the bundle verdict is unchanged');
-    assert.equal(envelope.cached_at, iso(ago(210 * 24 * 60)));
+    // The reference tables (April baselines, weekly ref) do not set the age;
+    // the oldest live key, the failed port-activity index, does.
+    assert.equal(envelope.cached_at, iso(ago(5719)));
+    // A dataset call dates only the sections it returns: the baselines alone
+    // carry their own April stamp, never a live one.
+    const datedFor = async (dataset) => JSON.parse((await call('get_chokepoint_status', { dataset })).body.result.content[0].text).cached_at;
+    assert.equal(await datedFor(['chokepoint-baselines']), iso(ago(210 * 24 * 60)));
+    assert.equal(await datedFor(['ref', 'chokepoint-baselines']), iso(ago(210 * 24 * 60)));
+    assert.equal(await datedFor(['ref']), iso(ago(2 * 24 * 60)));
+    assert.equal(await datedFor(['transit-summaries']), iso(ago(3)));
+    assert.equal(await datedFor(['transit-summaries', 'chokepoint-baselines']), iso(ago(3)));
 
     const { body } = await call('get_chokepoint_status', { chokepoint: 'hormuz', response_mode: 'spoken' });
     assert.equal(body.error, undefined, JSON.stringify(body.error ?? {}));

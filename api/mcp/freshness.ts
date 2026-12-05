@@ -4,6 +4,8 @@ import { buildContentFreshnessAssessment, getActiveContentFreshnessActivationWin
 // @ts-expect-error — JS module, no declaration file
 import { assessContentAge } from '../_content-age.js';
 
+const MAX_DATE_MS = 8.64e15;
+
 function parseFiniteRecordCount(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   if (typeof raw === 'string' && raw.trim() !== '') {
@@ -34,6 +36,7 @@ export function evaluateFreshness(
   let stale = false;
   let contentFreshnessPendingUntil: string | undefined;
   let oldestFetchedAt = Number.POSITIVE_INFINITY;
+  let oldestLiveFetchedAt = Number.POSITIVE_INFINITY;
   let hasAnyValidMeta = false;
   let hasAllValidMeta = true;
 
@@ -43,7 +46,8 @@ export function evaluateFreshness(
       ? Number((meta as { fetchedAt: unknown }).fetchedAt)
       : Number.NaN;
 
-    if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) {
+    // Beyond the Date range toISOString() throws; such a stamp is as unusable as a missing one.
+    if (!Number.isFinite(fetchedAt) || fetchedAt <= 0 || fetchedAt > MAX_DATE_MS) {
       hasAllValidMeta = false;
       stale = true;
       continue;
@@ -51,6 +55,7 @@ export function evaluateFreshness(
 
     hasAnyValidMeta = true;
     oldestFetchedAt = Math.min(oldestFetchedAt, fetchedAt);
+    if (check.referenceData !== true) oldestLiveFetchedAt = Math.min(oldestLiveFetchedAt, fetchedAt);
     stale ||= (now - fetchedAt) / 60_000 > check.maxStaleMin;
     // A failed refresh stamps a fresh fetchedAt while the last good payload
     // stays served. api/health.js readSeedMeta reads status 'error' as
@@ -115,7 +120,9 @@ export function evaluateFreshness(
   }
 
   return {
-    cached_at: hasAnyValidMeta && hasAllValidMeta ? new Date(oldestFetchedAt).toISOString() : null,
+    cached_at: hasAnyValidMeta && hasAllValidMeta
+      ? new Date(Number.isFinite(oldestLiveFetchedAt) ? oldestLiveFetchedAt : oldestFetchedAt).toISOString()
+      : null,
     stale,
     ...(contentFreshnessPendingUntil === undefined ? {} : { contentFreshnessPendingUntil }),
   };
