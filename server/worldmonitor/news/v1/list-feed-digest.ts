@@ -3271,14 +3271,24 @@ export function alertPoolItems(
       return;
     }
     const { originPublisher, publisherName, credibilitySource } = resolveItemOrigin(item);
+    // When a direct feed label (e.g. `BBC Africa`, `Reuters Asia`) is not an
+    // exact key in SOURCE_TIERS but resolves to a curated publisher family tier,
+    // pass that tier key to the relay as `originPublisher` while keeping the
+    // feed label as `publisherName` so alerts score on the family tier and still
+    // display the feed name.
+    const familyTierKey = !originPublisher && !Object.prototype.hasOwnProperty.call(SOURCE_TIERS, item.source)
+      ? declaredSourceTierKey(credibilitySource) ?? ''
+      : '';
+    const relayOriginPublisher = originPublisher || familyTierKey;
+    const relayPublisherName = originPublisher ? publisherName : familyTierKey ? item.source : '';
     const corroborationCount = item.corroborationCount ?? 1;
-    const priority = alertPoolPriority(credibilitySource, originPublisher || item.source, corroborationCount);
+    const priority = alertPoolPriority(credibilitySource, relayOriginPublisher || item.source, corroborationCount);
     const existing = byTitle.get(item.title);
     if (!existing) {
       byTitle.set(item.title, {
         item,
-        originPublisher,
-        publisherName,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
         corroborationCount,
         priority,
         slotPriority: priority,
@@ -3297,8 +3307,8 @@ export function alertPoolItems(
     if (candidateWins) {
       byTitle.set(item.title, {
         item,
-        originPublisher,
-        publisherName,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
         corroborationCount: mergedCorroboration,
         priority,
         slotPriority,

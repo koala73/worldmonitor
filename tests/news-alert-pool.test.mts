@@ -320,12 +320,27 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
     [fresherOverflow, bbcAfricaOverflow],
   );
   assert.deepEqual(
-    merged.map(i => [i.title, i.source, i.corroborationCount]),
+    merged.map(i => [i.title, i.source, i.originPublisher, i.publisherName, i.corroborationCount]),
     [
-      [sharedTitle, 'Reuters Asia', 4],
-      // BBC Africa inherits BBC family Tier 2 ahead of unlisted Arab News (Tier 4).
-      ['Regional ceasefire talks collapse', 'BBC Africa', 1],
-      ['Unlisted outlet report', 'Arab News', 1],
+      [sharedTitle, 'Reuters Asia', 'Reuters', 'Reuters Asia', 4],
+      // BBC Africa inherits BBC family Tier 2 ahead of unlisted Arab News (Tier 4),
+      // and passes its resolved tier key to the relay while preserving the feed label.
+      ['Regional ceasefire talks collapse', 'BBC Africa', 'BBC Middle East', 'BBC Africa', 1],
+      ['Unlisted outlet report', 'Arab News', undefined, undefined, 1],
     ],
   );
+  // Verify the relay candidate builder scores BBC Africa on the Tier-2 key and displays `BBC Africa`.
+  const relayCandidates = buildClassifyCandidateMap(
+    { categories: {} },
+    [],
+    'full',
+    now,
+    6 * 3_600_000,
+    undefined,
+    merged,
+  );
+  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.source, 'BBC Middle East');
+  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.sourceLabel, 'BBC Africa');
+  assert.equal(relayCandidates.get(sharedTitle)?.source, 'Reuters');
+  assert.equal(relayCandidates.get(sharedTitle)?.sourceLabel, 'Reuters Asia');
 });
