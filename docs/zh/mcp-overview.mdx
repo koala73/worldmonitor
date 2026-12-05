@@ -601,7 +601,7 @@ curl -s https://worldmonitor.app/mcp \
 }
 ```
 
-对于缓存工具，JSON payload 包含 `cached_at`（最旧贡献数据点的 ISO 时间戳）和 `stale`（布尔值 —— 当任意贡献 seed 超出其 per-key 新鲜度预算时为 `true`），以便模型可对新鲜度进行推理。
+对于缓存工具，JSON payload 包含 `cached_at`（最旧贡献数据点的 ISO 时间戳；长周期参考表（如年度基准注册表）计入 `stale`，仅在只读取参考表时才决定该时间戳）和 `stale`（布尔值 —— 当任意贡献 seed 超出其 per-key 新鲜度预算时为 `true`），以便模型可对新鲜度进行推理。
 
 以下字段仅在相关时出现：
 
