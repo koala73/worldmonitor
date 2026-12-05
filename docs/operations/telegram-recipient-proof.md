@@ -16,6 +16,30 @@ in notification settings and follow the bot pairing link. A successful callback
 replaces the old destination with the update's chat ID. It preserves existing
 alert-rule channel choices; users can enable Telegram on their rules if needed.
 
+## Webhook registration
+
+Two-step pairing (#9113) requires **both** `message` (for `/start <token>`, which stages the chat and sends the inline **Confirm** button) and `callback_query` (for the **Confirm** tap, which claims the token and binds the chat). If `allowed_updates` omits `callback_query`, Telegram delivers `/start` and shows **Confirm**, then drops every **Confirm** tap silently (#11832).
+
+Always pass both `allowed_updates` and `secret_token` when registering or updating the webhook — calling `setWebhook` without `secret_token` clears the secret header on Telegram's side, causing `/api/telegram-pair-callback` to fail closed and reject all updates:
+
+```bash
+TELEGRAM_BOT_TOKEN="$(npx convex env get TELEGRAM_BOT_TOKEN)"
+TELEGRAM_WEBHOOK_SECRET="$(npx convex env get TELEGRAM_WEBHOOK_SECRET)"
+
+curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -nc \
+    --arg url "${CONVEX_SITE_URL}/api/telegram-pair-callback" \
+    --arg secret "${TELEGRAM_WEBHOOK_SECRET}" \
+    '{url: $url, secret_token: $secret, allowed_updates: ["message", "callback_query"]}')"
+```
+
+Verify with `getWebhookInfo` that `url` matches `${CONVEX_SITE_URL}/api/telegram-pair-callback` and `allowed_updates` contains both `"message"` and `"callback_query"`:
+
+```bash
+curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq .
+```
+
 ## Deployment and acceptance
 
 Deploy Convex first, then the notification relay and digest worker. The Convex
