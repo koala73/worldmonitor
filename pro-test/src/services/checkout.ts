@@ -33,6 +33,7 @@ import {
 import {
   AUTH_UNAVAILABLE_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
+  AUTH_BLOCKED_HINT,
   classifyAuthUnavailableThrown,
   classifyCheckoutUnavailableHttpStatus,
   classifyCheckoutUnavailableThrown,
@@ -430,7 +431,7 @@ async function startCheckoutInner(
         fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk', errorNameForFingerprint(err)],
       });
     }
-    showCheckoutErrorToast('Sign-in could not load. Please try again.');
+    showCheckoutErrorToast(`Sign-in could not load. ${AUTH_BLOCKED_HINT}`);
     return false;
   }
 

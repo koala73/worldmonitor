@@ -140,7 +140,7 @@ for (const [name, options] of [
     assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
     const alert = document.querySelector('[role="alert"]');
     assert.ok(alert, 'failed checkout must not silently return to the pricing page');
-    assert.match(alert.textContent ?? '', /try again|retry/i);
+    assert.match(alert.textContent ?? '', /try again|retry|try another browser/i);
     assert.equal(f.phases.at(-1)?.kind, 'idle');
     assert.deepEqual(f.navigations, []);
   });
@@ -154,10 +154,15 @@ it('tells the buyer to allow site data, without paging Sentry, when the browser 
   assert.equal(f.phases.at(-1)?.kind, 'idle');
 });
 
-it('keeps the retry toast and the Sentry report for any other auth load failure', async () => {
+it('names the likely blocker and a support route, and keeps the Sentry report, for any other auth load failure', async () => {
   const f = await fixture({ clerkError: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
-  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Sign-in could not load. Please try again.');
+  // A blocked clerk.worldmonitor.app fails every retry, so "try again" alone
+  // stranded the buyer (Sentry WORLDMONITOR-1HV / -1HW, 2026-12-04).
+  assert.equal(
+    document.querySelector('[role="alert"]')?.textContent,
+    'Sign-in could not load. An ad blocker, privacy extension or VPN may be blocking clerk.worldmonitor.app. Allow it or try another browser. Still stuck? Email support@worldmonitor.app.',
+  );
   assert.equal(f.captures.length, 1);
   assert.deepEqual(f.captures[0]?.[1], {
     tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },

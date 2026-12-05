@@ -67,6 +67,7 @@ import {
   resolveProEndpointFallbackUrl,
 } from '../../shared/checkout-api-origin';
 import {
+  AUTH_BLOCKED_HINT,
   classifyAuthUnavailableThrown,
   isChineseInAppBrowserUserAgent,
 } from '../../shared/checkout-unavailable-telemetry';
@@ -191,7 +192,7 @@ function openSignIn(): void {
     showCheckoutErrorToast(
       clerkLoaded
         ? 'Sign-in could not open. Please try again.'
-        : 'Sign-in could not load. Please try again.',
+        : `Sign-in could not load. ${AUTH_BLOCKED_HINT}`,
     );
   });
 }

@@ -35,6 +35,7 @@ import {
 } from '../../shared/clerk-sign-up-escape';
 import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import {
+  AUTH_BLOCKED_HINT,
   AUTH_UNAVAILABLE_DOM_EVENT,
   classifyAuthUnavailableThrown,
   isAuthUnavailableAction,
@@ -574,7 +575,7 @@ export interface ClerkSurfaceFailureEffects {
 
 const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   notify: (message) => {
-    if (typeof document !== 'undefined') showToast(message, 6000);
+    if (typeof document !== 'undefined') showToast(message, 10_000);
   },
   capture: captureClerkSurfaceFailure,
   log: (message, err) => console.error(message, err),
@@ -594,7 +595,7 @@ export function reportClerkSurfaceFailure(
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
   effects.capture(action, err, reason);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  effects.notify(`${what} could not open. Check your connection and try again.`);
+  effects.notify(`${what} could not open. ${AUTH_BLOCKED_HINT}`);
 }
 
 function scheduleNextFrame(cb: () => void): void {
