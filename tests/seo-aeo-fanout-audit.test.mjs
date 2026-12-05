@@ -285,16 +285,27 @@ describe('seo-aeo-fanout-audit', () => {
     assert.equal(normalizeUrl('https://example.com/api/v1/foo_'), 'https://example.com/api/v1/foo_');
     assert.equal(normalizeUrl('https://example.com/api/v1/foo*'), 'https://example.com/api/v1/foo*');
     // Inline Markdown extraction strips paired closing emphasis/code delimiters
-    // while preserving valid URL suffixes inside Markdown link destinations.
+    // (including across introductory text) while preserving valid URL suffixes inside link destinations
+    // and unpaired tokens like bullet lists or intraword underscores.
     assert.deepEqual(
       extractInlineUrls(
-        'Use **`https://acleddata.com/api/acled/`** or **https://example.com/a**, ~~https://example.com/b~~, and [API](https://example.com/api/v1/foo_).',
+        [
+          'Use **`https://acleddata.com/api/acled/`** or **https://example.com/a**, ~~https://example.com/b~~, and [API](https://example.com/api/v1/foo_).',
+          '*Source: https://example.com/report*.',
+          '_Ref: https://example.com/notes_.',
+          '* Bullet: https://example.com/api/v1/foo*',
+          'foo_bar https://example.com/api/v1/bar_',
+        ].join('\n'),
       ),
       [
         'https://acleddata.com/api/acled/',
         'https://example.com/a',
         'https://example.com/b',
         'https://example.com/api/v1/foo_',
+        'https://example.com/report',
+        'https://example.com/notes',
+        'https://example.com/api/v1/foo*',
+        'https://example.com/api/v1/bar_',
       ],
     );
     // Structured citation + Markdown link to the same trailing-underscore URL deduplicate cleanly.

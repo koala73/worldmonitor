@@ -260,6 +260,22 @@ export function normalizeUrl(rawUrl) {
   }
 }
 
+function findUnclosedSingleDelimiter(lineBefore, char) {
+  const escaped = escapeRegExp(char);
+  // Mask runs of 2+ identical delimiters with spaces of the same length so indices match `lineBefore`.
+  const masked = lineBefore.replace(new RegExp(`${escaped}{2,}`, 'g'), (m) => ' '.repeat(m.length));
+  if (masked.endsWith(char)) return masked.length - 1;
+  const openRe = char === '_'
+    ? /(?:^|[^a-zA-Z0-9_])_(?=[^\s_])/g
+    : new RegExp(`(?:^|[^${escaped}])${escaped}(?=[^\\s${escaped}])`, 'g');
+  const closeRe = char === '_'
+    ? /[^\s_]_(?=$|[^a-zA-Z0-9_])/g
+    : new RegExp(`[^\\s${escaped}]${escaped}(?=$|[^${escaped}])`, 'g');
+  return [...masked.matchAll(openRe)].length > [...masked.matchAll(closeRe)].length
+    ? masked.lastIndexOf(char)
+    : -1;
+}
+
 export function extractInlineUrls(text) {
   if (typeof text !== 'string' || !text) return [];
   const urls = [];
@@ -284,11 +300,14 @@ export function extractInlineUrls(text) {
         }
         if (peeled) continue;
         for (const delim of ['*', '_', '~']) {
-          if (lineBefore.endsWith(delim) && raw.endsWith(delim)) {
-            lineBefore = lineBefore.slice(0, -delim.length);
-            raw = raw.slice(0, -delim.length);
-            peeled = true;
-            break;
+          if (raw.endsWith(delim)) {
+            const openIdx = findUnclosedSingleDelimiter(lineBefore, delim);
+            if (openIdx !== -1) {
+              lineBefore = lineBefore.slice(0, openIdx) + lineBefore.slice(openIdx + 1);
+              raw = raw.slice(0, -1);
+              peeled = true;
+              break;
+            }
           }
         }
       }
