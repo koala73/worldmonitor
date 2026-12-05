@@ -44,7 +44,7 @@ Not affiliated with World Monitor: world-monitor.com, worldmonitorintel.com and 
 
 ## Official profiles
 
-- [YouTube channel](https://www.youtube.com/channel/UCqMywHwOgtoP2y0kNPesyNQ): World Monitor's official channel (channel ID UCqMywHwOgtoP2y0kNPesyNQ); the same identity the Organization `sameAs` list declares.
+- [YouTube channel](https://www.youtube.com/channel/UCFkcVZUxkVkUOVl2gGmV11g): World Monitor's official channel (channel ID UCFkcVZUxkVkUOVl2gGmV11g); the same identity the Organization `sameAs` list declares.
 
 ## When to Use World Monitor (Agent Guidance)
 
