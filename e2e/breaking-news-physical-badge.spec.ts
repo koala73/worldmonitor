@@ -191,7 +191,7 @@ test.describe('breaking-news physical corroboration badges (#11766)', () => {
     });
     await dispatchBreakingAlert(page, {
       id: 'e2e-quiet',
-      headline: 'Thermal pass quiet over refinery yard',
+      headline: 'Thermal pass quiet over refinery yard fire',
       source: 'BBC World',
       threatLevel: 'high',
       lat: 26.56,
@@ -287,7 +287,7 @@ test.describe('breaking-news physical corroboration badges (#11766)', () => {
     });
     await dispatchBreakingAlert(page, {
       id: 'e2e-light-media-only',
-      headline: 'Unverified report near northern airfield radar',
+      headline: 'Runway closure report near northern airfield radar',
       source: 'Al Jazeera',
       threatLevel: 'critical',
       physicalLookup: true,
@@ -346,7 +346,7 @@ test.describe('breaking-news physical corroboration badges (#11766)', () => {
     });
     await dispatchBreakingAlert(page, {
       id: 'e2e-mobile-quiet',
-      headline: 'Thermal pass quiet over refinery yard',
+      headline: 'Thermal pass quiet over refinery yard fire',
       source: 'BBC World',
       threatLevel: 'high',
       lat: 26.56,

@@ -8,9 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 import {
   CLAIM_CATEGORIES,
+  CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY,
   DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE,
   PRIMARY_MODALITIES_BY_CATEGORY,
   assessPhysicalCorroboration,
+  classifyClaimCategory,
   isValidSpacetime,
   normalizeObservation,
   replayPhysicalIncidents,
@@ -104,8 +106,8 @@ describe('PhysicalCorroboration state transitions and rule precedence', () => {
       [makeObs('thermal', 'quiet')],
       null,
       {
-        claim: 'Industrial storage fire reported',
-        claimCategory: 'fire_industrial',
+        claim: 'Airstrike reported near industrial site',
+        claimCategory: 'kinetic_strike',
         resolvedSpacetime: makeSpacetime(),
       },
     );
@@ -616,16 +618,16 @@ describe('Frozen incident replay integration and invariant enforcement', () => {
 
   it('triggers the invariant violation guard when a buggy evaluator returns observed-quiet with incomplete primary coverage', () => {
     const baseResult = assessPhysicalCorroboration(
-      [makeObs('thermal', 'quiet'), makeObs('orbital', 'quiet')],
+      [makeObs('thermal', 'quiet'), makeObs('orbital', 'quiet'), makeObs('seismic', 'quiet')],
       null,
-      { claim: 'Incomplete coverage bug', claimCategory: 'fire_industrial', resolvedSpacetime: makeSpacetime() },
+      { claim: 'Incomplete coverage bug', claimCategory: 'kinetic_strike', resolvedSpacetime: makeSpacetime() },
     );
     const summary = replayPhysicalIncidents(
       [
         {
           id: 'buggy-partial-to-quiet',
           claim: 'Incomplete coverage bug',
-          claimCategory: 'fire_industrial',
+          claimCategory: 'kinetic_strike',
           resolvedSpacetime: makeSpacetime(),
           observations: [makeObs('thermal', 'quiet')],
           expectedState: 'observed-quiet',
@@ -696,6 +698,76 @@ describe('Frozen incident replay integration and invariant enforcement', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Hardened classification and category corroboration gates', () => {
+  it('classifies seismic_event cleanly and rejects non-kinetic strikes, cyberattacks, bare attack/hit, and idiomatic fire claims', () => {
+    assert.equal(classifyClaimCategory('M6.2 earthquake hits central Taiwan'), 'seismic_event');
+    assert.equal(classifyClaimCategory('Magnitude 5.8 tremor felt near Athens'), 'seismic_event');
+    assert.equal(classifyClaimCategory('Dockworkers labor strike halts operations'), 'general');
+    assert.equal(classifyClaimCategory('Prisoners begin hunger strike over conditions'), 'general');
+    assert.equal(classifyClaimCategory('Transit workers go on strike in Berlin'), 'general');
+    assert.equal(classifyClaimCategory('Cyberattack disrupts municipal web portal'), 'general');
+    assert.equal(classifyClaimCategory('Bare attack criticized in parliamentary speech'), 'general');
+    assert.equal(classifyClaimCategory('Heatwave hits southern coast'), 'general');
+    assert.equal(classifyClaimCategory('Troops under fire agree to fragile ceasefire'), 'general');
+    assert.equal(classifyClaimCategory('Firmware vM1.0 release notes published'), 'general');
+
+    assert.equal(classifyClaimCategory('Missile strike hits fuel depot near Bandar Abbas'), 'kinetic_strike');
+    assert.equal(classifyClaimCategory('Refinery fire reported at Abadan'), 'fire_industrial');
+    assert.equal(classifyClaimCategory('Oil tanker attacked near Bab el-Mandeb'), 'maritime_incident');
+    assert.equal(classifyClaimCategory('NOTAM airspace closure closes Beirut airport runway'), 'airspace_closure');
+    assert.equal(classifyClaimCategory('Major internet outage across Tehran'), 'infra_outage');
+  });
+
+  it('ignores corroboration from ineligible modalities without returning corroborated', () => {
+    assert.deepEqual(CORROBORATION_ELIGIBLE_MODALITIES_BY_CATEGORY.infra_outage, ['outage']);
+    const outageRes = assessPhysicalCorroboration(
+      [makeObs('outage', 'quiet'), makeObs('seismic', 'corroborated')],
+      null,
+      {
+        claim: 'Nationwide internet outage in Iran',
+        claimCategory: 'infra_outage',
+        resolvedSpacetime: makeSpacetime(),
+      },
+    );
+    assert.equal(outageRes.state, 'observed-quiet');
+    assert.deepEqual(outageRes.corroboratedModalities, []);
+    assert.ok(outageRes.trace.rulesEvaluated.includes('rule:ineligible_corroboration_ignored'));
+
+    const kineticOutageRes = assessPhysicalCorroboration(
+      [
+        makeObs('orbital', 'quiet'),
+        makeObs('thermal', 'quiet'),
+        makeObs('seismic', 'quiet'),
+        makeObs('outage', 'corroborated'),
+      ],
+      null,
+      {
+        claim: 'Missile strike near Tehran',
+        claimCategory: 'kinetic_strike',
+        resolvedSpacetime: makeSpacetime(),
+      },
+    );
+    assert.equal(kineticOutageRes.state, 'observed-quiet');
+    assert.deepEqual(kineticOutageRes.corroboratedModalities, []);
+    assert.ok(kineticOutageRes.trace.rulesEvaluated.includes('rule:ineligible_corroboration_ignored'));
+  });
+
+  it('returns unavailable before missing-primary when all queried observations are unavailable', () => {
+    const res = assessPhysicalCorroboration(
+      [makeObs('thermal', 'unavailable')],
+      null,
+      {
+        claim: 'NOTAM closes airport runway',
+        claimCategory: 'airspace_closure',
+        resolvedSpacetime: makeSpacetime(),
+        hasTextOrMediaEvidence: false,
+      },
+    );
+    assert.equal(res.state, 'unavailable');
+    assert.equal(res.degraded, true);
   });
 });
 

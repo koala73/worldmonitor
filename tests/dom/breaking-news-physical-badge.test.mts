@@ -23,6 +23,7 @@ import {
   buildVerifyClaimHref,
   clearBreakingPhysicalVerdictCache,
   describePhysicalBadge,
+  isPhysicalEnrichmentEligible,
   type PhysicalBadgeVerdict,
 } from '@/services/physical-verdict-badge';
 import type { NewsItem } from '@/types';
@@ -364,5 +365,76 @@ describe('breaking-news physical corroboration badges (#11766)', () => {
     } finally {
       document.removeEventListener('wm:breaking-news', listener);
     }
+  });
+
+  it('rejects general non-physical alerts and quantizes claimedAtMs into 5-minute buckets for cache sharing', async () => {
+    expect(
+      isPhysicalEnrichmentEligible({
+        headline: 'Transit workers labor strike enters fifth day',
+        lat: 48.85,
+        lon: 2.35,
+      }),
+    ).toBe(false);
+    expect(
+      isPhysicalEnrichmentEligible({
+        headline: 'Cyberattack hits municipal billing portal',
+        physicalLookup: true,
+      }),
+    ).toBe(false);
+    expect(
+      isPhysicalEnrichmentEligible({
+        headline: 'Refinery fire reported near Bandar Abbas',
+        lat: 27.18,
+        lon: 56.27,
+      }),
+    ).toBe(true);
+
+    banner = new BreakingNewsBanner();
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          physicalState: 'observed-quiet',
+          observations: [{ modality: 'thermal', state: 'quiet' }],
+          mediaOrigins: [],
+          verdictTrace: { finalState: 'observed-quiet' },
+          degraded: false,
+          caveat: 'clean',
+          generatedAtMs: Date.now(),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const bucketBase = Date.UTC(2026, 10, 10, 12, 0, 0);
+    emitAlert({
+      id: 'bucket-1',
+      headline: 'Refinery fire near Abadan',
+      lat: 30.35,
+      lon: 48.28,
+      timestamp: new Date(bucketBase + 15_000),
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-alert-id="bucket-1"] .physical-corroboration-badge')?.textContent,
+      ).toBe('Observed Quiet');
+    });
+
+    emitAlert({
+      id: 'bucket-2',
+      headline: 'Refinery fire near Abadan',
+      lat: 30.35,
+      lon: 48.28,
+      timestamp: new Date(bucketBase + 120_000),
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-alert-id="bucket-2"] .physical-corroboration-badge')?.textContent,
+      ).toBe('Observed Quiet');
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const reqInit = fetchMock.mock.calls[0]?.[1] as { body?: string } | undefined;
+    const reqBody = JSON.parse(String(reqInit?.body ?? '{}')) as { claimedAtMs?: number };
+    expect(reqBody.claimedAtMs).toBe(bucketBase);
   });
 });

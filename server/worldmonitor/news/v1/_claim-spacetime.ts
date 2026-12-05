@@ -15,10 +15,13 @@ import {
   type PlaceMatch,
 } from '../../../../src/generated/server/worldmonitor/infrastructure/v1/service_server';
 import {
+  classifyClaimCategory,
   DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE,
   type ClaimCategory,
   type ResolvedSpacetime,
 } from '../../../../shared/physical-corroboration';
+
+export { classifyClaimCategory };
 import { composeWatchedSites, type WatchedSite } from '../../../../shared/watched-sites';
 import { CHOKEPOINT_REGISTRY } from '../../../../src/config/chokepoint-registry';
 import { MONITORED_AIRPORTS } from '../../../../src/config/airports';
@@ -64,9 +67,21 @@ const GENERIC_PLACE_STOPWORDS = new Set([
   'tanker', 'vessel', 'ship', 'shipping', 'airport', 'airspace', 'flights', 'notam', 'port',
 ]);
 
+interface CompiledPhrase {
+  readonly length: number;
+  readonly regex: RegExp;
+}
+
+interface IataMatchers {
+  readonly upperRegex: RegExp;
+  readonly explicitRegex: RegExp;
+  readonly qualifiedRegex: RegExp | null;
+}
+
 interface CatalogEntry {
   readonly label: string;
   readonly aliases: readonly string[];
+  readonly aliasMatchers: readonly CompiledPhrase[];
   readonly lat: number;
   readonly lon: number;
   readonly countryCode: string | null;
@@ -74,7 +89,9 @@ interface CatalogEntry {
   readonly surface: 'land' | 'maritime' | 'water';
   readonly watchedSiteId: string | null;
   readonly iata: string | null;
+  readonly iataMatchers: IataMatchers | null;
   readonly icao: string | null;
+  readonly icaoRegex: RegExp | null;
 }
 
 export interface SpacetimeResolution {
@@ -89,6 +106,8 @@ export interface SpacetimeResolution {
   readonly targetAirportIcao?: string | null;
   readonly targetAirportConflict?: boolean;
   readonly isCountryScoped?: boolean;
+  readonly claimedMagnitude?: number | null;
+  readonly isPowerGridClaim?: boolean;
   readonly abstentionReason: string | null;
 }
 
@@ -115,27 +134,24 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/** Deterministic physical claim category classification ordered from specific to general. */
-export function classifyClaimCategory(claim: string): ClaimCategory {
-  if (
-    /\b(airspace|notam|airport|runway|ground stop|flight|flights|tarmac|airfield)\b/i.test(claim) &&
-    /\b(notam|ground stop|tfr|closed|closure|closes|closing|grounded|halted|suspended|diverted|restricted|restriction|shutdown|blocked|delays?|delayed|cancelled|canceled|disrupted|disruption)\b/i.test(claim)
-  ) {
-    return 'airspace_closure';
-  }
-  if (/\b(tanker|vessel|ship|shipping|ukmto|maritime|strait|hormuz|bab el-?mandeb|suez|malacca|bosporus|bosphorus|harbour|harbor|cargo|frigate|navy|red sea)\b/i.test(claim)) {
-    return 'maritime_incident';
-  }
-  if (/\b(internet|outage|blackout|telecom|fiber|fibre|submarine cable|undersea cable|bgp|connectivity|power outage|grid failure)\b/i.test(claim)) {
-    return 'infra_outage';
-  }
-  if (/\b(strike|strikes|airstrike|airstrikes|missile|missiles|drone|drones|bombing|bombed|shelling|artillery|explosion|blast|attack|hit)\b/i.test(claim)) {
-    return 'kinetic_strike';
-  }
-  if (/\b(wildfire|blaze|fire|arson|burning|conflagration|factory fire)\b/i.test(claim)) {
-    return 'fire_industrial';
-  }
-  return 'general';
+export function extractClaimedMagnitude(claim: string, category: ClaimCategory): number | null {
+  const explicitMag =
+    /\bmagnitude\s+(\d+(?:\.\d+)?)\b/i.exec(claim) ??
+    /\b(\d+(?:\.\d+)?)\s*-?\s*magnitude\b/i.exec(claim);
+  const shortMag = category === 'seismic_event' ? /\bM\s?(\d(?:\.\d+)?)\b/i.exec(claim) : null;
+  const raw = explicitMag?.[1] ?? shortMag?.[1];
+  if (!raw) return null;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 10 ? parsed : null;
+}
+
+export function detectPowerGridClaim(claim: string): boolean {
+  const hasPowerTerms =
+    /\b(power\s+outage|power\s+grid|grid\s+failure|grid\s+outage|blackout|blackouts|electrical\s+grid|substation)\b/i.test(
+      claim,
+    );
+  if (!hasPowerTerms) return false;
+  return !/\b(internet|bgp|telecom|telecommunications|fiber|fibre|cable|connectivity)\b/i.test(claim);
 }
 
 export function defaultRadiusKm(category: ClaimCategory): number {
@@ -146,6 +162,7 @@ export function defaultRadiusKm(category: ClaimCategory): number {
     case 'maritime_incident':
       return 75;
     case 'airspace_closure':
+    case 'seismic_event':
       return 100;
     case 'infra_outage':
       return 150;
@@ -179,12 +196,6 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function containsWholePhrase(haystack: string, phrase: string): boolean {
-  if (!haystack || phrase.length < 4) return false;
-  const re = new RegExp(`(?:^|\\s)${escapeRegExp(phrase)}(?:$|\\s)`);
-  return re.test(haystack);
-}
-
 let memoizedDefaultSites: readonly WatchedSite[] | null = null;
 function defaultWatchedSites(): readonly WatchedSite[] {
   if (!memoizedDefaultSites) {
@@ -193,15 +204,64 @@ function defaultWatchedSites(): readonly WatchedSite[] {
   return memoizedDefaultSites;
 }
 
+const EXCLUDED_CATALOG_WATCHED_SITE_IDS = new Set([
+  'hotspot:sahel',
+  'hotspot:horn_africa',
+  'hotspot:pak_afghan',
+  'hotspot:haiti',
+  'hotspot:mexico',
+  'hotspot:dc',
+  'hotspot:wall_street',
+  'hotspot:silicon_valley',
+  'reservoir:caspian',
+]);
+
+function shouldExcludeWatchedSiteFromCatalog(site: WatchedSite): boolean {
+  if (EXCLUDED_CATALOG_WATCHED_SITE_IDS.has(site.id)) return true;
+  if (site.origins.length > 0 && site.origins.every((origin) => origin.list === 'conflict-zone')) {
+    return true;
+  }
+  if (site.origins.length === 0 && site.id.startsWith('conflict-zone:')) {
+    return true;
+  }
+  return false;
+}
+
+function compilePhrase(phrase: string): CompiledPhrase {
+  return {
+    length: phrase.length,
+    regex: new RegExp(`(?:^|\\s)${escapeRegExp(phrase)}(?:$|\\s)`),
+  };
+}
+
+function compileIataMatchers(iata: string): IataMatchers {
+  const escaped = escapeRegExp(iata);
+  return {
+    upperRegex: new RegExp(`\\b${escaped}\\b`),
+    explicitRegex: new RegExp(
+      `\\b(?:closes|closed|closing|shuts|shut|shutting|halts|halted|halting|suspends|suspended|suspending|grounds|grounded|grounding|at|for)\\s+${escaped}\\s+(?:airport|runway|runways|airfield|tarmac|terminal|notam|notams|ground\\s+stop)\\b|\\b(?:(?:airport|airfield|terminal|runway|runways|tarmac|notam|notams|ground\\s+stop)\\s+(?:at|for)|notam\\s+(?:closes|closed|closing))\\s+${escaped}\\b`,
+      'i',
+    ),
+    qualifiedRegex: AMBIGUOUS_LOWERCASE_IATA.has(iata.toLowerCase())
+      ? null
+      : new RegExp(
+          `\\b${escaped}\\s+(?:airport|runway|runways|airspace|airfield|tarmac|terminal|notam|notams|hub|ground\\s+stop)\\b|\\b(?:airport|airfield|terminal|runway|runways)\\s+${escaped}\\b`,
+          'i',
+        ),
+  };
+}
+
 function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
   const entries: CatalogEntry[] = [];
 
   for (const site of watchedSites) {
+    if (shouldExcludeWatchedSiteFromCatalog(site)) continue;
     const rawNames = [site.name, site.name.replace(/\([^)]*\)/g, '').trim()];
     const aliases = [...new Set(rawNames.map(normalizeMatchText).filter((name) => name.length >= 4))];
     entries.push({
       label: site.name,
       aliases,
+      aliasMatchers: aliases.map(compilePhrase),
       lat: site.lat,
       lon: site.lon,
       countryCode: site.countryCode,
@@ -209,7 +269,9 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       surface: site.surface,
       watchedSiteId: site.id,
       iata: null,
+      iataMatchers: null,
       icao: null,
+      icaoRegex: null,
     });
   }
 
@@ -219,6 +281,7 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
     entries.push({
       label: cp.displayName,
       aliases,
+      aliasMatchers: aliases.map(compilePhrase),
       lat: cp.lat,
       lon: cp.lon,
       countryCode: null,
@@ -226,16 +289,19 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       surface: 'maritime',
       watchedSiteId: null,
       iata: null,
+      iataMatchers: null,
       icao: null,
+      icaoRegex: null,
     });
   }
 
   for (const airport of MONITORED_AIRPORTS) {
-    const rawNames = [airport.name, `${airport.city} airport`, airport.city];
+    const rawNames = [airport.name, `${airport.city} airport`];
     const aliases = [...new Set(rawNames.map(normalizeMatchText).filter((name) => name.length >= 4))];
     entries.push({
       label: `${airport.name} (${airport.iata})`,
       aliases,
+      aliasMatchers: aliases.map(compilePhrase),
       lat: airport.lat,
       lon: airport.lon,
       countryCode: null,
@@ -243,7 +309,9 @@ function buildCatalog(watchedSites: readonly WatchedSite[]): CatalogEntry[] {
       surface: 'land',
       watchedSiteId: null,
       iata: airport.iata,
+      iataMatchers: compileIataMatchers(airport.iata),
       icao: airport.icao,
+      icaoRegex: new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i'),
     });
   }
 
@@ -315,44 +383,46 @@ function hasAviationContext(claim: string, category: ClaimCategory): boolean {
   );
 }
 
-function matchesAirportIata(claim: string, iata: string, aviationContext: boolean): boolean {
+function matchesCompiledIata(claim: string, matchers: IataMatchers, aviationContext: boolean): boolean {
   if (!aviationContext) return false;
-  const escaped = escapeRegExp(iata);
-  if (new RegExp(`\\b${escaped}\\b`).test(claim)) return true;
-  const explicitCodeConstruction =
-    new RegExp(
-      `\\b(?:closes|closed|closing|shuts|shut|shutting|halts|halted|halting|suspends|suspended|suspending|grounds|grounded|grounding|at|for)\\s+${escaped}\\s+(?:airport|runway|runways|airfield|tarmac|terminal|notam|notams|ground\\s+stop)\\b`,
-      'i',
-    ).test(claim) ||
-    new RegExp(
-      `\\b(?:(?:airport|airfield|terminal|runway|runways|tarmac|notam|notams|ground\\s+stop)\\s+(?:at|for)|notam\\s+(?:closes|closed|closing))\\s+${escaped}\\b`,
-      'i',
-    ).test(claim);
-  if (explicitCodeConstruction) return true;
-  if (AMBIGUOUS_LOWERCASE_IATA.has(iata.toLowerCase())) return false;
-  return (
-    new RegExp(
-      `\\b${escaped}\\s+(?:airport|runway|runways|airspace|airfield|tarmac|terminal|notam|notams|hub|ground\\s+stop)\\b`,
-      'i',
-    ).test(claim) ||
-    new RegExp(
-      `\\b(?:airport|airfield|terminal|runway|runways)\\s+${escaped}\\b`,
-      'i',
-    ).test(claim)
-  );
+  if (matchers.upperRegex.test(claim)) return true;
+  if (matchers.explicitRegex.test(claim)) return true;
+  if (!matchers.qualifiedRegex) return false;
+  return matchers.qualifiedRegex.test(claim);
 }
+
+interface CompiledAirport {
+  readonly airport: (typeof MONITORED_AIRPORTS)[number];
+  readonly nameMatcher: CompiledPhrase | null;
+  readonly cityAirportMatcher: CompiledPhrase | null;
+  readonly iataMatchers: IataMatchers;
+  readonly icaoRegex: RegExp;
+}
+
+const COMPILED_AIRPORTS: readonly CompiledAirport[] = MONITORED_AIRPORTS.map((airport) => {
+  const normalizedName = normalizeMatchText(airport.name);
+  const normalizedCityAirport = airport.city.trim()
+    ? normalizeMatchText(`${airport.city} airport`)
+    : '';
+  return {
+    airport,
+    nameMatcher: normalizedName.length >= 4 ? compilePhrase(normalizedName) : null,
+    cityAirportMatcher: normalizedCityAirport.length >= 4 ? compilePhrase(normalizedCityAirport) : null,
+    iataMatchers: compileIataMatchers(airport.iata),
+    icaoRegex: new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i'),
+  };
+});
 
 function matchNamedAirports(claim: string, category: ClaimCategory): readonly (typeof MONITORED_AIRPORTS)[number][] {
   const normalizedClaim = normalizeMatchText(claim);
   const aviationContext = hasAviationContext(claim, category);
   const specificMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
-  for (const airport of MONITORED_AIRPORTS) {
-    const normalizedName = normalizeMatchText(airport.name);
-    const matchedName = normalizedName.length >= 4 && containsWholePhrase(normalizedClaim, normalizedName);
-    const matchedIata = matchesAirportIata(claim, airport.iata, aviationContext);
-    const matchedIcao = new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i').test(claim);
+  for (const compiled of COMPILED_AIRPORTS) {
+    const matchedName = compiled.nameMatcher?.regex.test(normalizedClaim) ?? false;
+    const matchedIata = matchesCompiledIata(claim, compiled.iataMatchers, aviationContext);
+    const matchedIcao = compiled.icaoRegex.test(claim);
     if (matchedName || matchedIata || matchedIcao) {
-      specificMatches.push(airport);
+      specificMatches.push(compiled.airport);
     }
   }
   if (specificMatches.length > 0) {
@@ -360,11 +430,9 @@ function matchNamedAirports(claim: string, category: ClaimCategory): readonly (t
   }
 
   const cityMatches: (typeof MONITORED_AIRPORTS)[number][] = [];
-  for (const airport of MONITORED_AIRPORTS) {
-    if (!airport.city.trim()) continue;
-    const cityAirportAlias = normalizeMatchText(`${airport.city} airport`);
-    if (cityAirportAlias.length >= 4 && containsWholePhrase(normalizedClaim, cityAirportAlias)) {
-      cityMatches.push(airport);
+  for (const compiled of COMPILED_AIRPORTS) {
+    if (compiled.cityAirportMatcher?.regex.test(normalizedClaim)) {
+      cityMatches.push(compiled.airport);
     }
   }
   return cityMatches;
@@ -377,19 +445,22 @@ function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: re
   const matches: CatalogMatch[] = [];
   for (const entry of catalog) {
     let bestLen = 0;
-    for (const alias of entry.aliases) {
-      if (containsWholePhrase(normalizedClaim, alias) && alias.length > bestLen) {
-        bestLen = alias.length;
+    for (const matcher of entry.aliasMatchers) {
+      if (matcher.regex.test(normalizedClaim) && matcher.length > bestLen) {
+        bestLen = matcher.length;
       }
     }
-    if (entry.iata && matchesAirportIata(claim, entry.iata, aviationContext)) {
+    if (
+      entry.iata &&
+      entry.iataMatchers &&
+      matchesCompiledIata(claim, entry.iataMatchers, aviationContext)
+    ) {
       if (bestLen < entry.iata.length) {
         bestLen = entry.iata.length;
       }
     }
-    if (entry.icao) {
-      const icaoMatch = new RegExp(`\\b${escapeRegExp(entry.icao)}\\b`, 'i').test(claim);
-      if (icaoMatch && bestLen < entry.icao.length) {
+    if (entry.icao && entry.icaoRegex?.test(claim)) {
+      if (bestLen < entry.icao.length) {
         bestLen = entry.icao.length;
       }
     }
@@ -528,6 +599,8 @@ export async function resolveClaimSpacetime(
   const radiusKm = defaultRadiusKm(claimCategory);
   const { windowStartMs, windowEndMs } = buildClaimWindow(input.claimedAtMs, nowMs);
   const watchedSites = deps.watchedSites ?? defaultWatchedSites();
+  const claimedMagnitude = extractClaimedMagnitude(input.claim, claimCategory);
+  const isPowerGridClaim = detectPowerGridClaim(input.claim);
 
   // Priority 1: Explicit valid coordinates supplied by caller.
   if (
@@ -565,7 +638,29 @@ export async function resolveClaimSpacetime(
       targetAirportIcao,
       targetAirportConflict,
       isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: null,
+    };
+  }
+
+  // Reject free-text claims without explicit coordinates that carry no physically observable phenomenon.
+  if (claimCategory === 'general') {
+    return {
+      resolvedSpacetime: null,
+      claimCategory,
+      placeLabel: '',
+      countryCode: null,
+      countryName: null,
+      surface: null,
+      nearbyWatchedSiteId: null,
+      targetAirportIata: null,
+      targetAirportIcao: null,
+      targetAirportConflict: false,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
+      abstentionReason: 'claim_not_physically_observable',
     };
   }
 
@@ -620,6 +715,8 @@ export async function resolveClaimSpacetime(
         targetAirportIcao,
         targetAirportConflict,
         isCountryScoped: false,
+        claimedMagnitude,
+        isPowerGridClaim,
         abstentionReason: null,
       };
     }
@@ -643,6 +740,8 @@ export async function resolveClaimSpacetime(
       targetAirportIata: null,
       targetAirportIcao: null,
       isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: 'ambiguous_multiple_locations',
     };
   }
@@ -658,6 +757,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: null,
       nearbyWatchedSiteId: null,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: 'location_unresolved',
     };
   }
@@ -672,6 +774,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: null,
       nearbyWatchedSiteId: null,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: abstentionReason ?? 'location_unresolved',
     };
   }
@@ -697,6 +802,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: null,
       nearbyWatchedSiteId: null,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: 'ambiguous_geocoder_candidates',
     };
   }
@@ -721,6 +829,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: null,
       nearbyWatchedSiteId: null,
+      isCountryScoped: false,
+      claimedMagnitude,
+      isPowerGridClaim,
       abstentionReason: 'coarse_region_below_pin_threshold',
     };
   }
@@ -754,6 +865,8 @@ export async function resolveClaimSpacetime(
     targetAirportIata: null,
     targetAirportIcao: null,
     isCountryScoped: Boolean(coarseAllowed && isCoarsePlace),
+    claimedMagnitude,
+    isPowerGridClaim,
     abstentionReason: null,
   };
 }

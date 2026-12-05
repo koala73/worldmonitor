@@ -198,7 +198,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
             possibleExplosion: true,
             source: 'FIRMS',
             kind: 'hotspot',
-            emergency: false,
+            emergency: true,
             agencyFireId: '',
             agencyCode: '',
             fireSize: 0,
@@ -206,12 +206,12 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         ],
       }),
       'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-      'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+      'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
     });
 
     const handlerMixed = await verifyClaimPhysicalWithDeps(
       ctx,
-      { claim: 'Refinery fire near coordinates', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
+      { claim: 'Missile strike near coordinates', lat: 26.56, lon: 56.25, claimedAtMs: T0, mediaUrls: [] },
       {
         nowMs: T0,
         readCache,
@@ -310,7 +310,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
           'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-          'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+          'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
           'orbital:point-passes:v1:25.00:55.00': hit({
             stale: false,
             archiveStatus: 'complete',
@@ -360,7 +360,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       spacetime,
       {
         resolvedSpacetime: spacetime,
-        claimCategory: 'fire_industrial',
+        claimCategory: 'kinetic_strike',
         placeLabel: 'Terminal',
         countryCode: null,
         countryName: null,
@@ -374,7 +374,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
           'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-          'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+          'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
           'orbital:point-passes:v1:26.56:56.25': hit({
             stale: false,
             archiveStatus: 'complete',
@@ -436,6 +436,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': hit({ alerts: [] }),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         loadNotams: async () => ({
           data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'TFR closure' }, coveredIcaos: ['KJFK'] },
@@ -463,6 +466,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': hit({ alerts: [] }),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         loadNotams: async () => ({
           data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
@@ -678,7 +684,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
             possibleExplosion: true,
             source: 'FIRMS',
             kind: 'hotspot',
-            emergency: false,
+            emergency: true,
             agencyFireId: '',
             agencyCode: '',
             fireSize: 0,
@@ -686,7 +692,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         ],
       }),
       'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-      'thermal:escalation:v1': hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
+      'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true }),
     });
 
     const response = await runVerifyClaimPhysical(
@@ -1005,7 +1011,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(parisObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_outside_monitored_regions');
@@ -1017,7 +1023,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(oldIranObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
@@ -1029,7 +1035,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 15_001 } }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(truncObs.find((o) => o.modality === 'thermal')?.reasonCode).toBe('thermal_detections_truncated');
@@ -1080,7 +1086,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(borderObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
@@ -1094,7 +1100,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(northEdgeObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
@@ -1129,7 +1135,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
           ],
         }),
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       });
     const partialPosReq = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
     const partialPosRes = await verifyClaimPhysicalWithDeps(
@@ -1335,20 +1341,20 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
           'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-          'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
         }),
       },
     );
     expect(unionObs.find((o) => o.modality === 'thermal')?.state).toBe('quiet');
 
-    // Live claim anchored at nowMs with snapshot fetched 30m earlier -> blind partial coverage
+    // Live claim anchored at nowMs with snapshot fetched 2h earlier -> blind partial coverage
     const liveLagObs = await queryPhysicalSensors(tehranRes.resolvedSpacetime, tehranRes, {
       nowMs: T0,
       anchorMs: T0,
       readCache: makeCacheReader({
-        'wildfire:fires:v1': hit({ fetchedAt: T0 - 30 * 60_000, fireDetections: [] }),
-        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 30 * 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'wildfire:fires:v1': hit({ fetchedAt: T0 - 2 * 3_600_000, fireDetections: [] }),
+        'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 2 * 3_600_000 }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(liveLagObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
@@ -1359,7 +1365,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       nowMs: T0,
       readCache: makeCacheReader({
         'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-        'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+        'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
       }),
     });
     expect(missingFirmsObs.find((o) => o.modality === 'thermal')?.state).toBe('blind');
@@ -1419,7 +1425,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     };
     const res = {
       resolvedSpacetime: st,
-      claimCategory: 'fire_industrial' as const,
+      claimCategory: 'kinetic_strike' as const,
       placeLabel: '',
       countryCode: null,
       countryName: null,
@@ -1533,6 +1539,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'Closed today' }, coveredIcaos: ['KJFK'] },
@@ -1553,6 +1562,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
@@ -1575,6 +1587,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
@@ -1594,6 +1609,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['EGLL'], restrictedIcaos: [], reasons: { EGLL: 'London closure' }, coveredIcaos: ['EGLL'] },
@@ -1609,6 +1627,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({ data: null, unavailable: true }),
     });
@@ -1630,6 +1651,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
           ],
         }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({ data: null, unavailable: true }),
     });
@@ -1656,6 +1679,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
             ],
           }),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         sensorDeps: {
           loadNotams: async () => ({ data: null, unavailable: true }),
@@ -1679,6 +1704,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
@@ -1698,6 +1726,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
@@ -1720,6 +1751,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['LTFM'], restrictedIcaos: [], reasons: { LTFM: 'IST closure' }, coveredIcaos: ['LTFM', 'LTFJ'] },
@@ -1756,6 +1790,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KJFK'], restrictedIcaos: [], reasons: { KJFK: 'JFK closure' }, coveredIcaos: ['KJFK', 'KEWR'] },
@@ -1776,6 +1813,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
@@ -1798,6 +1838,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['RJTT'], restrictedIcaos: [], reasons: { RJTT: 'Haneda closure' }, coveredIcaos: ['RJTT', 'RJAA'] },
@@ -1819,6 +1862,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: ['RJTT'], restrictedIcaos: [], reasons: { RJTT: 'Haneda closure' }, coveredIcaos: ['RJTT'] },
@@ -1846,6 +1892,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': errRead('faa redis timeout'),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         sensorDeps: {
           loadNotams: async () => ({
@@ -1869,6 +1917,8 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': errRead('faa redis timeout'),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         sensorDeps: {
           loadNotams: async () => ({
@@ -1894,6 +1944,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGLL'] },
@@ -1908,6 +1961,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
         'aviation:delays:intl:v3': hit({ alerts: [], coverage: [{ iata: 'LHR', status: 'normal', flightCount: 120 }] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
       }),
       loadNotams: async () => ({
         data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['EGLL'] },
@@ -1920,6 +1976,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
       nowMs: T0,
       readCache: makeCacheReader({
         'aviation:delays:faa:v1': hit({ alerts: [] }),
+        'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+        'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         'aviation:delays:intl:v3': hit({
           alerts: [
             {
@@ -1980,6 +2039,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         nowMs: T0,
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
           'aviation:delays:intl:v3': hit({
             alerts: [],
             coverage: [
@@ -2026,6 +2088,9 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         readCache: makeCacheReader({
           'aviation:delays:faa:v1': hit({ alerts: [] }),
           'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 60_000 }),
         }),
         loadNotams: async () => ({
           data: { closedIcaos: ['KEWR'], restrictedIcaos: [], reasons: { KEWR: 'Newark closure' }, coveredIcaos: ['KEWR'] },
@@ -2132,12 +2197,12 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     };
     const partialOutObs = await queryPhysicalSensors(
       partialOutSt,
-      { ...tehranOutageRes, resolvedSpacetime: partialOutSt },
+      { ...tehranOutageRes, resolvedSpacetime: partialOutSt, isCountryScoped: true },
       {
         nowMs: T0,
         readCache: makeCacheReader({
-          'infra:outages:v1': hit({ fetchedAt: T0 - 3_600_000, outages: [] }),
-          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 3_600_000 }),
+          'infra:outages:v1': hit({ fetchedAt: T0 - 30 * 60_000, outages: [] }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 30 * 60_000 }),
         }),
       },
     );
@@ -2149,7 +2214,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     const cleanSensors = makeCacheReader({
       'wildfire:fires:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [] }),
       'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000 }),
-      'thermal:escalation:v1': hit({ clusters: [], dataAvailable: true }),
+      'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
     });
     const cleanSensorDeps = {
       readCache: cleanSensors,
@@ -2177,7 +2242,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     );
     expect(noIndex.degraded).toBe(true);
     expect(noIndex.verdictTrace?.rulesEvaluated).toContain('rule:media_history_index_unavailable');
-    expect(noIndex.caveat).toContain('Historical media-reuse index is currently unavailable');
+    expect(noIndex.caveat).toContain('Historical media-reuse archive check is currently unavailable');
 
     const withIndex = await runVerifyClaimPhysical(
       {
@@ -2251,7 +2316,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(mixedErrorRead.mediaOrigins.some((o) => o.canonicalUrl === recycledUrl && o.recycledAcrossWindows)).toBe(true);
     expect(mixedErrorRead.degraded).toBe(true);
     expect(mixedErrorRead.verdictTrace?.rulesEvaluated).toContain('rule:media_history_index_unavailable');
-    expect(mixedErrorRead.caveat).toContain('Historical media-reuse index is currently unavailable');
+    expect(mixedErrorRead.caveat).toContain('Historical media-reuse archive check is currently unavailable');
   });
 
   it('keeps generated OpenAPI contract and success example aligned with PHYSICAL_VERDICT_CAVEAT and HTTPS media URL rules', () => {
@@ -2358,7 +2423,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
               possibleExplosion: true,
               source: 'FIRMS',
               kind: 'hotspot',
-              emergency: false,
+              emergency: true,
               agencyFireId: '',
               agencyCode: '',
               fireSize: 0,
@@ -2370,7 +2435,7 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
         return hit({ fetchedAt: T0 - 60_000 });
       }
       if (key === 'thermal:escalation:v1' && raw === true) {
-        return hit({ fetchedAt: '', observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true });
+        return hit({ fetchedAt: new Date(T0 - 60_000).toISOString(), observationWindowHours: 24, sourceVersion: 'v1', clusters: [], dataAvailable: true });
       }
       return { status: 'miss' as const };
     };
@@ -2584,5 +2649,539 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
     expect(expiredRes.degraded).toBe(true);
     expect(expiredRead).not.toHaveBeenCalled();
     expect(expiredWrite).not.toHaveBeenCalled();
+  });
+
+  it('hardens rolling live windows, thermal filtering/bootstrap/Canada errors, orbital >7d short-circuit, aviation freshness/severity, maritime water/security filters, outage grid/point scope, seismic depth/M4.5+ floor, general abstention, empty uploaders, and single-flight coalescing', async () => {
+    // 1. Live omitted-claimedAtMs reaches quiet with 20m-old snapshot, while explicit claimedAtMs > fetchedAt fails closed
+    const liveQuietRes = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 20 * 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 20 * 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 20 * 60_000).toISOString(), clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(liveQuietRes.physicalState).toBe('observed-quiet');
+
+    const futurePointRes = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 20 * 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 20 * 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 20 * 60_000).toISOString(), clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(futurePointRes.physicalState).toBe('sensors-blind');
+    expect(futurePointRes.observations[0]?.reasonCode).toBe('thermal_partial_window_coverage');
+
+    // 2. Thermal: bootstrap-first fast path skips canonical; fallback catches >500; filters prescribed/low-conf/low-FRP; Canada-only errorCode isolated; signal-aware truncation
+    const bootstrapHitSpy = vi.fn(async (key: string) => {
+      if (key === 'wildfire:fires-bootstrap:v1') {
+        return hit({
+          fetchedAt: T0 - 60_000,
+          fireDetections: [
+            {
+              id: 'boot-hit-1',
+              location: { latitude: 35.69, longitude: 51.39 },
+              frp: 40,
+              confidence: 'FIRE_CONFIDENCE_HIGH',
+              detectedAt: T0 - 300_000,
+              kind: 'active',
+              emergency: true,
+              possibleExplosion: false,
+              source: 'FIRMS',
+            },
+          ],
+          pagination: { totalCount: 1500 },
+        });
+      }
+      if (key === 'seed-meta:wildfire:fires-bootstrap') return hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' });
+      if (key === 'thermal:escalation:v1') return hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true });
+      return { status: 'miss' as const };
+    });
+    const bootRes = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, claimedAtMs: T0, mediaUrls: [] },
+      { nowMs: T0, readCache: bootstrapHitSpy },
+    );
+    expect(bootRes.physicalState).toBe('sensor-corroborated');
+    expect(bootstrapHitSpy.mock.calls.some(([k]) => k === 'wildfire:fires:v1')).toBe(false);
+
+    const canadaErrNonCanadaTarget = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: [
+              { id: 'prescribed-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 90, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, kind: 'prescribed', emergency: true },
+              { id: 'non-emerg-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 90, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: false },
+              { id: 'low-conf-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 90, confidence: 'FIRE_CONFIDENCE_LOW', detectedAt: T0 - 120_000, emergency: true },
+              { id: 'low-frp-1', location: { latitude: 35.69, longitude: 51.39 }, frp: 5, confidence: 'FIRE_CONFIDENCE_HIGH', detectedAt: T0 - 120_000, emergency: true },
+            ],
+            pagination: { totalCount: 4 },
+          }),
+          'seed-meta:wildfire:fires-bootstrap': hit({
+            fetchedAt: T0 - 60_000,
+            sourceState: 'degraded',
+            errorCode: 'BC_WILDFIRE_SOURCE_FAILED',
+          }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(canadaErrNonCanadaTarget.physicalState).toBe('observed-quiet');
+
+    const staleEscRes = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: new Date(T0 - 8 * 3_600_000).toISOString(), clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(staleEscRes.physicalState).toBe('unavailable');
+    expect(staleEscRes.observations[0]?.reasonCode).toBe('thermal_escalation_feed_missing');
+
+    const largeCapDetections = Array.from({ length: 1_000 }, (_, idx) => ({
+      id: `far-${idx}`,
+      location: { latitude: 52.0, longitude: 30.0 },
+      frp: idx < 900 ? 35 : 2,
+      confidence: idx < 900 ? 'FIRE_CONFIDENCE_HIGH' : 'FIRE_CONFIDENCE_LOW',
+      detectedAt: T0 - 120_000,
+      emergency: true,
+    }));
+    const canonicalCapQuietRes = await runVerifyClaimPhysical(
+      { claim: 'Refinery fire near Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires:v1': hit({
+            fetchedAt: T0 - 60_000,
+            fireDetections: largeCapDetections,
+            pagination: { totalCount: 5_000 },
+          }),
+          'seed-meta:wildfire:fires': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+        }),
+      },
+    );
+    expect(canonicalCapQuietRes.physicalState).toBe('observed-quiet');
+
+    // 3. Orbital >7d claim short-circuits before catalog lookup or STAC compute
+    const orbitalComputeSpy = vi.fn();
+    const oldClaimMs = T0 - 10 * 24 * 3_600_000;
+    const oldOrbitalObs = await queryPhysicalSensors(
+      {
+        lat: 26.56,
+        lon: 56.25,
+        radiusKm: 35,
+        windowStartMs: oldClaimMs - 24 * 3_600_000,
+        windowEndMs: oldClaimMs + 6 * 3_600_000,
+        source: 'explicit',
+        locationConfidence: 1.0,
+      },
+      {
+        resolvedSpacetime: {
+          lat: 26.56,
+          lon: 56.25,
+          radiusKm: 35,
+          windowStartMs: oldClaimMs - 24 * 3_600_000,
+          windowEndMs: oldClaimMs + 6 * 3_600_000,
+          source: 'explicit',
+          locationConfidence: 1.0,
+        },
+        claimCategory: 'kinetic_strike',
+        placeLabel: '',
+        countryCode: null,
+        countryName: null,
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({}),
+        computeOrbitalPasses: orbitalComputeSpy as never,
+      },
+    );
+    expect(oldOrbitalObs.find((o) => o.modality === 'orbital')?.reasonCode).toBe('orbital_outside_retention_window');
+    expect(orbitalComputeSpy).not.toHaveBeenCalled();
+
+    // 4. Aviation: stale meta -> unavailable; FAA moderate -> blind (not quiet); non-airspace claim ignores FAA delay; real feed fetchedAt stamped
+    const jfkSt = {
+      lat: 40.6413,
+      lon: -73.7781,
+      radiusKm: 100,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'cluster' as const,
+      locationConfidence: 0.85,
+    };
+    const staleNotamObs = await queryPhysicalSensors(
+      jfkSt,
+      {
+        resolvedSpacetime: jfkSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: 'JFK',
+        countryCode: 'US',
+        countryName: 'USA',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        targetAirportIata: 'JFK',
+        targetAirportIcao: 'KJFK',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({ alerts: [] }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 300 * 60_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 30 * 60_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 30 * 60_000 }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(staleNotamObs[0]?.state).toBe('unavailable');
+
+    const faaModerateObs = await queryPhysicalSensors(
+      jfkSt,
+      {
+        resolvedSpacetime: jfkSt,
+        claimCategory: 'airspace_closure',
+        placeLabel: 'JFK',
+        countryCode: 'US',
+        countryName: 'USA',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        targetAirportIata: 'JFK',
+        targetAirportIcao: 'KJFK',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_MODERATE', updatedAt: T0 - 180_000, reason: 'Volume' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 120_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 120_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 120_000 }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(faaModerateObs[0]?.state).toBe('blind');
+    expect(faaModerateObs[0]?.reasonCode).toBe('aviation_nonsevere_disruption_observed');
+    expect(faaModerateObs[0]?.observedAtMs).toBe(T0 - 180_000);
+
+    const strikeIgnoreFaaObs = await queryPhysicalSensors(
+      jfkSt,
+      {
+        resolvedSpacetime: jfkSt,
+        claimCategory: 'kinetic_strike',
+        placeLabel: 'JFK',
+        countryCode: 'US',
+        countryName: 'USA',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        targetAirportIata: 'JFK',
+        targetAirportIcao: 'KJFK',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'aviation:delays:faa:v1': hit({
+            alerts: [
+              { iata: 'JFK', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', updatedAt: T0 - 120_000, reason: 'Thunderstorms' },
+            ],
+          }),
+          'aviation:delays:intl:v3': hit({ alerts: [], coverage: [] }),
+          'seed-meta:aviation:notam': hit({ fetchedAt: T0 - 300_000 }),
+          'seed-meta:aviation:faa': hit({ fetchedAt: T0 - 120_000 }),
+          'seed-meta:aviation:intl': hit({ fetchedAt: T0 - 120_000 }),
+        }),
+        loadNotams: async () => ({
+          data: { closedIcaos: [], restrictedIcaos: [], reasons: {}, coveredIcaos: ['KJFK'] },
+          unavailable: false,
+        }),
+      },
+    );
+    expect(strikeIgnoreFaaObs.find((o) => o.modality === 'aviation')?.state).toBe('blind');
+
+    // 5. Maritime: Riyadh inland -> maritime_inland_target; routine navwarning ignored vs security warning corroborated; stale UKMTO -> unavailable
+    const riyadhSt = {
+      lat: 24.71,
+      lon: 46.67,
+      radiusKm: 75,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'explicit' as const,
+      locationConfidence: 1.0,
+    };
+    const inlandMaritime = await queryPhysicalSensors(
+      riyadhSt,
+      {
+        resolvedSpacetime: riyadhSt,
+        claimCategory: 'maritime_incident',
+        placeLabel: 'Riyadh',
+        countryCode: 'SA',
+        countryName: 'Saudi Arabia',
+        surface: null,
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 60_000, incidents: [] }),
+        }),
+      },
+    );
+    expect(inlandMaritime[0]?.state).toBe('blind');
+    expect(inlandMaritime[0]?.reasonCode).toBe('maritime_inland_target');
+
+    const hormuzSt = {
+      lat: 26.56,
+      lon: 56.25,
+      radiusKm: 75,
+      windowStartMs: T0 - 6 * 3_600_000,
+      windowEndMs: T0 + 2 * 3_600_000,
+      source: 'cluster' as const,
+      locationConfidence: 0.85,
+    };
+    const staleUkmtoRoutineNavwarn = await queryPhysicalSensors(
+      hormuzSt,
+      {
+        resolvedSpacetime: hormuzSt,
+        claimCategory: 'maritime_incident',
+        placeLabel: 'Strait of Hormuz',
+        countryCode: 'IR',
+        countryName: null,
+        surface: 'maritime',
+        nearbyWatchedSiteId: 'chokepoint:hormuz',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 8 * 3_600_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-hydro', issuedAt: T0 - 300_000, title: 'Dredging', area: 'Strait of Hormuz', text: 'Routine hydrographic cable survey buoy light unlit' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(staleUkmtoRoutineNavwarn[0]?.state).toBe('unavailable');
+    expect(staleUkmtoRoutineNavwarn[0]?.reasonCode).toBe('maritime_snapshot_stale');
+
+    const freshRoutineNavwarn = await queryPhysicalSensors(
+      hormuzSt,
+      {
+        resolvedSpacetime: hormuzSt,
+        claimCategory: 'maritime_incident',
+        placeLabel: 'Strait of Hormuz',
+        countryCode: 'IR',
+        countryName: null,
+        surface: 'maritime',
+        nearbyWatchedSiteId: 'chokepoint:hormuz',
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'maritime:ukmto-incidents:v1': hit({ dataAvailable: true, fetchedAt: T0 - 60_000, incidents: [] }),
+          'maritime:navwarnings:v3': hit({
+            dataAvailable: true,
+            warnings: [
+              { id: 'nw-hydro', issuedAt: T0 - 300_000, title: 'Dredging', area: 'Strait of Hormuz', text: 'Routine hydrographic cable survey buoy light unlit' },
+            ],
+          }),
+        }),
+      },
+    );
+    expect(freshRoutineNavwarn[0]?.state).toBe('quiet');
+
+    // 6. Outage: power-grid & point-scoped claims return blind instead of quiet; 65m-old snapshot -> unavailable
+    const tehranOutage = await resolveClaimSpacetime(
+      { claim: 'Power outage strikes Tehran substation', lat: 35.69, lon: 51.39 },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(tehranOutage.isPowerGridClaim).toBe(true);
+    const gridObs = await queryPhysicalSensors(
+      tehranOutage.resolvedSpacetime!,
+      tehranOutage,
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({ fetchedAt: T0 - 60_000, outages: [] }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(gridObs[0]?.state).toBe('blind');
+    expect(gridObs[0]?.reasonCode).toBe('outage_power_grid_not_monitored');
+
+    const staleOutage = await queryPhysicalSensors(
+      tehranOutage.resolvedSpacetime!,
+      { ...tehranOutage, isCountryScoped: true, isPowerGridClaim: false },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'infra:outages:v1': hit({ fetchedAt: T0 - 65 * 60_000, outages: [] }),
+          'seed-meta:infra:outages': hit({ fetchedAt: T0 - 65 * 60_000 }),
+        }),
+      },
+    );
+    expect(staleOutage[0]?.state).toBe('unavailable');
+    expect(staleOutage[0]?.reasonCode).toBe('outage_feed_stale');
+
+    // 7. Seismic: excludes depthKm > 10 tectonic quakes on kinetic_strike; M3.8 earthquake fails closed to blind on M4.5+ catalog
+    const deepTectonicIgnored = await queryPhysicalSensors(
+      riyadhSt,
+      {
+        resolvedSpacetime: { ...riyadhSt, lat: 35.69, lon: 51.39 },
+        claimCategory: 'kinetic_strike',
+        placeLabel: '',
+        countryCode: 'IR',
+        countryName: 'Iran',
+        surface: 'land',
+        nearbyWatchedSiteId: null,
+        abstentionReason: null,
+      },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'wildfire:fires-bootstrap:v1': hit({ fetchedAt: T0 - 60_000, fireDetections: [], pagination: { totalCount: 0 } }),
+          'seed-meta:wildfire:fires-bootstrap': hit({ fetchedAt: T0 - 60_000, sourceState: 'ok' }),
+          'thermal:escalation:v1': hit({ fetchedAt: T0 - 60_000, clusters: [], dataAvailable: true }),
+          'orbital:point-passes:v1:35.69:51.39': hit({ stale: false, archiveStatus: 'complete', acquisitions: [], passes: [] }),
+          'seismology:earthquakes:v1': hit({
+            earthquakes: [
+              { id: 'deep-1', magnitude: 5.2, depthKm: 45, occurredAt: T0 - 120_000, place: 'Deep tectonic', location: { latitude: 35.69, longitude: 51.39 } },
+            ],
+          }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(deepTectonicIgnored.find((o) => o.modality === 'seismic')?.state).toBe('blind');
+
+    const minorQuakeRes = await runVerifyClaimPhysical(
+      { claim: 'M3.8 earthquake shakes northern Tehran', lat: 35.69, lon: 51.39, mediaUrls: [] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          'seismology:earthquakes:v1': hit({ earthquakes: [] }),
+          'seed-meta:seismology:earthquakes': hit({ fetchedAt: T0 - 60_000 }),
+        }),
+      },
+    );
+    expect(minorQuakeRes.physicalState).toBe('sensors-blind');
+    expect(minorQuakeRes.observations[0]?.reasonCode).toBe('seismic_below_catalog_magnitude_floor');
+
+    // 8. Spacetime: non-physical claims reject before geocoding/sensors; empty uploader preserved; bare airport.city does not hijack Frankfurt
+    const geocodeSpy = vi.fn(async () => ({
+      data: [{ name: 'Paris, France', lat: 48.8566, lon: 2.3522, kind: 'city' }],
+      source: 'fresh' as const,
+      stale: false,
+      unavailable: false,
+    }));
+    const laborStrike = await runVerifyClaimPhysical(
+      { claim: 'Workers go on labor strike in Paris', mediaUrls: ['https://cdn.example.org/march.jpg'] },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({}),
+        request: new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' }),
+        spacetimeDeps: { cachedFetch: geocodeSpy as never },
+      },
+    );
+    expect(geocodeSpy).not.toHaveBeenCalled();
+    expect(laborStrike.physicalState).toBe('media-only-unconfirmed');
+    expect(laborStrike.verdictTrace?.rulesEvaluated).toContain('rule:claim_not_physically_observable');
+    expect(laborStrike.mediaOrigins[0]?.firstSeenUploader).toBe('');
+
+    const frankfurtCacheKey = await placeSearchCacheKey('frankfurt');
+    const frankfurtFireSpacetime = await resolveClaimSpacetime(
+      { claim: 'Refinery fire in Frankfurt' },
+      {
+        nowMs: T0,
+        readCache: makeCacheReader({
+          [frankfurtCacheKey]: hit([{ name: 'Frankfurt, Germany', lat: 50.1109, lon: 8.6821, kind: 'city' }]),
+        }),
+      },
+    );
+    expect(frankfurtFireSpacetime.resolvedSpacetime?.source).toBe('geocoder');
+    expect(frankfurtFireSpacetime.resolvedSpacetime?.lat).toBeCloseTo(50.1109, 3);
+
+    const sahelExcluded = await resolveClaimSpacetime(
+      { claim: 'Missile strike in the Sahel' },
+      { nowMs: T0, readCache: makeCacheReader({}) },
+    );
+    expect(sahelExcluded.resolvedSpacetime).toBeNull();
+
+    // 9. Single-flight coalescing on verifyClaimPhysical with empty deps shares Redis GET and applies per-request headers
+    const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const origFetch = globalThis.fetch;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.unit.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'unit-token';
+    let redisGets = 0;
+    let redisSets = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('/get/')) redisGets += 1;
+      else redisSets += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return new Response(JSON.stringify({ result: null }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const req1 = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+      const req2 = new Request('https://worldmonitor.app/api/news/v1/verify-claim-physical', { method: 'POST' });
+      const [res1, res2] = await Promise.all([
+        verifyClaimPhysical({ request: req1, pathParams: {}, headers: {} } as ServerContext, {
+          claim: 'Dockworkers go on strike in Rotterdam',
+          mediaUrls: [],
+        }),
+        verifyClaimPhysical({ request: req2, pathParams: {}, headers: {} } as ServerContext, {
+          claim: 'Dockworkers go on strike in Rotterdam',
+          mediaUrls: [],
+        }),
+      ]);
+      expect(redisGets).toBe(1);
+      expect(redisSets).toBe(1);
+      expect(res1.verdictTrace?.rulesEvaluated).toContain('rule:claim_not_physically_observable');
+      expect(res2.verdictTrace?.rulesEvaluated).toContain('rule:claim_not_physically_observable');
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = origUrl;
+      if (origToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+    }
   });
 });
