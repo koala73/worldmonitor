@@ -76,7 +76,7 @@ describe('news digest prefetch', () => {
     const calls = stubFetch(async () => digestResponse());
     harness.primeNewsDigest();
     assert.equal(calls.length, 1);
-    assert.match(calls[0]!.url, /\/api\/news\/v1\/list-feed-digest\?variant=\w+&lang=en/);
+    assert.match(calls[0]!.url, /\/api\/news\/v1\/list-feed-digest\?variant=\w+&lang=en&public=1/);
     assert.equal(calls[0]!.credentials, 'omit', 'the primed digest is the public, credential-less request');
 
     const url = harness.newsDigestUrl('full', 'en');
@@ -96,14 +96,63 @@ describe('news digest prefetch', () => {
     assert.equal(calls[0]!.signal?.aborted, true);
   });
 
-  it('forwards the loader deadline abort to the primed request', () => {
+  it('forwards the loader deadline abort and reason to the primed request', () => {
     const calls = stubFetch(() => new Promise<Response>(() => undefined));
     harness.primeNewsDigest();
     const deadline = new AbortController();
     assert.ok(harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), deadline.signal));
     assert.equal(calls[0]!.signal?.aborted, false);
-    deadline.abort();
+    const reason = new DOMException('signal timed out', 'TimeoutError');
+    deadline.abort(reason);
     assert.equal(calls[0]!.signal?.aborted, true);
+    assert.equal(calls[0]!.signal?.reason, reason);
+  });
+
+  it('does not attach an AbortSignal.timeout or abort a received response when adoption waits past 30 s', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const timeoutSpy = t.mock.method(AbortSignal, 'timeout');
+    const calls = stubFetch(async () => digestResponse());
+    harness.primeNewsDigest();
+    assert.equal(timeoutSpy.mock.callCount(), 0, 'primed fetch must not attach an uncancelable AbortSignal.timeout');
+    // Let the response resolve so headers have arrived.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Simulate a slow boot loading chunks for >30 s before tryFetchDigest runs.
+    t.mock.timers.tick(60_000);
+    assert.equal(calls[0]!.signal?.aborted, false, 'received response must not be aborted while awaiting adoption');
+
+    const adopted = harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal);
+    assert.ok(adopted);
+    const resp = await adopted;
+    assert.equal(resp.status, 200);
+    assert.deepEqual(await resp.json(), { categories: {} });
+  });
+
+  it('does not abort an adopted in-flight request via the pre-header timer', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = stubFetch(() => new Promise<Response>(() => undefined));
+    harness.primeNewsDigest();
+    const deadline = new AbortController();
+    assert.ok(harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), deadline.signal));
+
+    t.mock.timers.tick(60_000);
+    assert.equal(calls[0]!.signal?.aborted, false, 'once adopted, only the loader deadline owns cancellation');
+  });
+
+  it('aborts and drops an unadopted request whose headers never arrive after 30 s', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = stubFetch(() => new Promise<Response>(() => undefined));
+    harness.primeNewsDigest();
+    assert.equal(calls[0]!.signal?.aborted, false);
+
+    t.mock.timers.tick(30_000);
+    assert.equal(calls[0]!.signal?.aborted, true);
+    assert.equal(
+      harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal),
+      null,
+      'timed-out unadopted prime is cleared so the loader fetches afresh',
+    );
   });
 
   it('charges the elapsed wait against the deadline only until headers arrive', async () => {
