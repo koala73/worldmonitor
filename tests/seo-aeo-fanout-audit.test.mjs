@@ -284,11 +284,32 @@ describe('seo-aeo-fanout-audit', () => {
     // Structured citation URLs keep valid URL characters like underscores and asterisks.
     assert.equal(normalizeUrl('https://example.com/api/v1/foo_'), 'https://example.com/api/v1/foo_');
     assert.equal(normalizeUrl('https://example.com/api/v1/foo*'), 'https://example.com/api/v1/foo*');
-    // Inline Markdown extraction strips closing emphasis/code delimiters.
+    // Inline Markdown extraction strips paired closing emphasis/code delimiters
+    // while preserving valid URL suffixes inside Markdown link destinations.
     assert.deepEqual(
-      extractInlineUrls('Use **`https://acleddata.com/api/acled/`** or **https://example.com/a** and ~~https://example.com/b~~.'),
-      ['https://acleddata.com/api/acled/', 'https://example.com/a', 'https://example.com/b'],
+      extractInlineUrls(
+        'Use **`https://acleddata.com/api/acled/`** or **https://example.com/a**, ~~https://example.com/b~~, and [API](https://example.com/api/v1/foo_).',
+      ),
+      [
+        'https://acleddata.com/api/acled/',
+        'https://example.com/a',
+        'https://example.com/b',
+        'https://example.com/api/v1/foo_',
+      ],
     );
+    // Structured citation + Markdown link to the same trailing-underscore URL deduplicate cleanly.
+    const dedupTrace = extractAnthropicWebSearchTrace({
+      model: 'claude-sonnet-4-6',
+      stop_reason: 'end_turn',
+      content: [
+        {
+          type: 'text',
+          text: 'See [API](https://example.com/api/v1/foo_) for endpoint details.',
+          citations: [{ url: 'https://example.com/api/v1/foo_' }],
+        },
+      ],
+    });
+    assert.deepEqual(dedupTrace.citedUrls, ['https://example.com/api/v1/foo_']);
     assert.equal(classifyExternalDomain('https://www.reddit.com/r/OSINT/comments/abc', CATALOG), 'community');
     assert.equal(classifyExternalDomain('https://youtu.be/xyz123', CATALOG), 'video');
     assert.equal(classifyExternalDomain('https://www.g2.com/categories/risk-intelligence', CATALOG), 'directory');

@@ -262,13 +262,44 @@ export function normalizeUrl(rawUrl) {
 
 export function extractInlineUrls(text) {
   if (typeof text !== 'string' || !text) return [];
-  const matches = text.match(/https?:\/\/[^\s"'<>)\]`]+/g) ?? [];
-  return [...new Set(
-    matches
-      .map((raw) => raw.replace(/(?:[*~_]|%60|[`'\"),.;:!?])+$/g, ''))
-      .map(normalizeUrl)
-      .filter(Boolean),
-  )];
+  const urls = [];
+  const seen = new Set();
+  for (const match of text.matchAll(/https?:\/\/[^\s"'<>)\]`]+/g)) {
+    let raw = match[0].replace(/(?:%60|[`'\"),.;:!?])+$/g, '');
+    const lineStart = text.lastIndexOf('\n', match.index - 1) + 1;
+    let lineBefore = text.slice(lineStart, match.index);
+    // Never strip emphasis delimiters inside Markdown link destinations like `[API](https://.../foo_)`.
+    if (!lineBefore.endsWith('(')) {
+      let peeled = true;
+      while (peeled) {
+        peeled = false;
+        for (const delim of ['**', '__', '~~']) {
+          if (raw.endsWith(delim) && (lineBefore.endsWith(delim) || (lineBefore.split(delim).length - 1) % 2 === 1)) {
+            const openIdx = lineBefore.lastIndexOf(delim);
+            lineBefore = lineBefore.slice(0, openIdx) + lineBefore.slice(openIdx + delim.length);
+            raw = raw.slice(0, -delim.length);
+            peeled = true;
+            break;
+          }
+        }
+        if (peeled) continue;
+        for (const delim of ['*', '_', '~']) {
+          if (lineBefore.endsWith(delim) && raw.endsWith(delim)) {
+            lineBefore = lineBefore.slice(0, -delim.length);
+            raw = raw.slice(0, -delim.length);
+            peeled = true;
+            break;
+          }
+        }
+      }
+    }
+    const url = normalizeUrl(raw);
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      urls.push(url);
+    }
+  }
+  return urls;
 }
 
 function hostnameOf(url) {
