@@ -392,34 +392,38 @@ test('native queued Norway factors preserve the designed unavailable card', asyn
 });
 
 test('native queued Norway factors retain the actual dispatched host timeout', async ({ page }, info) => {
-  await page.addInitScript(() => {
+  const COMPRESSED_TIMEOUT_MS = 600;
+  await page.addInitScript((compressedMs: number) => {
     const originalSetTimeout = window.setTimeout.bind(window);
-    const recorded: number[] = [];
-    (window as unknown as { __recordedHostTimeouts?: number[] }).__recordedHostTimeouts = recorded;
+    const recorded: Array<{ delay: number; scheduledAt: number }> = [];
+    (window as unknown as { __recordedHostTimeouts?: Array<{ delay: number; scheduledAt: number }> }).__recordedHostTimeouts = recorded;
     window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
       if (timeout === 30_000) {
-        recorded.push(timeout);
-        return originalSetTimeout(handler, 300, ...args);
+        recorded.push({ delay: timeout, scheduledAt: Date.now() });
+        return originalSetTimeout(handler, compressedMs, ...args);
       }
       return originalSetTimeout(handler, timeout, ...args);
     }) as typeof window.setTimeout;
-  });
+  }, COMPRESSED_TIMEOUT_MS);
   const warnings: string[] = [];
   page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
   const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, { missing: true });
   const frame = page.frameLocator('iframe');
   const factors = frame.locator('[data-brief-section=factors]');
   await expect.poll(() => host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')).toBeTruthy();
+  const dispatchedAt = host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')!.at;
   await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 10_000 });
+  const unavailableAt = Date.now();
   const recordedTimeouts = await frame.locator('body').evaluate(
-    () => (window as unknown as { __recordedHostTimeouts?: number[] }).__recordedHostTimeouts ?? [],
+    () => (window as unknown as { __recordedHostTimeouts?: Array<{ delay: number; scheduledAt: number }> }).__recordedHostTimeouts ?? [],
   );
-  expect(recordedTimeouts).toContain(30_000);
+  expect(recordedTimeouts.some(entry => entry.delay === 30_000 && entry.scheduledAt >= dispatchedAt - TIMER_JITTER_MS)).toBe(true);
+  expect(unavailableAt - dispatchedAt).toBeGreaterThanOrEqual(COMPRESSED_TIMEOUT_MS - TIMER_JITTER_MS);
   expect(warnings.some(message => message.includes('WorldMonitor host request timed out.'))).toBe(true);
   await expect(factors.locator('.cdp-scorecard-pillar')).toHaveCount(0);
   await factors.scrollIntoViewIfNeeded();
   await evidenceScreenshot(factors, { path: info.outputPath('norway-factors-host-timeout.png') });
-  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, recordedTimeouts, observedAt: Date.now() }, null, 2));
+  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, recordedTimeouts, dispatchedAt, unavailableAt }, null, 2));
 });
 
 for (const [phase, action] of [
