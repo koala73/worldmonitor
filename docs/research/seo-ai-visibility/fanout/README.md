@@ -58,7 +58,7 @@ node scripts/seo-aeo-fanout-audit.mjs --live --reps 3
 
 # 25-prompt target-audience cohort (15 product-answer + 10 expertise-answer)
 node scripts/seo-aeo-fanout-audit.mjs --live \
-  --queries docs/research/seo-ai-visibility/query-sets/audience-25-v1.json \
+  --queries docs/research/seo-ai-visibility/fanout/audience-25/queries.json \
   --dir docs/research/seo-ai-visibility/fanout/audience-25 \
   --reps 2 --max-searches 3 --concurrency 4
 
