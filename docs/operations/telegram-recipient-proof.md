@@ -23,13 +23,14 @@ Two-step pairing (#9113) requires **both** `message` (for `/start <token>`, whic
 Always pass both `allowed_updates` and `secret_token` when registering or updating the webhook — calling `setWebhook` without `secret_token` clears the secret header on Telegram's side, causing `/api/telegram-pair-callback` to fail closed and reject all updates:
 
 ```bash
+: "${CONVEX_SITE_URL:?Set CONVEX_SITE_URL to the target Convex HTTPS site URL (e.g. https://<deployment>.convex.site)}"
 TELEGRAM_BOT_TOKEN="$(npx convex env get TELEGRAM_BOT_TOKEN)"
 TELEGRAM_WEBHOOK_SECRET="$(npx convex env get TELEGRAM_WEBHOOK_SECRET)"
 
 curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
   -H "Content-Type: application/json" \
   -d "$(jq -nc \
-    --arg url "${CONVEX_SITE_URL}/api/telegram-pair-callback" \
+    --arg url "${CONVEX_SITE_URL%/}/api/telegram-pair-callback" \
     --arg secret "${TELEGRAM_WEBHOOK_SECRET}" \
     '{url: $url, secret_token: $secret, allowed_updates: ["message", "callback_query"]}')"
 ```
