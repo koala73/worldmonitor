@@ -312,10 +312,12 @@ export async function runProBusinessUpgradeFlow(options: {
       });
       return;
     }
-    Sentry.captureMessage('Pro Business upgrade preview unavailable', {
-      level: 'warning',
-      tags: { surface: 'pro-marketing', code: preview.error },
-    });
+    if (preview.error !== 'UPGRADE_IN_PROGRESS') {
+      Sentry.captureMessage('Pro Business upgrade preview unavailable', {
+        level: 'warning',
+        tags: { surface: 'pro-marketing', code: preview.error },
+      });
+    }
     options.fallback();
     return;
   }
@@ -451,10 +453,12 @@ export async function runProAnnualSwitchFlow(options: {
       });
       return null;
     }
-    Sentry.captureMessage('Pro Yearly switch preview unavailable', {
-      level: 'warning',
-      tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
-    });
+    if (result.error !== 'UPGRADE_IN_PROGRESS') {
+      Sentry.captureMessage('Pro Yearly switch preview unavailable', {
+        level: 'warning',
+        tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
+      });
+    }
     onFailure();
     return null;
   };

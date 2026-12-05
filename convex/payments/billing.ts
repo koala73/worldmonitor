@@ -4086,6 +4086,7 @@ export type ProBusinessUpgradeRefusal =
   | "ALREADY_PRO_ANNUAL"
   | "ALREADY_API_PLAN"
   | "PRO_CANCEL_SCHEDULED"
+  | "UPGRADE_IN_PROGRESS"
   | "ACCOUNT_DELETION_IN_PROGRESS";
 
 export type ProBusinessUpgradeCandidate =
@@ -4288,7 +4289,17 @@ export const getProBusinessUpgradeCandidate = internalQuery({
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .take(50);
-    return selectPlanChangeCandidate(args.kind ?? "pro_business", subs, Date.now());
+    const now = Date.now();
+    const candidate = selectPlanChangeCandidate(args.kind ?? "pro_business", subs, now);
+    if (!candidate.ok) return candidate;
+    const claim = await ctx.db
+      .query("proBusinessUpgradeClaims")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", candidate.dodoSubscriptionId))
+      .first();
+    if (claim && now - claim.claimedAt < PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS) {
+      return { ok: false, reason: "UPGRADE_IN_PROGRESS" };
+    }
+    return candidate;
   },
 });
 
@@ -4330,7 +4341,16 @@ export type ProBusinessUpgradeResult =
    * caller sells API Starter as a new plan. Every API Starter checkout asks
    * first, so this is an answer, not an error.
    */
-  | { kind: "not_switchable"; reason: ApiStarterNotSwitchableReason };
+  | { kind: "not_switchable"; reason: ApiStarterNotSwitchableReason }
+  /**
+   * Pro Business / Pro Yearly previews only: a plan change is already pending
+   * on this subscription (either a live local claim or Dodo HTTP 409). Returned
+   * as a value rather than throwing ConvexError so concurrent previews do not
+   * page Sentry as uncaught action failures; the HTTP relay maps it to 409
+   * UPGRADE_IN_PROGRESS. API Starter previews still throw UPGRADE_IN_PROGRESS
+   * so older clients never mistake a non-quote reply for "buy a new plan".
+   */
+  | { kind: "in_progress" };
 
 /** Refusals that mean "buy API Starter normally". PRO_CANCEL_SCHEDULED is not one: that Pro must be resumed first. */
 export type ApiStarterNotSwitchableReason = "NO_UPGRADEABLE_PRO" | "ALREADY_API_PLAN" | "ACCOUNT_DELETION_IN_PROGRESS";
@@ -4527,6 +4547,28 @@ async function awaitPlanChangeOutcome(
   }
 }
 
+/**
+ * True when Dodo refused a plan change or preview with HTTP 409 because a
+ * previous plan change's payment is still pending on this subscription.
+ * Observed live on subscriptions.previewChangePlan (2026-12-05):
+ * status 409, message "409 A pending plan change already exists for this
+ * subscription. Please wait for the current payment to complete."
+ */
+export function isPendingPlanChangeConflict(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const status = (err as { status?: unknown }).status;
+  if (status !== 409) return false;
+  const body = (err as { error?: unknown }).error;
+  const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+  if (typeof code === "string" && /^(?:PENDING_PLAN_CHANGE|PLAN_CHANGE_IN_PROGRESS)/i.test(code)) return true;
+  const bodyMessage = typeof body === "object" && body !== null ? (body as { message?: unknown }).message : undefined;
+  const message = [
+    err instanceof Error ? err.message : "",
+    typeof bodyMessage === "string" ? bodyMessage : "",
+  ].join(" ");
+  return /pending plan change/i.test(message);
+}
+
 /** Change-plan body: the shared params, plus the promotion's code when the quote carries it. */
 function planChangeParams(toProductId: string, discountCode: string | null) {
   return {
@@ -4591,6 +4633,9 @@ export async function runPlanChange(
   if (!candidate.ok) {
     if (kind === "api_starter" && !confirm && API_STARTER_NOT_SWITCHABLE.has(candidate.reason)) {
       return { kind: "not_switchable", reason: candidate.reason as ApiStarterNotSwitchableReason };
+    }
+    if (!confirm && candidate.reason === "UPGRADE_IN_PROGRESS" && kind !== "api_starter") {
+      return { kind: "in_progress" };
     }
     throw new ConvexError({ kind: candidate.reason });
   }
@@ -4673,6 +4718,16 @@ export async function runPlanChange(
         ...(promo && !discounted ? { offerNotApplied: true as const } : {}),
       };
     } catch (err) {
+      if (isPendingPlanChangeConflict(err)) {
+        console.warn(
+          `[billing] Dodo change-plan preview conflict for subscription ${candidate.dodoSubscriptionId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        if (kind !== "api_starter") {
+          return { kind: "in_progress" };
+        }
+        throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+      }
       console.error(
         `[billing] Dodo change-plan preview failed for subscription ${candidate.dodoSubscriptionId}:`,
         err instanceof Error ? err.message : String(err),
@@ -4779,6 +4834,13 @@ export async function runPlanChange(
     }
     // CHARGE_CHANGED: nothing was sent, and the client re-quotes the new amount.
     if (err instanceof ConvexError) throw err;
+    if (isPendingPlanChangeConflict(err)) {
+      console.warn(
+        `[billing] Dodo change-plan conflict for subscription ${candidate.dodoSubscriptionId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+    }
     console.error(
       `[billing] Dodo change-plan failed for subscription ${candidate.dodoSubscriptionId}:`,
       err instanceof Error ? err.message : String(err),

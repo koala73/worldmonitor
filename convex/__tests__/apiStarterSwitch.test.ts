@@ -332,6 +332,26 @@ describe("switch action", () => {
     expect(await noPro.json()).toEqual({ error: "NO_UPGRADEABLE_PRO" });
   });
 
+  test("an API Starter preview still throws UPGRADE_IN_PROGRESS when a claim or Dodo conflict is active", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await setup();
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+      dodoSubscriptionId: "sub_pro_1",
+      claimedAt: NOW - 5_000,
+    }));
+    await expect(run(t, { confirm: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+    expect(previewChangePlan).not.toHaveBeenCalled();
+
+    const t2 = await setup();
+    previewChangePlan.mockRejectedValueOnce(
+      Object.assign(
+        new Error("409 A pending plan change already exists for this subscription. Please wait for the current payment to complete."),
+        { status: 409 },
+      ),
+    );
+    await expect(run(t2, { confirm: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+  });
+
   // Each plan change keeps its own entry points, so a request for this switch
   // can never run as the Pro Business upgrade or the Pro Yearly switch.
   describe("the other plan changes refuse an API Starter request before Dodo", () => {

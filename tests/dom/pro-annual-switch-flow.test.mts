@@ -321,4 +321,12 @@ describe('/pro Pro Yearly switch flow', () => {
     expect(dialog().title).toBe('Resume Pro Monthly first');
     expect(fellBack).toBe(false);
   });
+
+  it('falls back cleanly without retrying when a preview returns 409 UPGRADE_IN_PROGRESS', async () => {
+    replies = [{ status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } }];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    expect(fellBack).toBe(true);
+    expect(dialog().open).toBe(false);
+    expect(paths).toEqual(['/api/pro-annual-switch']);
+  });
 });

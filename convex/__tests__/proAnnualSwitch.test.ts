@@ -12,7 +12,11 @@ import { APIError } from "dodopayments";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { PLAN_CHANGE_CONFIRM_WORST_CASE_MS, selectPlanChangeCandidate } from "../payments/billing";
+import {
+  PLAN_CHANGE_CONFIRM_WORST_CASE_MS,
+  isPendingPlanChangeConflict,
+  selectPlanChangeCandidate,
+} from "../payments/billing";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -729,6 +733,118 @@ describe("switch action", () => {
       previewChangePlan.mockResolvedValue(listPreview());
       const result = await t.withIdentity(USER).action(api.payments.billing.upgradeToProBusiness, { confirm: false });
       expect(result).not.toHaveProperty("acceptsQuoteGuards");
+    });
+  });
+
+  describe("pending plan-change conflict handling", () => {
+    const dodoConflict = () =>
+      APIError.generate(
+        409,
+        {
+          message: "A pending plan change already exists for this subscription. Please wait for the current payment to complete.",
+        },
+        undefined,
+        new Headers(),
+      );
+
+    test("isPendingPlanChangeConflict matches Dodo 409 pending-plan-change shapes and rejects other errors", () => {
+      expect(isPendingPlanChangeConflict(dodoConflict())).toBe(true);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(409, { code: "PENDING_PLAN_CHANGE", message: "conflict" }, undefined, new Headers()),
+        ),
+      ).toBe(true);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(409, { message: "Subscription already cancelled" }, undefined, new Headers()),
+        ),
+      ).toBe(false);
+      expect(
+        isPendingPlanChangeConflict(
+          APIError.generate(502, { message: "A pending plan change already exists" }, undefined, new Headers()),
+        ),
+      ).toBe(false);
+      expect(isPendingPlanChangeConflict(new Error("A pending plan change already exists"))).toBe(false);
+      expect(isPendingPlanChangeConflict(null)).toBe(false);
+    });
+
+    test("a preview while a local claim is held answers in_progress without calling Dodo, and the relay returns 409", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      const t = await setup(DURING);
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: "sub_pm_1",
+        claimedAt: DURING - 5_000,
+      }));
+      await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "in_progress" });
+      await expect(
+        t.withIdentity(USER).action(api.payments.billing.upgradeToProBusiness, { confirm: false }),
+      ).resolves.toEqual({ kind: "in_progress" });
+      expect(previewChangePlan).not.toHaveBeenCalled();
+
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+      expect(previewChangePlan).not.toHaveBeenCalled();
+    });
+
+    test("a Dodo 409 pending plan change on preview answers in_progress and relays as 409 instead of 502", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      previewChangePlan.mockRejectedValue(dodoConflict());
+
+      await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "in_progress" });
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+    });
+
+    test("a Dodo 409 pending plan change on confirm releases the local claim and throws UPGRADE_IN_PROGRESS (409)", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await setup(DURING);
+      retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+      changePlan.mockRejectedValue(dodoConflict());
+
+      await expect(run(t, { confirm: true, discounted: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+      expect(await claims(t)).toEqual([]);
+
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: true, discounted: false }),
+      });
+      expect(relayRes.status).toBe(409);
+      expect(await relayRes.json()).toEqual({ error: "UPGRADE_IN_PROGRESS" });
+    });
+
+    test("an unrelated Dodo 409 or 5xx on preview still throws DODO_PLAN_CHANGE_ERROR (502)", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const t = await setup(DURING);
+      previewChangePlan.mockRejectedValueOnce(
+        APIError.generate(409, { message: "Subscription state mismatch" }, undefined, new Headers()),
+      );
+      await expect(run(t, { confirm: false })).rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+
+      previewChangePlan.mockRejectedValueOnce(
+        APIError.generate(502, { message: "Bad gateway" }, undefined, new Headers()),
+      );
+      const relayRes = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: false }),
+      });
+      expect(relayRes.status).toBe(502);
+      expect(await relayRes.json()).toEqual({ error: "DODO_PLAN_CHANGE_ERROR" });
     });
   });
 });
