@@ -1363,13 +1363,14 @@ export const wasDunningStepSent = internalQuery({
         )
         .first()) !== null;
     if (await hasStep(args.step)) return true;
-    // Enforce the retired "final notice" promise at send time as well as in the
-    // daily scan: if a pre-deploy dunning_day7 or dunning_day25 recorded while
-    // another dunning reminder for the same episode was queued/paced, do not
-    // follow a final notice with another email.
+    // Enforce every final-notice promise (active day-21 and retired day-7 /
+    // day-25) at send time as well as in the daily scan: once any final notice
+    // is recorded for an episode, no queued reminder or legacy final notice may
+    // follow it.
     if (args.step.startsWith("dunning_")) {
-      if (args.step !== "dunning_day7" && (await hasStep("dunning_day7"))) return true;
-      if (args.step !== "dunning_day25" && (await hasStep("dunning_day25"))) return true;
+      for (const finalStep of ["dunning_day7", "dunning_day21", "dunning_day25"] as const) {
+        if (args.step !== finalStep && (await hasStep(finalStep))) return true;
+      }
     }
     return false;
   },

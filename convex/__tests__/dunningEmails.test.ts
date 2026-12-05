@@ -2059,19 +2059,23 @@ describe("hard-decline detection and copy", () => {
     expect(resendSends(fetchMock)[0]!.subject).toContain("Final notice");
   });
 
-  test.each(["dunning_day7", "dunning_day25"] as const)(
-    "sendDunningEmail skips dunning_day21 when retired final notice %s was already recorded",
-    async (retiredFinalStep) => {
+  test.each([
+    ["dunning_day21", "dunning_day7"],
+    ["dunning_day21", "dunning_day25"],
+    ["dunning_day25", "dunning_day21"],
+  ] as const)(
+    "sendDunningEmail skips %s when final notice %s was already recorded",
+    async (attemptedStep, recordedFinalStep) => {
       vi.useFakeTimers();
       process.env.RESEND_API_KEY = "re_test";
       const fetchMock = mockResend();
       const t = convexTest(schema, modules);
-      const holdAt = Date.now() - 22 * DAY_MS;
+      const holdAt = Date.now() - 25 * DAY_MS;
       await seedSub(t, { onHoldAt: holdAt, currentPeriodEnd: Date.now() + 5 * DAY_MS });
       await t.run(async (ctx) => {
         await ctx.db.insert("dunningEmails", {
           dodoSubscriptionId: SUB_ID,
-          step: retiredFinalStep,
+          step: recordedFinalStep,
           episodeAt: holdAt,
           email: EMAIL,
           sentAt: Date.now() - 1_000,
@@ -2080,7 +2084,7 @@ describe("hard-decline detection and copy", () => {
 
       const result = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, {
         dodoSubscriptionId: SUB_ID,
-        step: "dunning_day21",
+        step: attemptedStep,
         episodeAt: holdAt,
       });
       expect(result).toEqual({ sent: false, reason: "already_sent" });
