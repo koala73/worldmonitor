@@ -878,6 +878,13 @@ export type PropagandaRisk = 'low' | 'medium' | 'high' | 'unknown';
 export interface SourceRiskProfile {
   risk: PropagandaRisk;
   stateAffiliated?: string;
+  /**
+   * A state-funded outlet whose newsroom runs under a published editorial
+   * independence charter (CBC, DW, France 24). It keeps its stateAffiliated
+   * badge, but the media perspective view groups it with other public
+   * broadcasters instead of with state-controlled media.
+   */
+  editoriallyIndependent?: true;
   knownBiases?: string[];
   note?: string;
 }
@@ -950,7 +957,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   "Ahram Online": {"risk": "medium", "note": "State-owned newsroom; government context requires independent corroboration.", "stateAffiliated": "Egypt"},
   "Akipress": {"risk": "low", "note": "Established newsroom selected for country coverage."},
   "Aktuality.sk": {"risk": "low", "note": "Established newsroom selected for country coverage."},
-  "Al Jazeera — Micronesia": {"risk": "medium", "note": "Country-specific feed from Al Jazeera.", "stateAffiliated": "Qatar"},
+  "Al Jazeera — Micronesia": {"risk": "medium", "note": "Country-specific feed from Al Jazeera.", "stateAffiliated": "Qatar", "editoriallyIndependent": true},
   "Al Mada Newspaper": {"risk": "low", "note": "Established newsroom selected for country coverage."},
   "Al Wasat": {"risk": "low", "note": "Established newsroom selected for country coverage."},
   "Al-Ayam (الأيام)": {"risk": "low", "note": "Established newsroom selected for country coverage."},
@@ -1602,13 +1609,13 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   },
 
   // Medium risk - State-affiliated or known bias
-  'Al Jazeera': { risk: 'medium', stateAffiliated: 'Qatar', note: 'Qatari state-funded, independent editorial' },
+  'Al Jazeera': { risk: 'medium', stateAffiliated: 'Qatar', editoriallyIndependent: true, note: 'Qatari state-funded, independent editorial' },
   'Al Arabiya': { risk: 'medium', stateAffiliated: 'Saudi Arabia', note: 'Saudi-owned, reflects Gulf perspective' },
   'TRT World': { risk: 'medium', stateAffiliated: 'Turkey', note: 'Turkish state broadcaster' },
-  'France 24': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded, editorially independent' },
-  'France 24 Africa': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded, editorially independent' },
-  'France 24 Asia Pacific': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded, editorially independent' },
-  'France 24 LatAm': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded, editorially independent' },
+  'France 24': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded, editorially independent' },
+  'France 24 Africa': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded, editorially independent' },
+  'France 24 Asia Pacific': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded, editorially independent' },
+  'France 24 LatAm': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded, editorially independent' },
   'EuroNews': { risk: 'low', note: 'European public broadcaster consortium', knownBiases: ['Pro-EU'] },
   'Le Monde': { risk: 'low', note: 'French newspaper of record' },
   'ProPublica': { risk: 'low', note: 'Nonprofit investigative newsroom' },
@@ -1624,18 +1631,18 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'Estadão Internacional': { risk: 'low', note: 'O Estado de S. Paulo world desk, commercial Brazilian publisher' },
   'BBC News Brasil': { risk: 'low', note: 'BBC World Service Portuguese, editorial independence charter' },
   'Nexo Jornal': { risk: 'low', note: 'Independent Brazilian digital newsroom' },
-  'DW Brasil': { risk: 'medium', stateAffiliated: 'Germany', note: 'German state-funded, editorially independent' },
-  'RFI Brasil': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded France Médias Monde, editorially independent' },
+  'DW Brasil': { risk: 'medium', stateAffiliated: 'Germany', editoriallyIndependent: true, note: 'German state-funded, editorially independent' },
+  'RFI Brasil': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded France Médias Monde, editorially independent' },
   'Le Monde à la une': { risk: 'low', note: 'French newspaper of record' },
   'Le Monde International': { risk: 'low', note: 'French newspaper of record, world desk' },
   'Le Figaro': { risk: 'low', note: 'French daily owned by Groupe Dassault' },
   "L'Express": { risk: 'low', note: 'French news weekly' },
   'Le Nouvel Obs': { risk: 'low', note: 'French news weekly, Groupe Le Monde' },
   'Courrier international': { risk: 'low', note: 'French weekly translating the foreign press, Groupe Le Monde' },
-  'France 24 Français': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded, editorially independent' },
-  'RFI': { risk: 'medium', stateAffiliated: 'France', note: 'French state-funded France Médias Monde, editorially independent' },
+  'France 24 Français': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded, editorially independent' },
+  'RFI': { risk: 'medium', stateAffiliated: 'France', editoriallyIndependent: true, note: 'French state-funded France Médias Monde, editorially independent' },
   'TV5Monde Info': { risk: 'medium', stateAffiliated: 'France', note: 'Francophone public broadcaster funded by the French, Belgian, Swiss and Canadian governments' },
-  'DW News': { risk: 'medium', stateAffiliated: 'Germany', note: 'German state-funded, editorially independent' },
+  'DW News': { risk: 'medium', stateAffiliated: 'Germany', editoriallyIndependent: true, note: 'German state-funded, editorially independent' },
   'ERT': { risk: 'medium', stateAffiliated: 'Greece', note: 'Greek public broadcaster' },
   'AMNA': { risk: 'medium', stateAffiliated: 'Greece', note: 'Greek national news agency' },
   'Voice of America': { risk: 'medium', stateAffiliated: 'USA', note: 'US government-funded' },
@@ -1730,7 +1737,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'LRT English': { risk: 'low', note: 'Lithuanian Public Broadcasting English service' },
   'LSM English': { risk: 'low', note: 'Latvian Public Broadcasting English service' },
   // Canada + Arctic/Nordic pack (#5960) + depth pack (#6604/#6605)
-  'CBC News': { risk: 'medium', stateAffiliated: 'Canada', note: 'Canadian public broadcaster (CBC/Radio-Canada), editorially independent charter' },
+  'CBC News': { risk: 'medium', stateAffiliated: 'Canada', editoriallyIndependent: true, note: 'Canadian public broadcaster (CBC/Radio-Canada), editorially independent charter' },
   'Globe and Mail': { risk: 'low', note: 'Canadian newspaper of record' },
   'Global News': { risk: 'low', note: 'Canadian national news network (Corus Entertainment)' },
   'Toronto Star': { risk: 'low', note: 'Canadian metropolitan daily newspaper of record (Toronto)' },
@@ -1740,7 +1747,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'The Narwhal': { risk: 'low', note: 'Canadian independent environmental investigative outlet' },
   'The Tyee': { risk: 'low', note: 'Canadian independent British Columbia news magazine' },
   "Maclean's": { risk: 'low', note: 'Canadian national news magazine' },
-  'Radio-Canada': { risk: 'medium', stateAffiliated: 'Canada', note: 'CBC/Radio-Canada French service, editorially independent charter' },
+  'Radio-Canada': { risk: 'medium', stateAffiliated: 'Canada', editoriallyIndependent: true, note: 'CBC/Radio-Canada French service, editorially independent charter' },
   'La Presse': { risk: 'low', note: 'Quebec French-language daily newspaper' },
   'Le Devoir': { risk: 'low', note: 'Quebec French-language newspaper of record' },
   'TVA Nouvelles': { risk: 'low', note: 'Quebec private television news (Quebecor); not state-affiliated' },
