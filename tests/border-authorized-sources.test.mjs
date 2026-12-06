@@ -136,6 +136,28 @@ test('Frontex discovers the EUROSUR workbook and keeps the older monthly filenam
   assert.equal((await FETCHERS.frontex()).routes[0].latestCount, 3);
 });
 
+// Frontex dropped the underscores from the date in December 2026
+// (Monthly_detections_of_IBC_20261202.xlsx) and the seeder stopped finding a workbook.
+test('Frontex finds a monthly workbook whose date has no separators', async () => {
+  const bytes = await workbook([['Black Sea Route', 'Sea', 'Unknown', 0, 0, 0, 5]]);
+  const requests = [];
+  globalThis.fetch = async input => {
+    const url = String(input);
+    requests.push(url);
+    if (url === BORDER_SOURCES.frontex.url) {
+      return new Response([
+        '<a href="/assets/Migratory_routes/2026/Monthly_detections_of_IBC_2026_10_05.xlsx">october</a>',
+        '<a href="/assets/Migratory_routes/2026/Monthly_detections_of_IBC_20261202.xlsx">december</a>',
+        '<a href="/assets/Migratory_routes/2026/Monthly_detections_of_IBC_20261302.xlsx">impossible</a>',
+      ].join(''));
+    }
+    if (url.endsWith('/Monthly_detections_of_IBC_20261202.xlsx')) return new Response(bytes);
+    throw new Error(`unexpected request ${url}`);
+  };
+  assert.equal((await FETCHERS.frontex()).routes[0].latestCount, 5);
+  assert.ok(requests.every(url => !url.includes('2026_10_05') && !url.includes('20261302')));
+});
+
 test('Frontex picks the newer workbook date when October sorts after November', async () => {
   const bytes = await workbook([['Black Sea Route', 'Sea', 'Unknown', 0, 0, 0, 4]]);
   const requests = [];
