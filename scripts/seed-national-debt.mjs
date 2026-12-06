@@ -8,11 +8,11 @@ loadEnvFile(import.meta.url);
 const TREASURY_URL = 'https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?fields=record_date,tot_pub_debt_out_amt&sort=-record_date&page[size]=1';
 
 const CANONICAL_KEY = 'economic:national-debt:v1';
-// 65 days — must exceed health.js SEED_META.nationalDebt.maxStaleMin (60d) so
-// a missed monthly cron keeps the canonical payload readable through the
-// STALE_SEED warn window instead of vanishing into EMPTY crit at day 35.
+// 65 days: the live page and MCP read the payload for up to 60 days, so a run of
+// failed daily seeds keeps the last good clock instead of vanishing.
 // writeFreshnessMetadata() uses max(7d, ttlSeconds) → meta TTL tracks this.
 const CACHE_TTL = 65 * 24 * 3600;
+const DAY_MS = 86_400_000;
 
 // IMF WEO regional aggregate codes (not real sovereign countries)
 const AGGREGATE_CODES = new Set([
@@ -99,12 +99,13 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
       : Date.UTC(latestDebtYear + 1, 0, 1);
     const periodEndTs = baselineTs;
 
-    // Override USA with live Treasury data when available. That total is
-    // already current as of its record date, so the ticker accrues from there.
+    // Override USA with live Treasury data when available. Debt to the Penny is
+    // the close-of-business total for its record date (it equals that day's
+    // Daily Treasury Statement closing balance), so accrue from the next UTC midnight.
     if (iso3 === 'USA' && treasuryOverride && treasuryOverride.debtUsd > 0) {
       debtUsd = treasuryOverride.debtUsd;
-      const recordTs = Date.parse(treasuryOverride.date);
-      if (Number.isFinite(recordTs) && recordTs <= now.getTime()) baselineTs = recordTs;
+      const recordEndTs = Date.parse(treasuryOverride.date) + DAY_MS;
+      if (Number.isFinite(recordEndTs) && recordEndTs <= now.getTime()) baselineTs = recordEndTs;
     }
 
     let annualGrowth = 0;
@@ -160,14 +161,17 @@ export function weoYearWindow(now = new Date()) {
   return [String(y - 2), String(y - 1), String(y), String(y + 1)];
 }
 
-async function fetchNationalDebt() {
+// Treasury is required: publishing without it would swap the US figure to the
+// IMF estimate, a different measure. A failed run keeps the last good payload.
+export async function fetchNationalDebt() {
   const years = weoYearWindow();
   const [debtPctData, gdpData, deficitData, treasury] = await Promise.all([
     imfSdmxFetchIndicator('GGXWDG_NGDP', { years }),
     imfSdmxFetchIndicator('NGDPD', { years }),
     imfSdmxFetchIndicator('GGXCNL_NGDP', { years }),
-    fetchTreasury().catch(() => null),
+    fetchTreasury(),
   ]);
+  if (!(treasury?.debtUsd > 0)) throw new Error('Treasury API: no Debt to the Penny record');
 
   const entries = computeEntries(debtPctData, gdpData, deficitData, treasury);
 
@@ -195,10 +199,10 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
   
     declareRecords,
     schemaVersion: 1,
-    // Matches api/health.js SEED_META.nationalDebt (60d = 2× monthly interval).
+    // Matches api/health.js SEED_META.nationalDebt (48h = 2× daily interval).
     // runSeed only validates the field is present; health.js is the actual
     // alarm source, but keeping these in sync prevents future drift.
-    maxStaleMin: 86400,
+    maxStaleMin: 2880,
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + _cause);

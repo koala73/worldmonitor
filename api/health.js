@@ -1996,7 +1996,7 @@ const SEED_META = {
   faoFoodPriceIndex:   { key: 'seed-meta:economic:fao-ffpi',                  maxStaleMin: 86400 }, // monthly seed; 86400 = 60 days (2x interval)
   thermalEscalation:   { key: 'seed-meta:thermal:escalation',                 maxStaleMin: 360 }, // cron every 2h; 360 = 3x interval (was 240 = 2x)
   thermalEscalationBootstrap: { key: 'seed-meta:thermal:escalation-bootstrap', maxStaleMin: 360 }, // Same cron as above. Monitored separately because the bootstrap tier now hydrates from the compact projection, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
-  nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 86400 }, // monthly seed (seed-bundle-macro intervalMs: 30 * DAY); 60d = 2x interval absorbs one missed run. Prior 10080 (7d) was narrower than the cron interval so every cron past day 7 alarmed STALE_SEED.
+  nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 2880 }, // daily seed (seed-bundle-macro intervalMs: DAY) so the US Treasury anchor stays current; 48h = 2x interval absorbs one missed run.
   // recordCount is the number of reporter/World pairs actually published, so a
   // shortfall reads as COVERAGE_PARTIAL (warn) while a dead seeder still reads
   // as STALE_SEED — which is the distinction #6309 needs: "WTO never had this
