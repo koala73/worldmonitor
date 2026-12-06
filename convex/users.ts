@@ -266,7 +266,8 @@ export const ensureRecord = mutation({
         await syncLifecycleEmailVerification(ctx, {
           userId,
           email: incomingEmail.length > 0 ? incomingEmail : existing.email,
-          emailVerified: identity.emailVerified === true,
+          emailVerified:
+            typeof identity.emailVerified === "boolean" ? identity.emailVerified : undefined,
           now,
         });
       }

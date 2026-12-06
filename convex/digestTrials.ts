@@ -23,7 +23,10 @@ import { FREE_ALERT_MAX_COUNTRIES } from "../shared/alert-capabilities";
 import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { liveMemberAccount } from "./lib/enterpriseAccounts";
 import { loadAlertCapabilities } from "./lib/alertCapabilities";
-import { syncLifecycleEmailVerification } from "./lifecycle/verification";
+import {
+  isIdentityEmailVerifiedWithFallback,
+  syncLifecycleEmailVerification,
+} from "./lifecycle/verification";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
@@ -188,7 +191,15 @@ export const startDigestTrial = mutation({
     }
     const userId = identity.subject;
     const rawEmail = typeof identity.email === "string" ? identity.email.trim() : "";
-    if (identity.emailVerified !== true || !rawEmail) {
+    let emailVerified = identity.emailVerified === true;
+    if (!emailVerified && identity.emailVerified === undefined && rawEmail) {
+      const enrollment = await ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first();
+      emailVerified = isIdentityEmailVerifiedWithFallback(identity, enrollment);
+    }
+    if (!emailVerified || !rawEmail) {
       throw new ConvexError({
         code: "EMAIL_NOT_VERIFIED",
         message: "A verified account email is required to start the 7-day Pro digest trial.",
