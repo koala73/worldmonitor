@@ -5,6 +5,8 @@ import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
 import { classifyByKeyword as classifyInBrowser } from '../shared/threat-keyword-classifier';
+import { countryMentionTerms } from '../shared/country-mention.js';
+import { getRegionCountries } from '../shared/geography.js';
 
 const { parseRssXml, isCategoryEligible } = __testing__;
 
@@ -196,6 +198,50 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Platinum Price Forecast: XPT/USD Holds Above $1,500 - FXEmpire',
       ],
     },
+    // #11898: a wire's site: search returns its world desk, and the Latin
+    // America panel showed a Hezbollah story from the Reuters LatAm search.
+    {
+      category: 'latam', feed: 'Reuters LatAm', source: 'Reuters',
+      offTopic: [
+        'Hezbollah chief vows more protests against Lebanese government - Reuters',
+        "Tanker struck by unidentified projectile off UAE's Fujairah, UKMTO says - Reuters",
+        "South Korea court reduces Yoon's jail sentence in North Korea drone case to 23 years - Reuters",
+        'New Mexico wildfire forces evacuations near Santa Fe - Reuters',
+      ],
+      onTopic: [
+        'Mexico arrests four mayors as cartel probe extends to wealthy resort town - Reuters',
+        "Lula warns South America's Mercosur at 'red line' as trade rift deepens - Reuters",
+        'Shipwreck off Cuban coast kicks off treasure hunt - Reuters',
+        'Former opposition presidential candidate Gonzalez returns to Venezuela - Reuters',
+        'Gangs attack police station in Port-au-Prince - Reuters',
+      ],
+    },
+    {
+      category: 'latam', feed: 'AP Mexico', source: 'AP News',
+      offTopic: [
+        'Hail and tornadoes could hit Texas, and heavy snow is expected in Colorado as storms march east - AP News',
+        'The top photos of the day by AP’s photojournalists - AP News',
+      ],
+      onTopic: [
+        'Mexico in talks with Russia over citizens recruited for Ukraine war, president says - AP News',
+        'Sheinbaum says tariff talks with Washington are advancing - AP News',
+        'Mass trial for 564 alleged Barrio 18 gang members begins - AP News',
+      ],
+    },
+    {
+      category: 'latam', feed: 'Latin America', source: 'Example News',
+      offTopic: [
+        'EU Releases $1.9 Billion for Ukraine Drones, SAMP/T Air Defense - Example News',
+        "Amazon's UK boss John Boumphrey to step down in January - Example News",
+      ],
+      onTopic: [
+        'Floods in Latin America - Example News',
+        'South America eyes $18 billion gas, power integration plan - Example News',
+        'El Niño fuels Amazon wildfires as offenders replace chainsaws with flames - Example News',
+        'Pope Leo helps Argentines embrace Francis - Example News',
+        'Mercury contamination found at more ancient Maya sites - Example News',
+      ],
+    },
   ];
 
   for (const { category, feed, source, offTopic, onTopic } of cases) {
@@ -215,6 +261,22 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       feedNamed('crypto', 'Coinbase Blog'),
     ]) {
       const parsed = parseRssXml(googleNewsXml([{ title, source: 'CoinDesk' }]), feed, 'finance');
+      assert.deepEqual(parsed?.items.map(item => item.title), [title], feed.name);
+    }
+  });
+
+  it('keeps a headline naming any country of the latam region', () => {
+    for (const code of [...getRegionCountries('latam'), 'MX']) {
+      const name = countryMentionTerms(code).names[0];
+      assert.equal(isCategoryEligible('latam', `${name} holds talks on trade`), true, `${code} (${name})`);
+    }
+  });
+
+  it('leaves site: searches of Latin American publishers alone', () => {
+    // A local outlet's headlines rarely name its own country.
+    const title = 'Krisla administre des « prisons » à Carrefour et à Fontamara - AyiboPost';
+    for (const feed of [feedNamed('latam', 'AyiboPost'), feedNamed('latam', 'La Hora'), feedNamed('latam', 'The Gleaner')]) {
+      const parsed = parseRssXml(googleNewsXml([{ title, source: 'AyiboPost' }]), feed, 'full');
       assert.deepEqual(parsed?.items.map(item => item.title), [title], feed.name);
     }
   });

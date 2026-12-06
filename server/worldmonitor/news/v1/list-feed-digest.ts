@@ -89,6 +89,7 @@ import {
   isPublisherLink,
   linkHostname,
 } from '../../../../shared/publisher-link-gate.js';
+import { countryMentionTerms, mentionsCountry, normalizeMentionText } from '../../../../shared/country-mention.js';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
@@ -246,6 +247,55 @@ const FUNDING_GUIDE_RE = /\b(?:guides?|explained|explainer|lessons|how to|need t
 // whole feed lands in the hardware panel.
 const HARDWARE_TOPIC_RE = /\b(?:hardware|cpus?|gpus?|graphics(?: cards?)?|video cards?|processors?|chips?|chipsets?|chipmakers?|semiconductors?|silicon|wafers?|fabs?|foundry|tsmc|intel|amd|nvidia|qualcomm|micron|sk hynix|samsung|apple silicon|m\d|radeon|geforce|rtx|ryzen|core ultra|xeon|epyc|threadripper|memory|ram|dram|ddr\d|hbm|ssds?|hdds?|nvme|storage|hard drives?|motherboards?|pcs?|desktops?|laptops?|macbooks?|imacs?|mac mini|chromebooks?|tablets?|ipads?|monitors?|displays?|oled|keyboards?|mice|mouse|peripherals?|routers?|wi-fi|ethernet|raspberry pi|arduino|3d print(?:ers?|ing)|tool changers?|coolers?|cooling|psus?|power supply|consoles?|ps5|xbox|switch 2|handhelds?|steam deck|benchmarks?|overclock\w*|servers?|datacenters?|data centers?|supercomputers?|quantum computers?)\b/i;
 
+// The Latin America panel assigns stories by feed, so a wire's site: search
+// ("Reuters LatAm", "AP — Panama") and a keyword search bring in the wire's
+// world desk: a Hezbollah story reached the panel through Reuters LatAm
+// (#11898). Their headlines must name a Latin American or Caribbean country
+// or one of the places, institutions and leaders below. A search of a
+// regional publisher's own site is editorial, like a direct feed: La Hora's
+// headlines rarely name Guatemala.
+const LATAM_GATED_SITE_HOSTS: ReadonlySet<string> = new Set(['reuters.com', 'apnews.com', 'bbc.com', 'theguardian.com']);
+// The latam region of shared/geography.js (which this edge bundle cannot
+// import: it reads JSON with import attributes), plus Mexico, which it files
+// under North America, and territories it omits.
+const LATAM_COUNTRY_TERMS = [
+  'AG', 'AR', 'AW', 'BB', 'BO', 'BR', 'BS', 'BZ', 'CL', 'CO', 'CR', 'CU', 'CW', 'DM', 'DO', 'EC', 'GD', 'GT', 'GY', 'HN',
+  'HT', 'JM', 'KN', 'KY', 'LC', 'MF', 'NI', 'PA', 'PE', 'PR', 'PY', 'SR', 'SV', 'SX', 'TC', 'TT', 'UY', 'VC', 'VE', 'VG',
+  'VI', 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK',
+].map(code => countryMentionTerms(code));
+// Matched on normalizeMentionText output: lowercase, no diacritics, hyphens as spaces.
+// "Amazon" alone is also the company, so the region needs a second word.
+const LATAM_PLACE_RE = /(?:^|[^a-z0-9])(?:latin america(?:ns?)?|latinoamerica|south america(?:ns?)?|central america(?:ns?)?|caribbean|mercosu[rl]|celac|caricom|amazon (?:rainforest|basin|river|region|forest|fires|wildfires|tribes?|deforestation)|in the amazon|amazonia|amazonas|amazonian|andes|andean|patagonia|ancient maya|maya (?:sites?|ruins?|tombs?|cooking|culture)|mayan|argentines|falklands|malvinas|darien gap|fidel castro|raul castro|hugo chavez|havana|caracas|bogota|medellin|buenos aires|sao paulo|rio de janeiro|brasilia|lima|quito|guayaquil|la paz|asuncion|montevideo|port au prince|santo domingo|tegucigalpa|managua|san salvador|bridgetown|port of spain|paramaribo|monterrey|guadalajara|tijuana|ciudad juarez|cancun|acapulco|sinaloa|culiacan|michoacan|jalisco|chihuahua|tamaulipas|sonora|oaxaca|chiapas|veracruz|petrobras|pemex|pdvsa|ecopetrol|ypf|codelco|embraer|banxico|copom|i?bovespa|tren de aragua|cjng|ms 13|barrio 18|farc|conmebol)(?=$|[^a-z0-9])/;
+// Surnames match as written (diacritics stripped): "Petro" is Colombia's
+// president, "PetroChina" and "petrol" are not.
+const LATAM_LEADER_RE = /(?<![\p{L}\p{N}])(?:Lula|Bolsonaro|Sheinbaum|Lopez Obrador|AMLO|Milei|Maduro|Chavismo|Chavistas?|Petro|Bukele|Boric|Noboa|Diaz-Canel|Arevalo)(?![\p{L}\p{N}])/u;
+
+// mentionsCountry compiles its patterns on every call, and most headlines
+// these searches return name no Latin American country. Any name or demonym
+// it can match is in one of these two patterns (its exclusions only remove
+// matches), so a headline neither matches is rejected without the loop.
+const escapeForRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const LATAM_NAME_PREFILTER_RE = new RegExp(`(?:^|[^a-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.names).map(escapeForRegExp).join('|')})(?=$|[^a-z0-9])`);
+const LATAM_DEMONYM_PREFILTER_RE = new RegExp(`(?:^|[^A-Za-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.demonyms).map(escapeForRegExp).join('|')})(?=$|[^A-Za-z0-9])`);
+
+function namesLatinAmerica(headline: string): boolean {
+  const normalized = normalizeMentionText(headline);
+  if (LATAM_PLACE_RE.test(normalized)) return true;
+  if (LATAM_LEADER_RE.test(headline.normalize('NFKD').replace(/\p{Diacritic}/gu, ''))) return true;
+  if (!LATAM_NAME_PREFILTER_RE.test(normalized) && !LATAM_DEMONYM_PREFILTER_RE.test(headline)) return false;
+  return LATAM_COUNTRY_TERMS.some(terms => mentionsCountry(headline, terms));
+}
+
+function searchSiteHosts(feedUrl: string): string[] {
+  const query = new URL(feedUrl).searchParams.get('q') ?? '';
+  return [...query.matchAll(/(?:^|[\s(])site:(\S+)/gi)]
+    .map(match => match[1]!.toLowerCase().replace(/^www\./, '').split('/')[0]!);
+}
+
+function isLatamGatedSearch(feedUrl: string): boolean {
+  return isGoogleNewsSearch(feedUrl) && searchSiteHosts(feedUrl).every(host => LATAM_GATED_SITE_HOSTS.has(host));
+}
+
 type CategoryGate = { eligible: (headline: string) => boolean; appliesTo?: (feedUrl: string) => boolean };
 const searchTopicGate = (topic: RegExp): CategoryGate => ({ eligible: (headline) => topic.test(headline), appliesTo: isGoogleNewsSearch });
 
@@ -263,6 +313,7 @@ const CATEGORY_ELIGIBILITY: Readonly<Record<string, CategoryGate>> = {
         || FUNDING_RAISE_AMOUNT_RE.test(headline)),
     appliesTo: isGoogleNewsSearch,
   },
+  latam: { eligible: namesLatinAmerica, appliesTo: isLatamGatedSearch },
   hardware: {
     eligible: (headline) => HARDWARE_TOPIC_RE.test(headline),
     appliesTo: (feedUrl) => feedPublisherHost(feedUrl) === 'tomshardware.com',
