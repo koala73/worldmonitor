@@ -490,6 +490,8 @@ describe('#12018 — sources are published product facts, and background knowled
       'How fresh is the Sudan ceasefire news?',
       'How fresh is this Sudan ceasefire news?',
       'How current is that Reuters report on Gaza?',
+      'How current is that on-the-ground reporting from Gaza?',
+      'How fresh is this in-depth Reuters piece?',
       'How is it going in Sudan?',
       'How much is that per month?',
       'What does that cost?',
