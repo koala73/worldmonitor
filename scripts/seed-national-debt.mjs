@@ -102,7 +102,7 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
     const periodEndTs = baselineTs;
 
     if (iso3 === 'USA' && treasuryOverride && treasuryOverride.debtUsd > 0) {
-      ({ debtUsd, baselineTs } = treasuryAnchor(treasuryOverride, baselineTs, now));
+      ({ debtUsd, baselineTs } = treasuryAnchor(treasuryOverride, now));
     }
 
     let annualGrowth = 0;
@@ -158,12 +158,12 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
 // Debt to the Penny is the close-of-business total for its record date (it
 // equals that day's Daily Treasury Statement closing balance), so the clock
 // accrues from the next UTC midnight.
-function treasuryAnchor(treasury, fallbackBaselineTs, now) {
+function treasuryAnchor(treasury, now) {
   const recordEndTs = Date.parse(treasury.date) + DAY_MS;
-  return {
-    debtUsd: treasury.debtUsd,
-    baselineTs: Number.isFinite(recordEndTs) && recordEndTs <= now.getTime() ? recordEndTs : fallbackBaselineTs,
-  };
+  if (!Number.isFinite(recordEndTs) || recordEndTs > now.getTime()) {
+    throw new Error(`Treasury API: unusable record_date ${JSON.stringify(treasury.date)}`);
+  }
+  return { debtUsd: treasury.debtUsd, baselineTs: recordEndTs };
 }
 
 // Re-anchors the US entry of a published payload to a newer Treasury record,
@@ -175,7 +175,7 @@ export function applyTreasuryAnchor(payload, treasury, now = new Date()) {
   const imfLabel = us.source.replace(/ \+ US Treasury FiscalData$/, '');
   const entries = payload.entries
     .map((entry) => (entry === us
-      ? { ...entry, ...treasuryAnchor(treasury, entry.baselineTs, now), source: `${imfLabel} + US Treasury FiscalData` }
+      ? { ...entry, ...treasuryAnchor(treasury, now), source: `${imfLabel} + US Treasury FiscalData` }
       : entry))
     .sort((a, b) => b.debtUsd - a.debtUsd);
   return { ...payload, entries };

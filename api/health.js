@@ -1998,7 +1998,7 @@ const SEED_META = {
   thermalEscalation:   { key: 'seed-meta:thermal:escalation',                 maxStaleMin: 360 }, // cron every 2h; 360 = 3x interval (was 240 = 2x)
   thermalEscalationBootstrap: { key: 'seed-meta:thermal:escalation-bootstrap', maxStaleMin: 360 }, // Same cron as above. Monitored separately because the bootstrap tier now hydrates from the compact projection, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
   nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 86400 }, // monthly seed (seed-bundle-macro intervalMs: 30 * DAY); 60d = 2x interval absorbs one missed run. Prior 10080 (7d) was narrower than the cron interval so every cron past day 7 alarmed STALE_SEED.
-  // Daily US Treasury re-anchor of economic:national-debt:v1, first in every macro tick (08/09/10 UTC); 48h alarms after one
+  // Daily US Treasury re-anchor of economic:national-debt:v1, first at 10:00 UTC and second at 08:00/09:00; 48h alarms after one
   // fully missed day. New probe: ROLLOUT_PENDING for up to a day after deploy, until the first run writes its activation marker.
   nationalDebtTreasury: { key: 'seed-meta:economic:national-debt-treasury', maxStaleMin: 2880, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:economic:national-debt-treasury',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11891, activationKey: 'seed-activated:economic:national-debt-treasury' } },

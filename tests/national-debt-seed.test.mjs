@@ -246,6 +246,12 @@ describe('US Treasury override', () => {
     assert.equal(treasuryContentMeta({ _treasury: { date: 'not-a-date' } }), null);
   });
 
+  it('refuses a malformed or future Treasury record date instead of keeping the old anchor', () => {
+    const payload = { entries: [{ iso3: 'USA', debtUsd: 38e12, baselineTs: Date.UTC(2026, 9, 17), source: 'IMF WEO 2026' }] };
+    assert.throws(() => applyTreasuryAnchor(payload, { date: 'not-a-date', debtUsd: 40e12 }, REANCHOR_NOW), /unusable record_date/);
+    assert.throws(() => applyTreasuryAnchor(payload, { date: '2026-11-20', debtUsd: 40e12 }, REANCHOR_NOW), /unusable record_date/);
+  });
+
   it('refuses to re-anchor without a Treasury record or a published US entry', () => {
     assert.throws(() => applyTreasuryAnchor({ entries: [{ iso3: 'USA', source: 'IMF WEO 2026' }] }, null, REANCHOR_NOW), /no Debt to the Penny record/);
     assert.throws(() => applyTreasuryAnchor(null, { date: '2026-11-15', debtUsd: 40e12 }, REANCHOR_NOW), /no US entry/);
