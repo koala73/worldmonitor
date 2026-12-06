@@ -768,6 +768,13 @@ describe("repairTypoBillingEmail guards", () => {
           .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", SUB_ID))
           .unique();
         await ctx.db.patch(sub!._id, { userId: "deleted_tombstone" });
+        // Deletion can tombstone the customer first, so exclusivity alone
+        // would pass for the tombstone; only the owner check stops it.
+        const customer = await ctx.db
+          .query("customers")
+          .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+          .first();
+        if (customer) await ctx.db.patch(customer._id, { userId: "deleted_tombstone" });
       });
       return new Response(
         JSON.stringify({
@@ -783,6 +790,8 @@ describe("repairTypoBillingEmail guards", () => {
 
     expect(result).toEqual({ repaired: false, reason: "no_target" });
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+    const claims = await t.run((ctx) => ctx.db.query("billingEmailUpdateAttempts").collect());
+    expect(claims).toHaveLength(0);
   });
 
   test("reports no repair when the target was relinked to another customer mid-repair", async () => {
