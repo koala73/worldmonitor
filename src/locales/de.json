@@ -5655,7 +5655,8 @@
       "agoHours": "vor {{count}} Std.",
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
-      "clouded": "Bewölkung {{pct}}%",
+      "cloudAtPoint": "Wolken am Punkt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}%",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",
@@ -5799,7 +5800,7 @@
       "change": "Ort ändern",
       "showUtc": "UTC",
       "showLocal": "Ortszeit",
-      "alert": "Warnung vor jedem offenen Überflug über dem Punkt und bei jeder neuen wolkenfreien Aufnahme.",
+      "alert": "Warnung bei Aufnahmefenstern und bestätigten Veränderungen.",
       "alertCta": "Warnung aktivieren · Pro",
       "height": {
         "collapsed": "Panel eingeklappt. Auf halbe Höhe ausklappen",
@@ -5887,7 +5888,7 @@
       "clouded": "Wolken am Punkt · {{pct}}%",
       "cloudShadow": "Schatten am Punkt",
       "spotNotChecked": "Bewölkung am Punkt unbekannt",
-      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung · Punkt unbekannt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}% · Punkt unbekannt",
       "radar": "Radar · unbeeinflusst durch Wolken"
     },
     "tile": {

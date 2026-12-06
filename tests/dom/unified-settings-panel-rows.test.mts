@@ -199,4 +199,16 @@ describe('UnifiedSettings panel rows', () => {
     expect(saves).toHaveLength(0);
     settings.close();
   });
+
+  it('finds a renamed panel by its current name when settings were saved under the old one', () => {
+    const settings = createSettings({ 'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 } }, []);
+    settings.open('panels');
+
+    const search = document.querySelector<HTMLInputElement>('.panels-search input')!;
+    search.value = 'national debt';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(row('national-debt').textContent).toContain('National Debt Clock');
+    settings.close();
+  });
 });

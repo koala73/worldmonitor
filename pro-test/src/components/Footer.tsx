@@ -24,6 +24,7 @@ export const Footer = ({ disclaimer = true }: { disclaimer?: boolean }) => (
           <a href="https://status.worldmonitor.app/" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">Status</a>
           <a href="https://github.com/koala73/worldmonitor" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">GitHub</a>
           <a href="https://x.com/worldmonitorai" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">X (Twitter)</a>
+          <a href="https://www.youtube.com/@WorldMonitorai" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">YouTube</a>
         </div>
       </div>
       {/* The visible byline backs the welcome page's JSON-LD `author` (#7459a).

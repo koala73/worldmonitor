@@ -165,7 +165,7 @@ const {
   PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
 } = require('./shared/yahoo-closed-session.cjs');
 const { SPARKLINE_HISTORY_QUERY, SPARKLINE_HISTORY_RETRY_SECONDS, buildQuoteSparkline, capQuoteSparklines } = require('./shared/quote-sparkline.cjs');
-const { crudeOilQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
+const { energyQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
 // ESM module loaded via require(esm) (Node >= 22.12; relay image is node:24).
 // Same implementation the RPC handler scores with — see the module header for
 // why it lives in shared/ rather than beside the other scoring helpers.
@@ -4135,7 +4135,7 @@ async function seedCommodityQuotes() {
   const toQuote = async (symbol, meta, yahoo) => (lastTradeAtBySymbol.set(symbol, yahoo.lastTradeAt), {
     symbol, name: meta.name, display: meta.display, price: yahoo.price, change: yahoo.change,
     ...(await _commoditySparkline(symbol, yahoo)),
-    ...crudeOilQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
+    ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
   });
   for (const s of COMMODITY_SYMBOLS) {
     const meta = COMMODITY_META.get(s) || { name: s, display: s };
@@ -6910,11 +6910,6 @@ const THEATER_MIL_PREFIXES = [
   'CHN', 'PLAAF', 'PLA',
 ];
 const THEATER_MIL_SHORT_PREFIXES = ['AE', 'RF', 'TF', 'PAT', 'SAM', 'OPS', 'CTF', 'IRG', 'TAF'];
-const THEATER_AIRLINE_CODES = new Set([
-  'SVA', 'QTR', 'THY', 'UAE', 'ETD', 'GFA', 'MEA', 'RJA', 'KAC', 'ELY',
-  'IAW', 'IRA', 'MSR', 'SYR', 'PGT', 'AXB', 'FDB', 'KNE', 'FAD', 'ADY', 'OMA',
-  'ABQ', 'ABY', 'NIA', 'FJA', 'SWR', 'HZA', 'OMS', 'EGF', 'NOS', 'SXD',
-]);
 
 function theaterIsMilCallsign(callsign) {
   if (!callsign) return false;
@@ -6924,10 +6919,6 @@ function theaterIsMilCallsign(callsign) {
   }
   for (const prefix of THEATER_MIL_SHORT_PREFIXES) {
     if (cs.startsWith(prefix) && cs.length > prefix.length && /\d/.test(cs.charAt(prefix.length))) return true;
-  }
-  if (/^[A-Z]{3}\d{1,2}$/.test(cs)) {
-    const prefix = cs.slice(0, 3);
-    if (!THEATER_AIRLINE_CODES.has(prefix)) return true;
   }
   return false;
 }

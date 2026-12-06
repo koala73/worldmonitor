@@ -5619,7 +5619,8 @@
       "agoHours": "{{count}}時間前",
       "agoDays": "{{count}}日前",
       "clear": "晴天",
-      "clouded": "雲 {{pct}}%",
+      "cloudAtPoint": "地点に雲あり",
+      "sceneCloud": "シーンの雲量 {{pct}}%",
       "tabImage": "シーン",
       "tabChange": "比較",
       "metaAcquired": "撮影",
@@ -5759,7 +5760,7 @@
       "change": "場所を変更",
       "showUtc": "UTC",
       "showLocal": "現地時間",
-      "alert": "オープンデータ衛星が上空を通過する前と、雲のない新しい画像が出るたびに通知します。",
+      "alert": "撮像ウィンドウと確認済みの変化を通知します。",
       "alertCta": "アラートを設定 · Pro",
       "height": {
         "collapsed": "シートが折りたたまれています。半分の高さまで展開",
@@ -5843,7 +5844,7 @@
       "clouded": "地点に雲あり · {{pct}}%",
       "cloudShadow": "地点に影あり",
       "spotNotChecked": "地点の雲は不明",
-      "sceneCloud": "シーン{{pct}}%雲 · 地点不明",
+      "sceneCloud": "シーンの雲量 {{pct}}% · 地点の雲は不明",
       "radar": "レーダー · 雲の影響なし"
     },
     "tile": {

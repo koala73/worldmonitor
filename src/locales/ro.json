@@ -5691,7 +5691,8 @@
       "agoHours": "acum {{count}} h",
       "agoDays": "acum {{count}} z",
       "clear": "Senin",
-      "clouded": "Nori {{pct}}%",
+      "cloudAtPoint": "Nori la punct",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}%",
       "tabImage": "Scenă",
       "tabChange": "Compară",
       "metaAcquired": "Achiziționată",
@@ -5839,7 +5840,7 @@
       "change": "Schimbă locația",
       "showUtc": "UTC",
       "showLocal": "Ora locală",
-      "alert": "Alertă înaintea fiecărei treceri deschise deasupra punctului și la fiecare imagine nouă fără nori.",
+      "alert": "Alertă pentru ferestrele de achiziție și schimbările confirmate.",
       "alertCta": "Setează alertă · Pro",
       "height": {
         "collapsed": "Panou restrâns. Extindeți la jumătate din înălțime",
@@ -5931,7 +5932,7 @@
       "clouded": "Nori la punct · {{pct}}%",
       "cloudShadow": "Umbră la punct",
       "spotNotChecked": "Nor la punct necunoscut",
-      "sceneCloud": "Scenă {{pct}}% nori · punct necunoscut",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}% · punct necunoscut",
       "radar": "Radar · neafectat de nori"
     },
     "tile": {

@@ -4,7 +4,7 @@
 // Uses a real spawn of a small bundle against ephemeral scripts under scripts/
 // because the runner joins __dirname with section.script.
 
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -1972,6 +1972,7 @@ async function runStalledVictim(prefix, failureRecord, deferralRecord, redisOpti
   }
 }
 
+describe('stalled section diagnosis', { concurrency: 6 }, () => {
 test('a stalled section that failed at the source since its last good fetch is reported as failing, not starved', async () => {
   // seed-bundle-macro, 2026-11-19: Food-MIT was admitted on three ticks and
   // got HTTP 500 from viwanda.go.tz each time, then lost the next budget race.
@@ -2218,4 +2219,5 @@ test('a deferred section within 2x its interval stays ordinary pressure (exit 0)
     cleanup();
     await redis.close();
   }
+});
 });

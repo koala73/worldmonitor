@@ -15,7 +15,21 @@
 
 import { strict as assert } from 'node:assert';
 import { after, describe, test } from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+
+function spawnCapture(cmd, args, { cwd, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolve({ status: status ?? 1, stdout, stderr });
+    });
+  });
+}
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -182,20 +196,13 @@ function makeFixture({
   }
   if (baseGuardResponse) git(['switch', '--quiet', '-c', 'feature']);
 
-  const run = (extraEnv = {}) => {
-    let status = 0;
-    let stdout = '';
-    try {
-      stdout = execFileSync('bash', ['.husky/pre-push', 'origin'], {
-        cwd: root,
-        env: { ...env, ...extraEnv },
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch (err) {
-      status = err.status;
-      stdout = `${err.stdout ?? ''}${err.stderr ?? ''}`;
-    }
+  const run = async (extraEnv = {}) => {
+    const res = await spawnCapture('bash', ['.husky/pre-push', 'origin'], {
+      cwd: root,
+      env: { ...env, ...extraEnv },
+    });
+    const status = res.status;
+    const stdout = status === 0 ? res.stdout : `${res.stdout}${res.stderr}`;
     const invocations = existsSync(log) ? readFileSync(log, 'utf8') : '';
     rmSync(log, { force: true });
     return { status, stdout, invocations };
@@ -217,7 +224,7 @@ function makeFixture({
  * successful push proves the tripwire handed off to the feature worktree's
  * hook instead of continuing in the foreign copy.
  */
-function pushWithPoisonedSharedHooksPath() {
+async function pushWithPoisonedSharedHooksPath() {
   const id = fixtureCount++;
   const base = join(WORK, `poisoned-hooks-${id}`);
   const main = join(base, 'main');
@@ -290,19 +297,12 @@ function pushWithPoisonedSharedHooksPath() {
   writeFileSync(foreignHook, poisonedHook);
   git(main, ['config', 'core.hooksPath', join(main, '.husky')]);
 
-  let status = 0;
-  let output = '';
-  try {
-    output = execFileSync('git', ['push', '--set-upstream', 'origin', 'HEAD:feature'], {
-      cwd: worktree,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch (error) {
-    status = error.status;
-    output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
-  }
+  const res = await spawnCapture('git', ['push', '--set-upstream', 'origin', 'HEAD:feature'], {
+    cwd: worktree,
+    env,
+  });
+  const status = res.status;
+  const output = `${res.stdout}${res.stderr}`;
 
   return {
     status,
@@ -343,9 +343,10 @@ function admissionSlots(root) {
   }
 }
 
-describe('a poisoned shared hooksPath self-heals at push time (#6104)', () => {
-  test('repairs the shared value and runs this worktree hook in the same push', () => {
-    const result = pushWithPoisonedSharedHooksPath();
+describe('pre-push hook gate', { concurrency: 6 }, () => {
+describe('a poisoned shared hooksPath self-heals at push time (#6104)', { concurrency: 6 }, () => {
+  test('repairs the shared value and runs this worktree hook in the same push', async () => {
+    const result = await pushWithPoisonedSharedHooksPath();
 
     assert.equal(result.status, 0, result.output);
     assert.equal(result.hooksPath, '.husky');
@@ -355,35 +356,35 @@ describe('a poisoned shared hooksPath self-heals at push time (#6104)', () => {
   });
 });
 
-describe('workflow documentation contracts before push', () => {
+describe('workflow documentation contracts before push', { concurrency: 6 }, () => {
   for (const path of ['.github/workflows/new-sdk.yml', '.github/workflows/new-sdk.yaml', 'ARCHITECTURE.md', 'scripts/docs-stats.mjs']) {
-    test(`checks documentation contracts when ${path} changes`, () => {
+    test(`checks documentation contracts when ${path} changes`, async () => {
       const fixture = makeFixture({ branchFiles: { [path]: 'changed\n' } });
-      const result = fixture.run();
+      const result = await fixture.run();
       assert.equal(result.status, 0, result.stdout);
       assert.match(result.invocations, /== npm\n>run\n>docs:check\n/);
     });
   }
 
-  test('a failed documentation contract blocks the push and does not attest the tree', () => {
+  test('a failed documentation contract blocks the push and does not attest the tree', async () => {
     const fixture = makeFixture({ branchFiles: { '.github/workflows/new-sdk.yml': 'changed\n' } });
-    const result = fixture.run({ WM_PREPUSH_STUB_FAIL: 'npm run docs:check' });
+    const result = await fixture.run({ WM_PREPUSH_STUB_FAIL: 'npm run docs:check' });
     assert.equal(result.status, 1, result.stdout);
     assert.equal(fixture.cached(), null);
   });
 
-  test('does not add the documentation check to unrelated SDK edits', () => {
+  test('does not add the documentation check to unrelated SDK edits', async () => {
     const fixture = makeFixture({ branchFiles: { 'sdk/rust/src/lib.rs': 'changed\n' } });
-    const result = fixture.run();
+    const result = await fixture.run();
     assert.equal(result.status, 0, result.stdout);
     assert.doesNotMatch(result.invocations, />docs:check\n/);
   });
 });
 
-describe('a clean push runs the changed tests and attests the tree', () => {
-  test('dispatches the changed test and caches HEAD^{tree}', () => {
+describe('a clean push runs the changed tests and attests the tree', { concurrency: 6 }, () => {
+  test('dispatches the changed test and caches HEAD^{tree}', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/alpha.test.mjs': 'x\n' } });
-    const { status, stdout, invocations } = fixture.run({
+    const { status, stdout, invocations } = await fixture.run({
       WM_PREPUSH_STUB_REQUIRE_SLOT_FOR: 'npx tsx',
     });
 
@@ -395,9 +396,9 @@ describe('a clean push runs the changed tests and attests the tree', () => {
     assert.deepEqual(admissionSlots(fixture.root), [], 'EXIT cleanup releases the heavy-phase slot');
   });
 
-  test('a heavy-phase failure still releases its admission slot', () => {
+  test('a heavy-phase failure still releases its admission slot', async () => {
     const fixture = makeFixture({ branchFiles: { 'scripts/failing-change.mjs': 'x\n' } });
-    const { status } = fixture.run({
+    const { status } = await fixture.run({
       WM_PREPUSH_STUB_FAIL: 'npm run typecheck',
       WM_PREPUSH_STUB_REQUIRE_SLOT_FOR: 'npm run',
     });
@@ -406,11 +407,11 @@ describe('a clean push runs the changed tests and attests the tree', () => {
     assert.deepEqual(admissionSlots(fixture.root), [], 'an || exit 1 path must not wedge later pushes');
   });
 
-  test('a fresh worktree installs dependencies while holding an admission slot', () => {
+  test('a fresh worktree installs dependencies while holding an admission slot', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/alpha.test.mjs': 'x\n' } });
     rmSync(join(fixture.root, 'node_modules'), { recursive: true });
 
-    const { status, stdout, invocations } = fixture.run({
+    const { status, stdout, invocations } = await fixture.run({
       WM_PREPUSH_STUB_REQUIRE_SLOT_FOR: 'npm ci',
     });
 
@@ -419,25 +420,25 @@ describe('a clean push runs the changed tests and attests the tree', () => {
     assert.deepEqual(admissionSlots(fixture.root), [], 'EXIT cleanup releases the install lease');
   });
 
-  test('the second push of that tree skips the gates entirely', () => {
+  test('the second push of that tree skips the gates entirely', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/alpha.test.mjs': 'x\n' } });
-    assert.equal(fixture.run().status, 0);
+    assert.equal((await fixture.run()).status, 0);
 
-    const second = fixture.run();
+    const second = await fixture.run();
     assert.equal(second.status, 0);
     assert.match(second.stdout, /this exact tree already passed/);
     assert.deepEqual(tsxRuns(second.invocations), [], 'a cache hit must not re-run anything');
   });
 });
 
-describe('worktree drift blocks the push (#5800 item 1)', () => {
-  test('an unstaged delete of a changed test stops the push instead of skipping it', () => {
+describe('worktree drift blocks the push (#5800 item 1)', { concurrency: 6 }, () => {
+  test('an unstaged delete of a changed test stops the push instead of skipping it', async () => {
     // Previously: `[ -f ]` dropped the file, the gate reported green, and
     // HEAD^{tree} — which still CONTAINS that test — went into the cache.
     const fixture = makeFixture({ branchFiles: { 'tests/beta.test.mjs': 'x\n' } });
     rmSync(join(fixture.root, 'tests/beta.test.mjs'));
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 1);
     assert.match(stdout, /differ between your worktree and the commit being pushed/);
     assert.match(stdout, /tests\/beta\.test\.mjs/);
@@ -445,49 +446,49 @@ describe('worktree drift blocks the push (#5800 item 1)', () => {
     assert.equal(fixture.cached(), null, 'nothing may be attested');
   });
 
-  test('an unstaged FIX over the committed bytes stops the push', () => {
+  test('an unstaged FIX over the committed bytes stops the push', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/beta.test.mjs': 'broken\n' } });
     writeFileSync(join(fixture.root, 'tests/beta.test.mjs'), 'fixed\n');
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 1);
     assert.match(stdout, /differ between your worktree and the commit being pushed/);
     assert.equal(fixture.cached(), null);
   });
 
-  test('WM_ALLOW_WORKTREE_DRIFT lets it through but still refuses to attest', () => {
+  test('WM_ALLOW_WORKTREE_DRIFT lets it through but still refuses to attest', async () => {
     // A scoped escape hatch is the alternative to people reaching for
     // `--no-verify`, which skips every gate. It must not be able to buy a
     // green-tree entry — the drifted worktree is dirty, so the write refuses.
     const fixture = makeFixture({ branchFiles: { 'tests/beta.test.mjs': 'broken\n' } });
     writeFileSync(join(fixture.root, 'tests/beta.test.mjs'), 'fixed\n');
 
-    const { status, stdout } = fixture.run({ WM_ALLOW_WORKTREE_DRIFT: '1' });
+    const { status, stdout } = await fixture.run({ WM_ALLOW_WORKTREE_DRIFT: '1' });
     assert.equal(status, 0, stdout);
     assert.doesNotMatch(stdout, /differ between your worktree/);
     assert.equal(fixture.cached(), null, 'the hatch must not mint an attestation');
   });
 
-  test('the hatch does NOT cover a changed test missing from the worktree', () => {
+  test('the hatch does NOT cover a changed test missing from the worktree', async () => {
     // The hatch says "test what is here" — but a file that is not here cannot
     // be run at all, so the partition refuses separately. The failure has to
     // stay loud: silently skipping it is the original bug, hatch or no hatch.
     const fixture = makeFixture({ branchFiles: { 'tests/beta.test.mjs': 'x\n' } });
     rmSync(join(fixture.root, 'tests/beta.test.mjs'));
 
-    const { status, stdout } = fixture.run({ WM_ALLOW_WORKTREE_DRIFT: '1' });
+    const { status, stdout } = await fixture.run({ WM_ALLOW_WORKTREE_DRIFT: '1' });
     assert.equal(status, 1);
     assert.match(stdout, /missing from the worktree/);
     assert.equal(fixture.cached(), null);
   });
 
-  test('an unrelated dirty file lets the push through but forfeits the cache', () => {
+  test('an unrelated dirty file lets the push through but forfeits the cache', async () => {
     // Blocking every push with a scratch edit would be a gate nobody passes;
     // silently attesting a tree the gates did not run is the actual bug.
     const fixture = makeFixture({ branchFiles: { 'tests/gamma.test.mjs': 'x\n' } });
     writeFileSync(join(fixture.root, 'README.md'), 'scratch\n');
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 0, stdout);
     assert.deepEqual(tsxRuns(invocations), [
       ['tsx', '--test', '--test-concurrency=2', 'tests/gamma.test.mjs'],
@@ -496,18 +497,18 @@ describe('worktree drift blocks the push (#5800 item 1)', () => {
     assert.equal(fixture.cached(), null);
   });
 
-  test('an untracked file also forfeits the cache', () => {
+  test('an untracked file also forfeits the cache', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/gamma.test.mjs': 'x\n' } });
     writeFileSync(join(fixture.root, 'src-forgotten.ts'), 'export const x = 1;\n');
 
-    const { status } = fixture.run();
+    const { status } = await fixture.run();
     assert.equal(status, 0);
     assert.equal(fixture.cached(), null, 'the gates can import it, the push cannot deliver it');
   });
 });
 
-describe('C-quoted and space-bearing paths still reach the runner (#5800 item 2)', () => {
-  test('unicode, backslash and space test paths are run, each as one argument', () => {
+describe('C-quoted and space-bearing paths still reach the runner (#5800 item 2)', { concurrency: 6 }, () => {
+  test('unicode, backslash and space test paths are run, each as one argument', async () => {
     // With git's default core.quotePath, `git diff --name-only` emits
     // `"tests/caf\303\251.test.mjs"` — quotes and escapes included — which
     // matches nothing on disk. All three used to vanish from the run silently.
@@ -519,7 +520,7 @@ describe('C-quoted and space-bearing paths still reach the runner (#5800 item 2)
       },
     });
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 0, stdout);
     assert.deepEqual(
       tsxRuns(invocations),
@@ -536,8 +537,8 @@ describe('C-quoted and space-bearing paths still reach the runner (#5800 item 2)
   });
 });
 
-describe('the unresolved-diff fallback may not attest (#5800 item 3)', () => {
-  test('RUN_ALL skips the unit suite, so the tree is not cached', () => {
+describe('the unresolved-diff fallback may not attest (#5800 item 3)', { concurrency: 6 }, () => {
+  test('RUN_ALL skips the unit suite, so the tree is not cached', async () => {
     // The comment justifying the old unconditional write reasoned that "a
     // fallback run executes everything, the strongest attestation". It does
     // not: RUN_ALL explicitly skips the local unit suite. A later run, once
@@ -545,7 +546,7 @@ describe('the unresolved-diff fallback may not attest (#5800 item 3)', () => {
     const fixture = makeFixture({ branchFiles: { 'tests/delta.test.mjs': 'x\n' } });
     fixture.git(['update-ref', '-d', 'refs/remotes/origin/main']);
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 0, stdout);
     assert.match(stdout, /Could not resolve branch diff from origin\/main/);
     assert.match(stdout, /Skipping local full unit test suite/);
@@ -553,20 +554,20 @@ describe('the unresolved-diff fallback may not attest (#5800 item 3)', () => {
     assert.equal(fixture.cached(), null);
   });
 
-  test('a tree attested by an earlier honest run is not read back blind', () => {
+  test('a tree attested by an earlier honest run is not read back blind', async () => {
     // Reads stay disabled in the fallback: the tree hash captures
     // content-derived plan inputs but not state-derived ones.
     const fixture = makeFixture({ branchFiles: { 'tests/delta.test.mjs': 'x\n' } });
-    assert.equal(fixture.run().status, 0);
+    assert.equal((await fixture.run()).status, 0);
     assert.equal(fixture.cached(), fixture.tree());
 
     fixture.git(['update-ref', '-d', 'refs/remotes/origin/main']);
-    const blind = fixture.run();
+    const blind = await fixture.run();
     assert.doesNotMatch(blind.stdout, /this exact tree already passed/);
   });
 });
 
-describe('a broken enumeration blocks the push, it does not empty the list', () => {
+describe('a broken enumeration blocks the push, it does not empty the list', { concurrency: 6 }, () => {
   // Every path that produces the changed-file list writes it through a `>`
   // redirect, which truncates on failure. An unchecked failure therefore hands
   // the partition an EMPTY list — indistinguishable from "no test files
@@ -576,14 +577,14 @@ describe('a broken enumeration blocks the push, it does not empty the list', () 
     ['with origin/main resolvable', false],
     ['in the origin/main-unresolvable fallback', true],
   ]) {
-    test(`refuses to run when changed-live fails ${label}`, () => {
+    test(`refuses to run when changed-live fails ${label}`, async () => {
       const fixture = makeFixture({
         branchFiles: { 'tests/critical.test.mjs': 'x\n' },
         failAttestMode: 'changed-live',
       });
       if (breakOrigin) fixture.git(['update-ref', '-d', 'refs/remotes/origin/main']);
 
-      const { status, stdout, invocations } = fixture.run();
+      const { status, stdout, invocations } = await fixture.run();
       assert.equal(status, 1, 'a gate that cannot enumerate its input must not report success');
       assert.match(stdout, /refusing to guess which tests to run/);
       assert.deepEqual(tsxRuns(invocations), []);
@@ -592,7 +593,7 @@ describe('a broken enumeration blocks the push, it does not empty the list', () 
   }
 });
 
-describe('a broken base guard blocks the push, it does not default to zero', () => {
+describe('a broken base guard blocks the push, it does not default to zero', { concurrency: 6 }, () => {
   const cases = [
     ['status 1', { status: 1, stdout: '' }],
     ['status 2', { status: 2, stdout: '' }],
@@ -603,13 +604,13 @@ describe('a broken base guard blocks the push, it does not default to zero', () 
   ];
 
   for (const [label, baseGuardResponse] of cases) {
-    test(`${label} refuses the push and does not cache`, () => {
+    test(`${label} refuses the push and does not cache`, async () => {
       const fixture = makeFixture({
         branchFiles: { 'tests/base-guard.test.mjs': 'x\n' },
         baseGuardResponse,
       });
 
-      const { status, stdout, invocations } = fixture.run();
+      const { status, stdout, invocations } = await fixture.run();
       assert.equal(status, 1, stdout);
       assert.match(stdout, /branch-contamination guard/);
       assert.deepEqual(tsxRuns(invocations), []);
@@ -617,13 +618,13 @@ describe('a broken base guard blocks the push, it does not default to zero', () 
     });
   }
 
-  test('status 3 with a valid record preserves the contamination verdict', () => {
+  test('status 3 with a valid record preserves the contamination verdict', async () => {
     const fixture = makeFixture({
       branchFiles: { 'tests/base-guard.test.mjs': 'x\n' },
       baseGuardResponse: { status: 3, stdout: 'main\t21' },
     });
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 1, stdout);
     assert.match(stdout, /21 commits ahead of origin\/main/);
     assert.deepEqual(tsxRuns(invocations), []);
@@ -645,8 +646,8 @@ function npmRuns(invocations) {
   return runs;
 }
 
-describe('Pro built-output tests rebuild before dispatch', () => {
-  test('does not trust a stale ignored artifact for a test-only branch delta', () => {
+describe('Pro built-output tests rebuild before dispatch', { concurrency: 6 }, () => {
+  test('does not trust a stale ignored artifact for a test-only branch delta', async () => {
     const fixture = makeFixture({
       branchFiles: {
         'tests/pro-built-output.test.mjs': "import './_lib/pro-built-output.mjs';\n",
@@ -656,7 +657,7 @@ describe('Pro built-output tests rebuild before dispatch', () => {
     writeFileSync(join(fixture.root, 'public', 'pro', 'welcome.html'), 'stale branch output\n');
     assert.equal(fixture.git(['check-ignore', 'public/pro/welcome.html']).trim(), 'public/pro/welcome.html');
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 0, stdout);
     const buildIndex = invocations.indexOf('== npm\n>run\n>build\n');
     const testIndex = invocations.indexOf('== npx\n>tsx\n>--test\n');
@@ -666,14 +667,14 @@ describe('Pro built-output tests rebuild before dispatch', () => {
   });
 });
 
-describe('pro-test freshness install prefers the shared npm cache (#6766)', () => {
-  test('npm ci --prefer-offline when pro-test/node_modules is missing', () => {
+describe('pro-test freshness install prefers the shared npm cache (#6766)', { concurrency: 6 }, () => {
+  test('npm ci --prefer-offline when pro-test/node_modules is missing', async () => {
     const fixture = makeFixture({
       branchFiles: { 'pro-test/src/stale.ts': 'export const n = 1;\n' },
       proTestNodeModules: false,
     });
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 0, stdout);
     const ci = npmRuns(invocations).find((args) => args[0] === 'ci');
     assert.ok(ci, `expected npm ci, got:\n${invocations}`);
@@ -681,7 +682,7 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
     assert.ok(ci.includes('--cache'), ci.join(' '));
   });
 
-  test('shares Vite cache via .vite link, never a node_modules symlink', () => {
+  test('shares Vite cache via .vite link, never a node_modules symlink', async () => {
     const fixture = makeFixture({
       branchFiles: {
         'pro-test/src/stale.ts': 'export const n = 1;\n',
@@ -689,7 +690,7 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
       },
     });
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 0, stdout);
     const nodeModules = join(fixture.root, 'pro-test', 'node_modules');
     assert.equal(lstatSync(nodeModules).isSymbolicLink(), false);
@@ -701,18 +702,18 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
   // public/pro/ left this gate in #6898 (Vercel builds it), but the generated
   // config pro-test compiles AGAINST is still committed and can still go stale.
   // Teeth for the reduced diff list: dirty one of its surviving paths.
-  test('still fails when committed generated pro config is stale', () => {
+  test('still fails when committed generated pro config is stale', async () => {
     const fixture = makeFixture({
       branchFiles: { 'pro-test/src/stale.ts': 'export const n = 1;\n' },
     });
     writeFileSync(join(fixture.root, 'pro-test/src/generated/tiers.json'), '[{"stale":true}]\n');
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 1, stdout);
     assert.match(stdout, /product catalog, generated config, or pro locales is stale/);
   });
 
-  test('git diff 128 is not reported as a stale catalog (#7445)', () => {
+  test('git diff 128 is not reported as a stale catalog (#7445)', async () => {
     // `git diff --exit-code` exits 128 on an unknown path — the same status
     // as "fatal: this operation must be run in a work tree". Drop a listed
     // freshness path from the index and the worktree so the command cannot
@@ -723,14 +724,14 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
     fixture.git(['rm', '--cached', '--quiet', 'src/config/products.generated.ts']);
     rmSync(join(fixture.root, 'src/config/products.generated.ts'));
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 1, stdout);
     assert.match(stdout, /freshness check could not run/);
     assert.doesNotMatch(stdout, /product catalog, generated config, or pro locales is stale/);
     assert.doesNotMatch(stdout, /npx tsx scripts\/generate-product-config/);
   });
 
-  test('refuses a pro-test/node_modules symlink instead of installing through it', (t) => {
+  test('refuses a pro-test/node_modules symlink instead of installing through it', async (t) => {
     const fixture = makeFixture({
       branchFiles: { 'pro-test/src/stale.ts': 'export const n = 1;\n' },
     });
@@ -747,7 +748,7 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
       throw error;
     }
 
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
     assert.equal(status, 1, stdout);
     assert.match(stdout, /pro-test\/node_modules is a symlink/);
     assert.equal(
@@ -758,8 +759,8 @@ describe('pro-test freshness install prefers the shared npm cache (#6766)', () =
   });
 });
 
-describe('the gate does not fail closed on its own edge cases', () => {
-  test('a repo with no scripts/*.cjs does not fail the RUN_ALL push', () => {
+describe('the gate does not fail closed on its own edge cases', { concurrency: 6 }, () => {
+  test('a repo with no scripts/*.cjs does not fail the RUN_ALL push', async () => {
     // `for f in scripts/*.cjs; do [ -f "$f" ] && node -c "$f" || exit 1; done`
     // exited 1 on the unmatched glob — "there are no .cjs files" failed the
     // push with no message at all.
@@ -769,16 +770,18 @@ describe('the gate does not fail closed on its own edge cases', () => {
     });
     fixture.git(['update-ref', '-d', 'refs/remotes/origin/main']); // forces RUN_ALL
 
-    const { status, stdout } = fixture.run();
+    const { status, stdout } = await fixture.run();
     assert.equal(status, 0, stdout);
   });
 
-  test('a push that changes no test file still passes and attests', () => {
+  test('a push that changes no test file still passes and attests', async () => {
     const fixture = makeFixture({ branchFiles: { 'docs/notes.md': 'hello\n' } });
-    const { status, stdout, invocations } = fixture.run();
+    const { status, stdout, invocations } = await fixture.run();
 
     assert.equal(status, 0, stdout);
     assert.deepEqual(tsxRuns(invocations), []);
     assert.equal(fixture.cached(), fixture.tree());
   });
+});
+
 });

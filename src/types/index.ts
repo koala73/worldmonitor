@@ -406,8 +406,8 @@ export interface CyberThreat {
   source: CyberThreatSource;
   indicator: string;
   indicatorType: CyberThreatIndicatorType;
-  lat: number;
-  lon: number;
+  lat?: number;
+  lon?: number;
   country?: string;
   severity: CyberThreatSeverity;
   malwareFamily?: string;
@@ -541,6 +541,8 @@ export interface UnderseaCable {
   id: string;
   name: string;
   points: [number, number][];
+  /** MultiLineString marine route segments so disconnected branches never bridge across land. */
+  segments?: [number, number][][];
   major?: boolean;
   // Enhanced fields for cascade analysis
   landingPoints?: CableLandingPoint[];

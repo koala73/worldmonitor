@@ -5727,7 +5727,8 @@
       "agoHours": "před {{count}} h",
       "agoDays": "před {{count}} d",
       "clear": "Jasno",
-      "clouded": "Oblačnost {{pct}}%",
+      "cloudAtPoint": "Oblačnost v bodě",
+      "sceneCloud": "Oblačnost scény {{pct}}%",
       "tabImage": "Scéna",
       "tabChange": "Porovnání",
       "metaAcquired": "Pořízeno",
@@ -5879,7 +5880,7 @@
       "change": "Změnit polohu",
       "showUtc": "UTC",
       "showLocal": "Místní čas",
-      "alert": "Upozornění před každým otevřeným průletem nad bodem a u každého nového bezoblačného snímku.",
+      "alert": "Upozornění na snímkovací okna a potvrzené změny.",
       "alertCta": "Nastavit upozornění · Pro",
       "height": {
         "collapsed": "Panel sbalený. Rozbalte na polovinu výšky",

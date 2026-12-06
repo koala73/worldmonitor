@@ -5619,7 +5619,8 @@
       "agoHours": "{{count}} giờ trước",
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
-      "clouded": "Mây {{pct}}%",
+      "cloudAtPoint": "Mây tại điểm",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",
@@ -5759,7 +5760,7 @@
       "change": "Thay đổi vị trí",
       "showUtc": "UTC",
       "showLocal": "Giờ địa phương",
-      "alert": "Cảnh báo trước mỗi lượt vệ tinh dữ liệu mở bay qua trên đầu, và khi có ảnh không mây mới.",
+      "alert": "Cảnh báo về khung giờ chụp ảnh và các thay đổi đã xác nhận.",
       "alertCta": "Đặt cảnh báo · Pro",
       "height": {
         "collapsed": "Bảng dữ liệu bị thu gọn. Mở rộng đến nửa chiều cao",
@@ -5843,7 +5844,7 @@
       "clouded": "Mây tại điểm · {{pct}}%",
       "cloudShadow": "Bóng mây tại điểm",
       "spotNotChecked": "Mây tại điểm không xác định",
-      "sceneCloud": "Cảnh {{pct}}% mây · điểm không xác định",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh · điểm không xác định",
       "radar": "Radar · không bị ảnh hưởng bởi mây"
     },
     "tile": {

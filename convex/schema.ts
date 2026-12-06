@@ -900,6 +900,9 @@ export default defineSchema({
     billingEmailOverride: v.optional(v.object({
       email: v.string(),
       observedAt: v.number(),
+      // "repair" when a typo repair wrote it; absent or "settings" is the
+      // user's own choice and is never overwritten by a repair.
+      source: v.optional(v.union(v.literal("settings"), v.literal("repair"))),
     })),
   })
     .index("by_userId", ["userId"])
@@ -1008,6 +1011,13 @@ export default defineSchema({
   billingEmailUpdateAttempts: defineTable({
     userId: v.string(),
     attemptedAt: v.number(),
+    // Set while a Settings billing-email save is talking to Dodo, cleared when
+    // it ends. A typo repair never starts while it is in the future; it
+    // expires so a crashed save cannot block repairs for good.
+    settingsSaveUntil: v.optional(v.number()),
+    // The same for a typo repair writing to Dodo: a Settings save is refused
+    // while it is in the future.
+    typoRepairUntil: v.optional(v.number()),
   }).index("by_userId", ["userId"]),
 
   // One row per pass reminder sent, so a reminder booked again for the same

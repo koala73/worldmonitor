@@ -5691,7 +5691,8 @@
       "agoHours": "hace {{count}} h",
       "agoDays": "hace {{count}} d",
       "clear": "Despejado",
-      "clouded": "Nubes {{pct}}%",
+      "cloudAtPoint": "Nubes en el punto",
+      "sceneCloud": "Escena con {{pct}}% de nubes",
       "tabImage": "Escena",
       "tabChange": "Comparar",
       "metaAcquired": "Adquirida",
@@ -5839,7 +5840,7 @@
       "change": "Cambiar ubicación",
       "showUtc": "UTC",
       "showLocal": "Hora local",
-      "alert": "Avisar antes de cada pasada abierta sobre el punto y con cada nueva imagen sin nubes.",
+      "alert": "Avisar sobre ventanas de captura y cambios confirmados.",
       "alertCta": "Establecer alerta · Pro",
       "height": {
         "collapsed": "Panel contraído. Expandir a altura media",
@@ -5931,7 +5932,7 @@
       "clouded": "Nubes en el punto · {{pct}}%",
       "cloudShadow": "Sombra en el punto",
       "spotNotChecked": "Nubosidad del punto desconocida",
-      "sceneCloud": "Escena {{pct}}% nubes · punto desconocido",
+      "sceneCloud": "Escena con {{pct}}% de nubes · punto desconocido",
       "radar": "Radar · no le afectan las nubes"
     },
     "tile": {

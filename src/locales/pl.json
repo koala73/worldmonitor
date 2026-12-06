@@ -5727,7 +5727,8 @@
       "agoHours": "{{count}} godz. temu",
       "agoDays": "{{count}} dn. temu",
       "clear": "Bezchmurnie",
-      "clouded": "Zachmurzenie {{pct}}%",
+      "cloudAtPoint": "Chmury w punkcie",
+      "sceneCloud": "Zachmurzenie sceny {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Porównanie",
       "metaAcquired": "Wykonano",
@@ -5879,7 +5880,7 @@
       "change": "Zmień lokalizację",
       "showUtc": "UTC",
       "showLocal": "Czas lokalny",
-      "alert": "Alert przed każdym otwartym przejściem nad punktem i przy każdym nowym bezchmurnym zdjęciu.",
+      "alert": "Alert o oknach obrazowania i potwierdzonych zmianach.",
       "alertCta": "Ustaw alert · Pro",
       "height": {
         "collapsed": "Panel zwinięty. Rozwiń do połowy wysokości",

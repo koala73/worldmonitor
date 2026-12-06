@@ -52,6 +52,7 @@ import {
   COVERAGE_INPUT_PATHS,
   COVERAGE_PAGE_PATH,
   loadCoverageCatalog,
+  mcpToolAccessLabel,
   writeCoverageSection,
 } from './build-coverage-catalog.mjs';
 import {
@@ -148,6 +149,7 @@ import {
 } from './chokepoint-page-content.mjs';
 import {
   chokepointHubFaqs,
+  chokepointHubHead,
   chokepointHubItemProperties,
   chokepointHubRow,
   renderChokepointHubLiveSection,
@@ -287,7 +289,7 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   tools: '2026-09-03',
 };
 export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
-export const ANSWER_PAGE_CONTENT_VERSION = '2026-11-29';
+export const ANSWER_PAGE_CONTENT_VERSION = '2026-12-06';
 // The free OSINT page also states FREE_ACCOUNT_CALLS_PER_DAY, so a change to
 // that allowance must move the answer pages' date too.
 export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze([
@@ -297,7 +299,7 @@ export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze([
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
-export const TOOLS_PAGE_CONTENT_VERSION = '2026-11-29';
+export const TOOLS_PAGE_CONTENT_VERSION = '2026-12-06';
 export const RESEARCH_PAGE_CONTENT_VERSION = '2026-09-10';
 const DATASET_LICENSE = {
   '@type': 'CreativeWork',
@@ -1716,7 +1718,7 @@ export const CRISIS_TRACKED_BY = Object.freeze(new Map([
   ].map((name) => [name, 'panel']),
   ...[
     'Armed Conflict Events', 'Displacement Flows', 'Protests', 'Military Activity', 'Ship Traffic',
-    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'GPS Jamming', 'Fires', 'Aviation',
+    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'Navigation Interference', 'Fires', 'Aviation',
   ].map((name) => [name, 'map layer']),
 ]));
 
@@ -4278,7 +4280,7 @@ export function renderCountryPage({
     : null;
   const body = `      <p class="eyebrow">Country &middot; ${escapeHtml(country.code)}</p>
       <h1>${escapeHtml(country.name)} ${ciiEntry ? 'Country Instability Index' : 'country risk and resilience'}</h1>
-      <p class="lede">${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
+      <p class="lede"${ciiAnswer ? ' data-cii-answer' : ''}>${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
 ${ciiEntry ? `      <p>CII measures current stress. World Monitor's separate Country Resilience Index measures ${escapeHtml(country.name)}'s longer-term structural capacity.</p>\n` : ''}
 ${officialNameNote}      <section class="live-tool" data-live-country-risk data-country-code="${escapeHtml(country.code)}" data-country-name="${escapeHtml(country.name)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}>
         <div class="tool-head">
@@ -4500,7 +4502,7 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
 
 function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, baseUrl, lastmod, snapshotPath }) {
   const path = '/chokepoints/';
-  const description = `Live status of the ${chokepoints.length} maritime chokepoints, from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores, AIS congestion and last-update times.`;
+  const { title, description } = chokepointHubHead({ count: chokepoints.length, capturedAt: livePulse.capturedAt });
   const updatedAt = chokepointHubRows
     .map((row) => row.asOf)
     .sort((left, right) => Date.parse(left) - Date.parse(right))
@@ -4574,7 +4576,7 @@ ${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTR
   return pageDocument({
     baseUrl,
     path,
-    title: 'Maritime Chokepoints: Live Shipping Status | World Monitor',
+    title,
     description,
     lastmod,
     jsonLd: [
@@ -4593,7 +4595,7 @@ ${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTR
         '@type': 'Dataset',
         '@id': datasetId,
         name: `World Monitor maritime chokepoint status snapshot for ${livePulse.capturedAt}`,
-        description,
+        description: `Weekly pulse snapshot of the ${chokepoints.length} maritime chokepoints captured ${livePulse.capturedAt}: disruption scores, AIS congestion and observation timestamps.`,
         url: absoluteUrl(baseUrl, path),
         identifier: 'world-monitor-chokepoint-status',
         keywords: ['maritime chokepoints', 'shipping disruption', 'AIS congestion', 'maritime risk'],
@@ -5319,7 +5321,9 @@ const MILITARY_AIRCRAFT_TYPE_LABELS = Object.freeze({
   vip: 'Government and VIP transport',
   unknown: 'Type not identified',
 });
-const MILITARY_FLIGHTS_WHERE = 'You can watch military flights live on the World Monitor map with the Military Activity layer on, check one country with the airspace-disruption checker, or ask an AI agent to call the get_global_air_activity MCP tool.';
+function militaryFlightsWhere(airToolAccess) {
+  return `You can watch military flights live on the World Monitor map with the Military Activity layer on, check one country with the airspace-disruption checker, or ask an AI agent to call the get_global_air_activity MCP tool (${airToolAccess}).`;
+}
 
 function militaryAircraftTypeLabel(type) {
   return MILITARY_AIRCRAFT_TYPE_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
@@ -5355,8 +5359,10 @@ function militaryFlightsFaqs(fact, lede) {
   ];
 }
 
-function renderLiveMilitaryFlightsPage({ livePulse, baseUrl, lastmod }) {
+function renderLiveMilitaryFlightsPage({ livePulse, coverageCatalog, baseUrl, lastmod }) {
   const path = MILITARY_FLIGHTS_PATH;
+  const airToolAccess = mcpToolAccessLabel(coverageCatalog, 'get_global_air_activity');
+  const airTool = `<code>get_global_air_activity</code> (${escapeHtml(airToolAccess)})`;
   const fact = answerFact('military-air', { livePulse });
   const reading = fact ? militaryAirReading(livePulse) : null;
   const title = reading
@@ -5364,8 +5370,8 @@ function renderLiveMilitaryFlightsPage({ livePulse, baseUrl, lastmod }) {
     : 'Where to See Live Military Flights | World Monitor';
   const description = militaryFlightsDescription(reading);
   const lede = fact
-    ? `${MILITARY_FLIGHTS_WHERE} ${fact.sentence} ${fact.definition}`
-    : `${MILITARY_FLIGHTS_WHERE} This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days.`;
+    ? `${militaryFlightsWhere(airToolAccess)} ${fact.sentence} ${fact.definition}`
+    : `${militaryFlightsWhere(airToolAccess)} This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days.`;
   const faqs = militaryFlightsFaqs(fact, lede);
   const dashboardHref = withToolDashboardAttribution(baseUrl, MILITARY_FLIGHTS_DASHBOARD_PATH, 'live-military-flights');
   const instant = reading
@@ -5396,16 +5402,16 @@ ${reading.theaters.map((theater) => `            <tr data-military-theater><td>$
       <ul data-military-flights-where>
         <li><a href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
         <li><a href="/tools/airspace-disruption-checker/">Check one country</a>: military flights returned for a country's airspace, beside monitored airport disruption.</li>
-        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool <code>get_global_air_activity</code> returns the latest count by aircraft type and region, with a <code>coverage</code> field that says whether it covers the whole world.</li>
+        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool ${airTool} returns the latest count by aircraft type and region, with a <code>coverage</code> field that says whether it covers the whole world.</li>
       </ul>
 ${dated}
 ${tables}
       <h2>How World Monitor counts</h2>
       <ol>
         <li>Every five minutes, World Monitor reads adsb.lol's worldwide list of aircraft its database marks as military, and Wingbits tracks for a set of regions.</li>
-        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block or call sign, and drops any aircraft reported on the ground.</li>
+        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block, call sign, or PLA operator code, and drops any aircraft reported on the ground.</li>
         <li>It counts only tracks from providers whose terms allow republishing them, so OpenSky tracks are left out.</li>
-        <li>Once a week the snapshot reads that count through the <code>get_global_air_activity</code> tool. It keeps the reading only when it covers the whole world and is less than 30 minutes old, and tries three times, five and a half minutes apart, so each try lands on a new five-minute snapshot.</li>
+        <li>Once a week the snapshot reads that count through the ${airTool} tool. It keeps the reading only when it covers the whole world and is less than 30 minutes old, and tries three times, five and a half minutes apart, so each try lands on a new five-minute snapshot.</li>
         <li>When every try fails, the page states the newest earlier worldwide reading up to 14 days old, with its own time, or withholds the count.</li>
       </ol>
       <h2>What the count leaves out</h2>
@@ -5414,7 +5420,7 @@ ${tables}
 ${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
       <h2>Related pages</h2>
       <p>For one country's airspace, with monitored airport disruption beside the military returns, use the <a href="/tools/airspace-disruption-checker/">airspace-disruption checker</a>. More live checks are on the <a href="/tools/">tools page</a>.</p>
-      <p class="source">Aircraft data: <a href="https://adsb.lol/">adsb.lol</a>, made available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a>, and Wingbits, read through the World Monitor MCP tool <code>get_global_air_activity</code>. The count is World Monitor's tally of that data.</p>`;
+      <p class="source">Aircraft data: <a href="https://adsb.lol/">adsb.lol</a>, made available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a>, and Wingbits, read through the World Monitor MCP tool ${airTool}. The count is World Monitor's tally of that data.</p>`;
   return pageDocument({
     baseUrl,
     path,
@@ -6003,8 +6009,9 @@ function signalConvergenceDatasetMetadata(signalConvergence, baseUrl) {
   };
 }
 
-function renderSignalConvergencePage({ signalConvergence, baseUrl, lastmod, reviewedOn, snapshotPath }) {
+function renderSignalConvergencePage({ signalConvergence, coverageCatalog, baseUrl, lastmod, reviewedOn, snapshotPath }) {
   const path = '/tools/signal-convergence/';
+  const convergenceToolAccess = mcpToolAccessLabel(coverageCatalog, 'get_signal_convergence');
   const metricName = signalConvergence.metricName || 'Geographic Convergence Score';
   const datasetMetadata = signalConvergenceDatasetMetadata(signalConvergence, baseUrl);
   const { description } = datasetMetadata;
@@ -6027,7 +6034,7 @@ function renderSignalConvergencePage({ signalConvergence, baseUrl, lastmod, revi
   const body = `      <p class="eyebrow">Correlation metric</p>
       <h1>${escapeHtml(metricName)}</h1>
       <p class="lede">${escapeHtml(description)}</p>
-      <p>The named metric is crawlable here. Live cell alerts remain available to agents through the MCP tool <code>get_signal_convergence</code>; this page publishes the score definition, thresholds, and cited reference examples so current-state answers can attribute a World Monitor number.</p>
+      <p>The named metric is crawlable here. Live cell alerts remain available to agents through the MCP tool <code>get_signal_convergence</code> (${escapeHtml(convergenceToolAccess)}); this page publishes the score definition, thresholds, and cited reference examples so current-state answers can attribute a World Monitor number.</p>
       <section class="grid" aria-label="${escapeHtml(metricName)} definition">
         <div class="metric"><span>Scale</span><strong>0–100</strong></div>
         <div class="metric"><span>Default min domains</span><strong>${escapeHtml(String(signalConvergence.defaultMinDomains ?? 3))}</strong></div>
@@ -6768,6 +6775,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
   writeUseCasesSection({
     outDir,
     baseUrl,
+    toolAccessLabel: (name) => mcpToolAccessLabel(data.coverageCatalog, name),
     lastmod: data.lastmod.useCases,
     tpl: { escapeHtml, absoluteUrl, breadcrumbLd, pageDocument },
   });
@@ -6857,6 +6865,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
     routeFile(MILITARY_FLIGHTS_PATH),
     renderLiveMilitaryFlightsPage({
       livePulse: data.livePulse,
+      coverageCatalog: data.coverageCatalog,
       baseUrl,
       lastmod: data.lastmod.militaryFlights,
     }),
@@ -6876,6 +6885,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
     'tools/signal-convergence/index.html',
     renderSignalConvergencePage({
       signalConvergence: data.livePulse.signalConvergence,
+      coverageCatalog: data.coverageCatalog,
       baseUrl,
       lastmod: data.lastmod.tools,
       reviewedOn: data.toolsReviewedOn,

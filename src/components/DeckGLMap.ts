@@ -1,6 +1,7 @@
 import { bindMapControlDisclosure } from './map-control-disclosure';
 import { MapDistanceControl } from './map-distance-control';
 import { createTimeoutSignal } from '@/services/timeout-signal';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 /**
  * DeckGLMap - WebGL-accelerated map visualization for desktop
  * Uses deck.gl for high-performance rendering of large datasets
@@ -51,7 +52,7 @@ import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import { fetchAircraftPositions } from '@/services/aviation';
 import { type IranEvent, getIranEventColor, getIranEventRadius } from '@/services/conflict';
 import { getMilitaryBaseColor } from '@/config/military-base-colors';
-import { DECK_POINT_LAYER_CATEGORY, categoryForDeckLayerId, categoryGlyphForLayer, categoryGlyphSizePx, markerPixelRadius } from '@/config/map-layer-glyphs';
+import { DECK_POINT_LAYER_CATEGORY, categoryForDeckLayerId, categoryGlyphForLayer, categoryGlyphSizePx, glyphCategoryForDeckLayerId, markerPixelRadius } from '@/config/map-layer-glyphs';
 import { getCategoryGlyphAtlas, type CategoryGlyphAtlas } from './map-category-glyph-atlas';
 import { getMineralColor } from '@/config/mineral-colors';
 import { getWindColor } from '@/config/wind-colors';
@@ -72,9 +73,12 @@ import type { CanadaRoadRecord } from '@/services/canada-roads';
 import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { installLongPressContextMenu } from '@/utils/long-press';
-import { TIME_RANGE_MS, parseTimestamp, type TimeRange } from '@/utils/time-range';
+import { sharedPathCoverCounts } from '@/utils/shared-path-cover';
+import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import {
   derivePipelinePublicBadge,
   type PipelineEvidenceInput,
@@ -134,7 +138,7 @@ import {
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
-import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
+import { UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
 import { resolveTradeRouteSegments, TRADE_ROUTES as TRADE_ROUTES_LIST, type TradeRouteSegment, type TradeRouteStatus } from '@/config/trade-routes';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
@@ -157,6 +161,7 @@ import { onEntitlementChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
 import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
+import { formatSceneTime } from './map-popup-imagery';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
@@ -300,11 +305,38 @@ const VIEWPORT_MOVEMENT_EVENT_KEY = 'worldMonitorViewportGeneration';
 const FOCUS_CHOSEN_FILL_LAYER = 'country-focus-chosen-fill';
 const FOCUS_CHOSEN_BORDER_LAYER = 'country-focus-chosen-border';
 const FOCUS_NEIGHBOUR_BORDER_LAYER = 'country-focus-neighbour-border';
+
+// Worse statuses draw later, so a shared corridor shows them on top.
+const BADGE_DRAW_ORDER: Record<PipelinePublicBadge, number> = {
+  cancelled: 0,
+  closed: 0,
+  flowing: 1,
+  reduced: 2,
+  disputed: 3,
+  offline: 4,
+};
+const SHARED_PATH_CASING_PX = 3;
+
 const FOCUS_OUTLINE_COLOR = { dark: '#44ff88', light: '#16a34a' } as const;
 const FOCUS_OUTLINE_STYLE = {
   chosen: { width: 2, opacity: 0.95, fillOpacity: 0.06 },
   neighbour: { width: 1, opacity: 0.45 },
 } as const;
+// A right-click, or a Control-click on macOS, is the context menu's gesture;
+// deck.gl still reports it as a click.
+function isContextMenuClick(event: object): boolean {
+  if ('rightButton' in event && event.rightButton === true) return true;
+  const src = 'srcEvent' in event ? event.srcEvent : null;
+  return typeof src === 'object' && src !== null && 'ctrlKey' in src && src.ctrlKey === true
+    && /Mac/.test(navigator.userAgent);
+}
+
+// deck.gl offers a click to the picked layer before the overlay, so a layer that
+// consumes it would select its marker and steal the context menu's focus.
+function ignoringContextMenuClick<T>(handler: (info: PickingInfo<T>) => boolean): (info: PickingInfo<T>, event: object) => boolean {
+  return (info, event) => !isContextMenuClick(event) && handler(info);
+}
+
 function focusCodeFilter(codes: readonly string[]): maplibregl.FilterSpecification {
   return ['in', ['get', 'ISO3166-1-Alpha-2'], ['literal', [...codes]]] as maplibregl.FilterSpecification;
 }
@@ -1577,7 +1609,9 @@ export class DeckGLMap {
       animationFrameProvider: this.deckFrameProvider,
       layers: this.buildLayers(true),
       getTooltip: (info: PickingInfo) => this.getCategorizedTooltip(info),
-      onClick: (info: PickingInfo) => this.handleClick(info),
+      onClick: (info: PickingInfo, event: object) => {
+        if (!isContextMenuClick(event)) this.handleClick(info);
+      },
       pickingRadius: 10,
       useDevicePixels: window.devicePixelRatio > 2 ? 2 : true,
       onError: (error: Error) => {
@@ -1735,10 +1769,13 @@ export class DeckGLMap {
       .map((cluster) => {
         const flights = this.filterByTime(cluster.flights ?? [], (flight) => flight.lastSeen);
         if (flights.length === 0) return null;
+        const anchor = pickClusterAnchor(flights);
         return {
           ...cluster,
           flights,
           flightCount: flights.length,
+          lat: anchor.lat,
+          lon: anchor.lon,
         };
       })
       .filter((cluster): cluster is MilitaryFlightCluster => cluster !== null);
@@ -1749,10 +1786,13 @@ export class DeckGLMap {
       .map((cluster) => {
         const vessels = this.filterByTime(cluster.vessels ?? [], (vessel) => vessel.lastAisUpdate);
         if (vessels.length === 0) return null;
+        const anchor = pickClusterAnchor(vessels);
         return {
           ...cluster,
           vessels,
           vesselCount: vessels.length,
+          lat: anchor.lat,
+          lon: anchor.lon,
         };
       })
       .filter((cluster): cluster is MilitaryVesselCluster => cluster !== null);
@@ -2143,13 +2183,22 @@ export class DeckGLMap {
     const filteredPositiveEvents = mapLayers.positiveEvents ? this.filterByTimeCached(this.positiveEvents, (e) => e.timestamp) : [];
     const filteredIranEvents = mapLayers.iranAttacks ? this.filterByTimeCached(this.iranEvents, (e) => e.timestamp) : [];
     const filteredFirmsFireData = mapLayers.fires ? this.filterByTimeCached(this.firmsFireData, (d) => d.detected_at ?? d.acq_date) : [];
-    const filteredTrafficAnomalies = mapLayers.outages ? this.filterByTimeCached(this.trafficAnomalies, (a) => a.startDate) : [];
+    const rangeNow = Date.now();
+    const trafficAnomalyCutoff = timeRangeCutoff(this.state.timeRange, rangeNow);
+    const filteredTrafficAnomalies = mapLayers.outages
+      ? this.trafficAnomalies.filter((a) => intervalOverlapsTimeRange(a.startDate, a.endDate, trafficAnomalyCutoff, rangeNow))
+      : [];
     const filteredKindnessPoints = mapLayers.kindness ? this.filterByTimeCached(this.kindnessPoints, (p) => p.timestamp) : [];
     const filteredImageryScenes = mapLayers.satellites ? this.filterByTimeCached(this.imageryScenes, (s) => s.datetime) : [];
     const filteredWeatherAlerts = mapLayers.weather ? this.filterByTimeCached(this.weatherAlerts, (alert) => alert.onset) : [];
     const canadaRoadItems = mapLayers.canadaRoads ? this.canadaRoads : [];
     const canadaAlertItems = mapLayers.canadaAlerts ? this.filterByTimeCached(this.canadaAlerts, (alert) => alert.updatedAt) : [];
-    const filteredOutages = mapLayers.outages ? this.filterByTimeCached(this.outages, (outage) => outage.pubDate) : [];
+    const outageCutoff = outageTimeRangeCutoff(this.state.timeRange, rangeNow);
+    const filteredOutages = mapLayers.outages
+      ? (outageCutoff == null
+        ? this.outages
+        : this.outages.filter((outage) => intervalOverlapsTimeRange(outage.pubDate, outage.endDate, outageCutoff, rangeNow)))
+      : [];
     const filteredCableAdvisories = mapLayers.cables ? this.filterByTimeCached(this.cableAdvisories, (advisory) => advisory.reported) : [];
     const filteredFlightDelays = mapLayers.flights ? this.filterByTimeCached(this.flightDelays, (delay) => delay.updatedAt) : [];
     const filteredCyberThreats = mapLayers.cyberThreats ? this.filterByTimeCached(this.cyberThreats, (threat) => threat.lastSeen ?? threat.firstSeen) : [];
@@ -2431,14 +2480,14 @@ export class DeckGLMap {
       layers.push(...this.createProtestClusterLayers());
     }
 
+    // Military vessel clusters layer (beneath vessels so the anchor vessel stays clickable)
+    if (mapLayers.military && filteredMilitaryVesselClusters.length > 0) {
+      layers.push(this.createMilitaryVesselClustersLayer(filteredMilitaryVesselClusters));
+    }
+
     // Military vessels layer
     if (mapLayers.military && filteredMilitaryVessels.length > 0) {
       layers.push(this.createMilitaryVesselsLayer(filteredMilitaryVessels));
-    }
-
-    // Military vessel clusters layer
-    if (mapLayers.military && filteredMilitaryVesselClusters.length > 0) {
-      layers.push(this.createMilitaryVesselClustersLayer(filteredMilitaryVesselClusters));
     }
 
     // Military flight trails (rendered beneath dots)
@@ -2446,14 +2495,14 @@ export class DeckGLMap {
       layers.push(this.createMilitaryFlightTrailsLayer(filteredMilitaryFlights));
     }
 
+    // Military flight clusters layer (beneath flights so the anchor aircraft stays clickable)
+    if (mapLayers.military && filteredMilitaryFlightClusters.length > 0) {
+      layers.push(this.createMilitaryFlightClustersLayer(filteredMilitaryFlightClusters));
+    }
+
     // Military flights layer
     if (mapLayers.military && filteredMilitaryFlights.length > 0) {
       layers.push(this.createMilitaryFlightsLayer(filteredMilitaryFlights));
-    }
-
-    // Military flight clusters layer
-    if (mapLayers.military && filteredMilitaryFlightClusters.length > 0) {
-      layers.push(this.createMilitaryFlightClustersLayer(filteredMilitaryFlightClusters));
     }
 
     // Above military flights: an emergency-squawking military aircraft is drawn
@@ -2465,11 +2514,11 @@ export class DeckGLMap {
         getFillColor: [251, 191, 36], getLineColor: [17, 24, 39],
         getRadius: 7, radiusUnits: 'pixels', stroked: true, lineWidthMinPixels: 1,
         pickable: true,
-        onClick: info => {
+        onClick: ignoringContextMenuClick(info => {
           if (!info.object) return false;
           this.container.dispatchEvent(new CustomEvent('aircraft-emergency-select', { detail: info.object.address }));
           return true;
-        },
+        }),
       }));
     }
 
@@ -2652,7 +2701,7 @@ export class DeckGLMap {
         pickable: true,
         // Consume the pick (return true) so MapLibreOverlay onClick → handleClick
         // does not double-fire. Cluster vs leaf is routed in handleWebcamLayerClick.
-        onClick: (info) => this.handleWebcamLayerClick(info),
+        onClick: ignoringContextMenuClick(info => this.handleWebcamLayerClick(info)),
       }));
     }
 
@@ -2717,12 +2766,13 @@ export class DeckGLMap {
     const gap = Math.round(size / 2) + 2;
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
+    const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
     return new IconLayer({
       id: `${base.id}-category-glyph`,
       ...(beforeId ? { beforeId } : {}),
       data,
       getPosition: getPosition as (d: unknown) => [number, number],
-      getIcon: () => category,
+      getIcon: () => glyphCategory,
       iconAtlas: canvasAtlas(atlas.image),
       iconMapping: atlas.mapping,
       getSize: size,
@@ -2785,9 +2835,12 @@ export class DeckGLMap {
     if (cached && highlightSignature === this.lastCableHighlightSignature && healthSignature === this.lastCableHealthSignature) return cached;
 
     const health = this.healthByCableId;
+    const cableSegments = UNDERSEA_CABLES.flatMap((cable) =>
+      getCableSegments(cable).map((points) => ({ ...cable, points })),
+    );
     const layer = new PathLayer({
       id: cacheKey,
-      data: UNDERSEA_CABLES,
+      data: cableSegments,
       getPath: (d) => d.points,
       getColor: (d) => {
         if (highlightedCables.has(d.id)) return COLORS.cableHighlight;
@@ -2874,6 +2927,7 @@ export class DeckGLMap {
       commodityType: string;
       points: Array<[number, number]>;
       badge: PipelinePublicBadge;
+      coveredBy: number;
     }
 
     // Read through the shared store instead of getHydratedData directly —
@@ -2893,7 +2947,7 @@ export class DeckGLMap {
     // map always has some representation of the pipelines toggle.
     if (rawEntries.length === 0) return this.createPipelinesLayer();
 
-    const data: EnergyPipeline[] = rawEntries
+    const pipelines = rawEntries
       .map(raw => {
         const id = typeof raw.id === 'string' ? raw.id : '';
         if (!id) return null;
@@ -2917,9 +2971,14 @@ export class DeckGLMap {
           commodityType: raw.commodityType || 'gas',
           points,
           badge: derivePipelinePublicBadge(raw.evidence),
-        } as EnergyPipeline;
+        };
       })
-      .filter((p): p is EnergyPipeline => p != null);
+      .filter((p) => p != null);
+    pipelines.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
+    const coverCounts = sharedPathCoverCounts(pipelines.map(p => p.points));
+    const data: EnergyPipeline[] = pipelines.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
+    // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
+    data.sort((a, b) => b.coveredBy - a.coveredBy);
 
     const HIGHLIGHT_COLOR: [number, number, number, number] = [255, 100, 100, 240];
     const badgeColor = (b: PipelinePublicBadge): [number, number, number, number] => {
@@ -2939,11 +2998,10 @@ export class DeckGLMap {
       getPath: d => d.points,
       getColor: d => highlightedPipelines.has(d.id) ? HIGHLIGHT_COLOR : badgeColor(d.badge),
       getWidth: d => {
-        if (highlightedPipelines.has(d.id)) return 4;
-        return (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
+        const base = highlightedPipelines.has(d.id) ? 4 : (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
+        return base + d.coveredBy * SHARED_PATH_CASING_PX;
       },
-      widthMinPixels: 1.5,
-      widthMaxPixels: 6,
+      widthUnits: 'pixels',
       pickable: true,
       // updateTriggers make DeckGL recompute per-path getColor/getWidth
       // when the highlight set changes; without this, flashAssets() /
@@ -2952,7 +3010,7 @@ export class DeckGLMap {
         getColor: highlightSignature,
         getWidth: highlightSignature,
       },
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyPipeline | undefined;
         if (!obj?.id) return false;
         // Emit an event; PipelineStatusPanel listens and opens its drawer.
@@ -2966,7 +3024,7 @@ export class DeckGLMap {
           // Non-browser / tauri edge cases — silent no-op.
         }
         return true;
-      },
+      }),
     });
 
     // Intentionally NOT caching this layer: the underlying registries can
@@ -3078,7 +3136,7 @@ export class DeckGLMap {
       radiusMinPixels: 5,
       radiusMaxPixels: 28,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyStorageDot | undefined;
         if (!obj?.id) return false;
         let claimed = false;
@@ -3109,7 +3167,7 @@ export class DeckGLMap {
           });
         }
         return true;
-      },
+      }),
     });
   }
 
@@ -3197,7 +3255,7 @@ export class DeckGLMap {
       radiusMinPixels: 7,
       radiusMaxPixels: 24,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as ShortagePin | undefined;
         if (!obj?.id) return false;
         try {
@@ -3208,7 +3266,7 @@ export class DeckGLMap {
           // Silent no-op on non-browser runtimes.
         }
         return true;
-      },
+      }),
     });
   }
 
@@ -4012,7 +4070,7 @@ export class DeckGLMap {
   private createOutagesLayer(outages: InternetOutage[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'outages-layer',
-      data: outages,
+      data: outages.filter(o => hasPlottableCoords(o.lat, o.lon)),
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 20000,
       getFillColor: COLORS.outage,
@@ -4025,7 +4083,7 @@ export class DeckGLMap {
   private createTrafficAnomaliesLayer(anomalies: ProtoTrafficAnomaly[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'traffic-anomalies-layer',
-      data: anomalies.filter(a => a.latitude !== 0 || a.longitude !== 0),
+      data: anomalies.filter(a => hasPlottableCoords(a.latitude, a.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: 30000,
       getFillColor: COLORS.trafficAnomaly,
@@ -4038,7 +4096,7 @@ export class DeckGLMap {
   private createDdosLocationsLayer(hits: DdosLocationHit[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'ddos-locations-layer',
-      data: hits.filter(h => h.latitude !== 0 || h.longitude !== 0),
+      data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
       getFillColor: COLORS.ddosHit,
@@ -4051,8 +4109,8 @@ export class DeckGLMap {
   private createCyberThreatsLayer(threats: CyberThreat[]): ScatterplotLayer<CyberThreat> {
     return new ScatterplotLayer<CyberThreat>({
       id: 'cyber-threats-layer',
-      data: threats,
-      getPosition: (d) => [d.lon, d.lat],
+      data: threats.filter(t => hasPlottableCoords(t.lat, t.lon)),
+      getPosition: (d) => [d.lon!, d.lat!],
       getRadius: (d) => {
         switch (d.severity) {
           case 'critical': return 22000;
@@ -5520,7 +5578,8 @@ export class DeckGLMap {
     if (!tooltip || !category) return tooltip;
     // Name the layer as well as the object, so overlapping markers from
     // different layers stay identifiable (#10139).
-    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(category)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
+    const glyphCategory = glyphCategoryForDeckLayerId(info.layer?.id || '') ?? category;
+    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(glyphCategory)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
     // Replacer function: a `$` in a translated label must not act as a pattern.
     const html = tooltip.html.replace(/^\s*<div class="deckgl-tooltip[^"]*"[^>]*>/, (open) => `${open}${label}`);
     return { html: html === tooltip.html ? `${label}${tooltip.html}` : html };
@@ -5899,7 +5958,7 @@ export class DeckGLMap {
         };
       }
       case 'satellite-imagery-layer': {
-        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(obj.datetime)}<br/>${t('components.deckgl.tooltip.resolution')}: ${numericLabel(obj.resolutionM)} m \u00B7 ${text(obj.mode)}`;
+        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(formatSceneTime(obj.datetime))}<br/>${t('components.deckgl.tooltip.resolution')}: ${numericLabel(obj.resolutionM)} m \u00B7 ${text(obj.mode)}`;
         if (isAllowedPreviewUrl(obj.previewUrl)) {
           const safeHref = escapeHtml(new URL(obj.previewUrl).href);
           imgHtml += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
@@ -8205,8 +8264,10 @@ export class DeckGLMap {
     this.render();
   }
 
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>, feedCap: LayerFeedCap | null = null): void {
     this.firmsFireData = fires;
+    const toggles = this.container.querySelector<HTMLElement>('.deckgl-layer-toggles');
+    if (toggles) renderLayerTruncationBadges(toggles, {}, 'pan', feedCap ? { fires: feedCap } : {});
     this.render();
   }
 

@@ -477,16 +477,24 @@ export function chokepointEvidenceNarrative({
   return { passage, scoreDriver };
 }
 
-function humanizeToken(value, prefixes = []) {
+const MILITARY_UPPERCASE_TOKENS = new Set([
+  'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS', 'VIP',
+]);
+
+function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
     token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
   }
   return token
     .replace(/[_-]+/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
+    .trim()
+    .replace(/[A-Za-z]+/g, (word) => {
+      const upper = word.toUpperCase();
+      if (uppercaseTokens?.has(upper)) return upper;
+      return upper[0] + upper.slice(1).toLowerCase();
+    });
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {
@@ -1058,8 +1066,8 @@ export function militaryFlightsViewModel(payload, now = Date.now()) {
       return {
         id: String(flight.id || ''),
         callsign: String(flight.callsign || '').trim() || 'Callsign not reported',
-        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_']) || 'Unknown',
-        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_']) || 'Operator not reported',
+        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_'], MILITARY_UPPERCASE_TOKENS) || 'Unknown',
+        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_'], MILITARY_UPPERCASE_TOKENS) || 'Operator not reported',
         lastSeenAt,
         interesting: flight.isInteresting === true,
       };
@@ -1510,6 +1518,53 @@ function dashboardLinkFor(tool) {
     || null;
 }
 
+function liveMovementText(trend) {
+  try {
+    return parseCiiMovement(trend).movementText;
+  } catch {
+    return null;
+  }
+}
+
+// The lede states the same reading as the card, so a full live reading
+// replaces the published sentence (#11893).
+function renderCiiAnswer(tool, view) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  if (!answer || !countryName) return;
+  const doc = answer.ownerDocument;
+  const reading = doc.createElement('strong');
+  reading.textContent = `${view.score}/100 · ${view.band}`;
+  const asOf = doc.createElement('time');
+  asOf.setAttribute('datetime', new Date(view.computedAt).toISOString());
+  asOf.textContent = formatDateTime(view.computedAt);
+  const movement = liveMovementText(view.trend);
+  answer.replaceChildren(
+    `${countryName}'s Country Instability Index is `,
+    reading,
+    `${movement ? `, ${movement}` : ''}, as of `,
+    asOf,
+    '.',
+  );
+}
+
+// A partial reading has no combined score, so the lede's score (published or
+// an earlier live reading) is kept only as a dated previous reading.
+function renderPreviousCiiAnswer(tool) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  const reading = answer?.querySelector('strong');
+  const asOf = answer?.querySelector('time');
+  if (!reading || !asOf || !countryName) return;
+  answer.replaceChildren(
+    `${countryName}'s previous Country Instability Index reading was `,
+    reading,
+    ', as of ',
+    asOf,
+    '. No current combined score is available.',
+  );
+}
+
 function renderCountryRiskViewModel(tool, view) {
   setText(tool, '[data-live-score]', view.partial ? '—' : view.score);
   setText(tool, '[data-live-band]', view.partial ? 'No current score' : view.band);
@@ -1548,8 +1603,14 @@ function renderCountryRiskViewModel(tool, view) {
     }
   }
   markPublishedLivePulse(tool);
-  if (view.partial) setToolState(tool, 'partial', 'Partial live reading');
-  else setToolState(tool, 'ready', 'Live reading');
+  if (view.partial) {
+    renderPreviousCiiAnswer(tool);
+    setToolState(tool, 'partial', 'Partial live reading');
+  } else {
+    renderCiiAnswer(tool, view);
+    tool.dataset.ciiHydrated = 'true';
+    setToolState(tool, 'ready', 'Live reading');
+  }
 }
 
 /** True when the score cell still holds a published numeric value. */
@@ -1564,9 +1625,13 @@ function renderCountryRiskError(tool) {
     // with '—'. Claiming "showing published pulse" over that would assert the
     // dated number is on screen when it is not, inverting the very mechanism
     // this branch exists to protect.
-    setToolState(tool, 'error', hasVisibleScore(tool, '[data-live-score]')
-      ? 'Live refresh unavailable — showing published pulse'
-      : 'Live refresh unavailable — advisory and sanctions only');
+    let label = 'Live refresh unavailable — advisory and sanctions only';
+    if (hasVisibleScore(tool, '[data-live-score]')) {
+      label = tool.dataset.ciiHydrated === 'true'
+        ? 'Live refresh unavailable — showing last live reading'
+        : 'Live refresh unavailable — showing published pulse';
+    }
+    setToolState(tool, 'error', label);
     return;
   }
   setText(tool, '[data-live-score]', '—');

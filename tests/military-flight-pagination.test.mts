@@ -8,6 +8,7 @@ import { EMERGENCY_CODES } from '../shared/aircraft-emergencies';
 
 const root = resolve(import.meta.dirname, '..');
 const serviceSource = readFileSync(resolve(root, 'src/services/military-flights.ts'), 'utf8');
+const anchorSource = readFileSync(resolve(root, 'src/services/military-cluster-anchor.ts'), 'utf8');
 const configSource = readFileSync(resolve(root, 'src/config/military.ts'), 'utf8');
 let moduleCounter = 0;
 
@@ -69,6 +70,12 @@ async function loadMilitaryService(
     });
     const toUniqueSortedLowercase = (values: string[]) => [...new Set(values.map((value) => value.toLowerCase()))].sort();`,
     'utilities',
+  );
+  patched = replaceRequired(
+    patched,
+    "import { pickClusterAnchor } from './military-cluster-anchor';",
+    anchorSource.replace(/\bexport\s+/, ''),
+    'cluster anchor',
   );
   patched = replaceRequired(
     patched,

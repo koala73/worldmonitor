@@ -50,6 +50,7 @@ async function getRatelimit(policy) {
     limiter: Ratelimit.slidingWindow(policy.limit, policy.window),
     prefix: policy.scope === DEFAULT_RATE_LIMIT_SCOPE ? 'rl' : `rl:${policy.scope}`,
     analytics: false,
+    timeout: process.env.NODE_TEST_CONTEXT ? 250 : 5_000,
   });
   ratelimits.set(cacheKey, ratelimit);
 

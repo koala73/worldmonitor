@@ -47,8 +47,8 @@ const wordCount = (name: string): number => name.split(/[^\p{L}\p{N}]+/u).filter
 const ONE_WORD_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) === 1);
 const LONGER_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) > 1);
 
-// The English UI shows the locale label, which differs from the registry
-// label for some layers ("Navigation Interference" for GPS Jamming).
+// The English UI shows the locale label, which may differ from the registry
+// fallback label for some layers.
 const LAYER_LABELS: ReadonlyArray<readonly [string, string]> = Object.values(LAYER_REGISTRY).flatMap((def) =>
   [...new Set([def.fallbackLabel, resolveLayerLabel(def, translateEnglish)])].map((label) => [label, def.key] as const));
 
@@ -344,9 +344,12 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
     assert.deepEqual(mismatches([
       ['Open IPOs, Earnings and M&A', ['open_panel:ipo']],
       ['open ipos earnings & m&a', ['open_panel:ipo']],
-      ['Open Energy Commodities', ['open_panel:commodities']],
+      ['Open Energy Commodities', ['open_panel:energy-complex']],
+      ['Open Energy Commodities (WTI, Brent, NatGas)', ['open_panel:energy-complex']],
       ['Open Today’s Hero', ['open_panel:spotlight']],
       ['Open News <-> Markets', ['open_panel:news-market-correlation']],
+      ['Turn on the Navigation Interference layer', ['set_layers:gpsJamming=true']],
+      ['Turn on the GPS Jamming layer', ['set_layers:gpsJamming=true']],
       ['Open Asia Pacific', ['open_panel:asia']],
     ]), []);
   });
@@ -365,6 +368,8 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Open the intel panel', ['open_panel:intel']],
       ['Open Polymarket', ['open_panel:polymarket']],
       ['Add the crypto prices to my dashboard', ['enable_panel:crypto']],
+      ['Open Oil & Gas Complex', ['open_panel:energy-complex']],
+      ['Open the oil and gas complex panel', ['open_panel:energy-complex']],
     ]), []);
   });
 

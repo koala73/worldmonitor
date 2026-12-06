@@ -352,8 +352,9 @@ function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string
 
   <div style="border-top: 1px solid #1a1a1a; padding: 24px 32px; text-align: center;">
     <div style="margin-bottom: 16px;">
-      <a href="https://x.com/worldmonitorai" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
-      <a href="https://github.com/koala73/worldmonitor" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">GitHub</a>
+      <a href="https://x.com/worldmonitorai" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
+      <a href="https://www.youtube.com/@WorldMonitorai" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">YouTube</a>
+      <a href="https://github.com/koala73/worldmonitor" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">GitHub</a>
     </div>
     <p style="font-size: 11px; color: #444; margin: 0; line-height: 1.6;">
       World Monitor \u2014 Real-time intelligence for a connected world.<br />
@@ -676,6 +677,9 @@ const sendSubscriptionEmailsArgs = {
   priorCorporateDomains: v.optional(v.array(v.string())),
   // Optional so jobs queued before this field existed still validate.
   conversion: v.optional(conversionContextValidator),
+  // Set when this activation brings back a customer whose earlier paid access
+  // had ended: when that access ended. Marks the admin alert as a return.
+  returningAfter: v.optional(v.number()),
 };
 
 /** The admin "New Subscription" alert: what was bought, by whom, and from where. */
@@ -689,13 +693,15 @@ export function adminNewSubscriptionHtml(args: ObjectType<typeof sendSubscriptio
     discountId: args.discountId,
     charge: args.charge,
   });
+  const returning = typeof args.returningAfter === "number";
   return `<div style="font-family: monospace; padding: 20px; background: #0a0a0a; color: #e0e0e0;">
-        <p style="color: #4ade80; font-size: 16px; font-weight: bold;">New Subscription</p>
+        <p style="color: #4ade80; font-size: 16px; font-weight: bold;">${returning ? "Returning Subscriber" : "New Subscription"}</p>
         <table style="font-size: 14px; line-height: 1.8;">
           <tr><td style="color: #888; padding-right: 16px;">Plan:</td><td style="color: #fff;">${planName}</td></tr>
           <tr><td style="color: #888; padding-right: 16px;">Email:</td><td style="color: #fff;">${escapeHtml(args.userEmail)}</td></tr>
           ${args.checkoutEmail ? `<tr><td style="color: #888; padding-right: 16px;">Billing Email:</td><td style="color: #fff;">${escapeHtml(args.checkoutEmail)}</td></tr>` : ""}
           ${priceRows}
+          ${returning ? adminRow("Previous Access Ended", utcDay(args.returningAfter as number)) : ""}
           ${args.conversion ? conversionRowsHtml(args.conversion) : ""}
           <tr><td style="color: #888; padding-right: 16px;">User ID:</td><td style="color: #fff; font-size: 12px;">${escapeHtml(args.userId)}</td></tr>
         </table>
@@ -1055,7 +1061,7 @@ async function sendAdminNewSubscriptionAlert(
       ctx,
       apiKey,
       ADMIN_EMAIL,
-      `[WM] New User Subscribed to ${planName}`,
+      `[WM] New User Subscribed to ${planName}${typeof args.returningAfter === "number" ? " — returning customer" : ""}`,
       adminNewSubscriptionHtml({ ...args, charge: charge ?? undefined }),
       { replyTo: null },
     );
@@ -1066,6 +1072,25 @@ async function sendAdminNewSubscriptionAlert(
     );
   }
 }
+
+/**
+ * The admin alert for a returning customer's paid activation. The customer
+ * gets the welcome-back email instead of the first-purchase welcome, but the
+ * purchase is still a paid conversion admin must see, and the alert keeps the
+ * "[WM] New User Subscribed" subject so subscription counts include it.
+ */
+export const sendReturningSubscriberAdminAlert = internalAction({
+  args: sendSubscriptionEmailsArgs,
+  handler: async (ctx, args) => {
+    if (!await ctx.runQuery(internal.payments.subscriptionEmails.canSendBillingEmail, { userId: args.userId })) return;
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.error("[subscriptionEmails] RESEND_API_KEY not set");
+      return;
+    }
+    await sendAdminNewSubscriptionAlert(ctx, apiKey, args, { final: false });
+  },
+});
 
 /** The second and last look for the charge behind a new-subscription alert. */
 export const sendAdminNewSubscriptionAlertRetry = internalAction({
@@ -1330,10 +1355,8 @@ export const sendDisputeAdminAlert = internalAction({
 
 /**
  * Confirm a subscription.active transition that restored a previously
- * non-active subscription. This is deliberately a customer-only transactional
- * email: the new-subscription action above also notifies admin, while a
- * reactivation should acknowledge the returning customer without creating a
- * second "new subscriber" alert.
+ * non-active subscription. This sends customer mail only; the webhook
+ * schedules `sendReturningSubscriberAdminAlert` alongside it for admin.
  */
 export const sendReactivationEmail = internalAction({
   args: {

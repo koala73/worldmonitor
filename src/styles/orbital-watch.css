@@ -8,6 +8,7 @@
   color: var(--text);
 }
 .imagery-evidence-sheet:focus { outline: none; }
+body.map-fullscreen-active .imagery-evidence-sheet { z-index: 10001; }
 .ies-panel {
   position: absolute;
   top: 0;

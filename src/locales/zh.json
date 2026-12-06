@@ -5619,7 +5619,8 @@
       "agoHours": "{{count}} 小时前",
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
-      "clouded": "云 {{pct}}%",
+      "cloudAtPoint": "该点有云",
+      "sceneCloud": "场景云量 {{pct}}%",
       "tabImage": "场景",
       "tabChange": "对比",
       "metaAcquired": "拍摄",
@@ -5759,7 +5760,7 @@
       "change": "更换位置",
       "showUtc": "UTC",
       "showLocal": "本地时间",
-      "alert": "每次开放数据卫星过境上空前提醒，并在每幅新的无云影像出现时提醒。",
+      "alert": "在成像窗口和已确认变化时提醒。",
       "alertCta": "设置警报 · Pro",
       "height": {
         "collapsed": "面板已折叠。展开至半高",
@@ -5843,7 +5844,7 @@
       "clouded": "该点有云 · {{pct}}%",
       "cloudShadow": "该点有阴影",
       "spotNotChecked": "该点云量未知",
-      "sceneCloud": "场景云量 {{pct}}% · 点位未知",
+      "sceneCloud": "场景云量 {{pct}}% · 该点云量未知",
       "radar": "雷达 · 不受云影响"
     },
     "tile": {

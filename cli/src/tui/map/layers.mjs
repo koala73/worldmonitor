@@ -69,7 +69,8 @@ export const LAYERS = [
   {
     id: 'cables', group: 'infra', label: 'Undersea cables', glyph: '━', kind: 'line', on: true, color: 'accent',
     build: ({ catalog, t }) => (catalog.layers?.cables || []).map((c) => ({
-      id: `cable:${c.id}`, name: c.name, points: c.points, lat: c.points[0][1], lon: c.points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
+      id: `cable:${c.id}`, name: c.name, points: c.points, ...(c.segments?.length ? { segments: c.segments } : {}),
+      lat: c.points[0][1], lon: c.points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
       ...lineEnds(c.points), nodes: (c.landings || []).map((l) => ({ lat: l.lat, lon: l.lon, name: `${l.city || ''} ${l.country || ''}`.trim() })),
       fromName: c.landings?.[0] && `${c.landings[0].city || ''}, ${c.landings[0].country}`, toName: c.landings?.length > 1 && `${c.landings[c.landings.length - 1].city || ''}, ${c.landings[c.landings.length - 1].country}`,
       info: info([['Type', c.major ? 'major submarine cable' : 'submarine cable'], ['In service', c.rfsYear], ['Capacity', c.capacityTbps && `${c.capacityTbps} Tbps`], ['Owners', c.owners], ['Landings', (c.landings || []).map((l) => `${l.city ? `${l.city}, ` : ''}${l.country}`)]]),

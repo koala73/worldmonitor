@@ -149,7 +149,7 @@ const FULL_PANELS: Record<string, PanelConfig> = {
   'airline-intel': { name: 'Airline Intelligence', enabled: false, priority: 2 },
   'tech-readiness': { name: 'Tech Readiness Index', enabled: false, priority: 2 },
   'world-clock': { name: 'World Clock', enabled: false, priority: 2 },
-  'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 },
+  'national-debt': { name: 'National Debt Clock', enabled: false, priority: 2 },
   'cross-source-signals': { name: 'Cross-Source Signals', enabled: false, priority: 2 },
   'market-implications': { name: 'AI Market Implications', enabled: false, priority: 1, premium: 'locked' as const },
   'regional-intelligence': { name: 'Regional Intelligence', enabled: false, priority: 1, premium: 'locked' as const },
@@ -1035,14 +1035,14 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'live-news': { name: 'Energy Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Energy Insights', enabled: true, priority: 1 },
   // Energy complex — existing panels reused at launch
-  'energy-complex': { name: 'Oil & Gas Complex', enabled: true, priority: 1 },
+  'energy-complex': { name: 'Energy Complex', enabled: true, priority: 1 },
   'oil-inventories': { name: 'Oil & Gas Inventories', enabled: true, priority: 1 },
   'hormuz-tracker': { name: 'Strait of Hormuz Tracker', enabled: true, priority: 1 },
   'energy-crisis': { name: 'Energy Crisis Policy Tracker', enabled: true, priority: 1 },
   'fuel-prices': { name: 'Retail Fuel Prices', enabled: true, priority: 1 },
   renewable: { name: 'Renewable Energy', enabled: true, priority: 2 },
   // Markets relevant to energy
-  commodities: { name: 'Energy Commodities (WTI, Brent, NatGas)', enabled: true, priority: 1 },
+  commodities: { name: 'Metals & Materials', enabled: true, priority: 1 },
   energy: { name: 'Energy Markets News', enabled: true, priority: 1 },
   'macro-signals': { name: 'Market Regime', enabled: true, priority: 2 },
   // Supply-chain & chokepoint context

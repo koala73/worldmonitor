@@ -25,6 +25,8 @@
   visibility: visible;
 }
 
+body.map-fullscreen-active .country-deep-dive { z-index: 10004; }
+
 .country-deep-dive.maximized {
   position: fixed;
   inset: 0;
@@ -481,12 +483,6 @@
 .cdp-maritime-port {
   font-weight: 500;
   color: var(--text);
-}
-
-.cdp-maritime-anomaly {
-  margin-left: 4px;
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
 
 .cdp-maritime-trend.cdp-trend-up {

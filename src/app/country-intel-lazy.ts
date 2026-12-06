@@ -188,6 +188,7 @@ export class CountryIntelLazyManager implements AppModule {
       if (ORBITAL_WATCH_ENABLED) items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
+          this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
             openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
         },
@@ -218,6 +219,11 @@ export class CountryIntelLazyManager implements AppModule {
     map.addMapControl(this.locateControl.element);
   }
 
+  // The satellite sheet docks where the brief does and both close on Escape, so only one stays open.
+  private closeBriefForSatelliteSheet(): void {
+    if (this.ctx.countryBriefPage?.isVisible()) this.ctx.countryBriefPage.hide();
+  }
+
   private async locatedActions(point: { lat: number; lon: number }): Promise<MapContextMenuItem[]> {
     const items: MapContextMenuItem[] = [];
     await preloadCountryGeometry();
@@ -233,6 +239,7 @@ export class CountryIntelLazyManager implements AppModule {
     if (ORBITAL_WATCH_ENABLED) items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
+        this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
           openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
       },

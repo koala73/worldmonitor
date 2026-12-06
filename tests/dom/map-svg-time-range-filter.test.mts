@@ -29,7 +29,7 @@ function feeds() {
     weatherAlerts: pair((id, at) => ({ id, onset: at, centroid: id === 'fresh' ? [0, 0] : [1, 1] })),
     naturalEvents: pair((id, at) => ({ id, date: at })),
     radiationObservations: pair((id, at) => ({ id, observedAt: at })),
-    outages: pair((id, at) => ({ id, pubDate: at })),
+    outages: pair((id, at) => ({ id, pubDate: at, endDate: at, lat: 48.85, lon: 2.35 })),
     cableAdvisories: pair((id, at) => ({ id, reported: at })),
     flightDelays: pair((id, at) => ({ id, updatedAt: at })),
     militaryFlights: pair((id, at) => ({ id, lastSeen: at })),
@@ -117,6 +117,31 @@ it('times a fire by its detection instant, as DeckGLMap and the globe do', async
 
 it('keeps records without a parseable date, matching DeckGLMap', async () => {
   const map = await mapWith('1h');
-  map.outages = [{ id: 'undated', pubDate: undefined }, { id: 'invalid', pubDate: new Date('nope') }];
+  map.outages = [
+    { id: 'undated', pubDate: undefined, lat: 48.85, lon: 2.35 },
+    { id: 'invalid', pubDate: new Date('nope'), lat: 48.85, lon: 2.35 },
+  ];
   expect(ids(map.overlayFeedSlices().outages)).toEqual(['undated', 'invalid']);
+});
+
+it('keeps 28d outages on 7d and keeps ongoing or overlapping outages on shorter windows', async () => {
+  const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * HOUR);
+  const thirteenDaysAgo = new Date(Date.now() - 13 * 24 * HOUR);
+  const twelveHoursAgo = new Date(Date.now() - 12 * HOUR);
+
+  const map7d = await mapWith('7d');
+  map7d.outages = [
+    { id: 'ended-old', pubDate: fourteenDaysAgo, endDate: thirteenDaysAgo, lat: 48.85, lon: 2.35 },
+    { id: 'ongoing-old', pubDate: fourteenDaysAgo, lat: 48.85, lon: 2.35 },
+  ];
+  expect(ids(map7d.overlayFeedSlices().outages)).toEqual(['ended-old', 'ongoing-old']);
+
+  const map48h = await mapWith('48h');
+  map48h.outages = [
+    { id: 'ended-old', pubDate: fourteenDaysAgo, endDate: thirteenDaysAgo, lat: 48.85, lon: 2.35 },
+    { id: 'ended-recent', pubDate: fourteenDaysAgo, endDate: twelveHoursAgo, lat: 48.85, lon: 2.35 },
+    { id: 'ongoing-old', pubDate: fourteenDaysAgo, lat: 48.85, lon: 2.35 },
+    { id: 'fresh', pubDate: fresh, lat: 48.85, lon: 2.35 },
+  ];
+  expect(ids(map48h.overlayFeedSlices().outages)).toEqual(['ended-recent', 'ongoing-old', 'fresh']);
 });

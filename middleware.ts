@@ -21,7 +21,7 @@ import {
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
-import { replaceLiveSection } from './scripts/live-pages/common.mjs';
+import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection } from './scripts/live-pages/common.mjs';
 import {
   PIZZA_INDEX_PAGE_PATH,
   PIZZA_INDEX_SLUG,
@@ -41,10 +41,12 @@ import {
   CHOKEPOINT_HUB_LIVE_SLUG,
   CHOKEPOINT_HUB_SOURCE_SLUG,
   chokepointHubFaqs,
+  chokepointHubHead,
   chokepointHubLiveRows,
   chokepointHubStatics,
   renderChokepointHubLiveSection,
   renderChokepointHubSourceLine,
+  replaceChokepointHubHead,
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
 import { firstTouchSetCookie } from './shared/acquisition-source';
@@ -671,7 +673,10 @@ function liveChokepointHubPage(url: URL): Promise<Response> {
       registryPath: decodeAttribute(sourceMatch[2] ?? ''),
     }));
     if (next === null) return null;
-    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }));
+    const head = chokepointHubHead({ count: rows.length, live: true });
+    next = replaceChokepointHubHead(next, head);
+    if (next === null) return null;
+    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }), { description: head.description });
   });
 }
 
@@ -680,7 +685,9 @@ function liveTopicPage(url: URL, topic: LiveTopicPage): Promise<Response> {
     const record = liveTopicReading(topic, await fetchPublicReading(url, topic.statusPath));
     // An unpublishable reading (stale, empty) keeps the built page's dated one.
     if (record === null) return null;
-    return replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
+    const next = replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
+    if (next === null) return null;
+    return replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
   });
 }
 
