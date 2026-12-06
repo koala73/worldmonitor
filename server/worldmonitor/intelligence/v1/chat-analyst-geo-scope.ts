@@ -19,6 +19,7 @@ import {
 } from '../../../../shared/country-mention.js';
 import { resolveCountryCode } from '../../../../shared/country-code-resolve';
 import {
+  getCountryForecastMacroRegion,
   getForecastMacroRegionMembers,
   type ForecastMacroRegionId,
 } from '../../../../shared/forecast-macro-regions.js';
@@ -188,24 +189,10 @@ function regionMembers(region: RegionDefinition): string[] {
   return [...codes].filter((code) => !excluded.has(code));
 }
 
-const MACRO_REGION_IDS: ForecastMacroRegionId[] = [
-  'mena', 'east-asia', 'europe', 'north-america', 'south-asia', 'latam', 'sub-saharan-africa',
-];
-let macroRegionByCountry: Map<string, ForecastMacroRegionId> | null = null;
-
-function countryMacroRegion(code: string): ForecastMacroRegionId | undefined {
-  if (!macroRegionByCountry) {
-    macroRegionByCountry = new Map(
-      MACRO_REGION_IDS.flatMap((id) => getForecastMacroRegionMembers(id).map((member) => [member, id] as const)),
-    );
-  }
-  return macroRegionByCountry.get(code);
-}
-
 /** A sub-region the taxonomy does not model spans its members' macro regions. */
-function regionMacroRegions(region: RegionDefinition): ForecastMacroRegionId[] {
+function regionMacroRegions(region: RegionDefinition, members: string[]): ForecastMacroRegionId[] {
   if (region.macroRegions.length > 0) return region.macroRegions;
-  return [...new Set(regionMembers(region).map(countryMacroRegion).filter((id) => id !== undefined))];
+  return [...new Set(members.map(getCountryForecastMacroRegion).filter((id) => id !== null))];
 }
 
 function resolveCountryPhrase(raw: string[], lower: string): string | null {
@@ -229,13 +216,14 @@ export function resolveGeoScope(query: string): GeoScope {
       const region = REGION_BY_PHRASE.get(lower);
       if (region) {
         if (regions.length < MAX_SCOPE_REGIONS && !regions.some((r) => r.label === region.label)) {
+          const members = regionMembers(region);
           regions.push({
             label: region.label,
             category: region.category,
             phrases: region.phrases,
             bucketCounts: region.bucketCounts ?? true,
-            members: regionMembers(region).map(termsFor),
-            macroRegions: regionMacroRegions(region),
+            members: members.map(termsFor),
+            macroRegions: regionMacroRegions(region, members),
           });
         } else if (regions.length >= MAX_SCOPE_REGIONS) {
           residual.push(...raw);
@@ -325,7 +313,7 @@ export function matchPlaces(scope: GeoScope, title: string, category: string | u
 export function scopeMacroRegions(scope: GeoScope): Set<ForecastMacroRegionId> {
   const ids = new Set<ForecastMacroRegionId>();
   for (const country of scope.countries) {
-    const id = countryMacroRegion(country.code);
+    const id = getCountryForecastMacroRegion(country.code);
     if (id) ids.add(id);
   }
   for (const region of scope.regions) for (const id of region.macroRegions) ids.add(id);

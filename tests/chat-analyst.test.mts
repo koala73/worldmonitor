@@ -2902,17 +2902,18 @@ describe('Issue #11952 — global forecasts and markets follow the question\'s p
     assert.equal(buildPredictionMarkets(marketsFixture(), unscoped), buildPredictionMarkets(marketsFixture()));
   });
 
-  for (const question of [
-    "What is Venezuela's energy mix?",
-    'How exposed is Japan to the market selloff?',
-    'What is the outlook for the Philippines?',
-  ]) {
+  for (const [question, kept] of [
+    ["What is Venezuela's energy mix?", /Political instability: Venezuela/],
+    ['How exposed is Japan to the market selloff?', /South China Sea/],
+    ['What is the outlook for the Philippines?', /South China Sea/],
+  ] as const) {
     it(`a question about a far country drops the Gulf lines: ${question}`, () => {
       const scope = resolveQuestionScope(question);
       const forecasts = buildForecasts(forecastsFixture(), scope);
       const markets = buildPredictionMarkets(marketsFixture(), scope);
       assert.doesNotMatch(forecasts, HORMUZ, `forecasts:\n${forecasts}`);
       assert.doesNotMatch(markets, HORMUZ, `markets:\n${markets}`);
+      assert.match(forecasts, kept, `the asked place's forecast stays:\n${forecasts}`);
     });
   }
 
@@ -2953,7 +2954,9 @@ describe('Issue #11952 — global forecasts and markets follow the question\'s p
   it('a follow-up naming no place keeps the prior turn\'s places', () => {
     // api/chat-analyst.ts passes `${query} ${prevUserTurn}` and the current turn.
     const scope = resolveQuestionScope("And its electricity prices? What is Venezuela's energy mix?", 'And its electricity prices?');
-    assert.doesNotMatch(buildForecasts(forecastsFixture(), scope), HORMUZ);
+    const forecasts = buildForecasts(forecastsFixture(), scope);
+    assert.doesNotMatch(forecasts, HORMUZ);
+    assert.match(forecasts, /Political instability: Venezuela/);
   });
 });
 

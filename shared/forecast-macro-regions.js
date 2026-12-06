@@ -536,6 +536,16 @@ export function getForecastMacroRegion(region) {
 }
 
 /**
+ * The macro region an ISO2 country code belongs to, or null if unassigned.
+ *
+ * @param {string} iso2
+ * @returns {ForecastMacroRegionId | null}
+ */
+export function getCountryForecastMacroRegion(iso2) {
+  return ISO2_TO_REGION[iso2] ?? null;
+}
+
+/**
  * ISO2 codes assigned to a macro region, sorted. The chat analyst expands a
  * region named in a question ("Latin America") to its countries (#10863).
  *

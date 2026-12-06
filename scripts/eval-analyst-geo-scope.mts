@@ -27,6 +27,7 @@
 // about Hormuz and must mention it. The script exits 1 when a scored case
 // fails in the scoped (production) arm.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 
 import { buildAnalystMessages, type AnalystLlmMessage } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import {
@@ -39,19 +40,12 @@ import {
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
 import { DEEPSEEK_V4_FLASH_MODEL_PREFIX, OPENROUTER_PROVIDER_ROUTING } from './_llm-model-timeouts.mjs';
 
-const VALUE_FLAGS = ['model', 'repeats', 'out'];
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 2) {
-  const name = argv[i]!.replace(/^--/, '');
-  if (!argv[i]!.startsWith('--') || !VALUE_FLAGS.includes(name)) throw new Error(`unknown argument ${argv[i]}`);
-  if (argv[i + 1] === undefined || argv[i + 1]!.startsWith('--')) throw new Error(`--${name} needs a value`);
-}
-const arg = (name: string): string | undefined => {
-  const i = argv.indexOf(`--${name}`);
-  return i < 0 ? undefined : argv[i + 1];
-};
-const model = arg('model') ?? DEEPSEEK_V4_FLASH_MODEL_PREFIX;
-const repeats = Number(arg('repeats') ?? '3');
+const { values: args } = parseArgs({
+  options: { model: { type: 'string' }, repeats: { type: 'string' }, out: { type: 'string' } },
+  strict: true,
+});
+const model = args.model ?? DEEPSEEK_V4_FLASH_MODEL_PREFIX;
+const repeats = Number(args.repeats ?? '3');
 if (!Number.isInteger(repeats) || repeats < 1) throw new Error('--repeats must be a positive integer');
 const apiKey = process.env.OPENROUTER_API_KEY;
 if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set (run with --env-file=.env.local)');
@@ -184,7 +178,7 @@ const passRate = (arm: Arm) => {
 console.log(`pass: ${ARMS.map((arm) => `${arm} ${passRate(arm)}`).join(', ')}`);
 console.log(`cost $${usd.toFixed(4)}${failed ? `, ${failed} failed request(s)` : ''}`);
 
-const out = arg('out');
+const out = args.out;
 if (out) writeFileSync(out, JSON.stringify({ model, repeats, snapshot: snapshot.capturedAt, runs }, null, 2));
 const scopedFailures = runs.filter((r) => r.arm === 'scoped' && r.pass === false).length;
 process.exitCode = scopedFailures > 0 || failed > 0 ? 1 : 0;
