@@ -55,7 +55,7 @@ export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> 
   "economic-correlation": ["Economic Warfare"],
   "economic-news": ["Economic News"],
   "energy": ["Energy & Resources","Energy Markets","Energy Markets News"],
-  "energy-complex": ["Energy Complex","Oil & Gas Complex"],
+  "energy-complex": ["Energy Complex"],
   "energy-crisis": ["Energy Crisis Tracker","Energy Crisis Policy Tracker"],
   "energy-disruptions": ["Energy Disruptions Log"],
   "energy-risk-overview": ["Global Energy Risk Overview"],
