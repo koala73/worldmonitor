@@ -18,12 +18,13 @@ import { after, describe, test } from 'node:test';
 import { execFileSync, spawn } from 'node:child_process';
 
 function spawnCapture(cmd, args, { cwd, env }) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
     child.on('close', (status) => {
       resolve({ status: status ?? 1, stdout, stderr });
     });

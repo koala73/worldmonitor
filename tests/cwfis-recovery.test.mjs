@@ -208,7 +208,7 @@ test('a transient Retry-After beyond the request budget keeps first-failure grac
 });
 
 function runSeedFixture(initial, now, mode, activeFixture = active) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [...(mode.startsWith('bc-') ? ['--import', 'tsx'] : []), '--input-type=module', '--eval', `(${seedProcess.toString()})(${JSON.stringify(initial)}, ${now}, ${JSON.stringify(mode)}, ${JSON.stringify(activeFixture)}, ${JSON.stringify(bc)}, ${JSON.stringify(bcKml)})`], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -225,11 +225,19 @@ function runSeedFixture(initial, now, mode, activeFixture = active) {
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
     killTimer.unref();
+    child.on('error', (err) => {
+      clearTimeout(killTimer);
+      reject(err);
+    });
     child.on('close', (status) => {
       clearTimeout(killTimer);
-      const output = stdout + stderr;
-      assert.ok(stdout.includes('FIXTURE_RESULT='), output);
-      resolve({ ...JSON.parse(stdout.split('FIXTURE_RESULT=')[1].trim()), status, output });
+      try {
+        const output = stdout + stderr;
+        assert.ok(stdout.includes('FIXTURE_RESULT='), output);
+        resolve({ ...JSON.parse(stdout.split('FIXTURE_RESULT=')[1].trim()), status, output });
+      } catch (err) {
+        reject(err);
+      }
     });
   });
 }
