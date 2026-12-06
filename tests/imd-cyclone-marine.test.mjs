@@ -334,6 +334,8 @@ test('a failed page carries only its own last-good records', () => {
   assert.deepEqual(imdAfterPublish(snapshot).freshnessMetaPatch, {
     sourceState: 'degraded',
     errorCode: 'IMD_PRODUCT_PARTIAL',
+    lastSourceFailureCode: 'IMD_PRODUCT_PARTIAL',
+    consecutiveSourceFailures: 1,
     failedProducts: ['coastalBulletin'],
     coverageState: 'degraded',
   });
@@ -394,13 +396,13 @@ test('a quiet run with no warnings is ok and reports healthy', () => {
   const name = 'imdCycloneMarine';
   const dataKey = STANDALONE_KEYS[name];
   const metaKey = SEED_META[name].key;
-  const classify = (data, now) => classifyKey(name, dataKey, { allowOnDemand: true }, {
+  const classify = (data, now, metaPatch = imdAfterPublish(data).freshnessMetaPatch) => classifyKey(name, dataKey, { allowOnDemand: true }, {
     keyStrens: new Map([[dataKey, 4096]]),
     keyErrors: new Map(),
     keyMetaValues: new Map([[metaKey, JSON.stringify({
       fetchedAt: now,
       recordCount: declareImdRecords(data),
-      ...imdAfterPublish(data).freshnessMetaPatch,
+      ...metaPatch,
       ...imdContentMeta(data, now),
       maxContentAgeMin: IMD_MAX_CONTENT_AGE_MIN,
     })]]),
@@ -413,17 +415,88 @@ test('a quiet run with no warnings is ok and reports healthy', () => {
   assert.equal(STATUS_COUNTS[quiet.status], 'ok');
   const between = classify(assembleImdSnapshot({ pageResults: parsedResults(), now: AFTER_EXPIRY }), AFTER_EXPIRY);
   assert.equal(between.status, 'OK', 'a gap between bulletin windows is not an alarm');
-  const broken = classify(assembleImdSnapshot({
-    previous: snapshot,
+  const partialAfter = (previous, previousReadFailed = false) => assembleImdSnapshot({
+    previous, previousReadFailed,
     pageResults: parsedResults({ seaBulletin: { 'arabian-sea': { status: 'failed', reason: 'HTTP 503' } } }),
     now: NOW,
-  }), NOW);
-  assert.notEqual(STATUS_COUNTS[broken.status], 'ok', 'an unreadable page is a real fault');
+  });
+  const partial = partialAfter(snapshot);
+  const first = imdAfterPublish(partial).freshnessMetaPatch;
+  assert.equal(classify(partial, NOW, first).status, 'OK');
+  assert.equal(classify(partial, NOW, first).sourceFailurePending, true);
+  assert.equal(JSON.parse(JSON.stringify(partial)).consecutiveSourceFailures, 1);
+
+  const second = partialAfter(partial);
+  assert.equal(second.consecutiveSourceFailures, 2);
+  assert.equal(classify(second, NOW).status, 'SEED_ERROR');
+
+  // The healthy bulletin reaches Redis, but seed-meta is still the old partial
+  // metadata. The next run derives its streak from the published bulletin.
+  const healthy = assembleImdSnapshot({ pageResults: parsedResults(), previous: second, now: NOW });
+  const afterHealthy = partialAfter(JSON.parse(JSON.stringify(healthy)));
+  assert.equal(afterHealthy.consecutiveSourceFailures, 1);
+  assert.equal(classify(afterHealthy, NOW).status, 'OK');
+
+  const legacyPartial = { sourceState: 'degraded', errorCode: 'IMD_PRODUCT_PARTIAL' };
+  assert.equal(classify(partial, NOW, legacyPartial).status, 'SEED_ERROR');
+  const { consecutiveSourceFailures: _count, ...legacySnapshot } = partial;
+  assert.equal(classify(partialAfter(legacySnapshot), NOW).status, 'SEED_ERROR');
+  assert.equal(classify(partialAfter(null, true), NOW).status, 'SEED_ERROR');
+
+  const unavailable = assembleImdSnapshot({ previous: snapshot, now: NOW });
+  const outage = imdAfterPublish(unavailable).freshnessMetaPatch;
+  assert.equal(classify(unavailable, NOW, outage).status, 'SEED_ERROR');
+  assert.equal(partialAfter(unavailable).consecutiveSourceFailures, 1);
 });
 
 function htmlResponse(body, status = 200) {
   return new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=UTF-8' } });
 }
+
+test('logs the page key and failure reason without optional evidence capture', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const byUrl = new Map(ALL_PAGES.map(({ id, page }) => [page.url, { id, key: page.key }]));
+  const snapshot = await fetchImdCycloneMarine({
+    now: NOW,
+    delayMs: 0,
+    fetchFn: async (url) => {
+      if (!byUrl.has(url)) return htmlResponse('unavailable', 502); // Kerala PDF fallback
+      const { id, key } = byUrl.get(url);
+      if (key === 'bay-of-bengal') return htmlResponse('unavailable', 503);
+      if (key === 'arabian-sea') throw new DOMException('private transport details', 'TimeoutError');
+      if (key === 'kerala-karnataka-lakshadweep') return htmlResponse('<html>invalid bulletin</html>');
+      return htmlResponse(pageFixture(id, key));
+    },
+  });
+  assert.equal(snapshot.coverageState, 'degraded');
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [
+    { event: 'imd_bulletin_page_failed', productId: 'seaBulletin', pageKey: 'bay-of-bengal', reason: 'HTTP 503' },
+    { event: 'imd_bulletin_page_failed', productId: 'seaBulletin', pageKey: 'arabian-sea', reason: 'IMD_FETCH_TIMEOUT' },
+    { event: 'imd_bulletin_page_failed', productId: 'coastalBulletin', pageKey: 'kerala-karnataka-lakshadweep',
+      reason: 'BULLETIN_AREAS_MISSING', fallbackFailure: 'HTTP 502' },
+  ]);
+});
+
+test('logs a failed Kerala PDF fallback when HTML recovery keeps the page healthy', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const kerala = IMD_PRODUCTS.coastalBulletin.pages.find((page) => page.fallbackUrl);
+  const byUrl = new Map(ALL_PAGES.map(({ id, page }) => [page.url, pageFixture(id, page.key)]));
+  byUrl.set(kerala.url, fixture('coastalBulletin-kerala-missing-synoptic.html'));
+  const snapshot = await fetchImdCycloneMarine({
+    now: Date.parse('2026-10-22T02:00:00Z'),
+    delayMs: 0,
+    fetchFn: async (url) => url === kerala.fallbackUrl
+      ? htmlResponse('unavailable', 503)
+      : htmlResponse(byUrl.get(url)),
+  });
+  assert.equal(snapshot.coverageState, 'ok');
+  assert.equal(snapshot.products.coastalBulletin.pages[kerala.key].status, 'ok');
+  assert.equal(snapshot.coastalBulletins.filter((row) => row.page === kerala.key).length, 4);
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_fallback_failed', productId: 'coastalBulletin', pageKey: kerala.key,
+    reason: 'HTTP 503', primaryFailure: 'BULLETIN_SYNOPTIC_MISSING',
+  }]);
+});
 
 test('the seeder fetch path reads every registered page in sequence with a User-Agent and pacing', async () => {
   const byUrl = new Map(ALL_PAGES.map(({ id, page }) => [page.url, pageFixture(id, page.key)]));
@@ -560,6 +633,29 @@ test('a complete official Kerala PDF recovers an incomplete HTML bulletin withou
     assert.match(row.synopticSituation, /^THE WELL MARKED LOW PRESSURE AREA/);
   }
   assert.equal(rows.find((row) => row.area === 'North Kerala coast').portSignal, 'LC III.');
+  const warn = t.mock.method(console, 'warn', () => {});
+  const recovered = await fetchImdCycloneMarine({
+    fetchFn: async (url) => url === kerala.url ? htmlResponse('unavailable', 503) : fetchFn(url),
+    now: Date.parse('2026-10-21T18:30:00Z'),
+    delayMs: 0,
+  });
+  assert.equal(recovered.coverageState, 'ok');
+  assert.equal(recovered.products.coastalBulletin.pages[kerala.key].status, 'ok');
+  assert.deepEqual(recovered.coastalBulletins.filter((row) => row.page === kerala.key), rows);
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_primary_failed', productId: 'coastalBulletin', pageKey: kerala.key, reason: 'HTTP 503',
+  }]);
+  warn.mock.resetCalls();
+  const rejected = await fetchImdCycloneMarine({
+    fetchFn: async (url) => url === kerala.url ? htmlResponse('unavailable', 503) : fetchFn(url),
+    now: NOW,
+    delayMs: 0,
+  });
+  assert.equal(rejected.coverageState, 'degraded');
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_page_failed', productId: 'coastalBulletin', pageKey: kerala.key,
+    reason: 'BULLETIN_FUTURE_DATED', primaryFailure: 'HTTP 503',
+  }]);
   const expired = await fetchImdCycloneMarine({ fetchFn, previous: snapshot, now: Date.parse('2026-10-21T22:00:00Z'), delayMs: 0 });
   assert.equal(expired.coastalBulletins.length, 0);
   assert.equal(expired.products.coastalBulletin.pages[kerala.key].status, 'expired');
