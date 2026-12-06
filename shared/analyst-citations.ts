@@ -9,7 +9,7 @@
  * proxy or an old cache is checked again before it becomes an anchor.
  */
 
-import { marked, type Tokens } from 'marked';
+import { marked, type Token, type Tokens } from 'marked';
 
 export interface AnalystCitation {
   /** The number the article carries in the prompt, `[n]`. */
@@ -115,8 +115,9 @@ interface LexedMarker {
  * Every `[n]` marker of a Markdown answer in document order, read with the
  * lexer the panel renders with, so fenced and indented code, fences in
  * quotes and lists, and inline code spans are classified as they display.
- * Adjacent text tokens are joined first: the lexer splits text at `[` and
- * at escapes, while the rendered text is one run.
+ * Sibling text tokens are joined into one run, as the rendered text node
+ * is one run (the lexer splits text at `[` and at escapes). A run ends on
+ * entering or leaving any element, so `**[1** , 2]` is never one marker.
  */
 function lexedMarkers(text: string): LexedMarker[] {
   const out: LexedMarker[] = [];
@@ -125,19 +126,38 @@ function lexedMarkers(text: string): LexedMarker[] {
     for (const match of run.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: true });
     run = '';
   };
-  marked.walkTokens(marked.lexer(text), (token) => {
-    const leaf = !('tokens' in token) || !token.tokens?.length;
-    if (leaf && (token.type === 'text' || token.type === 'escape')) {
-      run += (token as Tokens.Text | Tokens.Escape).text;
-      return;
+  const walk = (tokens: readonly Token[]): void => {
+    for (const token of tokens) {
+      const children = childTokens(token);
+      if (children.length === 0 && (token.type === 'text' || token.type === 'escape')) {
+        run += (token as Tokens.Text | Tokens.Escape).text;
+        continue;
+      }
+      flush();
+      if (token.type === 'code' || token.type === 'codespan') {
+        for (const match of token.raw.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: false });
+        continue;
+      }
+      for (const group of children) {
+        walk(group);
+        flush();
+      }
     }
-    flush();
-    if (token.type === 'code' || token.type === 'codespan') {
-      for (const match of token.raw.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: false });
-    }
-  });
+  };
+  walk(marked.lexer(text));
   flush();
   return out;
+}
+
+/** A token's child token lists in document order, one per rendered element. */
+function childTokens(token: Token): Token[][] {
+  if (token.type === 'table') {
+    const table = token as Tokens.Table;
+    return [...table.header, ...table.rows.flat()].map((cell) => cell.tokens);
+  }
+  if (token.type === 'list') return [(token as Tokens.List).items];
+  const nested = (token as { tokens?: Token[] }).tokens;
+  return nested?.length ? [nested] : [];
 }
 
 /** Source ranges of the markers the rendered answer links. */

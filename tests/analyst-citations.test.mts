@@ -113,6 +113,12 @@ describe('citation markers', () => {
     assert.equal(stripCitationMarkers(text), '```text\n> ```\narr[1]\n```\nClaim.');
   });
 
+  it('a marker never spans an emphasis boundary, as the rendered text never does', () => {
+    const text = '**[1** , 2] and Fact.[2]';
+    assert.deepEqual([...citedNumbers(text)], [2]);
+    assert.equal(stripCitationMarkers(text), '**[1** , 2] and Fact.');
+  });
+
   it('a table cell marker counts, an inline link label does not', () => {
     const table = '| Fact | Source |\n|---|---|\n| Rose | [3] |';
     assert.deepEqual([...citedNumbers(table)], [3]);
