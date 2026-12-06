@@ -170,9 +170,11 @@ export const FOLLOWUP_REMINDER =
   'Follow-up turn: use earlier turns as context only, do not repeat your previous answer, and answer only the new question below.';
 // Half of production answers on 2026-12-06 described the prompt instead of
 // the world: "a matched news article reports", "the Top Risk Countries section
-// includes", "not in the provided context" (#12029).
+// includes", "not in the provided context" (#12029). A gap is worded as what
+// is available right now, never as "there is no reporting": the block is a
+// selection, and it is empty when a read fails.
 export const VOICE_REMINDER =
-  'Write about the world, not about the block above: never say "the context", "the data", "the dataset", "matched articles" or name a heading. When nothing covers a point, say there is no current reporting on it.';
+  'Write about the world, not about the block above: never say "the context", "the data", "the available information", "matched articles" or name a heading. When nothing covers a point, say once that no current reporting on it is available right now, and do not explain why.';
 export const NO_LIVE_CONTEXT = '(No live context available.)';
 
 // A feed line shaped like one of the delimiters above would end the data block
@@ -345,7 +347,7 @@ ${shape
       ? `Structure the brief in exactly three sections, with nothing above the first: ${s1}, ${s2}, ${s3}. Open each with a bold header (two asterisks each side, never a # heading) on its own line with a blank line after it: one to three words in the question's language, in sentence case, never in English.`
       : `Structure the brief in three sections with **${h1}**, **${h2}** and **${h3}** as the bold section headers, translated when the question is not in English. Use no other section header set.`}
 If the user asks for another shape (a table, a timeline, a list, a memo, one-liners), give that shape instead of these headers.`}
-${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer, and omit ${headerLabel} headers unless the user asks for a new full brief.\n` : ''}\
+${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer${shape ? '' : `, and omit ${headerLabel} headers unless the user asks for a new full brief`}.\n` : ''}\
 Current facts (events, figures, prices, scores, odds) come only from the block: never speculate beyond it, and acknowledge uncertainty explicitly. Stable background knowledge (geography, who produces what, how an institution or market works) may explain why a fact matters: mark it as background and give it no current figure.
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 Write for a reader who cannot see this prompt: state facts about the world directly and address the reader as "you".

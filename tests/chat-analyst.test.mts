@@ -2878,9 +2878,10 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
     assert.match(system, /follow-up/i, 'system prompt must mark follow-up turns explicitly');
     assert.match(system, /never repeat|do not repeat/i, 'system prompt must forbid repeating the previous answer');
     // "one line each" names a shape, so this turn carries no brief headers at
-    // all (#12015); a follow-up that names none is covered just below.
-    assert.match(system, /omit\s+section headers/i,
-      'system prompt must lift the section headers on follow-ups');
+    // all (#12015) and the shape note beside the question decides its sections;
+    // a follow-up that names no shape is covered just below.
+    assert.doesNotMatch(system, /omit [\w/ ]*headers/i,
+      'a shaped follow-up is not told to omit the sections it may ask for');
     assert.doesNotMatch(system, /SIGNAL|THESIS/, 'a shaped turn offers no brief header to copy');
     const plain = buildAnalystMessages({ context: fullCtx(), domainFocus: 'market', history, query: 'And what about gold?' })[0]!.content;
     assert.match(plain, /omit\s+SIGNAL\/THESIS\/RISK headers/i,

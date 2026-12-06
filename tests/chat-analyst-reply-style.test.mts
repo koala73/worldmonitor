@@ -32,6 +32,7 @@ import {
   ANALYST_SOURCE_TIERS,
   buildProductHelpContext,
   detectProductHelpTopic,
+  resolveProductHelpTopic,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help.ts';
 import { findUnsupportedPrices, withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
@@ -123,6 +124,41 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
       'What did the leaked Pentagon memo say?',
       '',
     ]) assert.equal(analystReplyShape(query), null, query);
+  });
+
+  it('keeps the brief when the question refers to a table or a ranking that already exists', () => {
+    for (const query of [
+      'What does the comparison table in the report show about Iran?',
+      'Why did Iran leave the top 10?',
+      'Is Japan in the top 10 riskiest countries?',
+      'What pushed Sudan into the top 5?',
+      'What put Iran in the top 10?',
+      'Did Japan make the top 10?',
+      'Will Iran make the top 5 this week?',
+      'Can Lebanon get out of the top 10 this year?',
+    ]) assert.equal(analystReplyShape(query), null, query);
+    const requests: [string, ReturnType<typeof analystReplyShape>][] = [
+      ['Top 10 countries by instability score', 'list'],
+      ['Give me the top 3 flashpoints this week', 'list'],
+      ['Which countries are in the top 10?', 'list'],
+      ['Show me the top 10.', 'list'],
+      ['Name the top 5', 'list'],
+      ['I want the top 3', 'list'],
+      ['Top 10?', 'list'],
+      ['A comparison table of Iran and Venezuela', 'table'],
+      ['Iran vs Venezuela comparison table', 'table'],
+    ];
+    for (const [query, shape] of requests) assert.equal(analystReplyShape(query), shape, query);
+  });
+
+  it('does not tell a follow-up that asks for its own sections to omit section headers', () => {
+    const history = [{ role: 'user' as const, content: "What's happening in Venezuela?" }, { role: 'assistant' as const, content: 'Quiet.' }];
+    const memo = turn('Now draft a memo with sections Background and Recommendation', history);
+    assert.match(memo.system, /This is a follow-up turn/);
+    assert.match(memo.system, /never repeat or recap your previous answer\./);
+    assert.doesNotMatch(memo.system, /omit [\w/ ]*headers/i);
+    assert.ok(notes(memo.user).includes(analystShapeNote('custom')));
+    assert.match(turn('And what about Colombia?', history).system, /omit SITUATION\/ANALYSIS\/WATCH headers unless the user asks for a new full brief/);
   });
 
   it('drops the three-section rule for the turn and puts the shape beside the question', () => {
@@ -326,6 +362,40 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     assert.equal(findLanguageDrift('How is Japan?', 'Stable.'), null, 'too short to judge');
   });
 
+  it('flags those characters in an answer that is otherwise in the question\'s script', () => {
+    const arabicLeak = 'سوريا مدرجة ضمن قائمة الدول الأعلى خطورة بمؤشر 76.0، مما يشير إلى بيئة أمنية غير مستقرة. راقب 下一步 للقوات قرب دمشق.';
+    const russianLeak = 'Сирия входит в число стран с самым высоким уровнем нестабильности. Следите за 下一步 сил возле Дамаска на этой неделе.';
+    assert.equal(findLanguageDrift(ARABIC_Q, arabicLeak), 'stray-cjk');
+    assert.equal(findLanguageDrift('Какова ситуация в Сирии сегодня?', russianLeak), 'stray-cjk');
+  });
+
+  it('flags those characters in a short answer too', () => {
+    assert.equal(findLanguageDrift('How is Japan?', 'Stable, 下一步 unclear.'), 'stray-cjk');
+  });
+
+  // Chinese and Japanese share these characters: 日本経済概況 is Japanese.
+  it('does not call a question written only in Chinese characters Chinese', () => {
+    const kanjiOnly = '日本経済概況';
+    const japanese = '日本の不安定性スコアは21.0で、過去24時間に大きな変化はありません。日銀の政策決定会合が今週の注目点です。円相場の動向にも注意が必要です。';
+    const chinese = '日本的不稳定指数为21.0，过去24小时内没有明显变化。日本央行本周的政策会议是关注重点，日元汇率走势也值得留意。';
+    assert.equal(isNonEnglishQuestion(kanjiOnly), true);
+    assert.equal(analystMaxTokens(kanjiOnly), 900);
+    assert.match(analystLanguageNote(kanjiOnly), /^The question is written in Chinese characters\. Write the whole answer in the question's language/);
+    assert.equal(findLanguageDrift(kanjiOnly, japanese), null);
+    assert.equal(findLanguageDrift(kanjiOnly, chinese), null);
+    assert.equal(findLanguageDrift(kanjiOnly, 'Japan carries an instability score of 21.0 with no large change in the past day.'), 'script-mismatch');
+    assert.equal(findLanguageDrift('今日の日本の状況はどうですか？', chinese), 'script-mismatch', 'a Chinese answer to a Japanese question is drift');
+  });
+
+  it('does not flag Chinese, Japanese or Korean answers to questions in those scripts', () => {
+    const japanese = '日本の不安定性スコアは21.0で、過去24時間に大きな変化はありません。日銀の政策決定会合が今週の注目点です。円相場の動向にも注意が必要です。';
+    const koreanWithHanja = '한국의 불안정성 점수는 낮은 수준을 유지하고 있습니다. 북한(北韓)의 미사일 발사 가능성과 한미 연합훈련 일정이 이번 주의 주요 관심사입니다.';
+    const chinese = '叙利亚的不稳定指数为76.0，在今天的排名中位列第三。过去24小时内没有关于叙利亚境内新事件的报道。';
+    assert.equal(findLanguageDrift('今日の日本の状況はどうですか？', japanese), null);
+    assert.equal(findLanguageDrift('오늘 한국의 상황은 어떻습니까?', koreanWithHanja), null);
+    assert.equal(findLanguageDrift('今天叙利亚的局势如何？', chinese), null);
+  });
+
   it('reports the finished answer to the caller without changing the stream', async () => {
     const enc = new TextEncoder();
     const raw = `data: ${JSON.stringify({ delta: 'Brent is at ' })}\n\ndata: ${JSON.stringify({ delta: '$110.89.' })}\n\ndata: ${JSON.stringify({ done: true })}\n\n`;
@@ -367,6 +437,34 @@ describe('#12018 — sources are published product facts, and background knowled
     ]) assert.equal(detectProductHelpTopic(query), 'sources', query);
   });
 
+  it('keeps the sources list for a follow-up about the list just given', () => {
+    for (const followUp of [
+      'How fresh is it?',
+      'How often is that updated?',
+      'And how current are they?',
+      'Is it real time?',
+      'Where does it come from?',
+      'Is Reuters included?',
+      'Where can I find the full list?',
+      'How do I change that?',
+      'Is it updated monthly?',
+    ]) assert.equal(resolveProductHelpTopic(followUp, 'What are your sources?'), 'sources', followUp);
+    assert.equal(resolveProductHelpTopic('How fresh is it?', SOURCES_Q), 'sources');
+  });
+
+  it('drops the sources list when the next question leaves the subject', () => {
+    for (const pivot of [
+      'What is Brent trading at?',
+      'How fresh is the Sudan ceasefire news?',
+      'How is it going in Sudan?',
+      'How much is that per month?',
+      'What does that cost?',
+    ]) assert.equal(resolveProductHelpTopic(pivot, 'What are your sources?'), null, pivot);
+    assert.equal(resolveProductHelpTopic('How fresh is it?', 'What is happening in Iran?'), null);
+    assert.equal(resolveProductHelpTopic('How fresh is it?', 'How can I upgrade to Pro?'), null, 'a billing turn does not hand on a sources follow-up');
+    assert.equal(resolveProductHelpTopic('How much is that per month?', 'How can I upgrade to Pro?'), 'billing', 'billing follow-ups still carry over');
+  });
+
   it('leaves questions about sources in the world as analysis', () => {
     for (const query of [
       'What are the main sources of instability in Sudan?',
@@ -382,6 +480,9 @@ describe('#12018 — sources are published product facts, and background knowled
     const help = buildProductHelpContext('sources');
     assert.match(help, /^WORLD MONITOR DATA SOURCES & FRESHNESS/);
     assert.match(help, /\d+ news and OSINT feed hosts from \d+ attributed providers/);
+    // A cadence, not an age limit: the health budget lets the weekly tier run to 14 days.
+    assert.match(help, /and how often each refreshes:/);
+    assert.doesNotMatch(help, /how old each can be/);
     for (const tier of ANALYST_SOURCE_TIERS) {
       assert.ok(help.includes(tier.refresh), tier.refresh);
       assert.ok(help.includes(tier.datasets), tier.datasets);
@@ -449,10 +550,20 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   // prompt. Beside the question, with the phrases named, it left 1 of 52.
   it('names the phrases to avoid beside the question, on every turn', () => {
     assert.match(VOICE_REMINDER, /Write about the world, not about the block above/);
-    for (const phrase of ['"the context"', '"the data"', '"matched articles"', 'name a heading']) {
+    for (const phrase of ['"the context"', '"the data"', '"the available information"', '"matched articles"', 'name a heading']) {
       assert.ok(VOICE_REMINDER.includes(phrase), phrase);
     }
-    assert.match(VOICE_REMINDER, /say there is no current reporting on it/);
+  });
+
+  // The block is a selection, and it is empty when a read fails, so a gap is
+  // what is available right now. Told to say "there is no current reporting",
+  // 16 of 36 battery answers stated absence as a fact (2026-12-07).
+  it('words a gap as what is available right now, not as a fact about the world', () => {
+    assert.match(VOICE_REMINDER, /say once that no current reporting on it is available right now/);
+    assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
+  });
+
+  it('puts the voice reminder beside the question on every turn', () => {
     const history = [{ role: 'user' as const, content: "What's happening in Taiwan?" }, { role: 'assistant' as const, content: 'Quiet.' }];
     for (const user of [turn('How is Japan doing?').user, turn(TABLE_Q).user, turn(ARABIC_Q).user, turn('Why does that matter for semiconductors?', history).user]) {
       assert.ok(notes(user).includes(VOICE_REMINDER));

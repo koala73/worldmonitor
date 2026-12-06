@@ -161,6 +161,20 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
 const PRODUCT_HELP_FOLLOWUP_RE =
   /\b(how\s+much|what\s+does\s+(?:it|that)\s+cost|cost|per\s+(?:month|year)|monthly|annual|yearly|included|include|quota|limit|calls?\s*(?:\/|\s*per)\s*day|seats?|licen[cs]e|where\s+(?:do|can)\s+i\s+(?:click|find|change|open|go)|how\s+do\s+i\s+(?:switch|cancel|change|enable|turn\s+it|do\s+that))\b/i;
 
+// Price follow-ups belong to billing: the sources list states no price.
+const PRICE_FOLLOWUP_RE = /\b(how\s+much|cost|per\s+(?:month|year)|seats?|licen[cs]e)\b/i;
+
+// Follow-ups about the sources list just given: "How fresh is it?", "How often
+// is that updated?". The subject must be a pronoun, so "How fresh is the Sudan
+// ceasefire news?" after a sources question stays analysis.
+const SOURCES_ANAPHOR = String.raw`(?:it|that|this|they|those|these|all\s+of\s+(?:it|that|them|those))`;
+const SOURCES_FOLLOWUP_RE = new RegExp([
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${SOURCES_ANAPHOR}\b`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+${SOURCES_ANAPHOR}\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+  String.raw`\b(?:is|are)\s+${SOURCES_ANAPHOR}\s+(?:real[- ]?time|live|delayed|up[- ]to[- ]date)\b`,
+  String.raw`\bwhere\s+(?:does|do)\s+${SOURCES_ANAPHOR}\s+come\s+from\b`,
+].join('|'), 'i');
+
 /**
  * Resolve product-help topic across the current user turn and — only when the
  * current query is a product-help follow-up (e.g. "How much is that per month?")
@@ -184,8 +198,17 @@ export function resolveProductHelpTopic(
     return null;
   }
   if (direct) return direct;
-  if (!prevUserTurn || !PRODUCT_HELP_FOLLOWUP_RE.test(query)) return null;
-  return detectProductHelpTopic(prevUserTurn);
+  if (!prevUserTurn) return null;
+  const previous = detectProductHelpTopic(prevUserTurn);
+  if (previous === 'sources') {
+    // "Is Reuters included?" and "Where can I find the full list?" carry the
+    // list on; "How much is that per month?" is not about it.
+    const aboutTheList = SOURCES_FOLLOWUP_RE.test(query) || (PRODUCT_HELP_FOLLOWUP_RE.test(query) && !PRICE_FOLLOWUP_RE.test(query));
+    return aboutTheList ? 'sources' : null;
+  }
+  // A freshness follow-up ("How fresh is it?") does not carry a billing or
+  // settings topic on.
+  return PRODUCT_HELP_FOLLOWUP_RE.test(query) ? previous : null;
 }
 
 function formatPlanPrice(plan: PublicProductPlan): string {
@@ -278,7 +301,7 @@ function buildSourcesHelp(facts: PublicProductFactsShape): string {
   return [
     'WORLD MONITOR DATA SOURCES & FRESHNESS (published product facts):',
     ...(stats ? [`- World Monitor reads ${stats.feeds} news and OSINT feed hosts from ${stats.providers} attributed providers, plus the structured datasets below.`] : []),
-    '- What WM Analyst reads for an answer, and how old each can be when the pipeline is healthy:',
+    '- What WM Analyst reads for an answer, and how often each refreshes:',
     ...ANALYST_SOURCE_TIERS.map((tier) => `  - Refreshed ${tier.refresh}: ${tier.datasets}.`),
     '- Each answer uses the data as read at the moment of the question. Cited articles carry their own publication dates, and slower statistics carry the period they cover.',
     `- The full source list is published at ${new URL('/docs/data-sources', facts.product.pricingUrl).href}, and news sources can be reviewed and switched on or off in Settings -> Sources.`,

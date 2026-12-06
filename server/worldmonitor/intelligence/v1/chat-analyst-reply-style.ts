@@ -19,12 +19,14 @@ const TABLE_IDIOM_RE = /\b(?:(?:on|off|to|at|around|across|under) the (?:(?:nego
 const REQUEST_VERB = '(?:give|show|make|build|create|draw|produce|generate|write|draft|need|want|get|provide|prepare)';
 const SMALL_COUNT = String.raw`(?:one|two|three|four|five|a|a single|\d{1,3})`;
 
-// "in a table", "as a comparison table", "make a table of", "tabulate".
+// "in a table", "as a comparison table", "make a table of", "tabulate". Not
+// "what does the comparison table in the report show", which refers to one.
 const TABLE_RE = new RegExp([
   String.raw`\b(?:in|as|into|using|via) (?:a|an|one|the) (?:[\w-]+ ){0,2}table\b`,
   String.raw`\b(?:in|as) (?:table|tabular) (?:form|format)\b`,
   String.raw`\b${REQUEST_VERB}\b(?: me| us)? (?:a|an) (?:[\w-]+ ){0,3}table\b`,
-  String.raw`\b(?:comparison|summary|markdown) table\b`,
+  String.raw`\b(?:a|an) (?:comparison|summary|markdown) table\b|\b(?:comparison|summary|markdown) table[.!]?$`,
+  String.raw`^(?:[\w-]+ ){0,2}table (?:of|for|on)\b`,
   String.raw`\btable (?:comparing|showing|with (?:columns|rows))\b`,
   String.raw`\btabulate\b|\btabular\b`,
 ].join('|'));
@@ -40,14 +42,20 @@ const TIMELINE_RE = new RegExp([
   String.raw`\bday[- ]by[- ]day\b|\bsequence of events\b`,
 ].join('|'));
 
-// "List the top 10", "as bullet points", "top 5 risks". Not "the sanctions list".
+// "List the top 10", "as bullet points", "top 5 risks". Not "the sanctions
+// list", and not a ranking the question only refers to ("why did Iran leave
+// the top 10?", "is Japan in the top 10 riskiest countries?").
+const TOP_N = String.raw`top (?:\d{1,3}|three|five|ten|twenty)`;
+const RANK_REFERENCE = '(?:in|into|of|from|outside|inside|within|among|leave|leaves|left|leaving|enter|enters|entered|entering|join|joins|joined|make|makes|made|reach|reaches|reached|crack|cracks|cracked) the ';
 const LIST_RE = new RegExp([
   String.raw`^(?:please )?(?:list|enumerate|rank)\b`,
   String.raw`\b(?:as|in|into) (?:a|an) (?:[\w-]+ ){0,2}(?:list|ranking)\b`,
   String.raw`\b${REQUEST_VERB}\b(?: me| us)? (?:a|an|the) (?:[\w-]+ ){0,2}(?:list|ranking) of\b`,
   String.raw`\bbullet(?:ed)? (?:list|points?)\b|\b(?:as|in|into|with|using) bullets\b|\bnumbered list\b`,
   String.raw`\bone[- ]liners?\b`,
-  String.raw`\btop (?:\d{1,3}|three|five|ten|twenty)\b`,
+  String.raw`(?<!\b${RANK_REFERENCE})\b${TOP_N} [a-z]`,
+  String.raw`^(?:the |your )?${TOP_N}\b|\b(?:give|show|tell|name|want|need)(?: me| us)? (?:the|your|a) ${TOP_N}\b`,
+  String.raw`^(?:which|what|who)\b(?: [\w-]+){0,3} (?:is|are|was|were|make up|makes up) (?:in )?the ${TOP_N}\b`,
 ].join('|'));
 
 // A document with its own structure: a memo, a briefing for a named reader,
@@ -129,7 +137,7 @@ const SCRIPT_NAMES: Readonly<Record<ScriptId, string>> = {
   cyrillic: 'Cyrillic script',
   japanese: 'Japanese',
   korean: 'Korean',
-  chinese: 'Chinese',
+  chinese: 'Chinese characters',
   devanagari: 'Devanagari script',
   thai: 'Thai',
   greek: 'Greek',
@@ -142,7 +150,8 @@ function scriptCounts(text: string): { total: number; counts: Map<ScriptId, numb
   for (const [id, re] of SCRIPT_LETTERS) counts.set(id, count(text, re));
   const kana = count(text, KANA_RE);
   const han = count(text, HAN_RE);
-  // Kanji read as Japanese only beside kana; Han alone is Chinese.
+  // Kanji read as Japanese only beside kana. Han alone is counted apart: it
+  // is Chinese, or Japanese written without kana ("日本経済概況").
   counts.set('japanese', kana > 0 ? kana + han : 0);
   counts.set('chinese', kana > 0 ? 0 : han);
   return { total: count(text, LETTER_RE), counts };
@@ -260,10 +269,19 @@ const DRIFT_MIN_SHARE = 0.4;
  */
 export function findLanguageDrift(question: string, answer: string): AnalystLanguageDrift | null {
   const { total, counts } = scriptCounts(answer);
-  if (total < DRIFT_MIN_LETTERS) return null;
-  const asked = dominantScript(question);
-  if (asked) return (counts.get(asked) ?? 0) < DRIFT_MIN_SHARE * total ? 'script-mismatch' : null;
-  if (dominantScript(answer)) return 'script-mismatch';
+  // Too few letters to judge a share on.
+  if (total >= DRIFT_MIN_LETTERS) {
+    const asked = dominantScript(question);
+    const inScript = (id: ScriptId): number => counts.get(id) ?? 0;
+    // A question in Chinese characters alone may be Japanese: kana in the
+    // answer is not drift.
+    const answered = asked === 'chinese' ? inScript('chinese') + inScript('japanese') : asked ? inScript(asked) : 0;
+    const mismatch = asked ? answered < DRIFT_MIN_SHARE * total : dominantScript(answer) !== null;
+    if (mismatch) return 'script-mismatch';
+  }
+  // Checked whatever the script and length of the answer: an Arabic answer or
+  // a one-line answer can carry the same leak. A Chinese, Japanese or Korean
+  // question uses these characters itself.
   if (!CJK_RUN_RE.test(question) && CJK_RUN_RE.test(answer)) return 'stray-cjk';
   return null;
 }
