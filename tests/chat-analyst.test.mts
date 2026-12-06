@@ -3842,6 +3842,8 @@ describe('#12034 review round 3', () => {
   it('a growth forecast stays a magnitude when the sentence also names an event', () => {
     assert.deepEqual(findUnsupportedFigures('The GDP growth forecast is 2% after the rate cut.', SCORE_GROUND).probabilities, []);
     assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% annual GDP growth.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45% after weak jobs data.', SCORE_GROUND).probabilities, ['45% probability']);
   });
 
   it('a probability column named for a change event is checked; a probability-change column is not', () => {

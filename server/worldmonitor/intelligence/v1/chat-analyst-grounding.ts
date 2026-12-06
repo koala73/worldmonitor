@@ -311,13 +311,16 @@ const PROBABILITY_HEADER_RE = /probab|chance|odds|likelihood/i;
 // probability. "Probability of regime change" names an event: it is checked.
 const MOVEMENT_HEADER_RE = /\b(?:probab\w*|chances?|odds|likelihood)\s+(?:changes?|moves?|movement|delta|shift|trend)\b|^\s*(?:changes?|moves?|movement|delta|shift|trend)\b|\bvs\b|Δ/i;
 
-// The clause a forecast match sits in, through the word after its figure:
-// "the GDP growth forecast is 2%" in "…, the GDP growth forecast is 2% after
-// the rate cut", so a later event word does not make the growth a probability.
+// The clause a forecast match sits in, through the noun phrase after its
+// figure: "the GDP growth forecast is 2%" in "…, the GDP growth forecast is 2%
+// after the rate cut", and "the IMF forecast is 3% annual GDP growth". A later
+// clause ("after the rate cut") does not make the growth a probability.
+const CLAUSE_BREAK_WORD = '(?:after|as|while|because|but|and|or|which|that|when|since|following|despite|amid|before|if|though|although|given|due)';
+const NOUN_PHRASE_AFTER_RE = new RegExp(String.raw`^(?:\s+(?!${CLAUSE_BREAK_WORD}\b)[\p{L}\d'’-]+){0,4}`, 'iu');
 function forecastClause(text: string, m: RegExpMatchArray): string {
   const start = Math.max(0, text.lastIndexOf(',', m.index!), text.lastIndexOf(';', m.index!));
   const end = m.index! + m[0].length;
-  return text.slice(start, end) + (/^\s*\p{L}+/u.exec(text.slice(end))?.[0] ?? '');
+  return text.slice(start, end) + (NOUN_PHRASE_AFTER_RE.exec(text.slice(end))?.[0] ?? '');
 }
 
 function checkProbability(written: string, facts: GroundFacts, out: string[]): void {
