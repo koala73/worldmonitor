@@ -1671,12 +1671,15 @@ const ENERGY_WORDS = new Set([
   'energy', 'oil', 'crude', 'brent', 'wti', 'petroleum', 'petrol', 'gasoline', 'diesel', 'fuel', 'fuels',
   'natgas', 'lng', 'lpg', 'ttf', 'coal', 'electricity', 'grid', 'grids', 'blackout', 'blackouts',
   'refinery', 'refineries', 'refining', 'spr', 'opec', 'hormuz', 'tanker', 'tankers', 'pipeline', 'pipelines',
-  'commodity', 'commodities', 'kerosene',
+  'commodity', 'commodities', 'kerosene', 'renewable', 'renewables', 'solar', 'hydropower', 'hydroelectric', 'geothermal',
   // French, Spanish, Portuguese, German
   'petrole', 'gaz', 'energie', 'energetique', 'electricite', 'carburant', 'carburants', 'charbon', 'raffinerie',
   'petroleo', 'energia', 'electricidad', 'eletricidade', 'combustible', 'combustibles', 'erdol', 'erdgas', 'strom', 'kohle',
+  'renouvelable', 'renouvelables', 'renovable', 'renovables', 'renovavel', 'renovaveis', 'erneuerbare',
 ]);
 const POWER_NOUNS = new Set(['plant', 'plants', 'grid', 'grids', 'outage', 'outages', 'cut', 'cuts', 'station', 'stations', 'price', 'prices', 'supply', 'sector', 'generation', 'shortage', 'shortages']);
+// "wind" alone is weather or politics; before these it is power.
+const WIND_NOUNS = new Set(['power', 'farm', 'farms', 'turbine', 'turbines', 'generation']);
 const NOT_FUEL_GAS = new Set(['tear', 'nerve', 'poison', 'mustard', 'chlorine', 'sarin', 'toxic', 'greenhouse']);
 // Arabic attaches articles and prefixes, so these match inside a word.
 const ENERGY_FRAGMENTS = ['نفط', 'بترول', 'غاز', 'طاقة', 'كهرباء', 'وقود'];
@@ -1692,6 +1695,7 @@ export function asksAboutEnergy(question: string): boolean {
     const word = tokens[i]!;
     if (ENERGY_WORDS.has(word)) return true;
     if (word === 'power' && POWER_NOUNS.has(tokens[i + 1] ?? '')) return true;
+    if (word === 'wind' && WIND_NOUNS.has(tokens[i + 1] ?? '')) return true;
     if ((word === 'gas' || word === 'gases') && !NOT_FUEL_GAS.has(tokens[i - 1] ?? '')) return true;
   }
   return ENERGY_FRAGMENTS.some((fragment) => question.includes(fragment));

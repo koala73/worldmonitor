@@ -2900,6 +2900,7 @@ describe('Issue #12021 — the All focus loads the global energy blocks only whe
     "What's the gold price and what's driving it?",
     'Is the chip supply chain at risk?',
     'Political turmoil in Ukraine this week',
+    'Which way is the wind blowing in the Ukrainian election?',
   ]) {
     it(`"${question}" loads no energy block`, async () => {
       const ctx = await contextFor(question);
@@ -2927,6 +2928,9 @@ describe('Issue #12021 — the All focus loads the global energy blocks only whe
     "What's the status of shipping through the Strait of Hormuz?",
     "Quel est le prix du pétrole aujourd'hui ?",
     'ما هو سعر النفط اليوم؟',
+    'Which countries rely most on renewables?',
+    'How fast is solar growing in India?',
+    'Where are the biggest wind farms?',
   ]) {
     it(`"${question}" loads the global energy blocks`, async () => {
       const ctx = await contextFor(question, 'all', '');
