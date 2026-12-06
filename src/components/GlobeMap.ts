@@ -95,7 +95,7 @@ import {
   getPremiumLayerPresentation,
   PremiumLayerGate,
 } from './premium-layer-gate';
-import { globeAltitudeToMapZoom, mapZoomToGlobeAltitude } from '@/utils/globe-zoom';
+import { GLOBE_TEXTURE_MAX_ZOOM, globeAltitudeToMapZoom, mapZoomToGlobeAltitude } from '@/utils/globe-zoom';
 import { globeCenterForOffset, isOnVisibleHemisphere, type ScreenOffset } from '@/utils/map-point-offset';
 import { headingToCompass } from '@/utils/heading-to-compass';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -735,6 +735,7 @@ export class GlobeMap {
   private viewportSettleDeadline = 0;
   private viewportAutoRotateBeforeMove: boolean | null = null;
   private viewportMovementGeneration = 0;
+  private zoomCap: number | null = null;
   private onMapContextMenuCb?: (payload: { lat: number; lon: number; screenX: number; screenY: number }) => void;
   private removeLongPress: (() => void) | null = null;
   private readonly handleContextMenu = (e: MouseEvent): void => {
@@ -2385,7 +2386,7 @@ export class GlobeMap {
     if (!this.globe) return;
     const pov = this.globe.pointOfView();
     if (!pov) return;
-    const alt = Math.max(0.05, (pov.altitude ?? 1.8) * 0.6);
+    const alt = Math.max(this.zoomCap == null ? 0.05 : mapZoomToGlobeAltitude(this.zoomCap), (pov.altitude ?? 1.8) * 0.6);
     this.moveViewport({ lat: pov.lat, lng: pov.lng, altitude: alt }, 500);
   }
 
@@ -3765,14 +3766,31 @@ export class GlobeMap {
   public setCenter(lat: number, lon: number, zoom?: number, durationMs = SET_CENTER_ROTATION_MS): void {
     if (!this.globe) return;
     this.wakeGlobe();
-    const altitude = zoom === undefined ? 1.2 : mapZoomToGlobeAltitude(zoom);
+    const altitude = zoom === undefined ? 1.2 : mapZoomToGlobeAltitude(this.cappedZoom(zoom));
     this.moveViewport({ lat, lng: lon, altitude }, durationMs);
   }
 
   /** The point of view that draws (lat, lon) `offset` pixels from the canvas centre at `zoom`. */
   public centerForOffset(lat: number, lon: number, zoom: number, offset: ScreenOffset): { lat: number; lon: number } {
     const camera = this.globe?.camera() as { fov?: number } | undefined;
-    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(zoom), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(this.cappedZoom(zoom)), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+  }
+
+  /**
+   * Caps how far the globe zooms in, or lifts the cap with null. The cap never goes past the zoom the
+   * texture holds, and a camera already closer is pulled back to it.
+   */
+  public setZoomCap(max: number | null): void {
+    this.zoomCap = max === null ? null : Math.min(max, GLOBE_TEXTURE_MAX_ZOOM);
+    if (!this.globe || !this.controls) return;
+    const minAltitude = this.zoomCap === null ? 0.01 : mapZoomToGlobeAltitude(this.zoomCap);
+    this.controls.minDistance = 100 * (1 + minAltitude);
+    const pov = this.globe.pointOfView();
+    if (pov && pov.altitude < minAltitude) this.globe.pointOfView({ ...pov, altitude: minAltitude }, 0);
+  }
+
+  private cappedZoom(zoom: number): number {
+    return Math.min(zoom, this.zoomCap ?? Infinity);
   }
 
   /** The canvas at the size the globe last drew; its CSS stretches it to a resized container before the renderer catches up. */

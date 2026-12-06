@@ -77,6 +77,20 @@ describe('Globe viewport runtime', () => {
     await expect(map.whenViewportSettled()).resolves.toBe(true);
   });
 
+  it('holds a lookup at the zoom the globe texture stays sharp at, and lets go when the cap lifts', () => {
+    const { map, controls, pov } = camera();
+    map.setCenter(35.5, 139.8, 9, 0);
+    map.setZoomCap(7);
+    expect(pov().altitude, 'a camera closer than the cap is pulled back').toBe(0.5);
+    map.setCenter(35.5, 139.8, 7, 0);
+    expect(pov().altitude, 'the lookup frames at zoom 4, not zoom 7').toBe(0.5);
+    expect(controls.minDistance, 'wheel zoom stops at the same distance').toBe(150);
+    map.setZoomCap(null);
+    map.setCenter(35.5, 139.8, 7, 0);
+    expect(pov().altitude).toBe(0.08);
+    expect(controls.minDistance).toBe(101);
+  });
+
   it('interrupts a superseded move without restoring rotation during its replacement', async () => {
     const { map, controls } = camera();
     map.setCenter(10, 20, 4);
