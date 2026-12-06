@@ -2284,6 +2284,7 @@ ${safeSource ? `Source: ${safeSource}` : ''}
 ${profile}`;
 
   let impact;
+  let globalTimer;
   try {
     impact = await Promise.race([
       callLLM(systemPrompt, userPrompt, {
@@ -2292,11 +2293,16 @@ ${profile}`;
         timeoutMs: 8000,
         allowedProviders: allowedProvidersFor(aiRouting),
       }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('global timeout')), 10000)),
+      new Promise((_, reject) => {
+        globalTimer = setTimeout(() => reject(new Error('global timeout')), 10000);
+        globalTimer.unref?.();
+      }),
     ]);
   } catch {
     console.warn(`[relay] AI impact global timeout for ${rule.userId}`);
     return null;
+  } finally {
+    clearTimeout(globalTimer);
   }
   if (!impact) return null;
 

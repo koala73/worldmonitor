@@ -1816,7 +1816,9 @@ async function fredDirectFetchJson(url) {
     } catch (error) {
       lastError = error;
       if (attempt < FRED_DIRECT_ATTEMPTS && isRetriableFredStatus(error?.status)) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        }
         continue;
       }
       if (isRetriableFredStatus(error?.status) || error?.status === 429) markPreservableFetchFailure(error);
@@ -1863,7 +1865,9 @@ export async function fredFetchJson(url, proxyAuth) {
         // one attempt because the transient predicate matches no 4xx.
         const rotatable = isTransientProxyError(proxyErr.message) || isExitRefusalError(proxyErr);
         if (attempt < 3 && rotatable) {
-          await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+            await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          }
           continue;
         }
         break;

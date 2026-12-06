@@ -952,29 +952,47 @@ function walk(rel, out = []) {
 // #6702: run a callback against a throwaway COPY of the repo tree. Probe
 // tests use this so they never mutate (or transiently create paths inside)
 // the real checkout a sibling test may be scanning concurrently.
-export async function withStatsRoot(fn) {
-  const { cpSync, mkdtempSync, rmSync } = await import('node:fs');
+export async function withStatsRoot(fn, { copyEntries = ['api', 'public'] } = {}) {
+  const { cpSync, mkdtempSync, rmSync, symlinkSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const sandbox = mkdtempSync(join(tmpdir(), 'wm-docs-stats-'));
   const previous = rootOverride;
   rootOverride = sandbox;
+  const copySet = new Set(copyEntries);
   try {
-    // Full tree minus the heavy/vendor directories: computeStats reads a
-    // wide surface (api/, docs/, src/, shared/, data/...), and a missing
-    // file throws rather than counting as zero.
+    // Symlink read-only top-level entries into the sandbox and only deep-copy
+    // the mutable entries (default: api/, public/). Keeps every computeStats
+    // surface intact while avoiding copying thousands of untouched files.
+    const SKIP_SANDBOX_DIRS = new Set([
+      'node_modules', '.git', 'target', 'tests', 'e2e', 'src-tauri',
+      'dist', 'dist-plugin', 'test-results', 'playwright-report', 'coverage',
+    ]);
     const entries = readdirSync(ROOT, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'target') {
+      if (SKIP_SANDBOX_DIRS.has(entry.name)) {
         continue;
       }
+      const srcPath = join(ROOT, entry.name);
+      const dstPath = join(sandbox, entry.name);
       try {
-        cpSync(join(ROOT, entry.name), join(sandbox, entry.name), {
-          recursive: true,
-          filter: (from) => basename(from) !== 'node_modules',
-        });
+        if (copySet.has(entry.name)) {
+          cpSync(srcPath, dstPath, {
+            recursive: true,
+            filter: (from) => basename(from) !== 'node_modules',
+          });
+        } else {
+          try {
+            symlinkSync(srcPath, dstPath, entry.isDirectory() ? 'dir' : 'file');
+          } catch {
+            cpSync(srcPath, dstPath, {
+              recursive: true,
+              filter: (from) => basename(from) !== 'node_modules',
+            });
+          }
+        }
       } catch {
-        // A path that cannot be copied (platform link, transient state): the
-        // stat reports zero for whatever lived there, same as a repo
+        // A path that cannot be linked/copied (platform link, transient state):
+        // the stat reports zero for whatever lived there, same as a repo
         // without it.
       }
     }
