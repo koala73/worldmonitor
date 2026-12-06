@@ -691,6 +691,23 @@ function isLapsedAt<
 }
 
 /**
+ * When a lapsed subscription's access actually stopped, for the admin
+ * returning-customer alert. An expired row keeps a failed renewal's stamped
+ * `accessEndsAt` (which `accessEndAt` ignores once expired), and a lost
+ * dispute expires a row mid-period, so the earliest of the period end, the
+ * stamped grace end and the expiry write is the stop. Later writes to the row
+ * only raise `updatedAt`, so they cannot pull the date later.
+ */
+function previousAccessEnd(s: Doc<"subscriptions">): number {
+  if (s.status !== "expired") return accessEndAt(s);
+  return Math.min(
+    s.currentPeriodEnd,
+    s.updatedAt,
+    typeof s.accessEndsAt === "number" ? s.accessEndsAt : Number.POSITIVE_INFINITY,
+  );
+}
+
+/**
  * Deterministic comparator over covering subscriptions. Returns positive when
  * `a` outranks `b`, negative when `b` outranks `a`, zero only when fully
  * indistinguishable. Tie-break order:
@@ -2007,7 +2024,7 @@ export async function handleSubscriptionActive(
       const returningAfter = Math.max(
         ...priorSubscriptions
           .filter((subscription) => isLapsedAt(subscription, eventTimestamp))
-          .map((subscription) => accessEndAt(subscription)),
+          .map((subscription) => previousAccessEnd(subscription)),
       );
       const referrerRow = referrerUserId
         ? await ctx.db

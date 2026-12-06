@@ -663,6 +663,90 @@ describe("webhook processWebhookEvent", () => {
     expect(admin[0]?.html).not.toContain("2026-02-28");
   });
 
+  test("an expired failed-renewal row dates previous access by its stamped grace end", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "old_hold_expired",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "expired",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: Date.UTC(2026, 1, 28, 12),
+        onHoldAt: Date.UTC(2026, 0, 28, 12),
+        accessEndsAt: Date.UTC(2026, 1, 3, 12),
+        rawPayload: {},
+        updatedAt: Date.UTC(2026, 1, 19, 12),
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_old_hold_expired",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_old_hold_expired" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-03");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
+  test("a row expired by a lost dispute dates previous access by when it expired", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "old_dispute_lost",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "expired",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: Date.UTC(2026, 1, 28, 12),
+        rawPayload: {},
+        updatedAt: Date.UTC(2026, 1, 10, 12),
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_old_dispute_lost",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_old_dispute_lost" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-10");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
   test("new-checkout reactivation uses prior expired on-hold history for a welcome-back instead of a first-purchase welcome", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
