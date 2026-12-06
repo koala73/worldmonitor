@@ -1053,15 +1053,20 @@ function drawFamilies(families, random) {
 function familyBootstrap(families, statistic, scope) {
   const random = mulberry32(seedFor(scope, SCORECARD_BOOTSTRAP_SEED));
   const draws = [];
+  const n = families.length;
   for (let r = 0; r < CALIBRATION_BOOTSTRAP_RESAMPLES; r += 1) {
-    const sum = { rows: 0, yes: 0, brier: 0, log: 0 };
-    for (const family of drawFamilies(families, random)) {
-      sum.rows += family.rows;
-      sum.yes += family.yes;
-      sum.brier += family.brier;
-      sum.log += family.log;
+    let rows = 0;
+    let yes = 0;
+    let brier = 0;
+    let log = 0;
+    for (let i = 0; i < n; i += 1) {
+      const family = families[Math.floor(random() * n)];
+      rows += family.rows;
+      yes += family.yes;
+      brier += family.brier;
+      log += family.log;
     }
-    const value = statistic(sum);
+    const value = statistic({ rows, yes, brier, log });
     if (Number.isFinite(value)) draws.push(value);
   }
   if (draws.length < 0.95 * CALIBRATION_BOOTSTRAP_RESAMPLES) return null;
@@ -1476,18 +1481,126 @@ function familyCount(rows) {
 
 const brierDeltaStatistic = (sample) => mean(sample.map((row) => rowBrier(row, 'calibrated') - rowBrier(row, 'raw')));
 
+// Pre-aggregated equivalent of pairedBootstrap for brierDelta and optional ECE
+// statistics: draws the exact same family indices from mulberry32 without
+// materializing a pooled row array or recomputing row Brier scores per resample.
+function bootstrapShadowIntervals(rows, { deltaField, eceFields, scope, resamples, seed }) {
+  const countResamples = resamples ?? CALIBRATION_BOOTSTRAP_RESAMPLES;
+  const random = mulberry32(seedFor(scope ?? 'overall', seed ?? CALIBRATION_BOOTSTRAP_SEED));
+  const families = rowsByFamily(rows);
+  const n = families.length;
+  const eceCount = eceFields.length;
+  const familyCounts = new Int32Array(n);
+  const familyDeltaSums = new Float64Array(n);
+  const familyBins = eceCount > 0 ? new Array(n) : null;
+
+  for (let f = 0; f < n; f += 1) {
+    const fam = families[f];
+    familyCounts[f] = fam.length;
+    let dSum = 0;
+    for (let j = 0; j < fam.length; j += 1) {
+      const row = fam[j];
+      dSum += rowBrier(row, deltaField) - rowBrier(row, 'raw');
+    }
+    familyDeltaSums[f] = dSum;
+    if (eceCount > 0) {
+      const perField = new Array(eceCount);
+      for (let e = 0; e < eceCount; e += 1) {
+        const field = eceFields[e];
+        const binN = new Int32Array(RELIABILITY_BINS);
+        const binP = new Float64Array(RELIABILITY_BINS);
+        const binY = new Float64Array(RELIABILITY_BINS);
+        for (let j = 0; j < fam.length; j += 1) {
+          const row = fam[j];
+          const b = bucketIndex(row[field]);
+          binN[b] += 1;
+          binP[b] += row[field];
+          binY[b] += row.y;
+        }
+        const entries = [];
+        for (let b = 0; b < RELIABILITY_BINS; b += 1) {
+          if (binN[b]) entries.push([b, binN[b], binP[b], binY[b]]);
+        }
+        perField[e] = entries;
+      }
+      familyBins[f] = perField;
+    }
+  }
+
+  const deltaDraws = new Float64Array(countResamples);
+  const eceDraws = eceFields.map(() => new Float64Array(countResamples));
+  const accN = eceFields.map(() => new Int32Array(RELIABILITY_BINS));
+  const accP = eceFields.map(() => new Float64Array(RELIABILITY_BINS));
+  const accY = eceFields.map(() => new Float64Array(RELIABILITY_BINS));
+
+  for (let r = 0; r < countResamples; r += 1) {
+    let totalCount = 0;
+    let totalDelta = 0;
+    for (let e = 0; e < eceCount; e += 1) {
+      accN[e].fill(0);
+      accP[e].fill(0);
+      accY[e].fill(0);
+    }
+    for (let i = 0; i < n; i += 1) {
+      const idx = Math.floor(random() * n);
+      totalCount += familyCounts[idx];
+      totalDelta += familyDeltaSums[idx];
+      if (eceCount > 0) {
+        const perField = familyBins[idx];
+        for (let e = 0; e < eceCount; e += 1) {
+          const entries = perField[e];
+          const aN = accN[e];
+          const aP = accP[e];
+          const aY = accY[e];
+          for (let k = 0; k < entries.length; k += 1) {
+            const entry = entries[k];
+            const b = entry[0];
+            aN[b] += entry[1];
+            aP[b] += entry[2];
+            aY[b] += entry[3];
+          }
+        }
+      }
+    }
+    deltaDraws[r] = totalCount ? totalDelta / totalCount : NaN;
+    for (let e = 0; e < eceCount; e += 1) {
+      if (!totalCount) {
+        eceDraws[e][r] = NaN;
+        continue;
+      }
+      const aN = accN[e];
+      const aP = accP[e];
+      const aY = accY[e];
+      let ece = 0;
+      for (let b = 0; b < RELIABILITY_BINS; b += 1) {
+        const bn = aN[b];
+        if (bn) ece += (bn / totalCount) * Math.abs(aP[b] / bn - aY[b] / bn);
+      }
+      eceDraws[e][r] = ece;
+    }
+  }
+
+  const summarize = (arr) => {
+    arr.sort();
+    return [round(percentile(arr, 0.025)), round(percentile(arr, 0.975))];
+  };
+  const out = { brierDelta: summarize(deltaDraws) };
+  for (let e = 0; e < eceCount; e += 1) out[eceFields[e]] = summarize(eceDraws[e]);
+  return out;
+}
+
 // The activation gate reads only the Brier interval. A caller that needs only
 // the verdict passes `eceIntervals: false` and gets `eceCi95: null`. Each
 // resample draws its families before any statistic runs, so dropping the ECE
 // statistics leaves the Brier interval unchanged.
 function summarizeShadowRows(rows, scope, options) {
-  const intervals = pairedBootstrap(rows, {
-    brierDelta: brierDeltaStatistic,
-    ...(options.eceIntervals !== false && {
-      rawEce: (sample) => expectedCalibrationError(sample, 'raw'),
-      calibratedEce: (sample) => expectedCalibrationError(sample, 'calibrated'),
-    }),
-  }, { ...options, scope });
+  const intervals = bootstrapShadowIntervals(rows, {
+    deltaField: 'calibrated',
+    eceFields: options.eceIntervals !== false ? ['raw', 'calibrated'] : [],
+    scope,
+    resamples: options.resamples,
+    seed: options.seed,
+  });
   const side = (field, eceCi95) => ({
     brier: round(mean(rows.map((row) => rowBrier(row, field)))),
     ece: round(expectedCalibrationError(rows, field)),
@@ -1498,8 +1611,8 @@ function summarizeShadowRows(rows, scope, options) {
     count: rows.length,
     families: familyCount(rows),
     positives: rows.reduce((sum, row) => sum + row.y, 0),
-    raw: side('raw', intervals.rawEce ?? null),
-    calibrated: side('calibrated', intervals.calibratedEce ?? null),
+    raw: side('raw', intervals.raw ?? null),
+    calibrated: side('calibrated', intervals.calibrated ?? null),
     // calibrated − raw: negative means the map lowered Brier on this cohort.
     brierDelta: { mean: round(brierDeltaStatistic(rows)), ci95: intervals.brierDelta },
     ...(options.preBlendStage !== false && { internal: summarizeInternalStage(rows, scope, options) }),
@@ -1521,10 +1634,13 @@ function summarizeInternalStage(rows, scope, options) {
   if (!scored.length) {
     return { count: 0, families: 0, missing, brier: null, rawBrier: null, ece: null, eceCi95: null, reliability: [], brierDelta: null };
   }
-  const intervals = pairedBootstrap(scored, {
-    brierDelta: internalDeltaStatistic,
-    ece: (sample) => expectedCalibrationError(sample, 'internal'),
-  }, { ...options, scope: `${scope}:internal` });
+  const intervals = bootstrapShadowIntervals(scored, {
+    deltaField: 'internal',
+    eceFields: ['internal'],
+    scope: `${scope}:internal`,
+    resamples: options.resamples,
+    seed: options.seed,
+  });
   return {
     count: scored.length,
     families: familyCount(scored),
@@ -1532,7 +1648,7 @@ function summarizeInternalStage(rows, scope, options) {
     brier: round(mean(scored.map((row) => rowBrier(row, 'internal')))),
     rawBrier: round(mean(scored.map((row) => rowBrier(row, 'raw')))),
     ece: round(expectedCalibrationError(scored, 'internal')),
-    eceCi95: intervals.ece,
+    eceCi95: intervals.internal,
     reliability: reliabilityBuckets(scored, 'internal'),
     brierDelta: { mean: round(internalDeltaStatistic(scored)), ci95: intervals.brierDelta },
   };
