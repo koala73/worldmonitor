@@ -63,6 +63,7 @@ export default async function ({ page, base, shot, log }) {
   await waitForBoot(page, { data: true });
   if (mobile) await page.locator('[data-mobile-tab="map"]').click();
   const renderer = await waitForMap(page);
+  if (mapMode === 'globe' && renderer !== 'globe') throw new Error(`requested the globe map, got ${renderer}`);
   log('renderer', renderer, 'fixture alerts', payload.alerts.length);
   await page.waitForTimeout(2500);
 
