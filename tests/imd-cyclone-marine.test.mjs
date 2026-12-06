@@ -331,7 +331,7 @@ test('a failed page carries only its own last-good records', () => {
     previous.coastalBulletins.filter((row) => row.page === 'odisha'),
   );
   assert.equal(snapshot.coastalBulletins.length, previous.coastalBulletins.length);
-  assert.deepEqual(imdAfterPublish(snapshot, null).freshnessMetaPatch, {
+  assert.deepEqual(imdAfterPublish(snapshot).freshnessMetaPatch, {
     sourceState: 'degraded',
     errorCode: 'IMD_PRODUCT_PARTIAL',
     lastSourceFailureCode: 'IMD_PRODUCT_PARTIAL',
@@ -415,30 +415,38 @@ test('a quiet run with no warnings is ok and reports healthy', () => {
   assert.equal(STATUS_COUNTS[quiet.status], 'ok');
   const between = classify(assembleImdSnapshot({ pageResults: parsedResults(), now: AFTER_EXPIRY }), AFTER_EXPIRY);
   assert.equal(between.status, 'OK', 'a gap between bulletin windows is not an alarm');
-  const partial = assembleImdSnapshot({
-    previous: snapshot,
+  const partialAfter = (previous, previousReadFailed = false) => assembleImdSnapshot({
+    previous, previousReadFailed,
     pageResults: parsedResults({ seaBulletin: { 'arabian-sea': { status: 'failed', reason: 'HTTP 503' } } }),
     now: NOW,
   });
-  const first = imdAfterPublish(partial, imdAfterPublish(snapshot).freshnessMetaPatch).freshnessMetaPatch;
+  const partial = partialAfter(snapshot);
+  const first = imdAfterPublish(partial).freshnessMetaPatch;
   assert.equal(classify(partial, NOW, first).status, 'OK');
   assert.equal(classify(partial, NOW, first).sourceFailurePending, true);
+  assert.equal(JSON.parse(JSON.stringify(partial)).consecutiveSourceFailures, 1);
 
-  const second = imdAfterPublish(partial, first).freshnessMetaPatch;
+  const second = partialAfter(partial);
   assert.equal(second.consecutiveSourceFailures, 2);
-  assert.equal(classify(partial, NOW, second).status, 'SEED_ERROR');
-  assert.equal(classify(snapshot, NOW).status, 'OK');
-  assert.equal(imdAfterPublish(partial, imdAfterPublish(snapshot).freshnessMetaPatch).freshnessMetaPatch.consecutiveSourceFailures, 1);
+  assert.equal(classify(second, NOW).status, 'SEED_ERROR');
+
+  // The healthy bulletin reaches Redis, but seed-meta is still the old partial
+  // metadata. The next run derives its streak from the published bulletin.
+  const healthy = assembleImdSnapshot({ pageResults: parsedResults(), previous: second, now: NOW });
+  const afterHealthy = partialAfter(JSON.parse(JSON.stringify(healthy)));
+  assert.equal(afterHealthy.consecutiveSourceFailures, 1);
+  assert.equal(classify(afterHealthy, NOW).status, 'OK');
 
   const legacyPartial = { sourceState: 'degraded', errorCode: 'IMD_PRODUCT_PARTIAL' };
   assert.equal(classify(partial, NOW, legacyPartial).status, 'SEED_ERROR');
-  assert.equal(classify(partial, NOW, imdAfterPublish(partial, legacyPartial).freshnessMetaPatch).status, 'SEED_ERROR');
-  assert.equal(classify(partial, NOW, imdAfterPublish(partial, undefined).freshnessMetaPatch).status, 'SEED_ERROR');
+  const { consecutiveSourceFailures: _count, ...legacySnapshot } = partial;
+  assert.equal(classify(partialAfter(legacySnapshot), NOW).status, 'SEED_ERROR');
+  assert.equal(classify(partialAfter(null, true), NOW).status, 'SEED_ERROR');
 
   const unavailable = assembleImdSnapshot({ previous: snapshot, now: NOW });
-  const outage = imdAfterPublish(unavailable, first).freshnessMetaPatch;
+  const outage = imdAfterPublish(unavailable).freshnessMetaPatch;
   assert.equal(classify(unavailable, NOW, outage).status, 'SEED_ERROR');
-  assert.equal(imdAfterPublish(partial, outage).freshnessMetaPatch.consecutiveSourceFailures, 1);
+  assert.equal(partialAfter(unavailable).consecutiveSourceFailures, 1);
 });
 
 function htmlResponse(body, status = 200) {
@@ -636,6 +644,17 @@ test('a complete official Kerala PDF recovers an incomplete HTML bulletin withou
   assert.deepEqual(recovered.coastalBulletins.filter((row) => row.page === kerala.key), rows);
   assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
     event: 'imd_bulletin_primary_failed', productId: 'coastalBulletin', pageKey: kerala.key, reason: 'HTTP 503',
+  }]);
+  warn.mock.resetCalls();
+  const rejected = await fetchImdCycloneMarine({
+    fetchFn: async (url) => url === kerala.url ? htmlResponse('unavailable', 503) : fetchFn(url),
+    now: NOW,
+    delayMs: 0,
+  });
+  assert.equal(rejected.coverageState, 'degraded');
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_page_failed', productId: 'coastalBulletin', pageKey: kerala.key,
+    reason: 'BULLETIN_FUTURE_DATED', primaryFailure: 'HTTP 503',
   }]);
   const expired = await fetchImdCycloneMarine({ fetchFn, previous: snapshot, now: Date.parse('2026-10-21T22:00:00Z'), delayMs: 0 });
   assert.equal(expired.coastalBulletins.length, 0);

@@ -5,7 +5,12 @@
  * Does not write the NWS/ECCC/SWIC weather-alerts key.
  */
 
-import { loadEnvFile, CHROME_UA, readCanonicalValue, runSeed } from './_seed-utils.mjs';
+import {
+  CHROME_UA, getRedisCredentials, loadEnvFile, redisCommand, runSeed,
+  SEED_REDIS_RETRY_ATTEMPTS, SEED_REDIS_RETRY_BASE_MS, SEED_VERIFY_COMMAND_TIMEOUT_MS, withRetry,
+} from './_seed-utils.mjs';
+import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { parseStoredSeedJson } from './_seed-payload-codec.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import {
   IMD_CANONICAL_KEY,
@@ -29,16 +34,7 @@ const CACHE_TTL = 5400;
 
 async function afterImdPublish(data) {
   const creds = getOptionalUpstashCreds();
-  let previousMeta;
-  if (creds && data.coverageState === 'degraded') {
-    try {
-      const { result } = await upstashCommand(creds, ['GET', 'seed-meta:weather:imd-cyclone-marine']);
-      previousMeta = typeof result === 'string' ? JSON.parse(result) : result;
-    } catch {
-      console.warn('imd-cyclone-marine: previous seed metadata unavailable');
-    }
-  }
-  const result = imdAfterPublish(data, previousMeta);
+  const result = imdAfterPublish(data);
   if (!creds || !shouldActivateImdSnapshot(data)) return result;
   try {
     await upstashCommand(creds, ['SET', IMD_ACTIVATION_KEY, '1']);
@@ -50,11 +46,18 @@ async function afterImdPublish(data) {
 
 async function fetchSnapshot({ runStartedAtMs } = {}) {
   let previous = null;
+  let previousReadFailed = false;
   try {
-    const existing = await readCanonicalValue(IMD_CANONICAL_KEY);
-    if (existing && typeof existing === 'object') previous = existing;
-  } catch (err) {
-    console.warn(`imd-cyclone-marine: last-good read failed: ${err.message || err}`);
+    const { url, token } = getRedisCredentials();
+    const { result } = await withRetry(
+      () => redisCommand(url, token, ['GET', IMD_CANONICAL_KEY], { timeoutMs: SEED_VERIFY_COMMAND_TIMEOUT_MS }),
+      SEED_REDIS_RETRY_ATTEMPTS - 1,
+      SEED_REDIS_RETRY_BASE_MS,
+    );
+    previous = unwrapEnvelope(typeof result === 'string' ? parseStoredSeedJson(result) : result).data;
+  } catch {
+    previousReadFailed = true;
+    console.warn('imd-cyclone-marine: last-good read failed');
   }
   let captureFailure;
   try {
@@ -62,7 +65,7 @@ async function fetchSnapshot({ runStartedAtMs } = {}) {
   } catch {
     console.warn('imd-cyclone-marine: failure evidence unavailable');
   }
-  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, captureFailure });
+  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, previousReadFailed, captureFailure });
 }
 
 runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {

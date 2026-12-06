@@ -580,6 +580,7 @@ function evaluatePage(productId, page, result, previousRecords, now) {
     health: {
       status: 'failed',
       reason: failure,
+      ...(result?.primaryFailure ? { primaryFailure: result.primaryFailure } : {}),
       ...(result?.fallbackFailure ? { fallbackFailure: result.fallbackFailure } : {}),
       ...(result?.retryFailure ? { retryFailure: result.retryFailure } : {}),
     },
@@ -614,7 +615,7 @@ const PREVIOUS_LIST = Object.freeze({ seaBulletin: 'seaBulletins', coastalBullet
  * `{ status: 'failed', reason }`. A failed page carries its own last-good
  * records from `previous`; other pages are unaffected.
  */
-export function assembleImdSnapshot({ pageResults = {}, previous = null, now = Date.now() } = {}) {
+export function assembleImdSnapshot({ pageResults = {}, previous = null, previousReadFailed = false, now = Date.now() } = {}) {
   const products = {};
   const failedProducts = [];
   const lists = { seaBulletins: [], coastalBulletins: [] };
@@ -677,6 +678,17 @@ export function assembleImdSnapshot({ pageResults = {}, previous = null, now = D
     sourceUrl: IMD_SEA_BULLETIN_PAGE,
     attribution: IMD_RIGHTS_DECISION.attribution,
   };
+  // Keep the count with the bulletin so a missed seed-meta write cannot
+  // join partial runs across a healthy publication.
+  if (coverageState === 'degraded' && !previousReadFailed) {
+    let previousCount = 0;
+    if (previous?.coverageState === 'degraded') {
+      // A legacy partial bulletin still proves one previous partial run.
+      const count = previous.consecutiveSourceFailures;
+      previousCount = Number.isSafeInteger(count) && count > 0 ? count : 1;
+    }
+    snapshot.consecutiveSourceFailures = Math.min(previousCount + 1, 100);
+  }
   return {
     ...snapshot,
     cycloneEvents: [],
@@ -787,6 +799,7 @@ const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms);
 export async function fetchImdCycloneMarine({
   fetchFn = globalThis.fetch,
   previous = null,
+  previousReadFailed = false,
   now = Date.now(),
   userAgent = CHROME_UA,
   delayMs = IMD_PAGE_DELAY_MS,
@@ -813,7 +826,7 @@ export async function fetchImdCycloneMarine({
       }
     }
   }
-  const snapshot = assembleImdSnapshot({ pageResults, previous, now });
+  const snapshot = assembleImdSnapshot({ pageResults, previous, previousReadFailed, now });
   for (const productId of IMD_BULLETIN_PRODUCT_IDS) {
     for (const [pageKey, { status, ...details }] of Object.entries(snapshot.products[productId].pages)) {
       if (status === 'failed') {
@@ -936,27 +949,18 @@ export function imdContentMeta(data, nowMs = Date.now()) {
   return { newestItemAt: Math.max(...stamps), oldestItemAt: Math.min(...stamps) };
 }
 
-export function imdAfterPublish(data, previousMeta) {
+export function imdAfterPublish(data) {
   if (data?.coverageState === 'degraded' || data?.coverageState === 'unavailable') {
     const partial = data.coverageState === 'degraded';
     const errorCode = partial ? 'IMD_PRODUCT_PARTIAL' : 'IMD_PRODUCTS_UNAVAILABLE';
-    const failureStreak = {};
-    // A failed history read leaves the count unknown. A legacy partial result
-    // still proves one previous partial run even without a stored count.
-    if (partial && previousMeta !== undefined) {
-      let previousCount = 0;
-      if (previousMeta?.errorCode === errorCode) {
-        const count = previousMeta.consecutiveSourceFailures;
-        previousCount = Number.isSafeInteger(count) && count >= 1 ? count : 1;
-      }
-      failureStreak.lastSourceFailureCode = errorCode;
-      failureStreak.consecutiveSourceFailures = Math.min(previousCount + 1, 100);
-    }
     return {
       freshnessMetaPatch: {
         sourceState: 'degraded',
         errorCode,
-        ...failureStreak,
+        ...(partial && data.consecutiveSourceFailures !== undefined ? {
+          lastSourceFailureCode: errorCode,
+          consecutiveSourceFailures: data.consecutiveSourceFailures,
+        } : {}),
         failedProducts: data.failedProducts,
         coverageState: data.coverageState,
       },
