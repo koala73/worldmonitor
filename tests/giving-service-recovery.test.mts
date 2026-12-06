@@ -98,6 +98,9 @@ async function loadGivingService(): Promise<{
         state.hydrated = undefined;
         return hydrated;
       }
+      export async function ensureHydrated(key) {
+        return getHydratedData(key);
+      }
       export function getBootstrapHydrationState() {
         const source = globalThis.${TEST_STATE_KEY}.hydrationSource;
         return {

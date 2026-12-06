@@ -10,7 +10,7 @@
  */
 
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
 
 // ---- Types ----
@@ -49,7 +49,7 @@ export interface RenewableEnergyServiceOptions {
   breakerName?: string;
   cacheKey?: string;
   persistCache?: boolean;
-  getHydrated?: () => unknown;
+  getHydrated?: () => unknown | Promise<unknown>;
   fetchImpl?: typeof globalThis.fetch;
 }
 
@@ -116,12 +116,12 @@ export function createRenewableEnergyService(options: RenewableEnergyServiceOpti
     persistentStaleCeilingMs: RENEWABLE_DATA_STALE_CEILING_MS,
   });
   const cacheKey = options.cacheKey ?? RENEWABLE_DATA_CACHE_KEY;
-  const getHydrated = options.getHydrated ?? (() => getHydratedData('renewableEnergy'));
+  const getHydrated = options.getHydrated ?? (() => ensureHydrated('renewableEnergy'));
   const fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
 
   async function fetchFresh(): Promise<RenewableEnergyData> {
-    // 1. Try bootstrap hydration cache (first page load)
-    const hydrated = getHydrated();
+    // 1. Tier hydration, else the CDN-shielded public per-key URL.
+    const hydrated = await getHydrated();
     if (isRenewableEnergyData(hydrated)) return hydrated;
 
     // 2. Fetch from the canonical bootstrap endpoint directly.

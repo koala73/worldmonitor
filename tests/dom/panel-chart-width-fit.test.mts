@@ -71,6 +71,7 @@ const hydrated = vi.hoisted(() => ({ aaii: undefined as unknown }));
 vi.mock('@/services/bootstrap', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/bootstrap')>()),
   getHydratedData: (key: string) => (key === 'aaiiSentiment' ? hydrated.aaii : undefined),
+  ensureHydrated: async (key: string) => (key === 'aaiiSentiment' ? hydrated.aaii : undefined),
 }));
 
 const { ThreatTimelinePanel } = await import('@/components/ThreatTimelinePanel');

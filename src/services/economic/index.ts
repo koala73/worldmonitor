@@ -543,8 +543,8 @@ function applyTechReadinessCoverage(
 export async function getTechReadinessRankings(
   countries?: string[],
 ): Promise<TechReadinessScore[]> {
-  // Fast path: bootstrap-hydrated data available on first page load
-  const hydrated = getHydratedData('techReadiness') as CachedTechReadinessScore[] | undefined;
+  // Fast path: tier hydration, else the CDN-shielded public per-key URL.
+  const hydrated = (await ensureHydrated('techReadiness')) as CachedTechReadinessScore[] | undefined;
   if (hydrated?.length) {
     return applyTechReadinessCoverage(hydrated, countries);
   }
@@ -587,7 +587,7 @@ const nationalDebtBreaker = createCircuitBreaker<GetNationalDebtResponse>({ name
 const emptyNationalDebtFallback: GetNationalDebtResponse = { entries: [], seededAt: '', unavailable: true };
 
 export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
-  const hydrated = getHydratedData('nationalDebt') as GetNationalDebtResponse | undefined;
+  const hydrated = (await ensureHydrated('nationalDebt')) as GetNationalDebtResponse | undefined;
   if (hydrated?.entries?.length) return hydrated;
 
   // Race all fetch paths against a hard 20s deadline so the panel never hangs.
@@ -634,7 +634,7 @@ export interface BisData {
 }
 
 export async function getBisCreditData(): Promise<GetBisCreditResponse> {
-  const hydrated = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
+  const hydrated = (await ensureHydrated('bisCredit')) as GetBisCreditResponse | undefined;
   if (hydrated?.entries?.length) {
     bisCreditBreaker.recordSuccess(hydrated);
     return hydrated;
@@ -654,9 +654,11 @@ export async function getBisCreditData(): Promise<GetBisCreditResponse> {
 export async function fetchBisData(): Promise<BisData> {
   const empty: BisData = { policyRates: [], exchangeRates: [], creditToGdp: [], fetchedAt: new Date() };
 
-  const hPolicy = getHydratedData('bisPolicy') as GetBisPolicyRatesResponse | undefined;
-  const hEer = getHydratedData('bisExchange') as GetBisExchangeRatesResponse | undefined;
-  const hCredit = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
+  const [hPolicy, hEer, hCredit] = await Promise.all([
+    ensureHydrated('bisPolicy') as Promise<GetBisPolicyRatesResponse | undefined>,
+    ensureHydrated('bisExchange') as Promise<GetBisExchangeRatesResponse | undefined>,
+    ensureHydrated('bisCredit') as Promise<GetBisCreditResponse | undefined>,
+  ]);
 
   // Warm the three breakers with the accepted hydration so a later recurring
   // fetchBisData/getBisCreditData reads them from cache instead of refetching
@@ -806,7 +808,7 @@ export async function getEuGasStorageData(): Promise<GetEuGasStorageResponse> {
 export type { GetEurostatCountryDataResponse, EurostatCountryEntry };
 
 export async function getEurostatCountryData(): Promise<GetEurostatCountryDataResponse> {
-  const hydrated = getHydratedData('eurostatCountryData') as GetEurostatCountryDataResponse | undefined;
+  const hydrated = (await ensureHydrated('eurostatCountryData')) as GetEurostatCountryDataResponse | undefined;
   if (hydrated && !hydrated.unavailable && Object.keys(hydrated.countries).length > 0) {
     eurostatBreaker.recordSuccess(hydrated);
     return hydrated;

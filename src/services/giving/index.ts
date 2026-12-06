@@ -1,7 +1,7 @@
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { GetGivingSummaryResponse as ProtoResponse } from '@/generated/client/worldmonitor/giving/v1/service_client';
 import { createCircuitBreaker } from '@/utils';
-import { getBootstrapHydrationState, getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated, getBootstrapHydrationState } from '@/services/bootstrap';
 import { GivingServiceClient } from '@/services/generated-rpc-clients';
 import {
   EMPTY_PROTO_RESPONSE,
@@ -37,7 +37,7 @@ let fetchPromise: Promise<GivingFetchResult> | null = null;
 
 export async function fetchGivingSummary(): Promise<GivingFetchResult> {
   const now = Date.now();
-  const hydrated = getHydratedData('giving') as ProtoResponse | undefined;
+  const hydrated = (await ensureHydrated('giving')) as ProtoResponse | undefined;
   if (hydrated) {
     const hydration = resolveGivingHydration(
       hydrated,

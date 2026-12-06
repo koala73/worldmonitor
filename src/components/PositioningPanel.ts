@@ -4,7 +4,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
@@ -210,7 +210,7 @@ export class PositioningPanel extends Panel {
     this._loading = true;
     try {
       if (!this._flow) {
-        const hydrated = getHydratedData('hyperliquidFlow') as Record<string, unknown> | undefined;
+        const hydrated = (await ensureHydrated('hyperliquidFlow')) as Record<string, unknown> | undefined;
         if (hydrated && !hydrated.unavailable && Array.isArray(hydrated.assets) && hydrated.assets.length > 0) {
           this._flow = {
             ...mapResponse(hydrated.assets as Array<Record<string, unknown>>, true),

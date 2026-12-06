@@ -139,40 +139,27 @@ export const BOOTSTRAP_CACHE_KEYS = Object.freeze({
 });
 
 const SLOW_KEY_NAMES = new Set([
-  'bisPolicy', 'bisExchange', 'bisCredit', 'chinaMacro', 'chinaReleaseCalendar', 'chinaCorporateDisclosures', 'minerals', 'giving',
-  'sectors', 'etfFlows', 'wildfires', 'climateAnomalies', 'climateDisasters', 'co2Monitoring', 'oceanIce', 'climateNews',
+  'chinaCorporateDisclosures', 'minerals',
+  'sectors', 'etfFlows', 'wildfires', 'climateAnomalies', 'climateDisasters', 'co2Monitoring', 'oceanIce',
   'radiationWatch', 'thermalEscalation', 'crossSourceSignals',
   'crossStraitActivity',
-  'techReadiness', 'progressData', 'renewableEnergy',
   'naturalEvents',
   'cryptoQuotes', 'cryptoSectors', 'defiTokens', 'aiTokens', 'otherTokens',
   'gulfQuotes', 'stablecoinMarkets', 'unrestEvents', 'ucdpEvents',
   'techEvents',
   'securityAdvisories',
-  'customsRevenue',
   'sanctionsPressure',
-  'consumerPricesOverview', 'consumerPricesCategories', 'consumerPricesMovers', 'consumerPricesSpread',
-  'groceryBasket',
-  'bigmac',
-  'fuelPrices',
-  'faoFoodPriceIndex',
-  'nationalDebt',
   'euGasStorage',
-  'eurostatCountryData',
   'fearGreedIndex',
-  'hyperliquidFlow',
   'crudeInventories',
   'natGasStorage',
   'ecbFxRates',
-  'euFsi',
   'diseaseOutbreaks',
   'economicStress',
   'pizzint',
   'oilStocksAnalysis',
   'lngVulnerability',
   'fuelShortages',
-  'energyCrisisPolicies',
-  'aaiiSentiment',
   'breadthHistory',
 ]);
 
@@ -259,6 +246,24 @@ const ON_DEMAND_KEY_NAMES = new Set([
   // IDMC internal displacement events (#9014), about 2.5 MB, read by the
   // displacement panel and map layer only when they are open.
   'idmcIduDisplacement',
+  // Formerly slow tier. Every reader is a panel that ships disabled on the full
+  // variant, so a default full visitor rendered none of these yet downloaded
+  // about 580 KB decoded of them, close to half the slow tier. Each panel now
+  // fetches its key through the public per-key URL when it renders. None is
+  // read by the published CLI, which loads only the two tiers.
+  'bisPolicy', 'bisExchange', 'bisCredit',
+  'chinaMacro', 'chinaReleaseCalendar',
+  'giving',
+  'climateNews',
+  'techReadiness', 'progressData', 'renewableEnergy',
+  'customsRevenue',
+  'consumerPricesOverview', 'consumerPricesCategories', 'consumerPricesMovers', 'consumerPricesSpread',
+  'groceryBasket', 'bigmac', 'fuelPrices', 'faoFoodPriceIndex',
+  'nationalDebt', 'eurostatCountryData',
+  'hyperliquidFlow',
+  'euFsi',
+  'energyCrisisPolicies',
+  'aaiiSentiment',
 ]);
 
 /**

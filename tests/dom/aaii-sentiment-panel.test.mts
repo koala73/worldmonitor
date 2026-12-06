@@ -7,7 +7,10 @@ vi.mock('@/components/Panel', () => ({ Panel: class {
   setSafeContent(value: unknown) { this.content.innerHTML = String(value); }
 } }));
 vi.mock('@/services/i18n', () => ({ t: (key: string) => key }));
-vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => hydrated.value }));
+vi.mock('@/services/bootstrap', () => ({
+  getHydratedData: () => hydrated.value,
+  ensureHydrated: async () => hydrated.value,
+}));
 import { AAIISentimentPanel } from '@/components/AAIISentimentPanel';
 
 it('shows the survey date without the internal acquisition tag', async () => {

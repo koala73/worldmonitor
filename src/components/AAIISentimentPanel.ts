@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
 import { semanticText } from '@/utils/theme-colors';
 
@@ -186,7 +186,7 @@ export class AAIISentimentPanel extends Panel {
     // SSR hydration is one-shot: getHydratedData deletes the key after the
     // first read. Only the initial page-load call will hit this path — all
     // subsequent hourly refreshes fall through to the bootstrap API below.
-    const hydrated = getHydratedData('aaiiSentiment') as AAIIData | undefined;
+    const hydrated = (await ensureHydrated('aaiiSentiment')) as AAIIData | undefined;
     if (hydrated?.latest) {
       this.data = hydrated;
       this.renderPanel();
