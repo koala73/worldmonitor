@@ -38,13 +38,13 @@ afterEach(() => {
   console.warn = ORIGINALS.warn;
 });
 
-function installSubmarineCableFetchMock({ malformedDetail }) {
+function installSubmarineCableFetchMock({ malformedDetail, geoFeatures = [] }) {
   const detailIds = [];
 
   globalThis.fetch = async (url) => {
     const href = String(url);
     if (href.endsWith('/cable/cable-geo.json')) {
-      return Response.json({ features: [] });
+      return Response.json({ features: geoFeatures });
     }
     if (href.endsWith('/landing-point/landing-point-geo.json')) {
       return Response.json({ features: [] });
@@ -240,5 +240,26 @@ describe('submarine cable MultiLineString route geometry (#11901)', () => {
       }
     }
     assert.deepEqual(inlandSaharaHits, [], `cable segments crossed the Sahara: ${inlandSaharaHits.slice(0, 5).join(', ')}`);
+  });
+
+  it('fetchSubmarineCables preserves MultiLineString branches and resolves aliased feature IDs', async () => {
+    const branchWest = [[-17.4, 14.7], [-18.2, 18.0], [-15.6, 28.0], [-9.3, 38.7]];
+    const branchSouth = [[18.4, -33.9], [14.5, -22.9], [13.2, -8.8], [3.4, 6.4]];
+    installSubmarineCableFetchMock({
+      malformedDetail: () => false,
+      geoFeatures: [
+        {
+          properties: { id: 'sat-3' },
+          geometry: { type: 'MultiLineString', coordinates: [branchWest, branchSouth] },
+        },
+      ],
+    });
+
+    const data = await fetchSubmarineCables();
+    const sat3 = data.cables.find((c) => c.id === 'sat_3wasc');
+    assert.ok(sat3, 'aliased sat-3 feature should populate sat_3wasc');
+    assert.equal(sat3.segments?.length, 2, 'sat_3wasc should preserve both MultiLineString branches');
+    assert.deepEqual(sat3.segments[0][0], [-17.4, 14.7]);
+    assert.deepEqual(sat3.segments[1][0], [18.4, -33.9]);
   });
 });
