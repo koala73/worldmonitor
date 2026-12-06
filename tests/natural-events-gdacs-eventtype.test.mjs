@@ -330,11 +330,24 @@ test('identifies itself honestly so the GDACS bot defense serves JSON', async ()
 test('a multi-country title drops the empty slots GDACS leaves in its country list (#12045)', async () => {
   // The live drought record on 2026-12-07, name verbatim.
   const name = 'Drought in Aruba, , Brazil, Colombia, Costa Rica, , French Guiana, Guyana, Panama, Suriname, Venezuela';
-  const { fetchFn } = gdacsStub({ DR: [feature('DR', 7, 'Orange', { name })], EQ: [feature('EQ', 8, 'Red', { name: 'Earthquake in Japan' })] });
+  const clean = 'Drought in Aruba, Brazil, Colombia, Costa Rica, French Guiana, Guyana, Panama, Suriname, Venezuela';
+  // The live description carries the same list, and the map popup shows it as its heading.
+  const { fetchFn } = gdacsStub({
+    DR: [
+      feature('DR', 7, 'Orange', { name, description: name }),
+      feature('DR', 9, 'Orange', { name: 'Drought in , Brazil, Colombia', description: 'Drought in Ukraine, ' }),
+    ],
+    EQ: [feature('EQ', 8, 'Red', { name: 'Earthquake in Japan', description: 'Earthquake affecting 1,200 people, Japan' })],
+  });
 
   const { events } = await fetchGdacs(fetchFn);
+  const byId = (id) => events.find((e) => e.id === id);
 
-  assert.equal(events.find((e) => e.id === 'gdacs-DR-7').title,
-    '\u{1F7E0} Drought in Aruba, Brazil, Colombia, Costa Rica, French Guiana, Guyana, Panama, Suriname, Venezuela');
-  assert.equal(events.find((e) => e.id === 'gdacs-EQ-8').title, '\u{1F534} Earthquake in Japan', 'a clean name is unchanged');
+  assert.equal(byId('gdacs-DR-7').title, `\u{1F7E0} ${clean}`);
+  assert.equal(byId('gdacs-DR-7').categoryTitle, clean);
+  assert.equal(byId('gdacs-DR-7').description, clean);
+  assert.equal(byId('gdacs-DR-9').title, '\u{1F7E0} Drought in Brazil, Colombia', 'an empty first slot leaves no comma after "in"');
+  assert.equal(byId('gdacs-DR-9').categoryTitle, 'Drought in Ukraine', 'a trailing empty slot is dropped');
+  assert.equal(byId('gdacs-EQ-8').title, '\u{1F534} Earthquake in Japan', 'a clean name is unchanged');
+  assert.equal(byId('gdacs-EQ-8').categoryTitle, 'Earthquake affecting 1,200 people, Japan', 'a thousands separator is not a list slot');
 });
