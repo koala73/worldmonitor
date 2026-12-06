@@ -31,7 +31,6 @@ const TTL_DEBT = new Set([
   'commodityQuotes',
   'crossSourceSignals',
   'cryptoSectors',
-  'cyberThreats',
   'defiTokens',
   'ecbFxRates',
   'energyCrisisPolicies',

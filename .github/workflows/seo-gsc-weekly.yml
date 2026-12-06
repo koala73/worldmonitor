@@ -12,6 +12,10 @@ name: Weekly Search Console Snapshot
 # takes its snapshot as an artifact. A significant drop since the last
 # comparable week opens an issue, so a regression does not hide inside a PR
 # that merges itself.
+# It also records how many US Google searches cite worldmonitor.app in their
+# AI Overview (aio/<date>.json), from DataForSEO Labs through OpenSEO, when
+# OPENSEO_API_KEY is set; the scorecard's Google AI Overview row points at that
+# count.
 # Last, it regenerates the AI-visibility baseline and scorecard from whichever
 # snapshots this run wrote, so no export is supplied by hand.
 #
@@ -274,6 +278,23 @@ jobs:
             exit 0
           fi
           node scripts/seo-umami-collect.mjs --live
+      - name: Collect the Google AI Overview snapshot
+        id: aio
+        if: steps.collect.outcome == 'success'
+        # Optional and non-blocking, like Bing: DataForSEO Labs rows for the US
+        # searches whose AI Overview cites worldmonitor.app, fetched through
+        # OpenSEO 100 at a time (one call per 100 cited searches, billed in
+        # OpenSEO credits), compared with the newest earlier aio/ snapshot.
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          OPENSEO_API_KEY: ${{ secrets.OPENSEO_API_KEY }}
+        run: |
+          if [ -z "${OPENSEO_API_KEY:-}" ]; then
+            echo "::notice::Skipping Google AI Overview: OPENSEO_API_KEY is not configured."
+            exit 0
+          fi
+          node scripts/seo-aio-collect.mjs --live
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         id: answerrank_download
         if: steps.collect.outcome == 'success' && needs.answerrank.outputs.state == 'collected'
@@ -311,6 +332,7 @@ jobs:
             tests/seo-bing-collector.test.mjs \
             tests/seo-umami-collector.test.mjs \
             tests/seo-answerrank-collector.test.mjs \
+            tests/seo-aio-collector.test.mjs \
             tests/seo-url-taxonomy.test.mjs \
             tests/seo-weekly-baseline.test.mjs
       - name: Open the weekly snapshot PR
@@ -323,6 +345,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BING_OUTCOME: ${{ steps.bing.outcome }}
           UMAMI_OUTCOME: ${{ steps.umami.outcome }}
+          AIO_OUTCOME: ${{ steps.aio.outcome }}
           BASELINE_OUTCOME: ${{ steps.baseline.outcome }}
           ANSWERRANK_RESULT: ${{ needs.answerrank.result }}
           ANSWERRANK_STATE: ${{ needs.answerrank.outputs.state }}
@@ -335,7 +358,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # An optional source that skipped or failed writes no directory, and
           # git add refuses a missing pathspec, so stage only what exists.
-          for source in gsc bing umami answerrank baselines scorecards; do
+          for source in gsc bing umami aio answerrank baselines scorecards; do
             if [ -d "docs/research/seo-ai-visibility/${source}" ]; then
               git add "docs/research/seo-ai-visibility/${source}"
             fi
@@ -363,6 +386,16 @@ jobs:
           else
             umami_note="No Umami referral snapshot this week: UMAMI_API_USERNAME and UMAMI_API_PASSWORD are not both configured."
           fi
+          aio_file="docs/research/seo-ai-visibility/aio/${snapshot_date}.json"
+          if [ "$AIO_OUTCOME" = "failure" ]; then
+            aio_note="The Google AI Overview collection failed in this run. See the run log."
+          elif [ -f "$aio_file" ]; then
+            # A partial snapshot holds only the rows DataForSEO returned, so its
+            # count is a floor, and a comparison with one is not a measured change.
+            aio_note=$(jq -r '"Google AI Overview: DataForSEO Labs reports " + (if .availability == "available" then "" else "at least " end) + "\(.totalCitations) US searches whose AI Overview cites worldmonitor.app, across \(.uniqueUrls) URLs" + (if .comparison == null then "" elif .comparison.complete then " (\(.comparison.previousCitations) on \(.comparison.previousDate))" else " (not compared with \(.comparison.previousDate): a snapshot is partial)" end) + ". See aio/\(.observedAt[0:10]).md."' "$aio_file")
+          else
+            aio_note="No Google AI Overview snapshot this week: OPENSEO_API_KEY is not configured."
+          fi
           answerrank_file="docs/research/seo-ai-visibility/answerrank/${ANSWERRANK_DATE}.json"
           if [ "$ANSWERRANK_ADD_OUTCOME" = "success" ] && [ -f "$answerrank_file" ]; then
             answerrank_note=$(jq -r '"AI-answer snapshot: World Monitor named in \(.overall.mentions) of \(.overall.answers) model answers; change since \(.comparison.previousDate // "the last comparable week"): \(.comparison.verdict). See answerrank/\(.date).md."' "$answerrank_file")
@@ -380,11 +413,12 @@ jobs:
             --base main \
             --head "$BRANCH_NAME" \
             --title "chore(seo): Search Console snapshot ${snapshot_date} (#8606)" \
-            --body "$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s' \
+            --body "$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s' \
               "Weekly Search Console snapshot. Per-URL index state and per-family search performance, collected from the API rather than transcribed from the UI." \
               "Read the HTML indexability headline, not the raw coverage count: render subresources and machine-readable twins are bucketed separately on purpose. Shares are measured over inspected rows and are never projected onto a reported total." \
               "$bing_note" \
               "$umami_note" \
+              "$aio_note" \
               "$answerrank_note" \
               "$baseline_note" \
               "Collected in ${RUN_URL}. Auto-merge is armed: this PR merges itself once the required checks pass.")")

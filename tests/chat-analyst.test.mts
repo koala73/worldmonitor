@@ -16,6 +16,7 @@ import {
   buildAnalystPriceGroundText,
   buildAnalystSystemPrompt,
   buildAnalystUserTurn,
+  analystBriefFormat,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import { buildActionEvents, VISUAL_INTENT_RE } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
 import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
@@ -192,26 +193,41 @@ describe('buildAnalystSystemPrompt — formatting instructions', () => {
     assert.ok(prompt.includes('bold'), 'should include bold headers instruction');
   });
 
-  it('includes SITUATION / ANALYSIS / WATCH format instruction', () => {
+  it('names only the SITUATION / ANALYSIS / WATCH set when no question is given under All', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.ok(prompt.includes('SITUATION'), 'should include SITUATION format');
-    assert.ok(prompt.includes('ANALYSIS'), 'should include ANALYSIS format');
-    assert.ok(prompt.includes('WATCH'), 'should include WATCH format');
+    assert.ok(prompt.includes('**SITUATION**, **ANALYSIS** and **WATCH**'), 'should name the geopolitical headers');
+    assert.ok(!prompt.includes('SIGNAL') && !prompt.includes('THESIS'), 'should not offer the market headers');
   });
 
-  it('includes SIGNAL / THESIS / RISK format instruction', () => {
-    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.ok(prompt.includes('SIGNAL'), 'should include SIGNAL format');
-    assert.ok(prompt.includes('THESIS'), 'should include THESIS format');
-    assert.ok(prompt.includes('RISK'), 'should include RISK format');
+  it('names only the SIGNAL / THESIS / RISK set for the market format', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all', undefined, undefined, false, 'market');
+    assert.ok(prompt.includes('**SIGNAL**, **THESIS** and **RISK**'), 'should name the market headers');
+    assert.ok(!prompt.includes('SITUATION') && !prompt.includes('WATCH'), 'should not offer the geopolitical headers');
   });
 
-  it('"market" domain includes market emphasis instruction', () => {
+  it('"market" domain carries market emphasis and the market headers', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
-    assert.ok(
-      prompt.toLowerCase().includes('market') && prompt.includes('SIGNAL'),
-      'should include market-specific emphasis',
-    );
+    assert.ok(prompt.includes('Emphasise market signals'), 'should include market-specific emphasis');
+    assert.ok(prompt.includes('**SIGNAL**') && !prompt.includes('SITUATION'), 'should use the market format');
+  });
+
+  // #11954: a geopolitical question under All came back as SIGNAL / THESIS / RISK
+  // because the prompt offered both sets and left the choice to the model.
+  it('a geopolitical question under All gets the geopolitical format, the market set never offered', () => {
+    const [system] = buildAnalystMessages({
+      context: fullCtx(),
+      domainFocus: 'all',
+      history: [],
+      query: 'What is the latest between China and the Philippines in the South China Sea?',
+    });
+    assert.ok(system!.content.includes('**SITUATION**, **ANALYSIS** and **WATCH**'));
+    assert.ok(!system!.content.includes('THESIS') && !system!.content.includes('SIGNAL'));
+  });
+
+  it('a market question under All gets the market format', () => {
+    const [system] = buildAnalystMessages({ context: fullCtx(), domainFocus: 'all', history: [], query: 'Where are Brent and gold heading this week?' });
+    assert.ok(system!.content.includes('**SIGNAL**, **THESIS** and **RISK**'));
+    assert.ok(!system!.content.includes('SITUATION'));
   });
 
   it('timestamp is embedded in system prompt', () => {
@@ -2820,7 +2836,7 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
 
     assert.match(system, /follow-up/i, 'system prompt must mark follow-up turns explicitly');
     assert.match(system, /never repeat|do not repeat/i, 'system prompt must forbid repeating the previous answer');
-    assert.match(system, /omit\s+SITUATION\/ANALYSIS\/WATCH\s+or\s+SIGNAL\/THESIS\/RISK/i,
+    assert.match(system, /omit\s+SIGNAL\/THESIS\/RISK headers/i,
       'system prompt must lift the mandatory 3-section brief headers on follow-ups');
     assert.equal(lines[close + 1], CONTEXT_REMINDER, 'data-boundary reminder stays immediately after END CONTEXT');
     assert.equal(lines[close + 2], FOLLOWUP_REMINDER, 'follow-up reminder sits right after CONTEXT_REMINDER before QUESTION');
@@ -3023,4 +3039,50 @@ describe('Issue #11952 — the 2026-12-06 production snapshot', () => {
       assert.doesNotMatch(buildPredictionMarkets(snapshot.predictionMarkets, scope), /Hormuz|Israel|Iran/);
     });
   }
+});
+
+describe('analystBriefFormat — server-side brief format (#11954)', () => {
+  const cases: Array<[string, string, 'geo' | 'market']> = [
+    // An explicit focus decides, whatever the question says.
+    ['geo', 'How will this hit oil prices?', 'geo'],
+    ['military', 'What does the conflict mean for defense stocks?', 'geo'],
+    ['market', 'What is happening in Taiwan?', 'market'],
+    ['economic', 'Which European economies are most exposed to a gas supply shock?', 'market'],
+    // All focus: the question decides, geopolitical unless it asks about markets.
+    ['all', 'What is the latest between China and the Philippines in the South China Sea?', 'geo'],
+    ['all', 'What is the overall risk picture right now?', 'geo'],
+    ['all', 'Summarise the latest headlines.', 'geo'],
+    ['all', 'Where are Brent and gold heading this week?', 'market'],
+    ['all', 'Would a wider Red Sea escalation push oil prices higher?', 'market'],
+    ['all', 'How exposed is the S&P 500 to a Taiwan blockade?', 'market'],
+    ['all', 'What do the new US tariffs on China mean for inflation?', 'market'],
+    ['all', 'Is bitcoin a hedge here?', 'market'],
+    ['all', 'Where are 10-year Treasury yields going?', 'market'],
+    ['all', 'How is the S&P500 doing today?', 'market'],
+    ['all', 'What does Federal Reserve monetary policy mean for the US economy?', 'market'],
+    // Sense traps: the word is there, the market sense is not.
+    ['all', 'Is the Federal government in Nigeria losing control of the north?', 'geo'],
+    ['all', 'Will Kyiv yield to pressure for a ceasefire?', 'geo'],
+    ['all', 'Which countries share a border with Sudan?', 'geo'],
+    ['all', 'Assess the risk of escalation on the Gold Coast of West Africa.', 'geo'],
+    ['all', 'How is the European Union responding?', 'geo'],
+    ['all', 'What are the casualty rates in Gaza?', 'geo'],
+    ['all', 'Is Russia stockpiling missiles for a winter campaign?', 'geo'],
+    ['all', 'Assess North Korea nuclear weapon yields.', 'geo'],
+    // No focus sent, or a key that is not a focus: same as All.
+    ['', 'What is happening in Sudan?', 'geo'],
+    ['constructor', 'What is happening in Sudan?', 'geo'],
+  ];
+  for (const [focus, query, expected] of cases) {
+    it(`${focus || '(none)'}: "${query}" -> ${expected}`, () => {
+      assert.equal(analystBriefFormat(focus || undefined, query), expected);
+    });
+  }
+
+  it('stays linear on a long question', () => {
+    const query = 'the price of '.repeat(20_000);
+    const t0 = performance.now();
+    analystBriefFormat('all', query);
+    assert.ok(performance.now() - t0 < 200);
+  });
 });

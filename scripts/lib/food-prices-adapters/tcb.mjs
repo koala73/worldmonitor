@@ -137,7 +137,8 @@ export function parseTcbIndex(html) {
     const cell = column => cells.find(([open]) => new RegExp(`data-column=["']${column}["']`, 'i').test(open))?.[1] ?? '';
     const date = dmy(cell('publish_date'));
     const title = plainText(cell('title'));
-    return url && date && /দৈনিক খুচরা বাজার দর/.test(title) ? [{ url, date }] : [];
+    // Keep unsupported daily reports visible so collection cannot silently use an older workbook.
+    return date && /দৈনিক খুচরা বাজার দর/.test(title) ? [{ url, date }] : [];
   });
 }
 
@@ -179,9 +180,10 @@ export async function collect(ctx) {
     ctx.warn(`index unavailable (${error.message}); retrying with trailing slash`);
     index = await ctx.get(`${INDEX}/`);
   }
-  const reports = parseTcbIndex(index).filter(report => report.date <= today);
+  const reports = parseTcbIndex(index).filter(report => report.date <= today).sort((a, b) => b.date.localeCompare(a.date));
   const latest = reports[0];
   if (!latest) throw new Error('tcb has no report links');
+  if (!latest.url) throw new Error(`tcb latest report ${latest.date} has no supported XLSX attachment; refusing older reports`);
   const priorDate = ctx.dated(new Date(`${latest.date}T00:00:00Z`), -7);
   if (!reports.some(report => report.date === priorDate) && reports.at(-1).date > priorDate) {
     try { reports.push(...parseTcbIndex(await ctx.get(`${INDEX}?page=2`))); } catch (error) { ctx.warn(`index page 2 unavailable: ${error.message}`); }
@@ -191,6 +193,7 @@ export async function collect(ctx) {
   const refreshedReports = [];
   for (const report of [latest, prior].filter(Boolean)) {
     try {
+      if (!report.url) throw new Error(`tcb report ${report.date} has no supported XLSX attachment`);
       const rows = parseTcb(await ctx.readWorkbook(await ctx.get(report.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
       if (rows.some(row => row.date !== report.date)) throw new Error('tcb report date mismatch');
       observations.push(...rows);
