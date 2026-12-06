@@ -21,24 +21,29 @@ const PLAIN_CAPS_RE = /<p>([A-Z][A-Z\s]{3,24})<\/p>/g;
 const LEADING_HEADER_RE = /<p><strong>(SITUATION|ANALYSIS|WATCH|SIGNAL|THESIS|RISK|BOTTOM LINE):?<\/strong>:?(?:\s|<br\s*\/?>)+(?=\S)/g;
 
 export function postProcessAnalystHtml(html: string): string {
+  // Standalone headers first: the text split off a leading header below is a
+  // body paragraph, so "**WATCH** FOMC" must not turn FOMC into a header too.
   return html
-    .replace(LEADING_HEADER_RE, '<div class="chat-section-header">$1</div><p>')
     .replace(BOLD_CAPS_RE, '<div class="chat-section-header">$1</div>')
     .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>')
+    .replace(LEADING_HEADER_RE, '<div class="chat-section-header">$1</div><p>')
     // A wide table scrolls inside its own box instead of being clipped by the
     // bubble (#12024). The sanitizer has already run: these are its own tags.
     .replace(/<table>/g, '<div class="chat-table-scroll"><table>')
     .replace(/<\/table>/g, '</table></div>');
 }
 
-const RTL_LETTER_RE = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
+// Letters only: Arabic-Indic digits are Script=Arabic too, and "GDP ١٢٣" is
+// an English answer.
+const RTL_LETTER_RE = /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
 const LETTER_RE = /\p{L}/gu;
 
 /**
  * The reading direction of a question or answer: rtl when most of its letters
  * are in a right-to-left script (#12017). Counted over the whole text, not the
  * first strong character as `dir="auto"` does, because an Arabic answer often
- * opens with an English header such as SITUATION.
+ * opens with an English header such as SITUATION. Pass the shown text: a
+ * Markdown link destination is not displayed and can outweigh its label.
  */
 export function textDirection(text: string): 'rtl' | 'ltr' {
   const rtl = text.match(RTL_LETTER_RE)?.length ?? 0;

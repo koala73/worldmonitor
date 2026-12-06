@@ -27832,11 +27832,26 @@ body.map-width-resizing {
 /* Room for an outside "10." marker; without it the panel clips the digits. */
 .chat-msg-body ol { padding-inline-start: 2em; }
 .chat-msg-body li { margin-bottom: 3px; line-height: 1.5; }
-/* A table wider than the bubble scrolls sideways instead of clipping (#12024). */
+/* A table wider than the bubble scrolls sideways instead of clipping (#12024).
+   markTableOverflow marks the side with more columns past the edge, and that
+   edge fades out. A mask works on the translucent bubble, where a cover
+   gradient would need an opaque color to match. */
 .chat-table-scroll {
   overflow-x: auto;
   max-width: 100%;
   margin: 6px 0;
+}
+.chat-table-scroll.more-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.chat-table-scroll.more-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+.chat-table-scroll.more-left.more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 .chat-msg-body table {
   border-collapse: collapse;
@@ -27846,6 +27861,8 @@ body.map-width-resizing {
 .chat-msg-body th,
 .chat-msg-body td {
   text-align: start;
+  /* A narrow column scrolls the table instead of wrapping one word per line. */
+  min-width: 9ch;
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
 }

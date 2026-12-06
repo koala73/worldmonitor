@@ -64,6 +64,16 @@ describe('ChatAnalystPanel text direction (#12017)', () => {
     panel.destroy();
   });
 
+  it('reads the direction from the shown text, not a hidden link destination', async () => {
+    const { assistant, panel } = await ask(
+      'ما هو الوضع في سوريا اليوم؟',
+      'سجلت سوريا 76 نقطة [المصدر](https://www.example-international-news-agency.com/world/middle-east/syria-instability-index-report-december-update)\n\n[1]: https://www.example-international-news-agency.com/world/middle-east/syria-weekly-security-briefing-archive',
+    );
+    expect(assistant.textContent).not.toContain('example-international');
+    expect(assistant.getAttribute('dir')).toBe('rtl');
+    panel.destroy();
+  });
+
   it('renders an English answer left-to-right', async () => {
     const { user, assistant, panel } = await ask('How is Syria today?', '**SITUATION**\nSyria scores 76.');
     expect(user.getAttribute('dir')).toBe('ltr');

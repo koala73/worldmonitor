@@ -25,6 +25,11 @@ describe('textDirection (#12017)', () => {
     assert.equal(textDirection('42 [1]'), 'ltr');
   });
 
+  it('counts Arabic-script letters, not Arabic-Indic digits', () => {
+    assert.equal(textDirection('GDP ١٢٣٤٥٦'), 'ltr');
+    assert.equal(textDirection('الناتج المحلي ١٢٣٤٥٦ GDP'), 'rtl');
+  });
+
   it('keeps an English answer that quotes an Arabic name ltr', () => {
     assert.equal(textDirection('Protesters in Beirut chanted "ثورة" outside parliament on Friday.'), 'ltr');
   });
