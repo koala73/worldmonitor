@@ -408,6 +408,11 @@ describe("Pro welcome email", () => {
     expect(html).toContain('href="https://x.com/worldmonitorai"');
     expect(html).not.toContain("x.com/eliehabib");
   });
+
+  test("links the World Monitor YouTube channel in the footer", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://www.youtube.com/@WorldMonitorai"');
+  });
 });
 
 describe("admin corporate-domain expansion alert", () => {
