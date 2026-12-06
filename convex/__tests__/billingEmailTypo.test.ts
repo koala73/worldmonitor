@@ -900,6 +900,17 @@ describe("webhook dispatch", () => {
     expect(jobs[0]!.scheduledTime).toBeGreaterThanOrEqual(until);
   });
 
+  test("retries after the cooldown when a webhook lands just after a repair released its mark", async () => {
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    const attemptedAt = Date.now();
+    await t.run((ctx) => ctx.db.insert("billingEmailUpdateAttempts", { userId: USER_ID, attemptedAt }));
+    await deliverUpdate(t, TYPO);
+    const jobs = await scheduledRepairs(t);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]!.scheduledTime).toBeGreaterThanOrEqual(attemptedAt + 10_000);
+  });
+
   test("schedules nothing for a deliberate billing address", async () => {
     const t = convexTest(schema, modules);
     await seedSubscription(t, { billing: "finance@acme.io" });

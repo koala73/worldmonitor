@@ -7,7 +7,7 @@ import {
 import type { Doc } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { typoBillingEmailRepairBlocker } from "./billing";
+import { BILLING_EMAIL_UPDATE_COOLDOWN_MS, typoBillingEmailRepairBlocker } from "./billing";
 import { redactBillingPayload } from "../accountDeletion/registry";
 import {
   handleSubscriptionActive,
@@ -548,13 +548,18 @@ async function scheduleTypoBillingEmailRepair(ctx: MutationCtx, dodoSubscription
     return;
   }
   if (blocker !== "user_editing") return;
-  // A save or an earlier repair is in flight. Retry once its mark expires,
-  // so an unsettled repair write still gets reconciled from Dodo.
+  // A save or an earlier repair is in flight, or just ended. Retry once its
+  // mark and the cooldown have passed, so the event is never dropped and an
+  // unsettled repair write still gets reconciled from Dodo.
   const attempt = await ctx.db
     .query("billingEmailUpdateAttempts")
     .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
     .first();
-  const until = Math.max(attempt?.typoRepairUntil ?? 0, attempt?.settingsSaveUntil ?? 0);
+  const until = Math.max(
+    attempt?.typoRepairUntil ?? 0,
+    attempt?.settingsSaveUntil ?? 0,
+    (attempt?.attemptedAt ?? 0) + BILLING_EMAIL_UPDATE_COOLDOWN_MS,
+  );
   if (until <= Date.now()) return;
   await ctx.scheduler.runAt(until + 1_000, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
 }

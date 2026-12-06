@@ -4997,7 +4997,7 @@ const BILLING_EMAIL_MAX_LENGTH = 254;
 // typo looks like (whitespace, no domain) without rejecting unusual mailboxes.
 const BILLING_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Room to correct a typo, not to loop Dodo customer updates.
-const BILLING_EMAIL_UPDATE_COOLDOWN_MS = 10_000;
+export const BILLING_EMAIL_UPDATE_COOLDOWN_MS = 10_000;
 
 /** Trimmed address, or a structured INVALID_EMAIL throw the client can show. */
 export function parseBillingEmail(raw: string): string {
