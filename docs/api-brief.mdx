@@ -89,7 +89,7 @@ Open Graph preview image for `/api/story`, taking the same `c`/`t`/`s`/`l` param
 
 ### `POST /api/chat-analyst`
 
-Streaming chat endpoint for the "Ask the analyst" in-dashboard assistant. Takes a user prompt + recent-signal context; returns SSE tokens.
+Streaming chat endpoint for the "Ask the analyst" in-dashboard assistant. Takes a user prompt + recent-signal context; returns SSE events. The first is `meta`: source labels, a `degraded` flag and, when matched news articles can be cited, a `citations` list of `{ n, title, url, source, publishedAt }` whose `n` matches the `[n]` markers in the answer. Token `delta` events and a final `done` event follow. See [WM Analyst](/panels/chat-analyst).
 
 - Auth: Clerk JWT + PRO
 - Streams: `text/event-stream`

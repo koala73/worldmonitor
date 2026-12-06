@@ -1,9 +1,8 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
-import { balanceStreamingMarkdown, postProcessAnalystHtml } from '@/utils/analyst-markdown';
+import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
+import { buildCitationList, citedInAnswer, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -30,7 +29,7 @@ import {
   trackAnalystControlAction,
   trackAnalystQuestionSent,
 } from '@/services/analytics';
-import { h, isImeEnter, replaceChildren, setTrustedHtml, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
+import { h, isImeEnter, replaceChildren, setTrustedHtml } from '@/utils/dom-utils';
 import {
   getAnalystActionExecutionTier,
   isDashboardControlAction,
@@ -43,6 +42,12 @@ import {
   type OpenBillingAction,
   type SuggestWidgetAction,
 } from '../../shared/agent-bus-actions';
+import {
+  formatCitationSourceLine,
+  parseCitations,
+  trimPartialCitationMarker,
+  type AnalystCitation,
+} from '../../shared/analyst-citations';
 
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
@@ -74,11 +79,15 @@ const DOMAINS = [
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Articles the answer's [n] markers link to; kept for export only. */
+  citations?: AnalystCitation[];
 }
 
 interface MetaEvent {
   sources: string[];
   degraded: boolean;
+  /** Untrusted until parseCitations() has checked it (#11958). */
+  citations?: unknown;
 }
 
 type DashboardControlStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -132,28 +141,6 @@ type DashboardActionHandler = (
   action: DashboardControlAction,
 ) => DashboardControlResult | Promise<DashboardControlResult>;
 
-// Narrow allowlist: text formatting + tables only. No img/a/iframe so
-// prompt-injected or hallucinated URLs cannot trigger third-party requests.
-const ANALYST_PURIFY_CONFIG = {
-  ALLOWED_TAGS: ['p', 'strong', 'em', 'b', 'i', 'br', 'hr',
-    'ul', 'ol', 'li', 'code', 'pre',
-    'table', 'thead', 'tbody', 'tr', 'th', 'td',
-    'div', 'span'],
-  ALLOWED_ATTR: ['class'],
-  ALLOW_DATA_ATTR: false,
-  // DOMPurify keeps aria-* even when ALLOWED_ATTR omits them; an injected
-  // aria-hidden would hide the analysis from screen readers (parity with DeductionPanel).
-  ALLOW_ARIA_ATTR: false,
-};
-
-function renderMarkdown(raw: string): TrustedHtml {
-  const sanitized = DOMPurify.sanitize(marked.parse(raw) as string, ANALYST_PURIFY_CONFIG);
-  return trustedHtml(
-    postProcessAnalystHtml(sanitized as string),
-    'Chat analyst markdown is sanitized by DOMPurify before insertion',
-  );
-}
-
 function defaultActionLabel(action: AgentBusAction): string {
   if (action.label) return action.label;
   switch (action.type) {
@@ -206,6 +193,10 @@ export class ChatAnalystPanel extends Panel {
   private contentDelegationAttached = false;
   private scrollToBottomRaf: number | null = null;
   private readonly actionFooters = new WeakMap<HTMLElement, HTMLElement>();
+  /** Per answer body: the validated article list its [n] markers may link to. */
+  private readonly answerCitations = new WeakMap<HTMLElement, AnalystCitation[]>();
+  /** Per answer body: the Sources list rendered under it. */
+  private readonly citationLists = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
     super({
@@ -986,9 +977,11 @@ export class ChatAnalystPanel extends Panel {
       const finished = await this.readStream(reader, bubble, streamingBody, (text) => { accumulatedText = text; }, generation);
       if (!this.streamGuard.isCurrent(generation)) return;
       if (finished === 'error') return;
+      // An answer cut at the token limit can end inside a marker ("[2").
+      accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
-        this.pushHistory(trimmedQuery, accumulatedText);
+        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));
         return;
       }
 
@@ -1003,7 +996,7 @@ export class ChatAnalystPanel extends Panel {
       if (!this.streamGuard.isCurrent(generation)) return;
       if (err instanceof Error && err.name === 'AbortError') {
         if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${accumulatedText}\n\n*Response cut off.*`, true);
+          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
         } else {
           this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
         }
@@ -1027,9 +1020,9 @@ export class ChatAnalystPanel extends Panel {
     }
   }
 
-  private pushHistory(query: string, response: string): void {
+  private pushHistory(query: string, response: string, citations?: AnalystCitation[]): void {
     this.history.push({ role: 'user', content: query });
-    this.history.push({ role: 'assistant', content: response });
+    this.history.push({ role: 'assistant', content: response, ...(citations?.length ? { citations } : {}) });
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY);
     this.updateToolbarActions();
   }
@@ -1085,6 +1078,7 @@ export class ChatAnalystPanel extends Panel {
             }
             if (payload.meta) {
               this.renderSourceChips(bubble, payload.meta);
+              this.answerCitations.set(bodyEl, parseCitations(payload.meta.citations));
             }
             if (payload.action) {
               this.renderActionChip(bubble, payload.action);
@@ -1105,7 +1099,10 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private renderStreamingMarkdown(bodyEl: HTMLElement, text: string): void {
-    setTrustedHtml(bodyEl, renderMarkdown(balanceStreamingMarkdown(text)));
+    // An unfinished trailing marker ("[1") is held back until it closes, so
+    // the frame never shows a half-written citation.
+    setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
+    linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
@@ -1117,12 +1114,22 @@ export class ChatAnalystPanel extends Panel {
   private renderMarkdownDeferred(el: HTMLElement, content: string): void {
     void yieldToMain().then(() => {
       if (!el.isConnected) return;
-      setTrustedHtml(el, renderMarkdown(content));
+      setTrustedHtml(el, renderAnalystMarkdown(content));
+      this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
       // fences, lists) is taller than the raw streaming text, so scrolling before
       // this undershoots the true bottom on every completion (#4537 follow-up).
       this.scrollToBottom();
     });
+  }
+
+  private renderCitationList(bodyEl: HTMLElement, cited: number[]): void {
+    this.citationLists.get(bodyEl)?.remove();
+    const list = buildCitationList(this.answerCitations.get(bodyEl) ?? [], cited);
+    if (!list) return;
+    // Directly under the answer, above any action chips footer.
+    bodyEl.insertAdjacentElement('afterend', list);
+    this.citationLists.set(bodyEl, list);
   }
 
   private finalizeStreamingBubble(bodyEl: HTMLElement, text: string, success: boolean): void {
@@ -1147,6 +1154,14 @@ export class ChatAnalystPanel extends Panel {
     for (const msg of this.history) {
       const role = msg.role === 'user' ? '**You**' : '**Analyst**';
       lines.push(`\n${role}:\n${msg.content}`);
+      // The same render-and-link pass the panel ran, so the export lists
+      // exactly the sources the answer showed.
+      const markers = new Set(citedInAnswer(msg.content, msg.citations ?? []));
+      const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
+      if (cited.length > 0) {
+        lines.push('\nSources:');
+        for (const c of cited) lines.push(formatCitationSourceLine(c));
+      }
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);

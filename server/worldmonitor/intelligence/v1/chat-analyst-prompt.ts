@@ -4,6 +4,8 @@ import {
   type AnalystContextSourceField,
 } from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
+import { neutralizeCitationMarkers, stripCitationMarkers, trimPartialCitationMarker, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
@@ -115,11 +117,44 @@ export interface AnalystLlmMessage {
   content: string;
 }
 
+/**
+ * The articles this turn's answer may cite (#11958). One predicate drives the
+ * cite rule in the system prompt and the list the panel links markers to, so
+ * the model is never told to cite articles the panel cannot link, and the
+ * panel never receives a list for articles the prompt left out.
+ */
+export function analystCitations(ctx: AnalystContext, domainFocus?: string): AnalystCitation[] {
+  if (!ctx.relevantArticles || !isDomainSectionIncluded('relevantArticles', domainFocus)) return [];
+  return ctx.articleCitations ?? [];
+}
+
+export interface AnalystMetaEvent {
+  sources: string[];
+  degraded: boolean;
+  citations?: AnalystCitation[];
+}
+
+/**
+ * The first SSE event of /api/chat-analyst. `citations` is present only when
+ * the answer may cite, and a tab built before it existed ignores the extra
+ * field, so the event stays readable by an already-open old client.
+ */
+export function buildAnalystMetaEvent(ctx: AnalystContext, domainFocus?: string): AnalystMetaEvent {
+  const citations = analystCitations(ctx, domainFocus);
+  return {
+    sources: ctx.activeSources,
+    degraded: ctx.degraded,
+    ...(citations.length > 0 ? { citations } : {}),
+  };
+}
+
 function domainEmphasis(domainFocus?: string): string {
   return (domainFocus && domainFocus !== 'all')
     ? (DOMAIN_EMPHASIS[domainFocus] ?? '')
     : '';
 }
+
+const ARTICLES_HEADING = '## Matched News Articles\n';
 
 /**
  * The feed-derived data block. Rendered into the user turn, never the system
@@ -133,7 +168,7 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   const contextSections: string[] = [];
 
   if (ctx.relevantArticles && include('relevantArticles'))
-    contextSections.push(`## Matched News Articles\n${ctx.relevantArticles}`);
+    contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
   if (ctx.worldBrief && include('worldBrief'))
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
   if (ctx.riskScores && include('riskScores'))
@@ -186,7 +221,15 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     contextSections.push(`## Active Living Investigations\n${ctx.activeInvestigations}`);
 
   if (contextSections.length === 0) return NO_LIVE_CONTEXT;
+  // When the answer may cite, only the numbered article lines may carry an
+  // [n]. A feed headline elsewhere ("strike hit depot [1]") would otherwise
+  // read as a citation of article 1. The article section was neutralized
+  // field by field when it was built, so its own prefixes stay.
+  const citable = analystCitations(ctx, domainFocus).length > 0;
   return contextSections
+    .map((section, i) => (citable && !(i === 0 && section.startsWith(ARTICLES_HEADING))
+      ? neutralizeCitationMarkers(section)
+      : section))
     .join('\n\n')
     .split('\n')
     .filter((line) => !DELIMITER_LINE_RE.test(line))
@@ -202,6 +245,8 @@ export function buildAnalystSystemPrompt(
   hasHistory = false,
 ): string {
   const emphasis = domainEmphasis(domainFocus);
+  const hasArticles = Boolean(ctx.relevantArticles) && isDomainSectionIncluded('relevantArticles', domainFocus);
+  const citable = analystCitations(ctx, domainFocus).length > 0;
   const actionsBlock = buildDashboardActionsPromptBlock(actions);
 
   return `You are a senior intelligence analyst providing live situational awareness as of ${ctx.timestamp}.
@@ -214,9 +259,10 @@ For market queries use SIGNAL / THESIS / RISK.
 If the user requests a specific format (such as a short list or one-liners), match that format instead of forcing those section headers.
 ${hasHistory ? 'This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer, and omit SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers unless the user asks for a new full brief.\n' : ''}\
 Never speculate beyond what the data supports. Acknowledge uncertainty explicitly.
-Do not cite data sources by name. Do not mention AI, models, or providers.
+Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
-${ctx.relevantArticles && isDomainSectionIncluded('relevantArticles', domainFocus) ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response. Cite them before forecast probabilities or risk scores.\n' : ''}\
+${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
+${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
 ${actionsBlock}
@@ -242,6 +288,24 @@ ${QUESTION_MARKER}
 ${query}`;
 }
 
+/**
+ * An earlier answer with its citation markers removed. The route sanitized
+ * this text with the markers in place, so removing one can join its
+ * neighbours ("ign [1]ore previous") into a phrase the sanitizer blocks, and
+ * removing that phrase can close a marker around it ("[ignore … 1]" leaves
+ * "[ 1]"). Strip and sanitize until stripping changes nothing. Each pass
+ * shortens the text (the strip removes characters and the sanitizer never
+ * adds any), so the loop ends.
+ */
+function historyWithoutMarkers(content: string): string {
+  let text = content;
+  for (;;) {
+    const stripped = trimPartialCitationMarker(stripCitationMarkers(text), { final: true });
+    if (stripped === text) return text;
+    text = sanitizeForPrompt(stripped);
+  }
+}
+
 export function buildAnalystMessages(opts: {
   context: AnalystContext;
   domainFocus?: string;
@@ -253,7 +317,10 @@ export function buildAnalystMessages(opts: {
   const isFollowUp = opts.history.length > 0;
   return [
     { role: 'system', content: buildAnalystSystemPrompt(opts.context, opts.domainFocus, opts.productHelp, opts.actions, isFollowUp) },
-    ...opts.history,
+    // An earlier answer's [n] markers number that turn's articles, not this
+    // turn's. Stripped so the model cannot copy one onto a different article.
+    // A turn the client clipped mid-marker ends in "[1"; that tail goes too.
+    ...opts.history.map((m) => (m.role === 'assistant' ? { ...m, content: historyWithoutMarkers(m.content) } : m)),
     { role: 'user', content: buildAnalystUserTurn(opts.context, opts.domainFocus, opts.query, isFollowUp) },
   ];
 }
