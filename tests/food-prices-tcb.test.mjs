@@ -127,3 +127,9 @@ test('TCB drops the week-ago columns when the low and high dates disagree', () =
   for (const row of sheets[0]) if (String(row[5] ?? '').startsWith('2026-10-25')) row[5] = '2026-10-24T00:00:00.000Z';
   assert.ok(parseTcb(sheets).every(row => row.date === '2026-11-01'));
 });
+
+test('TCB ignores a week-ago header with an impossible calendar date', () => {
+  const sheets = structuredClone(fixture.reports['2026-11-01']);
+  for (const row of sheets[0]) for (const column of [4, 5]) if (String(row[column] ?? '').startsWith('2026-10-25')) row[column] = '2026-02-30T00:00:00.000Z';
+  assert.ok(parseTcb(sheets).every(row => row.date === '2026-11-01'));
+});
