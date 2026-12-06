@@ -483,12 +483,6 @@
   color: var(--text);
 }
 
-.cdp-maritime-anomaly {
-  margin-left: 4px;
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-}
-
 .cdp-maritime-trend.cdp-trend-up {
   color: var(--semantic-positive, #22c55e);
   font-weight: 600;
