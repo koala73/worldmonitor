@@ -20,6 +20,7 @@ export type AttributionSourceType =
   | 'ais'             // AIS-relay / Portwatch DWT calibration
   | 'satellite'       // Sentinel / Landsat / commercial EO
   | 'press'           // wire / outlet coverage
+  | 'curated'         // hand-curated registry
   | 'classifier'      // internal LLM/heuristic classifier
   | 'derived';        // computed from other sources
 
@@ -73,6 +74,7 @@ const SOURCE_LABEL: Record<AttributionSourceType, string> = {
   ais: 'AIS calibration',
   satellite: 'satellite imagery',
   press: 'press / wire',
+  curated: 'curated registry',
   classifier: 'evidence classifier',
   derived: 'derived metric',
 };
