@@ -5215,7 +5215,7 @@ export const updateBillingEmail = action({
  * - not while the user is changing it in Settings right now.
  */
 export async function typoBillingEmailRepairBlocker(
-  ctx: QueryCtx,
+  ctx: QueryCtx | MutationCtx,
   sub: Doc<"subscriptions">,
   loginEmail: string,
 ): Promise<"not_typo" | "user_set" | "user_editing" | null> {
@@ -5231,13 +5231,16 @@ export async function typoBillingEmailRepairBlocker(
 }
 
 /**
- * The subscription a typo repair would touch: its owner, its Dodo customer and
- * whether the repair is allowed against the given verified sign-in email.
- * Null when there is nothing safe to repair: an account being deleted, no
- * customer, or a customer another Clerk account is also linked to (the same
- * exclusivity rule as the user-facing repair).
+ * Check and claim a typo repair in one transaction. Null when there is nothing
+ * safe to repair: an account being deleted, no customer, or a customer another
+ * Clerk account is also linked to (the same exclusivity rule as the
+ * user-facing repair). When allowed, it takes the same per-user
+ * `billingEmailUpdateAttempts` claim as `claimBillingEmailUpdate`, so a
+ * Settings save that starts while the repair is writing to Dodo is refused
+ * instead of being overwritten, and a repair never starts while a Settings
+ * save is in flight.
  */
-export const getTypoBillingEmailRepairTarget = internalQuery({
+export const claimTypoBillingEmailRepair = internalMutation({
   args: { dodoSubscriptionId: v.string(), loginEmail: v.string() },
   handler: async (ctx, args) => {
     const sub = await ctx.db
@@ -5252,7 +5255,16 @@ export const getTypoBillingEmailRepairTarget = internalQuery({
     } catch {
       return null;
     }
-    return { customerId, blocker: await typoBillingEmailRepairBlocker(ctx, sub, args.loginEmail) };
+    const blocker = await typoBillingEmailRepairBlocker(ctx, sub, args.loginEmail);
+    if (blocker) return { customerId, blocker };
+    const attempt = await ctx.db
+      .query("billingEmailUpdateAttempts")
+      .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+      .first();
+    const now = Date.now();
+    if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now });
+    else await ctx.db.insert("billingEmailUpdateAttempts", { userId: sub.userId, attemptedAt: now });
+    return { customerId, blocker: null };
   },
 });
 
@@ -5274,7 +5286,7 @@ async function repairTypoBillingEmailFor(ctx: ActionCtx, dodoSubscriptionId: str
   if (!userId) return { repaired: false, reason: "no_target" };
   const verified = (await lookupVerifiedAccountEmail(userId, { allowMissingUser: true }))?.trim();
   if (!verified) return { repaired: false, reason: "no_verified_login" };
-  const target = await ctx.runQuery(internal.payments.billing.getTypoBillingEmailRepairTarget, {
+  const target = await ctx.runMutation(internal.payments.billing.claimTypoBillingEmailRepair, {
     dodoSubscriptionId,
     loginEmail: verified,
   });

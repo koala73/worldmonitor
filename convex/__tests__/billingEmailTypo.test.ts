@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
-import { internal } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 
@@ -86,11 +86,12 @@ async function seedSubscription(
     userSetInSettings?: boolean;
     subId?: string;
     customerId?: string;
+    userId?: string;
   } = {},
 ): Promise<void> {
   await t.run(async (ctx) => {
     await ctx.db.insert("subscriptions", {
-      userId: USER_ID,
+      userId: opts.userId ?? USER_ID,
       dodoSubscriptionId: opts.subId ?? SUB_ID,
       dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
       planKey: "pro_monthly",
@@ -276,6 +277,42 @@ describe("repairTypoBillingEmail guards", () => {
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("a Settings save that starts after the repair claimed the update cannot be overwritten by it", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    // A Settings save after Dodo's live read and before the repair's write is
+    // the race: without a shared claim the repair's write lands last and the
+    // user's choice is lost. The repair holds the claim, so Settings is refused.
+    let settingsError: unknown = null;
+    const write = dodoCustomerUpdateMock.getMockImplementation()!;
+    let interleaved = false;
+    dodoCustomerUpdateMock.mockImplementation(async (customerId: string, body: { email: string }) => {
+      if (!interleaved) {
+        interleaved = true;
+        try {
+          await t
+            .withIdentity({ subject: USER_ID, tokenIdentifier: `clerk|${USER_ID}` })
+            .action(api.payments.billing.updateBillingEmail, { email: "finance@acme.io" });
+        } catch (err) {
+          settingsError = err;
+        }
+      }
+      return write(customerId, body);
+    });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: true });
+    expect(settingsError instanceof Error ? settingsError.message : String(settingsError)).toContain(
+      "BILLING_EMAIL_RATE_LIMITED",
+    );
+    expect(dodoCustomerUpdateMock).toHaveBeenCalledTimes(1);
+    expect(dodoCustomerUpdateMock).toHaveBeenCalledWith(CUSTOMER_ID, { email: LOGIN });
+    expect(await billingState(t)).toMatchObject({ customerEmail: LOGIN });
+  });
+
   test("leaves an account that is being deleted alone", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);
@@ -389,7 +426,16 @@ describe("backfillTypoBillingEmails", () => {
     mockDodo(TYPO);
     const t = convexTest(schema, modules);
     await seedSubscription(t);
-    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002", login: null });
+    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002", userId: "user_typo_002", login: null });
+    await t.run((ctx) =>
+      ctx.db.insert("users", {
+        userId: "user_typo_002",
+        email: LOGIN,
+        normalizedEmail: LOGIN,
+        firstSeenAt: Date.now() - 30 * DAY_MS,
+        lastSeenAt: Date.now() - DAY_MS,
+      }),
+    );
     dodoCustomerRetrieveMock.mockImplementation(async (customerId: string) => {
       if (customerId === "cus_typo_002") throw new Error("dodo unavailable");
       return { customer_id: customerId, email: TYPO };
