@@ -8,6 +8,12 @@
  * A region phrase now selects its digest category plus headlines that mention
  * a member country; a country name matches through `shared/country-mention.js`
  * (names, aliases, demonyms, exclusions).
+ *
+ * #12012 added two more ways to name a place. A headline covers a country
+ * when it names one of its cities or regions ("Beirut clashes" is Lebanon),
+ * through the gazetteer `geo-extract.mjs` already uses for headlines. And a
+ * question may name its country in any of the dashboard's languages
+ * (`chat-analyst-localized-places.ts`).
  */
 import {
   CODE_TOKEN_ALLOWLIST,
@@ -18,6 +24,8 @@ import {
   type CountryMentionTerms,
 } from '../../../../shared/country-mention.js';
 import { resolveCountryCode } from '../../../../shared/country-code-resolve';
+import NEWS_PLACES from '../../../../scripts/shared/news-places.json';
+import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import {
   getCountryForecastMacroRegion,
   getForecastMacroRegionMembers,
@@ -203,7 +211,9 @@ function resolveCountryPhrase(raw: string[], lower: string): string | null {
 }
 
 export function resolveGeoScope(query: string): GeoScope {
-  const tokens = query.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // Names in another language come out first; what is left is read as English.
+  const localized = extractLocalizedCountries(query);
+  const tokens = localized.text.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const countries: GeoCountry[] = [];
   const regions: GeoRegion[] = [];
   const residual: string[] = [];
@@ -251,6 +261,13 @@ export function resolveGeoScope(query: string): GeoScope {
     i += consumed;
   }
 
+  for (const code of localized.codes) {
+    const label = countryDisplayName(code);
+    if (label && countries.length < MAX_SCOPE_COUNTRIES && !countries.some((c) => c.code === code)) {
+      countries.push({ code, label, terms: termsFor(code) });
+    }
+  }
+
   return { countries, regions, residualQuery: residual.join(' ') };
 }
 
@@ -270,6 +287,36 @@ function mentions(rawTitle: string, normalizedTitle: string, terms: CountryMenti
   return candidate && mentionsCountry(rawTitle, terms);
 }
 
+const PLACE_COUNTRY: Record<string, string> = Object.assign(Object.create(null), NEWS_PLACES);
+/** Longest gazetteer name, in words ("ho chi minh city"). */
+const MAX_PLACE_WORDS = 4;
+
+/**
+ * Countries whose cities or regions a headline names. The gazetteer
+ * (`scripts/build-news-places.mjs`) already leaves out names that are English
+ * words, given names or shared by two countries. The name must also start
+ * with a capital here: "Minister tours factories" is not Tours, France.
+ */
+function placeCountries(title: string): Set<string> {
+  const codes = new Set<string>();
+  const words = title.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^A-Za-z]+/).filter(Boolean);
+  for (let i = 0; i < words.length;) {
+    let consumed = 1;
+    if (/^[A-Z]/.test(words[i]!)) {
+      for (let n = Math.min(MAX_PLACE_WORDS, words.length - i); n >= 1; n -= 1) {
+        const code = PLACE_COUNTRY[words.slice(i, i + n).join(' ').toLowerCase()];
+        if (code) {
+          codes.add(code);
+          consumed = n;
+          break;
+        }
+      }
+    }
+    i += consumed;
+  }
+  return codes;
+}
+
 export interface PlaceMatch {
   countries: Set<string>;
   regions: Set<string>;
@@ -287,15 +334,21 @@ export function matchPlaces(scope: GeoScope, title: string, category: string | u
   const countries = new Set<string>();
   const regions = new Set<string>();
   let score = 0;
+  let places: Set<string> | null = null;
+  const covers = (terms: CountryMentionTerms): boolean => {
+    if (mentions(title, normalized, terms)) return true;
+    places ??= placeCountries(title);
+    return places.has(terms.code);
+  };
   for (const country of scope.countries) {
-    if (mentions(title, normalized, country.terms)) {
+    if (covers(country.terms)) {
       countries.add(country.code);
       score += 1;
     }
   }
   for (const region of scope.regions) {
     const namesRegion = region.phrases.some((phrase) => new RegExp(`(^|[^a-z0-9])${phrase}(?=$|[^a-z0-9])`).test(normalized));
-    if (namesRegion || region.members.some((terms) => mentions(title, normalized, terms))) {
+    if (namesRegion || region.members.some(covers)) {
       regions.add(region.label);
       score += 1;
     } else if (region.bucketCounts && category && category === region.category) {

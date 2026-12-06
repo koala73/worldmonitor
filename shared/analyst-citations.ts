@@ -9,6 +9,7 @@
  * proxy or an old cache is checked again before it becomes an anchor.
  */
 
+import { headlineStems, sharedStems, stripSourceSuffix } from './headline-words';
 import { scanFencedCode } from './markdown-code';
 
 export interface AnalystCitation {
@@ -273,4 +274,167 @@ function escapeMarkdownText(value: string): string {
 export function formatCitationSourceLine(c: Pick<AnalystCitation, 'n' | 'title' | 'url' | 'source' | 'publishedAt'>): string {
   const meta = [c.source, formatCitationDate(c.publishedAt)].filter(Boolean).join(', ');
   return `[${c.n}] ${escapeMarkdownText(c.title)}${meta ? ` (${escapeMarkdownText(meta)})` : ''} <${c.url}>`;
+}
+
+// ── Does the sentence report what the cited article says? (#12013) ──────────
+//
+// On 2026-12-06, 7 of 15 answers to the suggested prompts put a marker on an
+// article that does not report the sentence's fact: "A drone strike hit
+// Riyadh's Faisaliah Tower [1]" linked to an IAEA statement on Ukraine. The
+// model had taken the fact from an unnumbered section and attached a number
+// anyway. The prompt gives the model each article's title and nothing else,
+// so a sentence that cites article n has to share words with title n.
+
+/**
+ * Function words of English, and of the other Latin-script languages the
+ * dashboard ships. An answer is checked only when it reads as English: an
+ * answer in French or Arabic shares no words with an English headline it
+ * cites correctly. Words two lists would share ("a", "an", "die", "no") are
+ * in neither.
+ */
+const ENGLISH_FUNCTION_WORDS = new Set([
+  'the', 'of', 'in', 'to', 'and', 'is', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'that', 'this',
+  'has', 'have', 'had', 'are', 'was', 'were', 'its', 'not', 'be', 'been', 'will', 'would', 'could',
+  'after', 'amid', 'near', 'over', 'into', 'while', 'which', 'their', 'his', 'her', 'these', 'those',
+  'than', 'when', 'but', 'or', 'it', 'least', 'about', 'between', 'against', 'more', 'most',
+]);
+const OTHER_FUNCTION_WORDS = new Set([
+  // French
+  'le', 'la', 'les', 'des', 'du', 'une', 'est', 'et', 'dans', 'que', 'qui', 'pour', 'sur', 'au', 'aux', 'avec', 'sont', 'par', 'ce', 'cette', 'ses', 'plus',
+  // Spanish and Portuguese
+  'el', 'los', 'las', 'una', 'por', 'del', 'con', 'para', 'en', 'se', 'su', 'sus', 'como', 'pero', 'um', 'uma', 'os', 'em', 'do', 'da', 'dos', 'das', 'ao', 'na', 'nos', 'mais',
+  // German and Dutch
+  'der', 'das', 'und', 'ist', 'nicht', 'ein', 'eine', 'mit', 'von', 'den', 'dem', 'auf', 'nach', 'bei', 'im', 'zu', 'wird', 'hat', 'sind', 'auch', 'sich',
+  'het', 'een', 'van', 'voor', 'niet', 'met', 'zijn', 'op', 'de', 'wordt', 'naar', 'ook',
+  // Italian and Romanian
+  'il', 'che', 'di', 'della', 'sono', 'gli', 'nel', 'per', 'non', 'alla', 'dei', 'este', 'cu', 'pe', 'din',
+  // Swedish, Polish, Czech, Croatian, Hungarian, Turkish, Swahili
+  'och', 'att', 'som', 'av', 'det', 'nie', 'jest', 'je', 've', 'bir', 'bu', 'ile', 'ya', 'wa', 'kwa', 'katika', 'egy', 'hogy', 'nem',
+]);
+/** Above this share of non-ASCII letters a text is not English prose. */
+const MAX_NON_ASCII_LETTER_SHARE = 0.1;
+
+/**
+ * Whether an answer is written in English. Judged on the whole answer, not a
+ * sentence: one sentence can have no function word at all ("A drone strike
+ * hit Riyadh's Faisaliah Tower"). It takes two English function words to say
+ * yes, so a language missing from the list above, or a text of a few words,
+ * is left unchecked instead of losing every marker.
+ */
+export function readsAsEnglish(text: string): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return false;
+  const nonAscii = letters.filter((ch) => ch > '\u007f').length;
+  if (nonAscii / letters.length > MAX_NON_ASCII_LETTER_SHARE) return false;
+  let english = 0;
+  let other = 0;
+  for (const word of text.toLowerCase().split(/[^\p{L}]+/u)) {
+    if (ENGLISH_FUNCTION_WORDS.has(word)) english += 1;
+    else if (OTHER_FUNCTION_WORDS.has(word)) other += 1;
+  }
+  return english >= 2 && english > other;
+}
+
+/**
+ * Words too common in headlines to show that a sentence and a title report
+ * the same thing: a gold-rate page and a sentence on Gaza both say "today".
+ * The second line is the answer's own section headings (BRIEF_HEADERS in
+ * chat-analyst-prompt.ts): "**SITUATION:** Ukraine struck a depot [1]" must
+ * not match "Statement on Situation in Ukraine" on its heading.
+ */
+const WEAK_EVIDENCE_WORDS = new Set([
+  'today', 'week', 'latest', 'live', 'news', 'update', 'updates', 'updated', 'report', 'reports',
+  'breaking', 'global', 'world', 'market', 'markets', 'price', 'prices', 'risk', 'risks',
+  'situation', 'analysis', 'watch', 'signal', 'thesis',
+]);
+
+const SENTENCE_ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'gen', 'col', 'lt', 'sen', 'rep', 'gov', 'st', 'vs', 'no', 'inc', 'ltd', 'co', 'corp',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+]);
+/** A sentence opening with one of these continues the sentence before it. */
+const CONTINUATION_OPENERS = new Set(['this', 'these', 'that', 'those', 'it', 'they', 'such', 'both']);
+
+// The end of a sentence that another follows: a terminator, any closing
+// quote or bracket, any citation markers, then whitespace.
+const SENTENCE_END_RE = /[.!?]["'’”)]*(?:[ \t]*\[\d{1,2}\])*\s+/g;
+const TRAILING_MARKERS_RE = /(?:[\s.!?,;:]|\[\d{1,2}\])+$/;
+
+/**
+ * The sentence a marker closes, given the text of its line or block up to
+ * the marker: "Talks stalled. A strike hit the port." for the marker in
+ * "Talks stalled. A strike hit the port.[2]" yields "A strike hit the port".
+ * A sentence that points back ("This was widely reported [1][2]") comes with
+ * the sentence it points to.
+ */
+export function citationClaim(textBeforeMarker: string): string {
+  const upToMarker = textBeforeMarker.replace(TRAILING_MARKERS_RE, '');
+  // A line break ends a sentence too: a heading above a paragraph ("**WATCH**"
+  // and the text under it are one block in the panel) is not part of it.
+  const text = upToMarker.slice(upToMarker.lastIndexOf('\n') + 1);
+  const starts = [0];
+  for (const match of text.matchAll(SENTENCE_END_RE)) {
+    // "U.S. forces" and "Dec. 5" do not end a sentence.
+    const word = /([\p{L}]+)$/u.exec(text.slice(0, match.index))?.[1]?.toLowerCase() ?? '';
+    if (word.length === 1 || SENTENCE_ABBREVIATIONS.has(word)) continue;
+    starts.push(match.index + match[0].length);
+  }
+  let at = starts.length - 1;
+  const opener = /^[^\p{L}]*(\p{L}+)/u.exec(text.slice(starts[at]))?.[1]?.toLowerCase() ?? '';
+  if (at > 0 && CONTINUATION_OPENERS.has(opener)) at -= 1;
+  return text.slice(starts[at]);
+}
+
+/** Content words a sentence must share with the title it cites. */
+const MIN_SHARED_WORDS = 2;
+/** A table row names its subject once; its cells are not sentences. */
+const MIN_SHARED_WORDS_IN_TABLE_ROW = 1;
+
+/**
+ * Whether the text before a marker reports what the cited title says.
+ * `textBeforeMarker` is the marker's line or block up to the marker, or its
+ * whole table row up to the marker when `tableRow` is set. For an answer in
+ * English only (`readsAsEnglish`): the titles are English.
+ */
+export function citationSupported(textBeforeMarker: string, title: string, tableRow = false): boolean {
+  const titleStems = headlineStems(stripSourceSuffix(title), WEAK_EVIDENCE_WORDS);
+  if (titleStems.size === 0) return true;
+  const claim = tableRow ? textBeforeMarker : citationClaim(textBeforeMarker);
+  const needed = Math.min(titleStems.size, tableRow ? MIN_SHARED_WORDS_IN_TABLE_ROW : MIN_SHARED_WORDS);
+  return sharedStems(titleStems, headlineStems(claim, WEAK_EVIDENCE_WORDS)) >= needed;
+}
+
+export interface CitationAudit {
+  /** Every `[n]` marker in the answer, outside code. */
+  markers: number;
+  /** Markers whose sentence does not report what article n says. */
+  unsupported: number;
+  /** Markers whose number is not in the list. */
+  unlisted: number;
+}
+
+/**
+ * Count the markers of a finished answer (raw Markdown) that the panel will
+ * not link, so the server can report the rate. The panel makes the same
+ * judgement per marker on the rendered text.
+ */
+export function auditCitationMarkers(answer: string, citations: readonly Pick<AnalystCitation, 'n' | 'title'>[]): CitationAudit {
+  const titles = new Map(citations.map((c) => [c.n, c.title]));
+  const lines = answer.split('\n');
+  const { codeLines } = scanFencedCode(lines);
+  const english = readsAsEnglish(answer);
+  const audit: CitationAudit = { markers: 0, unsupported: 0, unlisted: 0 };
+  lines.forEach((line, i) => {
+    if (codeLines[i]) return;
+    const tableRow = line.trimStart().startsWith('|');
+    for (const match of line.matchAll(CITATION_MARKER_RE)) {
+      const before = line.slice(0, match.index);
+      if (insideInlineCode(before)) continue;
+      audit.markers += 1;
+      const title = titles.get(Number(match[1]));
+      if (title === undefined) audit.unlisted += 1;
+      else if (english && !citationSupported(before, title, tableRow)) audit.unsupported += 1;
+    }
+  });
+  return audit;
 }

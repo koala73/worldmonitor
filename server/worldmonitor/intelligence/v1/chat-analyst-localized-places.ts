@@ -1,0 +1,203 @@
+/**
+ * Country names in a chat-analyst question that is not in English (#12012).
+ *
+ * `resolveGeoScope` knew English names only, so "Quelle est la situation au
+ * Liban ?" and "ما هو الوضع في لبنان اليوم؟" named no place: the answer got no
+ * Lebanon headlines and said there was no information on Lebanon. This module
+ * finds a country written in any of the dashboard's languages, using the CLDR
+ * names in `shared/country-names-localized.json` and the Arabic spelling
+ * variants in `shared/country-names-ar.json`.
+ *
+ * Exact names only. A name inflected by its language's grammar (Russian
+ * "в Ливане", Greek "στον Λίβανο", Hungarian "Libanonban") is not resolved.
+ * Two attached forms are: an Arabic one-letter prefix ("بلبنان", "ولبنان")
+ * and a Korean particle ("레바논의").
+ *
+ * A wrong country costs more than a missed one here, because the scope also
+ * selects risk scores, forecasts and the energy blocks. So a name in Latin
+ * script must be spelled as its language spells it, accents included
+ * ("Suède", never "suede"), needs four letters when it has no accent ("Anh",
+ * Vietnamese for the UK, is left alone), and is skipped when English uses the
+ * same word for something else (`ENGLISH_WORD_NAMES`).
+ */
+import LOCALIZED_NAMES from '../../../../shared/country-names-localized.json';
+import { resolveArabicCountryName } from '../../../../shared/country-code-resolve-arabic';
+import { resolveCountryCode } from '../../../../shared/country-code-resolve';
+import { countryMentionTerms } from '../../../../shared/country-mention.js';
+
+/**
+ * Localized names that are English words, given names or other places:
+ * "Island" (Iceland in German, Czech and Croatian), "Grenade" (Grenada in
+ * French), "Indie" (India in Czech and Polish), "Columbia" (Colombia in
+ * Romanian), "Norfolk" (Norfolk Island in Dutch). Found by intersecting the
+ * unaccented single-word names with an English dictionary, then by review.
+ */
+const ENGLISH_WORD_NAMES = new Set([
+  'island', 'grenade', 'granada', 'indie', 'columbia', 'norfolk', 'reunion', 'chili',
+  'maurice', 'dominique', 'salvador', 'argentine',
+]);
+
+const MAX_PHRASE_TOKENS = 6;
+const MIN_PLAIN_LATIN_LETTERS = 4;
+const MIN_PLAIN_LATIN_PHRASE_LETTERS = 5;
+
+const WORD_RE = /[\p{L}\p{M}\p{N}]+/gu;
+const NON_ASCII_LETTER_RE = /[^\p{ASCII}]/u;
+const ARABIC_RE = /\p{Script=Arabic}/u;
+const HANGUL_RE = /\p{Script=Hangul}/u;
+/** Scripts written without spaces between words. */
+const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** One-letter Arabic prefixes that attach to a name: and, in, to, so, like. */
+const ARABIC_PREFIXES = new Set(['و', 'ب', 'ل', 'ف', 'ك']);
+/** A Korean particle is one or two syllables ("의", "에서"). */
+const MAX_HANGUL_PARTICLE = 2;
+
+function nameKey(name: string): string {
+  return (name.normalize('NFC').toLowerCase().match(WORD_RE) ?? []).join(' ');
+}
+
+interface NameIndex {
+  /** Names in scripts that separate words, keyed by `nameKey`. */
+  spaced: Map<string, string>;
+  /** Names in scripts written without spaces, for a substring scan. */
+  unspaced: Map<string, string>;
+  maxUnspacedLength: number;
+}
+
+let nameIndex: NameIndex | null = null;
+
+function isUsableLatinName(key: string, englishDemonyms: ReadonlySet<string>): boolean {
+  if (NON_ASCII_LETTER_RE.test(key)) return true;
+  // A name English shares ("Iran", "Canada") stays with the English resolver,
+  // and an English demonym ("Israeli" and "Somali" are Swahili country names)
+  // names no place there, so a question in English resolves as it did before.
+  if (ENGLISH_WORD_NAMES.has(key) || englishDemonyms.has(key) || resolveCountryCode(key) !== null) return false;
+  const words = key.split(' ');
+  if (words.length === 1) return key.length >= MIN_PLAIN_LATIN_LETTERS;
+  // "R U" (French for the UK) and "S U A" (Romanian for the US) are initials.
+  return words.some((word) => word.length >= 3) && key.replace(/ /g, '').length >= MIN_PLAIN_LATIN_PHRASE_LETTERS;
+}
+
+function buildIndex(): NameIndex {
+  const spaced = new Map<string, string | null>();
+  const unspaced = new Map<string, string | null>();
+  const add = (map: Map<string, string | null>, key: string, code: string) => {
+    const previous = map.get(key);
+    // A name two countries share resolves to neither.
+    map.set(key, previous === undefined || previous === code ? code : null);
+  };
+  const locales = LOCALIZED_NAMES.locales as Record<string, Record<string, string[]>>;
+  const englishDemonyms = new Set(
+    Object.keys(locales.en ?? {}).flatMap((code) => countryMentionTerms(code).demonyms.map((demonym) => demonym.toLowerCase())),
+  );
+  for (const [locale, names] of Object.entries(locales)) {
+    // English is the existing resolver's job, with its own exclusions.
+    if (locale === 'en') continue;
+    for (const [code, aliases] of Object.entries(names)) {
+      if (!/^[A-Z]{2}$/.test(code)) continue;
+      for (const alias of aliases) {
+        const key = nameKey(alias);
+        if (!key) continue;
+        if (UNSPACED_RE.test(key)) {
+          if (key.length >= 2) add(unspaced, key.replace(/ /g, ''), code);
+        } else if (/\p{Script=Latin}/u.test(key) ? isUsableLatinName(key, englishDemonyms) : key.length >= 2) {
+          add(spaced, key, code);
+        }
+      }
+    }
+  }
+  const resolved = <K>(map: Map<K, string | null>) =>
+    new Map([...map].filter((entry): entry is [K, string] => entry[1] !== null));
+  const unspacedResolved = resolved(unspaced);
+  return {
+    spaced: resolved(spaced),
+    unspaced: unspacedResolved,
+    maxUnspacedLength: Math.max(0, ...[...unspacedResolved.keys()].map((key) => key.length)),
+  };
+}
+
+function resolveArabicPhrase(phrase: string, singleWord: boolean): string | null {
+  const direct = resolveArabicCountryName(phrase);
+  if (direct || !singleWord || phrase.length < 4 || !ARABIC_PREFIXES.has(phrase[0]!)) return direct;
+  return resolveArabicCountryName(phrase.slice(1));
+}
+
+function resolveHangulWord(word: string, index: NameIndex): string | null {
+  for (let cut = 1; cut <= MAX_HANGUL_PARTICLE && word.length - cut >= 2; cut += 1) {
+    const code = index.spaced.get(word.slice(0, -cut));
+    if (code) return code;
+  }
+  return null;
+}
+
+export interface LocalizedCountries {
+  /** ISO 3166-1 alpha-2 codes, in the order the question names them. */
+  codes: string[];
+  /** The question with each localized name replaced by a space. */
+  text: string;
+}
+
+/**
+ * The countries a question names in a language other than English, and the
+ * question without those names. A question in English comes back unchanged
+ * with no codes.
+ */
+export function extractLocalizedCountries(query: string): LocalizedCountries {
+  const text = query.normalize('NFC');
+  const words = [...text.matchAll(WORD_RE)].map((match) => ({
+    word: match[0].toLowerCase(),
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  if (words.length === 0) return { codes: [], text: query };
+  nameIndex ??= buildIndex();
+  const index = nameIndex;
+
+  const codes: string[] = [];
+  const cuts: Array<[number, number]> = [];
+  const found = (code: string, start: number, end: number) => {
+    if (!codes.includes(code)) codes.push(code);
+    cuts.push([start, end]);
+  };
+
+  for (let i = 0; i < words.length;) {
+    let consumed = 0;
+    for (let n = Math.min(MAX_PHRASE_TOKENS, words.length - i); n >= 1 && consumed === 0; n -= 1) {
+      const phrase = words.slice(i, i + n).map((w) => w.word).join(' ');
+      const code = index.spaced.get(phrase)
+        ?? (ARABIC_RE.test(phrase) ? resolveArabicPhrase(phrase, n === 1) : null)
+        ?? (n === 1 && HANGUL_RE.test(phrase) ? resolveHangulWord(phrase, index) : null);
+      if (code) {
+        found(code, words[i]!.start, words[i + n - 1]!.end);
+        consumed = n;
+      }
+    }
+    if (consumed === 0) {
+      const { word, start } = words[i]!;
+      if (UNSPACED_RE.test(word)) {
+        // No spaces to split on: take the longest name at each position.
+        for (let at = 0; at < word.length;) {
+          let length = Math.min(index.maxUnspacedLength, word.length - at);
+          while (length >= 2 && !index.unspaced.has(word.slice(at, at + length))) length -= 1;
+          if (length >= 2) {
+            found(index.unspaced.get(word.slice(at, at + length))!, start + at, start + at + length);
+            at += length;
+          } else {
+            at += 1;
+          }
+        }
+      }
+      consumed = 1;
+    }
+    i += consumed;
+  }
+
+  if (cuts.length === 0) return { codes, text: query };
+  let out = '';
+  let from = 0;
+  for (const [start, end] of cuts) {
+    out += `${text.slice(from, start)} `;
+    from = end;
+  }
+  return { codes, text: out + text.slice(from) };
+}

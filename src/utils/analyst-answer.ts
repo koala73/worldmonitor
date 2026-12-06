@@ -14,7 +14,9 @@ import { postProcessAnalystHtml } from './analyst-markdown';
 import { h, trustedHtml, type TrustedHtml } from './dom-utils';
 import {
   CITATION_MARKER_RE,
+  citationSupported,
   formatCitationDate,
+  readsAsEnglish,
   type AnalystCitation,
 } from '../../shared/analyst-citations';
 
@@ -80,22 +82,57 @@ function trimTrailingBlanks(text: string): string {
   return text.slice(0, end);
 }
 
+// The elements whose text is one unit of an answer: a marker is judged
+// against the text of its own paragraph, list item, heading or table row.
+const BLOCK_TAGS = new Set(['P', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'DIV']);
+const CELL_TAGS = new Set(['TD', 'TH']);
+
+interface MarkerContext {
+  /** The marker's block, or the answer root when it has none. */
+  block: Element;
+  /** The table cell holding the text, when the block is a table row. */
+  cell: Element | null;
+}
+
+function markerContext(node: Node, root: Element): MarkerContext {
+  let cell: Element | null = null;
+  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
+    if (CELL_TAGS.has(el.tagName)) cell = el;
+    else if (BLOCK_TAGS.has(el.tagName)) return { block: el, cell: el.tagName === 'TR' ? cell : null };
+  }
+  return { block: root, cell: null };
+}
+
 /**
  * Replace `[n]` markers in rendered answer text with superscript links to
- * the matching citations. A number with no entry is dropped (never linked),
- * with the space before it, so a turn with no list shows no numbers. Only a
- * single bracketed number is a marker: `[80, 90]` and `[2024]` stay as
- * written. Text inside code is left alone. Returns the cited numbers in
- * first-use order.
+ * the matching citations. Only a single bracketed number is a marker:
+ * `[80, 90]` and `[2024]` stay as written. Text inside code is left alone.
+ * Returns the cited numbers in first-use order.
+ *
+ * A marker is dropped (never linked), with the space before it, when its
+ * number has no entry, so a turn with no list shows no numbers, and when its
+ * sentence does not report what the article's title says (#12013): on
+ * 2026-12-06 seven of fifteen suggested-prompt answers linked a fact to an
+ * article about something else. That check reads English only, so an answer
+ * in another language keeps every listed marker.
  */
 export function linkCitationMarkers(root: Element, citations: readonly AnalystCitation[]): number[] {
   const byNumber = new Map(citations.map((c) => [c.n, c]));
   const cited: number[] = [];
   const textNodes: Text[] = [];
   collectTextNodes(root, textNodes);
+  const checked = citations.length > 0 && readsAsEnglish(textNodes.map((node) => node.nodeValue ?? '').join(' '));
+  // The text of each block before the node being read, and the cell it ended in.
+  const read = new Map<Element, { text: string; cell: Element | null }>();
 
   for (const node of textNodes) {
     const value = node.nodeValue ?? '';
+    const { block, cell } = markerContext(node, root);
+    const previous = read.get(block);
+    // Cells are joined with a space, or two cells' words would run together.
+    const prefix = previous ? `${previous.text}${previous.cell !== cell ? ' ' : ''}` : '';
+    read.set(block, { text: prefix + value, cell });
+
     const re = new RegExp(CITATION_MARKER_RE.source, 'g');
     if (!re.test(value)) continue;
     re.lastIndex = 0;
@@ -104,7 +141,10 @@ export function linkCitationMarkers(root: Element, citations: readonly AnalystCi
     let last = 0;
     for (const match of value.matchAll(re)) {
       const start = match.index ?? 0;
-      const citation = byNumber.get(Number(match[1]));
+      const listed = byNumber.get(Number(match[1]));
+      const citation = listed && (!checked || citationSupported(prefix + value.slice(0, start), listed.title, block.tagName === 'TR'))
+        ? listed
+        : undefined;
       let before = value.slice(last, start);
       if (!citation) before = trimTrailingBlanks(before);
       if (before) frag.appendChild(document.createTextNode(before));

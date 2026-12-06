@@ -903,6 +903,8 @@ interface RedisHarnessOptions {
   timeoutKeys?: string[];
   /** Members of the operator revocation set (news:digest:revoked-urls:v1). */
   revokedUrls?: string[];
+  /** The revocation set read answers HTTP 500. */
+  revocationUnreadable?: boolean;
 }
 
 function withStubbedRedis(payloadByKey: Record<string, unknown>, opts: RedisHarnessOptions = {}) {
@@ -931,6 +933,7 @@ function withStubbedRedis(payloadByKey: Record<string, unknown>, opts: RedisHarn
     // Without this the pipeline call fell through to the /get/ branch, the read
     // reported unreadable, and relevantArticles fail-closed to empty.
     if (raw.includes('/pipeline')) {
+      if (opts.revocationUnreadable) return new Response('upstream error', { status: 500 });
       return new Response(JSON.stringify([{ result: opts.revokedUrls ?? [] }]), {
         status: 200, headers: { 'Content-Type': 'application/json' },
       });
@@ -2632,6 +2635,99 @@ describe('#11958 — revoked articles never reach the prompt or the citation lis
       __resetRevocationMemoForTest();
     }
   });
+
+  // #12013: the World Brief's Top Events are numbered after the articles.
+  const INSIGHTS = {
+    worldBrief: 'A drone hit a tower in Riyadh [1] and chip exports rose [2].',
+    topStories: [
+      { primaryTitle: 'Drone strike hits Riyadh tower, no injuries', primarySource: 'Al Jazeera', primaryLink: 'https://www.aljazeera.com/riyadh-tower', pubDate: '2026-07-30T10:00:00Z' },
+      { primaryTitle: 'Taiwan chip exports climb', primarySource: 'Reuters', primaryLink: 'https://www.reuters.com/world/asia/taiwan-chip-exports-1', pubDate: '2026-07-30T10:00:00Z' },
+    ],
+  };
+
+  it('numbers the World Brief\'s Top Events after the articles, and never a revoked one', async () => {
+    __resetRevocationMemoForTest();
+    const harness = withStubbedRedis(
+      { 'news:digest:v1:full:en': { categories: { world: { items: CHIP_ITEMS } } }, 'news:insights:v1': INSIGHTS },
+      { revokedUrls: ['https://www.aljazeera.com/riyadh-tower'] },
+    );
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'taiwan chip export controls');
+      assert.deepEqual(ctx.articleCitations?.map((c) => c.n), [1, 2]);
+      assert.equal(ctx.worldBrief, [
+        'A drone hit a tower in Riyadh and chip exports rose[1].',
+        'Top Events:',
+        '- Drone strike hits Riyadh tower, no injuries',
+        // The same link as matched article 1, so the same number.
+        '[1] Taiwan chip exports climb',
+      ].join('\n'));
+      assert.deepEqual(ctx.briefCitations, []);
+      assert.ok(!JSON.stringify(buildAnalystMetaEvent(ctx, 'all')).includes('riyadh-tower'), 'a revoked link never reaches the panel');
+    } finally {
+      harness.restore();
+      __resetRevocationMemoForTest();
+    }
+  });
+
+  it('numbers a Top Event when no article matched the question', async () => {
+    __resetRevocationMemoForTest();
+    const harness = withStubbedRedis({ 'news:digest:v1:full:en': { categories: { world: { items: CHIP_ITEMS } } }, 'news:insights:v1': INSIGHTS });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'wheat harvest');
+      assert.deepEqual(ctx.articleCitations, []);
+      assert.deepEqual(ctx.briefCitations?.map((c) => [c.n, c.url]), [
+        [1, 'https://www.aljazeera.com/riyadh-tower'],
+        [2, 'https://www.reuters.com/world/asia/taiwan-chip-exports-1'],
+      ]);
+      assert.deepEqual(buildAnalystMetaEvent(ctx, 'all').citations?.map((c) => c.n), [1, 2]);
+      assert.match(buildAnalystLiveContext(ctx, 'all'), /^\[1\] Drone strike hits Riyadh tower, no injuries$/m);
+    } finally {
+      harness.restore();
+      __resetRevocationMemoForTest();
+    }
+  });
+
+  it('numbers no Top Event and no live headline when the revocation set cannot be read', async () => {
+    __resetRevocationMemoForTest();
+    const harness = withStubbedRedis(
+      { 'news:digest:v1:full:en': { categories: { world: { items: CHIP_ITEMS } } }, 'news:insights:v1': INSIGHTS, 'intelligence:gdelt-intel:v1': gdeltIntelFixture() },
+      { revocationUnreadable: true },
+    );
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'taiwan chip export controls');
+      assert.deepEqual(ctx.articleCitations, []);
+      assert.deepEqual(ctx.briefCitations, []);
+      assert.deepEqual(ctx.headlineCitations, []);
+      assert.match(ctx.worldBrief, /^- Drone strike hits Riyadh tower, no injuries$/m);
+      assert.match(ctx.liveHeadlines, /^- New export controls target Taiwan chip toolmakers \(/m);
+      assert.equal(buildAnalystMetaEvent(ctx, 'all').citations, undefined);
+    } finally {
+      harness.restore();
+      __resetRevocationMemoForTest();
+    }
+  });
+
+  it('numbers the live headlines after the articles and the Top Events, and never a revoked one', async () => {
+    __resetRevocationMemoForTest();
+    const harness = withStubbedRedis(
+      { 'news:digest:v1:full:en': { categories: { world: { items: CHIP_ITEMS } } }, 'news:insights:v1': INSIGHTS, 'intelligence:gdelt-intel:v1': gdeltIntelFixture() },
+      { revokedUrls: ['https://reuters.com/story'] },
+    );
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'taiwan chip export controls');
+      assert.deepEqual(ctx.articleCitations?.map((c) => c.n), [1, 2]);
+      assert.deepEqual(ctx.briefCitations?.map((c) => c.n), [3]);
+      assert.deepEqual(ctx.headlineCitations?.map((c) => [c.n, c.url, c.source]), [[4, 'https://ft.com/story', 'ft.com']]);
+      assert.match(ctx.liveHeadlines, /^\[4\] New export controls target Taiwan chip toolmakers \(ft\.com, sanctions, /m);
+      assert.match(ctx.liveHeadlines, /^- Taiwan reports record PLA sorties near median line \(/m, 'a revoked link stays an unnumbered line');
+      assert.deepEqual(buildAnalystMetaEvent(ctx, 'all').citations?.map((c) => c.n), [1, 2, 3, 4]);
+      assert.match(buildAnalystLiveContext(ctx, 'all'), /^\[4\] New export controls target Taiwan chip toolmakers/m);
+      assert.ok(!JSON.stringify(buildAnalystMetaEvent(ctx, 'all')).includes('reuters.com/story'), 'a revoked link never reaches the panel');
+    } finally {
+      harness.restore();
+      __resetRevocationMemoForTest();
+    }
+  });
 });
 
 function citedCtx(): AnalystContext {
@@ -2645,9 +2741,10 @@ function citedCtx(): AnalystContext {
 describe('#11958 — the prompt asks for [n] citations without contradicting itself', () => {
   it('carries the cite rule when numbered articles are in context', () => {
     const prompt = buildAnalystSystemPrompt(citedCtx(), 'all');
-    assert.match(prompt, /CITATIONS: Matched News Articles lines that begin with a number in square brackets/);
-    assert.match(prompt, /end the sentence with that article's number in square brackets/);
-    assert.match(prompt, /Cite only for facts those numbered articles report, never for facts from any other section\./);
+    assert.match(prompt, /CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines that begins with a number in square brackets/);
+    assert.match(prompt, /end the sentence with its number in square brackets/);
+    assert.match(prompt, /a fact from an unnumbered line or from any other section takes no number/);
+    assert.match(prompt, /never takes the number of a headline about another/);
     assert.match(prompt, /no article titles, outlet names, URLs, markdown links, or source list/);
   });
 

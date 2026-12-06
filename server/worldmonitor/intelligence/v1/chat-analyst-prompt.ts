@@ -178,8 +178,14 @@ export interface AnalystLlmMessage {
  * panel never receives a list for articles the prompt left out.
  */
 export function analystCitations(ctx: AnalystContext, domainFocus?: string): AnalystCitation[] {
-  if (!ctx.relevantArticles || !isDomainSectionIncluded('relevantArticles', domainFocus)) return [];
-  return ctx.articleCitations ?? [];
+  const shown = (field: 'relevantArticles' | 'worldBrief' | 'liveHeadlines') => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus);
+  const articles = shown('relevantArticles') ? ctx.articleCitations ?? [] : [];
+  // A Top Event may carry the number of the article with the same link
+  // (#12013), so it is citable only when the article section is shown too.
+  const brief = shown('worldBrief') && articles.length === (ctx.articleCitations ?? []).length ? ctx.briefCitations ?? [] : [];
+  // A live headline's number is its own, whichever sections come before it.
+  const headlines = shown('liveHeadlines') ? ctx.headlineCitations ?? [] : [];
+  return [...articles, ...brief, ...headlines];
 }
 
 export interface AnalystMetaEvent {
@@ -220,11 +226,19 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   const include = (field: AnalystContextSourceField) => isDomainSectionIncluded(field, domainFocus);
 
   const contextSections: string[] = [];
+  // The sections whose lines carry citation numbers, by position.
+  const citations = analystCitations(ctx, domainFocus);
+  const cites = (group?: readonly AnalystCitation[]) => (group ?? []).some((c) => citations.includes(c));
+  const numberedSections = new Set<number>();
 
-  if (ctx.relevantArticles && include('relevantArticles'))
+  if (ctx.relevantArticles && include('relevantArticles')) {
+    numberedSections.add(contextSections.length);
     contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
-  if (ctx.worldBrief && include('worldBrief'))
+  }
+  if (ctx.worldBrief && include('worldBrief')) {
+    if (cites(ctx.briefCitations)) numberedSections.add(contextSections.length);
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
+  }
   if (ctx.riskScores && include('riskScores'))
     contextSections.push(`## ${ctx.riskScores}`);
   if (ctx.marketImplications && include('marketImplications'))
@@ -263,8 +277,10 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   }
   if (ctx.predictionMarkets && include('predictionMarkets'))
     contextSections.push(`## ${ctx.predictionMarkets}`);
-  if (ctx.liveHeadlines && include('liveHeadlines'))
+  if (ctx.liveHeadlines && include('liveHeadlines')) {
+    if (cites(ctx.headlineCitations)) numberedSections.add(contextSections.length);
     contextSections.push(`## ${ctx.liveHeadlines}`);
+  }
   if (ctx.watchedSiteImagery && include('watchedSiteImagery'))
     contextSections.push(`## ${ctx.watchedSiteImagery}`);
   if (ctx.intelHistory && include('intelHistory'))
@@ -273,13 +289,14 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     contextSections.push(`## Active Living Investigations\n${ctx.activeInvestigations}`);
 
   if (contextSections.length === 0) return NO_LIVE_CONTEXT;
-  // When the answer may cite, only the numbered article lines may carry an
-  // [n]. A feed headline elsewhere ("strike hit depot [1]") would otherwise
-  // read as a citation of article 1. The article section was neutralized
-  // field by field when it was built, so its own prefixes stay.
-  const citable = analystCitations(ctx, domainFocus).length > 0;
+  // When the answer may cite, only the numbered article, Top Event and live
+  // headline lines may carry an [n]. A feed headline elsewhere ("strike hit
+  // depot [1]") would otherwise read as a citation of article 1. The numbered
+  // sections were neutralized field by field when they were built, so their
+  // own prefixes stay.
+  const citable = citations.length > 0;
   return contextSections
-    .map((section, i) => (citable && !(i === 0 && section.startsWith(ARTICLES_HEADING))
+    .map((section, i) => (citable && !numberedSections.has(i)
       ? neutralizeCitationMarkers(section)
       : section))
     .join('\n\n')
@@ -317,7 +334,7 @@ Never speculate beyond what the data supports. Acknowledge uncertainty explicitl
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
-${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
+${citable ? 'CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines that begins with a number in square brackets, such as [1], is the headline of a citable article. When a sentence states a fact that headline reports, end the sentence with its number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite a number only for what its own headline says: a fact from an unnumbered line or from any other section takes no number, and a sentence about one event never takes the number of a headline about another. Use only numbers that appear in the context. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need ${headerLabel} headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
 ${actionsBlock}

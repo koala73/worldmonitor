@@ -37,6 +37,7 @@ import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
 import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
+import { auditCitationMarkers } from '../shared/analyst-citations';
 
 const MAX_QUERY_LEN = 500;
 const MAX_HISTORY_MESSAGES = 20;
@@ -376,10 +377,11 @@ export default async function handler(req: Request): Promise<Response> {
     // The quota wrapper stays directly on the provider stream: whether answer
     // content was served is judged on the raw bytes, with no stage in between.
     const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query, productHelp });
+    const meta = buildAnalystMetaEvent(context, domainFocus);
     const stream = withPriceGrounding(
       prependSseEvents(
         [
-          { meta: buildAnalystMetaEvent(context, domainFocus) },
+          { meta },
           ...actions.map((a) => ({ action: a })),
         ],
         llmStream,
@@ -391,6 +393,20 @@ export default async function handler(req: Request): Promise<Response> {
         void captureSilentError(new Error(`chat-analyst answer stated unsupported price(s): ${prices.join(', ')}`), {
           tags: { route: 'api/chat-analyst', step: 'price-grounding' },
           fingerprint: ['api/chat-analyst', 'price-grounding'],
+        });
+      },
+      // A marker the panel will not link (#12013): its sentence does not
+      // report what article n says, or n is not in the list. Reported so the
+      // rate is observable; the answer itself is not changed here.
+      (answer) => {
+        const audit = auditCitationMarkers(answer, meta.citations ?? []);
+        const dropped = audit.unsupported + audit.unlisted;
+        if (dropped === 0) return;
+        const summary = `${dropped} of ${audit.markers} citation marker(s) not linked (${audit.unsupported} unsupported, ${audit.unlisted} unlisted)`;
+        console.warn(`[chat-analyst] ${summary}`);
+        void captureSilentError(new Error(`chat-analyst answer: ${summary}`), {
+          tags: { route: 'api/chat-analyst', step: 'citation-grounding' },
+          fingerprint: ['api/chat-analyst', 'citation-grounding'],
         });
       },
     );

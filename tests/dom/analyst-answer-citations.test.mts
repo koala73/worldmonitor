@@ -5,7 +5,8 @@ import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
 import { ANALYST_PURIFY_CONFIG, buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { exportAnswerMarkdown } from '@/utils/analyst-export';
 import { setTrustedHtml } from '@/utils/dom-utils';
-import { CITATION_MARKER_RE, parseCitations, stripCitationMarkers, trimPartialCitationMarker } from '../../shared/analyst-citations';
+import { CITATION_MARKER_RE, auditCitationMarkers, parseCitations, stripCitationMarkers, trimPartialCitationMarker } from '../../shared/analyst-citations';
+import type { AnalystCitation } from '../../shared/analyst-citations';
 
 // #11958: the WM Analyst answer goes through marked + DOMPurify (no <a>
 // allowed), then its [n] markers are linked to the server-sent list. Nothing
@@ -74,7 +75,7 @@ describe('linkCitationMarkers', () => {
     // text, and linking that text may only produce list URLs.
     const el = document.createElement('div');
     el.append(
-      document.createTextNode('Click [1](https://evil.example/a) or [here](javascript:alert(1)). '),
+      document.createTextNode('Taiwan chip exports climb: click [1](https://evil.example/a) or [here](javascript:alert(1)). '),
       document.createTextNode('[1]: https://evil.example/def and [9](https://evil.example/9)'),
     );
     linkCitationMarkers(el, CITATIONS);
@@ -233,5 +234,109 @@ describe('buildCitationList', () => {
     const list = buildCitationList([hostile!], [1])!;
     expect(list.querySelector('img')).toBeNull();
     expect(list.querySelector('a')?.textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+// #12013: on 2026-12-06 seven of fifteen suggested-prompt answers attached an
+// article's number to a fact that article does not report. The titles and
+// sentences below are from those answers.
+describe('linkCitationMarkers drops a marker whose sentence the article does not report', () => {
+  const DOGFOOD: AnalystCitation[] = parseCitations([
+    { n: 1, title: 'Update 378 – IAEA Director General Statement on Situation in Ukraine', url: 'https://www.iaea.org/update-378' },
+    { n: 2, title: "Israeli military kills chief of Hamas' armed wing in Gaza strike - Reuters", url: 'https://www.reuters.com/hamas-chief' },
+    { n: 3, title: 'Gold Rate Today in Bokaro, 06 Dec 2026 - Live 18K, 22K & 24K Gold Prices - Kotak Neo', url: 'https://www.kotakneo.com/gold-bokaro' },
+    { n: 4, title: 'CIA chief warns Iran of oil revenue collapse, says Putin may delay Ukraine peace talks until spring - Anadolu Ajansı', url: 'https://www.aa.com.tr/cia-iran' },
+  ]);
+
+  function renderWith(markdown: string, citations: readonly AnalystCitation[] = DOGFOOD): { el: HTMLElement; cited: number[] } {
+    const el = document.createElement('div');
+    setTrustedHtml(el, renderAnalystMarkdown(markdown));
+    return { el, cited: linkCitationMarkers(el, citations) };
+  }
+
+  it('links the sentence the article reports and drops the two it does not', () => {
+    const { el, cited } = renderWith([
+      "A drone strike hit Riyadh's Faisaliah Tower, though no injuries were reported.[1]",
+      "Israeli forces killed the chief of Hamas' armed wing in a Gaza strike.[2]",
+      "Russian airstrikes in Ukraine's Zaporizhzhia wounded at least 24 people.[3]",
+    ].join(' '));
+    expect(cited).toEqual([2]);
+    expect(hrefs(el)).toEqual(['https://www.reuters.com/hamas-chief']);
+    expect(el.textContent).toContain('no injuries were reported. Israeli forces');
+    expect(el.textContent).toContain('wounded at least 24 people.');
+    expect(el.textContent).not.toMatch(/\[\d\]/);
+  });
+
+  it('judges a marker on its own sentence, read across inline formatting', () => {
+    const { cited } = renderWith(
+      "Israeli forces killed the chief of **Hamas'** armed wing in a *Gaza* strike.[2] The S&P 500 fell 1.47% on the day.[2]",
+    );
+    expect(cited).toEqual([2]);
+    const { el } = renderWith("The **CIA** chief warned *Iran* that its oil revenue could collapse.[4] Brent is trading at $91.63.[4]");
+    expect(hrefs(el)).toEqual(['https://www.aa.com.tr/cia-iran']);
+  });
+
+  it('does not count a heading that shares the paragraph with the sentence', () => {
+    // A heading and the line under it are one <p>; "situation" is all the IAEA title shares.
+    const filler = 'The picture is mixed and the risks are rising across the region.';
+    for (const markdown of [
+      `**SITUATION**\nUkraine struck a Russian oil depot overnight.[1] ${filler}`,
+      `**SITUATION:** Ukraine struck a Russian oil depot overnight.[1] ${filler}`,
+      `- **Situation in Ukraine**\n  Kyiv struck a Russian oil depot overnight.[1] ${filler}`,
+    ]) {
+      expect(renderWith(markdown).cited, markdown).toEqual([]);
+      expect(auditCitationMarkers(markdown, DOGFOOD), markdown).toEqual({ markers: 1, unsupported: 1, unlisted: 0 });
+    }
+  });
+
+  it('judges a list item and a paragraph separately', () => {
+    const { el } = renderWith([
+      "Israeli forces killed the chief of Hamas' armed wing in Gaza.",
+      '',
+      '- The strike on the tower in Riyadh caused no injuries [2]',
+      "- The killing of the Hamas chief in Gaza raises the risk of retaliation [2]",
+    ].join('\n'));
+    const items = Array.from(el.querySelectorAll('li'));
+    expect(items[0]?.querySelector('a')).toBeNull();
+    expect(items[1]?.querySelector('a')?.getAttribute('href')).toBe('https://www.reuters.com/hamas-chief');
+  });
+
+  it('keeps a table row that names the article\'s subject and drops one that does not', () => {
+    const { el } = renderWith([
+      'The table below ranks the countries with the highest risk.',
+      '',
+      '| Country | Score | Coverage |',
+      '| --- | --- | --- |',
+      '| Iran | 72.0 | Yes [4] |',
+      '| Japan | 31.0 | Yes [4] |',
+    ].join('\n'));
+    const rows = Array.from(el.querySelectorAll('tbody tr'));
+    expect(rows[0]?.querySelector('a')?.getAttribute('href')).toBe('https://www.aa.com.tr/cia-iran');
+    expect(rows[1]?.querySelector('a')).toBeNull();
+    expect(rows[1]?.textContent).not.toContain('[4]');
+  });
+
+  it('lists only the articles whose markers were linked', () => {
+    const { cited } = renderWith(
+      "A drone strike hit Riyadh's Faisaliah Tower, with no injuries reported.[1] Israeli forces killed the chief of Hamas' armed wing in Gaza.[2]",
+    );
+    const list = buildCitationList(DOGFOOD, cited);
+    expect(Array.from(list?.querySelectorAll('.chat-citation-num') ?? []).map((n) => n.textContent)).toEqual(['2']);
+  });
+
+  it('keeps every listed marker in an answer that is not in English', () => {
+    const french = parseCitations([{ n: 1, title: 'Hezbollah fires rockets at northern Israel after Beirut strike', url: 'https://www.reuters.com/beirut' }]);
+    const { cited } = renderWith("Le Hezbollah a tiré des roquettes sur le nord d'Israël après une frappe sur Beyrouth.[1]", french);
+    expect(cited).toEqual([1]);
+    const arabic = renderWith('أطلق حزب الله صواريخ على شمال إسرائيل بعد غارة على بيروت.[1]', french);
+    expect(arabic.cited).toEqual([1]);
+  });
+
+  it('the exported answer drops the same markers', () => {
+    const answer = "A drone strike hit Riyadh's Faisaliah Tower, with no injuries reported.[1] Israeli forces killed the chief of Hamas' armed wing in Gaza.[2]";
+    const { markdown, cited } = exportAnswerMarkdown(answer, DOGFOOD);
+    expect(cited).toEqual([2]);
+    expect(markdown).toContain('in Gaza.\\[2\\]');
+    expect(markdown).not.toContain('1\\]');
   });
 });
