@@ -21,6 +21,58 @@ import { chokepointStatusViewModel } from './crawlable-live-tools.mjs';
 export const CHOKEPOINT_HUB_LIVE_SLUG = 'chokepoint-hub';
 export const CHOKEPOINT_HUB_SOURCE_SLUG = 'chokepoint-hub-source';
 
+const HUB_HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceExactlyOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Page title and description/lede for `/chokepoints/`. The built fallback
+ * labels itself as a dated weekly snapshot; live wording applies only after
+ * the request-time middleware swap succeeds.
+ */
+export function chokepointHubHead({ count, live = false, capturedAt = '' }) {
+  if (live) {
+    return {
+      title: 'Maritime Chokepoints: Live Shipping Status | World Monitor',
+      description: `Live status of the ${count} maritime chokepoints, from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores, AIS congestion and last-update times.`,
+    };
+  }
+  return {
+    title: `Maritime Chokepoints (${capturedAt}) | World Monitor`,
+    description: `Weekly snapshot of the ${count} maritime chokepoints (${capturedAt}), from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores and AIS congestion.`,
+  };
+}
+
+/**
+ * Rewrites the `<title>`, meta/OG/Twitter tags, and `<p class="lede">` of the
+ * built `/chokepoints/` page. All or nothing: returns null if any tag is
+ * missing or repeated.
+ */
+export function replaceChokepointHubHead(html, { title, description }) {
+  let next = replaceExactlyOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`);
+  for (const [attribute, key, field] of HUB_HEAD_META_TAGS) {
+    if (next === null) return null;
+    const value = field === 'title' ? title : description;
+    next = replaceExactlyOnce(
+      next,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  if (next === null) return null;
+  return replaceExactlyOnce(next, /<p class="lede">[^<]*<\/p>/, `<p class="lede">${escapeHtml(description)}</p>`);
+}
+
 // The four terms of the published disruption score, in formula order, named
 // once so no surface has to restate them. Every label must say enough for a
 // reader to map it onto a metric we publish: an anomaly bonus named without its
@@ -229,7 +281,7 @@ export function chokepointHubStatics(html, idForName) {
  * All or nothing: returns null unless exactly one of each node is found and
  * every ItemList entry matches a row.
  */
-export function replaceChokepointHubLd(html, rows, faqs) {
+export function replaceChokepointHubLd(html, rows, faqs, { description } = {}) {
   const bySlug = new Map(rows.map((row) => [row.chokepoint.slug, row]));
   const updatedAt = latestAsOf(rows);
   let collectionPages = 0;
@@ -249,6 +301,7 @@ export function replaceChokepointHubLd(html, rows, faqs) {
       collectionPages += 1;
       updated = {
         ...node,
+        ...(description ? { description } : {}),
         dateModified: updatedAt,
         mainEntity: { '@id': String(node['@id']).replace(/#webpage$/, '#status-list') },
       };

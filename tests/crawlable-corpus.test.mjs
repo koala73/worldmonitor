@@ -4510,6 +4510,13 @@ describe('crawlable corpus generator', () => {
       const chokepointCatalog = chokepointsLd.find((entry) => entry['@type'] === 'DataCatalog');
       assert.ok(chokepointDataset && chokepointItemList && chokepointFaq && chokepointCatalog);
       assertDefaultSpeakable(chokepointCollection, 'chokepoints hub CollectionPage');
+      assert.doesNotMatch(chokepointsDocument.title, /\blive\b/i, 'built chokepoint hub title must not claim live status');
+      assert.ok(chokepointsDocument.title.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub title must state its capture date');
+      const chokepointLede = chokepointsDocument.querySelector('.lede')?.textContent ?? '';
+      assert.doesNotMatch(chokepointLede, /\blive\b/i, 'built chokepoint hub lede must not claim live status');
+      assert.ok(chokepointLede.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub lede must state its capture date');
+      assert.doesNotMatch(chokepointCollection.description, /\blive\b/i, 'built chokepoint hub CollectionPage description must not claim live status');
+      assert.ok(chokepointCollection.description.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub CollectionPage description must state its capture date');
       assert.deepEqual(chokepointCollection.mainEntity, {
         '@id': 'https://www.worldmonitor.app/chokepoints/#status-dataset',
       });

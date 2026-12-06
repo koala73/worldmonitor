@@ -148,6 +148,7 @@ import {
 } from './chokepoint-page-content.mjs';
 import {
   chokepointHubFaqs,
+  chokepointHubHead,
   chokepointHubItemProperties,
   chokepointHubRow,
   renderChokepointHubLiveSection,
@@ -4500,7 +4501,7 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
 
 function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, baseUrl, lastmod, snapshotPath }) {
   const path = '/chokepoints/';
-  const description = `Live status of the ${chokepoints.length} maritime chokepoints, from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores, AIS congestion and last-update times.`;
+  const { title, description } = chokepointHubHead({ count: chokepoints.length, capturedAt: livePulse.capturedAt });
   const updatedAt = chokepointHubRows
     .map((row) => row.asOf)
     .sort((left, right) => Date.parse(left) - Date.parse(right))
@@ -4574,7 +4575,7 @@ ${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTR
   return pageDocument({
     baseUrl,
     path,
-    title: 'Maritime Chokepoints: Live Shipping Status | World Monitor',
+    title,
     description,
     lastmod,
     jsonLd: [
