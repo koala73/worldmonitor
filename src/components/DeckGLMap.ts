@@ -73,10 +73,12 @@ import type { CanadaRoadRecord } from '@/services/canada-roads';
 import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { installLongPressContextMenu } from '@/utils/long-press';
 import { sharedPathCoverCounts } from '@/utils/shared-path-cover';
 import { TIME_RANGE_MS, parseTimestamp, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import {
   derivePipelinePublicBadge,
   type PipelineEvidenceInput,
@@ -320,6 +322,21 @@ const FOCUS_OUTLINE_STYLE = {
   chosen: { width: 2, opacity: 0.95, fillOpacity: 0.06 },
   neighbour: { width: 1, opacity: 0.45 },
 } as const;
+// A right-click, or a Control-click on macOS, is the context menu's gesture;
+// deck.gl still reports it as a click.
+function isContextMenuClick(event: object): boolean {
+  if ('rightButton' in event && event.rightButton === true) return true;
+  const src = 'srcEvent' in event ? event.srcEvent : null;
+  return typeof src === 'object' && src !== null && 'ctrlKey' in src && src.ctrlKey === true
+    && /Mac/.test(navigator.userAgent);
+}
+
+// deck.gl offers a click to the picked layer before the overlay, so a layer that
+// consumes it would select its marker and steal the context menu's focus.
+function ignoringContextMenuClick<T>(handler: (info: PickingInfo<T>) => boolean): (info: PickingInfo<T>, event: object) => boolean {
+  return (info, event) => !isContextMenuClick(event) && handler(info);
+}
+
 function focusCodeFilter(codes: readonly string[]): maplibregl.FilterSpecification {
   return ['in', ['get', 'ISO3166-1-Alpha-2'], ['literal', [...codes]]] as maplibregl.FilterSpecification;
 }
@@ -1592,7 +1609,9 @@ export class DeckGLMap {
       animationFrameProvider: this.deckFrameProvider,
       layers: this.buildLayers(true),
       getTooltip: (info: PickingInfo) => this.getCategorizedTooltip(info),
-      onClick: (info: PickingInfo) => this.handleClick(info),
+      onClick: (info: PickingInfo, event: object) => {
+        if (!isContextMenuClick(event)) this.handleClick(info);
+      },
       pickingRadius: 10,
       useDevicePixels: window.devicePixelRatio > 2 ? 2 : true,
       onError: (error: Error) => {
@@ -2486,11 +2505,11 @@ export class DeckGLMap {
         getFillColor: [251, 191, 36], getLineColor: [17, 24, 39],
         getRadius: 7, radiusUnits: 'pixels', stroked: true, lineWidthMinPixels: 1,
         pickable: true,
-        onClick: info => {
+        onClick: ignoringContextMenuClick(info => {
           if (!info.object) return false;
           this.container.dispatchEvent(new CustomEvent('aircraft-emergency-select', { detail: info.object.address }));
           return true;
-        },
+        }),
       }));
     }
 
@@ -2673,7 +2692,7 @@ export class DeckGLMap {
         pickable: true,
         // Consume the pick (return true) so MapLibreOverlay onClick → handleClick
         // does not double-fire. Cluster vs leaf is routed in handleWebcamLayerClick.
-        onClick: (info) => this.handleWebcamLayerClick(info),
+        onClick: ignoringContextMenuClick(info => this.handleWebcamLayerClick(info)),
       }));
     }
 
@@ -2979,7 +2998,7 @@ export class DeckGLMap {
         getColor: highlightSignature,
         getWidth: highlightSignature,
       },
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyPipeline | undefined;
         if (!obj?.id) return false;
         // Emit an event; PipelineStatusPanel listens and opens its drawer.
@@ -2993,7 +3012,7 @@ export class DeckGLMap {
           // Non-browser / tauri edge cases — silent no-op.
         }
         return true;
-      },
+      }),
     });
 
     // Intentionally NOT caching this layer: the underlying registries can
@@ -3105,7 +3124,7 @@ export class DeckGLMap {
       radiusMinPixels: 5,
       radiusMaxPixels: 28,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyStorageDot | undefined;
         if (!obj?.id) return false;
         let claimed = false;
@@ -3136,7 +3155,7 @@ export class DeckGLMap {
           });
         }
         return true;
-      },
+      }),
     });
   }
 
@@ -3224,7 +3243,7 @@ export class DeckGLMap {
       radiusMinPixels: 7,
       radiusMaxPixels: 24,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as ShortagePin | undefined;
         if (!obj?.id) return false;
         try {
@@ -3235,7 +3254,7 @@ export class DeckGLMap {
           // Silent no-op on non-browser runtimes.
         }
         return true;
-      },
+      }),
     });
   }
 
@@ -4039,7 +4058,7 @@ export class DeckGLMap {
   private createOutagesLayer(outages: InternetOutage[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'outages-layer',
-      data: outages,
+      data: outages.filter(o => hasPlottableCoords(o.lat, o.lon)),
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 20000,
       getFillColor: COLORS.outage,
@@ -4052,7 +4071,7 @@ export class DeckGLMap {
   private createTrafficAnomaliesLayer(anomalies: ProtoTrafficAnomaly[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'traffic-anomalies-layer',
-      data: anomalies.filter(a => a.latitude !== 0 || a.longitude !== 0),
+      data: anomalies.filter(a => hasPlottableCoords(a.latitude, a.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: 30000,
       getFillColor: COLORS.trafficAnomaly,
@@ -4065,7 +4084,7 @@ export class DeckGLMap {
   private createDdosLocationsLayer(hits: DdosLocationHit[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'ddos-locations-layer',
-      data: hits.filter(h => h.latitude !== 0 || h.longitude !== 0),
+      data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
       getFillColor: COLORS.ddosHit,
@@ -4078,8 +4097,8 @@ export class DeckGLMap {
   private createCyberThreatsLayer(threats: CyberThreat[]): ScatterplotLayer<CyberThreat> {
     return new ScatterplotLayer<CyberThreat>({
       id: 'cyber-threats-layer',
-      data: threats,
-      getPosition: (d) => [d.lon, d.lat],
+      data: threats.filter(t => hasPlottableCoords(t.lat, t.lon)),
+      getPosition: (d) => [d.lon!, d.lat!],
       getRadius: (d) => {
         switch (d.severity) {
           case 'critical': return 22000;
@@ -8233,8 +8252,10 @@ export class DeckGLMap {
     this.render();
   }
 
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>, feedCap: LayerFeedCap | null = null): void {
     this.firmsFireData = fires;
+    const toggles = this.container.querySelector<HTMLElement>('.deckgl-layer-toggles');
+    if (toggles) renderLayerTruncationBadges(toggles, {}, 'pan', feedCap ? { fires: feedCap } : {});
     this.render();
   }
 

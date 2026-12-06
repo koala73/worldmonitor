@@ -204,12 +204,12 @@ Claude、Cursor 与 VS Code 可一键连接：[MCP 快速入门](/zh/mcp-quickst
 
 ### Claude（桌面应用、claude.ai、移动端）
 
-通过 **Customize → Connectors → + Add → Add custom connector** 添加（旧版布局；在 Claude 新版布局中，侧边栏的 **Customize** 改名为 **Plugins**，连接器都列在这一页面中）：
+在 Claude 新版布局中，侧边栏的 **Customize** 改名为 **Plugins**，连接器都列在该页面中；Anthropic 尚未公布在该页面添加自定义连接器的步骤。在旧版布局中，通过 **Customize → Connectors → + Add → Add custom connector** 添加：
 
 - 名称：`WorldMonitor`
 - URL：`https://worldmonitor.app/mcp`
 
-保留自动检测到的登录设置并点击 **Add**，然后登录。连接器属于你的 Claude 账户，因此 Claude 网页版、Claude Desktop 与移动应用共用同一个连接器。在 Team 与 Enterprise 上，需先由所有者在 **Organization settings → Connectors** 中添加；World Monitor 企业账户管理员还可启用 [Enterprise Managed Auth（从 Claude 登录）](/zh/enterprise-managed-auth)，让 Claude 为有效席位成员自动登录而无需单独登录。Claude Desktop 的 `claude_desktop_config.json` 只启动本地（stdio）服务器，在其中写入远程 `url` 条目并不是受支持的连接方式；请使用连接器，或下文的 `mcp-remote` 桥接。
+保留自动检测到的登录设置并点击 **Add**，然后登录。连接器属于你的 Claude 账户，因此 Claude 网页版、Claude Desktop 与移动应用共用同一个连接器。在 Team 与 Enterprise 上，需先由所有者添加（旧版布局中在 **Organization settings → Connectors** 中添加；新版布局中在 Organization settings 的 **Plugins** 分组下的 **Connectors** 页面中添加）；World Monitor 企业账户管理员还可启用 [Enterprise Managed Auth（从 Claude 登录）](/zh/enterprise-managed-auth)，让 Claude 为有效席位成员自动登录而无需单独登录。Claude Desktop 的 `claude_desktop_config.json` 只启动本地（stdio）服务器，在其中写入远程 `url` 条目并不是受支持的连接方式；请使用连接器，或下文的 `mcp-remote` 桥接。
 
 ### `mcp-remote` 桥接（仅支持 stdio 的客户端）
 

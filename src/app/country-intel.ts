@@ -8,6 +8,7 @@ import { hasTemporalBaselineSnapshot } from '@/services/temporal-baseline';
 import { isBriefAviationDisruption } from '@/services/country-aviation-context';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { withTimeout } from '@/utils/with-timeout';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import type { AppContext, AppModule, CountryBriefSignals } from '@/app/app-context';
 import type { CountrySignalCounts } from '@/types';
 import { getSignalAggregator } from '@/app/lazy-services';
@@ -24,6 +25,7 @@ import { reverseGeocode } from '@/utils/reverse-geocode';
 import { yieldToMain } from '@/utils/after-paint';
 import { effectivePubDateMs } from '@/services/feed-date';
 import type { CountryCoverageEvent } from '@/services/country-coverage';
+import { resolveCountryCode } from '../../shared/country-code-resolve';
 import { reconcileCountryTimelineIncidents } from '../../shared/country-timeline-events';
 import { loadHostCountryMilitaryActivity } from '@/services/country-military-activity';
 import type { QualifiedCountrySignals } from '../../shared/country-signal-observations';
@@ -453,6 +455,7 @@ export class CountryIntelManager implements AppModule {
       if (ORBITAL_WATCH_ENABLED) items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
+          this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
             openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
         },
@@ -493,6 +496,11 @@ export class CountryIntelManager implements AppModule {
    * The locate menu. The point is the user's own position cut to the share grid, so
    * the country comes from the local outlines only, never the reverse-geocode API.
    */
+  // The satellite sheet docks where the brief does and both close on Escape, so only one stays open.
+  private closeBriefForSatelliteSheet(): void {
+    if (this.ctx.countryBriefPage?.isVisible()) this.ctx.countryBriefPage.hide();
+  }
+
   private async locatedActions(point: { lat: number; lon: number }): Promise<MapContextMenuItem[]> {
     const items: MapContextMenuItem[] = [];
     // A failed outline load must read as "location unavailable", not as "no country here".
@@ -510,6 +518,7 @@ export class CountryIntelManager implements AppModule {
     if (ORBITAL_WATCH_ENABLED) items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
+        this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
           openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
       },
@@ -1479,9 +1488,15 @@ export class CountryIntelManager implements AppModule {
 
     let outages = 0;
     if (this.ctx.intelligenceCache.outages) {
-      outages = this.ctx.intelligenceCache.outages.filter((o) =>
-        o.country?.toLowerCase() === countryLower || (hasGeoShape && this.isInCountry(o.lat, o.lon, code))
-      ).length;
+      outages = this.ctx.intelligenceCache.outages.filter((o) => {
+        const outageCountry = o.country?.trim();
+        if (outageCountry) {
+          if (outageCountry.toLowerCase() === countryLower) return true;
+          const outageCode = resolveCountryCode(outageCountry);
+          if (outageCode) return outageCode === code;
+        }
+        return hasGeoShape && hasPlottableCoords(o.lat, o.lon) && this.isInCountry(o.lat, o.lon, code);
+      }).length;
     }
 
     let earthquakes = 0;
@@ -1523,7 +1538,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.cyberThreatsCache) {
       cyberThreats = this.ctx.cyberThreatsCache.filter((threat) => {
         if (threat.country && threat.country.length === 2) return threat.country.toUpperCase() === code;
-        return hasGeoShape && this.isInCountry(threat.lat, threat.lon, code);
+        return hasGeoShape && hasPlottableCoords(threat.lat, threat.lon) && this.isInCountry(threat.lat!, threat.lon!, code);
       }).length;
     }
 

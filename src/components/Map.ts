@@ -10,6 +10,7 @@ import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTr
 import { reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import * as topojson from 'topojson-client';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
@@ -76,7 +77,7 @@ import type { CountryClickPayload } from './DeckGLMap';
 import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import { isLowEndDevice } from '@/utils/device-tier';
 import {
   overlayMarkerPosition,
@@ -364,6 +365,7 @@ export class MapComponent {
   // clear timers that would otherwise fire against a torn-down instance.
   private readonly activeFlashes = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   private overlayMarkerTruncation: Record<string, GlobeLayerTruncation> = {};
+  private layerFeedCaps: Record<string, LayerFeedCap> = {};
   // Truncated layer keys with no toggle row to disclose them on; see
   // updateLayerTruncationLabels().
   private overlayUndisclosedTruncation: string[] = [];
@@ -750,7 +752,7 @@ export class MapComponent {
       // already restricted to renderers: ['deck'] in LAYER_REGISTRY, which keeps
       // them out of the globe picker too.
       'ais', 'flights', 'aircraftEmergencies', 'gpsJamming',
-      'natural', 'weather', 'reservoirLevels',            // natural
+      'natural', 'fires', 'weather', 'reservoirLevels',   // natural; fires keeps a row to disclose its feed cap
       'economic',                                         // economic
       'waterways', 'displacement',
       'ciiChoropleth',                                    // Candidate only; SVG capability filter below omits it.
@@ -758,7 +760,7 @@ export class MapComponent {
     const techLayers: (keyof MapLayers)[] = [
       'cables', 'datacenters', 'outages',                // tech infrastructure
       'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', 'aiLabs', // tech ecosystem
-      'natural', 'weather',                               // natural events
+      'natural', 'fires', 'weather',                      // natural events
       'economic',                                         // economic/geographic
     ];
     const financeLayers: (keyof MapLayers)[] = [
@@ -2222,7 +2224,10 @@ export class MapComponent {
       radiationObservations: layers.radiationWatch
         ? this.filterByTime(this.radiationObservations, (observation) => observation.observedAt)
         : [],
-      outages: layers.outages ? this.filterByTime(this.outages, (outage) => outage.pubDate) : [],
+      outages: layers.outages
+        ? this.filterByTime(this.outages, (outage) => outage.pubDate)
+          .filter((outage) => hasPlottableCoords(outage.lat, outage.lon))
+        : [],
       cableAdvisories: layers.cables ? this.filterByTime(this.cableAdvisories, (advisory) => advisory.reported) : [],
       flightDelays: layers.flights ? this.filterByTime(this.flightDelays, (delay) => delay.updatedAt) : [],
       militaryFlights: layers.military ? this.filterByTime(this.militaryFlights, (flight) => flight.lastSeen) : [],
@@ -2507,7 +2512,7 @@ export class MapComponent {
    * writes would restyle the toggle rows each time (#5080).
    *
    * A layer the budget trimmed that has no toggle row in this variant's picker
-   * (`fires` outside the energy/commodity variants, `webcams`, `radiationWatch`,
+   * (`fires` in the finance/happy variants, `webcams`, `radiationWatch`,
    * `spaceports`) has nowhere to show a badge. Those stay budgeted — an
    * unbounded feed is what #7112 is about, and `toMapFires` caps nothing — but
    * the cut is recorded on `overlayUndisclosedTruncation` and surfaced through
@@ -2531,21 +2536,21 @@ export class MapComponent {
       // Recomputed on every pass rather than latched: the key latch below only
       // advances when badges were actually written, so a map that never has a
       // rail would otherwise keep a stale set once truncation changed or cleared.
-      this.overlayUndisclosedTruncation = Object.keys(this.overlayMarkerTruncation);
+      this.overlayUndisclosedTruncation = [...new Set([...Object.keys(this.overlayMarkerTruncation), ...Object.keys(this.layerFeedCaps)])];
       this.renderCompactTruncationSummary();
       return;
     }
 
-    const key = Object.entries(this.overlayMarkerTruncation)
-      .map(([layer, counts]) => `${layer}:${counts.shown}/${counts.total}`)
-      .sort()
-      .join(',');
+    const key = [
+      ...Object.entries(this.overlayMarkerTruncation).map(([layer, counts]) => `${layer}:${counts.shown}/${counts.total}`),
+      ...Object.entries(this.layerFeedCaps).map(([layer, cap]) => `feed:${layer}:${cap.sent}/${cap.total}`),
+    ].sort().join(',');
     // Same key means the same truncation, so the badges and the undisclosed set
     // are both already correct. Latching only after the write above is what lets
     // a render that ran before the rail existed be redone once it appears.
     if (key === this.lastTruncationLabelKey) return;
     this.lastTruncationLabelKey = key;
-    const { undisclosed } = renderLayerTruncationBadges(root, this.overlayMarkerTruncation, 'pan');
+    const { undisclosed } = renderLayerTruncationBadges(root, this.overlayMarkerTruncation, 'pan', this.layerFeedCaps);
     this.overlayUndisclosedTruncation = undisclosed;
     this.renderCompactTruncationSummary(this.overlayMarkerTruncation.news ? [this.overlayMarkerTruncation.news] : []);
   }
@@ -5932,9 +5937,11 @@ export class MapComponent {
     this.render();
   }
 
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>, feedCap: LayerFeedCap | null = null): void {
     this.firmsFireData = fires;
+    this.layerFeedCaps = feedCap ? { fires: feedCap } : {};
     this.render();
+    this.updateLayerTruncationLabels();
   }
 
   public setWebcams(markers: Array<WebcamEntry | WebcamCluster>): void {

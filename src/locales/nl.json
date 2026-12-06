@@ -5655,7 +5655,8 @@
       "agoHours": "{{count}} u geleden",
       "agoDays": "{{count}} d geleden",
       "clear": "Helder",
-      "clouded": "Bewolking {{pct}}%",
+      "cloudAtPoint": "Bewolking op punt",
+      "sceneCloud": "Scène voor {{pct}}% bewolkt",
       "tabImage": "Scène",
       "tabChange": "Vergelijken",
       "metaAcquired": "Opgenomen",
@@ -5887,7 +5888,7 @@
       "clouded": "Bewolking op punt · {{pct}}%",
       "cloudShadow": "Schaduw op punt",
       "spotNotChecked": "Puntbewolking onbekend",
-      "sceneCloud": "Scène {{pct}}% bewolkt · punt onbekend",
+      "sceneCloud": "Scène voor {{pct}}% bewolkt · punt onbekend",
       "radar": "Radar · niet beïnvloed door bewolking"
     },
     "tile": {

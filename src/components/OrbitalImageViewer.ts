@@ -8,7 +8,6 @@ import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { describePointCondition, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
 import {
-  CLEAR_LOOK_CLOUD_PCT,
   defaultCompareScene,
   isClearScene,
   HISTORY_ARCHIVE,
@@ -88,6 +87,7 @@ export function sceneFromAcquisition(acquisition: MatchedAcquisition): ViewerSce
     imageUrl,
     cloudCoverPct: acquisition.cloudCoverPct,
     cloudApplies: acquisition.profileId !== 'sentinel-1',
+    condition: acquisition.condition,
     credit: acquisition.profileId === 'landsat' ? IMAGE_CREDIT.usgs : IMAGE_CREDIT.copernicus(new Date(acquisition.startMs).getUTCFullYear()),
     conditionText: describePointCondition(acquisition),
     grid: imageUrl ? imageGrid(imageUrl) : 'unreferenced',
@@ -108,6 +108,7 @@ export function scenesFromMosaic(mosaic: DailyMosaicRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -133,6 +134,7 @@ export function scenesFromFrame(frame: GeostationaryRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: eumetsat ? IMAGE_CREDIT.eumetsat : IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -152,13 +154,17 @@ type HistoryState =
 
 type ViewerMode = 'image' | 'change';
 
-/** One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare. */
+/**
+ * One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare.
+ * The first copy wins, except that a later copy's reading at the point replaces one the first could not make.
+ */
 function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerScene[] {
   const merged: ViewerScene[] = [];
   for (const scene of sources.flat()) {
     if (scene.collection !== collection || !scene.imageUrl || scene.grid !== 'north-up') continue;
-    if (merged.some((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000))) continue;
-    merged.push(scene);
+    const index = merged.findIndex((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000));
+    if (index < 0) merged.push(scene);
+    else if (merged[index]!.condition === 'unknown' && scene.condition !== 'unknown') merged[index] = { ...merged[index]!, condition: scene.condition, conditionText: scene.conditionText };
   }
   return merged.sort((a, b) => b.timeMs - a.timeMs);
 }
@@ -178,6 +184,15 @@ const clock = (ms: number) => {
   return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
 };
 
+function compareDateLabel(scene: ViewerScene, siblings: readonly ViewerScene[]): string {
+  const day = chipDate(scene.timeMs);
+  const sameDay = siblings.filter((other) => chipDate(other.timeMs) === day);
+  if (sameDay.length <= 1) return day;
+  const time = clock(scene.timeMs);
+  const sameMinute = sameDay.filter((other) => clock(other.timeMs) === time);
+  return sameMinute.length > 1 ? `${day} · ${time} · ${scene.name}` : `${day} · ${time}`;
+}
+
 function ago(ms: number, nowMs: number): string {
   const hours = Math.max(0, (nowMs - ms) / 3_600_000);
   if (hours < 1) return t('orbitalWatch.viewer.agoNow');
@@ -187,8 +202,12 @@ function ago(ms: number, nowMs: number): string {
 
 function cloudWord(scene: ViewerScene): string | null {
   if (!scene.cloudApplies) return null;
-  if (scene.cloudCoverPct === null) return null;
-  return scene.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT ? t('orbitalWatch.viewer.clear') : t('orbitalWatch.viewer.clouded', { pct: Math.round(scene.cloudCoverPct) });
+  switch (scene.condition) {
+    case 'clear': return t('orbitalWatch.viewer.clear');
+    case 'cloud': return t('orbitalWatch.viewer.cloudAtPoint');
+    case 'cloud-shadow': return t('orbitalWatch.caption.cloudShadow');
+    default: return scene.cloudCoverPct === null ? null : t('orbitalWatch.viewer.sceneCloud', { pct: Math.round(scene.cloudCoverPct) });
+  }
 }
 
 /** Paints from the loaded copy: an archive image URL carries the point, and DebugBear reports the largest painted image's URL. */
@@ -224,7 +243,11 @@ export class OrbitalImageViewer {
   private readonly pendingUrls = new Set<string>();
   private readonly deps: Required<ViewerDependencies>;
 
-  constructor(private readonly subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+  private readonly subject: ImageViewerSubject;
+
+  constructor(subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+    // A copy, since a point reading the history recovers replaces the selected scene.
+    this.subject = { ...subject };
     this.deps = {
       searchHistory: deps.searchHistory ?? searchSceneHistory,
       loadImage: deps.loadImage ?? loadLookupImage,
@@ -296,6 +319,9 @@ export class OrbitalImageViewer {
     } else {
       this.history = { kind: 'answered' };
       this.scenes = mergeScenes(this.subject.selected.collection, this.scenes, result.scenes.map(sceneFromAcquisition));
+      // The history may have read the point for the open scene when the lookup could not.
+      const selected = this.scenes.find((scene) => scene.key === this.subject.selected.key);
+      if (selected) this.subject.selected = selected;
     }
     this.render();
   }
@@ -443,6 +469,7 @@ export class OrbitalImageViewer {
           failure ? this.retryHistoryButton() : null));
     }
     const [before, after] = other.timeMs < selected.timeMs ? [other, selected] : [selected, other];
+    const visibleScenes = [selected, ...others];
     const pair = [before.imageUrl!, after.imageUrl!];
     const loaded = this.ensureLoaded(pair);
     if (loaded < pair.length) {
@@ -454,8 +481,8 @@ export class OrbitalImageViewer {
         sceneImage(before, 'oiv-image oiv-before', this.painted.get(pair[0]!)!),
         sceneImage(after, 'oiv-image oiv-after', this.painted.get(pair[1]!)!),
         reticle(),
-        h('span', { className: 'oiv-chip oiv-chip-before' }, chipDate(before.timeMs)),
-        h('span', { className: 'oiv-chip oiv-chip-after' }, chipDate(after.timeMs))),
+        h('span', { className: 'oiv-chip oiv-chip-before' }, compareDateLabel(before, visibleScenes)),
+        h('span', { className: 'oiv-chip oiv-chip-after' }, compareDateLabel(after, visibleScenes))),
       this.subject.eventMs === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.eventMark),
       h('input', { type: 'range', min: '0', max: '100', value: String(this.dividerPct), className: 'oiv-divider', 'aria-label': t('orbitalWatch.viewer.divider'), dataset: { action: 'divider' } }),
       h('p', { className: 'oiv-credit' }, before.credit === after.credit ? after.credit : `${before.credit} · ${after.credit}`));
@@ -512,6 +539,7 @@ export class OrbitalImageViewer {
 
   private renderDates(): DomChild[] {
     const others = this.compareCandidates;
+    const visibleScenes = [this.subject.selected, ...others];
     const pickedKey = this.compareKey;
     const hidden = this.hiddenCloudyCount;
     const { eventMs } = this.subject;
@@ -520,7 +548,7 @@ export class OrbitalImageViewer {
       className: 'oiv-date',
       'aria-pressed': String(scene.key === pickedKey),
       dataset: { action: 'compare-date', key: scene.key },
-    }, h('span', null, chipDate(scene.timeMs)), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
+    }, h('span', null, compareDateLabel(scene, visibleScenes)), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
     if (eventMs !== undefined && others.length > 0) {
       // Dates run newest first; the event mark sits where the list crosses the event time.
       const at = others.findIndex((scene) => scene.timeMs < eventMs);

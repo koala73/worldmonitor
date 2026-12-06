@@ -24,7 +24,7 @@ const { strict: assert } = require('node:assert');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
-const { crudeOilQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
+const { energyQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
 const {
   mergeLastGoodQuotes,
   planYahooRefresh,
@@ -87,11 +87,12 @@ function fetchedAtValuesFor(calls, keys) {
 test('seedCommodityQuotes: envelope fetchedAt matches seed-meta fetchedAt for one publish', async () => {
   const { seedCommodityQuotes } = loadFunctions(['seedCommodityQuotes']);
   globalThis.seedCommodityQuotes = seedCommodityQuotes;
-  globalThis.crudeOilQuoteProvenance = crudeOilQuoteProvenance;
+  globalThis.energyQuoteProvenance = energyQuoteProvenance;
 
-  globalThis.COMMODITY_SYMBOLS = ['CL=F', 'GC=F'];
+  globalThis.COMMODITY_SYMBOLS = ['CL=F', 'NG=F', 'GC=F'];
   globalThis.COMMODITY_META = new Map([
     ['CL=F', { name: 'Crude Oil', display: 'Crude Oil' }],
+    ['NG=F', { name: 'Natural Gas', display: 'NATGAS' }],
     ['GC=F', { name: 'Gold', display: 'Gold' }],
   ]);
   const lastTradeAt = 1_699_999_880;
@@ -109,7 +110,7 @@ test('seedCommodityQuotes: envelope fetchedAt matches seed-meta fetchedAt for on
 
   try {
     const count = await seedCommodityQuotes();
-    assert.equal(count, 2);
+    assert.equal(count, 3);
   } finally {
     restoreClock();
   }
@@ -123,10 +124,12 @@ test('seedCommodityQuotes: envelope fetchedAt matches seed-meta fetchedAt for on
   assert.equal(calls.filter((c) => c.key === seedMetaKey).length, 1, 'expected one seed-meta write');
 
   for (const { value } of calls.filter(call => envelopeKeys.includes(call.key))) {
-    const [wti, gold] = value.data.quotes;
-    assert.equal(wti.priceBasis, 'futures');
-    assert.equal(wti.priceSource, 'Yahoo Finance');
-    assert.equal(wti.priceAt, lastTradeAt * 1000);
+    const [wti, natgas, gold] = value.data.quotes;
+    for (const energy of [wti, natgas]) {
+      assert.equal(energy.priceBasis, 'futures');
+      assert.equal(energy.priceSource, 'Yahoo Finance');
+      assert.equal(energy.priceAt, lastTradeAt * 1000);
+    }
     assert.equal(gold.priceAt, undefined);
   }
 

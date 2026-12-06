@@ -316,6 +316,68 @@ describe('DeckGLMap Taiwan country clicks', () => {
   );
 });
 
+describe('DeckGLMap right-click on a country', () => {
+  async function clickFrance(rightButton: boolean, srcEvent: Partial<MouseEvent> = { button: rightButton ? 2 : 0 }): Promise<ReturnType<typeof vi.fn>> {
+    const { map } = await mapWith();
+    const openBrief = vi.fn();
+    map.setOnCountryClick(openBrief);
+    Reflect.set(map, 'hoveredCountryIso2', 'FR');
+    Reflect.set(map, 'hoveredCountryName', 'France');
+    const overlay = Reflect.get(map, 'deckOverlay') as { props: { onClick: (info: unknown, event: unknown) => void } };
+    overlay.props.onClick({ coordinate: [2.5, 46.5], layer: null, object: null }, { type: 'click', leftButton: !rightButton, rightButton, srcEvent });
+    return openBrief;
+  }
+
+  it('leaves the country brief closed so the context menu keeps focus', async () => {
+    expect(await clickFrance(true)).not.toHaveBeenCalled();
+  });
+
+  it('a left click still opens the country brief', async () => {
+    expect(await clickFrance(false)).toHaveBeenCalledExactlyOnceWith({ lat: 46.5, lon: 2.5, code: 'FR', name: 'France' });
+  });
+
+  it('a macOS Control-click is a context-menu gesture, so it leaves the brief closed', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    expect(await clickFrance(false, { button: 0, ctrlKey: true })).not.toHaveBeenCalled();
+  });
+
+  it('a Control-click elsewhere still opens the country brief', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    expect(await clickFrance(false, { button: 0, ctrlKey: true })).toHaveBeenCalledOnce();
+  });
+
+  type ClickableLayer = { id: string; props: { data?: unknown; onClick?: (info: unknown, event: unknown) => unknown } };
+
+  async function emergencyMap(): Promise<{ map: DeckGLMap; selected: string[]; layers: ClickableLayer[] }> {
+    const allOn = Object.fromEntries(Object.keys(DEFAULT_MAP_LAYERS).map((key) => [key, true])) as unknown as MapLayers;
+    const { map } = await mapWith(initialState({ layers: allOn }));
+    map.setAircraftEmergencies([{ address: 'ae1234', squawk: '7700', lat: 46.5, lon: 2.5 }]);
+    const selected: string[] = [];
+    (Reflect.get(map, 'container') as HTMLElement).addEventListener('aircraft-emergency-select', (e) => selected.push((e as CustomEvent<string>).detail));
+    const built = [(map as unknown as { buildLayers(): unknown }).buildLayers()].flat(Infinity) as (ClickableLayer | null | false)[];
+    return { map, selected, layers: built.filter((layer): layer is ClickableLayer => Boolean(layer)) };
+  }
+
+  const pick = (layer: ClickableLayer) => ({ layer, object: (layer.props.data as unknown[] | undefined)?.[0] ?? null, coordinate: [2.5, 46.5], x: 0, y: 0 });
+
+  it('a right-click on a picked marker leaves it unselected', async () => {
+    const { selected, layers } = await emergencyMap();
+    const emergencies = layers.find((layer) => layer.id === 'aircraft-emergencies');
+    expect(emergencies?.props.onClick?.(pick(emergencies), { type: 'click', rightButton: true })).toBe(false);
+    expect(selected).toEqual([]);
+    emergencies?.props.onClick?.(pick(emergencies), { type: 'click', leftButton: true, rightButton: false });
+    expect(selected).toEqual(['ae1234']);
+  });
+
+  it('no layer consumes a right-click, so the context menu keeps it', async () => {
+    const { layers } = await emergencyMap();
+    const clickable = layers.filter((layer) => layer.props.onClick);
+    expect(clickable.map((layer) => layer.id)).toContain('aircraft-emergencies');
+    const consumed = clickable.filter((layer) => layer.props.onClick?.(pick(layer), { type: 'click', rightButton: true }));
+    expect(consumed.map((layer) => layer.id)).toEqual([]);
+  });
+});
+
 describe('DeckGLMap pendingCenter — eager center cache', () => {
   it('setView caches the preset centre and writes view and zoom synchronously', async () => {
     const { map, fake } = await mapWith();
@@ -820,9 +882,9 @@ describe('DeckGLMap storage facility clicks', () => {
     const storage = layersOf(map).find((entry) => entry.id === 'storage-facilities-layer');
     const dots = storage?.props.data as { id: string }[] | undefined;
     const dot = dots?.find((entry) => entry.id === 'okoli');
-    const onClick = storage?.props.onClick as ((info: { object: unknown; x: number; y: number }) => boolean) | undefined;
+    const onClick = storage?.props.onClick as ((info: { object: unknown; x: number; y: number }, event: object) => boolean) | undefined;
     if (!dot || !onClick) throw new Error('Okoli storage dot is not clickable');
-    onClick({ object: dot, x: 120, y: 80 });
+    onClick({ object: dot, x: 120, y: 80 }, { type: 'click', leftButton: true, rightButton: false });
   }
 
   const storageOn = () => initialState({

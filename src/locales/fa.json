@@ -5655,7 +5655,8 @@
       "agoHours": "{{count}} ساعت پیش",
       "agoDays": "{{count}} روز پیش",
       "clear": "صاف",
-      "clouded": "ابر {{pct}}٪",
+      "cloudAtPoint": "ابر در نقطه",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}%",
       "tabImage": "صحنه",
       "tabChange": "مقایسه",
       "metaAcquired": "ثبت",
@@ -5887,7 +5888,7 @@
       "clouded": "ابر در نقطه · {{pct}}%",
       "cloudShadow": "سایه در نقطه",
       "spotNotChecked": "ابر نقطه نامعلوم",
-      "sceneCloud": "صحنه {{pct}}% ابر · نقطه نامعلوم",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}% · نقطه نامعلوم",
       "radar": "رادار · تحت تأثیر ابر نیست"
     },
     "tile": {

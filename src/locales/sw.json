@@ -5655,7 +5655,8 @@
       "agoHours": "saa {{count}} zilizopita",
       "agoDays": "siku {{count}} zilizopita",
       "clear": "Safi",
-      "clouded": "Mawingu {{pct}}%",
+      "cloudAtPoint": "Mawingu kwenye nukta",
+      "sceneCloud": "Mawingu {{pct}}% kwenye taswira",
       "tabImage": "Taswira",
       "tabChange": "Ulinganisho",
       "metaAcquired": "Ilipigwa",
@@ -5887,7 +5888,7 @@
       "clouded": "Mawingu kwenye nukta · {{pct}}%",
       "cloudShadow": "Kivuli kwenye nukta",
       "spotNotChecked": "Mawingu kwenye nukta hayajulikani",
-      "sceneCloud": "Taswira {{pct}}% mawingu · nukta haijulikani",
+      "sceneCloud": "Mawingu {{pct}}% kwenye taswira · nukta haijulikani",
       "radar": "Rada · haiathiriwi na mawingu"
     },
     "tile": {
