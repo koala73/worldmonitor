@@ -269,7 +269,8 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
       // the columns stand ("Instability Score | Country").
       let code: string | null = null;
       for (let i = 0; i < row.length && !code; i += 1) if (i !== col) code = singleCountry(row[i] ?? '');
-      const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)(?!\s*%)/.exec(row[col] ?? '')?.[1];
+      // The whole number, then the % check: "85%" must not back off to "8".
+      const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)(?!\d|\.\d|\s*%)/.exec(row[col] ?? '')?.[1];
       const miss = code && written ? checkScore(code, written, facts) : null;
       if (miss && !out.includes(miss)) out.push(miss);
     }
@@ -306,8 +307,18 @@ const ECONOMIC_FORECAST_RE = /\b(?:growth|GDP|inflation|CPI|PPI|unemployment|job
 const FORECAST_EVENT_RE = /\b(?:cuts?|hikes?|holds?|raises?|default|recession|downgrade|upgrade)\b/i;
 
 const PROBABILITY_HEADER_RE = /probab|chance|odds|likelihood/i;
-// "Probability change" holds a movement, not a probability.
-const MOVEMENT_HEADER_RE = /change|move|delta|shift|trend|\bvs\b|Δ/i;
+// "Probability change" and "Change in odds" hold a movement, not a
+// probability. "Probability of regime change" names an event: it is checked.
+const MOVEMENT_HEADER_RE = /\b(?:probab\w*|chances?|odds|likelihood)\s+(?:changes?|moves?|movement|delta|shift|trend)\b|^\s*(?:changes?|moves?|movement|delta|shift|trend)\b|\bvs\b|Δ/i;
+
+// The clause a forecast match sits in, through the word after its figure:
+// "the GDP growth forecast is 2%" in "…, the GDP growth forecast is 2% after
+// the rate cut", so a later event word does not make the growth a probability.
+function forecastClause(text: string, m: RegExpMatchArray): string {
+  const start = Math.max(0, text.lastIndexOf(',', m.index!), text.lastIndexOf(';', m.index!));
+  const end = m.index! + m[0].length;
+  return text.slice(start, end) + (/^\s*\p{L}+/u.exec(text.slice(end))?.[0] ?? '');
+}
 
 function checkProbability(written: string, facts: GroundFacts, out: string[]): void {
   if (facts.probabilities.some((p) => roundsTo(written, p))) return;
@@ -327,8 +338,13 @@ function findUnsupportedProbabilitiesIn(prose: string, tables: MarkdownTable[], 
   for (const text of texts) {
     if (OWN_ESTIMATE_RE.test(text)) continue;
     for (const re of PROBABILITY_CLAIM_RES) {
-      if (re === FORECAST_CLAIM_RE && ECONOMIC_FORECAST_RE.test(text) && !FORECAST_EVENT_RE.test(text)) continue;
-      for (const m of text.matchAll(re)) checkProbability(m[1]!, facts, out);
+      for (const m of text.matchAll(re)) {
+        if (re === FORECAST_CLAIM_RE) {
+          const clause = forecastClause(text, m);
+          if (ECONOMIC_FORECAST_RE.test(clause) && !FORECAST_EVENT_RE.test(clause)) continue;
+        }
+        checkProbability(m[1]!, facts, out);
+      }
     }
   }
   // A bare percentage in a Probability / Chance / Odds column is one too.

@@ -3387,7 +3387,7 @@ function marketAt(iso: string): string {
 describe('buildMarketData — each change names its session (#12014)', () => {
   it('on Sunday the S&P and Brent changes are Friday 4 Dec closes, with the market closed', () => {
     const block = marketAt('2026-12-06T16:45:00Z');
-    assert.match(block, /^Market Data:\nAs of Sun 6 Dec 2026 16:45 UTC\. The last US close was Fri 4 Dec 21:00 UTC, 43h ago: a headline under 43h old, or dated after Fri 4 Dec, came after it\.\n/, block);
+    assert.match(block, /^Market Data:\nAs of Sun 6 Dec 2026 16:45 UTC\. The last US close was Fri 4 Dec 21:00 UTC, 43h ago: a headline published under 43h ago, or dated after Fri 4 Dec, came after it\.\n/, block);
     assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, Fri 4 Dec close; market closed\)/, block);
     assert.match(block, /NVIDIA \(NVDA\) \$138\.81 \(-7\.81%, Fri 4 Dec close; market closed\)/, block);
     assert.match(block, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, Fri 4 Dec close; market closed\)/, block);
@@ -3789,12 +3789,12 @@ describe('#12034 review round 2', () => {
     assert.match(brief, /- Bad date$/m, brief);
   });
 
-  it('a headline dated only by the fetch time keeps its age but gets no after-close tag', () => {
+  it('a headline dated only by the fetch time gets no after-close tag', () => {
     const out = buildHeadlinesFromGdeltIntel({
       fetchedAt: '2026-12-06T18:00:00Z',
       topics: [{ id: 'military', fetchedAt: '2026-12-06T18:00:00Z', articles: [gdeltArticle('Undated wire story', 'reuters.com', 'garbage')] }],
     }, 'military', [], sunday, lastUsCloseMs(sunday));
-    assert.match(out, /Undated wire story \(reuters\.com, military, 1h ago\)/, out);
+    assert.match(out, /Undated wire story \(reuters\.com, military, fetched 1h ago, publication time unknown\)/, out);
   });
 
   it('a follow-up with no place of its own inherits the market question; one that names a place does not', async () => {
@@ -3826,5 +3826,38 @@ describe('#12034 review round 2', () => {
   it('a probability-change column is not read as a probability', () => {
     const answer = '| Event | Probability | Probability change |\n|---|---|---|\n| US x Iran ceasefire | 85% | -5% |';
     assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, []);
+  });
+});
+
+describe('#12034 review round 3', () => {
+  const sunday = Date.parse('2026-12-06T19:21:00Z');
+
+  it('a percentage in a score column is not cut down to a score', () => {
+    const table = '| Country | Score |\n|---|---|\n| Japan | 85% |\n| Iran | 73.0 |';
+    assert.deepEqual(findUnsupportedFigures(table, SCORE_GROUND).scores, []);
+    const wrong = '| Country | Score |\n|---|---|\n| Japan | 60.0 |\n| Iran | 73.0 |';
+    assert.deepEqual(findUnsupportedFigures(wrong, SCORE_GROUND).scores, ['Japan score 60.0']);
+  });
+
+  it('a growth forecast stays a magnitude when the sentence also names an event', () => {
+    assert.deepEqual(findUnsupportedFigures('The GDP growth forecast is 2% after the rate cut.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+  });
+
+  it('a probability column named for a change event is checked; a probability-change column is not', () => {
+    const event = '| Country | Probability of regime change |\n|---|---|\n| Iran | 45% |';
+    assert.deepEqual(findUnsupportedFigures(event, SCORE_GROUND).probabilities, ['45% probability']);
+    const movement = '| Event | Probability change |\n|---|---|\n| US x Iran ceasefire | -5% |';
+    assert.deepEqual(findUnsupportedFigures(movement, SCORE_GROUND).probabilities, []);
+  });
+
+  it('a headline dated only by the fetch time says so, and the close note counts published ages only', () => {
+    const out = buildHeadlinesFromGdeltIntel({
+      fetchedAt: '2026-12-06T18:00:00Z',
+      topics: [{ id: 'military', fetchedAt: '2026-12-06T18:00:00Z', articles: [gdeltArticle('Undated wire story', 'reuters.com', 'garbage')] }],
+    }, 'military', [], sunday, lastUsCloseMs(sunday));
+    assert.match(out, /Undated wire story \(reuters\.com, military, fetched 1h ago, publication time unknown\)/, out);
+    const market = buildMarketData(null, { quotes: [{ symbol: 'BZ=F', price: 91.63, change: -1.41 }] }, [], sunday);
+    assert.match(market, /a headline published under 46h ago, or dated after Fri 4 Dec, came after it\./, market);
   });
 });

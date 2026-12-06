@@ -615,7 +615,7 @@ function usCloseNote(nowMs: number): string {
   const closeMs = usCloseInstant(closeDate);
   const hours = Math.max(0, Math.floor((nowMs - closeMs) / 3_600_000));
   const age = hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-  return `The last US close was ${sessionTime(closeMs)}, ${age} ago: a headline under ${age} old, or dated after ${sessionDay(closeDate)}, came after it.`;
+  return `The last US close was ${sessionTime(closeMs)}, ${age} ago: a headline published under ${age} ago, or dated after ${sessionDay(closeDate)}, came after it.`;
 }
 
 /** The last completed US regular session's close as epoch ms, or null while one is in progress. */
@@ -1397,7 +1397,10 @@ export function buildHeadlinesFromGdeltIntel(
     .slice(0, MAX_LIVE_HEADLINES);
 
   const lines = selected.map((c) => {
-    const meta = [c.source, c.topic, formatHeadlineAge(c.at, nowMs), c.dated ? afterCloseTag(c.at, lastCloseMs) : ''].filter(Boolean).join(', ');
+    // An undated article's age is the fetch's: say so, so it is not read as
+    // published after the close.
+    const age = c.dated ? formatHeadlineAge(c.at, nowMs) : `fetched ${formatHeadlineAge(c.at, nowMs)}, publication time unknown`;
+    const meta = [c.source, c.topic, age, c.dated ? afterCloseTag(c.at, lastCloseMs) : ''].filter(Boolean).join(', ');
     return `- ${c.title}${meta ? ` (${meta})` : ''}`;
   });
 
