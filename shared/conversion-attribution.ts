@@ -33,18 +33,22 @@ export const CONVERSION_LANDING_FAMILY_EVENTS = new Set([
   'content-handoff',
 ]);
 
-const CANONICAL_ALIASES = new Map<string, ContentLandingPageFamily>([
-  ['agent', 'developer_mcp'],
-  ['use-cases', 'use_cases'],
-  ['countries', 'country_pages'],
-  ['docs', 'documentation'],
-]);
-
 /** Map acquisition/content family aliases onto canonical scorecard PAGE_FAMILIES ids. */
 export function canonicalizeLandingPageFamily(value: unknown): ContentLandingPageFamily {
   if (typeof value !== 'string') return UNKNOWN;
   const k = value.trim().toLowerCase();
-  return CANONICAL_ALIASES.get(k) ?? normalizeContentLandingPageFamily(k);
+  switch (k) {
+    case 'agent':
+      return 'developer_mcp';
+    case 'use-cases':
+      return 'use_cases';
+    case 'countries':
+      return 'country_pages';
+    case 'docs':
+      return 'documentation';
+    default:
+      return normalizeContentLandingPageFamily(k);
+  }
 }
 
 /** Read only the bounded landing family fields from the first-touch `wm-acq` cookie. */
@@ -54,18 +58,21 @@ export function readFirstTouchLandingFromCookie(
   try {
     const rawCookie = (globalThis as { document?: { cookie?: string } }).document?.cookie;
     if (typeof rawCookie !== 'string' || !rawCookie) return null;
-    const match = rawCookie.split(';').map((p) => p.trim()).find((p) => p.startsWith('wm-acq='));
-    if (!match) return null;
-    const parsed = JSON.parse(decodeURIComponent(match.slice(7))) as {
-      landing?: unknown;
-      path?: unknown;
-      capturedAt?: unknown;
-    };
-    const capturedAt = typeof parsed?.capturedAt === 'number' ? parsed.capturedAt : NaN;
-    if (!Number.isFinite(capturedAt) || now - capturedAt > 7_776_000_000 || capturedAt > now + 60_000) {
-      return null;
+    for (const part of rawCookie.split(';')) {
+      const trimmed = part.trim();
+      if (!trimmed.startsWith('wm-acq=')) continue;
+      const parsed = JSON.parse(decodeURIComponent(trimmed.slice(7))) as {
+        landing?: unknown;
+        path?: unknown;
+        capturedAt?: unknown;
+      };
+      const t = parsed?.capturedAt;
+      if (typeof t !== 'number' || !Number.isFinite(t) || now - t > 7_776_000_000 || t > now + 60_000) {
+        return null;
+      }
+      return { landing: parsed.landing, path: parsed.path };
     }
-    return { landing: parsed.landing, path: parsed.path };
+    return null;
   } catch {
     return null;
   }
@@ -77,26 +84,18 @@ export function resolveLandingPageFamilyForEvent(input: {
   contentAttribution?: ContentAttribution | null;
   pathname?: unknown;
 }): ContentLandingPageFamily | undefined {
-  const acqPath = typeof input.acquisition?.path === 'string' ? input.acquisition.path : '';
-  if (acqPath) {
-    const fromPath = canonicalizeLandingPageFamily(inferLandingPageFamily(acqPath));
-    if (fromPath !== UNKNOWN) return fromPath;
-  }
-  const fromLanding = canonicalizeLandingPageFamily(input.acquisition?.landing);
-  if (fromLanding !== UNKNOWN) return fromLanding;
-
-  if (input.contentAttribution) {
-    const fromContent = canonicalizeLandingPageFamily(input.contentAttribution.landingPageFamily);
-    if (fromContent !== UNKNOWN) return fromContent;
-    if (input.contentAttribution.source.startsWith('worldmonitor-')) {
-      const fromSource = canonicalizeLandingPageFamily(input.contentAttribution.source.slice(13));
-      if (fromSource !== UNKNOWN) return fromSource;
-    }
-  }
-
-  if (typeof input.pathname === 'string' && input.pathname.trim() !== '') {
-    const fromCurrentPath = canonicalizeLandingPageFamily(inferLandingPageFamily(input.pathname));
-    if (fromCurrentPath !== UNKNOWN) return fromCurrentPath;
+  const pathFamily = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? inferLandingPageFamily(value) : undefined;
+  const src = input.contentAttribution?.source;
+  for (const candidate of [
+    pathFamily(input.acquisition?.path),
+    input.acquisition?.landing,
+    input.contentAttribution?.landingPageFamily,
+    src?.startsWith('worldmonitor-') ? src.slice(13) : undefined,
+    pathFamily(input.pathname),
+  ]) {
+    const family = canonicalizeLandingPageFamily(candidate);
+    if (family !== UNKNOWN) return family;
   }
   return undefined;
 }
@@ -123,9 +122,5 @@ export function withFunnelLandingPageFamily(
   if (!CONVERSION_LANDING_FAMILY_EVENTS.has(eventName)) return base;
   const replayed = data?.replayed === true ? canonicalizeLandingPageFamily(data.landingPageFamily) : UNKNOWN;
   const family = replayed !== UNKNOWN ? replayed : getLandingPageFamilyForAnalytics(attribution);
-  if (!family || family === UNKNOWN) return base;
-  return {
-    ...base,
-    landingPageFamily: family,
-  };
+  return family && family !== UNKNOWN ? { ...base, landingPageFamily: family } : base;
 }
