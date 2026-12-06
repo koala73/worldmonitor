@@ -5307,7 +5307,10 @@ export async function typoBillingEmailRepairBlocker(
     .first();
   if (!attempt) return null;
   const now = Date.now();
-  if ((attempt.settingsSaveUntil ?? 0) > now) return "user_editing";
+  // A save, or an earlier repair whose Dodo write may still land, is in
+  // flight. The backfill's own claim does not excuse this: a mark still set
+  // means that write never settled.
+  if ((attempt.settingsSaveUntil ?? 0) > now || (attempt.typoRepairUntil ?? 0) > now) return "user_editing";
   if (attempt.attemptedAt !== ownClaimAt && now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) {
     return "user_editing";
   }

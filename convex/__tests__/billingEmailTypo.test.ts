@@ -652,6 +652,44 @@ describe("repairTypoBillingEmail guards", () => {
     expect(mark).toBeGreaterThan(Date.now());
   });
 
+  test("a second repair waits while an earlier repair's Dodo write is unsettled", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    // Past the cooldown; only the earlier repair's mark is still in force.
+    await t.run((ctx) =>
+      ctx.db.insert("billingEmailUpdateAttempts", {
+        userId: USER_ID,
+        attemptedAt: Date.now() - 60_000,
+        typoRepairUntil: Date.now() + 60_000,
+      }),
+    );
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_editing" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("the backfill does not pass its own unsettled write for the same user", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002" });
+    dodoCustomerUpdateMock.mockRejectedValueOnce(new Error("Request timed out."));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await t.action(internal.payments.billing.backfillTypoBillingEmails, { dryRun: false });
+
+    const results = (result as { results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> }).results;
+    expect(results).toHaveLength(2);
+    expect(results.filter((r) => r.reason === "error")).toHaveLength(1);
+    expect(results.filter((r) => r.reason === "user_editing")).toHaveLength(1);
+    expect(dodoCustomerUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
   test("a Settings save is refused while a repair is writing, even one that changes nothing", async () => {
     mockDodo(TYPO);
     const t = convexTest(schema, modules);
