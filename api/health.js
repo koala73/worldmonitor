@@ -362,7 +362,6 @@ const BOOTSTRAP_KEYS = {
   fuelPrices:        'economic:fuel-prices:v1',
   faoFoodPriceIndex: 'economic:fao-ffpi:v1',
   nationalDebt:      'economic:national-debt:v1',
-  nationalDebtTreasury: 'economic:national-debt-treasury:v1',
   defiTokens:        'market:defi-tokens:v1',
   aiTokens:          'market:ai-tokens:v1',
   otherTokens:       'market:other-tokens:v1',
@@ -421,6 +420,7 @@ const STANDALONE_KEYS = {
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
   reservoirLevels: 'climate:reservoir-levels:v1',
+  nationalDebtTreasury: 'economic:national-debt-treasury:v1',
   // Imaging-satellite orbit elements and their daily ring (scripts/seed-orbital-catalog.mjs).
   // No dashboard consumer yet; the orbital lookup reads it through its own RPC.
   orbitalCatalog: 'orbital:catalog:v1',
