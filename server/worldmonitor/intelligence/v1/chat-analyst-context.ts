@@ -44,6 +44,7 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -99,6 +100,12 @@ export interface AnalystContext {
    * Empty or absent when no matched article carries a usable URL (#11958).
    */
   articleCitations?: AnalystCitation[];
+  /**
+   * World Monitor datasets the question asks for (#12011): earthquakes,
+   * chokepoints, sanctions and the rest of chat-analyst-datasets.ts. Empty
+   * for a question that names none of them.
+   */
+  datasetBlocks?: AnalystDatasetBlock[];
 }
 
 function safeStr(v: unknown): string {
@@ -1649,9 +1656,13 @@ export function isDomainSectionIncluded(field: AnalystContextSourceField, domain
 }
 
 export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): string[] {
-  return SOURCE_LABELS
+  const labels = SOURCE_LABELS
     .filter(([field]) => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus))
     .map(([, label]) => label);
+  // The question chose these, so no focus hides them. A block that failed to
+  // load is in the prompt as a notice, not as a source.
+  for (const block of ctx.datasetBlocks ?? []) if (block.loaded) labels.push(block.label);
+  return labels;
 }
 
 export async function assembleAnalystContext(
@@ -1732,6 +1743,7 @@ export async function assembleAnalystContext(
     siteImageryResult,
     intelHistoryResult,
     investigationsResult,
+    datasetBlocksResult,
   ] = await Promise.allSettled([
     getCachedJson(keys.insights, true),
     getCachedJson(keys.riskScores, true),
@@ -1756,6 +1768,11 @@ export async function assembleAnalystContext(
     needsSiteImagery ? buildWatchedSiteImagery(iso2, userQuery ?? '', instrumentTerms) : Promise.resolve(undefined),
     retrieveIntelHistory(iso2, resolvedDomain, userQuery, currentTurn, options),
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
+    loadAnalystDatasetBlocks({
+      ids: resolveDatasetIntents(userQuery, currentTurn, resolvedDomain),
+      scope: question?.scope ?? null,
+      question: currentTurn ?? userQuery ?? '',
+    }),
   ]);
 
   const get = (r: PromiseSettledResult<unknown>) =>
@@ -1810,6 +1827,7 @@ export async function assembleAnalystContext(
     watchedSiteImagery: getOptStr(siteImageryResult),
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
+    datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
   };
 
   ctx.activeSources = buildActiveSources(ctx, resolvedDomain);

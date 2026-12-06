@@ -9,6 +9,7 @@ import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 import { normalizePhrase } from './chat-analyst-vocabulary';
+import { DATASET_SECTION_PREFIX } from './chat-analyst-datasets';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
@@ -223,6 +224,9 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
 
   if (ctx.relevantArticles && include('relevantArticles'))
     contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
+  // After the articles (whose section must stay first for citations) and
+  // ahead of the standing blocks: the question asked for these.
+  for (const block of ctx.datasetBlocks ?? []) contextSections.push(`## ${block.text}`);
   if (ctx.worldBrief && include('worldBrief'))
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
   if (ctx.riskScores && include('riskScores'))
@@ -317,6 +321,7 @@ Never speculate beyond what the data supports. Acknowledge uncertainty explicitl
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
+${ctx.datasetBlocks?.length ? `Sections titled "${DATASET_SECTION_PREFIX}…" hold World Monitor's own live datasets, loaded because the question asks about them. Answer the question from them first, with their figures, dates and stated limits. A Matched News Article that only shares a word with the question is not an answer to it. A section that does not bear on what the question asks stays out of the answer. Each of these sections ends with an "In World Monitor:" line naming the panel or map layer that shows the data: you may name that panel or layer, and it is where to send the user for more. Never send the user to an outside service or website for data these sections cover. When a section says its dataset did not load, say that plainly and point to its panel or layer.\n` : ''}\
 ${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need ${headerLabel} headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
