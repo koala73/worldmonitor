@@ -294,6 +294,20 @@ describe('orbital image viewer', () => {
     expect(viewer()!.querySelector('[data-action="show-cloudy"]')!.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('takes the history\'s cloud reading at the point when the lookup could not read that scene', async () => {
+    const selected = scene(1, 5);
+    const unreadByLookup = scene(33, 5, { condition: 'unknown' });
+    const readByHistory = { ...unreadByLookup, condition: 'cloud' as const };
+    const expected = scene(40, 9);
+    open(selected, { searchHistory: history([selected, readByHistory, expected]) }, [unreadByLookup]);
+    await settle();
+    showChange();
+    await settle();
+    const dates = [...viewer()!.querySelectorAll<HTMLElement>('.oiv-date')].map((date) => date.dataset.key);
+    expect(dates).toEqual([expected.key]);
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-date[aria-pressed="true"]')!.dataset.key).toBe(expected.key);
+  });
+
   it('labels each compare date by the cloud at the point, and as scene cloud when the point was not read', async () => {
     const selected = scene(1, 5);
     const clearAtPoint = scene(17, 58);

@@ -154,13 +154,17 @@ type HistoryState =
 
 type ViewerMode = 'image' | 'change';
 
-/** One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare. */
+/**
+ * One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare.
+ * The first copy wins, except that a later copy's reading at the point replaces one the first could not make.
+ */
 function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerScene[] {
   const merged: ViewerScene[] = [];
   for (const scene of sources.flat()) {
     if (scene.collection !== collection || !scene.imageUrl || scene.grid !== 'north-up') continue;
-    if (merged.some((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000))) continue;
-    merged.push(scene);
+    const index = merged.findIndex((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000));
+    if (index < 0) merged.push(scene);
+    else if (merged[index]!.condition === 'unknown' && scene.condition !== 'unknown') merged[index] = { ...merged[index]!, condition: scene.condition };
   }
   return merged.sort((a, b) => b.timeMs - a.timeMs);
 }
