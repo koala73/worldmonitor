@@ -2320,7 +2320,7 @@ describe('crawlable corpus generator', () => {
     const lede = () => document.querySelector('.lede').textContent.replace(/\s+/g, ' ');
     assert.match(lede(), /^Japan's Country Instability Index is 7\/100 · Low, up 1 point over approximately 24 hours, as of /);
 
-    const computedAt = Date.UTC(2026, 11, 6, 0, 58);
+    const computedAt = now + 3_600_000;
     const previousSessionStorage = globalThis.sessionStorage;
     const stored = new Map();
     globalThis.sessionStorage = {
@@ -2353,8 +2353,8 @@ describe('crawlable corpus generator', () => {
     }
 
     assert.equal(document.querySelector('[data-live-score]').textContent, '23');
-    assert.equal(lede(), "Japan's Country Instability Index is 23/100 · Low, down 2 points over approximately 24 hours, as of Dec 6, 2026, 12:58 AM UTC.");
-    assert.equal(document.querySelector('.lede time').getAttribute('datetime'), '2026-12-06T00:58:00.000Z');
+    assert.match(lede(), /^Japan's Country Instability Index is 23\/100 · Low, down 2 points over approximately 24 hours, as of \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/);
+    assert.equal(document.querySelector('.lede time').getAttribute('datetime'), new Date(computedAt).toISOString());
   });
 
   it('derives CII movement copy from live-pulse snapshot age', async () => {

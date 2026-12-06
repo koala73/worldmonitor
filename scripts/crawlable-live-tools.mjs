@@ -1510,6 +1510,36 @@ function dashboardLinkFor(tool) {
     || null;
 }
 
+function liveMovementText(trend) {
+  try {
+    return parseCiiMovement(trend).movementText;
+  } catch {
+    return null;
+  }
+}
+
+// The lede states the same reading as the card, so a full live reading
+// replaces the published sentence (#11893).
+function renderCiiAnswer(tool, view) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  if (!answer || !countryName) return;
+  const doc = answer.ownerDocument;
+  const reading = doc.createElement('strong');
+  reading.textContent = `${view.score}/100 · ${view.band}`;
+  const asOf = doc.createElement('time');
+  asOf.setAttribute('datetime', new Date(view.computedAt).toISOString());
+  asOf.textContent = formatDateTime(view.computedAt);
+  const movement = liveMovementText(view.trend);
+  answer.replaceChildren(
+    `${countryName}'s Country Instability Index is `,
+    reading,
+    `${movement ? `, ${movement}` : ''}, as of `,
+    asOf,
+    '.',
+  );
+}
+
 function renderCountryRiskViewModel(tool, view) {
   setText(tool, '[data-live-score]', view.partial ? '—' : view.score);
   setText(tool, '[data-live-band]', view.partial ? 'No current score' : view.band);
@@ -1548,8 +1578,12 @@ function renderCountryRiskViewModel(tool, view) {
     }
   }
   markPublishedLivePulse(tool);
-  if (view.partial) setToolState(tool, 'partial', 'Partial live reading');
-  else setToolState(tool, 'ready', 'Live reading');
+  if (view.partial) {
+    setToolState(tool, 'partial', 'Partial live reading');
+  } else {
+    renderCiiAnswer(tool, view);
+    setToolState(tool, 'ready', 'Live reading');
+  }
 }
 
 /** True when the score cell still holds a published numeric value. */
