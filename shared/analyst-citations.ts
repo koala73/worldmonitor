@@ -182,27 +182,73 @@ export function neutralizeCitationMarkers(text: string): string {
     .replace(LOOSE_MARKER_RE, (marker) => `(${markerNumber(marker)})`);
 }
 
-/** A line that opens a fenced code block, also inside a quote or list item: the fence and its info string. */
-const FENCE_OPEN_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
-/** A line that closes one: a fence and nothing after it. */
-const FENCE_CLOSE_RE = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
+const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+
+/** The line after its blockquote markers (`> `, nested), found in one pass. */
+function stripQuoteMarkers(line: string): string {
+  let at = 0;
+  for (;;) {
+    let i = at;
+    while (i < line.length && i - at < 3 && line[i] === ' ') i += 1;
+    if (line[i] !== '>') break;
+    at = line[i + 1] === ' ' ? i + 2 : i + 1;
+  }
+  return at === 0 ? line : line.slice(at);
+}
+
+/** Columns of leading whitespace (a tab counts as four) and the rest of the line. */
+function splitIndent(line: string): [number, string] {
+  let width = 0;
+  let i = 0;
+  for (; i < line.length; i += 1) {
+    if (line[i] === ' ') width += 1;
+    else if (line[i] === '\t') width += 4;
+    else break;
+  }
+  return [width, line.slice(i)];
+}
 
 /**
- * True when the lines before the current one leave a fenced code block open.
- * As in Markdown, a fence closes only on a fence line of the same character,
- * at least as long and with no info string, so a ``` line inside a ~~~ block
- * is code.
+ * True when a fenced code block is still open at the end of `lines`.
+ *
+ * Follows CommonMark closely enough for streamed answers: a fence opens with
+ * three or more backticks or tildes, indented at most three columns from its
+ * container (a blockquote or a list item's content), and closes only with the
+ * same character, at least as many of them, and nothing after. A delimiter
+ * indented four or more columns outside a list item is indented code, not a
+ * fence.
  */
-function insideFence(before: string): boolean {
-  let open: string | null = null;
-  for (const line of before.split('\n')) {
-    if (open === null) {
-      const m = FENCE_OPEN_RE.exec(line);
-      // A backtick fence's info string cannot hold a backtick; that line is inline code.
-      if (m && !(m[1]![0] === '`' && m[2]!.includes('`'))) open = m[1]!;
-    } else {
-      const m = FENCE_CLOSE_RE.exec(line);
-      if (m && m[1]![0] === open[0] && m[1]!.length >= open.length) open = null;
+function fenceOpenAfter(lines: readonly string[]): boolean {
+  let open: { ch: string; len: number } | null = null;
+  let listContent = -1; // content column of the current list item, or -1
+  for (const raw of lines) {
+    let [indent, body] = splitIndent(stripQuoteMarkers(raw));
+    if (!open) {
+      const marker = indent <= 3 ? LIST_MARKER_RE.exec(body) : null;
+      if (marker) {
+        listContent = indent + marker[0].length;
+        [indent, body] = [0, body.slice(marker[0].length)];
+      } else if (listContent >= 0 && indent >= listContent) {
+        indent -= listContent;
+      } else if (body !== '' && indent === 0) {
+        listContent = -1;
+      }
+    } else if (listContent >= 0 && indent >= listContent) {
+      indent -= listContent;
+    }
+    if (indent > 3) continue;
+    const fence = FENCE_RE.exec(body);
+    if (!fence) continue;
+    const run = fence[1] ?? '';
+    const ch = run[0] ?? '';
+    const len = run.length;
+    const rest = fence[2] ?? '';
+    if (!open) {
+      if (ch === '`' && rest.includes('`')) continue;
+      open = { ch, len };
+    } else if (ch === open.ch && len >= open.len && rest.trim() === '') {
+      open = null;
     }
   }
   return open !== null;
@@ -240,7 +286,7 @@ export function trimPartialCitationMarker(text: string, options: { final?: boole
   if (!PARTIAL_MARKER_TAIL_RE.test(text.slice(at + 1))) return text;
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   if (!options.final && insideInlineCode(text.slice(lineStart, at))) return text;
-  if (insideFence(text.slice(0, lineStart))) return text;
+  if (fenceOpenAfter(text.slice(0, lineStart).split('\n'))) return text;
   // An escaped opener (`\[1`) goes with its backslash.
   return text.slice(0, text[at - 1] === '\\' ? at - 1 : at);
 }
