@@ -10,6 +10,7 @@ import {
   __testing__,
 } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
+import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
 
@@ -28,13 +29,13 @@ type Upstream = (request: { headers: Headers }) => Response;
 let redis: FakeRedisState;
 let upstreamCalls: Headers[];
 
-function install(upstream: Upstream) {
+function install(upstream: Upstream, feed = FEED) {
   redis = createRedisFetch({});
   upstreamCalls = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (new URL(href).host === 'redis.example') return redis.fetchImpl(input, init);
-    if (href === FEED.url) {
+    if (href === feed.url) {
       const headers = new Headers(init?.headers);
       upstreamCalls.push(headers);
       return upstream({ headers });
@@ -76,6 +77,31 @@ afterEach(async () => {
 });
 
 describe('feed cache background refresh', () => {
+  it('replaces a regional feed parse cached before the region filter', async () => {
+    const feed = VARIANT_FEEDS.full!.latam!.find(({ name }) => name === 'Reuters LatAm')!;
+    const key = rssFeedCacheKey(VARIANT, feed.url);
+    const offRegion = 'Hezbollah chief vows more protests against Lebanese government';
+    const onRegion = 'Mexico arrests four mayors';
+    const parsedAt = Date.now() - 10 * 60_000;
+    const oldEntry = await parsed([offRegion], { parsedAt, fetchedAt: Date.now(), validators: { etag: '"old"' } });
+    install(({ headers }) => headers.has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : new Response(rss([offRegion, onRegion]), { headers: { etag: '"new"' } }), feed);
+    redis.redis.set(key, JSON.stringify(oldEntry));
+
+    const warm = await fetchAndParseRss(feed, VARIANT, AbortSignal.timeout(1000));
+    assert.deepEqual(warm.items.map(({ title }) => title), [onRegion]);
+    assert.equal(upstreamCalls[0]?.get('if-none-match'), null);
+    const cached = await fetchAndParseRss(feed, VARIANT, AbortSignal.timeout(1000));
+    assert.deepEqual(cached.items.map(({ title }) => title), [onRegion]);
+    assert.equal(upstreamCalls.length, 1);
+
+    redis.redis.set(key, JSON.stringify(oldEntry));
+    assert.equal(await refreshFeedCache(feed, VARIANT, oldEntry), 'updated');
+    assert.equal(upstreamCalls[1]?.get('if-none-match'), null);
+    assert.deepEqual(JSON.parse(redis.redis.get(key)!).items.map(({ title }: { title: string }) => title), [onRegion]);
+  });
+
   it('is due only for a healthy parse confirmed more than five minutes ago', async () => {
     const now = Date.now();
     assert.equal(isDueForRefresh(await parsed(['A story']), now), false, 'an entry from before fetchedAt existed ages out instead');
