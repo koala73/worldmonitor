@@ -489,6 +489,9 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const cases: Array<[theater: string, inside: string, outside: string]> = [
       ['Eastern Europe', 'Estonia', 'Germany'],
       ['Western Europe', 'France', 'Ukraine'],
+      // The seeder files a European country's own signals under Western Europe unless its name sends them east.
+      ['Western Europe', 'Poland', 'Russia'],
+      ['Western Europe', 'Estonia', 'Belarus'],
       ['North Africa', 'Egypt', 'South Africa'],
       ['Southeast Asia', 'Vietnam', 'Japan'],
       ['Persian Gulf', 'Iran', 'Israel'],
