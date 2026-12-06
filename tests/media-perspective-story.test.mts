@@ -244,6 +244,32 @@ describe('media perspective story view', () => {
       ]);
     });
 
+    it('does not count a wire credit as a shared word', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes Bangladesh ports - Reuters'),
+        item('CNN World', 'Flooding closes Bangladesh ports - Reuters'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]), [], 'four headline words plus a credit');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]).map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
+    it('shows the phrase the most newsrooms share even when no pair has it as their longest run', () => {
+      const p = 'Rescue crews search damaged buildings';
+      const x = 'officials order evacuation of all coastal towns';
+      const y = 'emergency shelters open across severely flooded districts';
+      const z = 'hospitals prepare extra beds for injured residents';
+      const wording = wordingOf([
+        item('BBC World', `${p}: ${x}; ${y}`),
+        item('CNN World', `${p}: ${x}; ${z}`),
+        item('Al Jazeera', `${p}: ${y}; ${z}`),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.phrase, entry.outlets.length]), [[p, 3]]);
+    });
+
     it('keeps vowel signs inside words, so the phrase matches the headline', () => {
       const first = 'बाढ़ के कारण बांग्लादेश के तट पर बंदरगाह बंद';
       const wording = wordingOf([

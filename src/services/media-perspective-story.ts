@@ -174,29 +174,31 @@ function divergentHeadlines(main: Map<string, NewsItem> | undefined): DivergentH
   return divergent;
 }
 
-/** True when the headline ends with a " - <wire>" credit, as Google News prints a reprint. */
-function creditsWire(title: string): boolean {
+/** Where a trailing " - <wire>" credit starts, as Google News prints a reprint; -1 when there is none. */
+function wireCreditStart(title: string): number {
   const separators = [...title.matchAll(/\s[-–—|]\s+/g)];
   const separator = separators[separators.length - 1];
-  return separator !== undefined && WIRES.has(publisherFamilyFor(title.slice(separator.index + separator[0].length)));
+  return separator !== undefined && WIRES.has(publisherFamilyFor(title.slice(separator.index + separator[0].length)))
+    ? separator.index
+    : -1;
 }
 
-/** The longest run of words both headlines share that `accept` allows. */
-function longestSharedRun(lowerA: string[], lowerB: string[], accept: (run: string[]) => boolean): { start: number; length: number } {
-  let best = { start: 0, length: 0 };
+/** Every maximal run of words both headlines share that `accept` allows. */
+function sharedRuns(lowerA: string[], lowerB: string[], accept: (run: string[]) => boolean): Array<{ start: number; length: number }> {
+  const runs: Array<{ start: number; length: number }> = [];
   let previous = new Array<number>(lowerB.length + 1).fill(0);
   for (let i = 1; i <= lowerA.length; i++) {
     const current = new Array<number>(lowerB.length + 1).fill(0);
     for (let j = 1; j <= lowerB.length; j++) {
-      if (lowerA[i - 1] === lowerB[j - 1]) {
-        current[j] = previous[j - 1]! + 1;
-        const length = current[j]!;
-        if (length > best.length && accept(lowerA.slice(i - length, i))) best = { start: i - length, length };
-      }
+      if (lowerA[i - 1] !== lowerB[j - 1]) continue;
+      const length = previous[j - 1]! + 1;
+      current[j] = length;
+      const continues = i < lowerA.length && j < lowerB.length && lowerA[i] === lowerB[j];
+      if (!continues && accept(lowerA.slice(i - length, i))) runs.push({ start: i - length, length });
     }
     previous = current;
   }
-  return best;
+  return runs;
 }
 
 function isSharedPhrase(run: string[]): boolean {
@@ -217,13 +219,15 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
   const seen = new Set<string>();
   for (const item of items) {
     const family = familyOf(item);
-    const words = headlineWords(withoutCredit(item));
+    const title = withoutCredit(item);
+    const creditStart = wireCreditStart(title);
+    const words = headlineWords(creditStart === -1 ? title : title.slice(0, creditStart));
     const lower = words.map((word) => word.toLowerCase());
     const key = `${family}\u0000${lower.join(' ')}`;
     if (lower.length < MIN_SHARED_WORDS || seen.has(key)) continue;
     if (headlines.length === MAX_SHARED_HEADLINES) break;
     seen.add(key);
-    headlines.push({ family, outlet: outletNameOf(item), words, lower, wire: WIRES.has(family) || creditsWire(item.title) });
+    headlines.push({ family, outlet: outletNameOf(item), words, lower, wire: WIRES.has(family) || wireCreditStart(item.title) !== -1 });
   }
 
   const runs = new Map<string, { phrase: string; lower: string[] }>();
@@ -232,11 +236,11 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
       const first = headlines[a]!;
       const second = headlines[b]!;
       if (first.family === second.family) continue;
-      const { start, length } = longestSharedRun(first.lower, second.lower, isSharedPhrase);
-      if (length === 0) continue;
-      const lower = first.lower.slice(start, start + length);
-      const key = lower.join(' ');
-      if (!runs.has(key)) runs.set(key, { phrase: first.words.slice(start, start + length).join(' '), lower });
+      for (const { start, length } of sharedRuns(first.lower, second.lower, isSharedPhrase)) {
+        const lower = first.lower.slice(start, start + length);
+        const key = lower.join(' ');
+        if (!runs.has(key)) runs.set(key, { phrase: first.words.slice(start, start + length).join(' '), lower });
+      }
     }
   }
 
