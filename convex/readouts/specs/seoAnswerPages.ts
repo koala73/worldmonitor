@@ -407,6 +407,7 @@ export function evaluateSeoAnswerPages(
   if (gscMissing) {
     immediateAlerts.push({
       eventKey: `gsc_missing_${r.snapshotDate}`,
+      dedupeScope: "event",
       label: "GSC snapshot missing",
       subjectDetail: `SEO readout ${r.snapshotDate}: GSC snapshot ${gsc.state}`,
       summary: `Search Console snapshot for ${r.snapshotDate} is ${gsc.state} (${gsc.reason}).`,
@@ -415,6 +416,7 @@ export function evaluateSeoAnswerPages(
   if (freezeMissing) {
     immediateAlerts.push({
       eventKey: `freeze_missing_${r.freezeDate}`,
+      dedupeScope: "event",
       label: "Weekly live-pulse freeze missing",
       subjectDetail: `SEO readout ${r.snapshotDate}: live-pulse freeze ${r.freezeDate} missing`,
       summary: `Weekly crawlable-live-pulse freeze for ${r.freezeDate} did not reach main.`,
@@ -423,6 +425,7 @@ export function evaluateSeoAnswerPages(
   if (answersDeclined) {
     immediateAlerts.push({
       eventKey: `answers_declined_${r.snapshotDate}`,
+      dedupeScope: "event",
       label: "AI-answer visibility declined",
       subjectDetail: `SEO readout ${r.snapshotDate}: AI-answer visibility declined`,
       summary: `AnswerRank overall visibility declined vs ${answers.previousDate ?? "last week"} (${fmt(answers.mentions)}/${fmt(answers.answers)} mentions).`,

@@ -426,6 +426,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(partialKill.verdict).toBe("KILL");
     expect(partialKill.phase).toBe("running");
     expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-01");
+    expect(partialKill.immediateAlerts[0]?.dedupeScope).toBe("event");
     expect(partialKill.nextAction).toContain("reuters-world >= 9");
 
     // Same lost critical once Day 7 has settled -> phase: "final"
@@ -490,6 +491,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(brokenSentinel.verdict).toBe("BROKEN");
     expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-11-30");
+    expect(brokenSentinel.immediateAlerts[0]?.dedupeScope).toBe("event");
 
     // 4. Overdue missing day (>63h) -> INCONCLUSIVE redo
     const overdueNow = Date.parse("2026-11-30T00:00:00Z") + RUN_OVERDUE_MS + 1000;
@@ -642,6 +644,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       "gsc_missing_2026-12-08",
       "freeze_missing_2026-12-07",
     ]);
+    expect(missing.immediateAlerts.every((a) => a.dedupeScope === "event")).toBe(true);
 
     // Declined overall verdict -> KILL + red immediate alert
     const declined = evaluateSeoAnswerPages(
