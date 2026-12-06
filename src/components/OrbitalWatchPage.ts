@@ -1272,7 +1272,7 @@ export class OrbitalWatchPage {
     const seq = this.openSeq;
     void import('./OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForImage }) => {
       const subject = subjectForImage(evidence, image, lookup, shownTileUrl(trigger.closest<HTMLElement>('.ow-tile')), (url) => lookupImages.isEmpty(url));
-      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName }, returnFocusTo, undefined, { compareKey });
+      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone }, returnFocusTo, undefined, { compareKey });
     });
   }
 
