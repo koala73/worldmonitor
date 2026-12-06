@@ -22,6 +22,7 @@ import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-s
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
+import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
 import { verifyDunningPortalToken } from "./lib/identitySigning";
 import { buildUnsubscribeUrl, EMAIL_UNSUBSCRIBE_PATH, verifyUnsubscribeToken } from "./lib/emailUnsubscribe";
 import {
@@ -2617,24 +2618,9 @@ http.route({
 // directly). The edge handlers have already verified the Clerk JWT. Each plan
 // change has its own route, so an edge deployment never reaches a Convex
 // deployment that predates the change it relays: that route answers 404.
-const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
-  "NO_UPGRADEABLE_PRO",
-  "ALREADY_PRO_BUSINESS",
-  "PRO_CANCEL_SCHEDULED",
-  "UPGRADE_IN_PROGRESS",
-  "UPGRADE_RATE_LIMITED",
-  "ACCOUNT_DELETION_IN_PROGRESS",
-  // Pro Monthly → Pro Yearly.
-  "ALREADY_PRO_ANNUAL",
-  "PROMO_ENDED",
-  "PROMO_CODE_REJECTED",
-  // The re-checked charge is above the one the user accepted; nothing changed.
-  "CHARGE_CHANGED",
-  // Pro → API Starter: the account already has an API plan.
-  "ALREADY_API_PLAN",
-  // Dodo accepted the change, then declined the charge; the old plan stays.
-  "PLAN_CHANGE_PAYMENT_FAILED",
-]);
+// The refusals the user can act on answer 409; the list lives in shared/ so
+// the Sentry inbound filters drop exactly these kinds.
+const PRO_BUSINESS_UPGRADE_REFUSALS: ReadonlySet<string> = new Set(PLAN_CHANGE_REFUSAL_KINDS);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */
 function isNotSwitchableResult(result: unknown): result is { kind: "not_switchable"; reason: string } {
