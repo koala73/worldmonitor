@@ -118,6 +118,10 @@ describe('military flight seeder sanitization and Wingbits staleness', () => {
           { h: 'ae0106', f: 'RCH16', la: 36.6, lo: 34.6, ts: 'not-a-date' },
           // Undated standalone row is kept with null timestamp rather than fabricated nowMs.
           { h: 'ae0107', f: 'RCH17', la: 36.7, lo: 34.7 },
+          // Mixed-case hex deduplicates against lowercase hex across overlapping regions.
+          { h: 'AE0108', f: 'RCH18', la: 36.8, lo: 34.8, ra: new Date(twoMinAgoMs).toISOString() },
+          // Far-future clock skew (>2m ahead of nowMs) must be rejected.
+          { h: 'ae0109', f: 'RCH19', la: 36.9, lo: 34.9, ra: new Date(nowMs + 10 * 60 * 1000).toISOString() },
         ],
       },
       {
@@ -125,6 +129,7 @@ describe('military flight seeder sanitization and Wingbits staleness', () => {
         data: [
           { h: 'ae0101', f: 'RCH11', la: 99.0, lo: 99.0 },
           { h: 'ae0102', f: 'RCH12', la: 37.2, lo: 35.2, ra: new Date(twoMinAgoMs).toISOString() },
+          { h: 'ae0108', f: 'RCH18', la: 37.8, lo: 35.8, ra: String(oneMinAgoSec) },
         ],
       },
     ];
@@ -139,5 +144,7 @@ describe('military flight seeder sanitization and Wingbits staleness', () => {
     assert.equal(byHex.has('ae0105'), false, 'non-finite ra must be rejected');
     assert.equal(byHex.has('ae0106'), false, 'non-finite ts must be rejected');
     assert.equal(byHex.get('ae0107')[4], null, 'undated row must not be stamped with nowMs');
+    assert.equal(byHex.get('ae0108')[6], 37.8, 'mixed-case icao24 must normalize and deduplicate');
+    assert.equal(byHex.has('ae0109'), false, 'future-skewed Wingbits track (>2m) must be rejected');
   });
 });

@@ -1095,6 +1095,7 @@ async function fetchOpenSkyGlobal({ source, fetchSources, seenIds, allStates }) 
 }
 
 const WINGBITS_MAX_POSITION_AGE_MS = 10 * 60 * 1000;
+const WINGBITS_MAX_FUTURE_SKEW_MS = 2 * 60 * 1000;
 
 function sanitizeCallsign(raw) {
   const trimmed = String(raw || '').trim();
@@ -1139,10 +1140,11 @@ function wingbitsAreasToStates(data, nowMs = Date.now()) {
       : Array.isArray(areaResult?.flights) ? areaResult.flights
       : Array.isArray(areaResult) ? areaResult : [];
     for (const f of flightList) {
-      const icao24 = f.h || f.icao24 || f.id;
+      const rawIcao24 = f.h || f.icao24 || f.id;
+      const icao24 = rawIcao24 ? String(rawIcao24).trim().toLowerCase() : '';
       if (!icao24) continue;
       const raMs = parseWingbitsReportedAtMs(f);
-      if (raMs !== null && (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS)) continue;
+      if (raMs !== null && (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS || raMs - nowMs > WINGBITS_MAX_FUTURE_SKEW_MS)) continue;
       const lon = f.lo ?? f.longitude ?? f.lon ?? f.lng;
       const lat = f.la ?? f.latitude ?? f.lat;
       if (lat == null || lon == null) continue;
@@ -1630,7 +1632,7 @@ function summarizeClassificationAudit(rawStates, flights, rejected, stageCounter
 
 function pushRejectedFlight(rejected, state, reason, extra = {}) {
   rejected.push({
-    callsign: (state[1] || '').trim(),
+    callsign: sanitizeCallsign(state[1]),
     hexCode: String(state[0] || '').toUpperCase(),
     reason,
     ...extra,
@@ -1810,7 +1812,7 @@ function filterMilitaryFlights(allStates) {
 
   for (const state of allStates) {
     const icao24 = state[0];
-    const callsign = (state[1] || '').trim();
+    const callsign = sanitizeCallsign(state[1]);
     const lat = state[6];
     const lon = state[5];
     if (lat == null || lon == null) continue;

@@ -479,7 +479,7 @@ export function chokepointEvidenceNarrative({
 
 const MILITARY_UPPERCASE_TOKENS = new Set([
   'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
-  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS', 'VIP',
 ]);
 
 function humanizeToken(value, prefixes = [], uppercaseTokens = null) {

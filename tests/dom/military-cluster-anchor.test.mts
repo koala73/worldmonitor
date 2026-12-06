@@ -184,4 +184,8 @@ describe('military cluster anchoring', () => {
     const anchor = pickClusterAnchor([a, b, c]);
     expect(anchor).toBe(c);
   });
+
+  it('throws when pickClusterAnchor receives an empty member list', () => {
+    expect(() => pickClusterAnchor([])).toThrow('pickClusterAnchor requires at least one member');
+  });
 });
