@@ -1472,7 +1472,7 @@ export class MapContainer {
     this.cachedFires = fires;
     this.cachedFiresTotal = totalCount;
     const feedCap: LayerFeedCap | null = totalCount > fires.length
-      ? { shown: fires.length, total: totalCount, items: 'fire detections', ranking: 'strongest first (by confidence, brightness and fire power)' }
+      ? { sent: fires.length, total: totalCount, items: 'fire detections', ranking: 'suspected explosions first, then by confidence, brightness and fire power, with places kept for Canadian agency fires' }
       : null;
     if (this.useGlobe) { this.globeMap?.setFires(fires, feedCap); return; }
     if (this.useDeckGL) {

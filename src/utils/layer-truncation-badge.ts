@@ -16,10 +16,10 @@ import type { GlobeLayerTruncation } from './globe-marker-budget';
 
 /**
  * A cut made before the data reached the map: the feed itself sent only
- * `shown` of `total` items, so no pan or zoom can bring the rest in.
+ * `sent` of `total` items, so no pan or zoom can bring the rest in.
  */
 export interface LayerFeedCap {
-  shown: number;
+  sent: number;
   total: number;
   /** Plural noun for the items, e.g. "fire detections". */
   items: string;
@@ -72,7 +72,7 @@ export function renderLayerTruncationBadges(
       badge.className = 'layer-truncation-count';
       row.appendChild(badge);
     }
-    const shown = counts?.shown ?? feedCap!.shown;
+    const shown = counts?.shown ?? feedCap!.sent;
     const total = feedCap?.total ?? counts!.total;
     badge.textContent = `${shown}/${total}`;
     // Untranslated literal: a new i18n key is a ~29-file change across locales,
@@ -82,9 +82,9 @@ export function renderLayerTruncationBadges(
     const budgetNote = `The map caps markers per layer to keep interaction responsive; ${moveVerb} or zoom to bring others in.`;
     badge.title = !feedCap
       ? `Showing ${shown} of ${total} markers — the most significant, and those nearest the current view. ${budgetNote}`
-      : `Showing ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${feedCap.items}, ${feedCap.ranking}. `
-        + `The feed sends only the top ${feedCap.shown.toLocaleString('en-US')}, so ${moveVerb === 'pan' ? 'panning' : 'rotating'} or zooming cannot bring in the rest.`
-        + (counts ? ` ${budgetNote}` : '');
+      : `The feed sent ${feedCap.sent.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${feedCap.items} (${feedCap.ranking}), `
+        + `so ${moveVerb === 'pan' ? 'panning' : 'rotating'} or zooming cannot bring in the rest.`
+        + (counts ? ` Of those, the map draws ${counts.shown.toLocaleString('en-US')} of ${counts.total.toLocaleString('en-US')} to keep interaction responsive; ${moveVerb} or zoom to bring others in.` : '');
     if (layer) disclosed.push(layer);
   }
 

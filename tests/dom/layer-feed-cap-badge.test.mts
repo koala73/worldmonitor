@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 
-const FIRES_CAP: LayerFeedCap = { shown: 500, total: 1782, items: 'fire detections', ranking: 'strongest first' };
+const FIRES_CAP: LayerFeedCap = { sent: 500, total: 1782, items: 'fire detections', ranking: 'strongest first' };
 
 let root: HTMLElement;
 const badge = (layer: string) => root.querySelector<HTMLElement>(`.layer-toggle-row[data-layer="${layer}"] .layer-truncation-count`);
@@ -21,7 +21,7 @@ describe('renderLayerTruncationBadges feed caps', () => {
     const result = renderLayerTruncationBadges(root, {}, 'pan', { fires: FIRES_CAP });
 
     expect(badge('fires')?.textContent).toBe('500/1782');
-    expect(badge('fires')?.title).toBe('Showing 500 of 1,782 fire detections, strongest first. The feed sends only the top 500, so panning or zooming cannot bring in the rest.');
+    expect(badge('fires')?.title).toBe('The feed sent 500 of 1,782 fire detections (strongest first), so panning or zooming cannot bring in the rest.');
     expect(badge('conflicts')).toBeNull();
     expect(result).toEqual({ disclosed: ['fires'], undisclosed: [] });
   });
@@ -30,8 +30,7 @@ describe('renderLayerTruncationBadges feed caps', () => {
     renderLayerTruncationBadges(root, { fires: { shown: 200, total: 500 } }, 'rotate', { fires: FIRES_CAP });
 
     expect(badge('fires')?.textContent).toBe('200/1782');
-    expect(badge('fires')?.title).toContain('Showing 200 of 1,782 fire detections, strongest first. The feed sends only the top 500, so rotating or zooming cannot bring in the rest.');
-    expect(badge('fires')?.title).toContain('rotate or zoom to bring others in.');
+    expect(badge('fires')?.title).toBe('The feed sent 500 of 1,782 fire detections (strongest first), so rotating or zooming cannot bring in the rest. Of those, the map draws 200 of 500 to keep interaction responsive; rotate or zoom to bring others in.');
   });
 
   it('removes the badge once the feed is no longer capped', () => {

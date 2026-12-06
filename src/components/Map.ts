@@ -2539,7 +2539,7 @@ export class MapComponent {
 
     const key = [
       ...Object.entries(this.overlayMarkerTruncation).map(([layer, counts]) => `${layer}:${counts.shown}/${counts.total}`),
-      ...Object.entries(this.layerFeedCaps).map(([layer, cap]) => `feed:${layer}:${cap.shown}/${cap.total}`),
+      ...Object.entries(this.layerFeedCaps).map(([layer, cap]) => `feed:${layer}:${cap.sent}/${cap.total}`),
     ].sort().join(',');
     // Same key means the same truncation, so the badges and the undisclosed set
     // are both already correct. Latching only after the write above is what lets
