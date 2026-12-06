@@ -335,6 +335,37 @@ describe('DeckGLMap right-click on a country', () => {
   it('a left click still opens the country brief', async () => {
     expect(await clickFrance(false)).toHaveBeenCalledExactlyOnceWith({ lat: 46.5, lon: 2.5, code: 'FR', name: 'France' });
   });
+
+  type ClickableLayer = { id: string; props: { data?: unknown; onClick?: (info: unknown, event: unknown) => unknown } };
+
+  async function emergencyMap(): Promise<{ map: DeckGLMap; selected: string[]; layers: ClickableLayer[] }> {
+    const allOn = Object.fromEntries(Object.keys(DEFAULT_MAP_LAYERS).map((key) => [key, true])) as unknown as MapLayers;
+    const { map } = await mapWith(initialState({ layers: allOn }));
+    map.setAircraftEmergencies([{ address: 'ae1234', squawk: '7700', lat: 46.5, lon: 2.5 }]);
+    const selected: string[] = [];
+    document.body.addEventListener('aircraft-emergency-select', (e) => selected.push((e as CustomEvent<string>).detail));
+    const built = [(map as unknown as { buildLayers(): unknown }).buildLayers()].flat(Infinity) as (ClickableLayer | null | false)[];
+    return { map, selected, layers: built.filter((layer): layer is ClickableLayer => Boolean(layer)) };
+  }
+
+  const pick = (layer: ClickableLayer) => ({ layer, object: (layer.props.data as unknown[] | undefined)?.[0] ?? null, coordinate: [2.5, 46.5], x: 0, y: 0 });
+
+  it('a right-click on a picked marker leaves it unselected', async () => {
+    const { selected, layers } = await emergencyMap();
+    const emergencies = layers.find((layer) => layer.id === 'aircraft-emergencies');
+    expect(emergencies?.props.onClick?.(pick(emergencies), { type: 'click', rightButton: true })).toBe(false);
+    expect(selected).toEqual([]);
+    emergencies?.props.onClick?.(pick(emergencies), { type: 'click', leftButton: true, rightButton: false });
+    expect(selected).toEqual(['ae1234']);
+  });
+
+  it('no layer consumes a right-click, so the context menu keeps it', async () => {
+    const { layers } = await emergencyMap();
+    const clickable = layers.filter((layer) => layer.props.onClick);
+    expect(clickable.map((layer) => layer.id)).toContain('aircraft-emergencies');
+    const consumed = clickable.filter((layer) => layer.props.onClick?.(pick(layer), { type: 'click', rightButton: true }));
+    expect(consumed.map((layer) => layer.id)).toEqual([]);
+  });
 });
 
 describe('DeckGLMap pendingCenter — eager center cache', () => {
