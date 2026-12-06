@@ -156,8 +156,7 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.match(restRecord.source.description, /FAOSTAT\s+Food\s+Balances.*production.*domestic-supply/is);
   });
 
-  // #11877: fuel prices are per litre. The MCP schema used to declare `price`,
-  // a field the seed never writes, and no unit anywhere.
+  // #11877: fuel prices are per litre; both schemas must say so and match the seeded fields.
   it('get_economic_data fuel-prices declares the seeded per-litre fields on MCP and REST', () => {
     const tool = mod.__testing__.TOOL_REGISTRY.find((entry) => entry.name === 'get_economic_data');
     const country = tool.outputSchema.properties.data.properties['fuel-prices'].properties.countries.items.properties;

@@ -158,6 +158,7 @@ const FUEL_PRICE_SCHEMA = {
     localPrice: { type: 'number', description: 'Local currency per litre.' },
     grade: { type: 'string' },
     observedAt: { type: 'string' },
+    wowPct: { type: 'number', description: 'Week-over-week change in usdPrice, percent.' },
   },
 };
 
@@ -2053,7 +2054,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           event: { type: 'string' }, countryCode: { type: 'string' }, releaseDate: { type: 'string' }, status: { type: 'string' }, source: { type: 'string' },
         } } } },
       },
-      // usdPrice read as per US gallon is the misreading this names (#11877).
+      // Per litre: usdPrice in USD, localPrice in `currency` (#11877).
       'fuel-prices': {
         type: ['object', 'null'],
         properties: { countries: { type: 'array', items: { type: 'object', properties: {
