@@ -542,8 +542,21 @@ async function scheduleTypoBillingEmailRepair(ctx: MutationCtx, dodoSubscription
     .first();
   const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
   if (!login) return;
-  if ((await typoBillingEmailRepairBlocker(ctx, sub, login)) !== null) return;
-  await ctx.scheduler.runAfter(0, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
+  const blocker = await typoBillingEmailRepairBlocker(ctx, sub, login);
+  if (blocker === null) {
+    await ctx.scheduler.runAfter(0, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
+    return;
+  }
+  if (blocker !== "user_editing") return;
+  // A save or an earlier repair is in flight. Retry once its mark expires,
+  // so an unsettled repair write still gets reconciled from Dodo.
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+    .first();
+  const until = Math.max(attempt?.typoRepairUntil ?? 0, attempt?.settingsSaveUntil ?? 0);
+  if (until <= Date.now()) return;
+  await ctx.scheduler.runAt(until + 1_000, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
 }
 
 /**

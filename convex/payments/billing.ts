@@ -5084,7 +5084,15 @@ export const claimBillingEmailUpdate = internalMutation({
     const unchanged =
       customers.every((customer) => customer.email.trim().toLowerCase() === requested) &&
       onFile.every((email) => email.toLowerCase() === requested);
-    if (unchanged) return { customerIds: [], onFile: onFile[0] || customers[0]?.email.trim() };
+    if (unchanged) {
+      // An explicit confirmation of the address on file is a choice too: record
+      // it so a typo repair never replaces it. No Dodo write is needed.
+      for (const sub of subs) {
+        if (sub.billingEmailOverride && sub.billingEmailOverride.source !== "repair") continue;
+        await mirrorSubscriptionEmail(ctx, sub, resolveRecorded(onFile, subs, sub), now, "settings");
+      }
+      return { customerIds: [], onFile: onFile[0] || customers[0]?.email.trim() };
+    }
 
     // An earlier save still talking to Dodo also refuses: replacing its mark
     // would let a failing second save clear it while the first still writes.
@@ -5100,6 +5108,10 @@ export const claimBillingEmailUpdate = internalMutation({
     return { customerIds: [...customerIds], claimedAt: now };
   },
 });
+
+function resolveRecorded(onFile: string[], subs: Doc<"subscriptions">[], sub: Doc<"subscriptions">): string {
+  return onFile[subs.indexOf(sub)] ?? "";
+}
 
 /**
  * Longest a Settings save is assumed to be in flight. Its Dodo calls use the
@@ -5144,7 +5156,14 @@ export const applyBillingEmailUpdate = internalMutation({
 
 async function mirrorBillingEmail(
   ctx: MutationCtx,
-  args: { userId: string; customerId: string; email: string; observedAt: number; includeUnlinked: boolean },
+  args: {
+    userId: string;
+    customerId: string;
+    email: string;
+    observedAt: number;
+    includeUnlinked: boolean;
+    source?: "settings" | "repair";
+  },
 ): Promise<void> {
   await assertAccountWritable(ctx, args.userId);
   const customers = await ctx.db
@@ -5166,7 +5185,7 @@ async function mirrorBillingEmail(
   for (const sub of subs) {
     const linkedId = customerIdOfSubscription(sub);
     const linked = linkedId === args.customerId || (linkedId === null && args.includeUnlinked);
-    if (linked) await mirrorSubscriptionEmail(ctx, sub, args.email, args.observedAt);
+    if (linked) await mirrorSubscriptionEmail(ctx, sub, args.email, args.observedAt, args.source ?? "settings");
   }
 }
 
@@ -5175,6 +5194,7 @@ async function mirrorSubscriptionEmail(
   sub: Doc<"subscriptions">,
   email: string,
   observedAt: number,
+  source: "settings" | "repair",
 ): Promise<void> {
   if ((sub.billingEmailOverride?.observedAt ?? 0) >= observedAt) return;
   const payload = sub.rawPayload;
@@ -5183,7 +5203,7 @@ async function mirrorSubscriptionEmail(
   const patchablePayload = payload && typeof payload === "object" && !Array.isArray(payload);
   await ctx.db.patch(sub._id, {
     ...(patchablePayload ? { rawPayload: { ...payload, customer: { ...priorCustomer, email } } } : {}),
-    billingEmailOverride: { email, observedAt },
+    billingEmailOverride: { email, observedAt, source },
   });
 }
 
@@ -5287,7 +5307,9 @@ export async function typoBillingEmailRepairBlocker(
 ): Promise<"not_typo" | "user_set" | "user_editing" | null> {
   const billing = await resolveBillingRecipient(ctx, sub);
   if (!isLikelyBillingEmailTypo(billing, loginEmail)) return "not_typo";
-  const chose = (s: Doc<"subscriptions">) => s.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase();
+  const chose = (s: Doc<"subscriptions">) =>
+    s.billingEmailOverride?.source !== "repair" &&
+    s.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase();
   if (chose(sub)) return "user_set";
   // Any address recorded on another subscription of the same Dodo customer
   // would be overwritten too, since the repair rewrites the shared customer.
@@ -5298,7 +5320,10 @@ export async function typoBillingEmailRepairBlocker(
       .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
       .take(50);
     const recorded = (s: Doc<"subscriptions">) =>
-      s._id !== sub._id && customerIdOfSubscription(s) === customerId && s.billingEmailOverride !== undefined;
+      s._id !== sub._id &&
+      customerIdOfSubscription(s) === customerId &&
+      s.billingEmailOverride !== undefined &&
+      s.billingEmailOverride.source !== "repair";
     if (siblings.some(recorded)) return "user_set";
   }
   const attempt = await ctx.db
@@ -5328,13 +5353,15 @@ export async function typoBillingEmailRepairBlocker(
  * save is in flight.
  */
 export const claimTypoBillingEmailRepair = internalMutation({
-  args: { dodoSubscriptionId: v.string(), loginEmail: v.string(), ownClaimAt: v.optional(v.number()) },
+  args: { dodoSubscriptionId: v.string(), userId: v.string(), loginEmail: v.string(), ownClaimAt: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const sub = await ctx.db
       .query("subscriptions")
       .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
       .unique();
-    if (!sub || (await isAccountDeleting(ctx, sub.userId))) return null;
+    // The verified email was looked up for this owner; a subscription that has
+    // changed hands since (a deletion tombstone) is not this repair's.
+    if (!sub || sub.userId !== args.userId || (await isAccountDeleting(ctx, sub.userId))) return null;
     const customerId = customerIdOfSubscription(sub);
     if (!customerId) return null;
     try {
@@ -5348,7 +5375,7 @@ export const claimTypoBillingEmailRepair = internalMutation({
       customerId,
       blocker: null,
       claimedAt: await stampBillingEmailUpdateAttempt(ctx, sub.userId),
-      chosenEmail: sub.billingEmailOverride?.email ?? null,
+      chosenEmail: sub.billingEmailOverride?.source === "repair" ? null : (sub.billingEmailOverride?.email ?? null),
     };
   },
 });
@@ -5439,22 +5466,25 @@ export const finishTypoBillingEmailRepair = internalMutation({
   },
   handler: async (ctx, args): Promise<boolean> => {
     if (!(await holdsTypoRepairClaim(ctx, args.userId, args.customerId, args.claimedAt))) return false;
+    // A target relinked to another customer meanwhile was not repaired by
+    // this write; the next webhook or backfill picks up its new customer.
+    const target = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    const targetStillLinked = target?.userId === args.userId && customerIdOfSubscription(target) === args.customerId;
     await mirrorBillingEmail(ctx, {
       userId: args.userId,
       customerId: args.customerId,
       email: args.email,
       observedAt: args.observedAt,
       includeUnlinked: false,
+      source: "repair",
     });
+    if (!target || !targetStillLinked) return false;
     // The bounded scan above can miss the target on an account with many
     // subscriptions; it is mirrored by id.
-    const target = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
-      .unique();
-    if (target?.userId === args.userId && customerIdOfSubscription(target) === args.customerId) {
-      await mirrorSubscriptionEmail(ctx, target, args.email, args.observedAt);
-    }
+    await mirrorSubscriptionEmail(ctx, target, args.email, args.observedAt, "repair");
     return true;
   },
 });
@@ -5494,6 +5524,7 @@ async function repairTypoBillingEmailFor(
   if (!verified) return { repaired: false, reason: "no_verified_login" };
   const target = await ctx.runMutation(internal.payments.billing.claimTypoBillingEmailRepair, {
     dodoSubscriptionId,
+    userId,
     loginEmail: verified,
     ...(claims?.has(userId) ? { ownClaimAt: claims.get(userId) } : {}),
   });
@@ -5595,6 +5626,8 @@ async function writeTypoBillingEmailRepair(
     claimedAt: claim.at,
   });
   if (!mirrored) return { repaired: false, reason: "superseded" };
+  // Mirrored as Dodo holds it, but someone else changed it after the write.
+  if (held.toLowerCase() !== verified.toLowerCase()) return { repaired: false, reason: "dodo_changed" };
   console.log(
     `[billing/repairTypoBillingEmail] ${dodoSubscriptionId}: replaced a likely-typo billing email with the verified sign-in email`,
   );

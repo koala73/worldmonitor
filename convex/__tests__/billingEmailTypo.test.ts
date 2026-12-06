@@ -357,7 +357,7 @@ describe("repairTypoBillingEmail guards", () => {
     }
   });
 
-  test("a Settings save that lands once the claim has lapsed is not overwritten in the mirror", async () => {
+  test("the repair does not mirror once its claim stamp has been replaced", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);
     const t = convexTest(schema, modules);
@@ -712,6 +712,117 @@ describe("repairTypoBillingEmail guards", () => {
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("a Settings save of the address already on file records it as the user's choice", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+
+    await t
+      .withIdentity({ subject: USER_ID, tokenIdentifier: `clerk|${USER_ID}` })
+      .action(api.payments.billing.updateBillingEmail, { email: TYPO });
+    await t.run(async (ctx) => {
+      // Past the cooldown, so only the recorded choice can stop the repair.
+      const row = await ctx.db
+        .query("billingEmailUpdateAttempts")
+        .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+        .first();
+      if (row) await ctx.db.patch(row._id, { attemptedAt: Date.now() - 60_000 });
+    });
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_set" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("an address an earlier repair recorded on a sibling does not block a later repair", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002" });
+    await t.run(async (ctx) => {
+      const sibling = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_typo_002"))
+        .unique();
+      await ctx.db.patch(sibling!._id, {
+        billingEmailOverride: { email: LOGIN, observedAt: Date.now() - 2 * DAY_MS, source: "repair" },
+      });
+    });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: true });
+  });
+
+  test("never claims a subscription whose owner changed during the sign-in lookup", async () => {
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    process.env.CLERK_SECRET_KEY = "sk_test_clerk";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      await t.run(async (ctx) => {
+        const sub = await ctx.db
+          .query("subscriptions")
+          .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", SUB_ID))
+          .unique();
+        await ctx.db.patch(sub!._id, { userId: "deleted_tombstone" });
+      });
+      return new Response(
+        JSON.stringify({
+          id: USER_ID,
+          primary_email_address_id: "idn_primary",
+          email_addresses: [{ id: "idn_primary", email_address: LOGIN, verification: { status: "verified" } }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "no_target" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("reports no repair when the target was relinked to another customer mid-repair", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    const write = dodoCustomerUpdateMock.getMockImplementation()!;
+    dodoCustomerUpdateMock.mockImplementationOnce(async (customerId: string, body: { email: string }) => {
+      await t.run(async (ctx) => {
+        const sub = await ctx.db
+          .query("subscriptions")
+          .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", SUB_ID))
+          .unique();
+        await ctx.db.patch(sub!._id, { dodoCustomerId: "cus_other_b" });
+      });
+      return write(customerId, body);
+    });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "superseded" });
+  });
+
+  test("reports no repair when Dodo reads back a different address than the verified one", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    dodoCustomerUpdateMock.mockImplementationOnce(async (customerId: string) => ({ customer_id: customerId }));
+    dodoCustomerRetrieveMock
+      .mockResolvedValueOnce({ customer_id: CUSTOMER_ID, email: TYPO })
+      .mockResolvedValueOnce({ customer_id: CUSTOMER_ID, email: "finance@acme.io" });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "dodo_changed" });
+    expect(await billingState(t)).toMatchObject({ customerEmail: "finance@acme.io" });
+  });
+
   test("leaves an account that is being deleted alone", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);
@@ -776,6 +887,19 @@ describe("webhook dispatch", () => {
     expect(jobs[0]!.args).toEqual([{ dodoSubscriptionId: SUB_ID }]);
   });
 
+  test("retries once an earlier repair's in-flight mark expires instead of dropping the repair", async () => {
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    const until = Date.now() + 60_000;
+    await t.run((ctx) =>
+      ctx.db.insert("billingEmailUpdateAttempts", { userId: USER_ID, attemptedAt: Date.now() - 60_000, typoRepairUntil: until }),
+    );
+    await deliverUpdate(t, TYPO);
+    const jobs = await scheduledRepairs(t);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]!.scheduledTime).toBeGreaterThanOrEqual(until);
+  });
+
   test("schedules nothing for a deliberate billing address", async () => {
     const t = convexTest(schema, modules);
     await seedSubscription(t, { billing: "finance@acme.io" });
@@ -835,9 +959,10 @@ describe("backfillTypoBillingEmails", () => {
         lastSeenAt: Date.now() - DAY_MS,
       }),
     );
+    const read = dodoCustomerRetrieveMock.getMockImplementation()!;
     dodoCustomerRetrieveMock.mockImplementation(async (customerId: string) => {
       if (customerId === "cus_typo_002") throw new Error("dodo unavailable");
-      return { customer_id: customerId, email: TYPO };
+      return read(customerId);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
 

@@ -900,6 +900,9 @@ export default defineSchema({
     billingEmailOverride: v.optional(v.object({
       email: v.string(),
       observedAt: v.number(),
+      // "repair" when a typo repair wrote it; absent or "settings" is the
+      // user's own choice and is never overwritten by a repair.
+      source: v.optional(v.union(v.literal("settings"), v.literal("repair"))),
     })),
   })
     .index("by_userId", ["userId"])
