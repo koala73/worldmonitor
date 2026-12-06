@@ -2002,7 +2002,44 @@ export async function handleSubscriptionActive(
           checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
         },
       );
-      console.log(`[subscriptionHelpers] subscription.active: scheduled reactivation email (subscriptionId=${data.subscription_id})`);
+      // A return is still a paid conversion: admin gets the same alert as a
+      // first purchase, marked with when the earlier access ended.
+      const returningAfter = Math.max(
+        ...priorSubscriptions
+          .filter((subscription) => isLapsedAt(subscription, eventTimestamp))
+          .map((subscription) => subscription.currentPeriodEnd),
+      );
+      const referrerRow = referrerUserId
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", referrerUserId))
+            .first()
+        : null;
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.subscriptionEmails.sendReturningSubscriberAdminAlert,
+        {
+          userEmail: recipientEmail,
+          planKey,
+          userId,
+          recurringPreTaxAmount: data.recurring_pre_tax_amount,
+          currency: data.currency,
+          taxInclusive: data.tax_inclusive,
+          discountId: data.discount_id ?? undefined,
+          subscriptionId: data.subscription_id,
+          eventAt: eventTimestamp,
+          checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
+          conversion: buildConversionContext({
+            metadata: data.metadata,
+            billingCountry: data.billing?.country,
+            purchasedAt: eventTimestamp,
+            referrerEmail: referrerRow?.email,
+            accountFirstSeenAt: userRow?.firstSeenAt,
+          }),
+          returningAfter: Number.isFinite(returningAfter) ? returningAfter : undefined,
+        },
+      );
+      console.log(`[subscriptionHelpers] subscription.active: scheduled reactivation email and admin alert (subscriptionId=${data.subscription_id})`);
     } else {
       console.warn(
         `[subscriptionHelpers] subscription.active: RESEND_API_KEY not set — skipping reactivation email (subscriptionId=${data.subscription_id})`,
