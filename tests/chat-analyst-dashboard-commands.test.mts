@@ -47,8 +47,8 @@ const wordCount = (name: string): number => name.split(/[^\p{L}\p{N}]+/u).filter
 const ONE_WORD_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) === 1);
 const LONGER_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) > 1);
 
-// The English UI shows the locale label, which differs from the registry
-// label for some layers ("Navigation Interference" for GPS Jamming).
+// The English UI shows the locale label, which may differ from the registry
+// fallback label for some layers.
 const LAYER_LABELS: ReadonlyArray<readonly [string, string]> = Object.values(LAYER_REGISTRY).flatMap((def) =>
   [...new Set([def.fallbackLabel, resolveLayerLabel(def, translateEnglish)])].map((label) => [label, def.key] as const));
 
