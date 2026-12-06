@@ -360,6 +360,12 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       ['asia', 'Marcos Rojo joins Boca', false],
       ['asia', 'Lee Jae Myung meets Trump', true],
       ['latam', 'Diaz Canel blames US for blackout', true],
+      ['europe', 'Von der Leyen announces new sanctions package', true],
+      ['middleeast', 'Bin Zayed meets Trump in Washington', true],
+      ['middleeast', 'King Abdullah holds talks in Washington', true],
+      ['middleeast', 'Abdullah scores twice in derby', false],
+      ['asia', 'Korean voters head to polls', true],
+      ['asia', 'Koreans rally against tariffs', true],
     ];
     for (const [category, headline, kept] of cases) {
       assert.equal(isCategoryEligible(category, headline), kept, `${category}: ${headline}`);
