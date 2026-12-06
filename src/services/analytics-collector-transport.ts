@@ -310,9 +310,9 @@ const DEFAULT_COLLECTOR_HEALTH_ENDPOINT = '/api/analytics-health';
 const COLLECTOR_HEALTH_REPORT_TIMEOUT_MS = 2_000;
 let collectorHealthEndpoint = DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
 
-async function sendCollectorHealthReport(
+async function sendCollectorHealthPayload(
   endpoint: string,
-  report: CollectorHealthReport,
+  payload: CollectorHealthReport | { reports: CollectorHealthReport[] },
 ): Promise<boolean> {
   if (typeof globalThis.fetch !== 'function') return false;
   // Bound through the same compatibility path as the collector write itself
@@ -330,7 +330,7 @@ async function sendCollectorHealthReport(
       credentials: 'omit',
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(report),
+      body: JSON.stringify(payload),
     }, COLLECTOR_HEALTH_REPORT_TIMEOUT_MS);
     const response = await Promise.race([globalThis.fetch(endpoint, bound.init), bound.deadline]);
     return response.ok;
@@ -341,8 +341,10 @@ async function sendCollectorHealthReport(
   }
 }
 
-let collectorHealthReporter: CollectorHealthReporter = (report) =>
-  sendCollectorHealthReport(collectorHealthEndpoint, report);
+const defaultCollectorHealthReporter: CollectorHealthReporter = (report) =>
+  sendCollectorHealthPayload(collectorHealthEndpoint, report);
+
+let collectorHealthReporter: CollectorHealthReporter = defaultCollectorHealthReporter;
 
 const collectorRequestQueue: CollectorRequest[] = [];
 let collectorRequestInFlight = false;
@@ -445,8 +447,7 @@ export function configureCollectorTransport(options: {
   isCriticalEventName = options.isCriticalEvent;
   onCollectorOutcome = options.onOutcome;
   collectorHealthEndpoint = options.healthEndpoint ?? DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
-  collectorHealthReporter = options.reportEnvironmentHealth
-    ?? ((report) => sendCollectorHealthReport(collectorHealthEndpoint, report));
+  collectorHealthReporter = options.reportEnvironmentHealth ?? defaultCollectorHealthReporter;
 }
 
 export function _setCollectorHealthReporterForTesting(reporter: CollectorHealthReporter): void {
@@ -727,6 +728,20 @@ function buildCollectorHealthReport(
   return { cohort, writes, manualTimeoutWrites, failures, failureKind, bucket };
 }
 
+/** Matches MAX_COUNTER_DELTA in api/analytics-health.js so one oversized cohort cannot fail valid cohorts in a batch. */
+const MAX_HEALTH_COUNTER_DELTA = 600;
+
+function isWithinHealthReportBounds(report: CollectorHealthReport): boolean {
+  return (
+    report.writes >= 1
+    && report.writes <= MAX_HEALTH_COUNTER_DELTA
+    && report.manualTimeoutWrites >= 0
+    && report.manualTimeoutWrites <= report.writes
+    && report.failures >= 0
+    && report.failures <= report.writes
+  );
+}
+
 /**
  * Publish each cohort's unreported window delta. Rollover sends the completed
  * window; pagehide sends a short session's current window. Healthy deltas carry
@@ -734,9 +749,32 @@ function buildCollectorHealthReport(
  */
 function reportPendingCollectorHealthDeltas(): void {
   const cohorts: CollectorHealthCohort[] = ['event', 'critical-event', 'identify'];
+  const reports: CollectorHealthReport[] = [];
   for (const cohort of cohorts) {
     const report = buildCollectorHealthReport(cohort, 'none', true);
-    if (!report) continue;
+    if (report) reports.push(report);
+  }
+  if (reports.length === 0) return;
+  if (collectorHealthReporter === defaultCollectorHealthReporter) {
+    const batchable = reports.filter(isWithinHealthReportBounds);
+    const individual = reports.filter((r) => !isWithinHealthReportBounds(r));
+    if (batchable.length > 1) {
+      try {
+        void Promise.resolve(sendCollectorHealthPayload(collectorHealthEndpoint, { reports: batchable })).catch(() => {});
+      } catch {
+        // Best effort. The next window starts independently.
+      }
+      for (const report of individual) {
+        try {
+          void Promise.resolve(collectorHealthReporter(report)).catch(() => {});
+        } catch {
+          // Best effort. The next window starts independently.
+        }
+      }
+      return;
+    }
+  }
+  for (const report of reports) {
     try {
       void Promise.resolve(collectorHealthReporter(report)).catch(() => {});
     } catch {
@@ -1576,7 +1614,7 @@ export function resetCollectorTransportForTesting(): void {
   collectorFetchWrapper = null;
   pausableCollectorDeadlines.clear();
   collectorHealthEndpoint = DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
-  collectorHealthReporter = (report) => sendCollectorHealthReport(collectorHealthEndpoint, report);
+  collectorHealthReporter = defaultCollectorHealthReporter;
   collectorSentryEnqueue = enqueueSentryCall;
   collectorOutcomeObserverForTesting = null;
   resetCollectorHealthWindow(0);
