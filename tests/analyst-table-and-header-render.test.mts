@@ -14,6 +14,21 @@ describe('a brief header split from its text keeps the text a paragraph (#12022)
     );
   });
 
+  it('splits a header followed by a colon and no space', () => {
+    assert.equal(
+      postProcessAnalystHtml('<p><strong>WATCH</strong>:FOMC on Wednesday.</p>'),
+      '<div class="chat-section-header">WATCH</div><p>FOMC on Wednesday.</p>',
+    );
+  });
+
+  it('splits a header whose text opens with inline markup, and leaves a bare "WATCH:" alone', () => {
+    assert.equal(
+      postProcessAnalystHtml('<p><strong>WATCH</strong> <em>OPEC</em> output.</p>'),
+      '<div class="chat-section-header">WATCH</div><p><em>OPEC</em> output.</p>',
+    );
+    assert.equal(postProcessAnalystHtml('<p><strong>WATCH</strong>:</p>'), '<p><strong>WATCH</strong>:</p>');
+  });
+
   it('still promotes a standalone header written on its own line', () => {
     assert.equal(
       postProcessAnalystHtml('<p><strong>SITUATION</strong></p><p>Calm.</p><p>WATCH</p><p>OPEC</p>'),

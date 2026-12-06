@@ -27835,23 +27835,24 @@ body.map-width-resizing {
 /* A table wider than the bubble scrolls sideways instead of clipping (#12024).
    markTableOverflow marks the side with more columns past the edge, and that
    edge fades out. A mask works on the translucent bubble, where a cover
-   gradient would need an opaque color to match. */
+   gradient would need an opaque color to match. A mask reads only alpha, so
+   black here is "shown", not a color. */
 .chat-table-scroll {
   overflow-x: auto;
   max-width: 100%;
   margin: 6px 0;
 }
 .chat-table-scroll.more-right {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
 }
 .chat-table-scroll.more-left {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
 }
 .chat-table-scroll.more-left.more-right {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent);
 }
 .chat-msg-body table {
   border-collapse: collapse;

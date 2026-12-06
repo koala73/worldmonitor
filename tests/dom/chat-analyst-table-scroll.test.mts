@@ -71,6 +71,31 @@ describe('ChatAnalystPanel wide tables (#12024)', () => {
     expect(box?.querySelectorAll('th')).toHaveLength(6);
     panel.destroy();
   });
+
+  it('marks a wide table while the answer is still streaming', async () => {
+    const width = (value: number) => ({ configurable: true, get: () => value });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', width(352));
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', width(404));
+    try {
+      // The stream sends the table and stays open, so only streaming frames render.
+      vi.mocked(premiumFetch).mockImplementation(async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ delta: WIDE_TABLE })}\n`)); },
+      })));
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+      const panel = new ChatAnalystPanel();
+      document.body.append(panel.getElement());
+      void panel.send('Compare Iran and Venezuela in a table.');
+      await vi.waitFor(() => {
+        expect(panel.getElement().querySelector('.chat-msg-assistant .chat-table-scroll')).not.toBeNull();
+      });
+      const box = panel.getElement().querySelector<HTMLElement>('.chat-msg-assistant .chat-table-scroll')!;
+      expect(box.classList.contains('more-right')).toBe(true);
+      panel.destroy();
+    } finally {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
 });
 
 describe('markTableOverflow (#12024)', () => {
@@ -106,5 +131,41 @@ describe('markTableOverflow (#12024)', () => {
     box.scrollLeft = -52;
     box.dispatchEvent(new Event('scroll'));
     expect([box.classList.contains('more-left'), box.classList.contains('more-right')]).toEqual([false, true]);
+  });
+
+  it('refreshes the marks when the box changes size, and stops watching a removed box', () => {
+    const observed = new Set<Element>();
+    let fire: (targets: Element[]) => void = () => {};
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) {
+        fire = (targets) => cb(targets.map((target) => ({ target }) as ResizeObserverEntry), this as unknown as ResizeObserver);
+      }
+      observe(el: Element) { observed.add(el); }
+      unobserve(el: Element) { observed.delete(el); }
+      disconnect() { observed.clear(); }
+    });
+    try {
+      const box = scrollBox();
+      geometry(box, { box: 404, content: 404 });
+      markTableOverflow(document.body);
+      expect(box.classList.contains('more-right')).toBe(false);
+      expect(observed.has(box)).toBe(true);
+
+      // The panel narrows: no scroll event fires, the resize does.
+      geometry(box, { box: 352, content: 404 });
+      fire([box]);
+      expect(box.classList.contains('more-right')).toBe(true);
+
+      // The panel widens again: the fade goes.
+      geometry(box, { box: 404, content: 404 });
+      fire([box]);
+      expect(box.classList.contains('more-right')).toBe(false);
+
+      box.remove();
+      fire([box]);
+      expect(observed.has(box)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -18,7 +18,8 @@ const PLAIN_CAPS_RE = /<p>([A-Z][A-Z\s]{3,24})<\/p>/g;
 // requested briefing. The model often writes `**SITUATION**` and a single
 // newline, so marked keeps the header and its text in one paragraph (#12022).
 // Only these words are split off: a bold lead-in such as **NATO** stays prose.
-const LEADING_HEADER_RE = /<p><strong>(SITUATION|ANALYSIS|WATCH|SIGNAL|THESIS|RISK|BOTTOM LINE):?<\/strong>:?(?:\s|<br\s*\/?>)+(?=\S)/g;
+// The separator is a colon (spaces optional) or a space or line break.
+const LEADING_HEADER_RE = /<p><strong>(SITUATION|ANALYSIS|WATCH|SIGNAL|THESIS|RISK|BOTTOM LINE):?<\/strong>(?::(?:\s|<br\s*\/?>)*|(?:\s|<br\s*\/?>)+)(?=\S)(?!<\/p>)/g;
 
 export function postProcessAnalystHtml(html: string): string {
   // Standalone headers first: the text split off a leading header below is a

@@ -1124,6 +1124,8 @@ export class ChatAnalystPanel extends Panel {
     // the frame never shows a half-written citation.
     setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
     bodyEl.dir = textDirection(bodyEl.textContent ?? '');
+    // Each frame replaces the table boxes, so each frame marks its own.
+    markTableOverflow(bodyEl);
     linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
