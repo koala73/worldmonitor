@@ -1718,7 +1718,7 @@ export const CRISIS_TRACKED_BY = Object.freeze(new Map([
   ].map((name) => [name, 'panel']),
   ...[
     'Armed Conflict Events', 'Displacement Flows', 'Protests', 'Military Activity', 'Ship Traffic',
-    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'GPS Jamming', 'Fires', 'Aviation',
+    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'Navigation Interference', 'Fires', 'Aviation',
   ].map((name) => [name, 'map layer']),
 ]));
 
