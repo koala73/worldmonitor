@@ -140,7 +140,8 @@ export function buildCitationList(citations: readonly AnalystCitation[], cited: 
         return h('li', { className: 'chat-citation' },
           h('span', { className: 'chat-citation-num' }, `${c.n}`),
           h('span', { className: 'chat-citation-body' },
-            externalLink(c.url, 'chat-citation-link', c.title),
+            // A title keeps its own script's direction inside the list (#12017).
+            Object.assign(externalLink(c.url, 'chat-citation-link', c.title), { dir: 'auto' }),
             meta ? h('span', { className: 'chat-citation-meta' }, meta) : null,
           ),
         );

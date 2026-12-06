@@ -16,6 +16,7 @@ vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
 
 import { premiumFetch } from '@/services/premium-fetch';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
+import { buildCitationList } from '@/utils/analyst-answer';
 
 function streamOf(...events: string[]): Response {
   const encoder = new TextEncoder();
@@ -68,5 +69,17 @@ describe('ChatAnalystPanel text direction (#12017)', () => {
     expect(user.getAttribute('dir')).toBe('ltr');
     expect(assistant.getAttribute('dir')).toBe('ltr');
     panel.destroy();
+  });
+});
+
+describe('Sources list direction (#12017)', () => {
+  it('lets each cited title take its own direction', () => {
+    const list = buildCitationList([
+      { n: 1, title: 'الأمم المتحدة تحذر من المجاعة في السودان', url: 'https://example.com/a', source: 'Al Jazeera', publishedAt: 0 },
+      { n: 2, title: 'UN warns of famine in Sudan', url: 'https://example.com/b', source: 'Reuters', publishedAt: 0 },
+    ], [1, 2])!;
+    const links = [...list.querySelectorAll('.chat-citation-link')];
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link.getAttribute('dir')).toBe('auto');
   });
 });
