@@ -3229,6 +3229,15 @@ async function main() {
 
   console.log(`[digest] Cron run complete: ${sentCount} digest(s) sent`);
 
+  // Heartbeat for the send phase (#11970). The default-brief pass below runs
+  // for up to BRIEF_ONLY_COMPOSE_BUDGET_MS, and a deploy that stopped the
+  // container during it left no heartbeat for a run that had already
+  // delivered every digest. The writes at the end of the run replace this one.
+  const sendPhaseRun = sendFailed > 0
+    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: `send_failed:${sendFailed}:sent:${sentCount}` }
+    : { startedAtMs: nowMs, sentCount };
+  await writeDigestLastRunMeta(sendPhaseRun);
+
   // Default-brief pass: in-app briefs for paid users without a digest rule.
   // Runs after deliveries so it never delays a scheduled digest, and under a
   // time budget so a cold start (every user needs a fresh synthesis) cannot
@@ -3288,12 +3297,7 @@ async function main() {
   // on the next tick. A tick where no send succeeded still exits non-zero,
   // so an Upstash or relay outage keeps Railway red.
   if (sendFailed > 0) {
-    await writeDigestLastRunMeta({
-      startedAtMs: nowMs,
-      status: 'error',
-      sentCount,
-      errorReason: `send_failed:${sendFailed}:sent:${sentCount}`,
-    });
+    await writeDigestLastRunMeta(sendPhaseRun);
     if (sentCount === 0) {
       console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
       await flushPendingLlmEvents();
