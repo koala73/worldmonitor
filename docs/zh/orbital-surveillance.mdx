@@ -1,6 +1,6 @@
 ---
 title: "轨道监视"
-description: "WorldMonitor 轨道监视图层在 3D 地球仪上实时追踪约 80–120 颗情报相关卫星，在平面地图上显示近期 Sentinel 影像覆盖范围，采用 CelesTrak TLE 两行根数数据与 SGP4 轨道传播算法推算位置，并说明卫星筛选、国家分类、缓存成本、免费与付费方案的功能差异，及轨道观察查询入口。"
+description: "WorldMonitor 轨道监视图层在 3D 地球仪上实时追踪约 80–120 颗情报相关卫星，在地球仪和平面地图上显示近期 Sentinel 影像覆盖范围，采用 CelesTrak TLE 两行根数数据与 SGP4 轨道传播算法，并说明卫星筛选、国家分类、缓存成本、免费与付费方案的功能差异，及轨道观察查询入口。"
 ---
 
 ## 概览
@@ -11,7 +11,7 @@ description: "WorldMonitor 轨道监视图层在 3D 地球仪上实时追踪约 
 
 | 渲染器 | 图层绘制内容 |
 |--------|--------------|
-| **3D 地球仪** | 实时卫星位置、轨道轨迹和地面覆盖范围 |
+| **3D 地球仪** | 实时卫星位置、轨道轨迹和预测的地面覆盖范围，以及视图中心 5° 范围内最多 20 景近期 Sentinel-1 和 Sentinel-2 影像的覆盖范围，来自 `search-imagery` |
 | **平面地图（WebGL）** | 当前视图内最多 20 景近期 Sentinel-1 和 Sentinel-2 影像的覆盖范围，来自 `search-imagery`。不绘制卫星位置 |
 | **SVG 后备地图** | 可以启用图层，但不绘制任何内容 |
 
@@ -131,7 +131,7 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 | 访问面 | 端点 | 备注 |
 |---|---|---|
 | 卫星 TLE 镜像 | `GET /api/intelligence/v1/list-satellites` | 生成的 IntelligenceService RPC，读取 `intelligence:satellites:tle:v1`；地球仪图层从这里加载 TLE。 |
-| SAR / 光学场景搜索 | `GET /api/imagery/v1/search-imagery` | 按 `bbox`、`datetime`、`source` 和 `limit` 的 STAC 后端 Sentinel 搜索，按规范的上游请求缓存，包括精确的 `bbox`。平面地图绘制这些覆盖范围。 |
+| SAR / 光学场景搜索 | `GET /api/imagery/v1/search-imagery` | 按 `bbox`、`datetime`、`source` 和 `limit` 的 STAC 后端 Sentinel 搜索，按规范的上游请求缓存，包括精确的 `bbox`。地球仪和平面地图绘制这些覆盖范围。 |
 
 ---
 
@@ -143,7 +143,7 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 | `server/worldmonitor/intelligence/v1/list-satellites.ts` | `list-satellites` RPC 处理器（Redis 读取） |
 | `server/worldmonitor/imagery/v1/search-imagery.ts` | `search-imagery` RPC 处理器（STAC 影像搜索） |
 | `src/services/satellites.ts` | 前端服务：抓取、解析、传播、循环 |
-| `src/components/GlobeMap.ts` | 标记渲染、轨迹、覆盖、工具提示 |
+| `src/components/GlobeMap.ts` | 标记渲染、轨迹、覆盖、影像覆盖范围、工具提示 |
 | `src/components/DeckGLMap.ts` | 平面地图上的影像覆盖图层和工具提示 |
 | `src/components/MapContainer.ts` | 带缓存和重水合的适配器 |
 | `src/app/data-loader.ts` | 生命周期：加载、循环、停止、清理 |
@@ -158,7 +158,7 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 | 功能 | Free | Pro | API 与 Enterprise |
 |---------|------|-----|------------------|
 | 地球仪上的实时卫星位置、轨道轨迹和地面覆盖标记 | 是 | 是 | 是 |
-| 平面地图上的近期 Sentinel 影像覆盖范围 | 是 | 是 | 是 |
+| 地球仪和平面地图上的近期 Sentinel 影像覆盖范围 | 是 | 是 | 是 |
 | 任意点上空的卫星过境，在浏览器中查询 | 是 | 是 | 是 |
 | 所查询点的公开存档影像（SAR/光学） | 是 | 是 | 是 |
 | 关注站点的最新影像及日期 | 是 | 是 | 是 |

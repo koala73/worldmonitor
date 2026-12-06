@@ -1,6 +1,6 @@
 ---
 title: "Orbital Surveillance"
-description: "Live satellite tracking on the 3D globe and recent Sentinel imagery footprints on the flat map, from CelesTrak TLEs with SGP4 propagation; coverage and tiers."
+description: "Live satellite tracking on the 3D globe and recent Sentinel imagery footprints on the globe and flat map, from CelesTrak TLEs with SGP4 propagation; tiers."
 ---
 
 ## Overview
@@ -11,7 +11,7 @@ Each map renderer draws the layer differently:
 
 | Renderer | What the layer draws |
 |----------|----------------------|
-| **3D globe** | Live satellite positions, orbit trails and ground footprints |
+| **3D globe** | Live satellite positions, orbit trails and predicted ground footprints, plus footprints of up to 20 recent Sentinel-1 and Sentinel-2 scenes within 5° of the view center, from `search-imagery` |
 | **Flat map (WebGL)** | Footprints of up to 20 recent Sentinel-1 and Sentinel-2 scenes in the current view, from `search-imagery`. Satellite positions are not drawn |
 | **SVG fallback map** | The layer can be enabled, but nothing is drawn |
 
@@ -131,7 +131,7 @@ Client-side fetch uses a circuit breaker: 3 consecutive failures trigger a 10-mi
 | Surface | Endpoint | Notes |
 |---|---|---|
 | Satellite TLE mirror | `GET /api/intelligence/v1/list-satellites` | Generated IntelligenceService RPC reading `intelligence:satellites:tle:v1`; the globe layer loads its TLEs here. |
-| SAR / optical scene search | `GET /api/imagery/v1/search-imagery` | STAC-backed Sentinel search by `bbox`, `datetime`, `source`, and `limit`, cached per canonical provider request, including the precise bounding box. The flat map draws these footprints. |
+| SAR / optical scene search | `GET /api/imagery/v1/search-imagery` | STAC-backed Sentinel search by `bbox`, `datetime`, `source`, and `limit`, cached per canonical provider request, including the precise bounding box. The globe and the flat map draw these footprints. |
 
 ---
 
@@ -143,7 +143,7 @@ Client-side fetch uses a circuit breaker: 3 consecutive failures trigger a 10-mi
 | `server/worldmonitor/intelligence/v1/list-satellites.ts` | `list-satellites` RPC handler (Redis read) |
 | `server/worldmonitor/imagery/v1/search-imagery.ts` | `search-imagery` RPC handler (STAC scene search) |
 | `src/services/satellites.ts` | Frontend service: fetch, parse, propagate, loop |
-| `src/components/GlobeMap.ts` | Marker rendering, trails, footprints, tooltips |
+| `src/components/GlobeMap.ts` | Marker rendering, trails, footprints, imagery scene footprints, tooltips |
 | `src/components/DeckGLMap.ts` | Imagery footprint layer and tooltip on the flat map |
 | `src/components/MapContainer.ts` | Adapter with cache + rehydration |
 | `src/app/data-loader.ts` | Lifecycle: load, loop, stop, cleanup |
@@ -158,7 +158,7 @@ The tracking layer and the [Orbital Watch](/orbital-watch) lookup are free, incl
 | Feature | Free | Pro | API and Enterprise |
 |---------|------|-----|--------------------|
 | Live satellite positions, orbit trails and ground footprints on the globe | Yes | Yes | Yes |
-| Recent Sentinel scene footprints on the flat map | Yes | Yes | Yes |
+| Recent Sentinel scene footprints on the globe and flat map | Yes | Yes | Yes |
 | Satellite passes over any point, looked up in your browser | Yes | Yes | Yes |
 | Public archive imagery (SAR/optical) for a looked-up point | Yes | Yes | Yes |
 | Latest image and date on watched sites | Yes | Yes | Yes |
