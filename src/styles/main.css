@@ -27824,10 +27824,13 @@ body.map-width-resizing {
   margin: 0 0 5px;
 }
 .chat-msg-body p:last-child { margin-bottom: 0; }
-.chat-msg-body ul {
+.chat-msg-body ul,
+.chat-msg-body ol {
   margin: 3px 0 5px;
   padding-left: 14px;
 }
+/* Room for an outside "10." marker; without it the panel clips the digits. */
+.chat-msg-body ol { padding-left: 2em; }
 .chat-msg-body li { margin-bottom: 3px; line-height: 1.5; }
 .chat-msg-body table {
   border-collapse: collapse;
