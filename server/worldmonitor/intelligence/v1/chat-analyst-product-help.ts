@@ -30,7 +30,7 @@
 import { PUBLIC_PRODUCT_FACTS } from '../../../../api/_product-catalog.generated.js';
 import { TERMS_PATH } from '../../../../shared/legal';
 
-export type ProductHelpTopic = 'billing' | 'settings' | 'panels';
+export type ProductHelpTopic = 'billing' | 'settings' | 'panels' | 'sources';
 
 export interface PublicProductPlan {
   planKey: string;
@@ -53,6 +53,7 @@ export interface PublicProductFactsShape {
     pricingUrl: string;
   };
   plans: readonly PublicProductPlan[];
+  heroProofStats?: { feeds: number; providers: number };
 }
 
 // A World Monitor plan named as the subject of a price question. The trailing
@@ -121,6 +122,23 @@ const SETTINGS_TOPIC_RE =
 const PANELS_TOPIC_RE =
   /\b((?:add|enable|turn\s+on|restore|hide|disable|remove|customi[sz]e|configure|manage)\s+(?:a\s+|the\s+|my\s+)?(?:\w+\s+){0,2}panels?|dashboard\s+layout|missing\s+panel|panel\s+settings?)\b/i;
 
+// The analyst's own sourcing (#12018): "what data sources do you use", "where
+// does your data come from", "how fresh is your data". The sources must be
+// World Monitor's ("you", "your", "this data"), so "what are the main sources
+// of instability in Sudan?" and "what do sources say about the strike?" stay
+// analysis.
+const WM_SUBJECT = String.raw`(?:you|world\s*monitor|wm\s+analyst|this\s+(?:dashboard|app|tool|site|analyst|platform))`;
+const WM_OWNED = String.raw`(?:your|this|the|that|world\s*monitor(?:'s)?)`;
+const WM_DATA = '(?:data|information|info|intel(?:ligence)?|numbers|figures|feeds?|news)';
+const SOURCES_TOPIC_RE = new RegExp([
+  String.raw`\b(?:your|world\s*monitor(?:'s)?|wm\s+analyst(?:'s)?)\s+(?:(?:data|news|intel(?:ligence)?|information)\s+)?(?:sources?|sourcing|providers?|feeds?)\b(?!\s+settings?\b)`,
+  String.raw`\b(?:sources?|providers?|feeds?|datasets?)\s+(?:do|does|did|are|is)\s+${WM_SUBJECT}\s+(?:use|using|rely|draw|pull|read|have|track|monitor|based|built)\b`,
+  String.raw`\bwhere\s+(?:do|does|did)\s+${WM_SUBJECT}\s+get\s+(?:(?:your|its|the|this|that|all\s+(?:this|that))\s+)?${WM_DATA}\b`,
+  String.raw`\bwhere\s+(?:does|do|is|are)\s+${WM_OWNED}\s+${WM_DATA}\s+(?:come|coming|from|sourced)\b`,
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live)\s+(?:is|are)\s+${WM_OWNED}\s+${WM_DATA}\b`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+(?:${WM_OWNED}\s+(?:${WM_DATA}|scores?)|${WM_SUBJECT})\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+].join('|'), 'i');
+
 export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
@@ -133,6 +151,9 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   }
   if (SETTINGS_TOPIC_RE.test(trimmed)) {
     return 'settings';
+  }
+  if (SOURCES_TOPIC_RE.test(trimmed)) {
+    return 'sources';
   }
   return null;
 }
@@ -204,6 +225,66 @@ function planComparisonLines(plans: readonly PublicProductPlan[]): string[] {
   return lines;
 }
 
+/**
+ * What the analyst reads for an answer, grouped by how often it refreshes.
+ * `maxStaleMin` is the largest health budget (`SEED_META` in api/health.js)
+ * among `healthKeys`, the keys behind the datasets named; a test holds the two
+ * together, so a changed seeder cadence fails there instead of leaving this
+ * wording stale.
+ */
+export const ANALYST_SOURCE_TIERS: readonly {
+  refresh: string;
+  maxStaleMin: number;
+  healthKeys: readonly string[];
+  datasets: string;
+}[] = [
+  {
+    refresh: 'within about an hour',
+    maxStaleMin: 64,
+    healthKeys: ['newsInsights', 'newsDigestWarmRelayHeartbeat', 'gdeltIntel', 'riskScores', 'marketQuotes', 'commodityQuotes'],
+    datasets: "news headlines and articles from the monitored feeds, the GDELT global news-event index, World Monitor's own Country Instability Index scores, and market and commodity quotes (Yahoo Finance, Finnhub)",
+  },
+  {
+    refresh: 'within three hours',
+    maxStaleMin: 150,
+    healthKeys: ['predictionMarkets', 'forecasts', 'marketImplications', 'macroSignals'],
+    datasets: "prediction-market odds (Polymarket, Kalshi), and World Monitor's own forecasts, market signals and macro signals",
+  },
+  {
+    refresh: 'daily',
+    maxStaleMin: 3000,
+    healthKeys: ['energyIntelligence', 'gasStorageCountries', 'electricityPrices'],
+    datasets: 'energy-sector news, European gas storage (GIE AGSI+) and wholesale electricity prices (ENTSO-E, US EIA)',
+  },
+  {
+    refresh: 'weekly',
+    maxStaleMin: 20160,
+    healthKeys: ['spr', 'refineryInputs'],
+    datasets: 'the US Strategic Petroleum Reserve and refinery runs (US EIA)',
+  },
+  {
+    refresh: 'monthly or annual statistics',
+    maxStaleMin: 72000,
+    healthKeys: ['energyExposure', 'jodiOil', 'jodiGas', 'oilStocksAnalysis'],
+    datasets: 'national electricity mix and oil and gas supply and stock figures (Our World in Data, Ember, JODI, IEA)',
+  },
+];
+
+// Sources and freshness are published (dashboard footer, Settings -> Sources,
+// the docs, the MCP get_sources tool), so the analyst answers the question
+// instead of refusing it (#12018).
+function buildSourcesHelp(facts: PublicProductFactsShape): string {
+  const stats = facts.heroProofStats;
+  return [
+    'WORLD MONITOR DATA SOURCES & FRESHNESS (published product facts):',
+    ...(stats ? [`- World Monitor reads ${stats.feeds} news and OSINT feed hosts from ${stats.providers} attributed providers, plus the structured datasets below.`] : []),
+    '- What WM Analyst reads for an answer, and how old each can be when the pipeline is healthy:',
+    ...ANALYST_SOURCE_TIERS.map((tier) => `  - Refreshed ${tier.refresh}: ${tier.datasets}.`),
+    '- Each answer uses the data as read at the moment of the question. Cited articles carry their own publication dates, and slower statistics carry the period they cover.',
+    `- The full source list is published at ${new URL('/docs/data-sources', facts.product.pricingUrl).href}, and news sources can be reviewed and switched on or off in Settings -> Sources.`,
+  ].join('\n');
+}
+
 export function buildProductHelpContext(
   topic: ProductHelpTopic,
   facts: PublicProductFactsShape = PUBLIC_PRODUCT_FACTS as PublicProductFactsShape,
@@ -238,6 +319,8 @@ export function buildProductHelpContext(
       `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (World Monitor gives at least 30 days' notice, and you can choose a refund of the unused prepaid period), when you object to a material change to the Terms and cancel before it takes effect (World Monitor gives at least 30 days' notice; pro-rata refund of the remaining prepaid term), or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. A signed Enterprise agreement controls over these rules for that customer. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
     ].join('\n');
   }
+
+  if (topic === 'sources') return buildSourcesHelp(facts);
 
   if (topic === 'panels') {
     return [
