@@ -326,3 +326,15 @@ test('identifies itself honestly so the GDACS bot defense serves JSON', async ()
   assert.equal(userAgents.length, GDACS_TYPES.length);
   for (const ua of userAgents) assert.match(ua, /^WorldMonitor\//);
 });
+
+test('a multi-country title drops the empty slots GDACS leaves in its country list (#12045)', async () => {
+  // The live drought record on 2026-12-07, name verbatim.
+  const name = 'Drought in Aruba, , Brazil, Colombia, Costa Rica, , French Guiana, Guyana, Panama, Suriname, Venezuela';
+  const { fetchFn } = gdacsStub({ DR: [feature('DR', 7, 'Orange', { name })], EQ: [feature('EQ', 8, 'Red', { name: 'Earthquake in Japan' })] });
+
+  const { events } = await fetchGdacs(fetchFn);
+
+  assert.equal(events.find((e) => e.id === 'gdacs-DR-7').title,
+    '\u{1F7E0} Drought in Aruba, Brazil, Colombia, Costa Rica, French Guiana, Guyana, Panama, Suriname, Venezuela');
+  assert.equal(events.find((e) => e.id === 'gdacs-EQ-8').title, '\u{1F534} Earthquake in Japan', 'a clean name is unchanged');
+});

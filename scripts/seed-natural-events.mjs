@@ -467,6 +467,12 @@ async function fetchGdacsType(eventtype, fetchFn, now) {
   return points;
 }
 
+// GDACS leaves empty slots in some multi-country names: "Drought in Aruba, ,
+// Brazil, …" (#12045). Each comma-separated part is kept once it has text.
+function gdacsTitleName(name) {
+  return String(name || '').split(',').map((part) => part.trim()).filter(Boolean).join(', ');
+}
+
 const GDACS_ALERT_RANK = { Red: 0, Orange: 1 };
 
 export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources = null, now = Date.now() } = {}) {
@@ -517,7 +523,7 @@ export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources =
 
     events.push({
       id: `gdacs-${props.eventtype}-${props.eventid}`,
-      title: `${alertPrefix}${props.name || ''}`,
+      title: `${alertPrefix}${gdacsTitleName(props.name)}`,
       description: `${description}${severity ? ` - ${severity}` : ''}`,
       category,
       categoryTitle: description,
