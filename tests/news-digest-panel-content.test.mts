@@ -344,6 +344,28 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
     }
   });
 
+  it('does not take a common word for a region term', () => {
+    const cases: Array<[category: string, headline: string, kept: boolean]> = [
+      ['africa', 'El Chapo son sentenced in Chicago', false],
+      ['africa', 'AES shares jump on data center deal', false],
+      ['africa', 'RSF says journalist killings hit record in Mexico', false],
+      ['europe', 'Costa Rica election goes to runoff', false],
+      ['europe', 'Sanchez leads Ohio State to win', false],
+      ['europe', 'Cardinals beat Rams 24-17', false],
+      ['europe', 'New South Wales floods force evacuations', false],
+      ['europe', 'Wales name squad for autumn tests', true],
+      ['middleeast', 'Gulf of Mexico storm threatens Texas', false],
+      ['middleeast', 'Most Gulf bourses end higher', true],
+      ['asia', 'Oli Sykes announces tour', false],
+      ['asia', 'Marcos Rojo joins Boca', false],
+      ['asia', 'Lee Jae Myung meets Trump', true],
+      ['latam', 'Diaz Canel blames US for blackout', true],
+    ];
+    for (const [category, headline, kept] of cases) {
+      assert.equal(isCategoryEligible(category, headline), kept, `${category}: ${headline}`);
+    }
+  });
+
   it('leaves a keyword search for a regional publisher\'s own name alone', () => {
     const title = 'Cabinet to consider revised solar rooftop scheme criteria on Tuesday - Thai PBS World';
     const parsed = parseRssXml(googleNewsXml([{ title, source: 'Thai PBS World' }]), feedNamed('asia', 'Thai PBS'), 'full');
