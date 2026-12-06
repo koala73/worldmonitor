@@ -33,8 +33,36 @@ const MAX_SOURCE_LENGTH = 80;
  */
 export const CITATION_MARKER_RE = /\[(\d{1,2})\]/g;
 
-/** A marker as history may hold it: plain, or escaped (`\[1\]`, rendered as `[1]`). */
-const HISTORY_MARKER_RE = /\\?\[\d{1,2}\\?\]/g;
+/** Invisible format characters: zero-width, direction marks, bidi embeddings, overrides and isolates, BOM. */
+const FORMAT_CONTROLS = '\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff';
+const FORMAT_CONTROLS_RE = new RegExp(`[${FORMAT_CONTROLS}]`, 'g');
+
+/**
+ * Any text that renders as `[n]`, or that a model would read as one: plain
+ * or escaped brackets (`\[1\]`), bracket entities (`&#91;1&#93;`),
+ * fullwidth brackets and digits, and padding that renders as nothing or as
+ * a space (spaces, invisible format characters, emphasis marks, inline HTML
+ * tags and comments). Each padding run is bounded, so a scan stays linear.
+ */
+const LOOSE_PAD = `(?:[\\s~*_${FORMAT_CONTROLS}]|<[^<>]{0,200}>){0,16}`;
+const LOOSE_OPEN = String.raw`(?:\\?\[|\uff3b|&#0*91;|&#[xX]0*5[bB];|&lbrack;|&lsqb;)`;
+const LOOSE_CLOSE = String.raw`(?:\\?\]|\uff3d|&#0*93;|&#[xX]0*5[dD];|&rbrack;|&rsqb;)`;
+const LOOSE_DIGITS = '[0-9\\uff10-\\uff19]{1,2}';
+const LOOSE_MARKER_RE = new RegExp(`${LOOSE_OPEN}${LOOSE_PAD}${LOOSE_DIGITS}${LOOSE_PAD}${LOOSE_CLOSE}`, 'g');
+
+/** A Markdown reference definition for a marker number, `[1]: https://…`, as a whole line. */
+const MARKER_DEFINITION_LINE_RE = /^ {0,3}\\?\[\d{1,2}\\?\]:[^\n]*(?:\n|$)/gm;
+
+/** The number a loose marker holds, in ASCII digits. */
+function markerNumber(marker: string): string {
+  return Array.from(marker.replace(/&[^;]*;|<[^<>]*>/g, ''))
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      if (code >= 0xff10 && code <= 0xff19) return String(code - 0xff10);
+      return ch >= '0' && ch <= '9' ? ch : '';
+    })
+    .join('');
+}
 
 /** Longest tail after `[` that can still become a marker: two digits. */
 const MAX_PARTIAL_MARKER_TAIL = 2;
@@ -112,14 +140,26 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
  * article this turn.
  *
  * This strips every marker the panel could have linked, and more: markers
- * in code and escaped ones (`\[1\]`, which render as `[1]`) go too. Losing
+ * in code, escaped and entity-encoded ones, markers padded with emphasis or
+ * inline HTML, and reference definitions (`[1]: https://…`) all go. Losing
  * an `arr[1]` index from an old turn's code costs nothing; a marker left in
  * history can repoint a citation.
  */
 export function stripCitationMarkers(text: string): string {
+  // Removing an inner marker can join a new one (`[[1]2]` -> `[2]`), so
+  // repeat until nothing changes. Each pass that changes the text shortens it.
+  let out = text.replace(MARKER_DEFINITION_LINE_RE, '');
+  for (;;) {
+    const next = stripMarkersOnce(out);
+    if (next === out) return out;
+    out = next;
+  }
+}
+
+function stripMarkersOnce(text: string): string {
   let out = '';
   let from = 0;
-  for (const match of text.matchAll(HISTORY_MARKER_RE)) {
+  for (const match of text.matchAll(LOOSE_MARKER_RE)) {
     let cut = match.index;
     while (cut > from && (text[cut - 1] === ' ' || text[cut - 1] === '\t')) cut -= 1;
     out += text.slice(from, cut);
@@ -129,50 +169,78 @@ export function stripCitationMarkers(text: string): string {
 }
 
 /**
- * Rewrite marker-shaped text in feed content (`[2]`, `\[2\]`) as `(2)` before
- * it enters a numbered article line. Only the server-assigned prefix may
- * look like a marker, so a headline such as "Officials say [1] [2]" cannot
- * make the model attach a fact to the wrong number.
+ * Prepare feed text (a title or source) for a numbered article line: drop
+ * invisible format characters, so a bidi override cannot reverse the line,
+ * then rewrite marker-shaped text (`[2]`, `\[2\]`, `［2］`, `[ 2 ]`) as `(2)`.
+ * Only the server-assigned prefix may look like a marker, so a headline such
+ * as "Officials say [1] [2]" cannot make the model attach a fact to the
+ * wrong number.
  */
 export function neutralizeCitationMarkers(text: string): string {
-  return text.replace(HISTORY_MARKER_RE, (marker) => `(${marker.replace(/\D/g, '')})`);
+  return text
+    .replace(FORMAT_CONTROLS_RE, '')
+    .replace(LOOSE_MARKER_RE, (marker) => `(${markerNumber(marker)})`);
 }
 
-/** A line that opens or closes a fenced code block, also inside a quote or list item. */
-const FENCE_LINE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:```|~~~)/;
+/** A line that opens a fenced code block, also inside a quote or list item: the fence and its info string. */
+const FENCE_OPEN_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
+/** A line that closes one: a fence and nothing after it. */
+const FENCE_CLOSE_RE = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
 
 /**
- * True when the unfinished marker at `at`, at the end of `text`, is code: the
- * line holds an inline code span still open (a backtick run that no run of
- * the same length has closed, as Markdown pairs them), or an odd number of
- * fence lines precede it.
+ * True when the lines before the current one leave a fenced code block open.
+ * As in Markdown, a fence closes only on a fence line of the same character,
+ * at least as long and with no info string, so a ``` line inside a ~~~ block
+ * is code.
  */
-function endsInCode(text: string, at: number): boolean {
-  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+function insideFence(before: string): boolean {
+  let open: string | null = null;
+  for (const line of before.split('\n')) {
+    if (open === null) {
+      const m = FENCE_OPEN_RE.exec(line);
+      // A backtick fence's info string cannot hold a backtick; that line is inline code.
+      if (m && !(m[1]![0] === '`' && m[2]!.includes('`'))) open = m[1]!;
+    } else {
+      const m = FENCE_CLOSE_RE.exec(line);
+      if (m && m[1]![0] === open[0] && m[1]!.length >= open.length) open = null;
+    }
+  }
+  return open !== null;
+}
+
+/**
+ * True when an inline code span is still open on `line`: a backtick run that
+ * no later run of the same length has closed, as Markdown pairs them. A
+ * backslash-escaped backtick outside code opens nothing.
+ */
+function insideInlineCode(line: string): boolean {
   let open = 0;
-  for (let i = lineStart; i < at;) {
-    if (text[i] !== '`') { i += 1; continue; }
+  for (let i = 0; i < line.length;) {
+    if (line[i] === '\\' && open === 0) { i += 2; continue; }
+    if (line[i] !== '`') { i += 1; continue; }
     let run = 0;
-    while (i < at && text[i] === '`') { run += 1; i += 1; }
+    while (i < line.length && line[i] === '`') { run += 1; i += 1; }
     if (open === 0) open = run;
     else if (run === open) open = 0;
   }
-  if (open > 0) return true;
-  let fences = 0;
-  for (const line of text.slice(0, lineStart).split('\n')) if (FENCE_LINE_RE.test(line)) fences += 1;
-  return fences % 2 === 1;
+  return open > 0;
 }
 
 /**
  * Drop an unfinished marker (`[`, `[1`, `[12`) from the end of an answer: a
  * streaming frame, or an answer cut off at the token limit. Text inside code
- * is never cut. Linear: one scan back to the last `[`.
+ * is never cut. With `final`, the answer is complete, so a backtick run left
+ * open on the last line is literal text rather than code still streaming in;
+ * an open fence is still code, as Markdown runs it to the end. Linear: one
+ * scan of the text.
  */
-export function trimPartialCitationMarker(text: string): string {
+export function trimPartialCitationMarker(text: string, options: { final?: boolean } = {}): string {
   const at = text.lastIndexOf('[');
   if (at < 0 || text.length - at - 1 > MAX_PARTIAL_MARKER_TAIL) return text;
   if (!PARTIAL_MARKER_TAIL_RE.test(text.slice(at + 1))) return text;
-  if (endsInCode(text, at)) return text;
+  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+  if (!options.final && insideInlineCode(text.slice(lineStart, at))) return text;
+  if (insideFence(text.slice(0, lineStart))) return text;
   // An escaped opener (`\[1`) goes with its backslash.
   return text.slice(0, text[at - 1] === '\\' ? at - 1 : at);
 }

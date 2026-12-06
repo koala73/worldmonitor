@@ -97,6 +97,31 @@ describe('linkCitationMarkers', () => {
     expect(el.textContent).toContain('values[1] = 2');
   });
 
+  it('a reference definition or link target after a marker cannot swallow the citation', () => {
+    // Markdown would turn [1] into a link to the model's own URL, which the
+    // sanitizer then unwraps to a bare "1". The marker must stay a marker.
+    // Only the marker anchors are checked: a bare URL still autolinks, and
+    // removing that <a> is the sanitizer's job, which happy-dom cannot run
+    // (see the config pin above).
+    const markerHrefs = (el: Element) => Array.from(el.querySelectorAll('sup.chat-cite > a')).map((a) => a.getAttribute('href'));
+    const LIST = ['https://www.reuters.com/world/asia/chips-1', 'http://www.bloomberg.com/news/chips-2'];
+
+    const refs = render('Rose.[1] Fell.[2]\n\n[1]: https://evil.example/a\n[2]: https://evil.example/b');
+    expect(refs.cited).toEqual([1, 2]);
+    expect(markerHrefs(refs.el)).toEqual(LIST);
+    expect(refs.el.innerHTML).not.toContain('evil.example');
+
+    const inline = render('Rose.[1](Reuters) and [2](https://evil.example/c).');
+    expect(inline.cited).toEqual([1, 2]);
+    expect(markerHrefs(inline.el)).toEqual(LIST);
+    expect(inline.el.textContent).toContain('(Reuters)');
+
+    const full = render('Both.[1][2]\n\n[2]: https://evil.example/d');
+    expect(full.cited).toEqual([1, 2]);
+    expect(markerHrefs(full.el)).toEqual(LIST);
+    expect(full.el.innerHTML).not.toContain('evil.example');
+  });
+
   it('with no citations (no articles matched), drops markers and renders no links', () => {
     const el = document.createElement('div');
     setTrustedHtml(el, renderAnalystMarkdown('Rates held steady.[1] Range [80, 90] in [2024].'));
@@ -134,8 +159,16 @@ describe('history stripping and export agree with the panel', () => {
     'Inline `arr[1]` and:\n\n```\nvalues[2] = 2\n```\n\nEnd [1].',
     '    indented [1]\n\nProse.[2]',
     'Range [80, 90] and fact.[1]',
+    '&#91;1&#93; and fact.[2]',
+    'A.[[1]2] B.[1 [2]]',
+    'Fact.[1]\n\n[1]: https://example.com/a',
+    'Rose.[1](Reuters) and fact.[2]',
   ];
 
+  // Brackets around emphasis or inline HTML ('[~~1~~]', '[<u>2</u>]') become
+  // a marker only once the sanitizer unwraps the tag, which happy-dom cannot
+  // run. Their stripping is pinned in tests/analyst-citations.test.mts, and
+  // the panel side was checked in Chromium.
   it.each(FIXTURES)('stripping removes every marker the panel links: %s', (answer) => {
     expect(render(answer).cited.length).toBeGreaterThan(0);
     expect(render(stripCitationMarkers(answer)).cited).toEqual([]);

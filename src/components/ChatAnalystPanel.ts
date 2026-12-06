@@ -977,7 +977,7 @@ export class ChatAnalystPanel extends Panel {
       if (!this.streamGuard.isCurrent(generation)) return;
       if (finished === 'error') return;
       // An answer cut at the token limit can end inside a marker ("[2").
-      accumulatedText = trimPartialCitationMarker(accumulatedText);
+      accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
         this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));
@@ -995,7 +995,7 @@ export class ChatAnalystPanel extends Panel {
       if (!this.streamGuard.isCurrent(generation)) return;
       if (err instanceof Error && err.name === 'AbortError') {
         if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText)}\n\n*Response cut off.*`, true);
+          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
         } else {
           this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
         }

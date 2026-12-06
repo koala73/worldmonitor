@@ -286,7 +286,7 @@ export function buildAnalystMessages(opts: {
     // turn's. Stripped so the model cannot copy one onto a different article.
     // A turn the client clipped mid-marker ends in "[1"; that tail goes too.
     ...opts.history.map((m) => (m.role === 'assistant'
-      ? { ...m, content: trimPartialCitationMarker(stripCitationMarkers(m.content)) }
+      ? { ...m, content: trimPartialCitationMarker(stripCitationMarkers(m.content), { final: true }) }
       : m)),
     { role: 'user', content: buildAnalystUserTurn(opts.context, opts.domainFocus, opts.query) },
   ];

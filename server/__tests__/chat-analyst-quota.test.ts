@@ -168,13 +168,17 @@ describe("api/chat-analyst direct LLM quota lifecycle", () => {
       citations: [{ n: 1, title: "Taiwan chip exports climb", url: "https://a.example/1" }],
     };
     buildAnalystMetaEvent.mockReturnValueOnce(meta);
+    // An action event too, so the meta event must come before it.
+    const action = { type: "set_view", label: "Show Asia", view: "asia" };
+    buildActionEvents.mockReturnValueOnce([action]);
 
     const response = await handler(analystRequest(JSON.stringify({ query: "What changed?", domainFocus: "market" })));
 
     expect(response.status).toBe(200);
     const body = await response.text();
-    const first = body.split("\n\n").find((chunk) => chunk.startsWith("data: "));
-    expect(JSON.parse(first!.slice("data: ".length))).toEqual({ meta });
+    const events = body.split("\n\n").filter((chunk) => chunk.startsWith("data: ")).map((chunk) => JSON.parse(chunk.slice("data: ".length)));
+    expect(events[0]).toEqual({ meta });
+    expect(events[1]).toEqual({ action });
     expect(buildAnalystMetaEvent).toHaveBeenCalledTimes(1);
     expect(buildAnalystMetaEvent).toHaveBeenCalledWith(context, "market");
   });

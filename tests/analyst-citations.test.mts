@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -143,6 +144,48 @@ describe('citation markers', () => {
     assert.equal(trimPartialCitationMarker('Inline ``arr[1'), 'Inline ``arr[1');
     assert.equal(trimPartialCitationMarker('Done `x` then.[1'), 'Done `x` then.');
     assert.equal(trimPartialCitationMarker('```\ncode\n```\nRose.[2'), '```\ncode\n```\nRose.');
+  });
+
+  it('stripCitationMarkers also strips the forms the panel decodes into a marker', () => {
+    // Entities, inline HTML and emphasis inside the brackets all render as a
+    // linkable [n], so none may survive into the next turn.
+    assert.equal(stripCitationMarkers('A.&#91;1&#93; B.&#x5B;2&#x5d; C.&lbrack;3&rbrack;'), 'A. B. C.');
+    assert.equal(stripCitationMarkers('A.[~~1~~] B.[<u>2</u>] C.[<a href="x">3</a>] D.[<!-- x -->4]'), 'A. B. C. D.');
+    // Removing an inner marker must not leave a new one behind.
+    assert.equal(stripCitationMarkers('A.[[1]2] B.[1 [2]] C.[[[1]2]3]'), 'A. B. C.');
+    // A reference definition the model added anyway goes as a whole line.
+    assert.equal(stripCitationMarkers('Fact.[1]\n\n[1]: https://example.com/a "Title"\n [2]: https://example.com/b\nEnd'), 'Fact.\n\nEnd');
+    // Figures still stay.
+    assert.equal(stripCitationMarkers('Range [80, 90] in [2024], [a].'), 'Range [80, 90] in [2024], [a].');
+  });
+
+  it('neutralizeCitationMarkers catches markers padded with invisible or fullwidth characters, and drops bidi controls', () => {
+    assert.equal(neutralizeCitationMarkers('A [\u200e2] B [\u20602] C [\u202e2\u202c] D \uff3b2\uff3d E [ 2 ]'), 'A (2) B (2) C (2) D (2) E (2)');
+    assert.equal(neutralizeCitationMarkers('Title \u202ereversed\u202c text'), 'Title reversed text');
+    assert.ok(!/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(neutralizeCitationMarkers('x\u200b\u2066y\ufeff')));
+  });
+
+  it('trimPartialCitationMarker pairs fences by character and length', () => {
+    assert.equal(trimPartialCitationMarker('~~~\n```\narr[1'), '~~~\n```\narr[1', 'a ``` line inside a ~~~ fence does not close it');
+    assert.equal(trimPartialCitationMarker('````\n```\narr[1'), '````\n```\narr[1', 'a shorter run does not close a longer fence');
+    assert.equal(trimPartialCitationMarker('```js\n~~~\narr[1'), '```js\n~~~\narr[1');
+    assert.equal(trimPartialCitationMarker('- ```\n  arr[1'), '- ```\n  arr[1', 'a fence on the list item line');
+    assert.equal(trimPartialCitationMarker('```\nx\n```\n````\ny\n````\nRose.[1'), '```\nx\n```\n````\ny\n````\nRose.');
+    assert.equal(trimPartialCitationMarker('```\nx\n```js\nRose.[1'), '```\nx\n```js\nRose.[1', 'a closing fence takes no info string');
+  });
+
+  it('trimPartialCitationMarker pairs inline code runs as Markdown does', () => {
+    assert.equal(trimPartialCitationMarker('Code ``a`b[1'), 'Code ``a`b[1', 'a single backtick does not close a double run');
+    assert.equal(trimPartialCitationMarker('Price \\` rose.[1'), 'Price \\` rose.', 'an escaped backtick opens nothing');
+    // A run still open at the end of a finished answer is literal text, not code.
+    assert.equal(trimPartialCitationMarker('A stray ` and rose.[1'), 'A stray ` and rose.[1');
+    assert.equal(trimPartialCitationMarker('A stray ` and rose.[1', { final: true }), 'A stray ` and rose.');
+    assert.equal(trimPartialCitationMarker('See:\n\n```\nvalues[1', { final: true }), 'See:\n\n```\nvalues[1', 'an unclosed fence runs to the end, so it is still code');
+  });
+
+  it('shared/analyst-citations.ts stays free of marked, so the edge analyst bundle does too', () => {
+    const source = readFileSync(new URL('../shared/analyst-citations.ts', import.meta.url), 'utf8');
+    assert.ok(!/^\s*import\b[^;]*['"](?:marked|dompurify)['"]/m.test(source));
   });
 
   // Catastrophic backtracking would hang these; the timeout turns a hang into a failure

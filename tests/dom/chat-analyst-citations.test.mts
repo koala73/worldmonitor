@@ -105,6 +105,49 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     panel.destroy();
   });
 
+  it('a stopped answer drops its unfinished trailing marker', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => {
+      const encoder = new TextEncoder();
+      let sent = false;
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (!sent) {
+            sent = true;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ meta: { sources: ['Articles'], degraded: false, citations: CITATIONS } })}\n`));
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: 'Taiwan chip exports rose.[1] Toolmakers face new rules [2' })}\n`));
+            return;
+          }
+          controller.error(Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' }));
+        },
+      }));
+    });
+    const panel = mountPanel();
+    await panel.send('How are Taiwan chip exports doing?');
+    await settle();
+
+    const body = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
+    expect(body.textContent).toContain('Response cut off.');
+    expect(body.textContent).toContain('Toolmakers face new rules');
+    expect(body.textContent).not.toMatch(/\[\d?/);
+    expect(Array.from(body.querySelectorAll('sup.chat-cite > a')).map((a) => a.textContent)).toEqual(['1']);
+    panel.destroy();
+  });
+
+  it('an answer whose stream ends without a done event drops its unfinished trailing marker', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      { meta: { sources: ['Articles'], degraded: false, citations: CITATIONS } },
+      { delta: 'Taiwan chip exports rose.[1] Toolmakers face new rules [2' },
+    ));
+    const panel = mountPanel();
+    await panel.send('How are Taiwan chip exports doing?');
+    await settle();
+
+    const body = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
+    expect(body.textContent).toContain('Response may be incomplete.');
+    expect(body.textContent).not.toMatch(/\[\d?/);
+    panel.destroy();
+  });
+
   it('shows no markers and no Sources list when the turn has no citations', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
       // The meta shape a server before #11958 sends, and a turn with no match.
