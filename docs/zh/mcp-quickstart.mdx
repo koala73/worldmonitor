@@ -101,7 +101,7 @@ ChatGPT 的插件目录中已收录 World Monitor。Grok、Perplexity 等应用�
 </Steps>
 
 <Note>
-在 Claude Team 与 Enterprise 上，需先由所有者在 **Organization settings → Connectors** 中添加连接器，在旧版布局中，成员再在 **Customize → Connectors** 中点击它旁边的 **Connect**。在新版布局中，Organization settings 将连接器归入 **Plugins**，成员可在侧边栏的 **Plugins** 中找到 World Monitor。Claude 免费版可添加一个自定义连接器。
+在 Claude Team 与 Enterprise 上，需先由所有者在 **Organization settings → Connectors** 中添加连接器，在旧版布局中，成员再在 **Customize → Connectors** 中点击它旁边的 **Connect**。在新版布局中，Organization settings 将连接器归入 **Plugins**。成员在侧边栏打开 **Plugins**，再进入 **Your plugins → Show all**，筛选连接器，打开 World Monitor，并用自己的 World Monitor 账户登录连接；为团队添加连接器并不会替任何人登录（参见 [Anthropic 连接器指南](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)）。Claude 免费版可添加一个自定义连接器。
 </Note>
 
 ## ChatGPT
@@ -195,7 +195,7 @@ Perplexity、Mistral Le Chat、Grok、Microsoft 365 Copilot 以及大多数支�
 ## 遇到问题
 
 - **登录窗口没有弹出。** 删除连接器后重新添加，再点击 **Connect**。弹窗拦截器可能会阻止窗口。
-- **Claude 显示 "Connection has expired"。** 30 天未使用后登录会失效。在 Claude 旧版布局中，打开 **Customize → Connectors**，选择 **World Monitor** 并点击 **Reconnect**。在新版布局中，World Monitor 列在侧边栏的 **Plugins** 中。
+- **Claude 显示 "Connection has expired"。** 30 天未使用后登录会失效。在 Claude 旧版布局中，打开 **Customize → Connectors**，选择 **World Monitor** 并点击 **Reconnect**。在新版布局中，在侧边栏打开 **Plugins**，再进入 **Your plugins → Show all**，打开 World Monitor，先断开连接再重新连接，然后登录（参见 [Anthropic 故障排除步骤](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)）。
 - **通行密钥提示后 World Monitor 窗口显示登录已取消。** 通行密钥步骤被取消、超时，或被密码管理器关闭。点击 **Sign in** 重试，或改用邮箱验证码。
 - **没收到验证码邮件。** 检查垃圾邮件或隔离区，企业邮件过滤有时会拦下它。
 - **助手提示需要订阅。** 你的账户是免费套餐。升级后再问一次即可，无需重新连接。新套餐通常一分钟内生效，最迟 15 分钟。

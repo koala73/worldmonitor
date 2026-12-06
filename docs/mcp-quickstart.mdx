@@ -105,7 +105,7 @@ Works in the Claude desktop app, on claude.ai and in the mobile apps. You add th
 </Steps>
 
 <Note>
-On Claude Team and Enterprise, an owner first adds the connector under **Organization settings → Connectors**. On the older layout, members then click **Connect** next to it in **Customize → Connectors**. On the newer layout, Organization settings groups connectors under **Plugins**, and members find World Monitor under **Plugins** in the sidebar. Claude's Free plan allows one custom connector.
+On Claude Team and Enterprise, an owner first adds the connector under **Organization settings → Connectors**. On the older layout, members then click **Connect** next to it in **Customize → Connectors**. On the newer layout, Organization settings groups connectors under **Plugins**. Members open **Plugins** in the sidebar, then **Your plugins → Show all**, filter to connectors, open World Monitor and connect it with their own World Monitor sign-in; adding it for the team does not sign anyone in ([Anthropic's connector guide](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)). Claude's Free plan allows one custom connector.
 </Note>
 
 ## ChatGPT
@@ -199,7 +199,7 @@ A call is one request from the assistant to World Monitor. Allowances reset at 0
 ## If something goes wrong
 
 - **The sign-in window never opened.** Remove the connector and add it again, then click **Connect**. Pop-up blockers can stop the window.
-- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. On Claude's older layout, open **Customize → Connectors**, select **World Monitor** and click **Reconnect**. On the newer layout, World Monitor is listed under **Plugins** in the sidebar.
+- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. On Claude's older layout, open **Customize → Connectors**, select **World Monitor** and click **Reconnect**. On the newer layout, open **Plugins** in the sidebar, then **Your plugins → Show all**, open World Monitor, disconnect it and connect it again, then sign in ([Anthropic's troubleshooting steps](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)).
 - **The World Monitor window says sign-in was cancelled after a passkey prompt.** The passkey step was cancelled, timed out, or was closed by a password manager. Click **Sign in** to try again, or use the email code.
 - **The code email didn't arrive.** Check spam or quarantine. Corporate filters sometimes hold it.
 - **The assistant says it needs a subscription.** Your account is on the free plan. Upgrade, then ask again; there's no need to reconnect. The new plan usually applies within a minute, and at most 15 minutes later.
