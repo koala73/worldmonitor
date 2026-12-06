@@ -12,16 +12,30 @@ loadEnvFile(import.meta.url);
 export const NATIONAL_DEBT_TREASURY_FETCH_PHASE_MS = 40_000;
 export const NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS = NATIONAL_DEBT_TREASURY_FETCH_PHASE_MS + FETCH_PHASE_PUBLISH_RESERVE_MS;
 export const NATIONAL_DEBT_TREASURY_ACTIVATION_KEY = 'seed-activated:economic:national-debt-treasury';
+// The Treasury record on its own key gives health a probe that is absent until
+// the first run, so the rollout grace applies.
+export const NATIONAL_DEBT_TREASURY_KEY = 'economic:national-debt-treasury:v1';
 
 export async function fetchTreasuryReanchor() {
   const [payload, treasury] = await Promise.all([readCanonicalValue(CANONICAL_KEY), fetchTreasury()]);
-  return applyTreasuryAnchor(payload, treasury);
+  return { ...applyTreasuryAnchor(payload, treasury), _treasury: treasury };
+}
+
+function stripTreasury({ _treasury, ...payload }) {
+  return payload;
 }
 
 if (process.argv[1]?.endsWith('seed-national-debt-treasury.mjs')) {
   runSeed('economic', 'national-debt-treasury', CANONICAL_KEY, fetchTreasuryReanchor, {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
+    publishTransform: stripTreasury,
+    extraKeys: [{
+      key: NATIONAL_DEBT_TREASURY_KEY,
+      ttl: CACHE_TTL,
+      transform: (data) => data._treasury,
+      declareRecords: () => 1,
+    }],
     sourceVersion: 'treasury-debt-to-penny-v2',
     recordCount: (data) => data?.entries?.length ?? 0,
     declareRecords,

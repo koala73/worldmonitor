@@ -362,7 +362,7 @@ const BOOTSTRAP_KEYS = {
   fuelPrices:        'economic:fuel-prices:v1',
   faoFoodPriceIndex: 'economic:fao-ffpi:v1',
   nationalDebt:      'economic:national-debt:v1',
-  nationalDebtTreasury: 'economic:national-debt:v1',
+  nationalDebtTreasury: 'economic:national-debt-treasury:v1',
   defiTokens:        'market:defi-tokens:v1',
   aiTokens:          'market:ai-tokens:v1',
   otherTokens:       'market:other-tokens:v1',
@@ -3160,6 +3160,9 @@ const ON_DEMAND_KEYS = new Set([
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
+  // New Treasury re-anchor probe: absent before the first macro run after deploy. firstPublicationMaxWaitMin
+  // bounds the grace to one day; seed-activated:economic:national-debt-treasury revokes it.
+  'nationalDebtTreasury',
   // New imaging catalog: absent before the climate bundle's first run after deploy.
   'orbitalCatalog',
   'orbitalSites',
@@ -3421,6 +3424,7 @@ const ACTIVATION_MARKERS = {
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
   regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
+  nationalDebtTreasury: SEED_META.nationalDebtTreasury.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,
   orbitalSites: SEED_META.orbitalSites.activationKey,
   orbitalWaterExtent: SEED_META.orbitalWaterExtent.activationKey,
