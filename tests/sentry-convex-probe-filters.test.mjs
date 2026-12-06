@@ -261,6 +261,7 @@ describe('sentry plan-change refusal filters', () => {
     const failures = [
       { kind: 'DODO_PLAN_CHANGE_ERROR' },
       { kind: 'PLAN_CHANGE_QUOTE_REQUIRED' },
+      { kind: 'PLAN_CHANGE_TARGET_UNAVAILABLE' },
       { kind: 'INVALID_ACCEPTED_CHARGE' },
       { kind: 'NO_CUSTOMER', reason: 'SHARED_CUSTOMER' },
       { kind: 'DODO_PORTAL_ERROR' },
@@ -280,6 +281,16 @@ describe('sentry plan-change refusal filters', () => {
       assert.ok(billing.includes(`"${kind}"`), `${kind} is not produced in convex/payments/billing.ts`);
     }
     assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('DODO_PLAN_CHANGE_ERROR'), false);
+    assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('PLAN_CHANGE_TARGET_UNAVAILABLE'), false);
+  });
+
+  it('removes a hand-edited lowercase copy of a refusal filter', () => {
+    // Sentry matches case-insensitively, so this line would still drop events.
+    const lowered = planChangeRefusalPattern('RETIRED_REFUSAL').toLowerCase();
+    const current = [lowered, ...generated, ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, generated);
+    assert.equal(merged.includes(lowered), false);
+    assert.ok(removed.includes(lowered));
   });
 
   it('removes a live refusal filter whose kind left the list', () => {

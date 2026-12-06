@@ -185,7 +185,9 @@ export function mergeErrorMessageFilters(currentLines, generatedInternalPatterns
     if (
       legacySet.has(line)
       || CONVEX_MISSING_PUBLIC_RE.test(line)
-      || line.startsWith(PLAN_CHANGE_REFUSAL_FILTER_PREFIX)
+      // Sentry matches case-insensitively, so a hand-edited lowercase copy of
+      // a retired refusal filter would still drop events.
+      || line.toLowerCase().startsWith(PLAN_CHANGE_REFUSAL_FILTER_PREFIX.toLowerCase())
     ) {
       removed.push(line);
       continue;
@@ -520,9 +522,17 @@ async function runApply(patterns, opts) {
     );
   }
 
+  const leftoverRetired = removed.filter((line) => readBackSet.has(line));
+  if (leftoverRetired.length > 0) {
+    throw new Error(
+      'Read-back still contains retired filters:\n  '
+        + leftoverRetired.join('\n  '),
+    );
+  }
+
   console.log(
     `apply: PASS — read-back has ${patterns.length} generated pattern(s) and `
-      + 'every protected non-probe line; legacy tutorial patterns removed.',
+      + 'every protected non-probe line; retired patterns removed.',
   );
 }
 

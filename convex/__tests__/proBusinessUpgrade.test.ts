@@ -98,6 +98,22 @@ describe("selectProBusinessUpgradeCandidate", () => {
       expect(selectProBusinessUpgradeCandidate([sub], NOW)).toEqual({ ok: false, reason: "NO_UPGRADEABLE_PRO" });
     }
   });
+
+  // A broken catalog is our fault, so it must not share a code with the
+  // user-state refusals that Sentry filters out.
+  test("reports a target plan that is not on sale as its own code", () => {
+    const target = PRODUCT_CATALOG.pro_business_monthly!;
+    const saved = target.dodoProductId;
+    target.dodoProductId = "";
+    try {
+      expect(selectProBusinessUpgradeCandidate([row({})], NOW)).toEqual({
+        ok: false,
+        reason: "PLAN_CHANGE_TARGET_UNAVAILABLE",
+      });
+    } finally {
+      target.dodoProductId = saved;
+    }
+  });
 });
 
 describe("upgradeToProBusiness action", () => {
