@@ -5,6 +5,7 @@ import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-a
 import {
   buildProductHelpContext,
   detectProductHelpTopic,
+  isAlertSetupRequest,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help.ts';
 import {
   FREE_ALERT_MAX_COUNTRIES,
@@ -101,6 +102,22 @@ describe('#12019 — alert setup questions get product help and the Notification
 
   it('keeps a how-to question about opening settings in its own sentence to the reply', () => {
     assert.deepEqual(summarize('How do I open notification settings?'), []);
+  });
+
+  it('matches a long run of list words in linear time (ReDoS)', () => {
+    // A 500-character question is the route's cap. Before the fix, the layer
+    // check backtracked exponentially: 219 characters took 0.4 s and each two
+    // more items multiplied it by about 2.6.
+    for (const query of [
+      `set up an alert${' and x'.repeat(80)}`,
+      `set up an alert${' or the x y'.repeat(44)}`,
+      `Turn on the Weather Alerts${', x'.repeat(150)}`,
+    ]) {
+      const started = performance.now();
+      isAlertSetupRequest(query.slice(0, 500));
+      const elapsed = performance.now() - started;
+      assert.ok(elapsed < 50, `${query.slice(0, 40)}… took ${elapsed.toFixed(0)} ms`);
+    }
   });
 
   it('gives the settings guide the alert scopes, plan caps and the missing keyword alerts', () => {

@@ -135,8 +135,11 @@ const SETTINGS_TOPIC_RE =
 const ALERT_SETUP_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|get|receive|subscribe\s+to)`;
 // A map layer, overlay or panel named after the alert word, possibly after a
 // list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
-// ("add Weather Alerts to the map").
-const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,|\band\b|\bor\b|&)\s*(?:the\s+)?[\w-]+(?:\s+[\w-]+){0,2}?)*\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
+// ("add Weather Alerts to the map"). A list word is never "and", "or" or
+// "the", and the list is capped, so the check cannot split one stretch of
+// text across items in many ways: it runs in linear time (ReDoS).
+const LIST_WORD = String.raw`(?!(?:and|or|the)\b)[\w-]+`;
+const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,|\band\b|\bor\b|&)\s*(?:the\s+)?${LIST_WORD}(?:\s+${LIST_WORD}){0,2}?){0,8}\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
 const ALERT_SETUP_OBJECT = String.raw`(?:${ALERT_SETUP_VERB}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
 const FIRST_PERSON = '(?:i|we)';
 const USER_SETUP_LEAD = [
