@@ -96,7 +96,7 @@ export function outletGroupFor(outlet: string): OutletGroupId {
 }
 
 function headlineWords(title: string): string[] {
-  return title.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return title.normalize('NFKC').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 }
 
 function isContentWord(word: string): boolean {
@@ -154,12 +154,11 @@ function mainLanguageItems(cluster: ClusteredEvent): { items: NewsItem[]; firstP
     if (!entry.firstPerFamily.has(familyOf(item))) entry.firstPerFamily.set(familyOf(item), item);
     byLang.set(lang, entry);
   }
-  const main = [...byLang.values()].sort((a, b) => b.firstPerFamily.size - a.firstPerFamily.size)[0];
-  return main && main.firstPerFamily.size >= MIN_STORY_PUBLISHERS ? main : undefined;
+  return [...byLang.values()].sort((a, b) => b.firstPerFamily.size - a.firstPerFamily.size)[0];
 }
 
 function divergentHeadlines(main: Map<string, NewsItem> | undefined): DivergentHeadline[] {
-  if (!main) return [];
+  if (!main || main.size < MIN_STORY_PUBLISHERS) return [];
 
   const entries = [...main.values()].map((item) => ({ outlet: outletNameOf(item), item, terms: headlineTerms(withoutCredit(item)) }));
   const outletsPerTerm = new Map<string, number>();
@@ -182,7 +181,8 @@ function creditsWire(title: string): boolean {
   return separator !== undefined && WIRES.has(publisherFamilyFor(title.slice(separator.index + separator[0].length)));
 }
 
-function longestSharedRun(lowerA: string[], lowerB: string[]): { start: number; length: number } {
+/** The longest run of words both headlines share that `accept` allows. */
+function longestSharedRun(lowerA: string[], lowerB: string[], accept: (run: string[]) => boolean): { start: number; length: number } {
   let best = { start: 0, length: 0 };
   let previous = new Array<number>(lowerB.length + 1).fill(0);
   for (let i = 1; i <= lowerA.length; i++) {
@@ -190,12 +190,17 @@ function longestSharedRun(lowerA: string[], lowerB: string[]): { start: number; 
     for (let j = 1; j <= lowerB.length; j++) {
       if (lowerA[i - 1] === lowerB[j - 1]) {
         current[j] = previous[j - 1]! + 1;
-        if (current[j]! > best.length) best = { start: i - current[j]!, length: current[j]! };
+        const length = current[j]!;
+        if (length > best.length && accept(lowerA.slice(i - length, i))) best = { start: i - length, length };
       }
     }
     previous = current;
   }
   return best;
+}
+
+function isSharedPhrase(run: string[]): boolean {
+  return run.length >= MIN_SHARED_WORDS && run.filter(isContentWord).length >= MIN_SHARED_CONTENT_WORDS;
 }
 
 function containsRun(words: string[], run: string[]): boolean {
@@ -227,10 +232,9 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
       const first = headlines[a]!;
       const second = headlines[b]!;
       if (first.family === second.family) continue;
-      const { start, length } = longestSharedRun(first.lower, second.lower);
-      if (length < MIN_SHARED_WORDS) continue;
+      const { start, length } = longestSharedRun(first.lower, second.lower, isSharedPhrase);
+      if (length === 0) continue;
       const lower = first.lower.slice(start, start + length);
-      if (lower.filter(isContentWord).length < MIN_SHARED_CONTENT_WORDS) continue;
       const key = lower.join(' ');
       if (!runs.has(key)) runs.set(key, { phrase: first.words.slice(start, start + length).join(' '), lower });
     }

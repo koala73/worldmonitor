@@ -233,6 +233,37 @@ describe('media perspective story view', () => {
       ]), []);
     });
 
+    it('finds a valid run when a filler run of the same length comes first', () => {
+      const wording = wordingOf([
+        item('BBC World', 'What we know so far: rescue crews search damaged buildings'),
+        item('CNN World', 'Rescue crews search damaged buildings: what we know so far'),
+        item('Al Jazeera', 'Quake toll rises overnight'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.phrase.toLowerCase(), entry.outlets]), [
+        ['unrelated', 'rescue crews search damaged buildings', ['BBC World', 'CNN World']],
+      ]);
+    });
+
+    it('keeps vowel signs inside words, so the phrase matches the headline', () => {
+      const first = 'बाढ़ के कारण बांग्लादेश के तट पर बंदरगाह बंद';
+      const wording = wordingOf([
+        item('BBC World', first, { lang: 'hi' }),
+        item('CNN World', `${first}, अधिकारियों ने कहा`, { lang: 'hi' }),
+        item('Al Jazeera', 'चक्रवात से पहले तैयारी तेज', { lang: 'hi' }),
+      ]);
+      assert.equal(wording.length, 1);
+      assert.ok(first.includes(wording[0]!.phrase), wording[0]!.phrase);
+    });
+
+    it('compares a main-language pair even when the third outlet writes in another language', () => {
+      const wording = wordingOf([
+        item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('Le Monde', 'Les inondations ferment les ports du Bangladesh', { lang: 'fr' }),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['Reuters', 'BBC World']]]);
+    });
+
     it('compares only the first 40 headlines of a story, so a large story stays cheap', () => {
       const filler = Array.from({ length: 40 }, (_, i) => item(`Desk ${i}`, `Local report ${i} on regional ${i} events`));
       const shared = [
