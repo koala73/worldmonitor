@@ -5656,7 +5656,7 @@
       "agoDays": "för {{count}} d sedan",
       "clear": "Klart",
       "cloudAtPoint": "Moln vid punkt",
-      "sceneCloud": "Scen {{pct}}% moln",
+      "sceneCloud": "Scenens molntäcke {{pct}}%",
       "tabImage": "Scen",
       "tabChange": "Jämför",
       "metaAcquired": "Tagen",
@@ -5888,7 +5888,7 @@
       "clouded": "Moln vid punkt · {{pct}}%",
       "cloudShadow": "Skugga vid punkt",
       "spotNotChecked": "Punktmoln okänt",
-      "sceneCloud": "Scen {{pct}}% moln · punkt okänd",
+      "sceneCloud": "Scenens molntäcke {{pct}}% · punkt okänd",
       "radar": "Radar · opåverkad av moln"
     },
     "tile": {

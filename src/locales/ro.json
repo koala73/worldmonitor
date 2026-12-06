@@ -5692,7 +5692,7 @@
       "agoDays": "acum {{count}} z",
       "clear": "Senin",
       "cloudAtPoint": "Nori la punct",
-      "sceneCloud": "Scenă {{pct}}% nori",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}%",
       "tabImage": "Scenă",
       "tabChange": "Compară",
       "metaAcquired": "Achiziționată",
@@ -5932,7 +5932,7 @@
       "clouded": "Nori la punct · {{pct}}%",
       "cloudShadow": "Umbră la punct",
       "spotNotChecked": "Nor la punct necunoscut",
-      "sceneCloud": "Scenă {{pct}}% nori · punct necunoscut",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}% · punct necunoscut",
       "radar": "Radar · neafectat de nori"
     },
     "tile": {

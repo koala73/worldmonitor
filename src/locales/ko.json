@@ -5620,7 +5620,7 @@
       "agoDays": "{{count}}일 전",
       "clear": "맑음",
       "cloudAtPoint": "지점에 구름",
-      "sceneCloud": "장면 {{pct}}% 구름",
+      "sceneCloud": "장면 운량 {{pct}}%",
       "tabImage": "장면",
       "tabChange": "비교",
       "metaAcquired": "촬영",
@@ -5844,7 +5844,7 @@
       "clouded": "지점에 구름 · {{pct}}%",
       "cloudShadow": "지점에 그림자",
       "spotNotChecked": "지점 구름 불명",
-      "sceneCloud": "장면 {{pct}}% 구름 · 지점 불명",
+      "sceneCloud": "장면 운량 {{pct}}% · 지점의 구름 미확인",
       "radar": "레이더 · 구름의 영향 없음"
     },
     "tile": {

@@ -5844,7 +5844,7 @@
       "clouded": "該點有雲 · {{pct}}%",
       "cloudShadow": "該點有陰影",
       "spotNotChecked": "該點雲量未知",
-      "sceneCloud": "場景雲量 {{pct}}% · 點位未知",
+      "sceneCloud": "場景雲量 {{pct}}% · 該點雲量未知",
       "radar": "雷達 · 不受雲影響"
     },
     "tile": {
