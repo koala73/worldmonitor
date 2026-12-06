@@ -12,6 +12,7 @@ const { hydrated } = vi.hoisted(() => ({ hydrated: new Map<string, unknown>() })
 vi.mock('@/services/bootstrap', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/bootstrap')>(),
   getHydratedData: (key: string) => hydrated.get(key),
+  ensureHydrated: async (key: string) => hydrated.get(key),
 }));
 
 vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({

@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 
 import type { ListFuelPricesResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
@@ -37,14 +37,10 @@ export class FuelPricesPanel extends Panel {
 
   public async fetchData(): Promise<void> {
     try {
-      const hydrated = getHydratedData('fuelPrices') as ListFuelPricesResponse | undefined;
+      const hydrated = (await ensureHydrated('fuelPrices')) as ListFuelPricesResponse | undefined;
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderIndex(hydrated);
-        void getEconomicClient().listFuelPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderIndex(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listFuelPrices({});

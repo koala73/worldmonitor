@@ -153,6 +153,10 @@ const onDemandInflight = new Map<string, OnDemandInflightEntry>();
 // src/services/weather.ts; adding it here would only enable a fetch no caller
 // makes.
 const PUBLIC_ON_DEMAND_BOOTSTRAP_KEYS = new Set(bootstrapTierKeyNames('on-demand'));
+const TIER_KEY_NAMES = {
+  fast: new Set(bootstrapTierKeyNames('fast')),
+  slow: new Set(bootstrapTierKeyNames('slow')),
+} as const;
 
 /**
  * Hydration for keys that ride in NEITHER bootstrap tier (#5300).
@@ -304,7 +308,13 @@ async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promis
     const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier));
     if (!cached?.data || Object.keys(cached.data).length === 0) return null;
     if (!allowStale && Date.now() - cached.updatedAt > BOOTSTRAP_CACHE_MAX_AGE_MS) return null;
-    return { data: cached.data, updatedAt: cached.updatedAt };
+    // A snapshot saved before a key left this tier still holds it. Restoring
+    // that copy would let ensureHydrated serve it as an on-demand read, so
+    // only the keys the tier holds now are restored.
+    const tierKeys = TIER_KEY_NAMES[tier];
+    const data = Object.fromEntries(Object.entries(cached.data).filter(([key]) => tierKeys.has(key)));
+    if (Object.keys(data).length === 0) return null;
+    return { data, updatedAt: cached.updatedAt };
   } catch {
     return null;
   }

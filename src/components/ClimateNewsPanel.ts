@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { getCurrentLanguageTag, t } from '@/services/i18n';
 import { joinSafeHtml, safeHtml, safeUrlAttr, type SafeHtml } from '@/utils/sanitize';
 import { formatTime } from '@/utils';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { translateText } from '@/services/summarization';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
@@ -148,14 +148,10 @@ export class ClimateNewsPanel extends Panel {
 
   public async fetchData(): Promise<void> {
     try {
-      const hydrated = getHydratedData('climateNews') as ListClimateNewsResponse | undefined;
+      const hydrated = (await ensureHydrated('climateNews')) as ListClimateNewsResponse | undefined;
       if (hydrated?.items?.length) {
         if (!this.element?.isConnected) return;
         this.renderNewsList(hydrated);
-        void getClimateClient().listClimateNews({}).then(data => {
-          if (!this.element?.isConnected || !data.items?.length) return;
-          this.renderNewsList(data);
-        }).catch(() => {});
         return;
       }
       const data = await getClimateClient().listClimateNews({});

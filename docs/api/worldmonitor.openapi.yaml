@@ -14891,7 +14891,7 @@ paths:
                   in: query
                   description: |-
                     Registered bootstrap keys, for example insights. Repeat the parameter for
-                     several fast/slow keys. Omit when using tier.
+                     several fast, slow, or slow-sized on-demand keys. Omit when using tier.
                   required: false
                   style: form
                   explode: true
@@ -52023,14 +52023,14 @@ components:
                         maxItems: 100
                         description: |-
                             Registered bootstrap keys, for example insights. Repeat the parameter for
-                             several fast/slow keys. Omit when using tier.
+                             several fast, slow, or slow-sized on-demand keys. Omit when using tier.
                     maxItems: 100
             description: |-
                 GetBootstrapDataRequest selects a fixed tier or registered bootstrap keys.
                  Exactly one selector is required: use tier OR keys, never both.
-                 Several keys are accepted when every key belongs to the fast or slow tier;
-                 an on-demand key must be requested alone. Empty, unknown and mixed
-                 selectors return HTTP 400.
+                 Several keys are accepted when every key belongs to the fast, slow, or
+                 slow-sized on-demand set; large on-demand keys must be requested alone.
+                 Empty, unknown and mixed selectors return HTTP 400.
         worldmonitor_infrastructure_v1_GetBootstrapDataResponse:
             type: object
             properties:
@@ -57330,7 +57330,10 @@ components:
                 sparklineIntervalSeconds:
                     type: integer
                     format: int32
-                    description: 'Width of each sparkline bar in seconds: 300 for the 24-hour intraday series, 86400 for daily closes.'
+                    description: |-
+                        Width of each sparkline bar in seconds: 300 for the uncapped 5-minute intraday series on
+                         ListCommodityQuotes, scaled up on /api/bootstrap (where sparklines are capped at 96 points,
+                         e.g. 900 for 15-minute bars over 24 hours), or 86400 for daily closes.
                 sparklineStartAt:
                     type: integer
                     format: int64

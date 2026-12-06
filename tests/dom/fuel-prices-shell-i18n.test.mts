@@ -5,7 +5,10 @@ import enShell from '@/locales/en.shell.json';
 
 const { fuelData } = vi.hoisted(() => ({ fuelData: { current: null as unknown } }));
 
-vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => fuelData.current }));
+vi.mock('@/services/bootstrap', () => ({
+  getHydratedData: () => fuelData.current,
+  ensureHydrated: async () => fuelData.current,
+}));
 vi.mock('@/services/generated-rpc-clients', () => ({
   EconomicServiceClient: class { listFuelPrices = async () => fuelData.current; },
 }));

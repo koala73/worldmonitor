@@ -8,8 +8,7 @@ const TEST_STATE_KEY = '__wmGivingRecoveryTestState';
 
 interface GivingRecoveryTestState {
   calls: number;
-  hydrated?: unknown;
-  hydrationSource: 'live' | 'cached' | 'mixed' | 'none';
+  published?: unknown;
   responses: unknown[];
 }
 
@@ -78,6 +77,8 @@ function v2Response(estimatedDailyFlowUsd: number, materializedAt: number): unkn
   };
 }
 
+let loadCount = 0;
+
 async function loadGivingService(): Promise<{
   fetchGivingSummary(): Promise<{
     state: string;
@@ -92,21 +93,11 @@ async function loadGivingService(): Promise<{
       export function getRpcBaseUrl() { return 'https://example.test'; }
     `],
     ['bootstrap-stub', `
-      export function getHydratedData() {
+      export async function ensureHydrated() {
         const state = globalThis.${TEST_STATE_KEY};
-        const hydrated = state.hydrated;
-        state.hydrated = undefined;
-        return hydrated;
-      }
-      export function getBootstrapHydrationState() {
-        const source = globalThis.${TEST_STATE_KEY}.hydrationSource;
-        return {
-          source,
-          tiers: {
-            fast: { source: 'none', updatedAt: null },
-            slow: { source, updatedAt: null },
-          },
-        };
+        const published = state.published;
+        state.published = undefined;
+        return published === undefined ? undefined : structuredClone(published);
       }
     `],
     ['generated-rpc-clients-stub', `
@@ -157,8 +148,10 @@ async function loadGivingService(): Promise<{
     }],
   });
 
-  const bundleUrl =
-    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0]!.text).toString('base64')}`;
+  // A unique suffix gives every test a fresh module, and so a fresh breaker.
+  loadCount += 1;
+  const source = `${result.outputFiles[0]!.text}\n// load ${loadCount}`;
+  const bundleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
   return import(bundleUrl);
 }
 
@@ -167,36 +160,54 @@ after(() => {
 });
 
 describe('Giving service refresh recovery', () => {
-  it('retries a cached bootstrap failure inside the breaker TTL until live recovery succeeds', async () => {
+  it('serves the published on-demand snapshot without calling the RPC', async () => {
     const now = Date.now();
-    const cached = v2Response(100, now - 2_000);
-    const recovered = v2Response(200, now - 1_000);
     globalThis.__wmGivingRecoveryTestState = {
       calls: 0,
-      hydrationSource: 'none',
-      responses: [cached, new Error('refresh unavailable'), recovered],
+      published: v2Response(150, now - 1_000),
+      responses: [],
     };
     const service = await loadGivingService();
 
-    const initial = await service.fetchGivingSummary();
-    assert.equal(initial.state, 'available-but-partial');
-    assert.equal(initial.data.estimatedDailyFlowUsd, 100);
+    const result = await service.fetchGivingSummary();
+    assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 0);
+    assert.equal(result.state, 'available-but-partial');
+    assert.equal(result.data.estimatedDailyFlowUsd, 150);
+    assert.equal(result.data.refreshFailure, null);
+  });
+
+  it('falls through to the RPC when the published snapshot is not v2 data', async () => {
+    const now = Date.now();
+    globalThis.__wmGivingRecoveryTestState = {
+      calls: 0,
+      published: { dataAvailable: false, fetchedAt: 0 },
+      responses: [v2Response(175, now - 1_000)],
+    };
+    const service = await loadGivingService();
+
+    const result = await service.fetchGivingSummary();
     assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 1);
+    assert.equal(result.state, 'available-but-partial');
+    assert.equal(result.data.estimatedDailyFlowUsd, 175);
+  });
 
-    globalThis.__wmGivingRecoveryTestState.hydrated = cached;
-    globalThis.__wmGivingRecoveryTestState.hydrationSource = 'cached';
+  it('retries a failed refresh inside the breaker TTL until live recovery succeeds', async () => {
+    const now = Date.now();
+    const recovered = v2Response(200, now - 1_000);
+    globalThis.__wmGivingRecoveryTestState = {
+      calls: 0,
+      responses: [new Error('refresh unavailable'), recovered],
+    };
+    const service = await loadGivingService();
 
-    const failedRefresh = await service.fetchGivingSummary();
-
-    assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 2);
-    assert.equal(failedRefresh.state, 'cached-refresh-unavailable');
-    assert.equal(failedRefresh.refreshFailure, 'transport');
-    assert.equal(failedRefresh.data.refreshFailure, 'transport');
-    assert.equal(failedRefresh.data.estimatedDailyFlowUsd, 100);
+    const failed = await service.fetchGivingSummary();
+    assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 1);
+    assert.equal(failed.refreshFailure, 'transport');
+    assert.equal(failed.data.refreshFailure, 'transport');
 
     const refreshed = await service.fetchGivingSummary();
 
-    assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 3);
+    assert.equal(globalThis.__wmGivingRecoveryTestState.calls, 2);
     assert.equal(refreshed.state, 'available-but-partial');
     assert.equal(refreshed.refreshFailure, undefined);
     assert.equal(refreshed.data.refreshFailure, null);

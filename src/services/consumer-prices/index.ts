@@ -1,7 +1,7 @@
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { GetConsumerPriceOverviewResponse, GetConsumerPriceBasketSeriesResponse, ListConsumerPriceCategoriesResponse, ListConsumerPriceMoversResponse, ListRetailerPriceSpreadsResponse, GetConsumerPriceFreshnessResponse, CategorySnapshot, PriceMover, RetailerSpread, BasketPoint, RetailerFreshnessInfo } from '@/generated/client/worldmonitor/consumer_prices/v1/service_client';
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { ConsumerPricesServiceClient } from '@/services/generated-rpc-clients';
 
 export type {
@@ -138,23 +138,17 @@ export async function fetchConsumerPriceOverview(
   marketCode = DEFAULT_MARKET,
   basketSlug = DEFAULT_BASKET,
 ): Promise<GetConsumerPriceOverviewResponse> {
-  // Bootstrap hydration only valid for the default market
-  if (marketCode === DEFAULT_MARKET) {
-    const hydrated = getHydratedData('consumerPricesOverview') as GetConsumerPriceOverviewResponse | undefined;
-    if (hydrated?.asOf && !hydrated.upstreamUnavailable) {
-      // The bootstrap payload IS the default-market snapshot, so warm the
-      // breaker only under the default basket's exact later cache key
-      // (#7048); other baskets keep their own fetch path.
-      if (basketSlug === DEFAULT_BASKET) {
-        overviewBreaker.recordSuccess(hydrated, `${DEFAULT_MARKET}:${DEFAULT_BASKET}`);
-      }
-      return hydrated;
-    }
-  }
-
   try {
     return await overviewBreaker.execute(
-      () => client.getConsumerPriceOverview({ marketCode, basketSlug }),
+      // The bootstrap snapshot IS the default market's default basket. Read it
+      // inside the breaker so a fresh cached entry answers without a request.
+      async () => {
+        if (marketCode === DEFAULT_MARKET && basketSlug === DEFAULT_BASKET) {
+          const hydrated = (await ensureHydrated('consumerPricesOverview')) as GetConsumerPriceOverviewResponse | undefined;
+          if (hydrated?.asOf && !hydrated.upstreamUnavailable) return hydrated;
+        }
+        return client.getConsumerPriceOverview({ marketCode, basketSlug });
+      },
       emptyOverview,
       { cacheKey: `${marketCode}:${basketSlug}`, shouldCache: isAvailable },
     );
@@ -184,17 +178,15 @@ export async function fetchConsumerPriceCategories(
   basketSlug = DEFAULT_BASKET,
   range = '30d',
 ): Promise<ListConsumerPriceCategoriesResponse> {
-  if (marketCode === DEFAULT_MARKET && basketSlug === DEFAULT_BASKET && range === '30d') {
-    const hydrated = getHydratedData('consumerPricesCategories') as ListConsumerPriceCategoriesResponse | undefined;
-    if (hydrated && Array.isArray(hydrated.categories) && isAvailable(hydrated)) {
-      categoriesBreaker.recordSuccess(hydrated, `${DEFAULT_MARKET}:${DEFAULT_BASKET}:30d`);
-      return hydrated;
-    }
-  }
-
   try {
     return await categoriesBreaker.execute(
-      () => client.listConsumerPriceCategories({ marketCode, basketSlug, range }),
+      async () => {
+        if (marketCode === DEFAULT_MARKET && basketSlug === DEFAULT_BASKET && range === '30d') {
+          const hydrated = (await ensureHydrated('consumerPricesCategories')) as ListConsumerPriceCategoriesResponse | undefined;
+          if (hydrated && Array.isArray(hydrated.categories) && isAvailable(hydrated)) return hydrated;
+        }
+        return client.listConsumerPriceCategories({ marketCode, basketSlug, range });
+      },
       emptyCategories,
       { cacheKey: `${marketCode}:${basketSlug}:${range}`, shouldCache: isAvailable },
     );
@@ -208,17 +200,15 @@ export async function fetchConsumerPriceMovers(
   range = '30d',
   categorySlug?: string,
 ): Promise<ListConsumerPriceMoversResponse> {
-  if (marketCode === DEFAULT_MARKET && range === '30d' && !categorySlug) {
-    const hydrated = getHydratedData('consumerPricesMovers') as ListConsumerPriceMoversResponse | undefined;
-    if (hydrated && Array.isArray(hydrated.risers) && Array.isArray(hydrated.fallers) && isAvailable(hydrated)) {
-      moversBreaker.recordSuccess(hydrated, `${DEFAULT_MARKET}:30d:`);
-      return hydrated;
-    }
-  }
-
   try {
     return await moversBreaker.execute(
-      () => client.listConsumerPriceMovers({ marketCode, range, categorySlug: categorySlug ?? '', limit: 10 }),
+      async () => {
+        if (marketCode === DEFAULT_MARKET && range === '30d' && !categorySlug) {
+          const hydrated = (await ensureHydrated('consumerPricesMovers')) as ListConsumerPriceMoversResponse | undefined;
+          if (hydrated && Array.isArray(hydrated.risers) && Array.isArray(hydrated.fallers) && isAvailable(hydrated)) return hydrated;
+        }
+        return client.listConsumerPriceMovers({ marketCode, range, categorySlug: categorySlug ?? '', limit: 10 });
+      },
       emptyMovers,
       { cacheKey: `${marketCode}:${range}:${categorySlug ?? ''}`, shouldCache: isAvailable },
     );
@@ -231,17 +221,15 @@ export async function fetchRetailerPriceSpreads(
   marketCode = DEFAULT_MARKET,
   basketSlug = DEFAULT_BASKET,
 ): Promise<ListRetailerPriceSpreadsResponse> {
-  if (marketCode === DEFAULT_MARKET && basketSlug === DEFAULT_BASKET) {
-    const hydrated = getHydratedData('consumerPricesSpread') as ListRetailerPriceSpreadsResponse | undefined;
-    if (hydrated && Array.isArray(hydrated.retailers) && isAvailable(hydrated)) {
-      spreadBreaker.recordSuccess(hydrated, `${DEFAULT_MARKET}:${DEFAULT_BASKET}`);
-      return hydrated;
-    }
-  }
-
   try {
     return await spreadBreaker.execute(
-      () => client.listRetailerPriceSpreads({ marketCode, basketSlug }),
+      async () => {
+        if (marketCode === DEFAULT_MARKET && basketSlug === DEFAULT_BASKET) {
+          const hydrated = (await ensureHydrated('consumerPricesSpread')) as ListRetailerPriceSpreadsResponse | undefined;
+          if (hydrated && Array.isArray(hydrated.retailers) && isAvailable(hydrated)) return hydrated;
+        }
+        return client.listRetailerPriceSpreads({ marketCode, basketSlug });
+      },
       emptySpread,
       { cacheKey: `${marketCode}:${basketSlug}`, shouldCache: isAvailable },
     );
