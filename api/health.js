@@ -2813,10 +2813,11 @@ const SEED_META = {
     activationKey: 'seed-activated:news:cross-wording-health',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11426, activationKey: 'seed-activated:news:cross-wording-health' },
   },
-  // 17m loop; 51m = 3 missed cycles. Soft until the first healthy cycle.
+  // 17m loop; 64m = 3 missed cycles plus one ~13m cycle, because a relay
+  // restart starts the cycle over (#11970). Soft until the first healthy cycle.
   newsDigestWarmRelayHeartbeat: {
     key: 'relay:heartbeat:news-digest-warm',
-    maxStaleMin: 51,
+    maxStaleMin: 64,
     activationKey: 'seed-activated:news:digest-warm:v1',
     cutover: {
       mode: 'activation-marker',
