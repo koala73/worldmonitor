@@ -3292,6 +3292,19 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     }
   });
 
+  // The brief why-matters prompt clips Risk Scores at 250 characters, so the
+  // movement suffix would cut its list from about twelve countries to five.
+  it('the brief story context keeps the compact score rows', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleBriefStoryContext({ iso2: null });
+      assert.match(ctx.riskScores, /^- Ukraine: 90\.0$/m, `got:\n${ctx.riskScores}`);
+      assert.ok(!ctx.riskScores.includes('vs 24h ago'), `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
   it('the system prompt forbids a score the context does not list', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
     assert.match(prompt, /Quote an instability score only as listed in context/);
