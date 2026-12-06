@@ -20,7 +20,7 @@ function makeFlight(id: string, lat: number, lon: number): MilitaryFlight {
     speed: 450,
     onGround: false,
     squawk: '1200',
-    lastUpdate: new Date(),
+    lastSeen: new Date(),
     confidence: 'high',
     isInteresting: false,
   };
@@ -130,6 +130,8 @@ describe('military cluster anchoring', () => {
           usniArticleDate: '2026-12-05',
         },
       ],
+      strikeGroups: [],
+      regions: ['Mediterranean Sea'],
       parsingWarnings: [],
       timestamp: new Date().toISOString(),
     };
