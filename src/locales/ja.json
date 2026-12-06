@@ -5844,7 +5844,7 @@
       "clouded": "地点に雲あり · {{pct}}%",
       "cloudShadow": "地点に影あり",
       "spotNotChecked": "地点の雲は不明",
-      "sceneCloud": "シーン{{pct}}%雲 · 地点不明",
+      "sceneCloud": "シーンの雲量 {{pct}}% · 地点の雲は不明",
       "radar": "レーダー · 雲の影響なし"
     },
     "tile": {

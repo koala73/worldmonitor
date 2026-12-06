@@ -5692,7 +5692,7 @@
       "agoDays": "{{count}} g fa",
       "clear": "Sereno",
       "cloudAtPoint": "Nuvole nel punto",
-      "sceneCloud": "Scena {{pct}}% nuvolosa",
+      "sceneCloud": "Nuvolosità della scena {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Confronta",
       "metaAcquired": "Acquisita",
@@ -5932,7 +5932,7 @@
       "clouded": "Nuvole nel punto · {{pct}}%",
       "cloudShadow": "Ombra nel punto",
       "spotNotChecked": "Nuvole nel punto sconosciute",
-      "sceneCloud": "Scena {{pct}}% nuvolosa · punto sconosciuto",
+      "sceneCloud": "Nuvolosità della scena {{pct}}% · punto sconosciuto",
       "radar": "Radar · non influenzato dalle nuvole"
     },
     "tile": {

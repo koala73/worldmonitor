@@ -5620,7 +5620,7 @@
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
       "cloudAtPoint": "Mây tại điểm",
-      "sceneCloud": "Cảnh {{pct}}% mây",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",
@@ -5844,7 +5844,7 @@
       "clouded": "Mây tại điểm · {{pct}}%",
       "cloudShadow": "Bóng mây tại điểm",
       "spotNotChecked": "Mây tại điểm không xác định",
-      "sceneCloud": "Cảnh {{pct}}% mây · điểm không xác định",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh · điểm không xác định",
       "radar": "Radar · không bị ảnh hưởng bởi mây"
     },
     "tile": {
