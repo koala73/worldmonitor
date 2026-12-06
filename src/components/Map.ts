@@ -2532,7 +2532,7 @@ export class MapComponent {
       // Recomputed on every pass rather than latched: the key latch below only
       // advances when badges were actually written, so a map that never has a
       // rail would otherwise keep a stale set once truncation changed or cleared.
-      this.overlayUndisclosedTruncation = Object.keys(this.overlayMarkerTruncation);
+      this.overlayUndisclosedTruncation = [...new Set([...Object.keys(this.overlayMarkerTruncation), ...Object.keys(this.layerFeedCaps)])];
       this.renderCompactTruncationSummary();
       return;
     }

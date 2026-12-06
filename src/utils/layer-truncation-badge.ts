@@ -88,6 +88,6 @@ export function renderLayerTruncationBadges(
     if (layer) disclosed.push(layer);
   }
 
-  const undisclosed = Object.keys(truncation).filter((layer) => !rowLayers.has(layer));
+  const undisclosed = [...new Set([...Object.keys(truncation), ...Object.keys(feedCaps)])].filter((layer) => !rowLayers.has(layer));
   return { disclosed, undisclosed };
 }

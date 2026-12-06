@@ -33,6 +33,12 @@ describe('renderLayerTruncationBadges feed caps', () => {
     expect(badge('fires')?.title).toBe('The feed sent 500 of 1,782 fire detections (strongest first), so rotating or zooming cannot bring in the rest. Of those, the map draws 200 of 500 to keep interaction responsive; rotate or zoom to bring others in.');
   });
 
+  it('reports a feed-capped layer with no toggle row as undisclosed', () => {
+    const result = renderLayerTruncationBadges(root, {}, 'pan', { webcams: FIRES_CAP });
+
+    expect(result).toEqual({ disclosed: [], undisclosed: ['webcams'] });
+  });
+
   it('removes the badge once the feed is no longer capped', () => {
     renderLayerTruncationBadges(root, {}, 'pan', { fires: FIRES_CAP });
     renderLayerTruncationBadges(root, {}, 'pan', {});
