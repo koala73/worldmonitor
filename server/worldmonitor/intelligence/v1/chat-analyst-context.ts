@@ -483,7 +483,9 @@ function quoteCurrencySign(rawSymbol: string): string {
 // and the system prompt said "as of Sun, 06 Dec". Each quote now names the
 // session its change belongs to, as far as that can be proved:
 // - US listings follow the NYSE calendar (getUsEquitySessionAt), holidays
-//   included, so the close date is exact.
+//   included, so the close date is exact. A stock row carries its provider
+//   observation time (`priceAt`, #12039), and its label names the session
+//   that observation belongs to: a row kept from last-good is not today's.
 // - Futures and FX: every venue the seed reads is shut from Friday 17:00 ET
 //   to Sunday 17:00 ET. Only that weekend window is labelled; the last
 //   session is the last NYSE trading day, which also skips Good Friday. A
@@ -491,7 +493,9 @@ function quoteCurrencySign(rawSymbol: string): string {
 // - Other listings are labelled only on their local weekend, with no date:
 //   their holidays are not tracked, and Tadawul trades on Sunday.
 // The stock payload's `asOf` is not used: it stops advancing whenever one
-// quote is retained from last-good (market-quote-refresh.cjs).
+// quote is retained from last-good (market-quote-refresh.cjs). A stock row
+// with no `priceAt` (written before #12039, or by a provider that reports no
+// time) makes no "today" claim during a session: it may be a kept row.
 
 const US_INDEX_SYMBOLS = new Set(['^GSPC', '^DJI', '^IXIC', '^NDX', '^RUT', '^VIX', '^NYA', '^SOX']);
 
@@ -588,12 +592,43 @@ function lastUsCloseDate(nowMs: number): string | null {
   return closedToday ? date : lastUsTradingDateOnOrBefore(shiftIsoDate(date, -1));
 }
 
-function usListingLabel(nowMs: number): string {
-  const closeDate = lastUsCloseDate(nowMs);
-  if (closeDate === null) return ' today; market open';
+function usMarketState(nowMs: number): string {
   const session = getUsEquitySessionAt(new Date(nowMs));
-  const state = session === 'pre' ? 'pre-market' : session === 'post' ? 'after hours' : 'market closed';
-  return `, ${sessionDay(closeDate)} close; ${state}`;
+  return session === 'regular' ? 'market open' : session === 'pre' ? 'pre-market' : session === 'post' ? 'after hours' : 'market closed';
+}
+
+/**
+ * The NYSE trading date whose session an observation belongs to. A trade
+ * stamped after the bell, even a few seconds after, is that day's close; one
+ * stamped before the open, or on a closed day, belongs to the previous session.
+ */
+function usSessionDateOf(observedMs: number): string {
+  const { date, minutes } = etClock(observedMs);
+  if (isUsEquityTradingDate(date) && minutes >= 9 * 60 + 30) return date;
+  return lastUsTradingDateOnOrBefore(shiftIsoDate(date, -1));
+}
+
+/** A trade this close to the bell is the session's close. */
+const CLOSE_TOLERANCE_MS = 5 * 60_000;
+
+/**
+ * The label for a US listing. With an observation time it names the session
+ * the quote was observed in (#12039). Without one it follows the clock, except
+ * that a row which may have been kept from last-good is never called today's.
+ */
+function usListingLabel(nowMs: number, priceAt: number | null, mayBeKept: boolean): string {
+  const state = usMarketState(nowMs);
+  const liveDate = lastUsCloseDate(nowMs) === null ? etClock(nowMs).date : null;
+  if (priceAt === null) {
+    if (liveDate === null) return `, ${sessionDay(lastUsCloseDate(nowMs) as string)} close; ${state}`;
+    return mayBeKept ? `, quote time unknown; ${state}` : ' today; market open';
+  }
+  const observedDate = usSessionDateOf(priceAt);
+  if (observedDate === liveDate) return ' today; market open';
+  if (priceAt < usCloseInstant(observedDate) - CLOSE_TOLERANCE_MS) {
+    return `, ${sessionDay(observedDate)} session as of ${new Date(priceAt).toISOString().slice(11, 16)} UTC; ${state}`;
+  }
+  return `, ${sessionDay(observedDate)} close; ${state}`;
 }
 
 /** 16:00 ET on `isoDate`, or 13:00 ET on an early-close day, as epoch ms. */
@@ -684,7 +719,8 @@ function isUsListing(rawSymbol: string): boolean {
 }
 
 /** The session note rendered after a quote's change, or '' when none can be proved. */
-function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | null, spotDate: string | null): string {
+function quoteSessionLabel(row: QuoteRow, nowMs: number): string {
+  const { rawSymbol, priceAt, spotDate } = row;
   if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X')) {
     const weekend = futuresWeekendLabel(rawSymbol, nowMs, priceAt, spotDate);
     if (weekend) return weekend;
@@ -696,7 +732,7 @@ function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | n
     const weekday = new Date(nowMs).toLocaleDateString('en-US', { weekday: 'short', timeZone: local.timeZone });
     return local.weekend.includes(weekday) ? ', last session; market closed for the weekend' : '';
   }
-  return isUsListing(rawSymbol) ? usListingLabel(nowMs) : '';
+  return isUsListing(rawSymbol) ? usListingLabel(nowMs, priceAt, row.mayBeKept) : '';
 }
 
 interface QuoteRow {
@@ -707,8 +743,10 @@ interface QuoteRow {
   sign: string;
   price: number;
   change: number;
-  /** Provider observation time, when the seed records one (commodity `priceAt`). */
+  /** Provider observation time, when the seed records one (`priceAt`). */
   priceAt: number | null;
+  /** The stock payload keeps a missed symbol's last-good row (market-quote-refresh.cjs); the commodity payload does not. */
+  mayBeKept: boolean;
   /**
    * A daily spot observation's date (`priceBasis: 'spot'`). Alpha Vantage
    * stores the date as UTC midnight, which in New York is the evening before.
@@ -718,7 +756,7 @@ interface QuoteRow {
   searchText: string;
 }
 
-function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null): QuoteRow[] {
+function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null, mayBeKept: boolean): QuoteRow[] {
   if (!payload || typeof payload !== 'object') return [];
   const quotes = (payload as Record<string, unknown>).quotes;
   if (!Array.isArray(quotes)) return [];
@@ -740,7 +778,7 @@ function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null)
     const observedAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
     const spotDate = observedAt !== null && quote.priceBasis === 'spot' ? new Date(observedAt).toISOString().slice(0, 10) : null;
     const priceAt = spotDate === null ? observedAt : null;
-    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, spotDate, searchText: `${symbol} ${label} ${aliases}` });
+    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label} ${aliases}` });
   }
   return rows;
 }
@@ -756,7 +794,7 @@ function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number
 
 function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
   const name = row.label ? `${row.label} (${row.symbol})` : row.symbol;
-  const session = nowMs === undefined ? '' : quoteSessionLabel(row.rawSymbol, nowMs, row.priceAt, row.spotDate);
+  const session = nowMs === undefined ? '' : quoteSessionLabel(row, nowMs);
   return `${name} ${row.sign}${row.price.toFixed(2)} (${formatChange(row.change)}${session})`;
 }
 
@@ -769,10 +807,10 @@ export function buildMarketData(stocks: unknown, commodities: unknown, keywords:
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
 
-  const stockLines = selectQuotes(quoteRows(stocks, null), keywords, DEFAULT_EQUITY_QUOTES).map(format);
+  const stockLines = selectQuotes(quoteRows(stocks, null, true), keywords, DEFAULT_EQUITY_QUOTES).map(format);
   if (stockLines.length) parts.push(`Equities: ${stockLines.join(', ')}`);
 
-  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
+  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS, false), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
 
   if (!parts.length) return '';

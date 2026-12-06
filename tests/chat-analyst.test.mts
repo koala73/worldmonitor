@@ -46,6 +46,7 @@ import {
   findUnsupportedPrices,
   formatPriceCaveat,
   withPriceGrounding,
+  findPostCloseCauses,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
 import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
@@ -3454,7 +3455,10 @@ describe('buildMarketData — each change names its session (#12014)', () => {
   });
 
   it('during the session the change is today\'s', () => {
-    const block = marketAt('2026-12-08T15:00:00Z');
+    // #12039: a stock row is today's only when it was observed in this session.
+    const stocks = weekendStocksFixture();
+    stocks.quotes[0] = { ...stocks.quotes[0], priceAt: Date.parse('2026-12-08T14:59:00Z') };
+    const block = buildMarketData(stocks, weekendCommoditiesFixture(), ['brent', 'nvda', 'nikkei', 'aramco'], Date.parse('2026-12-08T15:00:00Z'));
     assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47% today; market open\)/, block);
     assert.match(block, /^Market Data:\nAs of Tue 8 Dec 2026 15:00 UTC\.\n/, 'no close to date while the session runs');
   });
@@ -3663,7 +3667,7 @@ describe('chat-analyst-grounding — forecast and market probabilities (#12023)'
 
   it('checks only the figure tied to the probability wording, never a price move beside it', () => {
     const answer = 'Brent fell 1.41% as ceasefire odds rose to 85%, after a 3% gain earlier in the week.';
-    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND), { prices: [], scores: [], probabilities: [] });
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND), { prices: [], scores: [], probabilities: [], postCloseCauses: [] });
   });
 
   it('a figure the answer labels as its own estimate is not checked', () => {
@@ -3684,7 +3688,7 @@ describe('chat-analyst-grounding — forecast and market probabilities (#12023)'
 
 describe('chat-analyst-grounding — one caveat for every kind of figure (#12023)', () => {
   it('a stream with an unsupported price and score gets one caveat naming both, and the route hears each kind', async () => {
-    const reported: Array<{ prices: string[]; scores: string[]; probabilities: string[] }> = [];
+    const reported: Array<{ prices: string[]; scores: string[]; probabilities: string[]; postCloseCauses: string[] }> = [];
     const out = withPriceGrounding(
       sseStream(['data: {"delta":"Japan faces a moderate risk score of 60.0; "}\n\n', 'data: {"delta":"Brent is near $80."}\n\ndata: {"done":true}\n\n']),
       SCORE_GROUND,
@@ -3693,12 +3697,12 @@ describe('chat-analyst-grounding — one caveat for every kind of figure (#12023
     const events = sseEvents(await readAll(out));
     const doneAt = events.findIndex((e) => e.done === true);
     assert.equal(events[doneAt - 1]?.delta, formatPriceCaveat(['$80', 'Japan score 60.0']));
-    assert.deepEqual(reported, [{ prices: ['$80'], scores: ['Japan score 60.0'], probabilities: [] }]);
+    assert.deepEqual(reported, [{ prices: ['$80'], scores: ['Japan score 60.0'], probabilities: [], postCloseCauses: [] }]);
   });
 
   it('the route reports each kind under its own Sentry step', () => {
     const src = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf-8');
-    for (const step of ['price-grounding', 'score-grounding', 'probability-grounding']) {
+    for (const step of ['price-grounding', 'score-grounding', 'probability-grounding', 'post-close-attribution']) {
       assert.match(src, new RegExp(`step: '${step}'`), step);
     }
   });
@@ -3917,5 +3921,163 @@ describe('#12034 review round 3', () => {
     ].join('\n');
     assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 68% versus a 20% base chance.', ground).probabilities, []);
     assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 75%.', ground).probabilities, ['75% probability']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12039: a stock row kept from last-good (market-quote-refresh.cjs) keeps its
+// old price and change. Labelled from the clock alone, a Friday row kept into
+// Tuesday's session read "(-1.47% today; market open)". Each stock row now
+// carries its provider observation time (`priceAt`), and the label names the
+// session that observation belongs to.
+// ---------------------------------------------------------------------------
+describe('#12039 — a US quote is labelled by the session it was observed in', () => {
+  const tuesdaySession = Date.parse('2026-12-08T15:00:00Z'); // 10:00 ET
+  const fridayClose = Date.parse('2026-12-04T21:00:02Z'); // 16:00:02 ET, just after the bell
+  const stocks = (rows: Array<Record<string, unknown>>) => ({ quotes: rows });
+  const spx = (extra: Record<string, unknown>) => ({ symbol: '^GSPC', name: 'S&P 500', price: 7297.07, change: -1.47, ...extra });
+
+  it('a row kept from Friday reads as Friday\'s close during Tuesday\'s session, not today\'s move', () => {
+    const block = buildMarketData(stocks([spx({ priceAt: fridayClose })]), null, [], tuesdaySession);
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, Fri 4 Dec close; market open\)/, block);
+    assert.ok(!/today/.test(block), block);
+  });
+
+  it('a row observed in the running session is today\'s move', () => {
+    const block = buildMarketData(stocks([spx({ priceAt: Date.parse('2026-12-08T14:58:00Z') })]), null, [], tuesdaySession);
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47% today; market open\)/, block);
+  });
+
+  it('a row observed mid-session on an earlier day names that session and its time, not a close', () => {
+    const block = buildMarketData(stocks([spx({ priceAt: Date.parse('2026-12-07T19:00:00Z') })]), null, [], tuesdaySession);
+    assert.match(block, /\(-1\.47%, Mon 7 Dec session as of 19:00 UTC; market open\)/, block);
+  });
+
+  it('after the close a row from that session is its close; a row kept from an earlier session keeps its own date', () => {
+    const tuesdayEvening = Date.parse('2026-12-08T22:00:00Z');
+    const fresh = buildMarketData(stocks([spx({ priceAt: Date.parse('2026-12-08T21:00:00Z') })]), null, [], tuesdayEvening);
+    assert.match(fresh, /\(-1\.47%, Tue 8 Dec close; after hours\)/, fresh);
+    const kept = buildMarketData(stocks([spx({ priceAt: fridayClose })]), null, [], tuesdayEvening);
+    assert.match(kept, /\(-1\.47%, Fri 4 Dec close; after hours\)/, kept);
+  });
+
+  it('a trade stamped before the open belongs to the previous session', () => {
+    const block = buildMarketData(stocks([spx({ priceAt: Date.parse('2026-12-08T13:00:00Z') })]), null, [], tuesdaySession);
+    assert.match(block, /\(-1\.47%, Mon 7 Dec close; market open\)/, block);
+  });
+
+  it('a stock row with no observation time makes no "today" claim during a session', () => {
+    const block = buildMarketData(stocks([spx({})]), null, [], tuesdaySession);
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, quote time unknown; market open\)/, block);
+  });
+
+  it('a stock row with no observation time keeps the last-close label while the market is shut', () => {
+    // Closed-day runs only extend the key's TTL, so rows written before
+    // priceAt existed stay in place across a weekend.
+    const block = buildMarketData(stocks([spx({})]), null, [], Date.parse('2026-12-06T16:45:00Z'));
+    assert.match(block, /\(-1\.47%, Fri 4 Dec close; market closed\)/, block);
+  });
+
+  it('a commodity-payload US index with no observation time is still today\'s during the session', () => {
+    // The commodity payload holds only rows fetched in its own run: no
+    // last-good row is kept there.
+    const block = buildMarketData(null, { quotes: [{ symbol: '^VIX', price: 21.67, change: 17.39 }] }, [], tuesdaySession);
+    assert.match(block, /VIX \(\^VIX\) 21\.67 \(\+17\.39% today; market open\)/, block);
+  });
+
+  it('the prompt says a quote of unknown time is not today\'s move', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(prompt, /"quote time unknown"/, prompt);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12035: news published after the last US close given as a cause of that
+// session's move. Answers below are cut from live runs on 2026-12-06 (S&P 500
+// closed Fri 4 Dec, asked on Sunday).
+// ---------------------------------------------------------------------------
+
+const POST_CLOSE_GROUND = [
+  'As of Sun 6 Dec 2026 19:28 UTC. The last US close was Fri 4 Dec 21:00 UTC, 46h ago: a headline under 46h old, or dated after Fri 4 Dec, came after it.',
+  'Equities: S&P 500 (^GSPC) 7297.07 (-1.47%, Fri 4 Dec close; market closed)',
+  "- Israeli military kills chief of Hamas' armed wing in Gaza strike - Reuters (4h ago, after the last US close)",
+  '- Hezbollah protestors block roads in Beirut and suburbs | LIVE - L\'Orient Today (43m ago, after the last US close)',
+  '- Ukraine war latest: Ukraine strikes key Russian explosives factory, military arsenal in Nizhny Novgorod (1h ago, after the last US close)',
+  "- Asia's AI dependent markets move to defend stock prices - Nikkei Asia (5h ago, after the last US close)",
+  '- Fed officials signal patience on rates (2d ago)',
+].join('\n');
+const HAMAS = "Israeli military kills chief of Hamas' armed wing in Gaza strike";
+const BEIRUT = 'Hezbollah protestors block roads in Beirut and suburbs';
+const KYIV = 'Ukraine war latest: Ukraine strikes key Russian explosives factory, military arsenal in Nizhny Novgorod';
+
+describe('chat-analyst-grounding — post-close news given as a cause (#12035)', () => {
+  it('flags post-close news placed in the explanation of the closed session', () => {
+    const answer = "The Friday decline of -1.47% in the S&P 500 reflects a risk-off sentiment driven by escalating geopolitical crises. The Israeli military killed the chief of Hamas' armed wing in a Gaza strike, and Hezbollah protestors blocked roads in Beirut.";
+    assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [HAMAS, BEIRUT]);
+  });
+
+  it('flags a hedged contribution to the closed session, even when the answer calls the news later', () => {
+    assert.deepEqual(findPostCloseCauses("Subsequent headlines may have weighed on sentiment: the Israeli military killed the chief of Hamas' armed wing in a Gaza strike.", POST_CLOSE_GROUND), [], 'no closed-session move named');
+    const answer = "Subsequent headlines point to escalating geopolitical risks that may have weighed on sentiment in Friday's session: the Israeli military killed the chief of Hamas' armed wing in a Gaza strike, and Ukraine struck a Russian explosives factory.";
+    assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [HAMAS, KYIV]);
+  });
+
+  it('reads the closed session by its date, spelled either way', () => {
+    for (const date of ['4 December', 'December 4', '4 Dec']) {
+      const answer = `Equities on ${date} reflected escalating crises: the Israeli military killed the chief of Hamas' armed wing in a Gaza strike.`;
+      assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [HAMAS], date);
+    }
+  });
+
+  it('carries the cause frame to "these events" in the next sentence', () => {
+    const answer = "The S&P 500 fell 1.47% on Friday. The Israeli military killed the chief of Hamas' armed wing in Gaza. These events contributed to the risk-off mood.";
+    assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [HAMAS]);
+  });
+
+  it('leaves post-close news alone when it is marked as later or as a risk for the next session', () => {
+    for (const answer of [
+      "The S&P 500 fell 1.47% on Friday on rate worries. Over the weekend, after the close, the Israeli military killed the chief of Hamas' armed wing in Gaza; that could move Monday's open.",
+      "Friday's drop came before this news. Since the close, Hezbollah protestors blocked roads in Beirut and Ukraine struck a Russian explosives factory, which cannot explain Friday's move.",
+      "The S&P 500 closed down 1.47% on Friday. Watch for the next session: the killing of Hamas' armed wing chief in Gaza may weigh on the reopen.",
+    ]) {
+      assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [], answer);
+    }
+  });
+
+  it('leaves alone post-close news tied to this weekend\'s moves in an answer that names Friday\'s fall elsewhere', () => {
+    // Live answers to "What is moving markets this weekend?", 2026-12-06.
+    for (const answer of [
+      "Second, Asia's AI-dependent markets are moving to defend stock prices, suggesting support measures amid the tech rout—NVIDIA closed at $138.81 (-7.81% on Fri 4 Dec).",
+      "The S&P 500 fell 1.47% on Friday. The dominant driver this weekend is Hezbollah protestors blocking roads in Beirut, weighing on Gulf markets. Asia's AI-dependent markets are also moving to defend stock prices, adding a defensive policy layer.",
+    ]) {
+      assert.deepEqual(findPostCloseCauses(answer, POST_CLOSE_GROUND), [], answer);
+    }
+  });
+
+  it('does nothing when no news line is tagged after the close (an open session or no close note)', () => {
+    const untagged = POST_CLOSE_GROUND.replaceAll(', after the last US close)', ')');
+    const answer = "The Friday decline reflects a risk-off sentiment driven by escalating geopolitical crises. The Israeli military killed the chief of Hamas' armed wing in a Gaza strike.";
+    assert.deepEqual(findPostCloseCauses(answer, untagged), []);
+    assert.deepEqual(findPostCloseCauses('Rates drove the decline; the Fed signalled patience.', POST_CLOSE_GROUND), []);
+  });
+
+  it('the stream appends nothing and the route hears the post-close news', async () => {
+    const reported: Array<{ postCloseCauses: string[] }> = [];
+    const answer = "The Friday decline reflects a risk-off sentiment driven by escalating geopolitical crises. The Israeli military killed the chief of Hamas' armed wing in a Gaza strike.";
+    const out = withPriceGrounding(
+      sseStream([`data: ${JSON.stringify({ delta: answer })}\n\ndata: {"done":true}\n\n`]),
+      POST_CLOSE_GROUND,
+      (figures) => { reported.push(figures); },
+    );
+    const deltas = sseEvents(await readAll(out)).filter((e) => typeof e.delta === 'string').map((e) => e.delta);
+    assert.deepEqual(deltas, [answer]);
+    assert.deepEqual(reported.map((f) => f.postCloseCauses), [[HAMAS]]);
+  });
+
+  it('the prompt forbids giving post-close news as a hedged cause of the closed session', () => {
+    // Replay of a recorded Sunday S&P prompt, n=12 per arm: 3/12 answers blamed
+    // post-close news without this sentence, 0/12 with it.
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(prompt, /Do not say such news may have contributed to, weighed on, fed or shaped that session's move or its mood, even hedged\./, prompt);
   });
 });

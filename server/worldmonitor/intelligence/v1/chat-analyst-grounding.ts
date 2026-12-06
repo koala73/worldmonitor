@@ -366,6 +366,200 @@ function findUnsupportedProbabilitiesIn(prose: string, tables: MarkdownTable[], 
   return out;
 }
 
+// ── News after the close given as a cause of that session's move (#12035) ──
+//
+// On Sunday 2026-12-06 the S&P quote read "-1.47%, Fri 4 Dec close", every
+// news line was tagged "after the last US close", and the prompt said such a
+// line cannot explain a move marked with that close. Answers still gave the
+// weekend's events as causes of Friday's fall: "subsequent headlines ... may
+// have contributed to the risk-off sentiment that materialized in Friday's
+// session". Tagging the brief's summary sentence too did not lower the rate
+// (3/12 → 3/12 on a replay of that prompt); a prompt sentence forbidding the
+// hedged cause did (3/12 → 0/12). The check below only reports what remains:
+// it reads the tagged lines from the ground text and finds an answer sentence
+// that ties one of those events to the closed session's move. It appends no
+// caveat, because with the prompt sentence in place nearly every hit sat on a
+// correct answer about what may move the next session.
+
+const AFTER_CLOSE_TAG = 'after the last US close';
+// "- Title (4h ago, after the last US close)" or "[2] Title (Source, Dec 6, after the last US close)".
+const AFTER_CLOSE_LINE_RE = /^(?:-|\[\d+\])\s+(.+?)\s+\([^()]*after the last US close\)\s*$/;
+const CLOSE_NOTE_RE = /The last US close was ([A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) \d{2}:\d{2} UTC/;
+
+// Words that name no particular event: function words, news furniture,
+// publisher names, instrument names and the analysis vocabulary every market
+// answer uses. A sentence names an event when it shares two other words with
+// that event's line.
+const EVENT_STOPWORDS = new Set([
+  'about', 'after', 'again', 'against', 'amid', 'also', 'among', 'article', 'been', 'before', 'being', 'breaking',
+  'comment', 'could', 'data', 'detail', 'during', 'from', 'have', 'into', 'just', 'last', 'late', 'latest', 'live',
+  'more', 'most', 'near', 'news', 'over', 'report', 'says', 'said', 'since', 'some', 'than', 'that', 'their', 'them',
+  'then', 'there', 'these', 'they', 'this', 'those', 'through', 'today', 'under', 'update', 'very', 'warn', 'were',
+  'what', 'when', 'where', 'which', 'while', 'will', 'with', 'would', 'year', 'week', 'reuters', 'bloomberg',
+  'associated', 'press', 'global', 'time', 'post', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday',
+  'saturday', 'sunday', 'market', 'stock', 'share', 'price', 'trade', 'trading', 'brent', 'crude', 'texas',
+  'intermediate', 'gold', 'silver', 'copper', 'natural', 'energy', 'equities', 'index', 'nasdaq', 'futures',
+  'risk', 'geopolitical', 'tension', 'escalation', 'escalating', 'sentiment', 'investor', 'signal', 'short', 'long',
+  'pressure', 'close', 'session',
+].map((w) => eventWord(w)));
+
+// Places every Middle East or Ukraine answer names. Two shared words must
+// include one that is not a place: "Iran" and "Israel" name no one event.
+const PLACE_WORDS = new Set([
+  'iran', 'iranian', 'israel', 'israeli', 'ukraine', 'ukrainian', 'russia', 'russian', 'china', 'chinese', 'gaza',
+  'lebanon', 'lebanese', 'syria', 'yemen', 'europe', 'european', 'middle', 'east', 'america', 'american', 'united',
+  'state', 'washington', 'moscow', 'kyiv', 'tehran',
+].map((w) => eventWord(w)));
+
+// Words most conflict headlines share: "military" and "strike" alone tie a
+// Gaza strike to a Ukrainian one.
+const GENERIC_EVENT_WORDS = new Set([
+  'military', 'strike', 'attack', 'kill', 'war', 'latest', 'live', 'force', 'troop', 'army', 'deadly', 'official',
+  'update', 'report', 'conflict', 'crisis',
+].map((w) => eventWord(w)));
+
+function namesEvent(event: PostCloseEvent, words: Set<string>): boolean {
+  const shared = [...event.words].filter((w) => words.has(w));
+  return shared.length >= 2 && shared.some((w) => !PLACE_WORDS.has(w) && !GENERIC_EVENT_WORDS.has(w));
+}
+
+function eventWord(raw: string): string {
+  return raw.replace(/(?:ing|ed|es|s)$/u, '').replace(/e$/u, '');
+}
+
+function eventWords(text: string): Set<string> {
+  const words = new Set<string>();
+  const lower = text.toLowerCase().replace(/['’]s\b/gu, '');
+  for (const raw of lower.match(/[\p{L}\d][\p{L}\d-]*/gu) ?? []) {
+    // A bare number ("6" from "Dec 6" and from "$1.6 billion") names nothing.
+    if (!/\p{L}/u.test(raw) || (raw.length < 4 && !/\d/.test(raw))) continue;
+    const word = eventWord(raw);
+    if (!EVENT_STOPWORDS.has(word)) words.add(word);
+  }
+  return words;
+}
+
+interface PostCloseEvent { title: string; words: Set<string> }
+
+/** The news lines `groundText` tags as published after the last US close, with the summary sentences that cite them. */
+function readPostCloseEvents(groundText: string): PostCloseEvent[] {
+  const events: PostCloseEvent[] = [];
+  const topEvents: Array<PostCloseEvent | null> = [];
+  let inTopEvents = false;
+  for (const line of groundText.split('\n')) {
+    if (line === 'Top Events:') { inTopEvents = true; continue; }
+    if (inTopEvents && !line.startsWith('- ')) inTopEvents = false;
+    const m = AFTER_CLOSE_LINE_RE.exec(line);
+    // A publisher after " - " or " | " names no event.
+    const title = m ? m[1]!.replace(/(?:\s+[-|]\s+[^-|]{1,40})+$/u, '') : '';
+    const event = m ? { title, words: eventWords(title) } : null;
+    if (inTopEvents) topEvents.push(event);
+    if (event) events.push(event);
+  }
+  // The brief's summary paraphrases its top events, citing each as "(n)".
+  // The answer tends to copy the paraphrase, so a summary sentence citing a
+  // tagged event is matched as that event too.
+  const summary = /## Current Situation\n([^\n]*)/.exec(groundText)?.[1] ?? '';
+  for (const sentence of summary.split(/(?<=[.!?])\s+/u)) {
+    const cited = [...sentence.matchAll(/\((\d{1,2})\)/g)].map((c) => topEvents[Number(c[1]) - 1]).find(Boolean);
+    if (cited) events.push({ title: cited.title, words: eventWords(sentence.replace(/\(\d{1,2}\)/g, '')) });
+  }
+  return events;
+}
+
+// Marks what follows as later than the close, or as bearing on the next session.
+const AFTER_CLOSE_MARKER_RE = /\b(?:after|since)\s+(?:the\s+|that\s+|friday['’]?s?\s+|fri\s+\d{1,2}\s+\w+\s+)?(?:last\s+)?(?:us\s+|u\.s\.\s+)?(?:market\s+)?close\b|\bpost-close\b|\bsince\s+(?:the\s+|friday)|\b(?:over|during)\s+the\s+weekend\b|\b(?<!ahead of the |before the )weekend['’]?s?\b|\b(?:next|coming|upcoming)\s+(?:trading\s+)?session\b|\b(?:when|once|as)\s+(?:markets?|trading|the\s+market)\s+(?:re)?opens?\b|\breopens?\b|\bresum(?:e|es|ption)\b|\bmonday\b|\bcannot\b|\bcan\s?not\b|\b(?:could|did|do|does)\s+not\b|\bnot\s+(?:the\s+|a\s+)?(?:cause|driver|reason|explanation)\b|\blater\s+(?:news|headlines?|developments?|reports?|events?)\b|\bsubsequent\b/i;
+
+// Says outright that something contributed to the closed session's move, even
+// beside an after-close marker: "post-close headlines ... may have contributed
+// to the risk-off sentiment that materialized in Friday's session".
+const CONTRIBUTED_RE = /\b(?:may|might|could|would|likely|probably)\s+(?:also\s+)?have\s+(?:been\s+)?(?:contribut|weigh|driv|fed|fuel|add|help|play|trigger|spark|spook|caus|pressur|push|shap)\w*|\bcontributed\s+to\b|\bcatalysts?\s+(?:for|of|behind)\s+(?:the\s+|friday['’]?s?\s+|that\s+)?(?:sell-?off|decline|drop|fall|move|slide|losses)\b/i;
+
+// Denies the link: "cannot have contributed to Friday's move", "without a
+// known catalyst for Friday's decline".
+const DENIES_CAUSE_RE = /\b(?:cannot|can['’]?t|could\s+not|couldn['’]t|did\s+not|didn['’]t|does\s+not|doesn['’]t|not|no|without)\s+(?:\w+\s+){0,2}?(?:have\s+)?(?:a\s+|any\s+)?(?:known\s+|clear\s+|specific\s+)?(?:contribut|weigh|driv|caus|explain|account|catalyst)/i;
+
+// Ties what it names to a move: "the decline reflects ...", "catalysts include
+// ...", "against a backdrop of ...". Read as a cause only when nothing in the
+// sentence marks it as later than the close.
+const TIES_TO_MOVE_RE = /\b(?:drove|driven\s+by|driving\s+the|reflects?|reflected|amid|backdrop|(?:factors?|catalysts?|drivers?)\s+(?:include|included|were|are|behind)|weighed|punished|compounded|compounding|sparked|triggered|caused|tied\s+to|led\s+to|behind\s+the)\b/i;
+
+// The cause stands after these cues ("the decline reflects X", "Asian markets
+// move amid X") and before the rest ("X weighed on equities"). Only an event
+// named on the cause side is blamed: "Asia moves to defend stocks amid the
+// rout" blames the rout, not the Asian news.
+const CAUSE_AFTER_CUE_RE = /\b(?:driven\s+by|reflects?|reflected|amid|backdrop|(?:factors?|catalysts?|drivers?)\s+(?:include|included|were|are|behind)|compounded\s+by|tied\s+to|behind\s+the)\b/gi;
+const CAUSE_BEFORE_CUE_RE = /\b(?:drove|driving\s+the|weighed|punished|compounded(?!\s+by)|compounding|sparked|triggered|caused|led\s+to)\b/gi;
+
+function causeSide(sentence: string): string {
+  const parts: string[] = [];
+  for (const m of sentence.matchAll(CAUSE_AFTER_CUE_RE)) parts.push(sentence.slice(m.index + m[0].length));
+  for (const m of sentence.matchAll(CAUSE_BEFORE_CUE_RE)) parts.push(sentence.slice(0, m.index));
+  return parts.join(' ');
+}
+
+const WEEKDAYS: Record<string, string> = { Mon: 'monday', Tue: 'tuesday', Wed: 'wednesday', Thu: 'thursday', Fri: 'friday', Sat: 'saturday', Sun: 'sunday' };
+
+// The closed session's move: its day, that session, or a past move. A cause
+// counts only beside it (#12035: "names a tagged post-close event alongside
+// the closed session's move"); "what may move markets this week" is not it.
+function closedMoveRe(closeDay: string): RegExp {
+  const [dow, day, mon] = closeDay.split(' ');
+  const weekday = WEEKDAYS[dow!] ?? 'friday';
+  return new RegExp(
+    `\\b(?:${weekday}|${dow}\\b|${day}\\s+${mon}\\w*|${mon}\\w*\\s+${day}\\b|(?:that|last|prior|previous|the)\\s+session|fell|dropped|declined|slid|sank|tumbled|plunged|closed\\s+(?:down|lower|up|higher)|ended\\s+(?:down|lower|up|higher)|sell-?off|decline|rout|losses)\\b`,
+    'i',
+  );
+}
+
+/**
+ * The tagged post-close news lines that `answer` gives as a cause of the
+ * closed session's move, as their titles. Empty while a session is open: the
+ * ground text then carries no close note and no tag.
+ *
+ * Within a paragraph, a sentence that names no event still frames the next
+ * one: "The Friday decline reflects escalating geopolitical threats. The
+ * Israeli military killed ..." gives the killing as a cause, while "News after
+ * Friday's close may move Monday's open. Key developments include ..." does
+ * not.
+ */
+export function findPostCloseCauses(answer: string, groundText: string): string[] {
+  const close = CLOSE_NOTE_RE.exec(groundText);
+  if (!groundText.includes(AFTER_CLOSE_TAG) || !close) return [];
+  const events = readPostCloseEvents(groundText);
+  if (events.length === 0) return [];
+  const closedMove = closedMoveRe(close[1]!);
+  const anaphora = /^(?:these|those|such|all\s+(?:these|those))\s+(?:events|developments|headlines|factors|shocks)\b/i;
+  const named = (text: string) => { const words = eventWords(text); return events.filter((e) => namesEvent(e, words)); };
+  const blamed = new Set<string>();
+  for (const paragraph of plainText(answer).split(/\n\s*\n/u)) {
+    let frame: 'cause' | 'later' | null = null;
+    let moveSeen = false;
+    let previous: PostCloseEvent[] = [];
+    for (const sentence of sentencesOf(paragraph)) {
+      // A tie counts only when it is to the closed session's move: "the Friday
+      // decline reflects X", not "X is weighing on Gulf markets" in an answer
+      // that names Friday's fall elsewhere.
+      const moveHere = closedMove.test(sentence);
+      moveSeen ||= moveHere;
+      const later = AFTER_CLOSE_MARKER_RE.test(sentence);
+      const contributed = moveSeen && CONTRIBUTED_RE.test(sentence) && !DENIES_CAUSE_RE.test(sentence);
+      const ties = TIES_TO_MOVE_RE.test(sentence);
+      const tiesToMove = ties && !later && moveHere;
+      const all = named(sentence);
+      let blames = contributed || (frame === 'cause' && !later && !ties) ? all : tiesToMove ? named(causeSide(sentence)) : [];
+      // "These events ... drove profit-taking" points back at the sentence before.
+      if (all.length === 0 && (contributed || tiesToMove || (frame === 'cause' && !later)) && anaphora.test(sentence.trim())) blames = previous;
+      for (const e of blames) blamed.add(e.title);
+      previous = all;
+      if (contributed || tiesToMove) frame = 'cause';
+      else if (later) frame = 'later';
+      else if (ties) frame = null;
+    }
+  }
+  return [...blamed];
+}
+
 export interface UnsupportedFigures {
   /** Currency amounts, as written. */
   prices: string[];
@@ -373,19 +567,23 @@ export interface UnsupportedFigures {
   scores: string[];
   /** "70% probability": a probability no forecast or prediction-market line carries. */
   probabilities: string[];
+  /** Titles of news lines tagged after the last US close that the answer gives as a cause of that session's move (#12035). */
+  postCloseCauses: string[];
 }
 
 /** Every figure in `answer` that `groundText` does not support, by kind. */
 export function findUnsupportedFigures(answer: string, groundText: string): UnsupportedFigures {
   const prices = findUnsupportedPrices(answer, groundText);
+  const postCloseCauses = findPostCloseCauses(answer, groundText);
   const text = plainText(answer);
-  if (!/\d/.test(text)) return { prices, scores: [], probabilities: [] };
+  if (!/\d/.test(text)) return { prices, scores: [], probabilities: [], postCloseCauses };
   const facts = readGroundFacts(groundText);
   const { prose, tables } = splitTables(text);
   return {
     prices,
     scores: findUnsupportedScoresIn(prose, tables, facts),
     probabilities: findUnsupportedProbabilitiesIn(prose, tables, facts),
+    postCloseCauses,
   };
 }
 
@@ -439,8 +637,11 @@ export function withPriceGrounding(
       } else if (event && event.done === true) {
         const figures = findUnsupportedFigures(answer, groundText);
         const unsupported = allFigures(figures);
+        // Post-close news given as a cause is reported, never captioned (#12035):
+        // once the prompt rule stopped it, nearly every caveat would have sat
+        // on a correct answer.
+        if (unsupported.length > 0 || figures.postCloseCauses.length > 0) onUnsupported?.(figures, answer);
         if (unsupported.length > 0) {
-          onUnsupported?.(figures, answer);
           controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: formatPriceCaveat(unsupported) })}\n\n`));
         }
       }
