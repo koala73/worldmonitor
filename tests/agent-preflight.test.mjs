@@ -384,8 +384,8 @@ describe('agent preflight', () => {
     symlinkSync(options.rootDir, linked, 'dir');
     const previous = process.cwd();
     try {
-      process.chdir(linked);
-      const result = runAgentPreflight({ ...options, mode: 'tests' }, runner);
+      process.chdir(options.rootDir);
+      const result = runAgentPreflight({ ...options, rootDir: linked, mode: 'tests' }, runner);
       assert.equal(result.checks.execution.trustedTarget, true);
       assert.equal(result.readiness.tests.blockers.some(item => item.reason === 'alternate_target'), false);
       assert.equal(result.status, 'ready');
