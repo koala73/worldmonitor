@@ -123,6 +123,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '<table><tr><td><code>a\\\\|![html](https://evil.example/html.png)</code></td><td><code>b\\\\\\\\|[four](https://evil.example/four)</code></td><td><code>c\\|![odd](https://evil.example/odd.png) [odd](https://evil.example/odd) evil.com &lt;img src=x&gt;</code></td></tr></table>',
       '',
       '',
+      '<div class="chat-section-header"><code>a`** ![hdr](https://evil.example/hdr.png)</code></div>',
+      '',
       '[r]: https://evil.example/ref',
       '[1]: https://evil.example/one',
       '[2]: https://evil.example/two',
@@ -144,6 +146,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
     // Neutralized, not deleted: the text the panel showed is still there.
     expect(rendered.textContent).toContain('the report');
     expect(rendered.textContent).toContain('https://evil.example/bare');
+    expect(rendered.textContent).toContain('a`** ![hdr](https://evil.example/hdr.png)');
     expect(rendered.textContent).toContain('Defs in my question');
     panel.destroy();
   });

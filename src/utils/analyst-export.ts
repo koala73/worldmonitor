@@ -257,7 +257,9 @@ function blockMarkdown(container: Element): string[] {
       case 'DIV':
         if (el.classList.contains('chat-section-header')) {
           const text = paragraph(Array.from(el.childNodes));
-          block = text ? `**${text}**` : '';
+          // A model can write this div itself, so its content follows the
+          // same emphasis rule as any other bold text.
+          block = text ? joinInline([{ marker: '**', tag: 'strong', inner: text }]) : '';
           break;
         }
         blocks.push(...blockMarkdown(el));
