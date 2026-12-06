@@ -695,8 +695,9 @@ function isLapsedAt<
  * returning-customer alert. An expired row keeps a failed renewal's stamped
  * `accessEndsAt` (which `accessEndAt` ignores once expired), and a lost
  * dispute expires a row mid-period, so the earliest of the period end, the
- * stamped grace end and the expiry write is the stop. Later writes to the row
- * only raise `updatedAt`, so they cannot pull the date later.
+ * stamped grace end and the expiry write is the stop. `updatedAt` stands in
+ * for the expiry time, so a later write to an expired row moves this date
+ * later; the alert date is informational, so no separate stop time is stored.
  */
 function previousAccessEnd(s: Doc<"subscriptions">): number {
   if (s.status !== "expired") return accessEndAt(s);
