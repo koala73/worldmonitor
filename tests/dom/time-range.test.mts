@@ -1,6 +1,6 @@
 /** The one time-range table every map and the news filters read (#11157). */
 import { describe, expect, it } from 'vitest';
-import { TIME_RANGE_MS, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
+import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
 
 describe('time range', () => {
   it('spans each range and leaves ALL unbounded', () => {
@@ -16,6 +16,18 @@ describe('time range', () => {
     expect(outageTimeRangeCutoff('48h', now)).toBe(now - 172_800_000);
     expect(outageTimeRangeCutoff('24h', now)).toBe(now - 86_400_000);
     expect(outageTimeRangeCutoff('1h', now)).toBe(now - 3_600_000);
+  });
+
+  it('checks interval overlap for ongoing and ended outages/anomalies', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 30 * DAY;
+    const cutoff = now - 2 * DAY;
+    expect(intervalOverlapsTimeRange(now - 8 * DAY, undefined, cutoff, now)).toBe(true);
+    expect(intervalOverlapsTimeRange(now - 8 * DAY, 0, cutoff, now)).toBe(true);
+    expect(intervalOverlapsTimeRange(now - 8 * DAY, now - DAY, cutoff, now)).toBe(true);
+    expect(intervalOverlapsTimeRange(now - 8 * DAY, now - 3 * DAY, cutoff, now)).toBe(false);
+    expect(intervalOverlapsTimeRange(now + DAY, undefined, cutoff, now)).toBe(false);
+    expect(intervalOverlapsTimeRange(now - 8 * DAY, now - 7 * DAY, null, now)).toBe(true);
   });
 
   it('parses dates, ISO strings and epochs, and rejects missing or invalid values', () => {

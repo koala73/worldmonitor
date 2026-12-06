@@ -70,7 +70,7 @@ import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
-import { TIME_RANGE_MS, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
+import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
 import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
@@ -2228,9 +2228,13 @@ export class MapComponent {
         ? this.filterByTime(this.radiationObservations, (observation) => observation.observedAt)
         : [],
       outages: layers.outages
-        ? (outageTimeRangeCutoff(this.state.timeRange) == null
-          ? this.outages
-          : this.filterByTime(this.outages, (outage) => outage.pubDate))
+        ? (() => {
+          const now = Date.now();
+          const outageCutoff = outageTimeRangeCutoff(this.state.timeRange, now);
+          return outageCutoff == null
+            ? this.outages
+            : this.outages.filter((outage) => intervalOverlapsTimeRange(outage.pubDate, outage.endDate, outageCutoff, now));
+        })()
         : [],
       cableAdvisories: layers.cables ? this.filterByTime(this.cableAdvisories, (advisory) => advisory.reported) : [],
       flightDelays: layers.flights ? this.filterByTime(this.flightDelays, (delay) => delay.updatedAt) : [],

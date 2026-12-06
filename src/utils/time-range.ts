@@ -34,3 +34,22 @@ export function parseTimestamp(value: Date | string | number | undefined | null)
   const ts = value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isFinite(ts) ? ts : null;
 }
+
+/**
+ * Whether an interval [start, end] overlaps the window [cutoff, now].
+ * Ongoing items (missing end or proto 0) overlap whenever start <= now.
+ */
+export function intervalOverlapsTimeRange(
+  start: Date | string | number | null | undefined,
+  end: Date | string | number | null | undefined,
+  cutoff: number | null,
+  now = Date.now(),
+): boolean {
+  if (cutoff == null) return true;
+  const startMs = parseTimestamp(start);
+  if (startMs == null) return true;
+  if (startMs > now) return false;
+  const endMs = end === 0 ? null : parseTimestamp(end);
+  if (endMs == null) return true;
+  return endMs >= cutoff;
+}

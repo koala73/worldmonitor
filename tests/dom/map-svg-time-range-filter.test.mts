@@ -29,7 +29,7 @@ function feeds() {
     weatherAlerts: pair((id, at) => ({ id, onset: at, centroid: id === 'fresh' ? [0, 0] : [1, 1] })),
     naturalEvents: pair((id, at) => ({ id, date: at })),
     radiationObservations: pair((id, at) => ({ id, observedAt: at })),
-    outages: pair((id, at) => ({ id, pubDate: at })),
+    outages: pair((id, at) => ({ id, pubDate: at, endDate: at })),
     cableAdvisories: pair((id, at) => ({ id, reported: at })),
     flightDelays: pair((id, at) => ({ id, updatedAt: at })),
     militaryFlights: pair((id, at) => ({ id, lastSeen: at })),
@@ -121,13 +121,24 @@ it('keeps records without a parseable date, matching DeckGLMap', async () => {
   expect(ids(map.overlayFeedSlices().outages)).toEqual(['undated', 'invalid']);
 });
 
-it('keeps confirmed outages older than 7 days on the default 7d window while filtering shorter windows', async () => {
+it('keeps 28d outages on 7d and keeps ongoing or overlapping outages on shorter windows', async () => {
   const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * HOUR);
+  const thirteenDaysAgo = new Date(Date.now() - 13 * 24 * HOUR);
+  const twelveHoursAgo = new Date(Date.now() - 12 * HOUR);
+
   const map7d = await mapWith('7d');
-  map7d.outages = [{ id: 'recent-28d', pubDate: fourteenDaysAgo }];
-  expect(ids(map7d.overlayFeedSlices().outages)).toEqual(['recent-28d']);
+  map7d.outages = [
+    { id: 'ended-old', pubDate: fourteenDaysAgo, endDate: thirteenDaysAgo },
+    { id: 'ongoing-old', pubDate: fourteenDaysAgo },
+  ];
+  expect(ids(map7d.overlayFeedSlices().outages)).toEqual(['ended-old', 'ongoing-old']);
 
   const map48h = await mapWith('48h');
-  map48h.outages = [{ id: 'recent-28d', pubDate: fourteenDaysAgo }, { id: 'fresh', pubDate: fresh }];
-  expect(ids(map48h.overlayFeedSlices().outages)).toEqual(['fresh']);
+  map48h.outages = [
+    { id: 'ended-old', pubDate: fourteenDaysAgo, endDate: thirteenDaysAgo },
+    { id: 'ended-recent', pubDate: fourteenDaysAgo, endDate: twelveHoursAgo },
+    { id: 'ongoing-old', pubDate: fourteenDaysAgo },
+    { id: 'fresh', pubDate: fresh },
+  ];
+  expect(ids(map48h.overlayFeedSlices().outages)).toEqual(['ended-recent', 'ongoing-old', 'fresh']);
 });
