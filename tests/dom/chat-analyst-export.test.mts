@@ -120,7 +120,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '| `x\\|[cell](https://evil.example/cell)` | ok |',
       '| `a\\\\\\|![even](https://evil.example/even.png)` | ok |',
       '',
-      '<table><tr><td><code>a\\\\|![html](https://evil.example/html.png)</code></td><td><code>b\\\\\\\\|[four](https://evil.example/four)</code></td></tr></table>',
+      '<table><tr><td><code>a\\\\|![html](https://evil.example/html.png)</code></td><td><code>b\\\\\\\\|[four](https://evil.example/four)</code></td><td><code>c\\|![odd](https://evil.example/odd.png) [odd](https://evil.example/odd) evil.com &lt;img src=x&gt;</code></td></tr></table>',
       '',
       '',
       '[r]: https://evil.example/ref',
@@ -168,6 +168,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '| A\\|B | 5% |',
       '| line<br>break | 1% |',
       '',
+      '<table><tr><td><code>a\\|b</code></td><td><code>c\\\\\\|d</code></td><td><p>Buy</p><p>Sell</p></td></tr></table>',
+      '',
       '```python',
       'print("[x](https://evil.example)")',
       '```',
@@ -198,6 +200,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(rendered.querySelectorAll('ol > li')).toHaveLength(2);
     expect(rendered.querySelectorAll('table tbody tr')).toHaveLength(3);
     expect(rendered.querySelector('table tbody tr:nth-child(2) td')?.textContent).toBe('A|B');
+    // Code keeps every backslash before a pipe, and a cell's paragraphs stay apart.
+    expect(Array.from(rendered.querySelectorAll('table')[1]?.querySelectorAll('th') ?? []).map((c) => c.textContent)).toEqual(['a\\|b', 'c\\\\\\|d', 'Buy Sell']);
     expect(rendered.querySelector('pre code.language-python')?.textContent).toBe('print("[x](https://evil.example)")\n');
     expect(rendered.querySelectorAll('pre')[1]?.textContent).toBe('fence ``` inside\n');
     const adjacent = Array.from(rendered.querySelectorAll('p')).find((p) => p.textContent?.startsWith('Adjacent'))!;

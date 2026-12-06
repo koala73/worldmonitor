@@ -51,6 +51,21 @@ function longestBacktickRun(text: string): number {
   return longest;
 }
 
+/** An odd run of backslashes right before a pipe. */
+const ODD_ESCAPED_PIPE = /(?:^|[^\\])\\(?:\\\\)*\|/;
+
+/**
+ * Code as an HTML `<code>` tag with every character but letters, digits and
+ * spaces written as a numeric character reference. A table cell's code span
+ * loses one backslash before each pipe (GFM's pipe escape), so code with an
+ * odd run there has no code-span form; references never split a row, never
+ * read as Markdown and keep a linkifier from seeing a domain.
+ */
+function entityCode(text: string): string {
+  const encoded = Array.from(text.replace(/\n/g, ' '), (c) => (/[A-Za-z0-9 ]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('');
+  return `<code>${encoded}</code>`;
+}
+
 function codeSpan(text: string): string {
   const code = text.replace(/\n/g, ' ');
   if (!code) return '';
@@ -158,7 +173,7 @@ function inlineMarkdown(nodes: readonly Node[]): string {
       case 'CODE':
         if (!el.textContent) return;
         flush();
-        parts.push(codeSpan(el.textContent));
+        parts.push(ODD_ESCAPED_PIPE.test(el.textContent) ? entityCode(el.textContent) : codeSpan(el.textContent));
         return;
       case 'BR':
         flush();
@@ -206,14 +221,14 @@ function listBlock(list: Element): string {
 }
 
 /**
- * A row is one line, so a hard break becomes a space. GFM splits a row on
+ * A row is one line, so a hard break or a block boundary becomes a space. GFM splits a row on
  * every `|` not preceded by a backslash, even one inside a code span, so a
  * cell's code pipes are escaped too; otherwise the code's tail lands in the
  * next cell as live Markdown. The splitter reads the whole backslash run, so a
  * pipe behind an even run (including none) gets one more backslash.
  */
 function tableCell(cell: Element): string {
-  return paragraph(Array.from(cell.childNodes)).replace(/\\?\n/g, ' ').replace(/(\\*)\|/g, (pipe, slashes: string) => (slashes.length % 2 === 1 ? pipe : `${slashes}\\|`));
+  return blockMarkdown(cell).join(' ').replace(/\\?\n/g, ' ').replace(/(\\*)\|/g, (pipe, slashes: string) => (slashes.length % 2 === 1 ? pipe : `${slashes}\\|`));
 }
 
 function tableBlock(table: Element): string {
