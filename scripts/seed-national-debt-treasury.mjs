@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, runSeed, readCanonicalValue } from './_seed-utils.mjs';
+import { FETCH_PHASE_PUBLISH_RESERVE_MS, loadEnvFile, runSeed, readCanonicalValue } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import { CANONICAL_KEY, CACHE_TTL, applyTreasuryAnchor, declareRecords, fetchTreasury, validate } from './seed-national-debt.mjs';
 
 loadEnvFile(import.meta.url);
 
-// Treasury fetch is capped at 15s; the rest is one Redis read and the publish.
-export const NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS = 30_000;
+// The fetch phase runs the 15s Treasury call beside one retried Redis read
+// (3 x 5s plus backoff). runSeed clamps it to the section timeout minus its
+// publish reserve, so the section timeout carries both phases.
+export const NATIONAL_DEBT_TREASURY_FETCH_PHASE_MS = 40_000;
+export const NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS = NATIONAL_DEBT_TREASURY_FETCH_PHASE_MS + FETCH_PHASE_PUBLISH_RESERVE_MS;
 export const NATIONAL_DEBT_TREASURY_ACTIVATION_KEY = 'seed-activated:economic:national-debt-treasury';
 
 export async function fetchTreasuryReanchor() {
@@ -25,6 +28,7 @@ if (process.argv[1]?.endsWith('seed-national-debt-treasury.mjs')) {
     schemaVersion: 1,
     // Matches api/health.js SEED_META.nationalDebtTreasury.
     maxStaleMin: 2880,
+    fetchPhaseTimeoutMs: NATIONAL_DEBT_TREASURY_FETCH_PHASE_MS,
     // runSeed calls this only after the canonical key and seed-meta are written.
     afterFreshness: async () => {
       const creds = getOptionalUpstashCreds();

@@ -14,6 +14,7 @@ export const CANONICAL_KEY = 'economic:national-debt:v1';
 // writeFreshnessMetadata() uses max(7d, ttlSeconds) → meta TTL tracks this.
 export const CACHE_TTL = 65 * 24 * 3600;
 const DAY_MS = 86_400_000;
+export const TREASURY_TIMEOUT_MS = 15_000;
 
 // IMF WEO regional aggregate codes (not real sovereign countries)
 const AGGREGATE_CODES = new Set([
@@ -32,7 +33,7 @@ function isAggregate(code) {
 export async function fetchTreasury() {
   const resp = await fetch(TREASURY_URL, {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(TREASURY_TIMEOUT_MS),
   });
   if (!resp.ok) throw new Error(`Treasury API: HTTP ${resp.status}`);
   const data = await resp.json();

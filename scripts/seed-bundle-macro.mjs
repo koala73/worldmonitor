@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { runBundle, HOUR, DAY } from './_bundle-runner.mjs';
 import { CHINA_MACRO_CACHE_KEY } from './_china-macro-contract.mjs';
-import { orderMacroSections } from './_macro-bundle-order.mjs';
+import { orderMacroSections, placeTreasurySection } from './_macro-bundle-order.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from './_bundle-turn.mjs';
 import { EDUCATION_SECTION_TIMEOUT_MS } from './seed-education-attainment.mjs';
 import { PHYSICAL_PREMIUM_SECTION_TIMEOUT_MS } from './seed-physical-premiums.mjs';
@@ -12,9 +12,9 @@ const EDUCATION_SECTION = { label: 'Education-Attainment', script: 'seed-educati
 // commodity and FX snapshots. Keep this section outside MACRO_SECTIONS so it
 // always receives an early admission slot with 80 seconds of bundle headroom.
 // US Treasury's Debt to the Penny publishes every business day and anchors the
-// US debt clock. This section re-anchors the monthly IMF payload and leads every
-// tick, so no earlier member can defer it: its 40s worst case still leaves
-// Physical-Premiums its full worst case inside the 550s budget. Both national
+// US debt clock. This section re-anchors the monthly IMF payload. It leads the
+// 10:00 tick, so no earlier member can defer it there, and follows the protected
+// first slot at 08:00/09:00 so Physical-Premiums keeps its worst case. Both national
 // debt sections write the same canonical envelope, so each reads freshness from
 // its own seed-meta.
 const NATIONAL_DEBT_TREASURY_SECTION = { label: 'National-Debt-Treasury', script: 'seed-national-debt-treasury.mjs', seedMetaKey: 'economic:national-debt-treasury', canonicalKey: 'economic:national-debt:v1', freshnessMetaKey: 'seed-meta:economic:national-debt-treasury', intervalMs: DAY, timeoutMs: NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS };
@@ -148,13 +148,13 @@ if (rotates && !claim) {
   console.log('[Bundle:macro] scheduler lease held or Redis unavailable; deferring this tick.');
   process.exit(0);
 }
-const sections = [NATIONAL_DEBT_TREASURY_SECTION, ...orderMacroSections(
+const sections = placeTreasurySection(orderMacroSections(
   runAt,
   EDUCATION_SECTION,
   PHYSICAL_PREMIUM_SECTION,
   MACRO_SECTIONS,
   claim?.turn ?? null,
-)];
+), NATIONAL_DEBT_TREASURY_SECTION, rotates);
 
 await runBundle('macro', sections, {
   // Limit section admission to the configured budget. Defer sections whose full
