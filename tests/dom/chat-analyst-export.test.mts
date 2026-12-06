@@ -112,6 +112,9 @@ describe('ChatAnalystPanel export (#11963)', () => {
       'Cited fact.[1] A stray ` tick then [tick](https://evil.example/tick).',
       'Escaped \\[shown\\](https://evil.example/escaped) shows as literal brackets in the panel.',
       '',
+      // marked hides a `*` inside a single-backtick code span from emphasis, not one inside a longer fence.
+      'Fenced <em><code>a&#96;\\*\\!\\[em\\]\\(https\\://evil.example/em.png\\)</code></em>, <strong><code>a&#96;\\*\\*\\[strong\\]\\(https\\://evil.example/strong\\)</code></strong> and <em>mid <code>b&#96;\\*\\!\\[mid\\]\\(https\\://evil.example/mid.png\\)</code> end</em>.',
+      '',
       '| Code | Note |',
       '| --- | --- |',
       '| `x\\|[cell](https://evil.example/cell)` | ok |',
@@ -179,6 +182,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '',
       '- 1990s note',
       '+ plus item',
+      '',
+      'Adjacent <strong>a</strong><strong>b</strong>, <em>c</em><em>d</em>, <em><code>x</code></em><em>y</em>, <strong><code>code</code></strong>text, x<strong>`</strong>y and <strong><em>e</em></strong>f, x<strong>"q"</strong>y, <strong>a.</strong>b, x<strong>"q</strong> y and <strong>z<br></strong> w.',
     ].join('\n');
     const { panel, exported } = await exportTurns([{ question: 'Question', answer }]);
 
@@ -195,7 +200,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(rendered.querySelector('table tbody tr:nth-child(2) td')?.textContent).toBe('A|B');
     expect(rendered.querySelector('pre code.language-python')?.textContent).toBe('print("[x](https://evil.example)")\n');
     expect(rendered.querySelectorAll('pre')[1]?.textContent).toBe('fence ``` inside\n');
-    expect(Array.from(rendered.querySelectorAll('strong')).map((e) => e.textContent)).toEqual(['SITUATION', 'sharply']);
+    const adjacent = Array.from(rendered.querySelectorAll('p')).find((p) => p.textContent?.startsWith('Adjacent'))!;
+    // Neighbouring emphasis must not fuse or fall back to literal asterisks.
+    expect(Array.from(adjacent.querySelectorAll('strong')).map((e) => e.textContent)).toEqual(['a', 'b', 'code', '`', 'e', '"q"', 'a.', '"q', 'z']);
+    // A break that ended the emphasis is kept, just after it.
+    expect(adjacent.innerHTML).toContain('<strong>z</strong><br>');
+    expect(Array.from(adjacent.querySelectorAll('em')).map((e) => e.textContent)).toEqual(['c', 'd', 'x', 'y', 'e']);
+    expect(Array.from(rendered.querySelectorAll('strong')).map((e) => e.textContent).slice(0, 2)).toEqual(['SITUATION', 'sharply']);
     expect(rendered.querySelector('em')?.textContent).toBe('quickly');
     expect(Array.from(rendered.querySelectorAll('p > code')).map((e) => e.textContent)).toEqual(['arr[1]', 'a`b', ' x ']);
     expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);

@@ -2,8 +2,10 @@
  * WM Analyst answers as exported Markdown (#11963). A Markdown viewer renders
  * links, images and raw HTML that the panel never showed, so an answer is
  * exported from the panel's own render, not from the model's raw Markdown:
- * each allowed element becomes its Markdown form and every text node is
- * escaped. The only links in the file are the Sources list the caller adds.
+ * each allowed element becomes its Markdown form (emphasis an inline
+ * `<em>`/`<strong>` tag where `*` would not pair as written) and every text
+ * run is escaped. The only links in the file are the Sources list the caller
+ * adds.
  */
 import { setTrustedHtml } from './dom-utils';
 import { linkCitationMarkers, renderAnalystMarkdown } from './analyst-answer';
@@ -60,19 +62,57 @@ function codeSpan(text: string): string {
   return `${fence}${pad}${code}${pad}${fence}`;
 }
 
-function wrapInline(inner: string, marker: string): string {
-  const trimmed = inner.trim();
-  if (!trimmed) return inner;
-  const lead = inner.startsWith(' ') ? ' ' : '';
-  const trail = inner.endsWith(' ') ? ' ' : '';
-  return `${lead}${marker}${trimmed}${marker}${trail}`;
-}
-
 const BLOCK_TAGS = new Set(['P', 'DIV', 'UL', 'OL', 'PRE', 'TABLE', 'HR']);
+
+/** Emphasis waiting for its neighbours, which decide how it can be written. */
+interface Emphasis { marker: '*' | '**'; tag: 'em' | 'strong'; inner: string }
+type InlinePart = string | Emphasis;
+
+const PUNCTUATION = /[\p{P}\p{S}]/u;
+const WHITESPACE = /\s/;
+
+/**
+ * Whether `*`/`**` around `inner` pairs as written. A delimiter opens only
+ * when the character after it is not whitespace and, if punctuation, follows
+ * whitespace or punctuation; closing mirrors that. A `*` next to it would
+ * fuse into one run, so that falls back too. Code inside always falls back:
+ * marked hides a `*` in a single-backtick code span from emphasis but not one
+ * behind a longer fence, so it would close the emphasis inside the code and
+ * read the rest of the code as Markdown.
+ * `prev`/`next` are '' at a line edge, which counts as whitespace.
+ */
+function delimitersPair(inner: string, prev: string, next: string): boolean {
+  const first = inner[0] ?? '';
+  const last = inner[inner.length - 1] ?? '';
+  const open = (c: string) => c === '' || WHITESPACE.test(c) || PUNCTUATION.test(c);
+  if (!first || inner.includes('`')) return false;
+  if (prev === '*' || next === '*') return false;
+  if (PUNCTUATION.test(first) && !open(prev)) return false;
+  if (PUNCTUATION.test(last) && !open(next)) return false;
+  return true;
+}
 
 /** Append inline Markdown, keeping two code spans from fusing their fences. */
 function appendInline(out: string, part: string): string {
   return out.endsWith('`') && part.startsWith('`') ? `${out} ${part}` : out + part;
+}
+
+/**
+ * Join inline parts. Emphasis is written as `*`/`**` when CommonMark pairs
+ * those delimiters as intended, and as an inline `<em>`/`<strong>` tag when
+ * neighbouring text or emphasis would fuse with them or stop them flanking.
+ */
+function joinInline(parts: readonly InlinePart[]): string {
+  let out = '';
+  parts.forEach((part, i) => {
+    if (typeof part === 'string') { out = appendInline(out, part); return; }
+    const after = parts[i + 1];
+    // Emphasis next in line starts with a delimiter or a tag; assume `*`.
+    const next = after === undefined ? '' : typeof after === 'string' ? after[0] ?? '' : '*';
+    const markdown = delimitersPair(part.inner, out.slice(-1), next);
+    out = appendInline(out, markdown ? `${part.marker}${part.inner}${part.marker}` : `<${part.tag}>${part.inner}</${part.tag}>`);
+  });
+  return out;
 }
 
 /**
@@ -81,50 +121,62 @@ function appendInline(out: string, part: string): string {
  * sanitizer removed) is escaped as the one string a viewer reads.
  */
 function inlineMarkdown(nodes: readonly Node[]): string {
-  let out = '';
+  const parts: InlinePart[] = [];
   let text = '';
   const flush = () => {
-    if (text) out = appendInline(out, escapeExportText(text));
+    if (text) parts.push(escapeExportText(text));
     text = '';
   };
-  const emit = (part: string) => {
+  const emphasis = (el: Element, marker: Emphasis['marker'], tag: Emphasis['tag']) => {
+    const inner = inlineMarkdown(Array.from(el.childNodes));
+    // A hard break ending the emphasis moves after it: left inside, its
+    // backslash would escape the closing delimiter.
+    const tail = /(?:\\\n|\s)+$/.exec(inner)?.[0] ?? '';
+    if (inner.startsWith(' ')) text += ' ';
     flush();
-    out = appendInline(out, part);
+    parts.push({ marker, tag, inner: inner.slice(0, inner.length - tail.length).trim() });
+    if (tail.includes('\\')) {
+      parts.push('\\\n');
+    } else if (tail) {
+      text += ' ';
+    }
   };
   const walk = (node: Node): void => {
     if (node.nodeType === 3) { text += node.nodeValue ?? ''; return; }
     if (node.nodeType !== 1) return;
     const el = node as Element;
-    const children = Array.from(el.childNodes);
     const blank = (el.textContent ?? '').trim() === '';
     switch (el.tagName) {
       case 'STRONG': case 'B':
         if (blank) break;
-        emit(wrapInline(inlineMarkdown(children), '**'));
+        emphasis(el, '**', 'strong');
         return;
       case 'EM': case 'I':
         if (blank) break;
-        emit(wrapInline(inlineMarkdown(children), '*'));
+        emphasis(el, '*', 'em');
         return;
       case 'CODE':
         if (!el.textContent) return;
-        emit(codeSpan(el.textContent));
+        flush();
+        parts.push(codeSpan(el.textContent));
         return;
       case 'BR':
-        emit('\\\n');
+        flush();
+        parts.push('\\\n');
         return;
       case 'SUP':
         if (el.classList.contains('chat-cite')) {
-          emit(`\\[${escapeExportText((el.textContent ?? '').trim())}\\]`);
+          flush();
+          parts.push(`\\[${escapeExportText((el.textContent ?? '').trim())}\\]`);
           return;
         }
         break;
     }
-    children.forEach(walk);
+    el.childNodes.forEach(walk);
   };
   nodes.forEach(walk);
   flush();
-  return out;
+  return joinInline(parts);
 }
 
 function paragraph(nodes: Node[]): string {
