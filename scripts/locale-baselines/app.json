@@ -3404,7 +3404,7 @@
   "orbitalWatch.share.link": "Share link",
   "orbitalWatch.share.passNotFound": "The linked pass is missing from the recomputed list; none selected.",
   "orbitalWatch.share.passOutsideWindow": "The linked pass is outside this window; none selected.",
-  "orbitalWatch.sheet.alert": "Alert before each open pass overhead, and on each new clear image.",
+  "orbitalWatch.sheet.alert": "Alert on imaging windows and confirmed changes.",
   "orbitalWatch.sheet.alertCta": "Set alert · Pro",
   "orbitalWatch.sheet.apart": "Not counted:",
   "orbitalWatch.sheet.apartFrames_one": "{{count}} weather-satellite frame",

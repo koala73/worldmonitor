@@ -5799,7 +5799,7 @@
       "change": "Hely módosítása",
       "showUtc": "UTC",
       "showLocal": "Helyi idő",
-      "alert": "Értesítés minden nyitott áthaladás előtt a pont fölött, és minden új felhőmentes képnél.",
+      "alert": "Értesítés képalkotási ablakokról és megerősített változásokról.",
       "alertCta": "Értesítés beállítása · Pro",
       "height": {
         "collapsed": "Panel összecsukva. Kibontás fél magasságra",

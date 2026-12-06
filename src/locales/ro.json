@@ -5839,7 +5839,7 @@
       "change": "Schimbă locația",
       "showUtc": "UTC",
       "showLocal": "Ora locală",
-      "alert": "Alertă înaintea fiecărei treceri deschise deasupra punctului și la fiecare imagine nouă fără nori.",
+      "alert": "Alertă pentru ferestrele de achiziție și schimbările confirmate.",
       "alertCta": "Setează alertă · Pro",
       "height": {
         "collapsed": "Panou restrâns. Extindeți la jumătate din înălțime",
