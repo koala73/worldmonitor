@@ -157,6 +157,7 @@ import { onEntitlementChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
 import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
+import { formatSceneTime } from './map-popup-imagery';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
@@ -5899,7 +5900,7 @@ export class DeckGLMap {
         };
       }
       case 'satellite-imagery-layer': {
-        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(obj.datetime)}<br/>${t('components.deckgl.tooltip.resolution')}: ${numericLabel(obj.resolutionM)} m \u00B7 ${text(obj.mode)}`;
+        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(formatSceneTime(obj.datetime))}<br/>${t('components.deckgl.tooltip.resolution')}: ${numericLabel(obj.resolutionM)} m \u00B7 ${text(obj.mode)}`;
         if (isAllowedPreviewUrl(obj.previewUrl)) {
           const safeHref = escapeHtml(new URL(obj.previewUrl).href);
           imgHtml += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
