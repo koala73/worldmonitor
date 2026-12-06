@@ -616,6 +616,53 @@ describe("webhook processWebhookEvent", () => {
     expect(admin[0]?.html).toContain("2026-01-15");
   });
 
+  test("a returning customer's admin alert dates previous access by a failed-renewal grace end, not the unpaid period end", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    // The renewal failed: Dodo moved the period to an unpaid month, and access
+    // ended at the grace deadline weeks before that period's end.
+    const graceEnd = Date.UTC(2026, 1, 3, 12);
+    const unpaidPeriodEnd = Date.UTC(2026, 1, 28, 12);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "sub_old_failed_renewal",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "on_hold",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: unpaidPeriodEnd,
+        onHoldAt: Date.UTC(2026, 0, 28, 12),
+        accessEndsAt: graceEnd,
+        rawPayload: {},
+        updatedAt: graceEnd,
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_returning_after_failed_renewal",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_after_hold" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-03");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
   test("new-checkout reactivation uses prior expired on-hold history for a welcome-back instead of a first-purchase welcome", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";

@@ -2007,7 +2007,7 @@ export async function handleSubscriptionActive(
       const returningAfter = Math.max(
         ...priorSubscriptions
           .filter((subscription) => isLapsedAt(subscription, eventTimestamp))
-          .map((subscription) => subscription.currentPeriodEnd),
+          .map((subscription) => accessEndAt(subscription)),
       );
       const referrerRow = referrerUserId
         ? await ctx.db
