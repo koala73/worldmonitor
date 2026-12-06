@@ -793,7 +793,9 @@ export async function runDailyReadoutDispatch(
               html: renderedAlert.html,
               text: renderedAlert.text,
             },
-            ...(eventScoped ? { legacyEventKeySuffix: `/${trigger.eventKey}` } : {}),
+            ...(eventScoped
+              ? { legacyEventKeySuffix: `/${trigger.eventKey}`, reclaimAbandoned: true }
+              : {}),
           })) as { outcome: string; payload?: StoredEmailPayload };
 
           if ((claim.outcome === "claimed" || claim.outcome === "reused") && claim.payload) {

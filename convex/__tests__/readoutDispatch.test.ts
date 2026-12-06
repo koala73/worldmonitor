@@ -1716,5 +1716,57 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       { now: Date.parse("2026-12-08T02:00:00Z"), specs: [dailyWindowSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
     );
     expect(day4.immediateAlertsSent).toBe(0);
+
+    // Abandoned recovery: if credentials were missing until retries abandoned the row,
+    // same-day re-runs still respect retry_window_expired, but a later day's dispatch
+    // (> READOUT_RETRY_MAX_AGE_MS later) reclaims the unsent row and delivers once.
+    activeEventKey = "lost_critical_2026-12-05";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("readoutRuns", {
+        experimentId: "__alert__/event-scoped-daily",
+        period: "lost_critical_2026-12-05",
+        kind: "alert",
+        evaluatedAt: Date.parse("2026-12-08T02:00:00Z"),
+        claimedAt: Date.parse("2026-12-08T02:00:00Z"),
+        status: "abandoned",
+        retryCount: 4,
+      });
+    });
+    const sameDay = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(sameDay.immediateAlertsSent).toBe(0);
+
+    const nextDay = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      {
+        now: Date.parse("2026-12-09T02:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(nextDay.immediateAlertsSent).toBe(1);
+    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-05");
+
+    const afterRecovery = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" },
+      {
+        now: Date.parse("2026-12-10T02:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(afterRecovery.immediateAlertsSent).toBe(0);
   });
 });

@@ -384,6 +384,13 @@ export const claimSendPayload = internalMutation({
      * historical alert is never re-sent during transition.
      */
     legacyEventKeySuffix: v.optional(v.string()),
+    /**
+     * When true, an unsent row whose retry window has expired (status `"abandoned"`
+     * or stale `"pending"` older than `READOUT_RETRY_MAX_AGE_MS`) can be reclaimed
+     * on a later dispatch so event-scoped alerts recover once delivery credentials
+     * or upstream outages are resolved. Delivered (`"sent"`) rows are never reclaimed.
+     */
+    reclaimAbandoned: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
@@ -393,25 +400,53 @@ export const claimSendPayload = internalMutation({
       )
       .first();
 
+    const preparePayload = () => {
+      if (args.kind === "digest" && args.renderedData) {
+        return enforceDigestSizeBound(args.payload, args.renderedData as DigestRenderedData);
+      }
+      return { payload: args.payload, renderedData: args.renderedData };
+    };
+
     if (existing) {
       if (existing.status === "sent") {
         return { outcome: "already_sent" as const };
       }
-      if (existing.status === "abandoned") {
-        return { outcome: "retry_window_expired" as const };
-      }
       const claimedAt = existing.claimedAt ?? existing.evaluatedAt;
-      if (args.now - claimedAt > READOUT_RETRY_MAX_AGE_MS || !existing.payload) {
+      const retryWindowExpired = args.now - claimedAt > READOUT_RETRY_MAX_AGE_MS;
+      const canReclaim = Boolean(args.reclaimAbandoned && retryWindowExpired);
+
+      if (existing.status === "abandoned") {
+        if (!canReclaim) {
+          return { outcome: "retry_window_expired" as const };
+        }
+      } else if (!retryWindowExpired && existing.payload) {
+        return {
+          outcome: "reused" as const,
+          payload: existing.payload,
+          renderedData: existing.renderedData,
+        };
+      } else if (!canReclaim) {
         await ctx.db.patch(existing._id, {
           status: "abandoned",
           nextRetryAt: undefined,
         });
         return { outcome: "retry_window_expired" as const };
       }
+
+      const { payload: payloadToStore, renderedData: renderedToStore } = preparePayload();
+      await ctx.db.patch(existing._id, {
+        evaluatedAt: args.now,
+        status: "pending",
+        claimedAt: args.now,
+        retryCount: 0,
+        nextRetryAt: undefined,
+        payload: payloadToStore,
+        renderedData: renderedToStore,
+      });
       return {
-        outcome: "reused" as const,
-        payload: existing.payload,
-        renderedData: existing.renderedData,
+        outcome: "claimed" as const,
+        payload: payloadToStore,
+        renderedData: renderedToStore,
       };
     }
 
@@ -436,13 +471,7 @@ export const claimSendPayload = internalMutation({
       }
     }
 
-    let payloadToStore = args.payload;
-    let renderedToStore = args.renderedData;
-    if (args.kind === "digest" && args.renderedData) {
-      const bounded = enforceDigestSizeBound(args.payload, args.renderedData as DigestRenderedData);
-      payloadToStore = bounded.payload;
-      renderedToStore = bounded.renderedData;
-    }
+    const { payload: payloadToStore, renderedData: renderedToStore } = preparePayload();
 
     await ctx.db.insert("readoutRuns", {
       experimentId: args.experimentId,
