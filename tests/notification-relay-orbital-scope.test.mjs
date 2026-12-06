@@ -229,6 +229,7 @@ describe('watched-site alert documentation contract', () => {
     );
     assert.match(line, /quiet hours/i, 'docs must explain quiet-hours behavior for non-critical orbital alerts');
     assert.match(line, /batch_on_wake/, 'docs must document batch_on_wake quiet-hours handling');
+    assert.match(line, /when batching is enabled/i, 'docs must qualify batch_on_wake with batching enabled');
     assert.match(line, /real-time rules/i, 'docs must document real-time delivery');
   });
 
@@ -247,6 +248,7 @@ describe('watched-site alert documentation contract', () => {
     );
     assert.match(line, /静默时段/, 'zh docs must explain quiet-hours behavior');
     assert.match(line, /batch_on_wake/, 'zh docs must document batch_on_wake quiet-hours handling');
+    assert.match(line, /启用批处理/, 'zh docs must qualify batch_on_wake with batching enabled');
     assert.match(line, /实时规则/, 'zh docs must document real-time delivery');
   });
 });
