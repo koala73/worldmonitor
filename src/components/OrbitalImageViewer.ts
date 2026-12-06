@@ -196,7 +196,6 @@ function ago(ms: number, nowMs: number): string {
   return t('orbitalWatch.viewer.agoDays', { count: Math.round(hours / 24) });
 }
 
-/** What the point shows; a scene whose point was not read says only its scene-wide cloud. */
 function cloudWord(scene: ViewerScene): string | null {
   if (!scene.cloudApplies) return null;
   switch (scene.condition) {

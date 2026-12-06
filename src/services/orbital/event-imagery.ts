@@ -31,7 +31,6 @@ export const clampEventMs = (eventMs: number, nowMs: number): number => Math.min
 export const eventWindowEndMs = (eventMs: number, nowMs: number): number =>
   Math.min(nowMs, clampEventMs(eventMs, nowMs) + EVENT_AFTER_DAYS * DAY_MS);
 
-/** A crop that lines up, clear at the point by the same test the viewer's compare list uses. */
 const usable = (scene: MatchedAcquisition): boolean =>
   scene.imageUrl !== null && imageGrid(scene.imageUrl) === 'north-up'
   && isClearScene({ ...scene, timeMs: scene.startMs, cloudApplies: scene.profileId !== 'sentinel-1' });

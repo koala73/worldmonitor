@@ -1,9 +1,9 @@
 import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
 import type { LoadedArchiveImage } from './archive-image';
 import { defaultFetch, type ArchiveFailure, type ArchiveId, type ArchiveRequestOptions, type FetchLike } from './archive-result';
-import { readPointCondition, searchStacArchive, STAC_ARCHIVES, type ImagingProfileId, type PointCondition, type StacArchiveId } from './archive-stac';
+import { searchStacArchive, STAC_ARCHIVES, type ImagingProfileId, type StacArchiveId } from './archive-stac';
 import { cropBox, EUMETSAT_WMS_ENDPOINT, GIBS_WMS_ENDPOINT } from './crop-url';
-import { assembleEvidence, groupAcquisitions, type AcquisitionCondition, type MatchedAcquisition } from './match';
+import { assembleEvidence, readAcquisitionConditions, type AcquisitionCondition, type MatchedAcquisition } from './match';
 import { BoundedCache, shareWork, type SharedWork } from './request-cache';
 
 const DAY_MS = 86_400_000;
@@ -42,7 +42,6 @@ export type SceneHistory =
   | { status: 'ok'; scenes: MatchedAcquisition[] }
   | { status: 'failed'; failure: ArchiveFailure };
 
-/** A fetched history, and whether any point read failed, which keeps it out of the cache. */
 type FetchedHistory = SceneHistory & { pointReadFailed?: boolean };
 
 /** How long a point's history answers later viewers in this tab; the lookup's own scenes cover anything newer. */
@@ -66,18 +65,9 @@ async function fetchSceneHistory(point: GeoPoint, profileId: ImagingProfileId, w
   const result = await searchStacArchive(archive, { ...options, point, window, collections: missionCollections(archive, profileId) });
   if (result.status === 'failed') return { status: 'failed', failure: result.failure };
   const items = result.items.filter((item) => item.profileId === profileId);
-  // Scene-wide cloud says nothing about the point, so each optical scene is classified at the point, as the lookup's own scenes are.
-  const conditions = new Map<string, PointCondition>();
-  let pointReadFailed = false;
-  await Promise.all(groupAcquisitions(items).map(async (acquisition) => {
-    const classified = acquisition.items.find((item) => item.classification);
-    if (!classified) return;
-    const reading = await readPointCondition(classified, point, options);
-    conditions.set(acquisition.key, reading.condition);
-    if (reading.failure) pointReadFailed = true;
-  }));
+  const { conditions, failures } = await readAcquisitionConditions(items, point, options);
   const { acquisitions } = assembleEvidence({ lookup: { point, nowMs: window.endMs, passes: [] }, stac: [{ ...result, items }], conditions, box: cropBox(point) });
-  return { status: 'ok', scenes: acquisitions.filter((scene) => scene.imageUrl), pointReadFailed };
+  return { status: 'ok', scenes: acquisitions.filter((scene) => scene.imageUrl), pointReadFailed: failures.length > 0 };
 }
 
 /**
