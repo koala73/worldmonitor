@@ -436,8 +436,9 @@ describe('archive searches', () => {
     assert.ok(item.endMs > window.startMs, 'the strip reaches the point after the window opens');
     let requested = '';
     const fetch = async (_url: string, init: RequestInit = {}) => {
-      requested = JSON.parse(String(init.body)).datetime;
-      return json({ features: [tile], links: [] });
+      const body = JSON.parse(String(init.body));
+      requested = body.datetime;
+      return json({ features: body.collections.includes(tile.collection) ? [tile] : [], links: [] });
     };
     const result = await searchStacArchive('planetary-computer', { point: dubai, window, fetch });
     assert.ok(Date.parse(requested.split('/')[0]!) <= datatakeStart, `the search reaches back to the datatake start (${requested})`);
