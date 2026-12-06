@@ -19,7 +19,7 @@ import {
   analystBriefFormat,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import { buildActionEvents, VISUAL_INTENT_RE } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
-import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
+import { postProcessAnalystHtml, textDirection } from '../src/utils/analyst-markdown.ts';
 import {
   ALL_TOPIC_IDS,
   assembleAnalystContext,
@@ -546,9 +546,47 @@ describe('postProcessAnalystHtml — section-header promotion', () => {
     assert.equal(postProcessAnalystHtml(input), input);
   });
 
-  it('passes through table HTML unchanged', () => {
+  // #12024: a 6-column table measured 404px in a 352px bubble at 390px wide
+  // and was clipped with no way to scroll to its last columns.
+  it('wraps each table in a horizontal scroll container (#12024)', () => {
     const table = '<table><thead><tr><th>Date</th><th>Price</th></tr></thead></table>';
-    assert.equal(postProcessAnalystHtml(table), table);
+    assert.equal(postProcessAnalystHtml(table), `<div class="chat-table-scroll">${table}</div>`);
+    const two = postProcessAnalystHtml(`<p>a</p>${table}<p>b</p>${table}`);
+    assert.equal(two.match(/<div class="chat-table-scroll"><table>/g)?.length, 2);
+    assert.equal(two.match(/<\/table><\/div>/g)?.length, 2);
+  });
+
+  // #12022: the model often writes `**SITUATION**` then a single newline, so
+  // marked keeps the header and its text in one paragraph and the header
+  // rendered as an inline bold word in most answers.
+  it('splits a brief header that opens its paragraph, whatever separates it from the text (#12022)', () => {
+    for (const sep of ['\n', '<br>', '<br>\n', ' ', ': ']) {
+      assert.equal(
+        postProcessAnalystHtml(`<p><strong>SITUATION</strong>${sep}Ukraine leads the index.</p>`),
+        '<div class="chat-section-header">SITUATION</div><p>Ukraine leads the index.</p>',
+        `separator ${JSON.stringify(sep)}`,
+      );
+    }
+    assert.equal(
+      postProcessAnalystHtml('<p><strong>BOTTOM LINE:</strong> Hold.</p>'),
+      '<div class="chat-section-header">BOTTOM LINE</div><p>Hold.</p>',
+    );
+  });
+
+  it('renders both header shapes the same way (#12022)', () => {
+    const blank = postProcessAnalystHtml('<p><strong>RISK</strong></p><p>Fed repricing.</p>');
+    const single = postProcessAnalystHtml('<p><strong>RISK</strong>\nFed repricing.</p>');
+    assert.equal(single, blank);
+  });
+
+  it('does NOT split a bold capitalised lead-in that is not a brief header', () => {
+    for (const input of [
+      '<p><strong>NATO</strong> said the drills would continue.</p>',
+      '<p><strong>US</strong>\nofficials declined to comment.</p>',
+      '<p>The <strong>WATCH</strong> list grew.</p>',
+    ]) {
+      assert.equal(postProcessAnalystHtml(input), input);
+    }
   });
 
   it('handles multiple headers in one string', () => {
@@ -3344,5 +3382,32 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.match(prompt, /marked "not scored" has no instability score/);
     assert.match(prompt, /no listed score at all[^.]*not in the current data/);
     assert.ok(!/no listed score or is marked "not scored", say it has no instability score/.test(prompt));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12017 — right-to-left answers
+// ---------------------------------------------------------------------------
+
+describe('textDirection (#12017)', () => {
+  it('reads Arabic, Persian and Hebrew answers as rtl', () => {
+    assert.equal(textDirection('الوضع في سوريا مستقر نسبياً اليوم.'), 'rtl');
+    assert.equal(textDirection('وضعیت در ایران امروز آرام است.'), 'rtl');
+    assert.equal(textDirection('המצב בישראל מתוח.'), 'rtl');
+  });
+
+  it('keeps an Arabic answer rtl when it opens with an English header and figures', () => {
+    assert.equal(textDirection('**SITUATION**\nسجلت سوريا 76 نقطة (falling) على مؤشر عدم الاستقرار، مع استمرار التوتر في الشمال.'), 'rtl');
+  });
+
+  it('keeps English and other left-to-right answers ltr', () => {
+    assert.equal(textDirection('**SITUATION**\nSyria scores 76 and is falling.'), 'ltr');
+    assert.equal(textDirection('日本の状況は安定しています。'), 'ltr');
+    assert.equal(textDirection(''), 'ltr');
+    assert.equal(textDirection('42 [1]'), 'ltr');
+  });
+
+  it('keeps an English answer that quotes an Arabic name ltr', () => {
+    assert.equal(textDirection('Protesters in Beirut chanted "ثورة" outside parliament on Friday.'), 'ltr');
   });
 });

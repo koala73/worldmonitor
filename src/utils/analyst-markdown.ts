@@ -14,10 +14,37 @@ const BOLD_CAPS_RE = /<p><strong>([A-Z][A-Z\s/]{1,29})<\/strong><\/p>/g;
 // Plain SIGNAL (4–25 chars, all caps/spaces) → section header
 const PLAIN_CAPS_RE = /<p>([A-Z][A-Z\s]{3,24})<\/p>/g;
 
+// The brief headers the analyst prompt asks for, plus the bottom line of a
+// requested briefing. The model often writes `**SITUATION**` and a single
+// newline, so marked keeps the header and its text in one paragraph (#12022).
+// Only these words are split off: a bold lead-in such as **NATO** stays prose.
+const LEADING_HEADER_RE = /<p><strong>(SITUATION|ANALYSIS|WATCH|SIGNAL|THESIS|RISK|BOTTOM LINE):?<\/strong>:?(?:\s|<br\s*\/?>)+(?=\S)/g;
+
 export function postProcessAnalystHtml(html: string): string {
   return html
+    .replace(LEADING_HEADER_RE, '<div class="chat-section-header">$1</div><p>')
     .replace(BOLD_CAPS_RE, '<div class="chat-section-header">$1</div>')
-    .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>');
+    .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>')
+    // A wide table scrolls inside its own box instead of being clipped by the
+    // bubble (#12024). The sanitizer has already run: these are its own tags.
+    .replace(/<table>/g, '<div class="chat-table-scroll"><table>')
+    .replace(/<\/table>/g, '</table></div>');
+}
+
+const RTL_LETTER_RE = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
+const LETTER_RE = /\p{L}/gu;
+
+/**
+ * The reading direction of a question or answer: rtl when most of its letters
+ * are in a right-to-left script (#12017). Counted over the whole text, not the
+ * first strong character as `dir="auto"` does, because an Arabic answer often
+ * opens with an English header such as SITUATION.
+ */
+export function textDirection(text: string): 'rtl' | 'ltr' {
+  const rtl = text.match(RTL_LETTER_RE)?.length ?? 0;
+  if (rtl === 0) return 'ltr';
+  const letters = text.match(LETTER_RE)?.length ?? 0;
+  return rtl * 2 > letters ? 'rtl' : 'ltr';
 }
 
 const INLINE_CODE_RE = /`[^`\n]*`/g;

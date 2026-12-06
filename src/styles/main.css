@@ -27827,20 +27827,25 @@ body.map-width-resizing {
 .chat-msg-body ul,
 .chat-msg-body ol {
   margin: 3px 0 5px;
-  padding-left: 14px;
+  padding-inline-start: 14px;
 }
 /* Room for an outside "10." marker; without it the panel clips the digits. */
-.chat-msg-body ol { padding-left: 2em; }
+.chat-msg-body ol { padding-inline-start: 2em; }
 .chat-msg-body li { margin-bottom: 3px; line-height: 1.5; }
+/* A table wider than the bubble scrolls sideways instead of clipping (#12024). */
+.chat-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 6px 0;
+}
 .chat-msg-body table {
   border-collapse: collapse;
   width: 100%;
-  margin: 6px 0;
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 .chat-msg-body th,
 .chat-msg-body td {
-  text-align: left;
+  text-align: start;
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
 }
