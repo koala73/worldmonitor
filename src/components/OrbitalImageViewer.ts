@@ -639,6 +639,7 @@ export function subjectForEvent(point: GeoPoint, eventMs: number, pair: Extract<
     historyProfile: pair.profileId,
     historyEndMs: pair.windowEndMs,
     eventMs,
+    timeZone: 'UTC',
   };
 }
 

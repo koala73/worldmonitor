@@ -630,4 +630,21 @@ describe('display time-zone consistency with the lookup sheet', () => {
     await settle();
     expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['11 NOV 2026', '12 NOV 2026']);
   });
+
+  it('keeps map-popup event comparisons in UTC even when an unrelated local lookup sheet is open', async () => {
+    const eventMs = Date.UTC(2026, 11, 5, 20, 0);
+    const before = scene(0, 4, { key: 's2:before', startMs: Date.UTC(2026, 11, 4, 21, 0), endMs: Date.UTC(2026, 11, 4, 21, 0, 5), imageUrl: crop('S2C_before') });
+    const after = scene(0, 6, { key: 's2:after', startMs: Date.UTC(2026, 11, 6, 21, 0), endMs: Date.UTC(2026, 11, 6, 21, 0, 5), imageUrl: crop('S2C_after') });
+    setOrbitalDisplayZone('Asia/Tokyo', 'UTC+9');
+    const subject = subjectForEvent(
+      { lat: 51.5, lon: -0.1 },
+      eventMs,
+      { status: 'ok', profileId: 'sentinel-2', before, after, scenes: [after, before], windowEndMs: after.startMs + 86_400_000 },
+      after.startMs + 3_600_000,
+    );
+    openOrbitalImageViewer(subject, null, { loadImage: loaded }, { compareKey: before.key });
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['4 DEC 2026', '6 DEC 2026']);
+    expect(viewer()!.querySelector('.oiv-event')?.textContent).toContain('5 DEC 2026');
+  });
 });
