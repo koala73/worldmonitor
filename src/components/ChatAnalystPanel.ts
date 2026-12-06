@@ -977,6 +977,8 @@ export class ChatAnalystPanel extends Panel {
       const finished = await this.readStream(reader, bubble, streamingBody, (text) => { accumulatedText = text; }, generation);
       if (!this.streamGuard.isCurrent(generation)) return;
       if (finished === 'error') return;
+      // An answer cut at the token limit can end inside a marker ("[2").
+      accumulatedText = trimPartialCitationMarker(accumulatedText);
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
         this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));

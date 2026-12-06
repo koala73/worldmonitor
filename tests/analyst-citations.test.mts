@@ -101,4 +101,11 @@ describe('citation markers', () => {
     assert.equal(trimPartialCitationMarker('Exports rose.[1]'), 'Exports rose.[1]');
     assert.equal(trimPartialCitationMarker('Exports rose [1] and'), 'Exports rose [1] and');
   });
+
+  it('trimPartialCitationMarker stays linear on hostile text (it runs on every streaming frame)', () => {
+    const hostile = `[${', '.repeat(40)}x`;
+    const started = performance.now();
+    for (let i = 0; i < 50; i += 1) trimPartialCitationMarker(hostile);
+    assert.ok(performance.now() - started < 50, 'catastrophic backtracking');
+  });
 });

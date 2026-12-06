@@ -1,6 +1,6 @@
 import type { AnalystContext } from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
-import { stripCitationMarkers, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { stripCitationMarkers, trimPartialCitationMarker, type AnalystCitation } from '../../../../shared/analyst-citations';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
@@ -284,7 +284,10 @@ export function buildAnalystMessages(opts: {
     { role: 'system', content: buildAnalystSystemPrompt(opts.context, opts.domainFocus, opts.productHelp, opts.actions) },
     // An earlier answer's [n] markers number that turn's articles, not this
     // turn's. Stripped so the model cannot copy one onto a different article.
-    ...opts.history.map((m) => (m.role === 'assistant' ? { ...m, content: stripCitationMarkers(m.content) } : m)),
+    // A turn the client clipped mid-marker ends in "[1"; that tail goes too.
+    ...opts.history.map((m) => (m.role === 'assistant'
+      ? { ...m, content: trimPartialCitationMarker(stripCitationMarkers(m.content)) }
+      : m)),
     { role: 'user', content: buildAnalystUserTurn(opts.context, opts.domainFocus, opts.query) },
   ];
 }

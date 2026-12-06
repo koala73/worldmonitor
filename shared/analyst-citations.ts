@@ -32,8 +32,12 @@ const MAX_SOURCE_LENGTH = 80;
  */
 export const CITATION_MARKER_RE = /\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g;
 
-/** An unfinished marker at the very end of a streaming answer: `[`, `[1`, `[1,`. */
-const PARTIAL_CITATION_MARKER_RE = /\[\d{0,2}(?:\s*,\s*\d{0,2})*$/;
+/**
+ * An unfinished marker at the very end of a streaming answer: `[`, `[1`, `[1,`.
+ * One bounded character class: nested quantifiers here backtracked
+ * exponentially on a run of ", " and froze the streaming frame.
+ */
+const PARTIAL_CITATION_MARKER_RE = /\[[\d,\s]{0,16}$/;
 
 /** The http(s) URL to link to, re-serialised, or null when it must not become an href. */
 export function safeCitationUrl(value: unknown): string | null {

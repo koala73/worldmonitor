@@ -2599,4 +2599,13 @@ describe('#11958 — the prompt asks for [n] citations without contradicting its
     assert.equal(messages[2]!.content, 'Exports rose. Controls tightened. See also.');
     assert.equal(messages[1]!.content, 'Taiwan chip exports [1]?', 'the user\'s own words are never edited');
   });
+
+  it('drops a marker the client clipped mid-way at the end of an earlier answer', () => {
+    const history = [
+      { role: 'user' as const, content: 'Q' },
+      { role: 'assistant' as const, content: 'Exports rose.[1] Controls tightened.[2' },
+    ];
+    const messages = buildAnalystMessages({ context: citedCtx(), domainFocus: 'all', history, query: 'And Korea?' });
+    assert.equal(messages[2]!.content, 'Exports rose. Controls tightened.');
+  });
 });
