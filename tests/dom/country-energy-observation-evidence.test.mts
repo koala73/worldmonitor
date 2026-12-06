@@ -132,10 +132,44 @@ it.each([{ label: 'absent', paths: undefined }, { label: 'empty', paths: [] }])(
   panel.updateEnergyProfile(energyProfile({ jodiOilAvailable: true, jodiOilObservedMeasurements }));
   expect(oilCells(body)).toEqual([['Gasoline', '—', '—'], ['Diesel', '—', '—'], ['Jet fuel', '—', '—'], ['Liquefied petroleum gas', '—', '—']]);
 });
-it('marks only the supplied observed zero and preserves positive precision', () => {
+it('marks only the supplied observed zero and rounds positive kbd values cleanly', () => {
   const { panel, body } = fixture();
-  panel.updateEnergyProfile(energyProfile({ jodiOilAvailable: true, gasolineDemandKbd: 694.6263, jetImportsKbd: 32.7773, crudeImportsKbd: 579.0363, jodiOilObservedMeasurements: ['lpg.demandKbd'] }));
-  expect(oilCells(body)).toEqual([['Gasoline', '694.6263 kbd', '—'], ['Diesel', '—', '—'], ['Jet fuel', '—', '32.7773 kbd'], ['Liquefied petroleum gas', '0 kbd', '—'], ['Crude', '—', '579.0363 kbd']]);
+  panel.updateEnergyProfile(energyProfile({ jodiOilAvailable: true, gasolineDemandKbd: 694.6263, dieselDemandKbd: 3039.1613, jetImportsKbd: 32.7773, crudeImportsKbd: 579.0363, jodiOilObservedMeasurements: ['lpg.demandKbd'] }));
+  expect(oilCells(body)).toEqual([['Gasoline', '694.6 kbd', '—'], ['Diesel', '3,039.2 kbd', '—'], ['Jet fuel', '—', '32.8 kbd'], ['Liquefied petroleum gas', '0 kbd', '—'], ['Crude', '—', '579 kbd']]);
+});
+
+it('labels the OWID donut as Electricity Mix and shows n/a when JODI gas demand is unreported', () => {
+  const { panel, body } = fixture();
+  panel.updateEnergyProfile(energyProfile({
+    mixAvailable: true,
+    coalShare: 58,
+    oilShare: 1,
+    gasShare: 3,
+    nuclearShare: 5,
+    renewShare: 33,
+    windShare: 10,
+    solarShare: 8,
+    hydroShare: 15,
+    jodiGasAvailable: true,
+    jodiGasDataMonth: '2026-08',
+    gasTotalDemandTj: 0,
+    gasLngShare: 55,
+  }));
+  expect(body.textContent).toContain('Electricity');
+  expect(body.textContent).toContain('Mix');
+  expect(body.textContent).not.toContain('Primary');
+  expect(body.textContent).toContain('Gas demand (2026-08): n/a');
+  expect(body.textContent).not.toContain('0 BCM/mo');
+
+  panel.updateEnergyProfile(energyProfile({
+    jodiGasAvailable: true,
+    jodiGasDataMonth: '2026-08',
+    jodiGasObservedMeasurements: ['totalDemandTj'],
+    gasTotalDemandTj: 0,
+    gasLngShare: 55,
+  }));
+  expect(body.textContent).toContain('Gas demand (2026-08): 0 BCM/mo');
+  expect(body.textContent).not.toContain('Gas demand (2026-08): n/a');
 });
 it('does not render unavailable metrics even when periods and observation paths remain supplied', () => {
   const { panel, body } = fixture();
@@ -169,7 +203,7 @@ it.each(['jodiOilAvailable', 'jodiGasAvailable', 'ieaStocksAvailable'] as const)
   const { panel, body, section } = fixture();
   const data = energyProfile({ mixAvailable: true, jodiOilDataMonth: '2026-06', gasolineDemandKbd: 694.6263, jodiGasDataMonth: '2026-04', gasTotalDemandTj: 6480000, ieaStocksDataMonth: '2026-05', ieaDaysOfCover: 85 });
   const index = ['jodiOilAvailable', 'jodiGasAvailable', 'ieaStocksAvailable'].indexOf(flag);
-  const values = ['694.6263 kbd', '180 BCM/mo', '85 days of cover'];
+  const values = ['694.6 kbd', '180 BCM/mo', '85 days of cover'];
   const periods = ['2026-06', '2026-04', '2026-05'];
   for (const available of [false, true, false]) {
     panel.updateEnergyProfile({ ...data, [flag]: available });
