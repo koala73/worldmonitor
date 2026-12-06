@@ -356,17 +356,17 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(CURRENT_FEED_CAP).toBe(5);
     const days = windowDays();
     expect(days).toEqual([
-      "2026-11-30",
-      "2026-12-01",
-      "2026-12-02",
-      "2026-12-03",
-      "2026-12-04",
-      "2026-12-05",
       "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
     ]);
 
     // Gap boundary: exact 60m/90m is clean; +1ms is incomplete
-    const exactBoundary = makeCleanPreclassifierDay("2026-11-30", {
+    const exactBoundary = makeCleanPreclassifierDay("2026-12-06", {
       coverage: {
         runs: 48,
         largestGapMs: MAX_CAPTURE_GAP_MS,
@@ -377,7 +377,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       },
     });
     expect(dayStatus(exactBoundary)).toBe("clean");
-    const overGap = makeCleanPreclassifierDay("2026-11-30", {
+    const overGap = makeCleanPreclassifierDay("2026-12-06", {
       coverage: { ...exactBoundary.coverage, largestGapMs: MAX_CAPTURE_GAP_MS + 1 },
     });
     expect(dayStatus(overGap)).toBe("incomplete");
@@ -391,14 +391,14 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: allCleanSummaries,
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z") },
+      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z") },
     );
     expect(closeEval.verdict).toBe("PASS");
     expect(closeEval.phase).toBe("final");
     expect(closeEval.nextAction).toContain("Close #11492");
 
     // 2. Day 2 lost critical while Days 3-7 pending -> KILL / phase: "running" (keeps cap sizing alive!)
-    const day2Lost = makeCleanPreclassifierDay("2026-12-01", {
+    const day2Lost = makeCleanPreclassifierDay("2026-12-07", {
       lost: { stories: 4, critical: 1, high: 0 },
       lostCritical: [
         {
@@ -406,7 +406,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
           gate: "feed_cap",
           feeds: ["reuters-world"],
           rank: 9,
-          firstSeenAt: Date.parse("2026-12-01T08:00:00Z"),
+          firstSeenAt: Date.parse("2026-12-07T08:00:00Z"),
         },
       ],
       capNeed: [{ feed: "reuters-world", cap: 9, stories: 1, unranked: 0 }],
@@ -416,26 +416,27 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         days,
         summariesByDay: {
           ...Object.fromEntries(days.map((d) => [d, null])),
-          "2026-11-30": makeCleanPreclassifierDay("2026-11-30"),
-          "2026-12-01": day2Lost,
+          "2026-12-06": makeCleanPreclassifierDay("2026-12-06"),
+          "2026-12-07": day2Lost,
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-03", now: Date.parse("2026-12-03T14:35:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z") },
     );
     expect(partialKill.verdict).toBe("KILL");
     expect(partialKill.phase).toBe("running");
-    expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-01");
+    expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-07");
+    expect(partialKill.immediateAlerts[0]?.dedupeScope).toBe("event");
     expect(partialKill.nextAction).toContain("reuters-world >= 9");
 
     // Same lost critical once Day 7 has settled -> phase: "final"
     const finalKill = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
         days,
-        summariesByDay: { ...allCleanSummaries, "2026-12-01": day2Lost },
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z") },
     );
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
@@ -444,14 +445,14 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     const killWithMissingDay7 = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
         days,
-        summariesByDay: { ...allCleanSummaries, "2026-12-01": day2Lost, "2026-12-06": null },
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost, "2026-12-12": null },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
     );
     expect(killWithMissingDay7.verdict).toBe("KILL");
     expect(killWithMissingDay7.phase).toBe("running");
-    expect(killWithMissingDay7.nextAction).toContain("redo 2026-12-06");
+    expect(killWithMissingDay7.nextAction).toContain("redo 2026-12-12");
 
     // 6 clean days + 1 critical-loss day that is itself incomplete (settled=false) -> KILL stays running & requires redo
     const killWithIncompleteCriticalDay = evaluateAlertPreclassifierLoss(
@@ -459,15 +460,15 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         days,
         summariesByDay: {
           ...allCleanSummaries,
-          "2026-12-01": { ...day2Lost, settled: false },
+          "2026-12-07": { ...day2Lost, settled: false },
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
     );
     expect(killWithIncompleteCriticalDay.verdict).toBe("KILL");
     expect(killWithIncompleteCriticalDay.phase).toBe("running");
-    expect(killWithIncompleteCriticalDay.nextAction).toContain("redo 2026-12-01");
+    expect(killWithIncompleteCriticalDay.nextAction).toContain("redo 2026-12-07");
 
     // 3. Failure sentinel -> immediate BROKEN + red alert
     const brokenSentinel = evaluateAlertPreclassifierLoss(
@@ -476,30 +477,31 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: {
           ...noSentinels,
-          "2026-11-30": {
+          "2026-12-06": {
             v: 1,
-            day: "2026-11-30",
+            day: "2026-12-06",
             status: "failed",
             reason: "audit workflow crashed",
             runUrl: "https://github.com/koala73/worldmonitor/actions/runs/99",
-            failedAt: Date.parse("2026-12-02T12:20:00Z"),
+            failedAt: Date.parse("2026-12-08T12:20:00Z"),
           },
         },
       }),
-      { period: "2026-12-02", now: Date.parse("2026-12-02T14:35:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z") },
     );
     expect(brokenSentinel.verdict).toBe("BROKEN");
-    expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-11-30");
+    expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-12-06");
+    expect(brokenSentinel.immediateAlerts[0]?.dedupeScope).toBe("event");
 
     // 4. Overdue missing day (>63h) -> INCONCLUSIVE redo
-    const overdueNow = Date.parse("2026-11-30T00:00:00Z") + RUN_OVERDUE_MS + 1000;
+    const overdueNow = Date.parse("2026-12-06T00:00:00Z") + RUN_OVERDUE_MS + 1000;
     const redoEval = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
         days,
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-02", now: overdueNow },
+      { period: "2026-12-08", now: overdueNow },
     );
     expect(redoEval.verdict).toBe("INCONCLUSIVE");
     expect(redoEval.needsAction).toBe(true);
@@ -512,7 +514,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-02", now: Date.parse("2026-12-02T09:48:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z") },
     );
     expect(zeroAudited.verdict).toBe("INCONCLUSIVE");
     expect(zeroAudited.phase).toBe("running");
@@ -522,7 +524,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     // 6. Historical capture-gap day (e.g. 279m Google gap on day 1) while remaining days are
     // still settling -> INCONCLUSIVE, needsAction=false (no bogus workflow_dispatch redo prompt),
     // and pending rows show their exact 36h settle timestamp.
-    const day1GoogleGap = makeCleanPreclassifierDay("2026-11-30", {
+    const day1GoogleGap = makeCleanPreclassifierDay("2026-12-06", {
       coverage: {
         runs: 70,
         largestGapMs: 44 * 60_000,
@@ -537,11 +539,11 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         days,
         summariesByDay: {
           ...Object.fromEntries(days.map((d) => [d, null])),
-          "2026-11-30": day1GoogleGap,
+          "2026-12-06": day1GoogleGap,
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-03", now: Date.parse("2026-12-03T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
     );
     expect(midWindowGap.verdict).toBe("INCONCLUSIVE");
     expect(midWindowGap.phase).toBe("running");
@@ -551,7 +553,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     const windowTable = midWindowGap.detailSlots.find((s) => s.kind === "table");
     expect(windowTable?.kind).toBe("table");
     if (windowTable?.kind === "table") {
-      expect(windowTable.rows[1]?.[5]).toBe("settles 12-03 12:00 UTC");
+      expect(windowTable.rows[1]?.[5]).toBe("settles 12-09 12:00 UTC");
       expect(windowTable.note).toContain("36h");
     }
 
@@ -562,11 +564,11 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         days,
         summariesByDay: {
           ...allCleanSummaries,
-          "2026-11-30": day1GoogleGap,
+          "2026-12-06": day1GoogleGap,
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z") },
     );
     expect(settledGap.verdict).toBe("INCONCLUSIVE");
     expect(settledGap.needsAction).toBe(true);
@@ -575,7 +577,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
 
     // 8. Re-auditable incomplete day (LLM fallbacks > 0) while remaining days are pending
     // still flags needsAction=true with workflow_dispatch redo instruction.
-    const day1LlmFallback = makeCleanPreclassifierDay("2026-11-30", {
+    const day1LlmFallback = makeCleanPreclassifierDay("2026-12-06", {
       classifier: { llm: true, ready: true, verdicts: 2, wanted: 3, fallbacks: 1 },
     });
     const midWindowReauditable = evaluateAlertPreclassifierLoss(
@@ -583,11 +585,11 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         days,
         summariesByDay: {
           ...Object.fromEntries(days.map((d) => [d, null])),
-          "2026-11-30": day1LlmFallback,
+          "2026-12-06": day1LlmFallback,
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-03", now: Date.parse("2026-12-03T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
     );
     expect(midWindowReauditable.verdict).toBe("INCONCLUSIVE");
     expect(midWindowReauditable.needsAction).toBe(true);
@@ -642,6 +644,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       "gsc_missing_2026-12-08",
       "freeze_missing_2026-12-07",
     ]);
+    expect(missing.immediateAlerts.every((a) => a.dedupeScope === "event")).toBe(true);
 
     // Declined overall verdict -> KILL + red immediate alert
     const declined = evaluateSeoAnswerPages(

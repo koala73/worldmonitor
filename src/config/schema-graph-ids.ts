@@ -75,6 +75,8 @@ export const SOFTWARE_SHARED_PROPERTIES = {
     'https://www.softwareadvice.com/product/811884-World-Monitor/',
     'https://alternativeto.net/software/worldmonitor/about/',
     'https://www.producthunt.com/products/world-monitor',
+    'https://sourceforge.net/software/product/World-Monitor/',
+    'https://slashdot.org/software/p/World-Monitor/',
   ],
 } as const;
 

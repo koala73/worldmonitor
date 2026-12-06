@@ -2361,6 +2361,7 @@
       "infoTooltip": "<strong>Sector Heatmap</strong> S&P 500 sectorprestatie in één oogopslag. Kleurintensiteit weerspiegelt de omvang van dagelijkse verandering. Groen = winsten, Rood = verlies."
     },
     "fuelPrices": {
+      "unit": "US$/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Tankstation-verkoopprijzen voor benzine en diesel in meer dan 30 landen, genormaliseerd naar USD/liter. Prijzen zijn afkomstig van officiële overheidsgegevens en worden wekelijks bijgewerkt. Goedkoopste en duurste landen zijn gemarkeerd. Wijziging week-over-week wordt getoond wanneer gegevens uit de vorige week beschikbaar zijn.",
       "countries": "landen",
       "observedStale": "{{date}}, {{days}} dagen oud",

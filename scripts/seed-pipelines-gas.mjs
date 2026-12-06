@@ -17,27 +17,38 @@ import {
   recordCount,
   declareRecords,
 } from './_pipeline-registry.mjs';
+import {
+  ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+  pipelineEvidenceContentMeta,
+} from './_energy-evidence-age.mjs';
 
 loadEnvFile(import.meta.url);
+
+// Exported so tests can pin the exact wiring the cron entry runs with.
+export const GAS_RUN_SEED_OPTS = {
+  validateFn: validateRegistry,
+  ttlSeconds: PIPELINES_TTL_SECONDS,
+  sourceVersion: 'pipelines-gas-registry-v1',
+  recordCount,
+  declareRecords,
+  schemaVersion: 1,
+  maxStaleMin: MAX_STALE_MIN,
+  // File-read-and-validate seeder: if the container can't load/validate the
+  // registry (stale image, missing data file, shape regression), fail LOUDLY
+  // rather than refreshing seed-meta with recordCount=0. Without this, the
+  // bundle's interval gate silently locks the seeder out for ~7 days after
+  // a single transient validation failure.
+  emptyDataIsFailure: true,
+  // Health reads STALE_CONTENT once any REDUCED / OFFLINE claim's evidence
+  // is older than the 14-day badge window (#11885). See _energy-evidence-age.mjs.
+  contentMeta: pipelineEvidenceContentMeta,
+  maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+};
 
 const isMain = process.argv[1]?.endsWith('seed-pipelines-gas.mjs');
 
 if (isMain) {
-  runSeed('energy', 'pipelines-gas', GAS_CANONICAL_KEY, buildGasPayload, {
-    validateFn: validateRegistry,
-    ttlSeconds: PIPELINES_TTL_SECONDS,
-    sourceVersion: 'pipelines-gas-registry-v1',
-    recordCount,
-    declareRecords,
-    schemaVersion: 1,
-    maxStaleMin: MAX_STALE_MIN,
-    // File-read-and-validate seeder: if the container can't load/validate the
-    // registry (stale image, missing data file, shape regression), fail LOUDLY
-    // rather than refreshing seed-meta with recordCount=0. Without this, the
-    // bundle's interval gate silently locks the seeder out for ~7 days after
-    // a single transient validation failure.
-    emptyDataIsFailure: true,
-  }).catch((err) => {
+  runSeed('energy', 'pipelines-gas', GAS_CANONICAL_KEY, buildGasPayload, GAS_RUN_SEED_OPTS).catch((err) => {
     const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + cause);
     process.exit(1);

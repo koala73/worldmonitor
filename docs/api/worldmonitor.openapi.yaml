@@ -48416,6 +48416,7 @@ components:
                 usdPrice:
                     type: number
                     format: double
+                    description: USD/litre
                 localPrice:
                     type: number
                     format: double
