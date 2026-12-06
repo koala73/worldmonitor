@@ -94,6 +94,7 @@ import {
   MAX_FUTURE_SKEW_MS,
   MAX_LIVE_SNAPSHOT_AGE_MS,
   chokepointOfficialMetrics,
+  loadCountryRisk,
 } from '../scripts/crawlable-live-tools.mjs';
 import {
   CHOKEPOINT_CONTENT,
@@ -2289,6 +2290,71 @@ describe('crawlable corpus generator', () => {
       // The machine-readable source path stays on the element for auditors.
       assert.ok(html.includes(`data-snapshot-source="${data.sources.resilienceSnapshot}"`));
     }
+  });
+
+  it('rewrites the CII lede with the live reading the card shows (#11893)', async () => {
+    const data = await corpusDataForRendering();
+    const japan = data.countries.find((country) => country.code === 'JP');
+    assert.ok(japan, 'Japan must be in the country corpus');
+    const now = Date.parse(`${data.livePulse.capturedAt}T00:00:00Z`) + 86_400_000;
+    const livePulse = structuredClone(data.livePulse);
+    Object.assign(livePulse.countries.JP, { partial: false, score: '7', band: 'Low', trend: 'Rising +1' });
+    const ranking = buildCiiRankingEntries(data.countries, livePulse, { now });
+    const html = renderCountryPage({
+      country: japan,
+      baseUrl: 'https://www.worldmonitor.app',
+      capturedAt: data.resilience.capturedAt,
+      lastmod: data.lastmod.countries,
+      methodologyFormula: data.resilience.methodologyFormula || 'unknown',
+      rankedCount: data.countries.filter((country) => country.rank != null).length,
+      snapshotNote: data.resilience.snapshotNote,
+      snapshotPath: data.sources.resilienceSnapshot,
+      bbox: data.countryBboxByCode.get('JP') || null,
+      livePulse,
+      ciiEntry: ranking.byCode.get('JP'),
+      now,
+    });
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/japan/' });
+    const { document } = window;
+    document.body.innerHTML = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1];
+    const lede = () => document.querySelector('.lede').textContent.replace(/\s+/g, ' ');
+    assert.match(lede(), /^Japan's Country Instability Index is 7\/100 · Low, up 1 point over approximately 24 hours, as of /);
+
+    const computedAt = Date.UTC(2026, 11, 6, 0, 58);
+    const previousSessionStorage = globalThis.sessionStorage;
+    const stored = new Map();
+    globalThis.sessionStorage = {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+      removeItem: (key) => stored.delete(key),
+    };
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    Date.now = () => computedAt + 60_000;
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('get-country-risk')
+        ? {
+          advisoryLevel: 'normal',
+          sanctionsCount: 23,
+          fetchedAt: computedAt,
+          cii: { combinedScore: 23, dynamicScore: -2, trend: 'TREND_DIRECTION_FALLING', computedAt, methodologyVersion: 'v14' },
+        }
+        : { exp: Date.now() + 3_600_000 }),
+    });
+    try {
+      await loadCountryRisk(document.querySelector('[data-live-country-risk]'));
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+      if (previousSessionStorage === undefined) delete globalThis.sessionStorage;
+      else globalThis.sessionStorage = previousSessionStorage;
+    }
+
+    assert.equal(document.querySelector('[data-live-score]').textContent, '23');
+    assert.equal(lede(), "Japan's Country Instability Index is 23/100 · Low, down 2 points over approximately 24 hours, as of Dec 6, 2026, 12:58 AM UTC.");
+    assert.equal(document.querySelector('.lede time').getAttribute('datetime'), '2026-12-06T00:58:00.000Z');
   });
 
   it('derives CII movement copy from live-pulse snapshot age', async () => {
