@@ -44,7 +44,7 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
-import { dropGenericQuestionWords, sameStoryTokens, singularKeyword, storyTokens } from './chat-analyst-retrieval';
+import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
@@ -1467,10 +1467,10 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const { scope, scoped, keywords } = resolveQuestionScope(query, currentTurn);
   if (!scoped && keywords.length === 0) return noRelevantArticles();
 
-  type Scored = { item: DigestItem; inScope: boolean; total: number };
+  type Scored = { item: DigestItem; placeScore: number; total: number };
   const coveredCountries = new Set<string>();
   const coveredRegions = new Set<string>();
-  const scored = items
+  const ranked = items
     .map((item): Scored | null => {
       const title = safeStr(item.title);
       if (!title) return null;
@@ -1487,23 +1487,26 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
       }
       if (placeScore === 0 && kwScore === 0) return null;
       const importance = Math.log1p(Math.max(safeNum(item.importanceScore), 1));
-      return { item, inScope: placeScore > 0, total: (placeScore + kwScore) * importance };
+      return { item, placeScore, total: (placeScore + kwScore) * importance };
     })
     .filter((x): x is Scored => x !== null)
-    .sort((a, b) => b.total - a.total)
-    // The same wire story arrives through several feeds and buckets, often
-    // reworded by each outlet (#12012: six wordings of one story took six of
-    // eight slots). After ranking, so the copy filed under the asked region
-    // is the one kept.
-    .filter(((kept) => (s: Scored) => {
-      const tokens = storyTokens(stripSourceSuffix(safeStr(s.item.title)));
-      if (kept.some((other) => sameStoryTokens(tokens, other))) return false;
-      kept.push(tokens);
-      return true;
-    })([] as Set<string>[]));
+    .sort((a, b) => b.total - a.total);
 
-  const inScope = scored.filter((s) => s.inScope);
-  const topicOnly = scored.filter((s) => !s.inScope);
+  // The same wire story arrives through several feeds and buckets, often
+  // reworded by each outlet (#12012: six wordings of one story took six of
+  // eight slots). One copy stays, in the slot of the best-ranked: the copy
+  // that covers most of the asked places, so a place counted as covered above
+  // keeps a headline that names it.
+  const scored: (Scored & { story: Story })[] = [];
+  for (const candidate of ranked) {
+    const story = toStory(stripSourceSuffix(safeStr(candidate.item.title)));
+    const twin = scored.findIndex((kept) => isSameStory(story, kept.story));
+    if (twin === -1) scored.push({ ...candidate, story });
+    else if (candidate.placeScore > scored[twin]!.placeScore) scored[twin] = { ...candidate, story };
+  }
+
+  const inScope = scored.filter((s) => s.placeScore > 0);
+  const topicOnly = scored.filter((s) => s.placeScore === 0);
   let selected = scored.slice(0, MAX_RELEVANT_ARTICLES);
   if (scoped) {
     const placeTaken = inScope.slice(0, MAX_RELEVANT_ARTICLES - Math.min(TOPIC_ONLY_SLOTS, topicOnly.length));

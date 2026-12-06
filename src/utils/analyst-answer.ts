@@ -67,12 +67,30 @@ function externalLink(url: string, className: string, label: string): HTMLElemen
   return h('a', { className, href: url, target: '_blank', rel: 'noopener noreferrer' }, label);
 }
 
-const SKIP_TAGS = new Set(['CODE', 'PRE']);
+/**
+ * A stretch of an answer's text, in document order. Markers are linked in
+ * text nodes only. Inline code and a line break hold no marker to link, but
+ * they are part of the sentence around them: "The `DF-17` is deployed.[1]"
+ * names its subject in code, and a `<br>` ends the line above it.
+ */
+interface Piece {
+  node: Node;
+  text: string;
+  linkable: boolean;
+}
 
-function collectTextNodes(node: Node, out: Text[]): void {
+function collectPieces(node: Node, out: Piece[]): void {
   for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 3) out.push(child as Text);
-    else if (child.nodeType === 1 && !SKIP_TAGS.has((child as Element).tagName)) collectTextNodes(child, out);
+    if (child.nodeType === 3) {
+      out.push({ node: child, text: child.nodeValue ?? '', linkable: true });
+      continue;
+    }
+    if (child.nodeType !== 1) continue;
+    const tag = (child as Element).tagName;
+    if (tag === 'BR') out.push({ node: child, text: '\n', linkable: false });
+    else if (tag === 'CODE') out.push({ node: child, text: child.textContent ?? '', linkable: false });
+    // A code block is not prose: nothing in it is linked or read.
+    else if (tag !== 'PRE') collectPieces(child, out);
   }
 }
 
@@ -119,19 +137,19 @@ function markerContext(node: Node, root: Element): MarkerContext {
 export function linkCitationMarkers(root: Element, citations: readonly AnalystCitation[]): number[] {
   const byNumber = new Map(citations.map((c) => [c.n, c]));
   const cited: number[] = [];
-  const textNodes: Text[] = [];
-  collectTextNodes(root, textNodes);
-  const checked = citations.length > 0 && readsAsEnglish(textNodes.map((node) => node.nodeValue ?? '').join(' '));
-  // The text of each block before the node being read, and the cell it ended in.
+  const pieces: Piece[] = [];
+  collectPieces(root, pieces);
+  const checked = citations.length > 0 && readsAsEnglish(pieces.map((piece) => piece.text).join(' '));
+  // The text of each block before the piece being read, and the cell it ended in.
   const read = new Map<Element, { text: string; cell: Element | null }>();
 
-  for (const node of textNodes) {
-    const value = node.nodeValue ?? '';
+  for (const { node, text: value, linkable } of pieces) {
     const { block, cell } = markerContext(node, root);
     const previous = read.get(block);
     // Cells are joined with a space, or two cells' words would run together.
     const prefix = previous ? `${previous.text}${previous.cell !== cell ? ' ' : ''}` : '';
     read.set(block, { text: prefix + value, cell });
+    if (!linkable) continue;
 
     const re = new RegExp(CITATION_MARKER_RE.source, 'g');
     if (!re.test(value)) continue;

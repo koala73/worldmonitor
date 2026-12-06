@@ -9,6 +9,7 @@
  * article slots on six outlets' wording of one story.
  */
 import { headlineStems } from '../../../../shared/headline-words';
+import { differingPlaces } from './chat-analyst-geo-scope';
 
 /**
  * Words that frame a question rather than name its subject: when ("today",
@@ -62,9 +63,14 @@ export function singularKeyword(keyword: string): string | null {
 
 // ── One story, several headlines ─────────────────────────────────────────────
 
-/** The distinct content words of a headline, stemmed. */
-export function storyTokens(title: string): Set<string> {
-  return headlineStems(title);
+/** A headline prepared for comparison: its text without the source suffix, and its stemmed content words. */
+export interface Story {
+  title: string;
+  tokens: Set<string>;
+}
+
+export function toStory(title: string): Story {
+  return { title, tokens: headlineStems(title) };
 }
 
 /**
@@ -78,7 +84,7 @@ const SAME_STORY_OVERLAP = 0.75;
 /** Below this many content words a headline is too short to compare by overlap. */
 const MIN_STORY_TOKENS = 4;
 
-export function sameStoryTokens(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function sameStoryTokens(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   const [small, large] = a.size <= b.size ? [a, b] : [b, a];
   if (small.size === 0) return false;
   let shared = 0;
@@ -87,7 +93,34 @@ export function sameStoryTokens(a: ReadonlySet<string>, b: ReadonlySet<string>):
   return shared / small.size >= SAME_STORY_OVERLAP;
 }
 
+/** Whether every word of `story` that `other` lacks belongs to one of the place names. */
+function lacksOnlyPlaceWords(story: Story, other: Story, placeNames: readonly string[]): boolean {
+  const placeWords = headlineStems(placeNames.join(' '));
+  for (const token of story.tokens) if (!other.tokens.has(token) && !placeWords.has(token)) return false;
+  return true;
+}
+
+/**
+ * Whether two headlines are one template filled with two places: "Strong
+ * earthquake strikes Japan" and "Strong earthquake strikes Taiwan" share
+ * three words of four and are two events. The place must be the whole
+ * difference of the shorter headline: two wordings of the Riyadh tower attack
+ * blame "Yemen's Houthi rebels" and "Iran-backed Houthis", and are one story.
+ */
+function differOnlyInPlace(a: Story, b: Story): boolean {
+  const places = differingPlaces(a.title, b.title);
+  if (!places) return false;
+  if (a.tokens.size < b.tokens.size) return lacksOnlyPlaceWords(a, b, places.onlyA);
+  if (b.tokens.size < a.tokens.size) return lacksOnlyPlaceWords(b, a, places.onlyB);
+  return lacksOnlyPlaceWords(a, b, places.onlyA) || lacksOnlyPlaceWords(b, a, places.onlyB);
+}
+
+/** Whether two prepared headlines report one story. */
+export function isSameStory(a: Story, b: Story): boolean {
+  return sameStoryTokens(a.tokens, b.tokens) && !differOnlyInPlace(a, b);
+}
+
 /** Whether two headlines, source suffix already removed, report one story. */
 export function sameStory(a: string, b: string): boolean {
-  return sameStoryTokens(storyTokens(a), storyTokens(b));
+  return isSameStory(toStory(a), toStory(b));
 }

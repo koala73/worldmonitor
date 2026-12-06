@@ -100,6 +100,49 @@ describe('#12012 — wire copies of one story take one slot', () => {
     const titles = titlesOf(selectRelevantArticles([...HAMAS_COPIES, ...others], 'Top active conflicts and military developments'));
     assert.deepEqual(titles, [HAMAS_COPIES[0]!.title, ...others.map((o) => o.title)]);
   });
+
+  // Review of #12041: a headline template shared by two events ("Strong
+  // earthquake strikes X") scored as one story, and the second country lost
+  // its only article with no coverage line to say so.
+  it('keeps two events apart when their headlines name different places', () => {
+    const japan = 'Strong earthquake strikes Japan';
+    const taiwan = 'Strong earthquake strikes Taiwan';
+    assert.equal(sameStory(japan, taiwan), false);
+    assert.equal(sameStory('Russian missile strike kills five in Kharkiv', 'Russian missile strike kills five in Odesa'), false);
+    assert.equal(sameStory('Coup attempt reported in Niger capital', 'Coup attempt reported in Nigeria capital'), false);
+
+    const result = selectRelevantArticles([item(japan, 60), item(taiwan, 58)], 'Were there strong earthquakes in Japan and Taiwan?');
+    assert.deepEqual(titlesOf(result), [japan, taiwan]);
+    assert.doesNotMatch(result.text, /Coverage gap/);
+    // With no place in the question either.
+    assert.deepEqual(titlesOf(selectRelevantArticles([item(japan, 60), item(taiwan, 58)], 'Any strong earthquakes?')), [japan, taiwan]);
+  });
+
+  it('still reads one place written two ways as one story', () => {
+    // A city and its own country.
+    assert.equal(sameStory('Strong earthquake strikes northern Japan, tsunami warning issued', 'Strong earthquake strikes Hokkaido, tsunami warning issued'), true);
+    // A country's name and its demonym, swapped between the two outlets.
+    assert.equal(sameStory('Russia missile strike hits Ukrainian power grid overnight', 'Russian missile strike hits Ukraine power grid overnight'), true);
+    // One copy names a place the other leaves out.
+    assert.equal(sameStory('Israeli strike kills Hamas military chief in Gaza', 'Israel strike kills Hamas military chief'), true);
+    // Two outlets attribute one attack differently (2026-12-06 digest): the
+    // place is not the only word that differs.
+    assert.equal(sameStory(
+      'A skyscraper in Saudi Arabia’s capital hit by Yemen’s Houthi rebels',
+      "A skyscraper in Saudi Arabia's capital is hit in attack claimed by Iran-backed Houthis",
+    ), true);
+  });
+
+  it('keeps the copy that names the asked country when an unplaced copy ranks first', () => {
+    const unplaced = 'Strong offshore earthquake triggers tsunami warning, thousands evacuated';
+    const placed = 'Strong offshore earthquake triggers tsunami warning in Taiwan, thousands evacuated';
+    const result = selectRelevantArticles(
+      [item(unplaced, 95), item(placed, 4)],
+      'Strong offshore earthquake tsunami warning evacuated in Taiwan?',
+    );
+    assert.deepEqual(titlesOf(result), [placed]);
+    assert.doesNotMatch(result.text, /Coverage gap/);
+  });
 });
 
 describe('#12012 — a headline that names a city covers its country', () => {

@@ -317,6 +317,63 @@ function placeCountries(title: string): Set<string> {
   return codes;
 }
 
+interface HeadlinePlace {
+  /** The name as the headline writes it, lowercase ("south korea", "kharkiv"). */
+  name: string;
+  code: string;
+  /** A country by name, not a city or region inside one. */
+  country: boolean;
+}
+
+/** The countries and gazetteer places a headline names. A name starts with a capital, as in `placeCountries`. */
+function headlinePlaces(title: string): HeadlinePlace[] {
+  const found = new Map<string, HeadlinePlace>();
+  const words = title.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (let i = 0; i < words.length;) {
+    let consumed = 1;
+    if (/^\p{Lu}/u.test(words[i]!)) {
+      for (let n = Math.min(MAX_PHRASE_TOKENS, words.length - i); n >= 1; n -= 1) {
+        const raw = words.slice(i, i + n);
+        const name = raw.join(' ').toLowerCase();
+        const countryCode = resolveCountryPhrase(raw, name);
+        const code = countryCode ?? PLACE_COUNTRY[name];
+        if (code) {
+          found.set(name, { name, code, country: countryCode !== null });
+          consumed = n;
+          break;
+        }
+      }
+    }
+    i += consumed;
+  }
+  return [...found.values()];
+}
+
+/** The places of one headline that the other does not name. A demonym names its country. */
+function placesMissingFrom(places: HeadlinePlace[], other: string, otherPlaces: HeadlinePlace[]): HeadlinePlace[] {
+  const normalized = normalizeMentionText(other);
+  return places.filter((place) => (place.country
+    ? !mentions(other, normalized, termsFor(place.code))
+    : !otherPlaces.some((p) => p.name === place.name)));
+}
+
+/**
+ * The place names each of two headlines has and the other lacks, when they
+ * are different places: "Japan" and "Taiwan", or "Kharkiv" and "Odesa". Null
+ * when only one headline has such a name, or when the names are a city and
+ * its own country ("Hokkaido", "northern Japan").
+ */
+export function differingPlaces(a: string, b: string): { onlyA: string[]; onlyB: string[] } | null {
+  const placesA = headlinePlaces(a);
+  const placesB = placesA.length > 0 ? headlinePlaces(b) : [];
+  if (placesB.length === 0) return null;
+  const onlyA = placesMissingFrom(placesA, b, placesB);
+  if (onlyA.length === 0) return null;
+  const onlyB = placesMissingFrom(placesB, a, placesA);
+  const differ = onlyA.some((p) => onlyB.some((q) => p.code !== q.code || (!p.country && !q.country)));
+  return differ ? { onlyA: onlyA.map((p) => p.name), onlyB: onlyB.map((p) => p.name) } : null;
+}
+
 export interface PlaceMatch {
   countries: Set<string>;
   regions: Set<string>;

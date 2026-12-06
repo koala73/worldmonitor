@@ -404,6 +404,8 @@ export function citationSupported(textBeforeMarker: string, title: string, table
   return sharedStems(titleStems, headlineStems(claim, WEAK_EVIDENCE_WORDS)) >= needed;
 }
 
+const BR_TAG_RE = /<br\s*\/?>/gi;
+
 export interface CitationAudit {
   /** Every `[n]` marker in the answer, outside code. */
   markers: number;
@@ -433,7 +435,8 @@ export function auditCitationMarkers(answer: string, citations: readonly Pick<An
       audit.markers += 1;
       const title = titles.get(Number(match[1]));
       if (title === undefined) audit.unlisted += 1;
-      else if (english && !citationSupported(before, title, tableRow)) audit.unsupported += 1;
+      // A literal <br> renders as a line break, which ends a sentence in the panel.
+      else if (english && !citationSupported(before.replace(BR_TAG_RE, '\n'), title, tableRow)) audit.unsupported += 1;
     }
   });
   return audit;

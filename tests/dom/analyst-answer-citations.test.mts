@@ -289,6 +289,36 @@ describe('linkCitationMarkers drops a marker whose sentence the article does not
     }
   });
 
+  // Review of #12041: the claim was built from text nodes only, so words in
+  // inline code were lost and a <br> was no boundary.
+  it('counts the words written in inline code, and still links no marker inside it', () => {
+    const missile = parseCitations([{ n: 1, title: 'China deploys DF-17 hypersonic missiles near Taiwan Strait', url: 'https://www.reuters.com/df-17' }]);
+    const markdown = 'The `DF-17` is now deployed along the coast.[1] The code path `x[1]` is not a citation.';
+    const { el, cited } = renderWith(markdown, missile);
+    expect(cited).toEqual([1]);
+    expect(hrefs(el)).toEqual(['https://www.reuters.com/df-17']);
+    expect(el.querySelectorAll('code')[1]?.textContent).toBe('x[1]');
+    expect(auditCitationMarkers(markdown, missile)).toEqual({ markers: 1, unsupported: 0, unlisted: 0 });
+  });
+
+  it('a line break inside a paragraph ends the sentence above it', () => {
+    const filler = 'The picture is mixed and the risks are rising across the region.';
+    for (const markdown of [
+      // Two trailing spaces, a backslash, and a literal tag are each a <br>.
+      `IAEA statement on Ukraine  \nKyiv struck a Russian oil depot overnight.[1] ${filler}`,
+      `IAEA statement on Ukraine\\\nKyiv struck a Russian oil depot overnight.[1] ${filler}`,
+      `IAEA statement on Ukraine<br>Kyiv struck a Russian oil depot overnight.[1] ${filler}`,
+    ]) {
+      const { el, cited } = renderWith(markdown);
+      expect(el.querySelector('br'), markdown).not.toBeNull();
+      expect(cited, markdown).toEqual([]);
+      expect(auditCitationMarkers(markdown, DOGFOOD), markdown).toEqual({ markers: 1, unsupported: 1, unlisted: 0 });
+    }
+    // The sentence under the break still supports its own marker.
+    const { cited } = renderWith(`Regional picture<br>The IAEA director general issued a statement on Ukraine.[1] ${filler}`);
+    expect(cited).toEqual([1]);
+  });
+
   it('judges a list item and a paragraph separately', () => {
     const { el } = renderWith([
       "Israeli forces killed the chief of Hamas' armed wing in Gaza.",
