@@ -2962,8 +2962,6 @@ export class DeckGLMap {
         return base + d.coveredBy * SHARED_PATH_CASING_PX;
       },
       widthUnits: 'pixels',
-      widthMinPixels: 1.5,
-      widthMaxPixels: 6,
       pickable: true,
       // updateTriggers make DeckGL recompute per-path getColor/getWidth
       // when the highlight set changes; without this, flashAssets() /
