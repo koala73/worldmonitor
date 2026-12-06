@@ -15,27 +15,38 @@ import {
   recordCount,
   declareRecords,
 } from './_storage-facility-registry.mjs';
+import {
+  ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+  storageEvidenceContentMeta,
+} from './_energy-evidence-age.mjs';
 
 loadEnvFile(import.meta.url);
+
+// Exported so tests can pin the exact wiring the cron entry runs with.
+export const STORAGE_RUN_SEED_OPTS = {
+  validateFn: validateRegistry,
+  ttlSeconds: STORAGE_FACILITIES_TTL_SECONDS,
+  sourceVersion: 'storage-facilities-registry-v1',
+  recordCount,
+  declareRecords,
+  schemaVersion: 1,
+  maxStaleMin: MAX_STALE_MIN,
+  // File-read-and-validate seeder: if the container can't load/validate the
+  // registry (stale image, missing data file, shape regression), fail LOUDLY
+  // rather than refreshing seed-meta with recordCount=0. Without this, the
+  // bundle gate silently locks the seeder out for ~5.5 days after a single
+  // validation hiccup. See seed-pipelines-gas.mjs for the canonical incident.
+  emptyDataIsFailure: true,
+  // Health reads STALE_CONTENT once any REDUCED / OFFLINE claim's evidence
+  // is older than the 14-day badge window (#11885). See _energy-evidence-age.mjs.
+  contentMeta: storageEvidenceContentMeta,
+  maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+};
 
 const isMain = process.argv[1]?.endsWith('seed-storage-facilities.mjs');
 
 if (isMain) {
-  runSeed('energy', 'storage-facilities', STORAGE_FACILITIES_CANONICAL_KEY, buildPayload, {
-    validateFn: validateRegistry,
-    ttlSeconds: STORAGE_FACILITIES_TTL_SECONDS,
-    sourceVersion: 'storage-facilities-registry-v1',
-    recordCount,
-    declareRecords,
-    schemaVersion: 1,
-    maxStaleMin: MAX_STALE_MIN,
-    // File-read-and-validate seeder: if the container can't load/validate the
-    // registry (stale image, missing data file, shape regression), fail LOUDLY
-    // rather than refreshing seed-meta with recordCount=0. Without this, the
-    // bundle gate silently locks the seeder out for ~5.5 days after a single
-    // validation hiccup. See seed-pipelines-gas.mjs for the canonical incident.
-    emptyDataIsFailure: true,
-  }).catch((err) => {
+  runSeed('energy', 'storage-facilities', STORAGE_FACILITIES_CANONICAL_KEY, buildPayload, STORAGE_RUN_SEED_OPTS).catch((err) => {
     const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + cause);
     process.exit(1);
