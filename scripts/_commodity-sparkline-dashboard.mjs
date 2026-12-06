@@ -18,7 +18,12 @@ function capQuote(quote, maxPoints) {
   const series = quote?.sparkline;
   if (!Array.isArray(series) || series.length <= maxPoints) return quote;
   const factor = Math.ceil(series.length / maxPoints);
-  const first = (series.length - 1) % factor;
+  let first = (series.length - 1) % factor;
+  // Each kept point stands for the `factor` source bars that end at it, and the
+  // label counts points times interval. A first point with fewer bars behind it
+  // would claim time the series does not cover and can turn a partial session
+  // into "24h", so the series then starts one point later.
+  if (first < factor - 1) first += factor;
   const sparkline = [];
   for (let i = first; i < series.length; i += factor) sparkline.push(series[i]);
   const capped = { ...quote, sparkline };

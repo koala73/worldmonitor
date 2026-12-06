@@ -64,6 +64,26 @@ describe('commodity sparkline dashboard cap', () => {
     assert.equal(label(partial), 'since Fri 12:05 UTC');
   });
 
+  it('keeps a partial session partial when the cap would round its span up to a full day', () => {
+    const since = (when: string) => `since ${when}`;
+    for (const points of [286, 287]) {
+      const now = START + 288 * FIVE_MIN * 1000;
+      const label = (q: Parameters<typeof sparklineSpanLabel>[0]) => sparklineSpanLabel(q, { now, locale: 'en-US', since });
+      const original = quote(points);
+      const [capped] = capCommoditySparklines({ quotes: [original] }).quotes;
+      assert.match(label(original), /^since /, `${points} bars are a partial session`);
+      assert.match(label(capped), /^since /, `${points} bars stay a partial session after the cap`);
+      assert.ok(
+        capped.sparkline.length * capped.sparklineIntervalSeconds <= points * FIVE_MIN,
+        `${points} bars: the capped series never claims more time than the source covers`,
+      );
+      assert.equal(capped.sparkline.at(-1), points, 'the latest close is kept');
+      capped.sparkline.forEach((value: number, i: number) => {
+        assert.equal(timeOf(capped, i), timeOf(original, value - 1));
+      });
+    }
+  });
+
   it('returns short series, unlabelled series and the payload itself untouched when nothing exceeds the cap', () => {
     const short = quote(96);
     const payload = { quotes: [short, quote(0)] };
@@ -71,8 +91,8 @@ describe('commodity sparkline dashboard cap', () => {
 
     const unlabelled = { symbol: 'X', sparkline: Array.from({ length: 200 }, (_, i) => i) };
     const [capped] = capCommoditySparklines({ quotes: [unlabelled] }).quotes;
-    // A factor of 3 keeps indices 1, 4, ... 199.
-    assert.equal(capped.sparkline.length, 67);
+    // A factor of 3 keeps indices 4, 7, ... 199: index 1 has only two bars behind it.
+    assert.equal(capped.sparkline.length, 66);
     assert.equal(capped.sparkline.at(-1), 199);
     assert.equal('sparklineIntervalSeconds' in capped, false);
     assert.equal('sparklineStartAt' in capped, false);

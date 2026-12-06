@@ -587,10 +587,8 @@ const nationalDebtBreaker = createCircuitBreaker<GetNationalDebtResponse>({ name
 const emptyNationalDebtFallback: GetNationalDebtResponse = { entries: [], seededAt: '', unavailable: true };
 
 export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
-  const hydrated = (await ensureHydrated('nationalDebt')) as GetNationalDebtResponse | undefined;
-  if (hydrated?.entries?.length) return hydrated;
-
-  // Race all fetch paths against a hard 20s deadline so the panel never hangs.
+  // Race all fetch paths, the on-demand bootstrap read included, against one
+  // hard 20s deadline so the panel never hangs.
   return Promise.race([
     _fetchNationalDebt(),
     new Promise<GetNationalDebtResponse>(resolve =>
@@ -600,15 +598,8 @@ export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
 }
 
 async function _fetchNationalDebt(): Promise<GetNationalDebtResponse> {
-  try {
-    const resp = await fetch(toApiUrl('/api/bootstrap?keys=nationalDebt'), {
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (resp.ok) {
-      const { data } = (await resp.json()) as { data: { nationalDebt?: GetNationalDebtResponse } };
-      if (data.nationalDebt?.entries?.length) return data.nationalDebt;
-    }
-  } catch { /* fall through to RPC */ }
+  const published = (await ensureHydrated('nationalDebt')) as GetNationalDebtResponse | undefined;
+  if (published?.entries?.length) return published;
 
   // Anonymous (non-premium) users stay on the shared bootstrap copy above.
   // The RPC is free, but it serves the same seed, so a bootstrap miss would
