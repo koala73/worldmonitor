@@ -41,10 +41,6 @@ export class FuelPricesPanel extends Panel {
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderIndex(hydrated);
-        void getEconomicClient().listFuelPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderIndex(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listFuelPrices({});

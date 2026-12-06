@@ -20,10 +20,6 @@ export class BigMacPanel extends Panel {
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderIndex(hydrated);
-        void getEconomicClient().listBigMacPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderIndex(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listBigMacPrices({});

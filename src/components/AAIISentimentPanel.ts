@@ -183,17 +183,15 @@ export class AAIISentimentPanel extends Panel {
   }
 
   public async fetchData(): Promise<boolean> {
-    // SSR hydration is one-shot: getHydratedData deletes the key after the
-    // first read. Only the initial page-load call will hit this path — all
-    // subsequent hourly refreshes fall through to the bootstrap API below.
+    // aaiiSentiment is an on-demand key: every call, the hourly refresh
+    // included, reads the per-key public bootstrap URL.
     const hydrated = (await ensureHydrated('aaiiSentiment')) as AAIIData | undefined;
     if (hydrated?.latest) {
       this.data = hydrated;
       this.renderPanel();
       return true;
     }
-    // Refresh path: fetch directly from the bootstrap API so the weekly
-    // dataset keeps flowing after the first paint.
+    // Retry once against the bootstrap API directly before giving up.
     try {
       const resp = await fetch(toApiUrl('/api/bootstrap?keys=aaiiSentiment'), {
         signal: AbortSignal.timeout(5_000),

@@ -152,10 +152,6 @@ export class ClimateNewsPanel extends Panel {
       if (hydrated?.items?.length) {
         if (!this.element?.isConnected) return;
         this.renderNewsList(hydrated);
-        void getClimateClient().listClimateNews({}).then(data => {
-          if (!this.element?.isConnected || !data.items?.length) return;
-          this.renderNewsList(data);
-        }).catch(() => {});
         return;
       }
       const data = await getClimateClient().listClimateNews({});

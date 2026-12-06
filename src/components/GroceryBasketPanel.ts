@@ -23,10 +23,6 @@ export class GroceryBasketPanel extends Panel {
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderBasket(hydrated);
-        void getEconomicClient().listGroceryBasketPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderBasket(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listGroceryBasketPrices({});

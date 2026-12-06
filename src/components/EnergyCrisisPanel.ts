@@ -61,7 +61,6 @@ export class EnergyCrisisPanel extends Panel {
       this.loading = false;
       this.setCount(hydrated.policies.length);
       this.render();
-      void this.refreshFromRpc();
       return;
     }
     await this.refreshFromRpc();

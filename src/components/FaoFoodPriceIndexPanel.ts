@@ -135,10 +135,6 @@ export class FaoFoodPriceIndexPanel extends Panel {
       if (hydrated?.points?.length) {
         if (!this.element?.isConnected) return;
         this.renderChart(hydrated);
-        void getEconomicClient().getFaoFoodPriceIndex({}).then(data => {
-          if (!this.element?.isConnected || !data.points?.length) return;
-          this.renderChart(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().getFaoFoodPriceIndex({});
