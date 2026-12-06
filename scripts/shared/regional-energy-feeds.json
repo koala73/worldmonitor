@@ -92,7 +92,7 @@
     "sourceUrl": "https://evn.com.vn/vi-VN/news-l/Thong-tin-tom-tat-van-hanh-HTD-Quoc-gia-60-2015",
     "licence": "All rights reserved",
     "intervalMin": 360,
-    "maxContentAgeMin": 4320,
+    "maxContentAgeMin": 5760,
     "script": "seed-regional-energy-evn.mjs"
   },
   {

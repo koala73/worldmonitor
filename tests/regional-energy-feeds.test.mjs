@@ -15,6 +15,7 @@ import { sectionWorstCaseMs, BUNDLE_PREFLIGHT_HEADROOM_MS } from '../scripts/_bu
 import { fetchRegionalEnergyFeed, regionalEnergySeedOptions } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import { __testing__ as health } from '../api/health.js';
+import { assessContentAge } from '../api/_content-age.js';
 import {
   parsePgcb, parseNiso, parseCammesa, parseEskom, parseOns,
   parseAnpTrade, parseAnpPriceRows, parsePetrobangla, parseGse,
@@ -260,6 +261,19 @@ describe('source discovery and publication boundary', () => {
       await options.afterFreshness();
       assert.deepEqual(calls.at(-1), ['SET', config.activationKey, '1']);
     }
+  });
+  it('keeps EVN fresh while it posts the Friday and Saturday bulletins together on Sunday', () => {
+    // EVN usually skips the Saturday post and publishes the Friday and Saturday
+    // bulletins together on Sunday. Railway's first sight of the batch: 8, 15
+    // and 29 Nov and 6 Dec 2026 at 12:31Z, 14:47Z, 08:48Z and 15:47Z (#11969).
+    const { maxContentAgeMin, contentMeta } = regionalEnergySeedOptions('evn');
+    const metaAt = (period, now) => ({ ...contentMeta({ sourceId: 'evn', observations: [{ period }] }, now), maxContentAgeMin });
+    const stale = (period, at) => assessContentAge(metaAt(period, Date.parse(at)), Date.parse(at)).contentStale;
+    const intervalMin = feeds.find(f => f.id === 'evn').intervalMin;
+    const sundayBatchSeen = Date.parse('2026-12-06T15:47:00Z');
+    assert.equal(stale('2026-12-03', '2026-12-06T15:47:00Z'), false, 'the latest Sunday batch seen');
+    assert.equal(stale('2026-12-03', new Date(sundayBatchSeen + intervalMin * 60_000).toISOString()), false, 'one seed interval later');
+    assert.equal(stale('2026-11-12', '2026-11-16T07:01:00Z'), true, 'Monday bulletin time with no Sunday batch');
   });
   it('rejects unapproved redirects and provider failures before parsing', async () => {
     for (const response of [new Response('', { status: 503 }), new Response('', {
