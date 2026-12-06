@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { listArxivPapers } from '../server/worldmonitor/research/v1/list-arxiv-papers';
 import { drainResponseHeaders } from '../server/_shared/response-headers';
 import { ValidationError } from '../src/generated/server/worldmonitor/research/v1/service_server';
-import { fetchArxivPapers } from '../scripts/seed-research.mjs';
+import { declareRecords, fetchArxivPapers } from '../scripts/seed-research.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -41,6 +41,21 @@ test('deduplicates cross-listed papers and applies the page limit after newest-f
   assert.deepEqual(response.papers.map((paper) => paper.id), ['new', 'shared']);
   const selected = await listArxivPapers(ctx(), req('cs.CR'));
   assert.deepEqual(selected.papers.map((paper) => paper.id), ['new']);
+});
+
+test('seed count includes successful arXiv categories when cs.AI is blocked', async () => {
+  const produced = await fetchArxivPapers({
+    retries: 0,
+    sleepFn: async () => {},
+    fetchFn: async (url: string) => {
+      const category = url.match(/cat:([^&]+)/)![1];
+      if (category === 'cs.AI') return new Response(null, { status: 403 });
+      return new Response(`<feed><entry><id>http://arxiv.org/abs/${category}</id><title>${category}</title></entry></feed>`);
+    },
+  });
+  assert.deepEqual(Object.keys(produced).sort(), ['research:arxiv:v1:cs.CL::50', 'research:arxiv:v1:cs.CR::50']);
+  assert.equal(declareRecords(produced), 2);
+  assert.equal(declareRecords({}), 0);
 });
 
 test('rejects unsupported categories before any cache lookup', async () => {

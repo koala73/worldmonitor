@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 
 import { __testing__ } from '../api/health.js';
 import { BUNDLE_HEARTBEAT_TTL_SECONDS, bundleHeartbeatKey } from '../scripts/_bundle-runner.mjs';
+import { regionalEnergySeedOptions } from '../scripts/_regional-energy-source.mjs';
 
 // The actionable data-problem set health alerts on and reports as `dataStatus`.
 const dataProblems = (checks) => __testing__.collectFailureLogProblems(checks, NOW).sigKeys;
@@ -1907,7 +1908,7 @@ test('classifyKey: empty bootstrap key (no cascade) → EMPTY (crit)', () => {
 
 const ISSUE_5055_HEALTH_REGISTRATIONS = [
   ['energyPrices', 'economic:energy:v1:all', 'seed-meta:economic:energy-prices', 150],
-  ['researchArxivHnTrending', 'research:arxiv:v1:cs.AI::50', 'seed-meta:research:arxiv-hn-trending', 150],
+  ['researchArxivHnTrending', 'seed-meta:research:arxiv-hn-trending', 'seed-meta:research:arxiv-hn-trending', 150],
   ['defensePatents', 'patents:defense:latest', 'seed-meta:military:defense-patents', 25200],
   ['acledIntel', 'conflict:acled:v1:all:0:0', 'seed-meta:conflict:acled-intel', 38],
   ['portwatchDisruptions', 'portwatch:disruptions:active:v1', 'seed-meta:portwatch:disruptions', 150],
@@ -1921,6 +1922,53 @@ test('issue #5055: validated seed-meta writers are registered in /api/health', (
     assert.equal(STANDALONE_KEYS[name], dataKey, `${name} data key`);
     assert.equal(SEED_META[name]?.key, metaKey, `${name} seed-meta key`);
     assert.equal(SEED_META[name]?.maxStaleMin, maxStaleMin, `${name} maxStaleMin`);
+  }
+});
+
+test('regional energy tolerates observed publication delays and still flags stale content', () => {
+  for (const [name, source, observedAge] of [
+    ['regionalEnergyNosbih', 'nosbih', 11 * 60 + 46],
+    ['regionalEnergyDoe', 'doe', 14 * 24 * 60 + 6 * 60],
+  ]) {
+    const key = STANDALONE_KEYS[name];
+    const { maxContentAgeMin } = regionalEnergySeedOptions(source);
+    const config = SEED_META[name];
+    assert.equal(config.maxContentAgeMin, maxContentAgeMin, name);
+    for (const [age, status] of [[observedAge, 'OK'], [maxContentAgeMin + 1, 'STALE_CONTENT']]) {
+      const newestItemAt = NOW - age * ONE_MIN_MS;
+      const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+        strens: { [key]: 256 },
+        metaValues: { [config.key]: seedMeta({ newestItemAt, oldestItemAt: newestItemAt, maxContentAgeMin }) },
+      }));
+      assert.equal(entry.status, status, name);
+    }
+  }
+});
+
+test('tariff reporter count tolerates the observed low run and flags a larger loss', () => {
+  const name = 'tariffTrendsUs';
+  const key = STANDALONE_KEYS[name];
+  for (const [recordCount, status] of [[149, 'OK'], [139, 'COVERAGE_PARTIAL']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 256 },
+      metaValues: { [key]: seedMeta({ recordCount }) },
+    }));
+    assert.equal(entry.status, status);
+  }
+});
+
+test('arXiv health tracks the aggregate publication even when cs.AI is absent', () => {
+  const name = 'researchArxivHnTrending';
+  const key = STANDALONE_KEYS[name];
+  for (const [age, status] of [[0, 'OK'], [151, 'STALE_SEED']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { 'seed-meta:research:arxiv-hn-trending': 256 },
+      metaValues: { 'seed-meta:research:arxiv-hn-trending': seedMeta({
+        fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 2,
+      }) },
+    }));
+    assert.equal(entry.status, status);
+    assert.equal(entry.records, 2);
   }
 });
 
