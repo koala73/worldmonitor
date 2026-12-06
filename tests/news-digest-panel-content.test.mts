@@ -226,6 +226,8 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Mexico in talks with Russia over citizens recruited for Ukraine war, president says - AP News',
         'Sheinbaum says tariff talks with Washington are advancing - AP News',
         'Mass trial for 564 alleged Barrio 18 gang members begins - AP News',
+        'Dominican president announces cabinet reshuffle - AP News',
+        'Dominicans vote in municipal elections - AP News',
       ],
     },
     {
