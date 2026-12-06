@@ -3659,7 +3659,12 @@
       "gateDescription": "Zpravodajství podle zemí je součástí Pro. Podívejte se, jak média z každé země informovala o libovolné zemi a odkud pokrytí chybělo.",
       "noOutletFromRegion": "Žádné médium z oblasti {{region}} v tomto období neinformovalo o zemi {{country}}.",
       "intlOrganisations": "Mezinárodní organizace",
-      "checkingPlan": "Ověřování vašeho tarifu…"
+      "checkingPlan": "Ověřování vašeho tarifu…",
+      "storyMethodSharedWording": "„Stejné znění“ ukazuje pět nebo více po sobě jdoucích slov, která mají společná titulky různých redakcí. Jde o agenturní text, když stejná slova použily i Reuters, AP nebo AFP, nebo když titulek jednu z nich uvádí jako zdroj. Shoda ukazuje, že slova jsou stejná, ne proč.",
+      "sameWording": "Stejné znění",
+      "sameWordingWire": "Agenturní text, média: {{count}}",
+      "sameWordingUnrelated": "Nesouvisející média: {{count}}",
+      "audienceDiaspora": "Publikum v diaspoře"
     },
     "widgetBuilder": {
       "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."

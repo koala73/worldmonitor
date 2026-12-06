@@ -9,6 +9,7 @@ import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import { isProTierResolved, subscribeWidgetAccess } from '@/services/widget-store';
 import { buildStoryPerspectives, type StoryPerspective } from '@/services/media-perspective-story';
 import {
+  audienceLabel,
   describeFraming,
   fetchCountryPerspective,
   isFramingUnlabelled,
@@ -58,12 +59,6 @@ function listSubjectCountries(): Array<{ code: string; name: string }> {
     .map((code) => ({ code, name: countryName(code) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return subjectCountries;
-}
-
-function audienceLabel(audience: string): string {
-  if (audience === 'domestic') return t('components.mediaPerspective.audienceDomestic');
-  if (audience === 'international') return t('components.mediaPerspective.audienceInternational');
-  return t('components.mediaPerspective.audienceUnknown');
 }
 
 function isAccessResolving(): boolean {
@@ -174,6 +169,7 @@ export class MediaPerspectivePanel extends Panel {
         t('components.mediaPerspective.storyMethodGroups'),
         t('components.mediaPerspective.storyMethodNoCoverage'),
         t('components.mediaPerspective.storyMethodWording'),
+        t('components.mediaPerspective.storyMethodSharedWording'),
       ]),
     ];
   }
@@ -196,6 +192,19 @@ export class MediaPerspectivePanel extends Panel {
         ? h('div', { className: 'media-perspective-missing' },
           h('span', { className: 'media-perspective-subhead' }, `${t('components.mediaPerspective.noCoverageFrom')} `),
           story.notCovered.map((group) => t(`components.mediaPerspective.groups.${group.id}`)).join(', '))
+        : null,
+      story.sharedWording.length > 0
+        ? h('div', { className: 'media-perspective-shared' },
+          h('div', { className: 'media-perspective-subhead' }, t('components.mediaPerspective.sameWording')),
+          ...story.sharedWording.map((shared) =>
+            h('div', { className: 'media-perspective-shared-item' },
+              h('span', { className: 'media-perspective-label' }, t(shared.kind === 'wire'
+                ? 'components.mediaPerspective.sameWordingWire'
+                : 'components.mediaPerspective.sameWordingUnrelated', { count: shared.outlets.length })),
+              h('q', { className: 'media-perspective-phrase' }, shared.phrase),
+              h('span', { className: 'media-perspective-outlets' }, shared.outlets.join(', ')),
+            ),
+          ))
         : null,
       story.divergent.length > 0
         ? h('div', { className: 'media-perspective-divergent' },
