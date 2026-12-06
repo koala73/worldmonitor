@@ -298,3 +298,22 @@ export function formatCitationDate(ms: number | undefined): string {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
+
+/**
+ * Escape Markdown so third-party text prints as itself. Same set as
+ * escapeMarkdownInline in src/utils/export.ts (shared/ cannot import src/).
+ */
+function escapeMarkdownText(value: string): string {
+  return value.replace(/\s+/g, ' ').replace(/([\\`*_{}[\]()#+\-.!|<>])/g, '\\$1');
+}
+
+/**
+ * One line of an exported answer's Sources list: `[n] Title (Source, Dec 5) <url>`.
+ * The title and source are feed text, so they are escaped: a headline cannot
+ * add a link or an image to the report. The URL was validated by
+ * parseCitations and stays an autolink.
+ */
+export function formatCitationSourceLine(c: Pick<AnalystCitation, 'n' | 'title' | 'url' | 'source' | 'publishedAt'>): string {
+  const meta = [c.source, formatCitationDate(c.publishedAt)].filter(Boolean).join(', ');
+  return `[${c.n}] ${escapeMarkdownText(c.title)}${meta ? ` (${escapeMarkdownText(meta)})` : ''} <${c.url}>`;
+}

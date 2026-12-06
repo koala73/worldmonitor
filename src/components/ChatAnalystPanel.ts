@@ -43,7 +43,7 @@ import {
   type SuggestWidgetAction,
 } from '../../shared/agent-bus-actions';
 import {
-  formatCitationDate,
+  formatCitationSourceLine,
   parseCitations,
   trimPartialCitationMarker,
   type AnalystCitation,
@@ -1159,10 +1159,7 @@ export class ChatAnalystPanel extends Panel {
       const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
       if (cited.length > 0) {
         lines.push('\nSources:');
-        for (const c of cited) {
-          const meta = [c.source, formatCitationDate(c.publishedAt)].filter(Boolean).join(', ');
-          lines.push(`[${c.n}] ${c.title}${meta ? ` (${meta})` : ''} <${c.url}>`);
-        }
+        for (const c of cited) lines.push(formatCitationSourceLine(c));
       }
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });

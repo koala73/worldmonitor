@@ -9,6 +9,7 @@ import {
   safeCitationUrl,
   stripCitationMarkers,
   trimPartialCitationMarker,
+  formatCitationSourceLine,
 } from '../shared/analyst-citations.ts';
 
 // #11958: the WM Analyst's [n] citations. Only these helpers decide which
@@ -221,5 +222,22 @@ describe('citation markers', () => {
     for (let i = 0; i < 20; i += 1) trimPartialCitationMarker(hostile);
     const quotes = `${'>'.repeat(200_000)}\n${'> '.repeat(100_000)}\nRose.[1`;
     assert.equal(trimPartialCitationMarker(quotes), quotes.slice(0, -2));
+  });
+
+  it('formatCitationSourceLine keeps feed titles inert in the exported Markdown', () => {
+    const line = formatCitationSourceLine({
+      n: 2,
+      title: 'Ports reopen ![x](https://evil.example/p.png) [click](https://evil.example/)',
+      url: 'https://news.example/a?b=1',
+      source: 'Wire [x](https://evil.example/)',
+      publishedAt: Date.UTC(2026, 11, 5, 12),
+    });
+    assert.equal(
+      line,
+      '[2] Ports reopen \\!\\[x\\]\\(https://evil\\.example/p\\.png\\) \\[click\\]\\(https://evil\\.example/\\) '
+        + '(Wire \\[x\\]\\(https://evil\\.example/\\), Dec 5) <https://news.example/a?b=1>',
+    );
+    assert.doesNotMatch(line, /(?<!\\)\]\(/, 'no unescaped link or image syntax');
+    assert.equal(formatCitationSourceLine({ n: 1, title: 'Plain title', url: 'https://a.example/' }), '[1] Plain title <https://a.example/>');
   });
 });
