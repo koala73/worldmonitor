@@ -128,7 +128,7 @@ export class NationalDebtPanel extends Panel {
       id: 'national-debt',
       title: 'National Debt Clock',
       showCount: true,
-      infoTooltip: 'Live government debt estimates for every country with IMF World Economic Outlook debt and GDP figures. US debt starts from the latest US Treasury Debt to the Penny total. Other countries reach the IMF figure at the end of its reporting period. Countries in deficit accrue at the IMF projected deficit; countries in surplus or without a deficit figure stay flat.',
+      infoTooltip: 'Estimated government debt. The US starts from Treasury Debt to the Penny; others reach the IMF WEO figure at period end. Deficits accrue at IMF projections; surpluses and missing data stay flat.',
     });
 
     this.content.addEventListener('click', (e) => {
