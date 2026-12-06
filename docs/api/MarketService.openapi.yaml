@@ -3762,7 +3762,7 @@ components:
                         description: Sparkline closes, oldest first. Bars with no trades are left out.
                 priceSource:
                     type: string
-                    description: Observed price provider, when known for Brent and WTI.
+                    description: Price source for Brent, WTI and natural gas.
                 priceBasis:
                     type: string
                     description: '"futures" for a futures quote, "spot" for a daily spot observation.'

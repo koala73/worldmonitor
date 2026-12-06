@@ -5759,7 +5759,7 @@
       "change": "Thay đổi vị trí",
       "showUtc": "UTC",
       "showLocal": "Giờ địa phương",
-      "alert": "Cảnh báo trước mỗi lượt vệ tinh dữ liệu mở bay qua trên đầu, và khi có ảnh không mây mới.",
+      "alert": "Cảnh báo về khung giờ chụp ảnh và các thay đổi đã xác nhận.",
       "alertCta": "Đặt cảnh báo · Pro",
       "height": {
         "collapsed": "Bảng dữ liệu bị thu gọn. Mở rộng đến nửa chiều cao",

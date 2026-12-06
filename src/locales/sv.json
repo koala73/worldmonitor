@@ -5799,7 +5799,7 @@
       "change": "Ändra plats",
       "showUtc": "UTC",
       "showLocal": "Lokal tid",
-      "alert": "Meddela före varje öppen passage över punkten och vid varje ny molnfri bild.",
+      "alert": "Meddela vid avbildningsfönster och bekräftade förändringar.",
       "alertCta": "Ställ in avisering · Pro",
       "height": {
         "collapsed": "Panelen hopfälld. Expandera till halv höjd",

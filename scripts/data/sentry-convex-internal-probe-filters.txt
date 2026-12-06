@@ -388,6 +388,7 @@
 *Could not find public function for 'payments/subscriptionEmails:sendDunningEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendPlanUpgradeAdminEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendReactivationEmail'*
+*Could not find public function for 'payments/subscriptionEmails:sendReturningSubscriberAdminAlert'*
 *Could not find public function for 'payments/subscriptionEmails:sendSubscriptionEmails'*
 *Could not find public function for 'payments/subscriptionEmails:wasDunningStepSent'*
 *Could not find public function for 'payments/subscriptionHelpers:backfillAddonPlanEntitlements'*
