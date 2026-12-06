@@ -4089,7 +4089,11 @@ export type ProBusinessUpgradeRefusal =
   | "ALREADY_API_PLAN"
   | "PRO_CANCEL_SCHEDULED"
   | "UPGRADE_IN_PROGRESS"
-  | "ACCOUNT_DELETION_IN_PROGRESS";
+  | "ACCOUNT_DELETION_IN_PROGRESS"
+  // The target plan is missing from the catalog or not on sale. That is our
+  // misconfiguration, not the user's state, so it is not in
+  // PLAN_CHANGE_REFUSAL_KINDS and keeps reporting to Sentry.
+  | "PLAN_CHANGE_TARGET_UNAVAILABLE";
 
 export type ProBusinessUpgradeCandidate =
   | {
@@ -4127,7 +4131,7 @@ export function selectProBusinessUpgradeCandidate(
   const toPlanKey = PRO_BUSINESS_UPGRADE_TARGETS[upgradeable.planKey]!;
   const target = PRODUCT_CATALOG[toPlanKey];
   if (!target || !target.currentForCheckout || !target.dodoProductId) {
-    return { ok: false, reason: "NO_UPGRADEABLE_PRO" };
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
   }
   return {
     ok: true,
@@ -4163,7 +4167,7 @@ function selectProAnnualSwitchCandidate(
   }
   const target = PRODUCT_CATALOG.pro_annual;
   if (!target || !target.currentForCheckout || !target.dodoProductId) {
-    return { ok: false, reason: "NO_UPGRADEABLE_PRO" };
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
   }
   return {
     ok: true,
@@ -4206,7 +4210,7 @@ function selectApiStarterSwitchCandidate(
   const toPlanKey = API_STARTER_SWITCH_TARGETS[switchable.planKey]!;
   const target = PRODUCT_CATALOG[toPlanKey];
   if (!target || !target.currentForCheckout || !target.dodoProductId) {
-    return { ok: false, reason: "NO_UPGRADEABLE_PRO" };
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
   }
   return {
     ok: true,

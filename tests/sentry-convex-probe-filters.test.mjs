@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -21,8 +21,11 @@ import {
   formatCommittedFilterList,
   mergeErrorMessageFilters,
   parseCommittedFilterList,
+  planChangeRefusalPattern,
+  planChangeRefusalPatterns,
   splitErrorMessageFilters,
 } from '../scripts/sync-sentry-convex-probe-filters.mjs';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals.ts';
 
 const REPO_CONVEX = join(process.cwd(), 'convex');
 
@@ -218,5 +221,88 @@ describe('sentry convex probe filter safety invariant', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+// Relay matches an error-message filter case-insensitively against
+// "<type>: <value>"; `*` is any run of characters and `?` one character.
+function sentryGlobMatches(pattern, text) {
+  const source = pattern
+    .split('')
+    .map((ch) => (ch === '*' ? '.*' : ch === '?' ? '.' : ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp(`^${source}$`, 'is').test(text);
+}
+
+// The message Convex's exception reporting sends for a thrown ConvexError.
+const convexErrorMessage = (data) => `Error: Uncaught ConvexError: ${JSON.stringify(data)}`;
+
+describe('sentry plan-change refusal filters', () => {
+  const generated = planChangeRefusalPatterns();
+  const everyFilter = [
+    ...generated,
+    ...expectedInternalPatternsFromSource(REPO_CONVEX),
+    ...PROTECTED_ERROR_MESSAGE_FILTERS,
+  ];
+
+  it('drops each refusal kind as Convex reports it', () => {
+    for (const kind of PLAN_CHANGE_REFUSAL_KINDS) {
+      const message = convexErrorMessage({ kind });
+      assert.ok(generated.some((p) => sentryGlobMatches(p, message)), `${kind} still reports`);
+    }
+    // Extra fields on the error data do not escape the filter.
+    assert.ok(sentryGlobMatches(
+      planChangeRefusalPattern('UPGRADE_IN_PROGRESS'),
+      convexErrorMessage({ kind: 'UPGRADE_IN_PROGRESS', subscription: 'sub_x' }),
+    ));
+  });
+
+  it('keeps real plan-change and billing failures reporting', () => {
+    const failures = [
+      { kind: 'DODO_PLAN_CHANGE_ERROR' },
+      { kind: 'PLAN_CHANGE_QUOTE_REQUIRED' },
+      { kind: 'PLAN_CHANGE_TARGET_UNAVAILABLE' },
+      { kind: 'INVALID_ACCEPTED_CHARGE' },
+      { kind: 'NO_CUSTOMER', reason: 'SHARED_CUSTOMER' },
+      { kind: 'DODO_PORTAL_ERROR' },
+      // A longer kind that starts with a refusal's name is a different kind.
+      { kind: 'UPGRADE_IN_PROGRESS_STUCK' },
+    ];
+    for (const data of failures) {
+      const message = convexErrorMessage(data);
+      const hit = everyFilter.find((p) => sentryGlobMatches(p, message));
+      assert.equal(hit, undefined, `${message} is filtered by ${hit}`);
+    }
+  });
+
+  it('lists only kinds the plan-change code produces, and never a Dodo failure', () => {
+    const billing = readFileSync(join(REPO_CONVEX, 'payments/billing.ts'), 'utf8');
+    for (const kind of PLAN_CHANGE_REFUSAL_KINDS) {
+      assert.ok(billing.includes(`"${kind}"`), `${kind} is not produced in convex/payments/billing.ts`);
+    }
+    assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('DODO_PLAN_CHANGE_ERROR'), false);
+    assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('PLAN_CHANGE_TARGET_UNAVAILABLE'), false);
+  });
+
+  it('removes a hand-edited lowercase copy of a refusal filter', () => {
+    // Sentry matches case-insensitively, so this line would still drop events.
+    const lowered = planChangeRefusalPattern('RETIRED_REFUSAL').toLowerCase();
+    const current = [lowered, ...generated, ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, generated);
+    assert.equal(merged.includes(lowered), false);
+    assert.ok(removed.includes(lowered));
+  });
+
+  it('removes a live refusal filter whose kind left the list', () => {
+    const stale = planChangeRefusalPattern('RETIRED_REFUSAL');
+    const current = [stale, generated[0], ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, generated);
+    assert.equal(merged.includes(stale), false);
+    assert.ok(removed.includes(stale));
+    for (const line of generated) assert.ok(merged.includes(line), `missing ${line}`);
+  });
+
+  it('refuses a kind that would put glob syntax into the filter', () => {
+    assert.throws(() => planChangeRefusalPattern('BAD*KIND'), /upper-case identifier/);
   });
 });
