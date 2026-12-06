@@ -1673,7 +1673,7 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
 | seed-hs2-chokepoint-exposure | `node scripts/seed-hs2-chokepoint-exposure.mjs` | periodic (TTL-extended) | HS2 chokepoint trade-exposure (derived) |
 | seed-service-statuses | `node scripts/seed-service-statuses.mjs` | **planned — not provisioned** | Service-status warm-ping; primary seeder is the AIS relay loop |
 | seed-live-video-resolved | `node seed-live-video-resolved.mjs` | **`0 */6 * * *` (verified 2026-09-24)** (health budget 1080 min) | The video each catalog YouTube channel has live now, for the Live News and Live Webcams players (#8545); scripts-root service `11581ac4-24ea-4cfc-bf17-471e41305364` (Railpack, `rootDirectory` `scripts`), reads channel `/live` pages direct, and through `LIVE_VIDEO_PROXY_URL` or `PROXY_URL` only for a page the direct read could not answer |
-| seed-media-framing | `node seed-media-framing.mjs` | **`*/30 * * * *` (provisioned 2026-12-06, service `e4e23fc3-528c-4c6a-b8f1-f9751ea9169b`)** (health budget 120 min) | Framing labels (favorable, neutral, critical, hostile) for media perspective headlines (#11384), one `news:media-framing:v1:<ISO2>` key per subject country; at most 60 OpenRouter calls per run |
+| seed-media-framing | `node seed-media-framing.mjs` | **`*/30 * * * *` (provisioned 2026-12-06, service `e4e23fc3-528c-4c6a-b8f1-f9751ea9169b`)** (health budget 120 min) | Framing labels (favorable, neutral, critical, hostile) for media perspective headlines (#11384), one `news:media-framing:v1:<ISO2>` key per subject country; at most 60 headline batches per run, with up to three OpenRouter requests per batch including fallbacks |
 | seed-no2-activity | `node seed-no2-activity.mjs` | **`20 6 * * *` (provisioned 2026-10-27, service `359e5bd7-4160-41d6-8792-f4aff20a3006`)** (health budget 4320 min) | Global Sentinel-5P TROPOMI tropospheric NO2 activity dataset: 199 regions (167 countries from the repository geometry plus 32 industrial clusters), each with a year-over-year direction against the same window in the prior three years; the China activity nowcast reads the four Chinese clusters as its atmosphere family (#9722). 199 CDSE Statistical API refresh requests per run plus up to 90 backfill chunks (about 6,200 requests and 600 PU a month steady state, 1,700 requests and 2,800 PU one-time backfill); needs `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` |
 | seed-imd-cyclone-marine | `node seed-imd-cyclone-marine.mjs` | **`*/15 * * * *` (verified 2026-09-05)** | Official IMD sea-area and coastal marine bulletins from public pages; scripts-root Nixpacks service `5f943d96-5f89-4817-941b-fdc36b71722e` |
 | seed-natural-events | `node seed-natural-events.mjs` | **`7,37 * * * *` (offset from `:00`/`:30` to avoid GDACS half-hour boundary congestion; service `7119c932-05f5-4727-a54f-e4e2de2a907f`)** (health budget 120 min) | EONET, GDACS, NHC, HKO and western-Pacific cyclone events. Sole producer of `natural:events:v1` since 2026-11-07; it also ran as a seed-bundle-climate section until then |
@@ -1781,9 +1781,10 @@ asia-southeast1-eqsg3a, 0.5 vCPU and 1 GB, source `main` with
 `*/30 * * * *`. `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`,
 `OPENROUTER_API_KEY`, `PROXY_URL` and `NODE_OPTIONS` reference the shared
 variables, and `RAILPACK_NODE_VERSION` references `seed-comtrade-bilateral-hs4`.
-A run sends at most 60 batches of 25 headlines to the paid
-`deepseek/deepseek-v4.1-flash` model, with the two free OpenRouter models as
-fallbacks. Each (URL, subject) pair is labelled once, so after the first runs a
+A run sends at most 60 batches of 25 headlines. Each batch tries the paid
+`deepseek/deepseek-v4.1-flash` model first and falls through to the two free
+OpenRouter models only when the one before fails, so a run makes at most 180
+OpenRouter requests during an outage and about 60 otherwise. Each (URL, subject) pair is labelled once, so after the first runs a
 tick only labels new headlines. To publish before the next tick, run the
 deployed image on Railway:
 `npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-media-framing --yes`.
