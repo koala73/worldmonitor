@@ -347,6 +347,8 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Open Energy Commodities', ['open_panel:commodities']],
       ['Open Today’s Hero', ['open_panel:spotlight']],
       ['Open News <-> Markets', ['open_panel:news-market-correlation']],
+      ['Turn on the Navigation Interference layer', ['set_layers:gpsJamming=true']],
+      ['Turn on the GPS Jamming layer', ['set_layers:gpsJamming=true']],
       ['Open Asia Pacific', ['open_panel:asia']],
     ]), []);
   });
