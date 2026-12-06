@@ -83,6 +83,12 @@ describe('citation markers', () => {
     assert.deepEqual([...citedNumbers('No markers [a] or [100] here.')], []);
   });
 
+  it('citedNumbers and stripCitationMarkers leave code alone, as the rendered answer does', () => {
+    const text = 'Rose.[2] Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd [5].';
+    assert.deepEqual([...citedNumbers(text)], [2, 5]);
+    assert.equal(stripCitationMarkers(text), 'Rose. Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd.');
+  });
+
   it('stripCitationMarkers removes markers and the space before them', () => {
     assert.equal(stripCitationMarkers('Exports rose.[1] Controls tightened [2][3]. Both [1, 4].'),
       'Exports rose. Controls tightened. Both.');

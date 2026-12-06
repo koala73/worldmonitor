@@ -94,21 +94,49 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
   return parseCitations([{ n, title: item.title, url: item.link, source: item.source, publishedAt: item.publishedAt }])[0] ?? null;
 }
 
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+/**
+ * Apply `fn` to the prose of a Markdown answer only. Fenced code blocks and
+ * inline code spans pass through untouched, matching the rendered answer,
+ * where markers inside code are never linked.
+ */
+function mapProse(text: string, fn: (prose: string) => string): string {
+  let fence: string | null = null;
+  return text.split('\n').map((line) => {
+    const opener = FENCE_RE.exec(line);
+    if (fence) {
+      const closes = opener !== null && opener[1]![0] === fence[0]
+        && opener[1]!.length >= fence.length && line.trim() === opener[1];
+      if (closes) fence = null;
+      return line;
+    }
+    if (opener) {
+      fence = opener[1]!;
+      return line;
+    }
+    return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 === 1 ? part : fn(part))).join('');
+  }).join('\n');
+}
+
 /**
  * Remove `[n]` markers, with the space before each. A prior assistant turn's
  * numbers point at that turn's article list; left in the history, the model
  * could copy one and it would link to a different article this turn.
  */
 export function stripCitationMarkers(text: string): string {
-  return text.replace(/[ \t]*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, '');
+  return mapProse(text, (prose) => prose.replace(/[ \t]*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, ''));
 }
 
-/** Every number the text's `[n]` markers name. */
+/** Every number the answer's `[n]` markers name, outside code. */
 export function citedNumbers(text: string): Set<number> {
   const out = new Set<number>();
-  for (const match of text.matchAll(CITATION_MARKER_RE)) {
-    for (const part of match[1]!.split(',')) out.add(Number(part.trim()));
-  }
+  mapProse(text, (prose) => {
+    for (const match of prose.matchAll(CITATION_MARKER_RE)) {
+      for (const part of match[1]!.split(',')) out.add(Number(part.trim()));
+    }
+    return prose;
+  });
   return out;
 }
 
