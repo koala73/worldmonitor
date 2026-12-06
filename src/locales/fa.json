@@ -5656,6 +5656,7 @@
       "agoDays": "{{count}} روز پیش",
       "clear": "صاف",
       "cloudAtPoint": "ابر در نقطه",
+      "sceneCloud": "صحنه {{pct}}% ابر",
       "tabImage": "صحنه",
       "tabChange": "مقایسه",
       "metaAcquired": "ثبت",

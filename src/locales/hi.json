@@ -5656,6 +5656,7 @@
       "agoDays": "{{count}} दि. पहले",
       "clear": "साफ़",
       "cloudAtPoint": "बिंदु पर बादल",
+      "sceneCloud": "दृश्य {{pct}}% बादल",
       "tabImage": "दृश्य",
       "tabChange": "तुलना",
       "metaAcquired": "लिया गया",

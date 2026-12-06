@@ -5620,6 +5620,7 @@
       "agoDays": "{{count}}日前",
       "clear": "晴天",
       "cloudAtPoint": "地点に雲あり",
+      "sceneCloud": "シーン{{pct}}%雲",
       "tabImage": "シーン",
       "tabChange": "比較",
       "metaAcquired": "撮影",

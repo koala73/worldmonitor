@@ -5702,6 +5702,7 @@
       "agoDays": "prije {{count}} d",
       "clear": "Vedro",
       "cloudAtPoint": "Oblak na točki",
+      "sceneCloud": "Scena {{pct}}% oblaka",
       "tabImage": "Scena",
       "tabChange": "Usporedi",
       "metaAcquired": "Snimljeno",

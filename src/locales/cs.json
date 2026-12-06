@@ -5728,6 +5728,7 @@
       "agoDays": "před {{count}} d",
       "clear": "Jasno",
       "cloudAtPoint": "Oblačnost v bodě",
+      "sceneCloud": "Oblačnost scény {{pct}}%",
       "tabImage": "Scéna",
       "tabChange": "Porovnání",
       "metaAcquired": "Pořízeno",

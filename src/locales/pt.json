@@ -5692,6 +5692,7 @@
       "agoDays": "há {{count}} d",
       "clear": "Limpo",
       "cloudAtPoint": "Nuvem no ponto",
+      "sceneCloud": "Cena {{pct}}% nuvem",
       "tabImage": "Cena",
       "tabChange": "Comparar",
       "metaAcquired": "Adquirida",

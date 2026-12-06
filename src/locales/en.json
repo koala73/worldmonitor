@@ -5261,6 +5261,7 @@
       "agoDays": "{{count}} d ago",
       "clear": "Clear",
       "cloudAtPoint": "Cloud at point",
+      "sceneCloud": "Scene {{pct}}% cloud",
       "tabImage": "Scene",
       "tabChange": "Compare",
       "metaAcquired": "Acquired",

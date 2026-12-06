@@ -203,7 +203,7 @@ function cloudWord(scene: ViewerScene): string | null {
     case 'clear': return t('orbitalWatch.viewer.clear');
     case 'cloud': return t('orbitalWatch.viewer.cloudAtPoint');
     case 'cloud-shadow': return t('orbitalWatch.caption.cloudShadow');
-    default: return scene.cloudCoverPct === null ? null : t('orbitalWatch.caption.sceneCloud', { pct: Math.round(scene.cloudCoverPct) });
+    default: return scene.cloudCoverPct === null ? null : t('orbitalWatch.viewer.sceneCloud', { pct: Math.round(scene.cloudCoverPct) });
   }
 }
 

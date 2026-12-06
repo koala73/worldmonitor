@@ -5620,6 +5620,7 @@
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
       "cloudAtPoint": "该点有云",
+      "sceneCloud": "场景云量 {{pct}}%",
       "tabImage": "场景",
       "tabChange": "对比",
       "metaAcquired": "拍摄",

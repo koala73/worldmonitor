@@ -5620,6 +5620,7 @@
       "agoDays": "{{count}} วันที่แล้ว",
       "clear": "ท้องฟ้าโปร่ง",
       "cloudAtPoint": "มีเมฆที่จุดนี้",
+      "sceneCloud": "ฉาก {{pct}}% เมฆ",
       "tabImage": "ฉาก",
       "tabChange": "เปรียบเทียบ",
       "metaAcquired": "ถ่ายเมื่อ",

@@ -5728,6 +5728,7 @@
       "agoDays": "{{count}} dn. temu",
       "clear": "Bezchmurnie",
       "cloudAtPoint": "Chmury w punkcie",
+      "sceneCloud": "Zachmurzenie sceny {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Porównanie",
       "metaAcquired": "Wykonano",

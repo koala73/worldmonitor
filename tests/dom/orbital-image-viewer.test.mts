@@ -294,7 +294,7 @@ describe('orbital image viewer', () => {
     expect(viewer()!.querySelector('[data-action="show-cloudy"]')!.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('labels each compare date by the cloud at the point, and says when only the scene-wide figure is known', async () => {
+  it('labels each compare date by the cloud at the point, and as scene cloud when the point was not read', async () => {
     const selected = scene(1, 5);
     const clearAtPoint = scene(17, 58);
     const unchecked = scene(24, 12, { condition: 'unknown' });
@@ -307,7 +307,7 @@ describe('orbital image viewer', () => {
     viewer()!.querySelector<HTMLButtonElement>('[data-action="show-cloudy"]')!.click();
     const label = (key: string) => viewer()!.querySelector(`.oiv-date[data-key="${key}"] .oiv-date-cloud`)?.textContent;
     expect(label(clearAtPoint.key)).toBe('Clear');
-    expect(label(unchecked.key)).toBe('Scene 12% cloud · point unknown');
+    expect(label(unchecked.key)).toBe('Scene 12% cloud');
     expect(label(cloudAtPoint.key)).toBe('Cloud at point');
     expect(label(shadowAtPoint.key)).toBe('Shadow at point');
   });

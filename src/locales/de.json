@@ -5656,6 +5656,7 @@
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
       "cloudAtPoint": "Wolken am Punkt",
+      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",

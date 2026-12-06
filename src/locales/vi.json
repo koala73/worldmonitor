@@ -5620,6 +5620,7 @@
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
       "cloudAtPoint": "Mây tại điểm",
+      "sceneCloud": "Cảnh {{pct}}% mây",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",

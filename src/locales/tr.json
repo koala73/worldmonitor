@@ -5656,6 +5656,7 @@
       "agoDays": "{{count}} g önce",
       "clear": "Açık",
       "cloudAtPoint": "Nokta bulutlu",
+      "sceneCloud": "Sahne %{{pct}} bulutlu",
       "tabImage": "Sahne",
       "tabChange": "Karşılaştırma",
       "metaAcquired": "Çekim",

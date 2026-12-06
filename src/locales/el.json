@@ -5656,6 +5656,7 @@
       "agoDays": "πριν από {{count}} ημ",
       "clear": "Αίθριο",
       "cloudAtPoint": "Σύννεφα στο σημείο",
+      "sceneCloud": "Νεφοκάλυψη σκηνής {{pct}}%",
       "tabImage": "Σκηνή",
       "tabChange": "Σύγκριση",
       "metaAcquired": "Λήψη",

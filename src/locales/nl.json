@@ -5656,6 +5656,7 @@
       "agoDays": "{{count}} d geleden",
       "clear": "Helder",
       "cloudAtPoint": "Bewolking op punt",
+      "sceneCloud": "Scène {{pct}}% bewolkt",
       "tabImage": "Scène",
       "tabChange": "Vergelijken",
       "metaAcquired": "Opgenomen",

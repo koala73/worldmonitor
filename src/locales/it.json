@@ -5692,6 +5692,7 @@
       "agoDays": "{{count}} g fa",
       "clear": "Sereno",
       "cloudAtPoint": "Nuvole nel punto",
+      "sceneCloud": "Scena {{pct}}% nuvolosa",
       "tabImage": "Scena",
       "tabChange": "Confronta",
       "metaAcquired": "Acquisita",

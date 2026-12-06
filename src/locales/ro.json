@@ -5692,6 +5692,7 @@
       "agoDays": "acum {{count}} z",
       "clear": "Senin",
       "cloudAtPoint": "Nori la punct",
+      "sceneCloud": "Scenă {{pct}}% nori",
       "tabImage": "Scenă",
       "tabChange": "Compară",
       "metaAcquired": "Achiziționată",

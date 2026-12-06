@@ -5728,6 +5728,7 @@
       "agoDays": "{{count}} дн тому",
       "clear": "Ясно",
       "cloudAtPoint": "Хмари у точці",
+      "sceneCloud": "Хмарність сцени {{pct}}%",
       "tabImage": "Сцена",
       "tabChange": "Порівняння",
       "metaAcquired": "Зйомка",

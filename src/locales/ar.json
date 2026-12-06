@@ -5800,6 +5800,7 @@
       "agoDays": "قبل {{count}} ي",
       "clear": "صافٍ",
       "cloudAtPoint": "سحابة عند النقطة",
+      "sceneCloud": "المشهد {{pct}}% سحابة",
       "tabImage": "المشهد",
       "tabChange": "مقارنة",
       "metaAcquired": "الالتقاط",

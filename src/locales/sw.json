@@ -5656,6 +5656,7 @@
       "agoDays": "siku {{count}} zilizopita",
       "clear": "Safi",
       "cloudAtPoint": "Mawingu kwenye nukta",
+      "sceneCloud": "Taswira {{pct}}% mawingu",
       "tabImage": "Taswira",
       "tabChange": "Ulinganisho",
       "metaAcquired": "Ilipigwa",

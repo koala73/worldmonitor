@@ -5656,6 +5656,7 @@
       "agoDays": "{{count}} napja",
       "clear": "Derült",
       "cloudAtPoint": "Felhőzet a pontban",
+      "sceneCloud": "A jelenet felhőzete {{pct}}%",
       "tabImage": "Jelenet",
       "tabChange": "Összehasonlítás",
       "metaAcquired": "Felvétel",

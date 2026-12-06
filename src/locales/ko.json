@@ -5620,6 +5620,7 @@
       "agoDays": "{{count}}일 전",
       "clear": "맑음",
       "cloudAtPoint": "지점에 구름",
+      "sceneCloud": "장면 {{pct}}% 구름",
       "tabImage": "장면",
       "tabChange": "비교",
       "metaAcquired": "촬영",
