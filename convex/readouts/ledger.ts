@@ -378,6 +378,12 @@ export const claimSendPayload = internalMutation({
     now: v.number(),
     payload: storedEmailPayloadValidator,
     renderedData: v.optional(v.any()),
+    /**
+     * Optional legacy suffix (e.g. `"/lost_critical_2026-12-02"`) checked when
+     * an event-scoped alert migrates from date-prefixed periods so an already-sent
+     * historical alert is never re-sent during transition.
+     */
+    legacyEventKeySuffix: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
@@ -407,6 +413,27 @@ export const claimSendPayload = internalMutation({
         payload: existing.payload,
         renderedData: existing.renderedData,
       };
+    }
+
+    if (args.legacyEventKeySuffix) {
+      const recent = await ctx.db
+        .query("readoutRuns")
+        .withIndex("by_experiment_evaluatedAt", (q) => q.eq("experimentId", args.experimentId))
+        .order("desc")
+        .take(60);
+      const legacyMatch = recent.find((row) => {
+        if (row.kind !== args.kind) return false;
+        const slash = row.period.indexOf("/");
+        if (slash === -1 || row.period.slice(slash) !== args.legacyEventKeySuffix) return false;
+        return (
+          row.status === "sent" ||
+          (row.status === "pending" &&
+            args.now - (row.claimedAt ?? row.evaluatedAt) <= READOUT_RETRY_MAX_AGE_MS)
+        );
+      });
+      if (legacyMatch) {
+        return { outcome: "already_sent" as const };
+      }
     }
 
     let payloadToStore = args.payload;

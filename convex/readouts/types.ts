@@ -127,6 +127,14 @@ export interface GuardrailResult {
 
 export interface ImmediateAlertTrigger {
   eventKey: string;
+  /**
+   * `"period"` (default): deduplicate per dispatch period (daily date or ISO week),
+   *   for ongoing outage monitors whose `eventKey` carries no date.
+   * `"event"`: deduplicate globally by `eventKey` across all future dispatches,
+   *   for immutable day/snapshot incidents (e.g. `lost_critical_2026-12-02`) so a
+   *   historical day inside a multi-day window never re-pages on later runs.
+   */
+  dedupeScope?: "period" | "event";
   label: string;
   subjectDetail: string;
   summary: string;

@@ -283,6 +283,7 @@ export function evaluateAlertPreclassifierLoss(
     const sentinel = row.failureSentinel!;
     immediateAlerts.push({
       eventKey: `audit_failed_${row.day}`,
+      dedupeScope: "event",
       label: "Pre-classifier audit failed",
       subjectDetail: `Alert loss audit ${row.day}: workflow crashed`,
       summary: `Pre-classifier audit failed for ${row.day}: ${sentinel.reason}${sentinel.runUrl ? ` (${sentinel.runUrl})` : ""}.`,
@@ -293,6 +294,7 @@ export function evaluateAlertPreclassifierLoss(
     const s = latestLost.summary!;
     immediateAlerts.push({
       eventKey: `lost_critical_${latestLost.day}`,
+      dedupeScope: "event",
       label: "Lost critical alerts before classifier",
       subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
       summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,
