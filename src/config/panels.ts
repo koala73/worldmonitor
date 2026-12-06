@@ -149,7 +149,7 @@ const FULL_PANELS: Record<string, PanelConfig> = {
   'airline-intel': { name: 'Airline Intelligence', enabled: false, priority: 2 },
   'tech-readiness': { name: 'Tech Readiness Index', enabled: false, priority: 2 },
   'world-clock': { name: 'World Clock', enabled: false, priority: 2 },
-  'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 },
+  'national-debt': { name: 'National Debt Clock', enabled: false, priority: 2 },
   'cross-source-signals': { name: 'Cross-Source Signals', enabled: false, priority: 2 },
   'market-implications': { name: 'AI Market Implications', enabled: false, priority: 1, premium: 'locked' as const },
   'regional-intelligence': { name: 'Regional Intelligence', enabled: false, priority: 1, premium: 'locked' as const },

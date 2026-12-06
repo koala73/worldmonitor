@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, imfSdmxFetchIndicator } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, imfSdmxFetchIndicator, imfSdmxFetchIndicatorWithRelease } from './_seed-utils.mjs';
 import weoFiscalPeriods from './shared/weo-fiscal-periods.mjs';
 
 loadEnvFile(import.meta.url);
@@ -129,7 +129,11 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
     let perDayRate = 0;
     // Only accrue when running a deficit (GGXCNL_NGDP < 0 = net borrower).
     // Surplus countries (Norway, Kuwait, Singapore, etc.) tick at 0 — not upward.
-    if (Number.isFinite(deficitPct2024) && deficitPct2024 < 0) {
+    let fiscalBalance = 'FISCAL_BALANCE_STATUS_NO_DATA';
+    if (Number.isFinite(deficitPct2024)) {
+      fiscalBalance = deficitPct2024 < 0 ? 'FISCAL_BALANCE_STATUS_DEFICIT' : 'FISCAL_BALANCE_STATUS_SURPLUS';
+    }
+    if (fiscalBalance === 'FISCAL_BALANCE_STATUS_DEFICIT') {
       const deficitAbs = (Math.abs(deficitPct2024) / 100) * accrualGdpUsd;
       perSecondRate = deficitAbs / SECONDS_PER_YEAR;
       perDayRate = deficitAbs / 365.25;
@@ -144,6 +148,7 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
       perSecondRate,
       perDayRate,
       baselineTs,
+      fiscalBalance,
       source: iso3 === 'USA' && treasuryOverride ? `${weoLabel} + US Treasury FiscalData` : weoLabel,
     });
   }
@@ -160,10 +165,16 @@ export function weoYearWindow(now = new Date()) {
   return [String(y - 2), String(y - 1), String(y), String(y + 1)];
 }
 
+// WEO editions are named by publication month (April and October).
+export function weoEditionFromRelease(release) {
+  const match = /^(\d{4})-(\d{2})/.exec(release?.publishedAt ?? '');
+  return match ? `${match[1]}-${match[2]}` : null;
+}
+
 async function fetchNationalDebt() {
   const years = weoYearWindow();
-  const [debtPctData, gdpData, deficitData, treasury] = await Promise.all([
-    imfSdmxFetchIndicator('GGXWDG_NGDP', { years }),
+  const [{ values: debtPctData, release }, gdpData, deficitData, treasury] = await Promise.all([
+    imfSdmxFetchIndicatorWithRelease('GGXWDG_NGDP', { years }),
     imfSdmxFetchIndicator('NGDPD', { years }),
     imfSdmxFetchIndicator('GGXCNL_NGDP', { years }),
     fetchTreasury().catch(() => null),
@@ -174,6 +185,7 @@ async function fetchNationalDebt() {
   return {
     entries,
     seededAt: new Date().toISOString(),
+    weoEdition: weoEditionFromRelease(release),
   };
 }
 
@@ -190,9 +202,10 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
   runSeed('economic', 'national-debt', CANONICAL_KEY, fetchNationalDebt, {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
-    sourceVersion: 'imf-sdmx-weo-2024',
+    sourceVersion: 'imf-sdmx-weo',
     recordCount: (data) => data?.entries?.length ?? 0,
-  
+    publishTransform: ({ weoEdition: _weoEdition, ...payload }) => payload,
+    afterPublish: (data) => ({ freshnessMetaPatch: { weoEdition: data.weoEdition } }),
     declareRecords,
     schemaVersion: 1,
     // Matches api/health.js SEED_META.nationalDebt (60d = 2× monthly interval).

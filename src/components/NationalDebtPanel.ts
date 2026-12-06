@@ -128,7 +128,7 @@ export class NationalDebtPanel extends Panel {
       id: 'national-debt',
       title: 'National Debt Clock',
       showCount: true,
-      infoTooltip: 'Live national debt estimates for 150+ countries. Data anchored at 2024-01-01 and accruing using IMF deficit projections.',
+      infoTooltip: 'Live government debt estimates for every country with IMF World Economic Outlook debt and GDP figures. US debt starts from the latest US Treasury Debt to the Penny total. Other countries reach the IMF figure at the end of its reporting period. Countries in deficit accrue at the IMF projected deficit; countries in surplus or without a deficit figure stay flat.',
     });
 
     this.content.addEventListener('click', (e) => {
@@ -270,7 +270,7 @@ export class NationalDebtPanel extends Panel {
   }
 
   private get surplusCount(): number {
-    return this.entries.filter(e => e.perSecondRate === 0).length;
+    return this.entries.filter(e => e.fiscalBalance === 'FISCAL_BALANCE_STATUS_SURPLUS').length;
   }
 
   private getGlobalDebt(): number {

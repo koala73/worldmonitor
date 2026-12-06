@@ -5,6 +5,18 @@ package worldmonitor.economic.v1;
 // GetNationalDebtRequest requests national debt data for all countries.
 message GetNationalDebtRequest {}
 
+// FiscalBalanceStatus is the sign of the IMF general government net
+// lending/borrowing figure the clock accrues on.
+enum FiscalBalanceStatus {
+  FISCAL_BALANCE_STATUS_UNSPECIFIED = 0;
+  // Net borrowing: the clock ticks upward.
+  FISCAL_BALANCE_STATUS_DEFICIT = 1;
+  // Net lending or balanced: the clock stays flat.
+  FISCAL_BALANCE_STATUS_SURPLUS = 2;
+  // IMF reports no deficit figure for the accrual period: the clock stays flat.
+  FISCAL_BALANCE_STATUS_NO_DATA = 3;
+}
+
 // NationalDebtEntry holds debt data for a single country.
 message NationalDebtEntry {
   // ISO3 country code (e.g. "USA").
@@ -22,10 +34,13 @@ message NationalDebtEntry {
   double per_second_rate = 6;
   // Deficit-derived accrual in USD per day.
   double per_day_rate = 7;
-  // UTC ms timestamp anchoring the debt_usd figure (2024-01-01T00:00:00Z).
+  // UTC ms timestamp anchoring the debt_usd figure: the end of the IMF
+  // reporting period, or the US Treasury record date.
   int64 baseline_ts = 8;
   // Human-readable source string.
   string source = 9;
+  // Whether per_second_rate is zero because of a surplus or missing data.
+  FiscalBalanceStatus fiscal_balance = 10;
 }
 
 // GetNationalDebtResponse wraps the full list of national debt entries.
