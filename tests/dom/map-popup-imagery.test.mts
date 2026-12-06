@@ -26,7 +26,7 @@ vi.mock('@/services/orbital/object-imagery', () => ({
 }));
 
 import { MapPopup } from '@/components/MapPopup';
-import { imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
+import { formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
 
@@ -335,5 +335,15 @@ describe('MapPopup imagery row lifecycle', () => {
     await flush();
     expect(release).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-orbital-image] img')).toBeNull();
+  });
+});
+
+describe('#11882: a scene capture time on the map', () => {
+  it('reads as a UTC date and minute, not the STAC string with microseconds', () => {
+    expect(formatSceneTime('2026-12-05T08:41:13.252476Z')).toBe('Dec 5, 2026, 08:41 AM UTC');
+  });
+
+  it('shows a value that does not parse as sent', () => {
+    expect(formatSceneTime('unknown')).toBe('unknown');
   });
 });
