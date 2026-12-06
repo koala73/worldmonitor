@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { imfSdmxFetchIndicator } from '../scripts/_seed-utils.mjs';
 
 // Import only the pure compute function (no Redis, no fetch side-effects)
-import { computeEntries, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
+import { computeEntries, fetchNationalDebt, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 
@@ -166,6 +166,20 @@ describe('US Treasury override', () => {
     assert.deepEqual(await fetchTreasury(), { date: '2026-10-15', debtUsd: 40388317675071.91 });
   });
 
+  it('fails the run instead of publishing the IMF US figure when Treasury is down', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url) => (String(url).includes('fiscaldata.treasury.gov')
+      ? new Response('unavailable', { status: 503 })
+      : Response.json({ data: { dataSets: [], structures: [] } })));
+    await assert.rejects(fetchNationalDebt(), /Treasury API: HTTP 503/);
+  });
+
+  it('fails the run when Treasury returns no record', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url) => (String(url).includes('fiscaldata.treasury.gov')
+      ? Response.json({ data: [] })
+      : Response.json({ data: { dataSets: [], structures: [] } })));
+    await assert.rejects(fetchNationalDebt(), /no Debt to the Penny record/);
+  });
+
   it('falls back to IMF when Treasury returns null', () => {
     const debtPct = { USA: { '2024': '120' } };
     const gdp = { USA: { '2024': 28_000_000_000_000 } };
@@ -299,7 +313,7 @@ describe('current-year selection (IMF DataMapper parity)', () => {
     assert.ok(Math.abs(entries[0].perDayRate - 0.04 * 3e12 / 365.25) < 1e-6);
   });
 
-  it('starts the US ticker at the Treasury record date when Treasury overrides debt', () => {
+  it('starts the US ticker at the close of the Treasury record date when Treasury overrides debt', () => {
     const entries = computeEntries(
       { USA: { '2026': 125 } },
       { USA: { '2026': 31e12 } },
@@ -308,7 +322,7 @@ describe('current-year selection (IMF DataMapper parity)', () => {
       NOW,
     );
     assert.equal(entries[0].debtUsd, 38e12);
-    assert.equal(entries[0].baselineTs, Date.UTC(2026, 9, 16));
+    assert.equal(entries[0].baselineTs, Date.UTC(2026, 9, 17));
   });
 
   it('drops countries that only have forecast years', () => {
@@ -383,7 +397,7 @@ describe('WEO fiscal-period anchors', () => {
 
   it('keeps a valid Treasury record date ahead of the WEO period anchor', () => {
     const entry = entryFor('USA', 2026, { debtUsd: 900e9, date: '2026-10-16' });
-    assert.equal(entry.baselineTs, Date.UTC(2026, 9, 16));
+    assert.equal(entry.baselineTs, Date.UTC(2026, 9, 17));
     assert.equal(debtAt(entry, entry.baselineTs), 900e9);
   });
 

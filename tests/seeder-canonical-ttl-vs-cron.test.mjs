@@ -80,7 +80,6 @@ const KNOWN_VIOLATIONS = {
   'IMF-Growth:seed-imf-growth.mjs': '35d TTL vs 30d cron (1.17×)',
   'IMF-Labor:seed-imf-labor.mjs': '35d TTL vs 30d cron (1.17×)',
   'IMF-External:seed-imf-external.mjs': '35d TTL vs 30d cron (1.17×)',
-  'National-Debt:seed-national-debt.mjs': '65d TTL vs 30d cron (2.17×) — close, could just bump to 90d',
   'WB-External-Debt:seed-wb-external-debt.mjs': '35d TTL vs 30d cron (1.17×)',
 
   // ── Portwatch ──
