@@ -612,6 +612,9 @@ export class GlobeMap {
   // panel row cannot replace a popup the user opened after it.
   private reservoirRevealSeq = 0;
   private weatherAlerts: Array<{ alert: WeatherAlert; _time: number | null }> = [];
+  // Keyed by each group's lead alert. The globe tracks markers by identity, so a routine
+  // refresh must hand back the same object or it rebuilds the element under a pending click.
+  private weatherMarkersByLead = new Map<WeatherAlert, WeatherMarker>();
   private naturalMarkers: NaturalMarker[] = [];
   private iranMarkers: IranMarker[] = [];
   private outageMarkers: OutageMarker[] = [];
@@ -2824,12 +2827,17 @@ export class GlobeMap {
     const alerts = this.weatherAlerts
       .filter(a => cutoff == null || a._time == null || a._time >= cutoff)
       .map(a => a.alert);
-    return groupWeatherAlertsByPoint(alerts).map(group => ({
-      _kind: 'weather' as const,
-      _lat: group[0]!.centroid![1], // centroid is [lon, lat]
-      _lng: group[0]!.centroid![0],
-      alerts: group,
-    }));
+    const previous = this.weatherMarkersByLead;
+    this.weatherMarkersByLead = new Map();
+    return groupWeatherAlertsByPoint(alerts).map(group => {
+      const lead = group[0]!;
+      const prior = previous.get(lead);
+      const marker = prior && prior.alerts.length === group.length && prior.alerts.every((a, i) => a === group[i])
+        ? prior
+        : { _kind: 'weather' as const, _lat: lead.centroid![1], _lng: lead.centroid![0], alerts: group }; // centroid is [lon, lat]
+      this.weatherMarkersByLead.set(lead, marker);
+      return marker;
+    });
   }
 
   private clusterMarkersInRange(cutoff: number | null): ClusterMarker[] {
