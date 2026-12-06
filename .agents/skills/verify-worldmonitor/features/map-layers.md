@@ -25,7 +25,7 @@ Set `WM_VERIFY_HEADED=1 WM_VERIFY_CURRENT_ONLY=1` for a separate current-signal 
 
 - `weather-colocated` opens a Weather Alerts marker that several alerts share. Every alert at the point is listed, each one opens, and Back returns to the list. A description that repeats the headline is hidden.
 
-Run `wm-verify.sh drive .agents/skills/verify-worldmonitor/steps/weather-colocated-alerts.mjs --name weather-colocated` with `WM_VERIFY_HEADED=1` for deck.gl, or `WM_VERIFY_MOBILE=1` for the SVG map at 390px. The step serves the 7 WMO SWIC Serbia warnings that shared one centroid on 2026-12-05, with times moved to the drive's clock, plus one lone alert. It does not prove live feed data. The DOM companion is `npm run test:dom -- tests/dom/weather-alert-groups.test.mts`.
+Run `wm-verify.sh drive .agents/skills/verify-worldmonitor/steps/weather-colocated-alerts.mjs --name weather-colocated` with `WM_VERIFY_HEADED=1` for deck.gl, `WM_VERIFY_MOBILE=1` for the SVG map at 390px, or `WM_VERIFY_HEADED=1 WM_VERIFY_WEATHER_MAP=globe` for the 3D globe, which must draw one marker at the shared point. The step serves the 7 WMO SWIC Serbia warnings that shared one centroid on 2026-12-05, with times moved to the drive's clock, plus one lone alert. It does not prove live feed data. The DOM companion is `npm run test:dom -- tests/dom/weather-alert-groups.test.mts`.
 
 ## Displacement on the mobile SVG map
 
