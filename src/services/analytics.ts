@@ -53,7 +53,7 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  withContentAttribution,
+  withFunnelLandingPageFamily,
 } from '../../shared/content-attribution';
 import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
 import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
@@ -833,7 +833,7 @@ export function track(event: UmamiEvent, data?: Record<string, unknown>): void {
       : viewportAnalyticsFields();
     data = { ...data, ...viewport };
   }
-  const enrichedData = withContentAttribution(data, getContentAttributionForAnalytics());
+  const enrichedData = withFunnelLandingPageFamily(event, data);
   if (!sendUmamiCall({ kind: 'track', event, data: enrichedData })) {
     queueUmamiCall({ kind: 'track', event, data: enrichedData });
   }

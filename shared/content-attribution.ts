@@ -33,13 +33,18 @@ export type ContentLandingPageFamily =
   | 'dashboard'
   | 'pricing'
   | 'documentation'
+  | 'docs_zh'
   | 'developer_mcp'
   | 'use-cases'
+  | 'use_cases'
   | 'crises'
   | 'tools'
   | 'chokepoints'
   | 'country_pages'
   | 'compare'
+  | 'blog'
+  | 'sources'
+  | 'research'
   | 'unknown';
 
 export interface ContentAttribution {
@@ -102,13 +107,18 @@ const CONTENT_LANDING_PAGE_FAMILIES = [
   'dashboard',
   'pricing',
   'documentation',
+  'docs_zh',
   'developer_mcp',
   'use-cases',
+  'use_cases',
   'crises',
   'tools',
   'chokepoints',
   'country_pages',
   'compare',
+  'blog',
+  'sources',
+  'research',
   'unknown',
 ] as const;
 const TOKEN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -174,6 +184,83 @@ export function normalizeContentAttribution(
     destination: normalizeContentDestination(input.destination),
     placement: normalizeClosedValue(input.placement, CONTENT_PLACEMENTS),
     landingPageFamily: normalizeContentLandingPageFamily(input.landingPageFamily),
+  };
+}
+
+const FIRST_TOUCH_COOKIE_NAME = 'wm-acq';
+const FIRST_TOUCH_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
+
+export const CONVERSION_LANDING_FAMILY_EVENTS = new Set([
+  'sign-up',
+  'sign-up-started',
+  'sign-up-resumed',
+  'checkout-start',
+  'checkout-success',
+  'checkout-failed',
+  'checkout-unavailable',
+  'api-action',
+  'mcp-connect-success',
+  'agent-connect',
+  'dashboard-first-interaction',
+  'pro-cta',
+  'welcome-cta',
+  'pro-preview-viewed',
+  'pro-activation-exit',
+  'content-handoff',
+]);
+
+/** Read only the bounded landing family fields from the first-touch `wm-acq` cookie. */
+export function readFirstTouchLandingFromCookie(now = Date.now()): { landing?: unknown; path?: unknown } | null {
+  try {
+    const scope = globalThis as { document?: { cookie?: string } };
+    const rawCookie = scope.document?.cookie;
+    if (typeof rawCookie !== 'string' || rawCookie === '') return null;
+    const prefix = `${FIRST_TOUCH_COOKIE_NAME}=`;
+    const match = rawCookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
+    if (!match) return null;
+    const parsed = JSON.parse(decodeURIComponent(match.slice(prefix.length))) as {
+      landing?: unknown;
+      path?: unknown;
+      capturedAt?: unknown;
+    };
+    const capturedAt = typeof parsed?.capturedAt === 'number' ? parsed.capturedAt : NaN;
+    if (!Number.isFinite(capturedAt) || now - capturedAt > FIRST_TOUCH_TTL_MS || capturedAt > now + 60_000) {
+      return null;
+    }
+    return { landing: parsed.landing, path: parsed.path };
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve the active browser session's canonical landingPageFamily, if known. */
+export function getLandingPageFamilyForAnalytics(
+  attribution: ContentAttribution | null = getContentAttributionForAnalytics(),
+): ContentLandingPageFamily | undefined {
+  const scope = globalThis as { window?: { location?: { pathname?: unknown } } };
+  return resolveLandingPageFamilyForEvent({
+    acquisition: readFirstTouchLandingFromCookie(),
+    contentAttribution: attribution,
+    pathname: scope.window?.location?.pathname,
+  });
+}
+
+/**
+ * Enrich an Umami event with stored content attribution and, for conversion
+ * and funnel events, the resolved first-touch `landingPageFamily`.
+ */
+export function withFunnelLandingPageFamily(
+  eventName: string,
+  data: Record<string, unknown> | undefined,
+  attribution: ContentAttribution | null = getContentAttributionForAnalytics(),
+): Record<string, unknown> | undefined {
+  const base = withContentAttribution(data, attribution);
+  if (!attribution && !CONVERSION_LANDING_FAMILY_EVENTS.has(eventName)) return base;
+  const family = getLandingPageFamilyForAnalytics(attribution);
+  if (!family || family === UNKNOWN) return base;
+  return {
+    ...base,
+    landingPageFamily: family,
   };
 }
 
@@ -275,18 +362,111 @@ function stripTrailingSlashes(value: string): string {
   return end === value.length ? value : value.slice(0, end);
 }
 
+const LOCALIZED_HOME_PATHS = new Set(['/es', '/pt', '/ru', '/fr', '/de', '/ar', '/id', '/ja']);
+
+function matchesPathPrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
+}
+
 /** Keep scorecard page-family values closed even for crafted destination URLs. */
 export function inferLandingPageFamily(pathname: string): ContentLandingPageFamily {
   const path = stripTrailingSlashes(pathname.toLowerCase()) || '/';
-  if (path === '/') return 'homepage';
-  if (path === '/dashboard' || path.startsWith('/dashboard/')) return 'dashboard';
-  if (path === '/pro' || path.startsWith('/pro/')) return 'pricing';
-  if (path === '/mcp' || path.startsWith('/mcp/') || path === '/api' || path.startsWith('/api/')) {
+  if (path === '/' || LOCALIZED_HOME_PATHS.has(path)) return 'homepage';
+  if (matchesPathPrefix(path, '/dashboard')) return 'dashboard';
+  if (matchesPathPrefix(path, '/pro')) return 'pricing';
+  if (matchesPathPrefix(path, '/mcp') || matchesPathPrefix(path, '/api')
+    || matchesPathPrefix(path, '/agent') || matchesPathPrefix(path, '/reference')) {
     return 'developer_mcp';
   }
-  if (path === '/docs' || path.startsWith('/docs/')) return 'documentation';
-  if (path === '/use-cases' || path.startsWith('/use-cases/')) return 'use-cases';
+  if (matchesPathPrefix(path, '/docs/zh')) return 'docs_zh';
+  if (matchesPathPrefix(path, '/docs')) return 'documentation';
+  if (matchesPathPrefix(path, '/use-cases')) return 'use-cases';
+  if (matchesPathPrefix(path, '/tools')) return 'tools';
+  if (matchesPathPrefix(path, '/crises') || matchesPathPrefix(path, '/monitor-the-situation')) return 'crises';
+  if (matchesPathPrefix(path, '/chokepoints')) return 'chokepoints';
+  if (matchesPathPrefix(path, '/countries') || matchesPathPrefix(path, '/country-instability-index')) {
+    return 'country_pages';
+  }
+  if (matchesPathPrefix(path, '/compare')) return 'compare';
+  if (matchesPathPrefix(path, '/blog')) return 'blog';
+  if (matchesPathPrefix(path, '/sources')) return 'sources';
+  if (matchesPathPrefix(path, '/research') || matchesPathPrefix(path, '/accuracy') || matchesPathPrefix(path, '/trust')) {
+    return 'research';
+  }
   return 'unknown';
+}
+
+const CANONICAL_LANDING_FAMILY_ALIASES: Record<string, ContentLandingPageFamily> = {
+  homepage: 'homepage',
+  dashboard: 'dashboard',
+  pricing: 'pricing',
+  documentation: 'documentation',
+  docs_zh: 'docs_zh',
+  developer_mcp: 'developer_mcp',
+  agent: 'developer_mcp',
+  'use-cases': 'use_cases',
+  use_cases: 'use_cases',
+  crises: 'crises',
+  tools: 'tools',
+  chokepoints: 'chokepoints',
+  countries: 'country_pages',
+  country_pages: 'country_pages',
+  compare: 'compare',
+  blog: 'blog',
+  sources: 'sources',
+  research: 'research',
+};
+
+const CONTENT_SOURCE_TO_FAMILY: Record<string, ContentLandingPageFamily> = {
+  'worldmonitor-blog': 'blog',
+  'worldmonitor-use-cases': 'use_cases',
+  'worldmonitor-crises': 'crises',
+  'worldmonitor-tools': 'tools',
+  'worldmonitor-chokepoints': 'chokepoints',
+  'worldmonitor-countries': 'country_pages',
+  'worldmonitor-compare': 'compare',
+  'worldmonitor-docs': 'documentation',
+  'worldmonitor-sources': 'sources',
+};
+
+/** Map acquisition/content family aliases onto canonical scorecard PAGE_FAMILIES ids. */
+export function canonicalizeLandingPageFamily(value: unknown): ContentLandingPageFamily {
+  if (typeof value !== 'string') return UNKNOWN;
+  const normalized = value.trim().toLowerCase();
+  return CANONICAL_LANDING_FAMILY_ALIASES[normalized] ?? UNKNOWN;
+}
+
+/**
+ * Resolve the bounded landingPageFamily for conversion/funnel Umami events.
+ * Prefers the persistent first-touch `wm-acq` cookie (set by edge middleware
+ * on static SEO/content landings), then explicit content-handoff attribution,
+ * then the current page path when running in a real browser location.
+ */
+export function resolveLandingPageFamilyForEvent(input: {
+  acquisition?: { landing?: unknown; path?: unknown } | null;
+  contentAttribution?: ContentAttribution | null;
+  pathname?: unknown;
+}): ContentLandingPageFamily | undefined {
+  const acqPath = typeof input.acquisition?.path === 'string' ? input.acquisition.path : '';
+  if (acqPath) {
+    const fromPath = canonicalizeLandingPageFamily(inferLandingPageFamily(acqPath));
+    if (fromPath !== UNKNOWN) return fromPath;
+  }
+  const fromLanding = canonicalizeLandingPageFamily(input.acquisition?.landing);
+  if (fromLanding !== UNKNOWN) return fromLanding;
+
+  if (input.contentAttribution) {
+    const fromContent = canonicalizeLandingPageFamily(input.contentAttribution.landingPageFamily);
+    if (fromContent !== UNKNOWN) return fromContent;
+    const fromSource = CONTENT_SOURCE_TO_FAMILY[input.contentAttribution.source];
+    if (fromSource) return fromSource;
+  }
+
+  if (typeof input.pathname === 'string' && input.pathname.trim() !== '') {
+    const fromCurrentPath = canonicalizeLandingPageFamily(inferLandingPageFamily(input.pathname));
+    if (fromCurrentPath !== UNKNOWN) return fromCurrentPath;
+  }
+  return undefined;
 }
 
 function readStoredContentAttribution(): ContentAttribution | null {

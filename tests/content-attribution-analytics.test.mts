@@ -22,6 +22,7 @@ class MemoryStorage {
 describe('dashboard content attribution analytics', () => {
   afterEach(() => {
     delete (globalThis as { window?: unknown }).window;
+    delete (globalThis as { document?: unknown }).document;
   });
 
   it('enriches sign-up, checkout, and MCP events without adding user-level data', async () => {
@@ -112,5 +113,45 @@ describe('dashboard content attribution analytics', () => {
     assert.equal('prompt' in (calls[2]?.data ?? {}), false);
     assert.equal('accountHistory' in (calls[2]?.data ?? {}), false);
     assert.deepEqual(calls[3]?.data, { type: 'country' });
+  });
+
+  it('attaches first-touch landingPageFamily from wm-acq cookie onto conversion events without polluting panel views', async () => {
+    const storage = new MemoryStorage();
+    const acqCookie = encodeURIComponent(JSON.stringify({
+      landing: 'tools',
+      path: '/tools/fear-and-greed-index/',
+      referrer: 'google.com',
+      firstSeen: '2026-12-06',
+      capturedAt: Date.now(),
+    }));
+    const calls: Array<{ name: string; data?: Record<string, unknown> }> = [];
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { cookie: `wm-acq=${acqCookie}` },
+    });
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        location: { pathname: '/dashboard' },
+        sessionStorage: storage,
+        localStorage: storage,
+        umami: {
+          track: (name: string, data?: Record<string, unknown>) => calls.push({ name, data }),
+          identify: () => {},
+        },
+      },
+    });
+
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    analytics.trackSignUp('clerk');
+    analytics.trackApiAction('key-created');
+    analytics.track('mcp-connect-success', { toolCount: 2 });
+    analytics.track('panel-viewed', { panelKey: 'news' });
+
+    assert.equal(calls.find((c) => c.name === 'sign-up')?.data?.landingPageFamily, 'tools');
+    assert.equal(calls.find((c) => c.name === 'api-action')?.data?.landingPageFamily, 'tools');
+    assert.equal(calls.find((c) => c.name === 'mcp-connect-success')?.data?.landingPageFamily, 'tools');
+    assert.equal(calls.find((c) => c.name === 'panel-viewed')?.data?.landingPageFamily, undefined);
   });
 });

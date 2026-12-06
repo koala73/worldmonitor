@@ -115,7 +115,7 @@ import fallbackTiers from '../generated/tiers.json';
 import passProducts from '../generated/pass-products.json';
 import {
   getContentAttributionForAnalytics,
-  withContentAttribution,
+  withFunnelLandingPageFamily,
 } from '../../../shared/content-attribution';
 import {
   CHECKOUT_ATTEMPT_STORAGE_KEY,
@@ -208,7 +208,7 @@ function flushPendingFunnelEvents(): boolean {
 
 function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
   if (event === 'checkout-start') data = { ...data, ...viewportAnalyticsFields() };
-  const enrichedData = withContentAttribution(data, getContentAttributionForAnalytics());
+  const enrichedData = withFunnelLandingPageFamily(event, data);
   try {
     const umami = getUmami();
     if (umami) {
