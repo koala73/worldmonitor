@@ -10,7 +10,7 @@
 
 import ARXIV_CATEGORIES from './shared/research-arxiv-categories.json' with { type: 'json' };
 
-import { loadEnvFile, CHROME_UA, resolveSeedMetaKey, runSeed, writeExtraKeyWithMeta, sleep } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKeyWithMeta, sleep } from './_seed-utils.mjs';
 import { decodeHtmlEntities } from './_html-entities.mjs';
 
 loadEnvFile(import.meta.url);
@@ -417,7 +417,6 @@ export const ARXIV_SEED_OPTIONS = {
       key,
       transform: categories => categories[key] ?? { papers: [] },
       declareRecords: data => data.papers.length,
-      metaKey: resolveSeedMetaKey(key),
       skipWhenEmpty: true,
       allowMissingOnSkip: true,
     };
