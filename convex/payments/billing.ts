@@ -4510,6 +4510,19 @@ function listPlanChangePayments(
 }
 
 /**
+ * True when a listed payment can be this change's charge. Dodo names that
+ * charge's payment_id in the changePlan reply when it has one; otherwise
+ * only a `plan_change` charge qualifies, so a renewal charged while the wait
+ * runs never answers for the change. A payment with no charge type is kept,
+ * as before Dodo listed one.
+ */
+function isThisPlanChangePayment(p: { payment_id?: unknown }, changePaymentId: string | null): boolean {
+  if (changePaymentId !== null) return p.payment_id === changePaymentId;
+  const chargeType = (p as { charge_type?: unknown }).charge_type;
+  return typeof chargeType !== "string" || chargeType === "plan_change";
+}
+
+/**
  * Waits, until `deadline`, for Dodo to settle a change it accepted: the
  * subscription on the target product or a succeeded charge means it applied; a
  * declined charge means the old plan stays. A read that fails is retried on the
@@ -4527,6 +4540,7 @@ async function awaitPlanChangeOutcome(
   toProductId: string,
   since: string,
   priorPaymentIds: ReadonlySet<string> | null,
+  changePaymentId: string | null,
   deadline: number,
 ): Promise<PlanChangeOutcome> {
   for (;;) {
@@ -4541,7 +4555,8 @@ async function awaitPlanChangeOutcome(
     if (payments.status === "fulfilled") {
       // Payments listed before the send belong to earlier charges, whatever their status.
       const items = (payments.value?.items ?? []).filter((p) =>
-        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)));
+        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)) &&
+        isThisPlanChangePayment(p, changePaymentId));
       if (items.some((p) => p.status === "succeeded")) return "applied";
       const declined = priorPaymentIds !== null &&
         items.some((p) => DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")));
@@ -4763,6 +4778,7 @@ export async function runPlanChange(
   let changePlanSent = false;
   let paymentsSince = "";
   let priorPaymentIds: Set<string> | null = null;
+  let changePaymentId: string | null = null;
   try {
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
@@ -4824,7 +4840,10 @@ export async function runPlanChange(
       );
     }
     changePlanSent = true;
-    await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params);
+    // The installed SDK types this reply as void; the API returns the change's payment_id.
+    const changed = (await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params)) as unknown as
+      { payment_id?: unknown } | undefined;
+    if (typeof changed?.payment_id === "string" && changed.payment_id) changePaymentId = changed.payment_id;
   } catch (err) {
     // The claim stays on success so a repeat within the TTL cannot re-charge.
     // It is released only when the change definitely did not happen: the call
@@ -4866,6 +4885,7 @@ export async function runPlanChange(
     candidate.toProductId,
     paymentsSince,
     priorPaymentIds,
+    changePaymentId,
     confirmDeadline,
   );
   if (outcome === "payment_failed") {
