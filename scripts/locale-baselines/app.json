@@ -4709,6 +4709,8 @@
   "settings.account.switchYearly.done": "Done",
   "settings.account.switchYearly.entryLabel": "Switch to yearly",
   "settings.account.switchYearly.failedBody": "We could not confirm the switch. Check your plan in the billing portal before you try again, or email support@worldmonitor.app.",
+  "settings.account.switchYearly.paymentFailedTitle": "Card declined",
+  "settings.account.switchYearly.paymentFailedBody": "Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.",
   "settings.account.switchYearly.failedTitle": "Switch not confirmed",
   "settings.account.switchYearly.offerLine": "Black Friday: {{perMonth}} a month instead of {{monthly}}, billed yearly. That is {{percent}}% less than paying monthly for your first year. Renews at {{renewal}} a year. Cancel anytime.",
   "settings.account.switchYearly.offerNotApplied": "The offer is not available for this switch. Here is the price without it.",

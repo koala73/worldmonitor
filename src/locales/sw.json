@@ -6168,6 +6168,8 @@
         "openPortal": "Fungua lango la malipo",
         "failedTitle": "Mabadiliko hayajathibitishwa",
         "failedBody": "Hatukuweza kuthibitisha mabadiliko. Angalia mpango wako kwenye lango la malipo kabla ya kujaribu tena, au tuma barua pepe kwa support@worldmonitor.app.",
+        "paymentFailedTitle": "Kadi imekataliwa",
+        "paymentFailedBody": "Kadi yako imekataliwa, kwa hivyo mpango wako haujabadilika. Sasisha njia yako ya malipo kwenye lango la malipo, kisha jaribu tena.",
         "accountChangedTitle": "Akaunti imebadilika",
         "accountChangedBody": "Ulibadilisha akaunti baada ya makadirio haya. Anza mabadiliko upya kutoka kwenye akaunti unayotaka kuihamishia Pro Yearly.",
         "unavailable": "Hatukuweza kukokotoa bei ya mabadiliko kwa sasa. Jaribu tena baada ya dakika chache, au tuma barua pepe kwa support@worldmonitor.app."

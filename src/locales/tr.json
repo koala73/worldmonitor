@@ -6168,6 +6168,8 @@
         "openPortal": "Faturalama portalını aç",
         "failedTitle": "Geçiş Onaylanmadı",
         "failedBody": "Geçişi onaylayamadık. Tekrar denemeden önce planınızı faturalama portalında kontrol edin veya support@worldmonitor.app adresine e-posta gönderin.",
+        "paymentFailedTitle": "Kart reddedildi",
+        "paymentFailedBody": "Kartınız reddedildi, bu yüzden planınız değişmedi. Faturalama portalında ödeme yönteminizi güncelleyin, ardından tekrar deneyin.",
         "accountChangedTitle": "Hesap Değişti",
         "accountChangedBody": "Bu fiyat teklifinden sonra hesap değiştirdiniz. Geçişi, Pro Yıllık'a geçirmek istediğiniz hesaptan yeniden başlatın.",
         "unavailable": "Geçişin fiyatını şu anda hesaplayamadık. Birkaç dakika sonra tekrar deneyin veya support@worldmonitor.app adresine e-posta gönderin."

@@ -6212,6 +6212,8 @@
         "openPortal": "Ouvrir le portail de facturation",
         "failedTitle": "Changement non confirmé",
         "failedBody": "Nous n'avons pas pu confirmer le changement. Vérifiez votre plan dans le portail de facturation avant de réessayer, ou écrivez à support@worldmonitor.app.",
+        "paymentFailedTitle": "Carte refusée",
+        "paymentFailedBody": "Votre carte a été refusée, votre plan n'a donc pas changé. Mettez à jour votre moyen de paiement dans le portail de facturation, puis réessayez.",
         "accountChangedTitle": "Compte modifié",
         "accountChangedBody": "Vous avez changé de compte après ce devis. Recommencez le changement depuis le compte que vous souhaitez faire passer à Pro Annuel.",
         "unavailable": "Nous ne pouvons pas calculer le tarif du changement pour le moment. Réessayez dans quelques minutes, ou écrivez à support@worldmonitor.app."

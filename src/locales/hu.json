@@ -6168,6 +6168,8 @@
         "openPortal": "Számlázási portál megnyitása",
         "failedTitle": "A váltás nincs megerősítve",
         "failedBody": "Nem tudtuk megerősíteni a váltást. Mielőtt újra próbálkozna, ellenőrizze csomagját a számlázási portálon, vagy írjon a support@worldmonitor.app címre.",
+        "paymentFailedTitle": "Kártya elutasítva",
+        "paymentFailedBody": "A kártyáját elutasították, így a csomagja nem változott. Frissítse fizetési módját a számlázási portálon, majd próbálja újra.",
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
         "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."

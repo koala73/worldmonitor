@@ -383,4 +383,94 @@ describe('/pro Pro Yearly switch flow', () => {
       }),
     );
   });
+
+  it('shows the declined-card dialog and skips Sentry on PLAN_CHANGE_PAYMENT_FAILED for both Pro Yearly and Pro Business', async () => {
+    let portal = 0;
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } },
+    ];
+    await runProAnnualSwitchFlow({ ...options(), openPortal: () => { portal += 1; } });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Card declined'));
+    expect(dialog().body).toBe(
+      'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.',
+    );
+    expect(document.getElementById('wm-pro-business-upgrade-dialog-confirm')?.textContent).toBe('Open billing portal');
+    dialog().confirm();
+    expect(portal).toBe(1);
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    portal = 0;
+    replies = [
+      {
+        status: 200,
+        body: { ...LIST_QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', chargeAmount: 667, renewalAmount: 4999 },
+      },
+      { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly', openPortal: () => { portal += 1; } });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Card declined'));
+    expect(dialog().body).toBe(
+      'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.',
+    );
+    dialog().confirm();
+    expect(portal).toBe(1);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('skips Sentry for user-outcome codes on preview/confirm but still reports DODO_PLAN_CHANGE_ERROR on confirm', async () => {
+    replies = [{ status: 409, body: { error: 'NO_UPGRADEABLE_PRO' } }];
+    await runProAnnualSwitchFlow(options());
+    expect(fellBack).toBe(true);
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    fellBack = false;
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Switch not confirmed'));
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Yearly switch failed',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
+
+    captureMessage.mockReset();
+    replies = [
+      {
+        status: 200,
+        body: { ...LIST_QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', chargeAmount: 667, renewalAmount: 4999 },
+      },
+      { status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Upgrade not confirmed'));
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    replies = [
+      {
+        status: 200,
+        body: { ...LIST_QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', chargeAmount: 667, renewalAmount: 4999 },
+      },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Upgrade not confirmed'));
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Business upgrade failed',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
+  });
 });

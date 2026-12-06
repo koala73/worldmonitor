@@ -6256,6 +6256,8 @@
         "openPortal": "Otevřít portál fakturace",
         "failedTitle": "Přechod nebyl potvrzen",
         "failedBody": "Přechod se nám nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte svůj plán na portálu fakturace, nebo napište na support@worldmonitor.app.",
+        "paymentFailedTitle": "Karta byla zamítnuta",
+        "paymentFailedBody": "Vaše karta byla zamítnuta, takže se váš plán nezměnil. Aktualizujte platební metodu na portálu fakturace a zkuste to znovu.",
         "accountChangedTitle": "Účet se změnil",
         "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
         "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."

@@ -6168,6 +6168,8 @@
         "openPortal": "Factureringsportal openen",
         "failedTitle": "Overstap niet bevestigd",
         "failedBody": "We konden de overstap niet bevestigen. Controleer uw plan in de factureringsportal voordat u het opnieuw probeert, of e-mail support@worldmonitor.app.",
+        "paymentFailedTitle": "Kaart geweigerd",
+        "paymentFailedBody": "Uw kaart is geweigerd, dus uw plan is niet gewijzigd. Werk uw betaalmethode bij in de factureringsportal en probeer het opnieuw.",
         "accountChangedTitle": "Account gewijzigd",
         "accountChangedBody": "U bent na deze offerte van account gewisseld. Start de overstap opnieuw vanuit het account dat u naar Pro Jaarlijks wilt overzetten.",
         "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app."

@@ -132,6 +132,54 @@ describe('runProBusinessUpgradeFlow', () => {
     h.dialogs[1]!.onDismiss();
     assert.equal(dismissed, 2, 'closing the result dialog returns focus too');
   });
+
+  it('tells the user their card was declined and offers the billing portal without reporting to Sentry', async () => {
+    let portal = 0;
+    const reported: string[] = [];
+    const h = harness({
+      openPortal: () => { portal += 1; },
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async (confirm) => {
+        if (confirm) throw Object.assign(new Error('declined'), { data: { kind: 'PLAN_CHANGE_PAYMENT_FAILED' } });
+        return PREVIEW;
+      },
+    });
+    await runProBusinessUpgradeFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Card declined');
+    assert.equal(
+      h.dialogs[1]?.body,
+      'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.',
+    );
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(portal, 1);
+    assert.deepEqual(reported, []);
+  });
+
+  it('skips reportError for expected user outcomes but still reports DODO_PLAN_CHANGE_ERROR', async () => {
+    const reported: string[] = [];
+    const expected = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async () => { throw Object.assign(new Error('no pro'), { data: { kind: 'NO_UPGRADEABLE_PRO' } }); },
+    });
+    await runProBusinessUpgradeFlow(expected.options);
+    assert.equal(expected.fellBack(), true);
+    assert.deepEqual(reported, []);
+
+    const realFailure = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async (confirm) => {
+        if (confirm) throw Object.assign(new Error('dodo'), { data: { kind: 'DODO_PLAN_CHANGE_ERROR' } });
+        return PREVIEW;
+      },
+    });
+    await runProBusinessUpgradeFlow(realFailure.options);
+    realFailure.dialogs[0]!.onConfirm();
+    await settle();
+    assert.deepEqual(reported, ['applyProBusinessUpgrade']);
+  });
 });
 
 const SWITCH_QUOTE = {
@@ -484,5 +532,54 @@ describe('runProAnnualSwitchFlow', () => {
     assert.equal(up.fellBack(), true);
     assert.equal(up.dialogs.length, 0);
     assert.equal(reported, 0);
+  });
+
+  it('tells the user their card was declined and offers the billing portal without reporting to Sentry', async () => {
+    let portal = 0;
+    const reported: string[] = [];
+    const h = switchHarness(
+      async (call) => {
+        if (call.confirm) throw refusal('PLAN_CHANGE_PAYMENT_FAILED');
+        return SWITCH_QUOTE;
+      },
+      {
+        openPortal: () => { portal += 1; },
+        reportError: (action) => { reported.push(action); },
+      },
+    );
+    await runProAnnualSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Card declined');
+    assert.equal(
+      h.dialogs[1]?.body,
+      'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.',
+    );
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(portal, 1);
+    assert.deepEqual(reported, []);
+  });
+
+  it('skips reportError for expected user outcomes but still reports DODO_PLAN_CHANGE_ERROR', async () => {
+    const reported: string[] = [];
+    const noPro = switchHarness(async () => { throw refusal('NO_UPGRADEABLE_PRO'); }, {
+      reportError: (action) => { reported.push(action); },
+    });
+    await runProAnnualSwitchFlow(noPro.options);
+    assert.equal(noPro.fellBack(), true);
+    assert.deepEqual(reported, []);
+
+    const dodo = switchHarness(
+      async (call) => {
+        if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+        return SWITCH_QUOTE;
+      },
+      { reportError: (action) => { reported.push(action); } },
+    );
+    await runProAnnualSwitchFlow(dodo.options);
+    dodo.dialogs[0]!.onConfirm();
+    await settle();
+    assert.deepEqual(reported, ['applyProAnnualSwitch']);
   });
 });

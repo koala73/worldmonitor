@@ -83,6 +83,11 @@ export const UPGRADE_CANCEL_SCHEDULED_BODY =
 export const UPGRADE_FAILED_BODY =
   'We could not confirm the upgrade. Check your plan in the billing portal before you try again, or email support@worldmonitor.app.';
 
+// Shown after a typed PLAN_CHANGE_PAYMENT_FAILED: Dodo declined the charge and kept the old plan.
+export const UPGRADE_PAYMENT_FAILED_TITLE = 'Card declined';
+export const UPGRADE_PAYMENT_FAILED_BODY =
+  'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.';
+
 export const UPGRADE_ACCOUNT_CHANGED_BODY =
   'You switched accounts after this quote. Start the upgrade again from the account you want to upgrade.';
 
@@ -119,6 +124,9 @@ export function switchCopy(t: SwitchTranslate) {
     failedTitle: k('failedTitle'),
     // A lost response can follow an accepted change, so this never promises "no charge".
     failedBody: k('failedBody'),
+    // Shown after a typed PLAN_CHANGE_PAYMENT_FAILED: the card was declined and the old plan stayed.
+    paymentFailedTitle: k('paymentFailedTitle'),
+    paymentFailedBody: k('paymentFailedBody'),
     accountChangedTitle: k('accountChangedTitle'),
     accountChangedBody: k('accountChangedBody'),
     // Shown above the fresh quote after a typed PROMO_ENDED / PROMO_CODE_REJECTED:
