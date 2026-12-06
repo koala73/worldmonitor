@@ -1021,6 +1021,7 @@ export class DeckGLMap {
   private radarIdlePending = false;
   private readonly startupTime = Date.now();
   private basemapSwitchSeq = 0;
+  private cachedPlaceLabelBeforeId: string | undefined;
   private lastCableHighlightSignature = '';
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
@@ -2394,9 +2395,11 @@ export class DeckGLMap {
       layers.push(this.createGpsJammingLayer());
     }
 
+    const placeLabelBeforeId = this.getPlaceLabelBeforeId();
+
     // Strategic ports layer (shown with AIS)
     if (mapLayers.ais) {
-      layers.push(this.createPortsLayer());
+      layers.push(this.createPortsLayer(placeLabelBeforeId));
     }
 
     // Cable advisories layer (shown with cables)
@@ -2472,7 +2475,7 @@ export class DeckGLMap {
 
     // Strategic waterways layer
     if (mapLayers.waterways) {
-      layers.push(this.createWaterwaysLayer());
+      layers.push(this.createWaterwaysLayer(placeLabelBeforeId));
     }
 
     // Economic centers layer — hidden at low zoom
@@ -2507,7 +2510,7 @@ export class DeckGLMap {
       layers.push(this.createProcessingPlantsLayer());
     }
     if (mapLayers.commodityPorts) {
-      layers.push(this.createCommodityPortsLayer());
+      layers.push(this.createCommodityPortsLayer(placeLabelBeforeId));
     }
 
     // APT Groups layer — loaded lazily when cyberThreats layer is enabled
@@ -2545,9 +2548,9 @@ export class DeckGLMap {
 
     // Trade routes layer
     if (mapLayers.tradeRoutes) {
-      layers.push(this.createTradeRoutesLayer());
-      layers.push(this.createTradeRouteTripsLayer());
-      layers.push(this.createTradeChokepointsLayer());
+      layers.push(this.createTradeRoutesLayer(placeLabelBeforeId));
+      layers.push(this.createTradeRouteTripsLayer(placeLabelBeforeId));
+      layers.push(this.createTradeChokepointsLayer(placeLabelBeforeId));
       const hlLane = this.createHighlightedLaneLayer();
       if (hlLane) layers.push(hlLane);
       const hlMarkers = this.createHighlightedChokepointMarkers();
@@ -3537,11 +3540,16 @@ export class DeckGLMap {
   }
 
   private getPlaceLabelBeforeId(): string | undefined {
-    return findFirstPlaceLabelLayerId(this.maplibreMap);
+    const map = this.maplibreMap;
+    if (!map) return undefined;
+    if (this.cachedPlaceLabelBeforeId && map.getLayer(this.cachedPlaceLabelBeforeId)) {
+      return this.cachedPlaceLabelBeforeId;
+    }
+    this.cachedPlaceLabelBeforeId = findFirstPlaceLabelLayerId(map);
+    return this.cachedPlaceLabelBeforeId;
   }
 
-  private createPortsLayer(): ScatterplotLayer {
-    const beforeId = this.getPlaceLabelBeforeId();
+  private createPortsLayer(beforeId?: string): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'ports-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -4495,8 +4503,7 @@ export class DeckGLMap {
     });
   }
 
-  private createWaterwaysLayer(): ScatterplotLayer {
-    const beforeId = this.getPlaceLabelBeforeId();
+  private createWaterwaysLayer(beforeId?: string): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'waterways-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -4678,8 +4685,7 @@ export class DeckGLMap {
     });
   }
 
-  private createCommodityPortsLayer(): ScatterplotLayer {
-    const beforeId = this.getPlaceLabelBeforeId();
+  private createCommodityPortsLayer(beforeId?: string): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'commodity-ports-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -7462,7 +7468,7 @@ export class DeckGLMap {
     };
   }
 
-  private createTradeRoutesLayer(): ArcLayer<TradeRouteSegment> {
+  private createTradeRoutesLayer(beforeId?: string): ArcLayer<TradeRouteSegment> {
     const { active, disrupted, highRisk, scenario } = this.tradeRoutePalette();
     const colorFor = (status: string): [number, number, number, number] =>
       status === 'disrupted' ? disrupted : status === 'high_risk' ? highRisk : active;
@@ -7499,7 +7505,6 @@ export class DeckGLMap {
       return base;
     };
 
-    const beforeId = this.getPlaceLabelBeforeId();
     return new ArcLayer<TradeRouteSegment>({
       id: 'trade-routes-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -7594,12 +7599,11 @@ export class DeckGLMap {
     this.tradeTrips = trips;
   }
 
-  private createTradeRouteTripsLayer(): ScatterplotLayer<TripData> | null {
+  private createTradeRouteTripsLayer(beforeId?: string): ScatterplotLayer<TripData> | null {
     if (this.prefersReducedTradeMotion()) return null;
 
     if (this.tradeTrips.length === 0) this.buildTradeTrips();
 
-    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer<TripData>({
       id: 'trade-route-trips-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -7656,7 +7660,7 @@ export class DeckGLMap {
     this.tradeAnimationFrameCount = 0;
   }
 
-  private createTradeChokepointsLayer(): ScatterplotLayer {
+  private createTradeChokepointsLayer(beforeId?: string): ScatterplotLayer {
     const routeWaypointIds = new Set<string>();
     for (const seg of this.tradeRouteSegments) {
       const waypoints = ROUTE_WAYPOINTS_MAP.get(seg.routeId);
@@ -7665,7 +7669,6 @@ export class DeckGLMap {
     const chokepoints = STRATEGIC_WATERWAYS.filter(w => routeWaypointIds.has(w.id));
     const isLight = getCurrentTheme() === 'light';
 
-    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer({
       id: 'trade-chokepoints-layer',
       ...(beforeId ? { beforeId } : {}),
@@ -9527,6 +9530,7 @@ export class DeckGLMap {
     if (this.maplibreMap !== map || seq !== this.basemapSwitchSeq) return;
     if (this.countryPulseRaf) { cancelAnimationFrame(this.countryPulseRaf); this.countryPulseRaf = null; }
     this.countryGeoJsonLoaded = false;
+    this.cachedPlaceLabelBeforeId = undefined;
     map.setStyle(style, { diff: false });
     map.once('style.load', () => {
       localizeMapLabels(this.maplibreMap);
@@ -9591,6 +9595,7 @@ export class DeckGLMap {
     console.warn(`[DeckGLMap] Basemap tiles failed, falling back to OpenFreeMap: ${fallback}`);
     if (this.countryPulseRaf) { cancelAnimationFrame(this.countryPulseRaf); this.countryPulseRaf = null; }
     this.countryGeoJsonLoaded = false;
+    this.cachedPlaceLabelBeforeId = undefined;
     this.maplibreMap.setStyle(fallback, { diff: false });
     this.maplibreMap.once('style.load', () => {
       localizeMapLabels(this.maplibreMap);
