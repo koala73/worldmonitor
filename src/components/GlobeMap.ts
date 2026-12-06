@@ -611,7 +611,7 @@ export class GlobeMap {
   // Bumped by every reservoir reveal, marker click and drag start, so a delayed reveal from a
   // panel row cannot replace a popup the user opened after it.
   private reservoirRevealSeq = 0;
-  private weatherAlerts: WeatherAlert[] = [];
+  private weatherAlerts: Array<{ alert: WeatherAlert; _time: number | null }> = [];
   private naturalMarkers: NaturalMarker[] = [];
   private iranMarkers: IranMarker[] = [];
   private outageMarkers: OutageMarker[] = [];
@@ -2821,9 +2821,9 @@ export class GlobeMap {
 
   /** One marker per point, so alerts sharing a centroid are not stacked out of reach (#11871). */
   private weatherMarkersInRange(cutoff: number | null): WeatherMarker[] {
-    const alerts = cutoff == null
-      ? this.weatherAlerts
-      : this.weatherAlerts.filter(a => (parseTimestamp(a.onset) ?? Infinity) >= cutoff);
+    const alerts = this.weatherAlerts
+      .filter(a => cutoff == null || a._time == null || a._time >= cutoff)
+      .map(a => a.alert);
     return groupWeatherAlertsByPoint(alerts).map(group => ({
       _kind: 'weather' as const,
       _lat: group[0]!.centroid![1], // centroid is [lon, lat]
@@ -3396,7 +3396,7 @@ export class GlobeMap {
   }
 
   public setWeatherAlerts(alerts: WeatherAlert[]): void {
-    this.weatherAlerts = alerts ?? [];
+    this.weatherAlerts = (alerts ?? []).map(a => ({ alert: a, _time: parseTimestamp(a.onset) }));
     this.flushMarkers();
   }
 

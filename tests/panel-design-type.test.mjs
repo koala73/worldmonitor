@@ -223,7 +223,7 @@ const LITERAL_WEIGHT = {
   'src/styles/orbital-satellite-sites.css': 1,
   'src/styles/panels.css': 1, // .map-bottom-grid::after, the map's overlay caption
   'src/styles/reservoir-levels.css': 1, // the reservoir map popup
-  'src/components/GlobeMap.ts': 50,
+  'src/components/GlobeMap.ts': 49,
   'src/components/DeckGLMap.ts': 8,
   'src/components/MapPopup.ts': 7,
   'src/components/SignupLifecycleOverlay.ts': 6,
