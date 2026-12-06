@@ -1754,7 +1754,11 @@ const SEED_META = {
   },
   telegramFeed:     { key: 'seed-meta:intelligence:telegram-feed:v1', maxStaleMin: 10 }, // 60s poll interval; 10min grace catches poll failures before they go stale in the panel
   xFeed:            { key: 'seed-meta:intelligence:x-feed:v1', maxStaleMin: 45 }, // Fixed 15min List slots; 45min = 3 missed slots. Freshness advances only after an accepted page is published.
-  digestNotifications: { key: 'seed-meta:digest:last-run',          maxStaleMin: 90 }, // Railway digest-notifications cron runs every 30min; 90 = 3x cadence and detects a dead cron before daily digests are missed.
+  // The digest-notifications cron is scheduled every 30 min, but runs take
+  // 20-30 min, so heartbeats land about hourly. 120 = 2x that, so one run a
+  // deploy stops before its send-phase heartbeat does not alarm (#11970),
+  // while a dead cron still alarms long before a daily digest is missed.
+  digestNotifications: { key: 'seed-meta:digest:last-run',          maxStaleMin: 120 },
   readoutDigest: {
     key: 'seed-meta:readout:digest',
     maxStaleMin: 26 * 60, // Daily 02:00 UTC (06:00 GST) digest + 03:30 UTC watchdog; 26h catches a missed UTC day.
@@ -2814,10 +2818,11 @@ const SEED_META = {
     activationKey: 'seed-activated:news:cross-wording-health',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11426, activationKey: 'seed-activated:news:cross-wording-health' },
   },
-  // 17m loop; 51m = 3 missed cycles. Soft until the first healthy cycle.
+  // 17m loop; 64m = 3 missed cycles plus one ~13m cycle, because a relay
+  // restart starts the cycle over (#11970). Soft until the first healthy cycle.
   newsDigestWarmRelayHeartbeat: {
     key: 'relay:heartbeat:news-digest-warm',
-    maxStaleMin: 51,
+    maxStaleMin: 64,
     activationKey: 'seed-activated:news:digest-warm:v1',
     cutover: {
       mode: 'activation-marker',

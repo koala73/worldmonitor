@@ -208,10 +208,13 @@ test('a timeout in one user\'s send does not stop the digests of later users', a
   const { run, delivered, metadata, exits, warnings } = runDigest({ failingUsers: new Set(['first']) });
   await run();
   assert.deepEqual(delivered, ['second@example.com', 'third@example.com']);
-  assert.equal(metadata.length, 1);
-  assert.equal(metadata[0].status, 'error');
-  assert.equal(metadata[0].sentCount, 2);
-  assert.equal(metadata[0].errorReason, 'send_failed:1:sent:2');
+  // The send-phase heartbeat and the end-of-run one carry the same outcome.
+  assert.equal(metadata.length, 2);
+  for (const meta of metadata) {
+    assert.equal(meta.status, 'error');
+    assert.equal(meta.sentCount, 2);
+    assert.equal(meta.errorReason, 'send_failed:1:sent:2');
+  }
   assert.deepEqual(exits, [], 'a partial failure keeps the run green; the failed user is retried while still due');
   assert.ok(warnings.some((line) => line.includes('send failed user=first') && line.includes('TimeoutError')));
 });
@@ -220,9 +223,11 @@ test('a tick where every send fails still exits non-zero', async () => {
   const { run, delivered, metadata, exits } = runDigest({ failingUsers: new Set(['first', 'second', 'third']) });
   await run();
   assert.deepEqual(delivered, []);
-  assert.equal(metadata.length, 1);
-  assert.equal(metadata[0].status, 'error');
-  assert.equal(metadata[0].errorReason, 'send_failed:3:sent:0');
+  assert.equal(metadata.length, 2);
+  for (const meta of metadata) {
+    assert.equal(meta.status, 'error');
+    assert.equal(meta.errorReason, 'send_failed:3:sent:0');
+  }
   assert.deepEqual(exits, [1]);
 });
 
@@ -230,10 +235,24 @@ test('a clean tick records a healthy run', async () => {
   const { run, delivered, metadata, exits } = runDigest({ failingUsers: new Set() });
   await run();
   assert.equal(delivered.length, 3);
-  assert.equal(metadata.length, 1);
-  assert.equal(metadata[0].status, undefined);
-  assert.equal(metadata[0].sentCount, 3);
+  assert.equal(metadata.length, 2);
+  for (const meta of metadata) {
+    assert.equal(meta.status, undefined);
+    assert.equal(meta.sentCount, 3);
+  }
   assert.deepEqual(exits, []);
+});
+
+// A deploy stopped the container during the default-brief pass of a run that
+// had already sent its digests. The heartbeat was written only at the end of
+// the run, so none landed, and the next lost one crossed health's 90-minute
+// budget (#11970, WORLDMONITOR-1FD).
+test('the heartbeat lands after the sends, before the default-brief pass', async () => {
+  const { run, metadata, lifecycle } = runDigest({ failingUsers: new Set(), briefOnlyUserIds: ['brief_only'] });
+  await run();
+  assert.deepEqual(Array.from(lifecycle), ['compose', 'deliver', 'deliver', 'deliver', 'metadata', 'compose:bounded', 'metadata']);
+  assert.equal(metadata[0].sentCount, 3);
+  assert.equal(metadata[0].status, undefined);
 });
 
 // Digest bodies carry only the date, so the morning and evening sends of a

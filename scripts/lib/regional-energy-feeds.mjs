@@ -577,17 +577,30 @@ export function emsJson(body) {
   try { return JSON.parse(stripped); } catch { throw new Error('Invalid EMS response'); }
 }
 
+// One hourly row of EMS's consolidated day: S01, S02, ... in order (23 to 25 on a DST change day).
+const isEmsHourRow = row => {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return false;
+  const keys = Object.keys(row);
+  return keys.length >= 23 && keys.length <= 25 && keys.every((key, i) => key === `S${pad2(i + 1)}`);
+};
+
 // Today's operational hourly values ("Тренутна потрошња"): hour N of the day,
 // stamped with its local start time.
 export function parseEmsLive(payload, day) {
   if (payload === null) return [];
   if (!Array.isArray(payload) || payload.length > 25) throw new Error('Invalid EMS live load');
+  // For a day EMS no longer treats as today it answers [S01..S24 values, signed
+  // row], as its own page does for past days. The values are the realised row
+  // the dload endpoint publishes, so there are no live hours to read.
+  if (payload.length === 2 && payload.every(isEmsHourRow)) return [];
   const compact = validDay(day).replaceAll('-', '');
   let previous = -1;
   const points = [];
   payload.forEach((row, i) => {
     const time = typeof row?.time === 'string' ? row.time.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):00:00$/) : null;
-    if (row?.DATUMVREME !== `${compact}_${pad2(i + 1)}` || time?.[1] !== day || Number(time[2]) > 23 || Number(time[2]) < previous) throw new Error('Changed EMS live load row');
+    if (row?.DATUMVREME !== `${compact}_${pad2(i + 1)}` || time?.[1] !== day || Number(time[2]) > 23 || Number(time[2]) < previous) {
+      throw new Error(`Changed EMS live load row: ${JSON.stringify(row)?.slice(0, 200)}`);
+    }
     previous = Number(time[2]);
     const start = wallClockUtc(day, previous * 60);
     if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
