@@ -91,7 +91,11 @@ export function outletNameOf(item: NewsItem): string {
 export function outletGroupFor(outlet: string): OutletGroupId {
   const sourceType = getSourceType(outlet);
   if (sourceType === 'gov') return 'official';
-  if (isStateAffiliatedSource(outlet) || getSourcePropagandaRisk(outlet).risk === 'high') return 'state';
+  const risk = getSourcePropagandaRisk(outlet);
+  if (risk.risk === 'high') return 'state';
+  // A state-funded broadcaster with an editorial independence charter (CBC,
+  // DW, France 24) reads with BBC and NPR, not with TASS.
+  if (isStateAffiliatedSource(outlet) && !risk.editoriallyIndependent) return 'state';
   return GROUP_BY_SOURCE_TYPE[sourceType];
 }
 

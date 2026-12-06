@@ -33,7 +33,7 @@ const strikeStory = cluster('strike', [
 ]);
 
 const tradeStory = cluster('trade', [
-  item('Al Jazeera', 'Qatar hosts Gulf trade talks on shipping tariffs'),
+  item('Kuwait News Agency', 'Kuwait joins Gulf trade talks on shipping tariffs'),
   item('Reuters', 'Gulf states open trade talks on shipping tariffs in Doha'),
   item('White House', 'Statement on Gulf shipping tariff talks'),
 ], '2026-11-29T11:00:00Z');
@@ -54,13 +54,19 @@ describe('media perspective story view', () => {
 
   it('groups outlets by state affiliation first, then by outlet type', () => {
     assert.equal(outletGroupFor('TASS'), 'state');
-    assert.equal(outletGroupFor('Al Jazeera'), 'state');
+    assert.equal(outletGroupFor('Bernama'), 'state', 'a state-owned newsroom with no independence charter stays state-affiliated');
     assert.equal(outletGroupFor('Reuters'), 'wire');
     assert.equal(outletGroupFor('State Dept'), 'official', 'a government source is the state itself, not a state-affiliated outlet');
     assert.deepEqual(
       strike.covered.map((coverage) => [coverage.group.id, coverage.outlets]),
       [['state', ['TASS']], ['wire', ['Reuters', 'AP News']], ['mainstream', ['BBC World']]],
     );
+  });
+
+  it('groups state-funded broadcasters with an independence charter with other public broadcasters, not with state media', () => {
+    for (const outlet of ['CBC News', 'Radio-Canada', 'DW News', 'France 24', 'RFI', 'Al Jazeera', 'BBC World', 'NPR News']) {
+      assert.equal(outletGroupFor(outlet), 'mainstream', outlet);
+    }
   });
 
   it('lists groups that covered other current stories but not this one', () => {
