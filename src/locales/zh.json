@@ -5759,7 +5759,7 @@
       "change": "更换位置",
       "showUtc": "UTC",
       "showLocal": "本地时间",
-      "alert": "每次开放数据卫星过境上空前提醒，并在每幅新的无云影像出现时提醒。",
+      "alert": "在成像窗口和已确认变化时提醒。",
       "alertCta": "设置警报 · Pro",
       "height": {
         "collapsed": "面板已折叠。展开至半高",

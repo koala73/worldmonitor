@@ -183,12 +183,12 @@ describe('imagery evidence sheet', () => {
     expect(sheet().dataset.height).toBe('half');
   });
 
-  it('lays the sheet out image first: evidence, latest image, water card slot, timeline, events, capability, windows, site satellites, alert, sources', () => {
+  it('lays the sheet out image first and omits the Pro alert row off watched sites', () => {
     const { all, confirmedNew } = tiered();
     mounted(answered(all, { acquisitions: [acquisition(confirmedNew)] }));
     const order = [...sheet().querySelector('.ies-body')!.children].map((el) => (el as HTMLElement).dataset.section ?? (el as HTMLElement).dataset.slot);
-    expect(order).toEqual(['evidence', 'latest', 'water', 'timeline', 'events', 'capability', 'windows', 'satellites', 'alert', 'sources']);
-    expect(sectionOf('alert').querySelector('a')!.getAttribute('href')).toBe('/pro#pricing');
+    expect(order).toEqual(['evidence', 'latest', 'water', 'timeline', 'events', 'capability', 'windows', 'satellites', 'sources']);
+    expect(sheet().querySelector('[data-section="alert"]')).toBeNull();
   });
 
   it('keeps the water card slot when pass data is unavailable', () => {

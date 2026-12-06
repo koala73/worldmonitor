@@ -5799,7 +5799,7 @@
       "change": "Konumu değiştir",
       "showUtc": "UTC",
       "showLocal": "Yerel saat",
-      "alert": "Noktanın üzerinden her açık geçişten önce ve her yeni bulutsuz görüntüde uyarı al.",
+      "alert": "Görüntüleme pencereleri ve doğrulanan değişiklikler için uyarı al.",
       "alertCta": "Uyarı ayarla · Pro",
       "height": {
         "collapsed": "Panel daraltılmış. Yarı yüksekliğe genişlet",
