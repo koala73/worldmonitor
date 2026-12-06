@@ -2438,7 +2438,6 @@
   {
     "entry": "scripts/seed-media-framing.mjs",
     "deployMode": "nixpacks-root-scripts",
-    "lifecycle": "planned",
     "service": "seed-media-framing",
     "startCommand": "node seed-media-framing.mjs",
     "requiredEnv": [
