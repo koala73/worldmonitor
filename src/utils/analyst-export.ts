@@ -25,7 +25,7 @@ function escapeExportText(text: string): string {
     .replace(/\s+/g, ' ')
     .replace(/[\\`*_[\]<>|~@]/g, '\\$&')
     .replace(/\/(?=\/)/g, '/\\')
-    .replace(/([a-z0-9])\.(?=[a-z])/gi, '$1\\.')
+    .replace(/\.(?=\S)/g, '\\.')
     .replace(/&(?=#?\w+;)/g, '\\&');
 }
 

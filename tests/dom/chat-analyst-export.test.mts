@@ -108,6 +108,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       'Autolink <https://evil.example/auto>, bare https://evil.example/bare, www.evil.example and mail evil@evil.example.',
       'Bare domains evil.com, sub.evil.co.uk/path and mail evil@evil.com.',
       'Protocol-relative //1.2.3.4/ip, //localhost:8080/host and ///9.9.9.9/triple.',
+      'Dots before a digit or a non-ASCII label: www.0x0.рф/x and пример.рф/y.',
       'Split domains evil<span>.</span>com and evil<abbr>.</abbr>org and evil<b></b>.net.',
       'Adjacent code <code>a</code><code>&#96;\\!\\[adj\\]\\(https\\://evil.example/adjacent.png\\)</code> and <code>c&#96;</code><span><code>&#96;\\[adj\\]\\(https\\://evil.example/adjacent\\)</code></span>.',
       'Cited fact.[1] A stray ` tick then [tick](https://evil.example/tick).',
@@ -148,6 +149,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(rendered.textContent).toContain('the report');
     expect(rendered.textContent).toContain('https://evil.example/bare');
     expect(rendered.textContent).toContain('//1.2.3.4/ip, //localhost:8080/host and ///9.9.9.9/triple');
+    expect(rendered.textContent).toContain('www.0x0.рф/x and пример.рф/y');
     expect(rendered.textContent).toContain('a`** ![hdr](https://evil.example/hdr.png)');
     expect(rendered.textContent).toContain('Defs in my question');
     panel.destroy();
