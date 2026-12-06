@@ -228,7 +228,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     if (!url) throw new Error('Missing MEM daily price workbook');
     points = parseMemPriceRows(await readSheetRows(await read(url, 'bytes'), 'PUBLICACIÓN WEB', 'MEM'));
   }
-  if (id === 'evn') points = parseEvn(await read(discoverEvnPost(await read(feed.sourceUrl))));
+  if (id === 'evn') {
+    const postUrl = discoverEvnPost(await read(feed.sourceUrl));
+    // Keep dry-run stdout as JSON; log before the post fetch so failures retain discovery evidence.
+    console.error(`[evn] Discovered bulletin: ${postUrl}`);
+    points = parseEvn(await read(postUrl));
+  }
   if (id === 'korem') {
     const summary = await read(KOREM_FIXED_URLS.summary, 'json');
     const maxConsumption = await read(KOREM_FIXED_URLS.maxConsumption, 'json');
