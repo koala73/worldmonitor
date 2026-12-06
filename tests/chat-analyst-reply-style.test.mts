@@ -583,7 +583,8 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   });
 
   // As a system-prompt rule alone this left 17 of 88 answers describing the
-  // prompt. Beside the question, with the phrases named, it left 1 of 52.
+  // prompt. Beside the question, with the phrases named, it left 6 of 36
+  // (2026-12-06, counted with a regex widened to the model's substitutes).
   it('names the phrases to avoid beside the question, on every turn', () => {
     assert.match(VOICE_REMINDER, /Write about the world, not about the block above/);
     for (const phrase of ['"the context"', '"the data"', '"the available information"', '"matched articles"', 'name a heading']) {
@@ -593,7 +594,7 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
 
   // The block is a selection, and it is empty when a read fails, so a gap is
   // what is available right now. Told to say "there is no current reporting",
-  // 16 of 36 battery answers stated absence as a fact (2026-12-07).
+  // 17 of 36 battery answers stated absence as a fact (2026-12-06).
   it('words a gap as what is available right now, not as a fact about the world', () => {
     assert.match(VOICE_REMINDER, /say once that no current reporting on it is available right now/);
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
