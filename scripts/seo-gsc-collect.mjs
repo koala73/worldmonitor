@@ -1305,19 +1305,35 @@ export function computeMixAdjustedCtr(
   const clkKey = excludeLikelyAutomated ? 'humanClicks' : 'clicks';
   const refById = new Map(referenceBuckets.map((bucket) => [bucket.id, bucket]));
   const matched = [];
+  let allCurrImp = 0;
+  let allCurrClk = 0;
   for (const curr of currentBuckets) {
+    const currImp = curr[impKey] ?? 0;
+    const currClk = curr[clkKey] ?? 0;
+    if (currImp > 0) {
+      allCurrImp += currImp;
+      allCurrClk += currClk;
+    }
     const ref = refById.get(curr.id);
     if (!ref) continue;
-    const currImp = curr[impKey] ?? 0;
     const refImp = ref[impKey] ?? 0;
     if (currImp > 0 && refImp > 0) {
       matched.push({
         id: curr.id,
         currImp,
-        currClk: curr[clkKey] ?? 0,
+        currClk,
         refImp,
         refClk: ref[clkKey] ?? 0,
       });
+    }
+  }
+  let allRefImp = 0;
+  let allRefClk = 0;
+  for (const ref of referenceBuckets) {
+    const refImp = ref[impKey] ?? 0;
+    if (refImp > 0) {
+      allRefImp += refImp;
+      allRefClk += ref[clkKey] ?? 0;
     }
   }
   if (matched.length === 0) return null;
@@ -1325,10 +1341,12 @@ export function computeMixAdjustedCtr(
   const totalRefClk = matched.reduce((sum, entry) => sum + entry.refClk, 0);
   const totalCurrImp = matched.reduce((sum, entry) => sum + entry.currImp, 0);
   const totalCurrClk = matched.reduce((sum, entry) => sum + entry.currClk, 0);
-  if (totalRefImp <= 0 || totalCurrImp <= 0) return null;
+  if (totalRefImp <= 0 || totalCurrImp <= 0 || allRefImp <= 0 || allCurrImp <= 0) return null;
 
   const referenceCtr = totalRefClk / totalRefImp;
   const currentUnadjustedCtr = totalCurrClk / totalCurrImp;
+  const overallReferenceCtr = allRefClk / allRefImp;
+  const overallCurrentCtr = allCurrClk / allCurrImp;
   const mixAdjustedCtr = matched.reduce(
     (sum, entry) => sum + (entry.refImp / totalRefImp) * (entry.currClk / entry.currImp),
     0,
@@ -1336,8 +1354,16 @@ export function computeMixAdjustedCtr(
   return {
     referenceBasis: excludeLikelyAutomated ? 'excludingLikelyAutomated' : 'all',
     matchedBuckets: matched.length,
+    matchedCurrentImpressions: totalCurrImp,
+    totalCurrentImpressions: allCurrImp,
+    matchedCurrentImpressionShare: roundTo(totalCurrImp / allCurrImp, 4) || 0,
+    matchedReferenceImpressions: totalRefImp,
+    totalReferenceImpressions: allRefImp,
+    matchedReferenceImpressionShare: roundTo(totalRefImp / allRefImp, 4) || 0,
     referenceCtr: roundTo(referenceCtr, 4) || 0,
     currentUnadjustedCtr: roundTo(currentUnadjustedCtr, 4) || 0,
+    overallReferenceCtr: roundTo(overallReferenceCtr, 4) || 0,
+    overallCurrentCtr: roundTo(overallCurrentCtr, 4) || 0,
     mixAdjustedCtr: roundTo(mixAdjustedCtr, 4) || 0,
     withinBucketDelta: roundTo(mixAdjustedCtr - referenceCtr, 4) || 0,
     mixShiftDelta: roundTo(currentUnadjustedCtr - mixAdjustedCtr, 4) || 0,
@@ -2039,7 +2065,12 @@ function renderPositionBuckets(list, previousSnapshot) {
   const mix = prevPb?.buckets ? computeMixAdjustedCtr(pb.buckets, prevPb.buckets, { excludeLikelyAutomated: true }) : null;
   if (mix) {
     const prevDate = previousSnapshot.observedAt?.slice(0, 10) ?? 'previous';
-    lines.push(`Mix-adjusted human CTR vs \`${prevDate}\` (${mix.matchedBuckets} matched buckets): ${percent(mix.referenceCtr)} -> ${percent(mix.currentUnadjustedCtr)} unadjusted; **${percent(mix.mixAdjustedCtr)}** at \`${prevDate}\` position weights (within-bucket change ${formatSignedPp(mix.withinBucketDelta)}, position-mix shift ${formatSignedPp(mix.mixShiftDelta)}).`);
+    const fullCoverage = mix.matchedCurrentImpressionShare === 1 && mix.matchedReferenceImpressionShare === 1;
+    if (fullCoverage) {
+      lines.push(`Mix-adjusted human CTR vs \`${prevDate}\` (${mix.matchedBuckets} matched buckets): ${percent(mix.referenceCtr)} -> ${percent(mix.currentUnadjustedCtr)} unadjusted; **${percent(mix.mixAdjustedCtr)}** at \`${prevDate}\` position weights (within-bucket change ${formatSignedPp(mix.withinBucketDelta)}, position-mix shift ${formatSignedPp(mix.mixShiftDelta)}).`);
+    } else {
+      lines.push(`Mix-adjusted human CTR vs \`${prevDate}\` (${mix.matchedBuckets} matched buckets covering ${percent(mix.matchedCurrentImpressionShare)} of current / ${percent(mix.matchedReferenceImpressionShare)} of prior impressions): matched-only ${percent(mix.referenceCtr)} -> ${percent(mix.currentUnadjustedCtr)} unadjusted (overall ${percent(mix.overallReferenceCtr)} -> ${percent(mix.overallCurrentCtr)}); **${percent(mix.mixAdjustedCtr)}** matched-only at \`${prevDate}\` position weights (matched within-bucket ${formatSignedPp(mix.withinBucketDelta)}, matched mix shift ${formatSignedPp(mix.mixShiftDelta)}).`);
+    }
   }
   lines.push('');
   lines.push('| Position bucket | Queries | Impressions | Clicks | CTR | Human imp (excl. auto) | Human clicks | Human CTR | Avg pos |');

@@ -10,9 +10,9 @@ import {
   inferLandingPageFamily,
   normalizeContentAttribution,
   parseContentAttribution,
-  resolveLandingPageFamilyForEvent,
   withContentAttribution,
 } from '../shared/content-attribution.ts';
+import { resolveLandingPageFamilyForEvent } from '../shared/conversion-attribution.ts';
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();

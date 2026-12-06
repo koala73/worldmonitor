@@ -1429,6 +1429,19 @@ describe('non-brand position buckets and mix-adjusted CTR', () => {
     assert.equal(drop.mixAdjustedCtr, 0.03);
     assert.equal(drop.withinBucketDelta, -0.025);
     assert.equal(drop.mixShiftDelta, 0);
+
+    // Partial coverage: new Pos 20+ search traffic appears while Pos 1-3 is unchanged.
+    const withNewBucket = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+      { query: 'c', clicks: 5, impressions: 8000, position: 24.0, likelyAutomated: false },
+    ]);
+    const partial = computeMixAdjustedCtr(withNewBucket.buckets, reference.buckets);
+    assert.equal(partial.matchedBuckets, 2);
+    assert.equal(partial.matchedCurrentImpressionShare, 0.2);
+    assert.equal(partial.matchedReferenceImpressionShare, 1);
+    assert.equal(partial.overallReferenceCtr, 0.055);
+    assert.equal(partial.overallCurrentCtr, 0.0115);
   });
 
   it('renders mix-adjusted CTR comparison when previousSnapshot is supplied', async () => {
@@ -1437,5 +1450,13 @@ describe('non-brand position buckets and mix-adjusted CTR', () => {
     previous.observedAt = '2026-09-17T00:00:00Z';
     const md = renderGscMarkdown(snapshot, { previousSnapshot: previous });
     assert.match(md, /Mix-adjusted human CTR vs `2026-09-17` \(2 matched buckets\):/);
+
+    const partialPrevious = structuredClone(snapshot);
+    partialPrevious.observedAt = '2026-09-17T00:00:00Z';
+    partialPrevious.performance.nonBrandQueries.positionBuckets = buildPositionBuckets([
+      { query: 'q1', clicks: 13, impressions: 1150, position: 8.0, likelyAutomated: false },
+    ]);
+    const partialMd = renderGscMarkdown(snapshot, { previousSnapshot: partialPrevious });
+    assert.match(partialMd, /covering 99\.6% of current \/ 100\.0% of prior impressions\): matched-only/);
   });
 });

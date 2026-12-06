@@ -53,8 +53,8 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  withFunnelLandingPageFamily,
 } from '../../shared/content-attribution';
+import { withFunnelLandingPageFamily } from '../../shared/conversion-attribution';
 import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
 import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
