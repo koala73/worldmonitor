@@ -336,11 +336,24 @@ export class ChatAnalystPanel extends Panel {
     this.chipResizeObserver = null;
     if (typeof ResizeObserver !== 'undefined') {
       let lastWidth = -1;
+      const chipWidths = new WeakMap<Element, number>();
       this.chipResizeObserver = new ResizeObserver((entries) => {
-        const width = Math.round(entries[0]?.contentRect.width ?? 0);
-        if (width === lastWidth) return;
-        lastWidth = width;
-        for (const row of messages.querySelectorAll<HTMLElement>('.chat-source-chips:not(.is-expanded)')) this.fitSourceChips(row);
+        const rows = new Set<HTMLElement>();
+        for (const entry of entries) {
+          const width = Math.round(entry.contentRect.width);
+          if (entry.target === messages) {
+            if (width === lastWidth) continue;
+            lastWidth = width;
+            for (const row of messages.querySelectorAll<HTMLElement>('.chat-source-chips:not(.is-expanded)')) rows.add(row);
+          } else {
+            // A row's first chip changes width with the panel text size, while the list keeps its width.
+            if (width === 0 || chipWidths.get(entry.target) === width) continue;
+            chipWidths.set(entry.target, width);
+            const row = entry.target.closest<HTMLElement>('.chat-source-chips:not(.is-expanded)');
+            if (row) rows.add(row);
+          }
+        }
+        for (const row of rows) this.fitSourceChips(row);
       });
       this.chipResizeObserver.observe(messages);
     }
@@ -514,6 +527,11 @@ export class ChatAnalystPanel extends Panel {
     this.emptyStateEl = empty;
     this.hasConversation = false;
     replaceChildren(this.messagesEl, empty);
+    // The cleared answers' chips need no more watching.
+    if (this.chipResizeObserver) {
+      this.chipResizeObserver.disconnect();
+      this.chipResizeObserver.observe(this.messagesEl);
+    }
     this.updateToolbarActions();
   }
 
@@ -573,7 +591,9 @@ export class ChatAnalystPanel extends Panel {
       chipsRow.appendChild(h('span', { className: 'chat-source-chip', dataset: { source: src } }, sourceChipLabel(src)));
     }
     const more = h('button', { type: 'button', className: 'chat-source-chip chat-source-more', hidden: true }) as HTMLButtonElement;
+    const firstChip = chipsRow.querySelector<HTMLElement>('.chat-source-chip[data-source]');
     more.addEventListener('click', () => {
+      if (firstChip) this.chipResizeObserver?.unobserve(firstChip);
       chipsRow.classList.add('is-expanded');
       for (const chip of chipsRow.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]')) chip.hidden = false;
       more.remove();
@@ -582,6 +602,7 @@ export class ChatAnalystPanel extends Panel {
     // Insert chips row before the body element inside the bubble
     if (body) bubble.insertBefore(chipsRow, body);
     this.fitSourceChips(chipsRow);
+    if (firstChip) this.chipResizeObserver?.observe(firstChip);
   }
 
   /** One line of chips; the rest go behind a "+N" button that shows them (#12021). */

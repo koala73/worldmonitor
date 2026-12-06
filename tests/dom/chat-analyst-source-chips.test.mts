@@ -40,16 +40,17 @@ async function ask(meta: Record<string, unknown>): Promise<{ panel: ChatAnalystP
   return { panel, bubble: bubbles[bubbles.length - 1]! };
 }
 
-/** jsdom has no layout: give the chip row 300px and each chip a width. */
-function stubLayout(): void {
+/** jsdom has no layout: give the chip row 300px and each chip a width, changeable through the returned object. */
+function stubLayout(size = { chip: 80 }): { chip: number } {
   const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
     return this.classList.contains('chat-source-chips') ? 300 : 0;
   });
   const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const w = this.classList.contains('chat-source-more') ? 30 : this.classList.contains('chat-source-chip') ? 80 : 0;
+    const w = this.classList.contains('chat-source-more') ? 30 : this.classList.contains('chat-source-chip') ? size.chip : 0;
     return { width: w, height: 16, top: 0, left: 0, right: w, bottom: 16, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
   });
   onTestFinished(() => { width.mockRestore(); rect.mockRestore(); });
+  return size;
 }
 
 const visibleLabels = (bubble: HTMLElement) => Array.from(bubble.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]'))
@@ -84,6 +85,27 @@ describe('ChatAnalystPanel source chips (#12021)', () => {
     expect(visibleLabels(bubble)).toHaveLength(SOURCES.length);
     expect(bubble.querySelector('.chat-source-more')).toBeNull();
     expect(bubble.querySelector('.chat-source-chips')!.classList.contains('is-expanded')).toBe(true);
+    panel.destroy();
+  });
+
+  it('refits the row when the panel text size changes the chip widths', async () => {
+    let notify: ResizeObserverCallback = () => {};
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { notify = callback; }
+      observe(target: Element) { observed.push(target); }
+      unobserve() {}
+      disconnect() { observed.length = 0; }
+    });
+    const size = stubLayout();
+    const { panel, bubble } = await ask({ sources: SOURCES, degraded: false });
+    expect(visibleLabels(bubble)).toHaveLength(3);
+    const chip = observed.find((target) => target.classList.contains('chat-source-chip'));
+    expect(chip, 'a source chip is watched for text-size changes').toBeDefined();
+    // Smaller text: 40px chips, so five fit beside the "+N" chip in 300px.
+    size.chip = 40;
+    notify([{ target: chip!, contentRect: { width: 40 } } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+    expect(visibleLabels(bubble)).toHaveLength(SOURCES.length);
     panel.destroy();
   });
 

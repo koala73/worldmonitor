@@ -40,7 +40,8 @@ export function sourceChipLabel(id: string): string {
   return Object.prototype.hasOwnProperty.call(SOURCE_CHIP_LABELS, id) ? SOURCE_CHIP_LABELS[id]! : id;
 }
 
-const MAX_CREDITS = 4;
+/** The server lists at most two countries of eight sites, one scene credit each, then the orbit credit. */
+const MAX_CREDITS = 17;
 const MAX_CREDIT_CHARS = 160;
 
 /** The `meta.imageryCredits` lines, checked: short single-line strings, each once. */

@@ -362,10 +362,21 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
     assert.equal(formatSiteImagery(one('US', 'Joint Intelligence Training Center'), 'What does US intelligence say?', false), null, 'every own word must match');
     assert.match(formatSiteImagery(one('IL', 'Tel Aviv'), 'Strikes on Tel Aviv overnight', false)?.text ?? '', /- Tel Aviv:/);
     assert.equal(formatSiteImagery(one('IL', 'Dead Sea'), 'How many dead in Israel this week?', false), null);
+    assert.match(formatSiteImagery(one('IR', 'Natanz'), "What is Natanz's current status?", false)?.text ?? '', /- Natanz:/, 'a possessive still names the site');
     // Generic words may sit between a site's own words: "Cape of Good Hope" is "cape good hope".
     assert.match(formatSiteImagery(one('ZA', 'CAPE OF GOOD HOPE'), 'Any news from the Cape of Good Hope in South Africa?', false)?.text ?? '', /- CAPE OF GOOD HOPE:/);
     assert.equal(formatSiteImagery(one('ZA', 'CAPE OF GOOD HOPE'), 'Is there good hope for the cape economy?', false), null, 'own words out of order name no site');
     assert.match(formatSiteImagery(jp, 'Fukushima Daiichi water release', false)?.text ?? '', /- Fukushima Daiichi Nuclear Power Plant:/);
+  });
+
+  it('lists a named site with short words first when the country has more sites than the block holds', () => {
+    const sites = Array.from({ length: 10 }, (_, i) => ({
+      siteId: `s${i}`, name: i === 9 ? 'Ling Ao' : `Reactor Number ${i}`, nextPass: null,
+      latestImage: { itemId: 'S2', profileId: 'sentinel-2', datetime: `2026-11-${String(20 - i).padStart(2, '0')}T00:00:00Z`, credit: 'c' },
+    }));
+    const cn = { countryCode: 'CN', asOf: NOW, stale: false, siteCount: 10, sites };
+    const listed = formatSiteImagery(cn, 'When was Ling Ao last imaged?', true)?.sites.map((site) => site.name) ?? [];
+    assert.equal(listed[0], 'Ling Ao', JSON.stringify(listed));
   });
 
   it('tells the model to state an image date once and never to write the credit', async () => {

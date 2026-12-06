@@ -49,12 +49,13 @@ function siteLine(site: SiteImagery): string {
   return `- ${label(site.name)}: ${image}; ${pass}`;
 }
 
-/** Lowercase words with diacritics folded ("Ōi" reads as "oi"), apostrophes dropped. */
+/** Lowercase words with diacritics folded ("Ōi" reads as "oi"), possessives and apostrophes dropped. */
 function words(text: string): string[] {
   return text
     .normalize('NFKD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
+    .replace(/['’‘`]s\b/g, '')
     .replace(/['’‘`]/g, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
@@ -104,17 +105,18 @@ function ownWords(siteName: string, countryCode: string): string[] {
  * Civil War" are named by no country question, and "Dead" Sea or "Fuji" by no
  * ordinary sentence. Every word must match because site names carry ordinary words
  * ("Joint Intelligence Training Center") that a question uses for other things.
- * `loose` accepts any own word of five letters or more; it only orders a list.
+ * `loose` also accepts any own word of five letters or more; it only orders a list.
  */
 export function namesSite(siteName: string, countryCode: string, question: string, loose = false): boolean {
   const asked = words(question);
   const own = ownWords(siteName, countryCode);
   if (asked.length === 0 || own.length === 0) return false;
-  if (loose) return own.some((word) => word.length >= 5 && asked.includes(word));
-  if (own.length === 1 && own[0]!.length < 5) return false;
   // Generic words may sit between them: "Cape of Good Hope" is "cape good hope".
   const askedOwn = asked.filter((word) => !GENERIC_SITE_WORDS.has(word));
-  return ` ${askedOwn.join(' ')} `.includes(` ${own.join(' ')} `);
+  const strict = !(own.length === 1 && own[0]!.length < 5) && ` ${askedOwn.join(' ')} `.includes(` ${own.join(' ')} `);
+  // Loose still puts a strictly named site first ("Ling Ao" has no five-letter word).
+  if (loose) return strict || own.some((word) => word.length >= 5 && asked.includes(word));
+  return strict;
 }
 
 export interface SiteImageryBlock {

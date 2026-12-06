@@ -29,11 +29,17 @@ describe('analyst source chips (#12021)', () => {
 });
 
 describe('analyst imagery credits (#12020)', () => {
-  it('keeps short single-line strings, each once, at most four', () => {
+  it('keeps every credit the server can send, the orbit credit last', () => {
+    // Two countries of eight sites, one scene credit each, then the orbit credit.
+    const credits = [...Array.from({ length: 16 }, (_, i) => `Scene credit ${i}`), 'Orbit elements from CelesTrak'];
+    assert.deepEqual(parseImageryCredits(credits), credits);
+  });
+
+  it('keeps short single-line strings, each once, at most seventeen', () => {
     assert.deepEqual(parseImageryCredits(['Contains modified Copernicus Sentinel data 2026', 'Orbit elements from CelesTrak', 'Orbit elements from CelesTrak']),
       ['Contains modified Copernicus Sentinel data 2026', 'Orbit elements from CelesTrak']);
     assert.deepEqual(parseImageryCredits(['a\nb', 'x'.repeat(161), 7, null, '  ']), ['a b']);
-    assert.deepEqual(parseImageryCredits(['1', '2', '3', '4', '5']), ['1', '2', '3', '4']);
+    assert.deepEqual(parseImageryCredits(Array.from({ length: 20 }, (_, i) => String(i))), Array.from({ length: 17 }, (_, i) => String(i)));
     assert.deepEqual(parseImageryCredits('Copernicus'), []);
     assert.deepEqual(parseImageryCredits(undefined), []);
   });
