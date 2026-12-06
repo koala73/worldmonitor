@@ -42,7 +42,8 @@ import {
 } from '../../../_shared/cache-keys';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery } from './chat-analyst-site-imagery';
-import { hasGeoScope, matchPlaces, resolveGeoScope } from './chat-analyst-geo-scope';
+import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
   intelHistorySearch,
@@ -230,13 +231,77 @@ export function buildMarketImplications(data: unknown): string {
   return lines.length ? `AI Market Signals:\n${lines.join('\n')}` : '';
 }
 
-export function buildForecasts(data: unknown): string {
+// ── Forecasts and prediction markets: the rows a question's places concern ──
+//
+// #11952: both blocks are global and, on 2026-12-06, led with the Gulf story;
+// 5 of 9 first answers about Venezuela, Japan or the Philippines brought in
+// the Strait of Hormuz. A question that names places now keeps the rows that
+// name one of them or are filed under the same forecast macro region
+// ("Strait of Hormuz" is MENA, so an Iran question keeps it), then up to
+// TOPIC_ONLY_SLOTS rows that match a topic word ("How would a Hormuz closure
+// affect Japan?"). Rows are scoped before the top-8 cut, so a row about the
+// asked country that ranks ninth still reaches the prompt.
+
+interface ScopeRow {
+  /** Text matched against the scope's places and topic words. */
+  text: string;
+  macroRegions: ForecastMacroRegionId[];
+}
+
+function scopeRows<T>(rows: T[], question: QuestionScope | undefined, describe: (row: T) => ScopeRow): T[] {
+  if (!question?.scoped) return rows;
+  const macroRegions = scopeMacroRegions(question.scope);
+  const inScope: T[] = [];
+  const topicOnly: T[] = [];
+  for (const row of rows) {
+    const { text, macroRegions: rowRegions } = describe(row);
+    if (!text) continue;
+    if (matchPlaces(question.scope, text, undefined).score > 0 || rowRegions.some((id) => macroRegions.has(id))) {
+      inScope.push(row);
+    } else if (question.keywords.length > 0 && scoreArticle(text, question.keywords) > 0) {
+      topicOnly.push(row);
+    }
+  }
+  return [...inScope, ...topicOnly.slice(0, TOPIC_ONLY_SLOTS)];
+}
+
+function describeForecast(row: unknown): ScopeRow {
+  const pred = (row ?? {}) as Record<string, unknown>;
+  const region = safeStr(pred.region);
+  const macro = getForecastMacroRegion(region);
+  // The domain label stays out: "[market]" must not match a "market" question.
+  return { text: `${safeStr(pred.title || pred.event)} ${region}`.trim(), macroRegions: macro ? [macro] : [] };
+}
+
+// The seeder's title-derived region tags (scripts/_prediction-scoring.mjs
+// REGION_PATTERNS) in forecast macro-region terms.
+const MARKET_TAG_MACRO_REGIONS: Record<string, ForecastMacroRegionId[]> = {
+  america: ['north-america'],
+  eu: ['europe'],
+  mena: ['mena'],
+  asia: ['east-asia', 'south-asia'],
+  latam: ['latam'],
+  africa: ['sub-saharan-africa'],
+  oceania: ['east-asia'],
+};
+
+function describeMarket(row: unknown): ScopeRow {
+  const market = (row ?? {}) as Record<string, unknown>;
+  const tags = Array.isArray(market.tags) ? market.tags.map((tag) => safeStr(tag).replace(/-/g, ' ')) : [];
+  const regions = Array.isArray(market.regions) ? market.regions.map((tag) => safeStr(tag)) : [];
+  return {
+    text: [safeStr(market.title), ...tags].join(' ').trim(),
+    macroRegions: regions.flatMap((tag) => MARKET_TAG_MACRO_REGIONS[tag] ?? []),
+  };
+}
+
+export function buildForecasts(data: unknown, question?: QuestionScope): string {
   if (!data || typeof data !== 'object') return '';
   const d = data as Record<string, unknown>;
   const predictions = Array.isArray(d.predictions) ? d.predictions : [];
   if (!predictions.length) return '';
 
-  const lines = predictions.slice(0, 8).map((p: unknown) => {
+  const lines = scopeRows(predictions as unknown[], question, describeForecast).slice(0, 8).map((p: unknown) => {
     const pred = p as Record<string, unknown>;
     const title = sanitizeForPromptLine(safeStr(pred.title || pred.event));
     const domain = sanitizeForPromptLine(safeStr(pred.domain || pred.category));
@@ -396,16 +461,17 @@ export function buildMacroSignals(data: unknown): string {
   return lines.length ? `Macro Signals:\n${lines.join('\n')}` : '';
 }
 
-export function buildPredictionMarkets(data: unknown): string {
+export function buildPredictionMarkets(data: unknown, question?: QuestionScope): string {
   if (!data || typeof data !== 'object') return '';
   const d = data as Record<string, unknown>;
-  const all = [
+  const byVolume = [
     ...(Array.isArray(d.geopolitical) ? d.geopolitical : []),
     ...(Array.isArray(d.finance) ? d.finance : []),
     ...(Array.isArray(d.tech) ? d.tech : []),
   ].sort((a: unknown, b: unknown) => {
     return safeNum((b as Record<string, unknown>)?.volume) - safeNum((a as Record<string, unknown>)?.volume);
-  }).slice(0, 8);
+  });
+  const all = scopeRows(byVolume as unknown[], question, describeMarket).slice(0, 8);
 
   const lines = all.map((m: unknown) => {
     const market = m as Record<string, unknown>;
@@ -1141,7 +1207,14 @@ function noRelevantArticles(): RelevantArticles {
   return { text: '', citations: [] };
 }
 
-export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
+/** The places a question names and its remaining topic words. */
+export interface QuestionScope {
+  scope: GeoScope;
+  scoped: boolean;
+  keywords: string[];
+}
+
+export function resolveQuestionScope(query: string, currentTurn?: string): QuestionScope {
   // Places come from the current turn, so "What about Germany?" after a
   // question on Brazil pivots; a turn naming no place ("and oil prices?")
   // inherits the prior turn's. Topic words come from both, places removed.
@@ -1149,7 +1222,11 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const fullScope = resolveGeoScope(query);
   const scope = currentScope && hasGeoScope(currentScope) ? currentScope : fullScope;
   const scoped = hasGeoScope(scope);
-  const keywords = extractKeywords(scoped ? fullScope.residualQuery : query);
+  return { scope, scoped, keywords: extractKeywords(scoped ? fullScope.residualQuery : query) };
+}
+
+export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
+  const { scope, scoped, keywords } = resolveQuestionScope(query, currentTurn);
   if (!scoped && keywords.length === 0) return noRelevantArticles();
 
   type Scored = { item: DigestItem; inScope: boolean; total: number };
@@ -1619,6 +1696,7 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
+  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
   const relevantArticles = relevantArticlesResult.status === 'fulfilled'
     ? relevantArticlesResult.value as RelevantArticles
     : noRelevantArticles();
@@ -1628,13 +1706,13 @@ export async function assembleAnalystContext(
     worldBrief: buildWorldBrief(get(insightsResult)),
     riskScores: buildRiskScores(get(riskResult)),
     marketImplications: buildMarketImplications(get(marketImplResult)),
-    forecasts: buildForecasts(get(forecastsResult)),
+    forecasts: buildForecasts(get(forecastsResult), question),
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
     gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
-    predictionMarkets: buildPredictionMarkets(get(predResult)),
+    predictionMarkets: buildPredictionMarkets(get(predResult), question),
     countryBrief: buildCountryBrief(get(countryResult)),
     liveHeadlines: getStr(headlinesResult),
     relevantArticles: relevantArticles.text,
