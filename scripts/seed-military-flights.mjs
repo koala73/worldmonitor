@@ -1125,6 +1125,9 @@ function wingbitsAreasToStates(data, nowMs = Date.now()) {
       if (!icao24) continue;
       const raMs = parseWingbitsReportedAtMs(f, nowMs);
       if (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS) continue;
+      const lon = f.lo ?? f.longitude ?? f.lon ?? f.lng;
+      const lat = f.la ?? f.latitude ?? f.lat;
+      if (lat == null || lon == null) continue;
       const prev = byId.get(icao24);
       if (prev && prev.raMs >= raMs) continue;
       const callsign = sanitizeCallsign(f.f || f.callsign || f.flight);
@@ -1136,8 +1139,8 @@ function wingbitsAreasToStates(data, nowMs = Date.now()) {
           f.co || f.originCountry || '',
           null,
           raMs / 1000,
-          f.lo ?? f.longitude ?? f.lon ?? f.lng,
-          f.la ?? f.latitude ?? f.lat,
+          lon,
+          lat,
           (f.ab || f.altitude || f.alt || 0) * 0.3048,
           f.og ?? f.gr ?? f.onGround ?? false,
           (f.gs || f.groundSpeed || f.speed || 0) * 0.514444,

@@ -490,14 +490,11 @@ function humanizeToken(value, prefixes = []) {
   return token
     .replace(/[_-]+/g, ' ')
     .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => {
+    .replace(/[A-Za-z]+/g, (word) => {
       const upper = word.toUpperCase();
       if (UPPERCASE_TOKENS.has(upper)) return upper;
       return upper[0] + upper.slice(1).toLowerCase();
-    })
-    .join(' ');
+    });
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {

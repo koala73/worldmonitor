@@ -79,6 +79,11 @@ describe('military flight seeder sanitization and Wingbits staleness', () => {
             lo: 33.5,
             ra: new Date(nowMs - 60 * 1000).toISOString(),
           },
+          {
+            h: 'ae0002',
+            f: 'RCH02',
+            ra: new Date(nowMs - 10 * 1000).toISOString(),
+          },
         ],
       },
     ];
