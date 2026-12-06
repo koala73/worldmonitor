@@ -950,4 +950,36 @@ describe('WM Analyst dashboard commands — chip labels and the reply prompt', (
     })[0]?.content ?? '';
     assert.match(system, /the Market Breadth panel/);
   });
+
+  it('names the country instead of its raw ISO code in the reply prompt for focus_country (#11951)', () => {
+    for (const [query, expectedName, iso2] of [
+      ['Zoom the map to Brazil', 'Brazil', 'BR'],
+      ['Focus the map on Canada', 'Canada', 'CA'],
+    ] as const) {
+      const actions = buildActionEvents(query);
+      assert.equal(actions[0]?.type, 'focus_country');
+      const system = buildAnalystMessages({
+        context: baseCtx(),
+        domainFocus: 'all',
+        history: [],
+        query,
+        actions,
+      })[0]?.content ?? '';
+      assert.match(system, new RegExp(`Focus the dashboard map on ${expectedName}\\b`));
+      assert.doesNotMatch(system, new RegExp(`country\\s+${iso2}\\b`),
+        `reply prompt must not leak raw ISO code "${iso2}"`);
+    }
+  });
+
+  it('falls back gracefully when focus_country carries an unrecognized ISO code (#11951)', () => {
+    const system = buildAnalystMessages({
+      context: baseCtx(),
+      domainFocus: 'all',
+      history: [],
+      query: 'Focus the map',
+      actions: [{ type: 'focus_country', iso2: 'XX' }],
+    })[0]?.content ?? '';
+    assert.match(system, /Focus the dashboard map on the requested country\b/);
+    assert.doesNotMatch(system, /\bXX\b/);
+  });
 });

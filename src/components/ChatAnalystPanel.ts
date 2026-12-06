@@ -46,6 +46,7 @@ import {
 
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
+const MAX_HISTORY_MESSAGE_CHARS = 2400;
 let nextOptionsDrawerId = 0;
 let nextPreviewPanelId = 0;
 
@@ -940,7 +941,7 @@ export class ChatAnalystPanel extends Panel {
 
     const trimmedHistory = this.history.slice(-MAX_HISTORY).map((m) => ({
       role: m.role,
-      content: m.content.slice(0, 800),
+      content: m.content.slice(0, MAX_HISTORY_MESSAGE_CHARS),
     }));
 
     const { bubble, body: streamingBody } = this.appendStreamingBubble();
