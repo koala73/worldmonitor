@@ -319,15 +319,19 @@ const FOCUS_OUTLINE_STYLE = {
   chosen: { width: 2, opacity: 0.95, fillOpacity: 0.06 },
   neighbour: { width: 1, opacity: 0.45 },
 } as const;
-// A right-click is the context menu's gesture; deck.gl still reports it as a click.
-function isRightButton(event: object): boolean {
-  return 'rightButton' in event && event.rightButton === true;
+// A right-click, or a Control-click on macOS, is the context menu's gesture;
+// deck.gl still reports it as a click.
+function isContextMenuClick(event: object): boolean {
+  if ('rightButton' in event && event.rightButton === true) return true;
+  const src = 'srcEvent' in event ? event.srcEvent : null;
+  return typeof src === 'object' && src !== null && 'ctrlKey' in src && src.ctrlKey === true
+    && /Mac/.test(navigator.userAgent);
 }
 
 // deck.gl offers a click to the picked layer before the overlay, so a layer that
 // consumes it would select its marker and steal the context menu's focus.
-function ignoringRightClick<T>(handler: (info: PickingInfo<T>) => boolean): (info: PickingInfo<T>, event: object) => boolean {
-  return (info, event) => !isRightButton(event) && handler(info);
+function ignoringContextMenuClick<T>(handler: (info: PickingInfo<T>) => boolean): (info: PickingInfo<T>, event: object) => boolean {
+  return (info, event) => !isContextMenuClick(event) && handler(info);
 }
 
 function focusCodeFilter(codes: readonly string[]): maplibregl.FilterSpecification {
@@ -1603,7 +1607,7 @@ export class DeckGLMap {
       layers: this.buildLayers(true),
       getTooltip: (info: PickingInfo) => this.getCategorizedTooltip(info),
       onClick: (info: PickingInfo, event: object) => {
-        if (!isRightButton(event)) this.handleClick(info);
+        if (!isContextMenuClick(event)) this.handleClick(info);
       },
       pickingRadius: 10,
       useDevicePixels: window.devicePixelRatio > 2 ? 2 : true,
@@ -2492,7 +2496,7 @@ export class DeckGLMap {
         getFillColor: [251, 191, 36], getLineColor: [17, 24, 39],
         getRadius: 7, radiusUnits: 'pixels', stroked: true, lineWidthMinPixels: 1,
         pickable: true,
-        onClick: ignoringRightClick(info => {
+        onClick: ignoringContextMenuClick(info => {
           if (!info.object) return false;
           this.container.dispatchEvent(new CustomEvent('aircraft-emergency-select', { detail: info.object.address }));
           return true;
@@ -2679,7 +2683,7 @@ export class DeckGLMap {
         pickable: true,
         // Consume the pick (return true) so MapLibreOverlay onClick → handleClick
         // does not double-fire. Cluster vs leaf is routed in handleWebcamLayerClick.
-        onClick: ignoringRightClick(info => this.handleWebcamLayerClick(info)),
+        onClick: ignoringContextMenuClick(info => this.handleWebcamLayerClick(info)),
       }));
     }
 
@@ -2984,7 +2988,7 @@ export class DeckGLMap {
         getColor: highlightSignature,
         getWidth: highlightSignature,
       },
-      onClick: ignoringRightClick(info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyPipeline | undefined;
         if (!obj?.id) return false;
         // Emit an event; PipelineStatusPanel listens and opens its drawer.
@@ -3110,7 +3114,7 @@ export class DeckGLMap {
       radiusMinPixels: 5,
       radiusMaxPixels: 28,
       pickable: true,
-      onClick: ignoringRightClick(info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as EnergyStorageDot | undefined;
         if (!obj?.id) return false;
         let claimed = false;
@@ -3229,7 +3233,7 @@ export class DeckGLMap {
       radiusMinPixels: 7,
       radiusMaxPixels: 24,
       pickable: true,
-      onClick: ignoringRightClick(info => {
+      onClick: ignoringContextMenuClick(info => {
         const obj = info?.object as ShortagePin | undefined;
         if (!obj?.id) return false;
         try {
