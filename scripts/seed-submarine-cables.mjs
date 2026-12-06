@@ -138,10 +138,27 @@ const COUNTRY_CODES = {
 function r1(n) { return Math.round(n * 10) / 10; }
 function r2(n) { return Math.round(n * 100) / 100; }
 
-const GEO_ID_ALIASES = new Map([
-  ['sat-3', 'sat-3wasc'],
-  ['tata-tgn-western-europe-west', 'tata-tgn-western-europe'],
+// Maps WorldMonitor curated slugs to their current TeleGeography upstream slug
+// when TeleGeography renames a cable while we preserve our stable internal ID.
+const UPSTREAM_SLUG_BY_CURATED = new Map([
+  ['sat-3wasc', 'sat-3'],
+  ['tata-tgn-western-europe', 'tata-tgn-western-europe-west'],
 ]);
+
+const CURATED_SLUG_BY_UPSTREAM = new Map(
+  [...UPSTREAM_SLUG_BY_CURATED.entries()].map(([curated, upstream]) => [upstream, curated]),
+);
+
+export function resolveUpstreamCableSlug(curatedSlug) {
+  return UPSTREAM_SLUG_BY_CURATED.get(curatedSlug) ?? curatedSlug;
+}
+
+export function resolveCuratedCableSlug(upstreamSlug, curatedIds) {
+  const aliased = CURATED_SLUG_BY_UPSTREAM.get(upstreamSlug) ?? upstreamSlug;
+  if (curatedIds.has(aliased)) return aliased;
+  const stripped = aliased.replace(/-\d+$/, '');
+  return curatedIds.has(stripped) ? stripped : aliased;
+}
 
 function sqSegmentDist(p, a, b) {
   let x = a[0];
@@ -268,9 +285,7 @@ export async function fetchSubmarineCables() {
   for (const feat of cableGeo.features) {
     const id = feat.properties?.id;
     if (id) {
-      const aliased = GEO_ID_ALIASES.get(id) ?? id;
-      const stripped = aliased.replace(/-\d+$/, '');
-      const baseId = allIdSet.has(aliased) ? aliased : (allIdSet.has(stripped) ? stripped : aliased);
+      const baseId = resolveCuratedCableSlug(id, allIdSet);
       if (!routeMap.has(baseId)) routeMap.set(baseId, []);
       if (feat.geometry?.type === 'MultiLineString') {
         for (const segment of feat.geometry.coordinates) {
@@ -312,15 +327,18 @@ export async function fetchSubmarineCables() {
   for (let i = 0; i < allIds.length; i += 5) {
     const batch = allIds.slice(i, i + 5);
     const results = await Promise.all(batch.map(async (id) => {
+      const upstreamId = resolveUpstreamCableSlug(id);
       try {
-        const resp = await fetch(`${BASE}/cable/${id}.json`, {
+        const resp = await fetch(`${BASE}/cable/${upstreamId}.json`, {
           headers: { 'User-Agent': CHROME_UA },
           signal: AbortSignal.timeout(15_000),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        return { id, data: await readJsonResponse(resp, `cable/${id}.json`) };
+        return { id, data: await readJsonResponse(resp, `cable/${upstreamId}.json`) };
       } catch (err) {
-        failed.push({ id, reason: err?.message || String(err) });
+        const reason = err?.message || String(err);
+        failed.push({ id, upstreamId, reason });
+        console.warn(`  Failed detail fetch for ${id}${upstreamId !== id ? ` (upstream: ${upstreamId})` : ''}: ${reason}`);
         return null;
       }
     }));
@@ -379,11 +397,11 @@ export async function fetchSubmarineCables() {
     if (i + 5 < allIds.length) await new Promise(r => setTimeout(r, 150));
   }
 
-  console.log(`  Fetched ${cables.length}/${allIds.length} cables`);
+  console.log(`  Fetched ${cables.length}/${allIds.length} cables (${failed.length} failed)`);
   if (failed.length) {
     const preview = failed
       .slice(0, 10)
-      .map(f => `${f.id} (${f.reason})`)
+      .map(f => `${f.id}${f.upstreamId !== f.id ? `->${f.upstreamId}` : ''} (${f.reason})`)
       .join(', ');
     console.warn(`  Failed details (${failed.length}): ${preview}${failed.length > 10 ? ', ...' : ''}`);
   }

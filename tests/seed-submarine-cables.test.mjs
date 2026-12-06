@@ -242,24 +242,69 @@ describe('submarine cable MultiLineString route geometry (#11901)', () => {
     assert.deepEqual(inlandSaharaHits, [], `cable segments crossed the Sahara: ${inlandSaharaHits.slice(0, 5).join(', ')}`);
   });
 
-  it('fetchSubmarineCables preserves MultiLineString branches and resolves aliased feature IDs', async () => {
+  it('fetchSubmarineCables resolves aliased upstream slugs for both geometry and detail fetches', async () => {
     const branchWest = [[-17.4, 14.7], [-18.2, 18.0], [-15.6, 28.0], [-9.3, 38.7]];
     const branchSouth = [[18.4, -33.9], [14.5, -22.9], [13.2, -8.8], [3.4, 6.4]];
-    installSubmarineCableFetchMock({
-      malformedDetail: () => false,
+    const tataRoute = [[-9.1, 38.6], [-10.0, 44.0], [-6.0, 49.0], [-3.0, 51.2]];
+    const state = installSubmarineCableFetchMock({
+      // Mirror live TeleGeography: the stale curated slugs return HTML while the
+      // renamed upstream slugs return JSON.
+      malformedDetail: (id) => id === 'sat-3wasc' || id === 'tata-tgn-western-europe',
       geoFeatures: [
         {
           properties: { id: 'sat-3' },
           geometry: { type: 'MultiLineString', coordinates: [branchWest, branchSouth] },
         },
+        {
+          properties: { id: 'tata-tgn-western-europe-west' },
+          geometry: { type: 'LineString', coordinates: tataRoute },
+        },
       ],
     });
 
     const data = await fetchSubmarineCables();
+
+    assert.ok(state.detailIds.includes('sat-3'), 'detail fetch should request upstream slug sat-3');
+    assert.equal(state.detailIds.includes('sat-3wasc'), false, 'detail fetch must not request stale sat-3wasc');
+    assert.ok(
+      state.detailIds.includes('tata-tgn-western-europe-west'),
+      'detail fetch should request upstream slug tata-tgn-western-europe-west',
+    );
+    assert.equal(
+      state.detailIds.includes('tata-tgn-western-europe'),
+      false,
+      'detail fetch must not request stale tata-tgn-western-europe',
+    );
+
     const sat3 = data.cables.find((c) => c.id === 'sat_3wasc');
-    assert.ok(sat3, 'aliased sat-3 feature should populate sat_3wasc');
+    assert.ok(sat3, 'aliased sat-3 detail and geometry should populate sat_3wasc');
+    assert.equal(sat3.name, 'sat-3');
     assert.equal(sat3.segments?.length, 2, 'sat_3wasc should preserve both MultiLineString branches');
     assert.deepEqual(sat3.segments[0][0], [-17.4, 14.7]);
     assert.deepEqual(sat3.segments[1][0], [18.4, -33.9]);
+
+    const tata = data.cables.find((c) => c.id === 'tata_tgn_western_europe');
+    assert.ok(tata, 'aliased tata-tgn-western-europe-west detail and geometry should populate tata_tgn_western_europe');
+    assert.equal(tata.name, 'tata-tgn-western-europe-west');
+    assert.deepEqual(tata.points[0], [-9.1, 38.6]);
+  });
+
+  it('logs a visible warning and failure count when a detail fetch fails', async () => {
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    installSubmarineCableFetchMock({
+      malformedDetail: (id) => id === 'sat-3',
+    });
+
+    const data = await fetchSubmarineCables();
+    assert.equal(data.cables.some((c) => c.id === 'sat_3wasc'), false);
+    assert.ok(
+      warnings.some((line) => line.includes('sat-3wasc') && line.includes('sat-3')),
+      `expected per-cable warning naming curated and upstream slugs, got: ${warnings.join(' | ')}`,
+    );
+    assert.ok(
+      warnings.some((line) => line.includes('Failed details (1):')),
+      `expected failure count summary warning, got: ${warnings.join(' | ')}`,
+    );
   });
 });
