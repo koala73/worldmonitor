@@ -203,7 +203,7 @@ export async function collect(ctx) {
   if (!latest) throw new Error('tcb has no report links');
   if (!latest.url) throw new Error(`tcb latest report ${latest.date} has no supported XLSX attachment; refusing older reports`);
   const observations = parseTcb(await ctx.readWorkbook(await ctx.get(latest.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
-  if (!observations.some(row => row.date === latest.date)) throw new Error('tcb report date mismatch');
+  if (!observations.some(row => row.date === latest.date) || observations.some(row => row.date > latest.date)) throw new Error('tcb report date mismatch');
   const priorDate = ctx.dated(new Date(`${latest.date}T00:00:00Z`), -7);
   if (!observations.some(row => row.date === priorDate)) ctx.warn(`no week-ago prices dated ${priorDate} in the ${latest.date} report`);
   return { observations, contexts: [], refreshedReports: [{ date: latest.date }], reportUrl: latest.url };

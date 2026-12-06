@@ -110,3 +110,14 @@ test('TCB maps the item rows renamed in the December 2026 workbooks', () => {
   assert.equal(price('Chicken (Sonali) (low)'), 310);
   assert.ok(rows.every(row => row.date === '2026-12-06' || row.date === '2026-11-29'));
 });
+
+test('TCB rejects a workbook dated after its index row even when its week-ago column matches', async () => {
+  const { sheets } = JSON.parse(file('tcb-2026-12-06.json'));
+  const xlsx = 'https://objectstorage.example/office-tcb/2026/12/mislabelled.xlsx';
+  await assert.rejects(collect({
+    now: new Date('2026-12-06T12:00:00Z'), dated,
+    get: async (url, options) => options?.binary ? url : indexRow('২৯-১১-২০২৬', `<a href="${xlsx}">xlsx</a>`),
+    readWorkbook: async () => sheets,
+    warn: () => {},
+  }), /tcb report date mismatch/);
+});
