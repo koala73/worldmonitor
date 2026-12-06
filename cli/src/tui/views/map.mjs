@@ -189,7 +189,9 @@ export class MapView {
     if (f.from && f.to) {
       rows.push(['From', `${f.fromName || fmtCoord(f.from[1], f.from[0])}`]);
       rows.push(['To', `${f.toName || fmtCoord(f.to[1], f.to[0])}`]);
-      rows.push(['Length', `${Math.round(polylineKm(f.points)).toLocaleString('en-US')} km`]);
+      const segs = f.segments?.length ? f.segments : [f.points];
+      const totalKm = segs.reduce((sum, seg) => sum + polylineKm(seg), 0);
+      rows.push(['Length', `${Math.round(totalKm).toLocaleString('en-US')} km`]);
     }
     for (const [k, v] of f.info || []) rows.push([k, v]);
     this.app.openDetail({ title: f.name, subtitle: f.layerLabel || '', color: f.color, rows, url: f.url, onCenter: () => this.centerOn(f) });
@@ -783,7 +785,8 @@ export class MapView {
       const focused = isFocused(f);
       const dash = focused ? 0 : f.dash || 0;
       const phase = anim && (f.flow || focused) ? Math.floor(now / 90) : 0;
-      const paths = projectPath(f.points);
+      const rawSegs = f.segments?.length ? f.segments : [f.points];
+      const paths = rawSegs.flatMap((seg) => projectPath(seg));
       const segs = [];
       let minX = Infinity;
       let maxX = -Infinity;
