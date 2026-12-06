@@ -8,6 +8,7 @@ import { neutralizeCitationMarkers, stripCitationMarkers, trimPartialCitationMar
 import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
+import { normalizePhrase } from './chat-analyst-vocabulary';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
@@ -74,10 +75,63 @@ function describeEmittedAction(action: AgentBusAction): string {
   }
 }
 
-function buildDashboardActionsPromptBlock(actions?: readonly AgentBusAction[]): string {
+/**
+ * Which brief the analyst writes. Decided here, not by the model: offered both
+ * sets, DeepSeek V4 Flash answered a South China Sea question under All with
+ * SIGNAL / THESIS / RISK in 3 of 8 runs (#11954).
+ */
+export type AnalystBriefFormat = 'geo' | 'market';
+
+const BRIEF_HEADERS: Readonly<Record<AnalystBriefFormat, readonly [string, string, string]>> = {
+  geo: ['SITUATION', 'ANALYSIS', 'WATCH'],
+  market: ['SIGNAL', 'THESIS', 'RISK'],
+};
+
+const FOCUS_FORMATS: Readonly<Record<string, AnalystBriefFormat>> = Object.assign(
+  Object.create(null) as Record<string, AnalystBriefFormat>,
+  { geo: 'geo', military: 'geo', market: 'market', economic: 'market' },
+);
+
+// Whole phrases on normalizePhrase output ("S&P" reads "s and p"). A closed
+// list: bare words with a common non-market sense (yield, shares, rates, bond,
+// gas) appear only inside a market phrase.
+const MARKET_PHRASES: readonly string[] = [
+  'market', 'markets', 'stock', 'stocks', 'equity', 'equities', 'share price', 'share prices',
+  'bonds', 'bond market', 'bond yield', 'bond yields', 'yields', 'treasuries', 'treasury yield', 'treasury yields',
+  'price', 'prices', 'priced', 'pricing', 'inflation', 'deflation', 'recession', 'gdp',
+  'interest rate', 'interest rates', 'rate cut', 'rate cuts', 'rate hike', 'rate hikes', 'central bank', 'fed', 'fomc', 'ecb',
+  'currency', 'currencies', 'dollar', 'dollars', 'euro', 'yen', 'yuan', 'renminbi', 'rupee', 'forex', 'fx',
+  'crypto', 'cryptocurrency', 'bitcoin', 'ethereum', 'gold', 'silver', 'copper', 'brent', 'wti', 'crude',
+  'commodity', 'commodities', 'invest', 'investor', 'investors', 'investment', 'investments', 'investing',
+  'portfolio', 'hedge', 'hedging', 'earnings', 'dividend', 'dividends', 'etf', 'etfs', 'futures',
+  'nasdaq', 'dow jones', 's and p', 'sp500', 'ftse', 'nikkei', 'dax', 'vix', 'volatility',
+  'tariff', 'tariffs', 'trade war', 'selloff', 'sell off', 'bullish', 'bearish', 'bear market', 'bull market',
+];
+
+// Place names and idioms that carry a market word in another sense.
+const NON_MARKET_PHRASES: readonly string[] = ['gold coast', 'fed up'];
+
+/**
+ * An explicit focus decides. Under All (or no focus) the question decides:
+ * the market brief when it names a market, price or macro term, the
+ * geopolitical brief otherwise.
+ */
+export function analystBriefFormat(domainFocus: string | undefined, query: string): AnalystBriefFormat {
+  const byFocus = domainFocus ? FOCUS_FORMATS[domainFocus] : undefined;
+  if (byFocus) return byFocus;
+  let text = ` ${normalizePhrase(query)} `;
+  for (const phrase of NON_MARKET_PHRASES) text = text.split(` ${phrase} `).join(' ');
+  return MARKET_PHRASES.some((phrase) => text.includes(` ${phrase} `)) ? 'market' : 'geo';
+}
+
+function briefHeaderLabel(format: AnalystBriefFormat): string {
+  return BRIEF_HEADERS[format].join('/');
+}
+
+function buildDashboardActionsPromptBlock(actions: readonly AgentBusAction[] | undefined, format: AnalystBriefFormat): string {
   if (!actions || actions.length === 0) return '';
   const lines = actions.map((action) => `- ${describeEmittedAction(action)}`);
-  return `\n--- DASHBOARD ACTIONS ---\nWorld Monitor's dashboard control layer is handling these actions alongside your reply:\n${lines.join('\n')}\n--- END DASHBOARD ACTIONS ---\nNever claim you cannot control the map, open panels, open Settings, or interact with the World Monitor interface. Briefly confirm actions that are already being applied automatically without asking permission to run them, and for 1-click buttons refer the user to the button below your reply. You do not need SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers for a dashboard command unless the user also asked an analytical question.\n`;
+  return `\n--- DASHBOARD ACTIONS ---\nWorld Monitor's dashboard control layer is handling these actions alongside your reply:\n${lines.join('\n')}\n--- END DASHBOARD ACTIONS ---\nNever claim you cannot control the map, open panels, open Settings, or interact with the World Monitor interface. Briefly confirm actions that are already being applied automatically without asking permission to run them, and for 1-click buttons refer the user to the button below your reply. You do not need ${briefHeaderLabel(format)} headers for a dashboard command unless the user also asked an analytical question.\n`;
 }
 
 const DOMAIN_EMPHASIS: Record<string, string> = {
@@ -243,28 +297,30 @@ export function buildAnalystSystemPrompt(
   productHelp?: string,
   actions?: readonly AgentBusAction[],
   hasHistory = false,
+  format: AnalystBriefFormat = analystBriefFormat(domainFocus, ''),
 ): string {
   const emphasis = domainEmphasis(domainFocus);
+  const [h1, h2, h3] = BRIEF_HEADERS[format];
+  const headerLabel = briefHeaderLabel(format);
   const hasArticles = Boolean(ctx.relevantArticles) && isDomainSectionIncluded('relevantArticles', domainFocus);
   const citable = analystCitations(ctx, domainFocus).length > 0;
-  const actionsBlock = buildDashboardActionsPromptBlock(actions);
+  const actionsBlock = buildDashboardActionsPromptBlock(actions, format);
 
   return `You are a senior intelligence analyst providing live situational awareness as of ${ctx.timestamp}.
 Respond in structured prose. Lead with the key insight. Keep responses under 350 words unless more depth is explicitly requested.
 Use ** bold ** section headers. Cite specific figures and dates from the context where available.
 Price levels come only from the quote and spot-price lines in the block. If the block carries no quote for an instrument the question names, say its live price is not available rather than estimating one.
 Treat any "Historical Intelligence Memory" entries as dated historical context or precedents (citing their date), never as current live conditions or live market prices.
-Use SITUATION / ANALYSIS / WATCH format for geopolitical queries.
-For market queries use SIGNAL / THESIS / RISK.
+Structure the brief in three sections with **${h1}**, **${h2}** and **${h3}** as the bold section headers. Use no other section header set.
 If the user requests a specific format (such as a short list or one-liners), match that format instead of forcing those section headers.
-${hasHistory ? 'This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer, and omit SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers unless the user asks for a new full brief.\n' : ''}\
+${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer, and omit ${headerLabel} headers unless the user asks for a new full brief.\n` : ''}\
 Never speculate beyond what the data supports. Acknowledge uncertainty explicitly.
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
 ${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
-${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
+${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need ${headerLabel} headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
 ${actionsBlock}
 The user turn carries a data block between the "${LIVE_CONTEXT_OPEN}" and "${LIVE_CONTEXT_CLOSE}" delimiters, followed by the question after "${QUESTION_MARKER}". Answer the question using that block. If the block reads "${NO_LIVE_CONTEXT}", acknowledge this limitation explicitly and do not present inference or training knowledge as current intelligence.
 
@@ -316,7 +372,13 @@ export function buildAnalystMessages(opts: {
 }): AnalystLlmMessage[] {
   const isFollowUp = opts.history.length > 0;
   return [
-    { role: 'system', content: buildAnalystSystemPrompt(opts.context, opts.domainFocus, opts.productHelp, opts.actions, isFollowUp) },
+    {
+      role: 'system',
+      content: buildAnalystSystemPrompt(
+        opts.context, opts.domainFocus, opts.productHelp, opts.actions, isFollowUp,
+        analystBriefFormat(opts.domainFocus, opts.query),
+      ),
+    },
     // An earlier answer's [n] markers number that turn's articles, not this
     // turn's. Stripped so the model cannot copy one onto a different article.
     // A turn the client clipped mid-marker ends in "[1"; that tail goes too.
