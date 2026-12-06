@@ -3229,10 +3229,10 @@ async function main() {
 
   console.log(`[digest] Cron run complete: ${sentCount} digest(s) sent`);
 
-  // Heartbeat for the send phase (#11970). The passes below can run for tens
-  // of minutes, and a deploy that stops the container during them used to
-  // leave no heartbeat for a run that had already delivered every digest.
-  // The writes at the end of the run replace this one.
+  // Heartbeat for the send phase (#11970). The default-brief pass below runs
+  // for up to BRIEF_ONLY_COMPOSE_BUDGET_MS, and a deploy that stopped the
+  // container during it left no heartbeat for a run that had already
+  // delivered every digest. The writes at the end of the run replace this one.
   const sendPhaseRun = sendFailed > 0
     ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: `send_failed:${sendFailed}:sent:${sentCount}` }
     : { startedAtMs: nowMs, sentCount };
