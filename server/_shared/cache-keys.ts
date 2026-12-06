@@ -179,6 +179,7 @@ export const CHOKEPOINT_STATUS_KEY = 'supply_chain:chokepoints:v4' as const;
  * The authored source lives in shared/ so the publisher can consume it too.
  */
 export { BOOTSTRAP_CACHE_KEYS, BOOTSTRAP_TIERS } from '../../shared/bootstrap-tier-keys.js';
+export { isMultiKeyReadableKey } from '../../shared/bootstrap-tier-keys.js';
 
 export const PORTWATCH_PORT_ACTIVITY_KEY_PREFIX = 'supply_chain:portwatch-ports:v1:';
 export const PORTWATCH_PORT_ACTIVITY_COUNTRIES_KEY = 'supply_chain:portwatch-ports:v1:_countries';

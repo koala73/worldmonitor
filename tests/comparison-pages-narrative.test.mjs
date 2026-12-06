@@ -34,10 +34,18 @@ const VS_SLUGS = new Set([
   'worldmonitor-vs-recorded-future',
   'worldmonitor-vs-deepstatemap',
   'worldmonitor-vs-osiris',
+  'worldmonitor-vs-crisis24',
+  'worldmonitor-vs-factal',
 ]);
 
 const MULTI_SLUGS = new Set([
   'liveuamap-alternatives',
+  'acled-alternatives',
+  'crisis24-alternatives',
+  'dataminr-alternatives',
+  'factal-alternatives',
+  'gdelt-alternatives',
+  'recorded-future-alternatives',
   'best-geopolitical-risk-dashboards',
   'mcp-servers-for-geopolitical-data',
   'chokepoint-monitoring-tools',
@@ -188,9 +196,9 @@ describe('comparison page narrative depth (#7743)', () => {
     if (outDir) rmSync(outDir, { recursive: true, force: true });
   });
 
-  it('covers the 13 child pages plus the hub', () => {
-    assert.equal(COMPARISON_PAGES.length, 13);
-    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 13);
+  it('covers the 21 child pages plus the hub', () => {
+    assert.equal(COMPARISON_PAGES.length, 21);
+    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 21);
     for (const page of COMPARISON_PAGES) {
       assert.ok(
         VS_SLUGS.has(page.slug) || MULTI_SLUGS.has(page.slug),
@@ -382,9 +390,9 @@ describe('comparison page narrative depth (#7743)', () => {
   it('keeps every compare document title within 60 characters', () => {
     const expectedTitle = new Map([
       ['hub', 'Compare World Monitor vs Liveuamap, ACLED, GDELT and More'],
-      ['worldmonitor-vs-acled', 'ACLED Alternative | World Monitor vs ACLED'],
-      ['worldmonitor-vs-dataminr', 'Dataminr Alternatives | World Monitor vs Dataminr'],
-      ['worldmonitor-vs-recorded-future', 'Recorded Future Alternatives Compared | World Monitor'],
+      ['worldmonitor-vs-acled', 'World Monitor vs ACLED | World Monitor'],
+      ['worldmonitor-vs-dataminr', 'World Monitor vs Dataminr | World Monitor'],
+      ['worldmonitor-vs-recorded-future', 'World Monitor vs Recorded Future | World Monitor'],
     ]);
     const expectedMeta = new Map([
       ['hub', 'Compare World Monitor with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, and more: one master matrix, honest concessions, and FAQs.'],

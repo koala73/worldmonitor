@@ -78,7 +78,9 @@ GET /api/v2/shipping/route-intelligence?fromIso2=AE&toIso2=NL&cargoType=tanker&h
 
 Registers a webhook for one push event. Returns `200 OK`.
 
-Registration is limited to 10 stored subscriptions per API key, including inactive subscriptions. New subscriptions registered with user API keys also share a 10-subscription quota across the user's keys. Legacy subscriptions count against the per-key limit and retain their per-key ownership. At the limit, registration returns `429`; delete a subscription to free a slot. Expired records are cleaned from quota indexes during registration.
+Registration is limited per account (shared across all of a user's API keys), including inactive subscriptions: **5** subscriptions on **API Starter**, **25** on **API Business**, and **25** by default on **Enterprise** (higher by contract). Legacy subscriptions count against the per-key limit and retain their per-key ownership. At the limit, registration returns `429`; delete a subscription or upgrade your plan to free a slot. Expired records are cleaned from quota indexes during registration.
+
+Outbound webhook deliveries do not consume your REST/MCP request quota; instead they are metered against a dedicated **per-account UTC-day delivery cap** shared across all of your subscriptions: **500/day** on **API Starter**, **5,000/day** on **API Business**, and **5,000/day** by default on **Enterprise** (custom by contract). Reaching the daily cap pauses further deliveries until `00:00 UTC` without incrementing `failureCount` or deactivating your webhooks.
 
 The events, their thresholds, cooldowns, payload schemas and id rules are defined once in the event registry, [`scripts/shared/event-triggers.json`](https://github.com/koala73/worldmonitor/blob/main/scripts/shared/event-triggers.json). The [Zapier integration](https://github.com/koala73/worldmonitor/tree/main/integrations/zapier) reads the same file for its instant triggers.
 

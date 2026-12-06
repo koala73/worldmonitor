@@ -410,6 +410,24 @@ describe('archive searches', () => {
     assert.equal(result.status === 'ok' && result.items.length, 1);
   });
 
+  it('searches Planetary Computer once per backend and returns scenes from both', async () => {
+    const { fetch, requests } = fakeArchiveFetch(dubai);
+    const result = await searchStacArchive('planetary-computer', { point: dubai, window: FIXTURE_WINDOW, fetch });
+    const sent = requests.map((r) => JSON.parse(r.body!).collections.sort());
+    assert.deepEqual(sent.sort(), [['landsat-c2-l2', 'sentinel-1-grd'], ['sentinel-2-l2a']]);
+    assert.equal(result.status, 'ok');
+    const collections = new Set(result.status === 'ok' ? result.items.map((item) => item.collection) : []);
+    assert.deepEqual([...collections].sort(), ['landsat-c2-l2', 'sentinel-2-l2a'], 'the recorded answer holds Landsat and Sentinel-2 scenes');
+  });
+
+  it('fails the Planetary Computer search when one backend fails, rather than hide its collections', async () => {
+    const pass = fakeArchiveFetch(dubai).fetch;
+    const fetch = async (url: string, init: RequestInit = {}) =>
+      JSON.parse(String(init.body)).collections.includes('sentinel-1-grd') ? new Response('unavailable', { status: 503 }) : pass(url, init);
+    const result = await searchStacArchive('planetary-computer', { point: dubai, window: FIXTURE_WINDOW, fetch });
+    assert.equal(result.status, 'failed');
+  });
+
   it('keeps a Sentinel-2 datatake that starts before the window but senses the point inside it', async () => {
     const tile = dubai['planetary-computer'].features.find((f) => f.id === 'S2B_MSIL2A_20261108T065109_R020_T40RCN_20261108T103534')!;
     const item = parseStacItem('planetary-computer', tile as never)!;
@@ -418,8 +436,9 @@ describe('archive searches', () => {
     assert.ok(item.endMs > window.startMs, 'the strip reaches the point after the window opens');
     let requested = '';
     const fetch = async (_url: string, init: RequestInit = {}) => {
-      requested = JSON.parse(String(init.body)).datetime;
-      return json({ features: [tile], links: [] });
+      const body = JSON.parse(String(init.body));
+      requested = body.datetime;
+      return json({ features: body.collections.includes(tile.collection) ? [tile] : [], links: [] });
     };
     const result = await searchStacArchive('planetary-computer', { point: dubai, window, fetch });
     assert.ok(Date.parse(requested.split('/')[0]!) <= datatakeStart, `the search reaches back to the datatake start (${requested})`);

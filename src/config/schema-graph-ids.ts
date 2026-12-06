@@ -66,7 +66,18 @@ export const SOFTWARE_SHARED_PROPERTIES = {
     'https://www.npmjs.com/package/worldmonitor',
     'https://www.wikidata.org/wiki/Q141237754',
     'https://x.com/worldmonitorai',
+    'https://www.youtube.com/@WorldMonitorai',
     'https://www.wired.com/story/world-monitor-elie-habib/',
+    // Product review and directory listings. Trustpilot reviews the company
+    // and stays on the Organization node.
+    'https://www.g2.com/products/world-monitor/reviews',
+    'https://www.capterra.com/p/10304558/World-Monitor/',
+    'https://www.getapp.com/all-software/a/world-monitor/',
+    'https://www.softwareadvice.com/product/811884-World-Monitor/',
+    'https://alternativeto.net/software/worldmonitor/about/',
+    'https://www.producthunt.com/products/world-monitor',
+    'https://sourceforge.net/software/product/World-Monitor/',
+    'https://slashdot.org/software/p/World-Monitor/',
   ],
 } as const;
 

@@ -1384,7 +1384,8 @@
         "storageFacilities": "保管施設",
         "fuelShortages": "燃料不足",
         "liveTankers": "タンカーのライブ位置情報",
-        "hormuzBypass": "ホルムズ迂回・瀬取り"
+        "hormuzBypass": "ホルムズ迂回・瀬取り",
+        "aiLabs": "AI研究ラボ"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Alberta Emergency Alert、B.C. Evacuation Orders and Alerts、SaskAlert による州の公共安全警報",
           "notamAirspace": "FAA NOTAMの一時的飛行制限および制限空域、危険空域、禁止空域。現在有効、または24時間以内に開始予定",
           "no2Activity": "Sentinel-5P の NO2 活動の方向（167 か国と 32 の工業クラスター）: 直近 56 日間のウィンドウを過去数年の同じ日付と比較し、10% のデッドバンドを適用。改変された Copernicus Sentinel データを含みます。",
-          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。"
+          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。",
+          "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ"
         },
         "notes": {
           "timeAffects": "影響: 地震、気象、抗議活動、障害"
@@ -2760,6 +2762,7 @@
       "infoTooltip": "<strong>セクターヒートマップ</strong> S&P 500 セクターのパフォーマンスが一目でわかります。色の濃淡は日次変動の大きさを反映しています。緑 = 上昇、赤 = 下落。"
     },
     "fuelPrices": {
+      "unit": "米ドル/L",
       "infoTooltip": "<strong>燃料価格</strong> 30以上の国でのガソリンとディーゼル燃料の小売ポンプ価格（比較のためUSD/リットルに統一）。価格は政府公開データプログラムから取得され、週単位で更新されます。最も安い国と最も高い国がハイライトされています。前週のデータが利用可能な場合、週間変動が表示されます。",
       "countries": "か国",
       "observedStale": "{{date}}（{{days}}日前）",
@@ -2819,7 +2822,7 @@
       "tagline": "WM Analyst、アラートルール、Claude向けMCP付き",
       "cta": "Pro にアップグレード →",
       "dismiss": "閉じる",
-      "promoBadge": "ブラックフライデー",
+      "promoBadge": "ブラックフライデー延長",
       "promoHeadline": "初年度Pro料金が{{savings}}%オフ",
       "promoTagline": "{{perMonth}}/月（年間課金）- 通常{{monthly}}/月。いつでもキャンセル可能。{{date}}まで。",
       "promoHeadlineYearlyOnly": "初年度Pro年間プランが{{percent}}%オフ",
@@ -4584,6 +4587,20 @@
       "high": "活発な動き",
       "elevated": "動きの高まり",
       "recent": "最近の言及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企業",
+        "academic": "学術",
+        "government": "政府",
+        "nonprofit": "非営利団体",
+        "industry": "産業",
+        "researchInstitute": "研究機関"
+      },
+      "founded": "設立年",
+      "parent": "親組織",
+      "focusAreas": "重点分野",
+      "labsCount": "{{count}} ラボ"
     }
   },
   "signals": {
@@ -4834,7 +4851,9 @@
         "lapsed": "アカウントの Pro プランが無効です。",
         "unavailable": "World Monitor に接続してこのキーを確認できませんでした。後でもう一度試してください。"
       }
-    }
+    },
+    "productAnalytics": "プロダクト分析",
+    "productAnalyticsDesc": "ページビューと機能使用状況を記録して、何が機能しているかを把握できるようにします。サインイン時、イベントにはアカウントIDとプランが含まれます。これをオフにするとすべてのプロダクト分析が停止します。サインイン済みアカウントはすべてのデバイスでこの設定を保持します。"
   },
   "contextMenu": {
     "openCountryBrief": "国の概要を開く",
@@ -5600,7 +5619,8 @@
       "agoHours": "{{count}}時間前",
       "agoDays": "{{count}}日前",
       "clear": "晴天",
-      "clouded": "雲 {{pct}}%",
+      "cloudAtPoint": "地点に雲あり",
+      "sceneCloud": "シーンの雲量 {{pct}}%",
       "tabImage": "シーン",
       "tabChange": "比較",
       "metaAcquired": "撮影",
@@ -5740,7 +5760,7 @@
       "change": "場所を変更",
       "showUtc": "UTC",
       "showLocal": "現地時間",
-      "alert": "オープンデータ衛星が上空を通過する前と、雲のない新しい画像が出るたびに通知します。",
+      "alert": "撮像ウィンドウと確認済みの変化を通知します。",
       "alertCta": "アラートを設定 · Pro",
       "height": {
         "collapsed": "シートが折りたたまれています。半分の高さまで展開",
@@ -5824,7 +5844,7 @@
       "clouded": "地点に雲あり · {{pct}}%",
       "cloudShadow": "地点に影あり",
       "spotNotChecked": "地点の雲は不明",
-      "sceneCloud": "シーン{{pct}}%雲 · 地点不明",
+      "sceneCloud": "シーンの雲量 {{pct}}% · 地点の雲は不明",
       "radar": "レーダー · 雲の影響なし"
     },
     "tile": {
@@ -6107,6 +6127,13 @@
         "accountChangedTitle": "アカウントが変更されました",
         "accountChangedBody": "お見積もりの取得後にアカウントが切り替えられました。Pro 年間プランに移行したいアカウントで、もう一度切り替えを開始してください。",
         "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。"
+      },
+      "dataExport": {
+        "heading": "あなたのデータ",
+        "desc": "このアカウントが保存するデータのJSONコピーをダウンロードします：プロフィール、設定、アラート、キー（シークレットを除く）、請求記録、メール履歴。",
+        "button": "データをダウンロード",
+        "preparing": "ダウンロードを準備中…",
+        "failed": "ダウンロードに失敗しました。もう一度試すか、アカウントメールからサポートに連絡してください。"
       }
     },
     "keywords": {

@@ -2215,7 +2215,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           actionsEl.style.minWidth = '0';
           setTrustedHtml(actionsEl, trustedHtml(`
             <div style="display:flex;flex-direction:column;gap:6px;width:100%">
-              <input type="url" id="usTeamsUrl" placeholder="https://….environment.api.powerplatform.com/powerautomate/…" class="unified-settings-input" style="font-size:12px;width:100%" autocomplete="off">
+              <input type="url" id="usTeamsUrl" placeholder="https://….environment.api.powerplatform.com/powerautomate/…" class="us-notif-url-input" autocomplete="off">
               <div class="us-notif-ch-sub us-notif-ch-sub-wrap">In Teams, open the channel's Workflows, choose "Send webhook alerts to a channel", and paste the webhook URL it gives you.</div>
               <div style="display:flex;gap:6px">
                 <button type="button" class="us-notif-ch-btn us-notif-ch-btn-primary" id="usTeamsSave">Save</button>
@@ -2280,10 +2280,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         if (target.closest('#usConnectWebhook')) {
           const rowEl = target.closest<HTMLElement>('[data-channel-type="webhook"]');
           if (!rowEl) return;
-          setTrustedHtml(rowEl.querySelector('.us-notif-ch-actions')!, trustedHtml(`
+          const actionsEl = rowEl.querySelector<HTMLElement>('.us-notif-ch-actions')!;
+          // Same full-row form as Teams: a narrow actions box clips the placeholder.
+          actionsEl.style.flex = '1 1 100%';
+          actionsEl.style.minWidth = '0';
+          setTrustedHtml(actionsEl, trustedHtml(`
             <div style="display:flex;flex-direction:column;gap:6px;width:100%">
-              <input type="url" id="usWebhookUrl" placeholder="https://hooks.example.com/..." class="unified-settings-input" style="font-size:12px;width:100%">
-              <input type="text" id="usWebhookLabel" placeholder="Label (optional)" class="unified-settings-input" style="font-size:12px;width:100%">
+              <input type="url" id="usWebhookUrl" placeholder="https://hooks.example.com/..." class="us-notif-url-input">
+              <input type="text" id="usWebhookLabel" placeholder="Label (optional)" class="us-notif-url-input">
               <div style="display:flex;gap:6px">
                 <button type="button" class="us-notif-ch-btn us-notif-ch-btn-primary" id="usWebhookSave">Save</button>
                 <button type="button" class="us-notif-ch-btn" id="usWebhookCancel">Cancel</button>

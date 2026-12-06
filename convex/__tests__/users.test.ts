@@ -502,6 +502,24 @@ describe("users — brief language (#10883)", () => {
     expect((await readRow(t))?.briefLanguage).toBeUndefined();
   });
 
+  test("emailSeenAt dates the email: ensureRecord stamps it, a settings write leaves it", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 4, 12) });
+    try {
+      const t = convexTest(schema, modules);
+      const asA = t.withIdentity(USER_A);
+      await asA.mutation(api.users.ensureRecord, base);
+      const stamped = (await readRow(t))!.emailSeenAt;
+      expect(stamped).toBe(Date.UTC(2026, 11, 4, 12));
+      vi.setSystemTime(Date.UTC(2026, 11, 5, 12));
+      await asA.mutation(api.users.setBriefLanguage, { lang: "de", expectedUserId: USER_A.subject });
+      const row = (await readRow(t))!;
+      expect(row.lastSeenAt).toBe(Date.UTC(2026, 11, 5, 12));
+      expect(row.emailSeenAt).toBe(stamped);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("setBriefLanguage rejects a save started for another account", async () => {
     const t = convexTest(schema, modules);
     const asA = t.withIdentity(USER_A);

@@ -154,8 +154,7 @@ describe('military vessel feed retention', () => {
     for (const cluster of data.clusters) {
       expect(cluster.vesselCount).toBe(cluster.vessels.length);
       expect(cluster.vesselCount).toBeGreaterThanOrEqual(2);
-      expect(cluster.lat).toBeCloseTo(cluster.vessels.reduce((sum, v) => sum + v.lat, 0) / cluster.vesselCount);
-      expect(cluster.lon).toBeCloseTo(cluster.vessels.reduce((sum, v) => sum + v.lon, 0) / cluster.vesselCount);
+      expect(cluster.vessels.some(v => v.lat === cluster.lat && v.lon === cluster.lon)).toBe(true);
       for (const vessel of cluster.vessels) expect(vessel).toBe(byId.get(vessel.id));
     }
   });

@@ -6,6 +6,7 @@
  * one. The cadence is kept and no promotion code ever rides on the change.
  */
 import { convexTest } from "convex-test";
+import { APIError } from "dodopayments";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
@@ -13,7 +14,8 @@ import { selectPlanChangeCandidate } from "../payments/billing";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
-const { previewChangePlan, changePlan, retrieve } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+  listPayments: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -22,10 +24,17 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
+    payments = { list: listPayments };
   },
 }));
 
 const modules = import.meta.glob("../**/*.ts");
+
+// After changePlan the confirm waits for the charge; by default it went through.
+beforeEach(() => {
+  listPayments.mockReset();
+  listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+});
 const USER = { subject: "user_api_switch", tokenIdentifier: "clerk|user_api_switch" };
 // Inside the running promotion when there is one, so a code would show up if it leaked.
 const NOW = ACTIVE_PROMO ? ACTIVE_PROMO.endsAtMs - 60 * 60 * 1000 : new Date("2026-11-27T10:00:00Z").getTime();
@@ -322,6 +331,30 @@ describe("switch action", () => {
     const noPro = await relayPost(none, "/relay/api-starter-switch", { userId: USER.subject, confirm: false });
     expect(noPro.status).toBe(409);
     expect(await noPro.json()).toEqual({ error: "NO_UPGRADEABLE_PRO" });
+  });
+
+  test("an API Starter preview still throws UPGRADE_IN_PROGRESS when a claim or Dodo conflict is active", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await setup();
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", {
+      dodoSubscriptionId: "sub_pro_1",
+      claimedAt: NOW - 5_000,
+    }));
+    await expect(run(t, { confirm: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+    expect(previewChangePlan).not.toHaveBeenCalled();
+
+    const t2 = await setup();
+    previewChangePlan.mockRejectedValueOnce(
+      APIError.generate(
+        409,
+        {
+          message: "A pending plan change already exists for this subscription. Please wait for the current payment to complete.",
+        },
+        undefined,
+        new Headers(),
+      ),
+    );
+    await expect(run(t2, { confirm: false })).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
   });
 
   // Each plan change keeps its own entry points, so a request for this switch

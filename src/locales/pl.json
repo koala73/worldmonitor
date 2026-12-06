@@ -1174,7 +1174,8 @@
         "storageFacilities": "Obiekty magazynowe",
         "fuelShortages": "Niedobory paliwa",
         "liveTankers": "Bieżące pozycje tankowców",
-        "hormuzBypass": "Obejście Ormuzu STS"
+        "hormuzBypass": "Obejście Ormuzu STS",
+        "aiLabs": "Laboratoria Badań AI"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",
@@ -1391,7 +1392,8 @@
           "canadaAlerts": "Prowincjonalne alerty bezpieczeństwa publicznego z Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert",
           "notamAirspace": "Tymczasowe ograniczenia lotów oraz strefy ograniczone, niebezpieczne i zakazane z NOTAM-ów FAA, obowiązujące obecnie lub rozpoczynające się w ciągu 24 godzin",
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
-          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze."
+          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
+          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI"
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -2817,6 +2819,7 @@
       "infoTooltip": "<strong>Sector Heatmap</strong> Wydajność sektorów S&P 500 w jednym przeglądzie. Intensywność kolorów odzwierciedla wielkość dziennych zmian. Zielony = zyski, Czerwony = straty."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Ceny detaliczne benzyny i oleju napędowego w ponad 30 krajach, znormalizowane do USD/litra dla porównywalności. Ceny pochodzą z oficjalnych rządowych programów otwartych danych i są aktualizowane co tydzień. Kraje z najtańszą i najdroższą paliwem są wyróżnione. Zmiana w stosunku do tygodnia poprzedniego jest wyświetlana, gdy dostępne są dane z poprzedniego tygodnia.",
       "countries": "kraje",
       "observedStale": "{{date}}, sprzed {{days}} dni",
@@ -2876,7 +2879,7 @@
       "tagline": "plus WM Analyst, reguły alertów i MCP dla Claude",
       "cta": "Przejdź na Pro →",
       "dismiss": "Odrzuć",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Przedłużony Black Friday",
       "promoHeadline": "{{savings}}% taniej Pro przez pierwszy rok",
       "promoTagline": "{{perMonth}} miesięcznie zamiast {{monthly}}, rozliczane rocznie. Możesz anulować w każdej chwili. Oferta kończy się {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% taniej Pro Yearly przez pierwszy rok",
@@ -4674,6 +4677,20 @@
       "high": "Wysoka aktywność",
       "elevated": "Podwyższona aktywność",
       "recent": "Ostatnie wzmianki"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORACYJNE",
+        "academic": "AKADEMICKIE",
+        "government": "RZĄDOWE",
+        "nonprofit": "POZARZĄDOWE",
+        "industry": "PRZEMYSŁOWE",
+        "researchInstitute": "INSTYTUT BADAWCZY"
+      },
+      "founded": "ZAŁOŻONE",
+      "parent": "PODMIOT NADRZĘDNY",
+      "focusAreas": "OBSZARY ZAINTERESOWANIA",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {
@@ -4924,7 +4941,9 @@
         "lapsed": "Plan Pro konta nie jest aktywny.",
         "unavailable": "Nie udało się połączyć z World Monitor, aby zweryfikować ten klucz. Spróbuj później."
       }
-    }
+    },
+    "productAnalytics": "Analityka produktu",
+    "productAnalyticsDesc": "Rejestruj wyświetlenia stron i użycie funkcji, aby widzieć, co działa. Gdy jesteś zalogowany, zdarzenia zawierają ID konta i plan. Wyłącz, aby zatrzymać całą analitykę produktu; zalogowane konto utrzymuje wybór na każdym urządzeniu."
   },
   "contextMenu": {
     "openCountryBrief": "Otwórz przegląd kraju",
@@ -5708,7 +5727,8 @@
       "agoHours": "{{count}} godz. temu",
       "agoDays": "{{count}} dn. temu",
       "clear": "Bezchmurnie",
-      "clouded": "Zachmurzenie {{pct}}%",
+      "cloudAtPoint": "Chmury w punkcie",
+      "sceneCloud": "Zachmurzenie sceny {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Porównanie",
       "metaAcquired": "Wykonano",
@@ -5860,7 +5880,7 @@
       "change": "Zmień lokalizację",
       "showUtc": "UTC",
       "showLocal": "Czas lokalny",
-      "alert": "Alert przed każdym otwartym przejściem nad punktem i przy każdym nowym bezchmurnym zdjęciu.",
+      "alert": "Alert o oknach obrazowania i potwierdzonych zmianach.",
       "alertCta": "Ustaw alert · Pro",
       "height": {
         "collapsed": "Panel zwinięty. Rozwiń do połowy wysokości",
@@ -6239,6 +6259,13 @@
         "accountChangedTitle": "Zmieniono konto",
         "accountChangedBody": "Konto zostało zmienione po otrzymaniu tej wyceny. Rozpocznij przejście od nowa z konta, które chcesz przenieść na Pro Yearly.",
         "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Twoje dane",
+        "desc": "Pobierz kopię JSON danych przechowywanych przez to konto: profil, preferencje, alerty, klucze (bez tajemnic), rekordy rozliczeń i historię e-maili.",
+        "button": "Pobierz moje dane",
+        "preparing": "Przygotowywanie pobrania…",
+        "failed": "Pobieranie nie powiodło się. Spróbuj ponownie lub napisz do obsługi z adresu e-mail swojego konta."
       }
     },
     "keywords": {

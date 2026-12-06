@@ -21,9 +21,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/analysis-worker', () => ({
   analysisWorker: { clusterNews: vi.fn(), analyzeCorrelations: vi.fn() },
 }));
-vi.mock('@/services', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/services')>(),
+vi.mock('@/services/infrastructure', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/infrastructure')>(),
   isOutagesConfigured: () => mocks.outagesConfigured,
+}));
+vi.mock('@/services/maritime', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/maritime')>(),
   isAisConfigured: () => mocks.aisConfigured,
   initAisStream: vi.fn(),
   disconnectAisStream: vi.fn(),

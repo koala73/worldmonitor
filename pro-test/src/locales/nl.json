@@ -290,10 +290,10 @@
           "Volledige Pro-dashboard inbegrepen (1 benoemde gebruiker)",
           "REST API + officiële SDK's (npm, PyPI, RubyGems, Go)",
           "Licentie / API-sleutel inbegrepen",
-          "Gegevensstromen in realtime",
+          "Event webhooks en geplande waarschuwingen",
           "60 aanvragen/minuut",
           "1.000 aanvragen/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
-          "Webhookberichten"
+          "5 webhook abonnementen · 500 afleveringen/dag"
         ],
         "highlightFeatures": [
           "Commercieel gebruik — alleen intern, niet naar klanten toe"
@@ -304,7 +304,7 @@
         "features": [
           "Alles in Pro + API",
           "Gedeelde teamdashboards",
-          "10.000 API-verzoeken per dag, meer via contract",
+          "10.000 API-aanvragen per dag en aangepaste webhook-/feed-limieten (meer volgens contract)",
           "Speciale ondersteuning",
           "Aangepaste integraties",
           "SLA-garantie (op contractbasis)",
@@ -323,7 +323,7 @@
         "features": [
           "Alles in API Starter",
           "R1–R3 herverdelingsrechten voor klantgerichte producten",
-          "300 verzoeken/minuut",
+          "300 aanvragen/minuut · 25 webhook abonnementen (5.000 afleveringen/dag)",
           "10.000 verzoeken/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
           "5 Pro-licenties — nodig gebruikers uit met elk zakelijk e-maildomein",
           "Gedeelde teamdashboards",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% korting op Pro Yearly",
       "srReferencePrice": "Vergeleken met:",
       "srOfferPrice": "Aanbiedingsprijs:",
-      "stripEnds": "Eindigt {{date}}.",
+      "stripEnds": "Verlengd — eindigt {{date}}.",
       "cancelNote": "Annuleer op elk moment. Annuleer voor het einde van je eerste jaar en je wordt niet opnieuw gefactureerd.",
       "annualNoteShort": "{{perMonth}}/maand, jaarlijks gefactureerd. Daarna {{listPrice}}/jaar.",
       "annualNoteShortYearlyOnly": "Daarna {{listPrice}}/jaar."
@@ -384,6 +384,10 @@
       "title": "Voer het zelf uit, gratis",
       "body": "World Monitor is open source (AGPL-3.0). Host het dashboard gratis zelf en verbind je eigen AI: je OpenAI API, OpenRouter, een lokale Ollama of een ander OpenAI-compatibel eindpunt. Geen account en geen plan nodig. Pro-functies vanaf onze cloud vereisen nog steeds een Pro-desktopsleutel.",
       "link": "Zelf-hosting handleiding"
+    },
+    "wechatPass": {
+      "cta": "Betalen met WeChat Pay",
+      "note": "¥199 in het Chinese vasteland voor 30 dagen Pro, eenmalig betaald. Verlengt niet automatisch."
     }
   },
   "welcome": {
@@ -669,14 +673,14 @@
     "title": "Wat is er nieuw in World Monitor",
     "subtitle": "Nieuwe functies van de afgelopen 30 dagen — correcties en onderhoud niet inbegrepen.",
     "proTag": "Pro",
-    "m1": "Mediaperspectief — hoe media uit elk land over elk land berichten, voor AI-agents en de API",
-    "m2": "Strategische waterstanden — satelliet-lidarmetingen voor 50 stuwmeren en meren, op de kaart en voor AI-agents",
-    "m3": "Aantal bevestigende bronnen bij meldingen, digests en kaartpop-ups, plus een openbare /trust-pagina",
-    "m4": "Automatische aanvalsregistratie — het landrisico stijgt onder aanval en herstelt zodra de aanvallen stoppen",
-    "m5": "Luchtruimsluitingen uit FAA-NOTAM's en een kaartlaag met gemelde noodsituaties van vliegtuigen",
-    "m6": "Kaart van industriële activiteit uit NO2-satellietdata van Sentinel-5P",
-    "m7": "Kapitaalstromen voor 230 economieën en elk landenpaar, voor AI-agents en de API",
-    "m8": "Terminaldashboard en zoombare CLI-kaart — brew install worldmonitor"
+    "m1": "ChatGPT-app — World Monitor in ChatGPT met schermvullende nieuws- en landenweergaven, plus zijpaneelweergaven in Claude en de Antigravity-extensie",
+    "m2": "Orbital Watch — wanneer aardobservatiesatellieten over een willekeurig punt komen, met archiefbeelden, voor-en-navergelijking en overkomstbanen op de kaart",
+    "m3": "Live AIS-monitor voor de Straat van Hormuz en Bab el-Mandeb — tankerpassages, omleidingsstromen via Fujairah en een kaartlaag voor schip-tot-schipoverslag in de Golf van Oman",
+    "m4": "Zwevende AI-analist — altijd naast de kaart, opent panelen, wisselt lagen en zoomt in op landen met direct ongedaan maken, plus een gratis voorvertoning",
+    "m5": "Waarschuwingen bij inlichtingenbevindingen — automatische meldingen bij signaalconvergentie, tempopieken en militaire toenames via elk meldingskanaal",
+    "m6": "Mediaperspectief-paneel — hoe media in elk land een verhaal framen, en hoe elk land in het buitenland wordt belicht",
+    "m7": "Historisch inlichtingengeheugen — landenanalyses en de AI-analist halen vergelijkbare gebeurtenissen uit het verleden terug",
+    "m8": "Waarschuwingen bij instorting van het nationale luchtverkeer — realtime meldingen wanneer het aantal vertrekkende vluchten instort in de VS, het VK, Frankrijk, Duitsland, Spanje of Italië"
   },
   "sourceMarquee": {
     "label": "Bronnen die we monitoren"

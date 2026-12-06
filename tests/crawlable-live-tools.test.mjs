@@ -592,6 +592,138 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(document.querySelector('[data-chokepoint-score]').textContent, '70');
   });
 
+  it('renders and hydrates 30-minute live AIS monitor metrics for Hormuz and Bab el-Mandeb', async () => {
+    const babPayload = {
+      fetchedAt: new Date(Date.now() - 60_000).toISOString(),
+      upstreamUnavailable: false,
+      chokepoints: [
+        {
+          id: 'bab_el_mandeb',
+          disruptionScore: 48,
+          status: 'yellow',
+          congestionLevel: 'moderate',
+          activeWarnings: 1,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 0,
+          aisSnapshotAvailable: true,
+          description: 'Red Sea security advisories active.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 42,
+            officialAvg7d: 40.5,
+            baselineAvgDaily: 68.0,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: 1.5,
+          },
+          liveMonitor: {
+            in24h: 30,
+            out24h: 36,
+            oil7d: 9.59,
+            bypass7d: 0,
+            darkOut: 0,
+          },
+        },
+        {
+          id: 'hormuz_strait',
+          disruptionScore: 82,
+          status: 'red',
+          congestionLevel: 'high',
+          activeWarnings: 2,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 1,
+          aisSnapshotAvailable: true,
+          description: 'Active maritime advisories.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 4,
+            officialAvg7d: 3.7,
+            baselineAvgDaily: 87.4,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: -10.3,
+          },
+          liveMonitor: {
+            in24h: 13,
+            out24h: 11,
+            oil7d: 0.5,
+            bypass7d: 4.66,
+            darkOut: 10,
+          },
+        },
+      ],
+    };
+
+    const babView = chokepointStatusViewModel(babPayload, 'bab_el_mandeb', Date.now());
+    assert.deepEqual(babView.liveMonitor, { in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 });
+    const html = renderChokepointLiveSection({
+      chokepoint: { id: 'bab_el_mandeb', displayName: 'Bab el-Mandeb Strait' },
+      pulse: chokepointPulseRecord(babView),
+      live: true,
+    });
+    const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/bab-el-mandeb/' });
+    document.body.innerHTML = html;
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').textContent, '66 (30 N / 36 S)');
+    assert.equal(document.querySelector('[data-chokepoint-live-oil]').textContent, '9.59 mb/d');
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+    assert.equal(document.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+    assert.match(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /30 northbound, 36 southbound.*9\.59 mb\/d/,
+    );
+    assert.doesNotMatch(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /Fujairah|dark-gap/,
+      'Bab el-Mandeb must not emit Hormuz-only bypass or dark-gap wording',
+    );
+
+    // Exercise client-side loadChokepoint() hydration for both waterways, then a
+    // subsequent refresh without liveMonitor to confirm metrics and note hide cleanly.
+    const originalFetch = globalThis.fetch;
+    let currentPayload = babPayload;
+    globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+      ? { ok: true, status: 200, json: async () => ({ ...currentPayload, fetchedAt: new Date(Date.now() - 30_000).toISOString() }) }
+      : anonymousSessionResponse());
+    try {
+      for (const [id, displayName, expectedCrossings, expectedOil, expectedNoteRe] of [
+        ['hormuz_strait', 'Strait of Hormuz', '24 (13 in / 11 out · 10 dark)', '0.50 mb/d strait + 4.66 mb/d bypass', /Fujairah pipeline.*5\.16 mb\/d/],
+        ['bab_el_mandeb', 'Bab el-Mandeb Strait', '66 (30 N / 36 S)', '9.59 mb/d', /30 northbound, 36 southbound/],
+      ]) {
+        const win = new Window({ url: `https://www.worldmonitor.app/chokepoints/${id}/` });
+        win.document.body.innerHTML = renderChokepointLiveSection({
+          chokepoint: { id, displayName },
+          pulse: null,
+        });
+        const tool = win.document.querySelector('[data-live-chokepoint]');
+        currentPayload = babPayload;
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, expectedCrossings);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, expectedOil);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+        assert.match(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, expectedNoteRe);
+
+        // Second refresh drops liveMonitor — both metrics and the note must clear and hide.
+        currentPayload = {
+          ...babPayload,
+          chokepoints: babPayload.chokepoints.map(({ liveMonitor: _omitted, ...rest }) => rest),
+        };
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, true);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('normalizes and ranks a complete current CII response', () => {
     const view = ciiRankingViewModel({
       ciiScores: [
@@ -1763,6 +1895,7 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(view.interesting, '1');
     assert.equal(view.latestSeenAt, NOW - 30_000);
     assert.equal(view.flights[0].aircraftType, 'Reconnaissance');
+    assert.equal(view.flights[0].operator, 'USAF');
   });
 
   it('mints an anonymous session before a session-gated live request', async () => {
@@ -2114,6 +2247,102 @@ describe('crawlable live intelligence view models', () => {
     const stamp = tool.querySelector('[data-live-updated]').textContent;
     assert.match(stamp, /^Computed .+ UTC · methodology v8$/);
     assert.doesNotMatch(stamp, /GMT/);
+  });
+
+  it('relabels the lede score as the previous reading when a partial refresh drops the combined score', async () => {
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
+    const { document } = window;
+    document.body.innerHTML = `
+      <p class="lede" data-cii-answer>Egypt's Country Instability Index is <strong>27/100 · Low</strong>, down 2 points over approximately 24 hours, as of <time datetime="2026-08-30T12:00:00.000Z">Aug 30, 2026, 12:00 PM UTC</time>.</p>
+      <section class="live-tool" data-live-country-risk data-country-code="EG" data-country-name="Egypt" data-state="ready" data-published-pulse>
+        <span class="live-status" data-live-status>Published pulse</span>
+        <div class="grid" data-live-grid aria-busy="false">
+          <div class="metric"><strong><span data-live-score>27</span><small data-live-band>Low</small></strong></div>
+          <div class="metric"><strong data-live-trend>Falling -2</strong></div>
+          <div class="metric"><strong data-live-advisory>Level 2</strong></div>
+          <div class="metric"><strong data-live-sanctions>None in feed</strong></div>
+        </div>
+        <time data-live-updated datetime="2026-08-30T12:00:00.000Z">Published pulse Aug 30, 2026</time>
+      </section>
+    `;
+    const tool = document.querySelector('[data-live-country-risk]');
+    const lede = () => document.querySelector('[data-cii-answer]').textContent;
+    const computedAt = Date.now() - 60_000;
+    let combinedScore = 24;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes('get-country-risk')) return anonymousSessionResponse();
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          advisoryLevel: 'caution',
+          sanctionsCount: 0,
+          fetchedAt: computedAt,
+          cii: { combinedScore, dynamicScore: 1, trend: 'TREND_DIRECTION_RISING', computedAt, methodologyVersion: 'v8' },
+        }),
+      };
+    };
+    try {
+      await loadCountryRisk(tool);
+      assert.match(lede(), /^Egypt's Country Instability Index is 24\/100 · Low, up 1 point over approximately 24 hours, as of /);
+      const liveTime = document.querySelector('[data-cii-answer] time').getAttribute('datetime');
+      combinedScore = undefined;
+      await loadCountryRisk(tool);
+      assert.equal(tool.querySelector('[data-live-band]').textContent, 'No current score');
+      assert.match(lede(), /^Egypt's previous Country Instability Index reading was 24\/100 · Low, as of .+ UTC\. No current combined score is available\.$/);
+      assert.equal(document.querySelector('[data-cii-answer] time').getAttribute('datetime'), liveTime);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('labels a failed refresh after a live reading as the last live reading, not the published pulse', async () => {
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
+    const { document } = window;
+    document.body.innerHTML = `
+      <section class="live-tool" data-live-country-risk data-country-code="EG" data-state="ready" data-published-pulse>
+        <span class="live-status" data-live-status>Published pulse</span>
+        <div class="grid" data-live-grid aria-busy="false">
+          <div class="metric"><strong><span data-live-score>27</span><small data-live-band>Low</small></strong></div>
+          <div class="metric"><strong data-live-trend>Falling -2</strong></div>
+          <div class="metric"><strong data-live-advisory>Level 2</strong></div>
+          <div class="metric"><strong data-live-sanctions>None in feed</strong></div>
+        </div>
+        <time data-live-updated datetime="2026-08-30T12:00:00.000Z">Published pulse Aug 30, 2026</time>
+      </section>
+    `;
+    const tool = document.querySelector('[data-live-country-risk]');
+    const computedAt = Date.now() - 60_000;
+    let liveUp = true;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes('get-country-risk')) return anonymousSessionResponse();
+      if (!liveUp) return { ok: false, status: 503, json: async () => ({}) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          advisoryLevel: 'caution',
+          sanctionsCount: 0,
+          fetchedAt: computedAt,
+          cii: { combinedScore: 24, dynamicScore: 1, trend: 'TREND_DIRECTION_RISING', computedAt, methodologyVersion: 'v8' },
+        }),
+      };
+    };
+    try {
+      await loadCountryRisk(tool);
+      liveUp = false;
+      await loadCountryRisk(tool);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    assert.equal(tool.querySelector('[data-live-score]').textContent, '24');
+    assert.equal(
+      tool.querySelector('[data-live-status]').textContent,
+      'Live refresh unavailable — showing last live reading',
+    );
   });
 
   it('preserves SSR country and chokepoint pulse values when live refresh fails', async () => {

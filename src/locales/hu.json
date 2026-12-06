@@ -1538,7 +1538,8 @@
         "storageFacilities": "Tárolólétesítmények",
         "fuelShortages": "Üzemanyaghiány",
         "liveTankers": "Tankerek élő pozíciói",
-        "hormuzBypass": "Hormuzi elkerülő STS"
+        "hormuzBypass": "Hormuzi elkerülő STS",
+        "aiLabs": "AI kutatólaboratóriumok"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1736,7 +1737,8 @@
           "canadaAlerts": "Tartományi közbiztonsági riasztások az Alberta Emergency Alert, a B.C. Evacuation Orders and Alerts és a SaskAlert forrásaiból.",
           "notamAirspace": "Ideiglenes repüléskorlátozások, valamint korlátozott, veszélyes és tiltott légtér az FAA NOTAM-jaiból, amely jelenleg érvényes vagy 24 órán belül kezdődik",
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
-          "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé."
+          "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
+          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok"
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -2564,6 +2566,7 @@
       "infoTooltip": "<strong>Valódi Big Mac Index</strong> Az Economist Big Mac Indexe a vásárlóerő-paritást méri a McDonald's hamburger árak összehasonlítása révén az országok között. Frissítve, amikor új adatok vannak közzétéve (negyedéves/éves)."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Üzemanyagárak</strong> Benzin és dízel üzemanyag-töltőállomási árai 30+ országban, USD/literben normalizálva az összehasonlíthatóság érdekében. Az árak a kormányzati nyílt adatprogramokból származnak és hetente frissülnek. A legolcsóbb és legdrágább országok kiemelésre kerülnek. Heti változás jelenik meg, ha az előző heti adatok rendelkezésre állnak.",
       "countries": "országok",
       "observedStale": "{{date}}, {{days}} napos",
@@ -2907,7 +2910,7 @@
       "tagline": "plusz WM Analyst, riasztási szabályok és MCP a Claudehez",
       "cta": "Frissítés Pro-ra →",
       "dismiss": "Eltüntetés",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Meghosszabbított Black Friday",
       "promoHeadline": "{{savings}}% kedvezmény a Pro verzióra első évben",
       "promoTagline": "{{perMonth}} havonként {{monthly}} helyett, éves számlázással. Bármikor lemondható. Lejár: {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% kedvezmény a Pro Éves verzióra első évben",
@@ -4683,6 +4686,20 @@
       "high": "Magas aktivitás",
       "elevated": "Megemelkedett aktivitás",
       "recent": "Friss említések"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "VÁLLALATI",
+        "academic": "TUDOMÁNYOS",
+        "government": "KORMÁNYZATI",
+        "nonprofit": "NONPROFIT",
+        "industry": "IPARI",
+        "researchInstitute": "KUTATÓINTÉZET"
+      },
+      "founded": "ALAPÍTVA",
+      "parent": "ANYASZERVEZET",
+      "focusAreas": "FÓKUSZTERÜLETEK",
+      "labsCount": "{{count}} LABOR"
     }
   },
   "signals": {
@@ -4938,7 +4955,9 @@
         "lapsed": "A fiók Pro csomagja nem aktív.",
         "unavailable": "Nem lehetett elérni a World Monitort a kulcs ellenőrzéséhez. Próbálja újra később."
       }
-    }
+    },
+    "productAnalytics": "Termékanalitika",
+    "productAnalyticsDesc": "Feljegyezzük az oldalnézeteket és a funkciók használatát, hogy lássuk, mi működik. Bejelentkezéskor az események az azonosítódat és a csomagod adatait tartalmazzák. Kapcsold ki, hogy megállítsd a termékanalitikát; egy bejelentkezett fiók megtartja a választást minden eszközön."
   },
   "premium": {
     "pro": "PRO",
@@ -5636,7 +5655,8 @@
       "agoHours": "{{count}} órája",
       "agoDays": "{{count}} napja",
       "clear": "Derült",
-      "clouded": "Felhőzet {{pct}}%",
+      "cloudAtPoint": "Felhőzet a pontban",
+      "sceneCloud": "A jelenet felhőzete {{pct}}%",
       "tabImage": "Jelenet",
       "tabChange": "Összehasonlítás",
       "metaAcquired": "Felvétel",
@@ -5780,7 +5800,7 @@
       "change": "Hely módosítása",
       "showUtc": "UTC",
       "showLocal": "Helyi idő",
-      "alert": "Értesítés minden nyitott áthaladás előtt a pont fölött, és minden új felhőmentes képnél.",
+      "alert": "Értesítés képalkotási ablakokról és megerősített változásokról.",
       "alertCta": "Értesítés beállítása · Pro",
       "height": {
         "collapsed": "Panel összecsukva. Kibontás fél magasságra",
@@ -6151,6 +6171,13 @@
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
         "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."
+      },
+      "dataExport": {
+        "heading": "Az adataid",
+        "desc": "Töltsd le az adatok JSON másolatát, amelyet ez a fiók tárol: profil, beállítások, riasztások, kulcsok (titkok nélkül), számlázási nyilvántartások és e-mail történet.",
+        "button": "Az adataim letöltése",
+        "preparing": "Letöltés előkészítése…",
+        "failed": "A letöltés meghiúsult. Próbálkozz újra, vagy írj az ügyfélszolgálatnak a fiók e-mail címéről."
       }
     },
     "keywords": {

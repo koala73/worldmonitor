@@ -48,6 +48,7 @@ function makeStubSpec(
     minimumSample: "n>=1",
     dataSources: ["convex-table"],
     cadence: overrides.cadence ?? { kind: "daily" },
+    schedule: overrides.schedule ?? { upstream: "Live Convex test fixture" },
     ...overrides,
     evaluate: evalFn,
   };
@@ -1525,5 +1526,251 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     }
     // 1 initial attempt (Mon) + 2 bounded catch-up retries (Tue, Wed); Thu skips.
     expect(throwCalls).toBe(3);
+  });
+
+  test("stamps digest, active-row, detail-section, and immediate-alert schedules into dispatched emails", async () => {
+    const t = convexTest(schema, modules);
+    const sent: Array<{ subject: string; html: string; text: string }> = [];
+
+    const dailySpec = makeStubSpec(
+      "sched-daily",
+      {
+        title: "Daily scheduled check",
+        cadence: { kind: "daily" },
+        schedule: {
+          upstream: "Capture every 20m; audit 12:15 UTC",
+          settlement: "36h post-UTC-day",
+        },
+      },
+      async (ctx) => ({
+        experimentId: "sched-daily",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "KILL",
+        phase: "running",
+        needsAction: true,
+        nextAction: "Inspect loss",
+        cause: "1 critical lost",
+        primaryLabel: "Lost",
+        primaryValue: "1",
+        primaryNumeric: 1,
+        vsPassKill: "pass 0",
+        windowProgress: "day 1 of 7",
+        guardrails: [
+          { id: "lost", label: "Lost critical", severity: "red", triggered: true, immediateAlert: true, summary: "1 lost" },
+        ],
+        detailSlots: [],
+        immediateAlerts: [
+          {
+            eventKey: "lost_1",
+            label: "Lost critical",
+            subjectDetail: "Daily scheduled check: 1 lost",
+            summary: "1 critical story lost.",
+          },
+        ],
+      }),
+    );
+
+    const awaitingWeekly = makeStubSpec(
+      "sched-weekly-awaiting",
+      {
+        title: "Weekly scheduled check",
+        cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+        schedule: { upstream: "Tuesday 05:17 UTC snapshot" },
+      },
+      async () => {
+        throw new Error("should not run on Monday before first Wednesday");
+      },
+    );
+
+    // 2026-12-07 is a Monday, so awaitingWeekly stays AWAITING while dailySpec evaluates and fires an alert.
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-07T02:00:00Z"),
+        specs: [dailySpec, awaitingWeekly],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async (_ctx, msg) => {
+          sent.push({ subject: msg.subject, html: msg.html, text: msg.text });
+          return { sent: true, id: `re_sched_${sent.length}` };
+        },
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(res.renderedData.digestSchedule).toBe("Daily 02:00 UTC (watchdog 03:30 UTC)");
+    expect(res.renderedData.activeRows.find((r) => r.experimentId === "sched-daily")?.schedule).toEqual({
+      readout: "Daily 02:00 UTC",
+      upstream: "Capture every 20m; audit 12:15 UTC",
+      settlement: "36h post-UTC-day",
+    });
+    expect(res.renderedData.activeRows.find((r) => r.experimentId === "sched-weekly-awaiting")?.schedule).toEqual({
+      readout: "Weekly Wednesday 02:00 UTC",
+      upstream: "Tuesday 05:17 UTC snapshot",
+    });
+    expect(res.renderedData.detailSections[0]?.schedule).toEqual({
+      readout: "Daily 02:00 UTC",
+      upstream: "Capture every 20m; audit 12:15 UTC",
+      settlement: "36h post-UTC-day",
+    });
+
+    // Immediate alert email carries the spec schedule
+    const alertEmail = sent.find((m) => m.subject.includes("Daily scheduled check: 1 lost"));
+    expect(alertEmail?.text).toContain(
+      "Schedule: Readout: Daily 02:00 UTC · Upstream: Capture every 20m; audit 12:15 UTC · Settle: 36h post-UTC-day",
+    );
+    // Digest email carries digest schedule, active-row readout + awaiting upstream, and detail schedule
+    const digestEmail = sent.find((m) => m.subject.includes("Daily readout 2026-12-07"));
+    expect(digestEmail?.text).toContain("Schedule: Daily 02:00 UTC (watchdog 03:30 UTC)");
+    expect(digestEmail?.text).toContain("Weekly Wednesday 02:00 UTC");
+    expect(digestEmail?.text).toContain("upstream: Tuesday 05:17 UTC snapshot");
+    expect(digestEmail?.html).toContain("Capture every 20m; audit 12:15 UTC");
+  });
+
+  test("event-scoped immediate alerts fire once across multi-day windows, honor legacy date-prefixed rows, and still fire for new event keys", async () => {
+    const t = convexTest(schema, modules);
+    const sentKeys: string[] = [];
+    let activeEventKey = "lost_critical_2026-12-02";
+
+    const dailyWindowSpec = makeStubSpec(
+      "event-scoped-daily",
+      { title: "Multi-day window check", cadence: { kind: "daily" } },
+      async (ctx) => ({
+        experimentId: "event-scoped-daily",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "KILL",
+        phase: "running",
+        needsAction: true,
+        nextAction: "Inspect loss",
+        cause: "Historical day lost critical stories",
+        primaryLabel: "Lost",
+        primaryValue: "2",
+        primaryNumeric: 2,
+        vsPassKill: "pass 0",
+        windowProgress: "day 4 of 7",
+        guardrails: [
+          { id: "lost", label: "Lost critical", severity: "red", triggered: true, immediateAlert: true, summary: "2 lost" },
+        ],
+        detailSlots: [],
+        immediateAlerts: [
+          {
+            eventKey: activeEventKey,
+            dedupeScope: "event",
+            label: "Lost critical",
+            subjectDetail: `Alert loss ${activeEventKey}`,
+            summary: `Event ${activeEventKey}`,
+          },
+        ],
+      }),
+    );
+
+    const sendEmail = async (_ctx: unknown, msg: { idempotencyKey?: string }) => {
+      if (msg.idempotencyKey) sentKeys.push(msg.idempotencyKey);
+      return { sent: true, id: `re_ev_${sentKeys.length}` };
+    };
+
+    // Day 1: fires once with event-scoped idempotency key (no date prefix)
+    const day1 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-05" },
+      { now: Date.parse("2026-12-05T02:00:00Z"), specs: [dailyWindowSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(day1.immediateAlertsSent).toBe(1);
+    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-02");
+
+    // Day 2: same historical event stays in the 7d window -> must NOT re-page
+    const day2 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-06" },
+      { now: Date.parse("2026-12-06T02:00:00Z"), specs: [dailyWindowSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(day2.immediateAlertsSent).toBe(0);
+
+    // Day 3: a NEW day loses a critical story -> fires immediately
+    activeEventKey = "lost_critical_2026-12-04";
+    const day3 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      { now: Date.parse("2026-12-07T02:00:00Z"), specs: [dailyWindowSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(day3.immediateAlertsSent).toBe(1);
+    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-04");
+
+    // Legacy transition: pre-existing date-prefixed sent row suppresses re-send on first event-scoped run
+    await t.run(async (ctx) => {
+      await ctx.db.insert("readoutRuns", {
+        experimentId: "__alert__/event-scoped-daily",
+        period: "2026-12-06/lost_critical_2026-12-01",
+        kind: "alert",
+        evaluatedAt: Date.parse("2026-12-06T02:00:00Z"),
+        status: "sent",
+        sentAt: Date.parse("2026-12-06T02:00:05Z"),
+      });
+    });
+    activeEventKey = "lost_critical_2026-12-01";
+    const day4 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      { now: Date.parse("2026-12-08T02:00:00Z"), specs: [dailyWindowSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(day4.immediateAlertsSent).toBe(0);
+
+    // Abandoned recovery: if credentials were missing until retries abandoned the row,
+    // a dispatch within READOUT_RETRY_MAX_AGE_MS still returns retry_window_expired,
+    // while a later day's dispatch (> READOUT_RETRY_MAX_AGE_MS later) reclaims and delivers once.
+    activeEventKey = "lost_critical_2026-12-05";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("readoutRuns", {
+        experimentId: "__alert__/event-scoped-daily",
+        period: "lost_critical_2026-12-05",
+        kind: "alert",
+        evaluatedAt: Date.parse("2026-12-09T02:00:00Z"),
+        claimedAt: Date.parse("2026-12-09T02:00:00Z"),
+        status: "abandoned",
+        retryCount: 4,
+      });
+    });
+    // Use fresh digest date 2026-12-09 so dispatch evaluates specs and reaches claimSendPayload
+    const sameDay = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      {
+        now: Date.parse("2026-12-09T14:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(sameDay.sent).toBe(true);
+    expect(sameDay.immediateAlertsSent).toBe(0);
+
+    const nextDay = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" },
+      {
+        now: Date.parse("2026-12-10T02:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(nextDay.sent).toBe(true);
+    expect(nextDay.immediateAlertsSent).toBe(1);
+    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-05");
+
+    const afterRecovery = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-11" },
+      {
+        now: Date.parse("2026-12-11T02:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(afterRecovery.sent).toBe(true);
+    expect(afterRecovery.immediateAlertsSent).toBe(0);
   });
 });

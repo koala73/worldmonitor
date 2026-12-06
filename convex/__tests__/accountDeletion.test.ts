@@ -458,6 +458,9 @@ const PERSONAL_ROW_SEEDERS: Record<
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
   }),
+  passReminderSends: (ctx, userId, _email, now) => ctx.db.insert("passReminderSends", {
+    userId, accessUntil: now, sentAt: now,
+  }),
   notificationChannels: (ctx, userId, email, now) => ctx.db.insert("notificationChannels", {
     userId, channelType: "email", email, verified: true, linkedAt: now,
   }),

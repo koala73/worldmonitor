@@ -89,6 +89,13 @@ export const ENDPOINTS = Object.freeze({
   aiPerplexityEntry: 'metrics/expanded?type=entry&referrer=perplexity.ai',
   aiClaudeEntry: 'metrics/expanded?type=entry&referrer=claude.ai',
   aiGeminiEntry: 'metrics/expanded?type=entry&referrer=gemini.google.com',
+  // Event-data breakdowns by first-touch landingPageFamily across all channels.
+  landingSignUps: 'event-data/values?event=sign-up&propertyName=landingPageFamily',
+  landingProConversions: 'event-data/values?event=checkout-success&propertyName=landingPageFamily',
+  landingApiActions: 'event-data/values?event=api-action&propertyName=landingPageFamily',
+  landingMcpActions: 'event-data/values?event=mcp-connect-success&propertyName=landingPageFamily',
+  landingDashboardInteractions: 'event-data/values?event=dashboard-first-interaction&propertyName=landingPageFamily',
+  landingCheckoutStarts: 'event-data/values?event=checkout-start&propertyName=landingPageFamily',
 });
 const WINDOW_DAYS = 28;
 /** Far above the ~90 referrer domains of a day, so a full list never reaches it. */
@@ -117,6 +124,16 @@ const EXPANDED_ENDPOINTS = new Set([
   ENDPOINTS.aiClaudeEntry,
   ENDPOINTS.aiGeminiEntry,
 ]);
+/** Endpoints returning Umami `event-data/values` rows (`value`, `total`). */
+const LANDING_OUTCOME_SPECS = Object.freeze([
+  { metric: 'signUps', eventName: 'sign-up', endpoint: ENDPOINTS.landingSignUps },
+  { metric: 'proConversions', eventName: 'checkout-success', endpoint: ENDPOINTS.landingProConversions },
+  { metric: 'apiActions', eventName: 'api-action', endpoint: ENDPOINTS.landingApiActions },
+  { metric: 'mcpActions', eventName: 'mcp-connect-success', endpoint: ENDPOINTS.landingMcpActions },
+  { metric: 'dashboardInteractions', eventName: 'dashboard-first-interaction', endpoint: ENDPOINTS.landingDashboardInteractions },
+  { metric: 'checkoutStarts', eventName: 'checkout-start', endpoint: ENDPOINTS.landingCheckoutStarts },
+]);
+const EVENT_DATA_VALUE_ENDPOINTS = new Set(LANDING_OUTCOME_SPECS.map((spec) => spec.endpoint));
 const AI_ATTRIBUTION_SPECS = Object.freeze([
   {
     family: 'chatgpt',
@@ -300,6 +317,24 @@ export function normalizeLandingPath(rawPath) {
   return path;
 }
 
+const LANDING_FAMILY_ALIASES = Object.freeze({
+  'use-cases': 'use_cases',
+  countries: 'country_pages',
+  agent: 'developer_mcp',
+});
+
+/**
+ * Normalize a landingPageFamily event property onto reviewed `PAGE_FAMILIES`
+ * (falling back to `'other'` for unknown/unmapped strings so arbitrary event
+ * payloads can never enter committed snapshots).
+ */
+export function normalizeEventLandingFamily(rawValue) {
+  const normalized = String(rawValue ?? '').trim().toLowerCase();
+  if (normalized === '') return OTHER_FAMILY;
+  const canonical = LANDING_FAMILY_ALIASES[normalized] ?? normalized;
+  return PAGE_FAMILIES.includes(canonical) ? canonical : OTHER_FAMILY;
+}
+
 /**
  * Classify a site path into a reviewed `PAGE_FAMILIES` id via `classifyUrl`,
  * falling back to `'other'` for unmapped or 404 visitor paths so unknown paths
@@ -479,6 +514,15 @@ function dayEntries(endpoint, payload) {
       ];
     });
   }
+  if (EVENT_DATA_VALUE_ENDPOINTS.has(endpoint)) {
+    return payload.map((row) => {
+      invariant(row && typeof row === 'object', `${endpoint} returned a non-object row`);
+      return [
+        normalizeEventLandingFamily(row.value ?? row.x ?? ''),
+        expandedCount(row.total ?? row.y),
+      ];
+    });
+  }
   return payload.map((row) => [String(row.x ?? ''), count(row.y)]);
 }
 
@@ -539,7 +583,10 @@ async function fetchDaily(transport, endpoint, window, { skipDays = null, trackD
       for (const [key, visitors] of rows) totals.set(key, (totals.get(key) ?? 0) + visitors);
     }
   }
-  if (missing.length === days.length) return { payload: null, reason: lastReason, daysReported: 0, dailyKeys };
+  const skippedCount = skipDays ? [...skipDays].filter((index) => index >= 0 && index < days.length).length : 0;
+  if (missing.length > 0 && missing.length >= days.length - skippedCount) {
+    return { payload: null, reason: lastReason, daysReported: 0, dailyKeys };
+  }
   return {
     payload: expanded
       ? [...totals].map(([name, metrics]) => ({ name, ...metrics }))
@@ -875,6 +922,91 @@ function buildPathPages(fetched, endpoint = ENDPOINTS.pathPages, topLimit = MAX_
   };
 }
 
+function buildLandingPageOutcomes(outcomesFetched, entryPages) {
+  const byMetric = {};
+  const availabilities = [];
+  const reasons = [];
+  for (const spec of LANDING_OUTCOME_SPECS) {
+    const fetched = outcomesFetched[spec.metric];
+    if (!fetched || fetched.payload === null) {
+      byMetric[spec.metric] = unavailable(spec.endpoint, fetched?.reason ?? 'not collected');
+      availabilities.push('unavailable');
+      if (fetched?.reason) reasons.push(`${spec.metric}: ${fetched.reason}`);
+      continue;
+    }
+    const countsByFamily = Object.fromEntries(
+      fetched.payload
+        .map(({ x, y }) => [x, y])
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    const section = {
+      endpoint: spec.endpoint,
+      ...dailyStatus(fetched),
+      totalAttributed: Object.values(countsByFamily).reduce((sum, value) => sum + value, 0),
+      byFamily: countsByFamily,
+    };
+    byMetric[spec.metric] = section;
+    availabilities.push(section.availability);
+    if (section.reason) reasons.push(`${spec.metric}: ${section.reason}`);
+  }
+
+  const entryByFamily = entryPages?.availability !== 'unavailable' ? (entryPages?.byFamily ?? {}) : {};
+  const familySet = new Set(Object.keys(entryByFamily));
+  for (const section of Object.values(byMetric)) {
+    if (section.byFamily) {
+      for (const family of Object.keys(section.byFamily)) familySet.add(family);
+    }
+  }
+
+  const byFamily = {};
+  const sortedFamilies = [...familySet].sort((left, right) => {
+    const leftVisits = entryByFamily[left]?.visits ?? -1;
+    const rightVisits = entryByFamily[right]?.visits ?? -1;
+    return rightVisits - leftVisits || left.localeCompare(right);
+  });
+  for (const family of sortedFamilies) {
+    const entryRow = entryByFamily[family] ?? null;
+    const visits = entryRow ? entryRow.visits : (entryPages?.availability === 'available' ? 0 : null);
+    const visitorDays = entryRow ? entryRow.visitorDays : (entryPages?.availability === 'available' ? 0 : null);
+    const entryPageviews = entryRow ? entryRow.pageviews : (entryPages?.availability === 'available' ? 0 : null);
+    const metricVal = (metric) => {
+      const section = byMetric[metric];
+      return section?.availability === 'unavailable' ? null : (section?.byFamily?.[family] ?? 0);
+    };
+    const signUps = metricVal('signUps');
+    const proConversions = metricVal('proConversions');
+    byFamily[family] = {
+      visits,
+      visitorDays,
+      entryPageviews,
+      dashboardInteractions: metricVal('dashboardInteractions'),
+      signUps,
+      checkoutStarts: metricVal('checkoutStarts'),
+      proConversions,
+      apiActions: metricVal('apiActions'),
+      mcpActions: metricVal('mcpActions'),
+      signUpRate: visits !== null && visits > 0 && signUps !== null ? ratio(signUps, visits) : null,
+      proConversionRate: visits !== null && visits > 0 && proConversions !== null ? ratio(proConversions, visits) : null,
+    };
+  }
+
+  const availableCount = availabilities.filter((state) => state === 'available').length;
+  const unavailableCount = availabilities.filter((state) => state === 'unavailable').length;
+  const availability = unavailableCount === availabilities.length
+    ? 'unavailable'
+    : (availableCount === availabilities.length && entryPages?.availability === 'available' ? 'available' : 'partial');
+  if (entryPages?.availability !== 'available' && entryPages?.reason) {
+    reasons.push(`entryPages: ${entryPages.reason}`);
+  }
+  return {
+    availability,
+    reason: reasons.length > 0 ? reasons.join('; ') : null,
+    basis: 'sum-of-daily-event-data-values',
+    byMetric,
+    byFamily,
+  };
+}
+
 export async function collectUmamiSnapshot({ transport, observedAt }) {
   const window = deriveWindow(observedAt);
   const raw = {
@@ -885,9 +1017,19 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
   // Enrichment endpoints (utm_source, events, landing pages, AI slices) never
   // abort the snapshot alone; failures degrade only their own sections.
   const utmFetched = await fetchDaily(transport, ENDPOINTS.utmSources, window, { trackDailyKeys: true });
-  const eventsFetched = await fetchDaily(transport, ENDPOINTS.events, window);
+  const eventsFetched = await fetchDaily(transport, ENDPOINTS.events, window, { trackDailyKeys: true });
   const entryPagesFetched = await fetchDaily(transport, ENDPOINTS.entryPages, window);
   const pathPagesFetched = await fetchDaily(transport, ENDPOINTS.pathPages, window);
+  const outcomesFetched = {};
+  for (const spec of LANDING_OUTCOME_SPECS) {
+    const skipDays = new Set();
+    if (eventsFetched.dailyKeys) {
+      for (const [dayIndex, keys] of eventsFetched.dailyKeys.entries()) {
+        if (!keys.has(spec.eventName)) skipDays.add(dayIndex);
+      }
+    }
+    outcomesFetched[spec.metric] = await fetchDaily(transport, spec.endpoint, window, { skipDays });
+  }
   const dailyKeysBySource = {
     referrers: raw.referrers.dailyKeys,
     utmSources: utmFetched.dailyKeys,
@@ -927,6 +1069,7 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
   const events = guarded(ENDPOINTS.events, () => buildEvents(eventsFetched));
   const entryPages = guarded(ENDPOINTS.entryPages, () => buildEntryPages(entryPagesFetched));
   const pathPages = guarded(ENDPOINTS.pathPages, () => buildPathPages(pathPagesFetched));
+  const landingPageOutcomes = buildLandingPageOutcomes(outcomesFetched, entryPages);
   const aiAttribution = Object.fromEntries(AI_ATTRIBUTION_SPECS.map((spec) => [
     spec.family,
     {
@@ -954,6 +1097,7 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
     events,
     entryPages,
     pathPages,
+    landingPageOutcomes,
     aiAttribution,
     guardrails: [
       'Every count is a sum of 28 daily values. Visitors are visitor-days: a returning visitor counts once per day, and channel and referrer rows overlap.',
@@ -1293,6 +1437,39 @@ function renderEntryPages(entryPages, pathPages, lines) {
   }
 }
 
+function renderLandingPageOutcomes(landingPageOutcomes, lines) {
+  if (!landingPageOutcomes) return;
+  lines.push('## Conversion outcomes by landing page family');
+  lines.push('');
+  if (landingPageOutcomes.availability === 'unavailable') {
+    lines.push(unavailableLine(landingPageOutcomes));
+    lines.push('');
+    return;
+  }
+  if (landingPageOutcomes.reason) lines.push(`Partial: ${landingPageOutcomes.reason}`);
+  lines.push('Attributed via `landingPageFamily` on Umami outcome events (preferring first-touch `wm-acq` or content attribution, falling back to the current pathname when neither is present; 28d daily sums, rates divide by entry visits when available).');
+  lines.push('');
+  lines.push('| Landing page family | Visits | Entry pageviews | Dashboard interactions | Sign-ups | Sign-up rate | Checkout starts | Pro conversions | Pro rate | API actions | MCP actions |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  const cell = (value) => (value === null || value === undefined ? 'n/a' : String(value));
+  for (const [family, row] of Object.entries(landingPageOutcomes.byFamily ?? {})) {
+    lines.push([
+      `| ${family}`,
+      cell(row.visits),
+      cell(row.entryPageviews),
+      cell(row.dashboardInteractions),
+      cell(row.signUps),
+      percent(row.signUpRate),
+      cell(row.checkoutStarts),
+      cell(row.proConversions),
+      percent(row.proConversionRate),
+      cell(row.apiActions),
+      `${cell(row.mcpActions)} |`,
+    ].join(' | '));
+  }
+  lines.push('');
+}
+
 function renderAiAttribution(aiAttribution, lines) {
   if (!aiAttribution || typeof aiAttribution !== 'object') return;
   lines.push('## AI landing pages and conversions');
@@ -1382,6 +1559,7 @@ export function renderUmamiMarkdown(snapshot) {
   renderReferrers(snapshot.referrers, lines);
   renderEvents(snapshot.events, lines);
   renderEntryPages(snapshot.entryPages, snapshot.pathPages, lines);
+  renderLandingPageOutcomes(snapshot.landingPageOutcomes, lines);
   renderAiAttribution(snapshot.aiAttribution, lines);
   return lines.join('\n');
 }

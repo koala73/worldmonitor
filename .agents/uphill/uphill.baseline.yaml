@@ -1,0 +1,183 @@
+# Each measurement's `baseline`, the size, count, or check `uphill --update` accepted, and its
+# `target`. Edit a target here, and each run reports what changed since the baseline.
+
+footprint:
+  initial-js: { baseline: 155972B, target: 140kB }
+  initial-js-gzip: { baseline: 55888B, target: 45kB }
+  app-js: { baseline: 1219084B, target: 530kB }
+  app-js-gzip: { baseline: 366579B, target: 160kB }
+  initial-chunk:
+    agent-ref: { baseline: 1729B }
+    dashboard-tab-sync: { baseline: 260B }
+    debugbear-rum: { baseline: 4720B }
+    dom-fallbacks: { baseline: 2987B }
+    dom-utils: { baseline: 3046B }
+    font-settings: { baseline: 574B }
+    globe-marker-probe: { baseline: 541B }
+    landing-utm: { baseline: 5289B }
+    main: { baseline: 103163B }
+    safe-storage: { baseline: 1280B }
+    sensitive-url-params: { baseline: 3401B }
+    sentry-defer: { baseline: 9034B }
+    sentry-plan-tags: { baseline: 452B }
+    theme-colors: { baseline: 17880B }
+    theme-manager: { baseline: 1616B }
+  pro-js: { baseline: 2127096B }
+  embed-js: { baseline: 2974B }
+  heavy-chunk:
+    GlobeMap: { baseline: 1856167B }
+    UnifiedSettings: { baseline: 254892B }
+    deck-stack: { baseline: 1152159B }
+    hls: { baseline: 523906B }
+    maplibre: { baseline: 1020187B }
+    news-catalog.browser.generated: { baseline: 165243B }
+    panels-intel: { baseline: 419049B }
+    search-manager: { baseline: 148142B }
+    source-provenance: { baseline: 174421B }
+
+edge:
+  max-edge-js: { baseline: 3950889B, target: 1MB }
+  max-edge-js-gzip: { baseline: 1024730B, target: 300kB }
+  p90-edge-js: { baseline: 369731B, target: 120kB }
+  total-edge-js: { baseline: 19183162B }
+  edge-entry:
+    "api/[...notfound]": { baseline: 145716B }
+    api/a2a: { baseline: 3560510B }
+    api/agent-auth: { baseline: 1217B }
+    api/analytics-health: { baseline: 142291B }
+    api/api-starter-switch: { baseline: 171915B }
+    api/ask: { baseline: 3546347B }
+    api/bootstrap: { baseline: 177549B }
+    api/cache-purge: { baseline: 6473B }
+    api/channel-oauth-bind: { baseline: 139303B }
+    api/chat-analyst: { baseline: 550852B }
+    api/correlation-runtime-mode: { baseline: 136798B }
+    api/create-checkout: { baseline: 182333B }
+    api/customer-portal: { baseline: 173104B }
+    api/docs-mcp: { baseline: 144999B }
+    api/download: { baseline: 3710B }
+    api/geo: { baseline: 543B }
+    api/gpsjam: { baseline: 4807B }
+    api/health: { baseline: 206175B }
+    api/http-message-signatures-directory: { baseline: 1124B }
+    api/invalidate-user-api-key-cache: { baseline: 169684B }
+    api/latest-brief: { baseline: 369731B }
+    api/mcp: { baseline: 3950889B }
+    api/md-twin: { baseline: 148098B }
+    api/miit-news: { baseline: 10832B }
+    api/not-found: { baseline: 145706B }
+    api/notification-channels: { baseline: 198873B }
+    api/notification-suppressions: { baseline: 139346B }
+    api/notify: { baseline: 182938B }
+    api/oauth-authorization-server: { baseline: 1652B }
+    api/oauth-protected-resource: { baseline: 1795B }
+    api/oauth/authorize: { baseline: 179827B }
+    api/oauth/register: { baseline: 135378B }
+    api/og-story: { baseline: 10160B }
+    api/open-data-chokepoints: { baseline: 2941B }
+    api/opensky: { baseline: 142481B }
+    api/oref-alerts: { baseline: 142252B }
+    api/polymarket: { baseline: 142474B }
+    api/pro-annual-switch: { baseline: 172072B }
+    api/pro-business-upgrade: { baseline: 171662B }
+    api/product-catalog: { baseline: 20186B }
+    api/reverse-geocode: { baseline: 138098B }
+    api/rss-proxy: { baseline: 161755B }
+    api/security/report: { baseline: 135062B }
+    api/seed-contract-probe: { baseline: 8508B }
+    api/seed-health: { baseline: 44106B }
+    api/story: { baseline: 8170B }
+    api/supply-chain/hormuz-tracker: { baseline: 8375B }
+    api/symbol-search: { baseline: 143934B }
+    api/telegram-feed: { baseline: 157088B }
+    api/travel-risk-assessment: { baseline: 1475018B }
+    api/user-api-keys: { baseline: 173171B }
+    api/user-embed-keys: { baseline: 173206B }
+    api/user-prefs: { baseline: 191763B }
+    api/version: { baseline: 3144B }
+    api/widget-agent: { baseline: 195689B }
+    api/wm-session: { baseline: 144040B }
+    api/x-feed: { baseline: 143294B }
+    api/youtube/embed: { baseline: 7107B }
+    api/youtube/live: { baseline: 136891B }
+
+startup:
+  loaded-script-bytes:
+    "*": { target: 700kB }
+    desktop: { baseline: 5302484B }
+    mobile: { baseline: 4991415B }
+  loaded-script-gzip:
+    "*": { target: 220kB }
+    desktop: { baseline: 1580462B }
+    mobile: { baseline: 1492748B }
+  startup-requests:
+    "*": { target: 12 }
+    desktop: { baseline: 3 }
+    mobile: { baseline: 8 }
+  dom-nodes:
+    "*": { target: 1500 }
+    desktop: { baseline: 1545 }
+    mobile: { baseline: 1378 }
+  cls:
+    "*": { target: 0.01 }
+    desktop: { baseline: 0.0003 }
+    mobile: { baseline: 0 }
+  boot-health:
+    desktop: { baseline: pass }
+    mobile: { baseline: pass }
+
+data-health:
+  fresh-pct: { target: 99 }
+  unhealthy-keys: { target: 1 }
+
+ci:
+  test-p50: { target: 240s }
+  test-p90: { target: 360s }
+  main-pass-pct: { target: 98 }
+
+field:
+  lcp: { target: 1s }
+  inp: { target: 100ms }
+  cls: { target: 0.01 }
+  ttfb: { target: 200ms }
+
+synthetic:
+  lcp:
+    "*": { target: 2.5s }
+    desktop:
+      "/ us-east": { target: 1.2s }
+      "/blog/glossary/hotspot/ us-east": { target: 1.2s }
+      "/chokepoints/ us-east": { target: 1.2s }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 1.2s }
+      "/countries/ us-east": { target: 1.2s }
+      "/countries/uk/ us-east": { target: 1.2s }
+      "/dashboard france": { target: 1.2s }
+      "/dashboard uk": { target: 1.2s }
+      "/dashboard us-east": { target: 1.2s }
+      "/pro us-east": { target: 1.2s }
+      "/reference/changelog/page/8/ us-east": { target: 1.2s }
+  tbt:
+    "*": { target: 200ms }
+    desktop:
+      "/ us-east": { target: 100ms }
+      "/blog/glossary/hotspot/ us-east": { target: 100ms }
+      "/chokepoints/ us-east": { target: 100ms }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 100ms }
+      "/countries/ us-east": { target: 100ms }
+      "/countries/uk/ us-east": { target: 100ms }
+      "/dashboard france": { target: 100ms }
+      "/dashboard uk": { target: 100ms }
+      "/dashboard us-east": { target: 100ms }
+      "/pro us-east": { target: 100ms }
+      "/reference/changelog/page/8/ us-east": { target: 100ms }
+  cls: { target: 0.01 }
+  script-bytes: { target: 700kB }
+  first-data:
+    "*": { target: 2.5s }
+    desktop:
+      "/dashboard france": { target: 1s }
+      "/dashboard uk": { target: 1s }
+      "/dashboard us-east": { target: 1s }
+
+rum:
+  first-data: { target: 1s }

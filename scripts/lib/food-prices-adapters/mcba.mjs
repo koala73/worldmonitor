@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 import * as XLSX from '@e965/xlsx';
 import * as cptable from '@e965/xlsx/dist/cpexcel.full.mjs';
+import { callBounded } from '../../_zip-expansion.mjs';
 import { isoDate } from '../food-prices.mjs';
 import { positive, priceReport } from './monthly.mjs';
 
@@ -33,8 +34,18 @@ export function parseMercado(rows) {
   return [...quotes.values()];
 }
 
+/**
+ * Decode one archive of legacy XLS reports in a heap- and time-capped child.
+ * The archive caps bound the bytes SheetJS reads, not what it builds from them:
+ * the workbook-wide string table and every cell a hyperlink range spans are
+ * allocated whatever sheetRows says, and SheetJS picks the format from content.
+ */
+export function readMercadoArchive(bytes, limits) {
+  return callBounded(import.meta.url, 'decodeMercadoArchive', bytes, [], limits);
+}
+
 /** Decode bounded legacy XLS archives and reject oversized or unexpected workbooks. */
-export function readMercadoArchive(bytes) {
+export function decodeMercadoArchive(bytes) {
   let expanded = 0;
   let count = 0;
   const files = unzipSync(bytes, { filter: file => {

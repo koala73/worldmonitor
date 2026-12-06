@@ -1214,7 +1214,8 @@
         "storageFacilities": "Instalaciones de almacenamiento",
         "fuelShortages": "Escasez de combustible",
         "liveTankers": "Posiciones de buques tanque en vivo",
-        "hormuzBypass": "Desvío de Ormuz STS"
+        "hormuzBypass": "Desvío de Ormuz STS",
+        "aiLabs": "Laboratorios de Investigación en IA"
       },
       "layersTitle": "capas",
       "layerSearch": "Buscar capas...",
@@ -1425,7 +1426,8 @@
           "canadaAlerts": "Alertas provinciales de seguridad pública de Alberta Emergency Alert, B.C. Evacuation Orders and Alerts y SaskAlert",
           "notamAirspace": "Restricciones de vuelo temporales y espacio aéreo restringido, de peligro y prohibido de NOTAMs de la FAA, en vigencia ahora o comenzando dentro de 24 horas",
           "no2Activity": "Dirección de la actividad de NO2 de Sentinel-5P para 167 países y 32 clústeres industriales: la última ventana de 56 días frente a las mismas fechas de años anteriores, tras una banda muerta del 10 %. Contiene datos modificados de Copernicus Sentinel.",
-          "reservoirLevels": "Nivel de la superficie del agua en embalses y lagos estratégicos según el lidar satelital ICESat-2 de la NASA, frente al nivel habitual del mes. La NASA publica cada pasada unos dos meses después de medirla."
+          "reservoirLevels": "Nivel de la superficie del agua en embalses y lagos estratégicos según el lidar satelital ICESat-2 de la NASA, frente al nivel habitual del mes. La NASA publica cada pasada unos dos meses después de medirla.",
+          "techAILabs": "Laboratorios de investigación en IA de empresas, universidades, gobiernos y organizaciones sin fines de lucro"
         },
         "notes": {
           "timeAffects": "Afecta: terremotos, clima, protestas, apagones"
@@ -2798,6 +2800,7 @@
       "infoTooltip": "<strong>Mapa de Calor de Sectores</strong> Rendimiento de sectores del S&P 500 de un vistazo. La intensidad del color refleja la magnitud del cambio diario. Verde = ganancias, Rojo = pérdidas."
     },
     "fuelPrices": {
+      "unit": "US$/L",
       "infoTooltip": "<strong>Fuel Prices</strong> Precios minoristas de gasolina y diésel en más de 30 países, normalizados a USD/litro para comparación. Los precios provienen de programas de datos abiertos de gobiernos oficiales y se actualizan semanalmente. Se destacan los países más baratos y más caros. Se muestra el cambio semana a semana cuando hay datos de la semana anterior disponibles.",
       "countries": "países",
       "observedStale": "{{date}}, hace {{days}} días",
@@ -2857,7 +2860,7 @@
       "tagline": "más WM Analyst, reglas de alertas y MCP para Claude",
       "cta": "Actualiza a Pro →",
       "dismiss": "Descartar",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday ampliado",
       "promoHeadline": "{{savings}}% de descuento en Pro durante tu primer año",
       "promoTagline": "{{perMonth}} al mes en lugar de {{monthly}}, facturado anualmente. Cancela en cualquier momento. Finaliza {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% de descuento en Pro Anual durante tu primer año",
@@ -4644,6 +4647,20 @@
       "high": "Alta actividad",
       "elevated": "Actividad elevada",
       "recent": "Menciones recientes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIVO",
+        "academic": "ACADÉMICO",
+        "government": "GUBERNAMENTAL",
+        "nonprofit": "SIN FINES DE LUCRO",
+        "industry": "INDUSTRIAL",
+        "researchInstitute": "INSTITUTO DE INVESTIGACIÓN"
+      },
+      "founded": "FUNDADO",
+      "parent": "ENTIDAD MATRIZ",
+      "focusAreas": "ÁREAS DE ENFOQUE",
+      "labsCount": "{{count}} LABORATORIOS"
     }
   },
   "signals": {
@@ -4894,7 +4911,9 @@
         "lapsed": "El plan Pro de la cuenta no está activo.",
         "unavailable": "No se pudo alcanzar a World Monitor para verificar esta clave. Intenta más tarde."
       }
-    }
+    },
+    "productAnalytics": "Análisis de productos",
+    "productAnalyticsDesc": "Registra visualizaciones de páginas y uso de funciones para que podamos ver qué funciona. Cuando inicias sesión, los eventos incluyen tu ID de cuenta y plan. Desactívalo para detener todo análisis de productos; una cuenta iniciada mantiene esta opción en todos los dispositivos."
   },
   "contextMenu": {
     "openCountryBrief": "Abrir resumen del país",
@@ -5672,7 +5691,8 @@
       "agoHours": "hace {{count}} h",
       "agoDays": "hace {{count}} d",
       "clear": "Despejado",
-      "clouded": "Nubes {{pct}}%",
+      "cloudAtPoint": "Nubes en el punto",
+      "sceneCloud": "Escena con {{pct}}% de nubes",
       "tabImage": "Escena",
       "tabChange": "Comparar",
       "metaAcquired": "Adquirida",
@@ -5820,7 +5840,7 @@
       "change": "Cambiar ubicación",
       "showUtc": "UTC",
       "showLocal": "Hora local",
-      "alert": "Avisar antes de cada pasada abierta sobre el punto y con cada nueva imagen sin nubes.",
+      "alert": "Avisar sobre ventanas de captura y cambios confirmados.",
       "alertCta": "Establecer alerta · Pro",
       "height": {
         "collapsed": "Panel contraído. Expandir a altura media",
@@ -5912,7 +5932,7 @@
       "clouded": "Nubes en el punto · {{pct}}%",
       "cloudShadow": "Sombra en el punto",
       "spotNotChecked": "Nubosidad del punto desconocida",
-      "sceneCloud": "Escena {{pct}}% nubes · punto desconocido",
+      "sceneCloud": "Escena con {{pct}}% de nubes · punto desconocido",
       "radar": "Radar · no le afectan las nubes"
     },
     "tile": {
@@ -6195,6 +6215,13 @@
         "accountChangedTitle": "Cuenta cambiada",
         "accountChangedBody": "Cambiaste de cuenta después de consultar este precio. Inicia el cambio de nuevo desde la cuenta que quieres pasar a Pro Anual.",
         "unavailable": "No podemos calcular el precio del cambio en este momento. Inténtalo de nuevo en unos minutos, o envía un correo a support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Tus datos",
+        "desc": "Descarga una copia en JSON de los datos que esta cuenta almacena: perfil, preferencias, alertas, claves (sin secretos), registros de facturación e historial de correos.",
+        "button": "Descargar mis datos",
+        "preparing": "Preparando descarga…",
+        "failed": "La descarga falló. Inténtalo de nuevo o escribe a soporte desde el correo de tu cuenta."
       }
     },
     "keywords": {

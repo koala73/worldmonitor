@@ -218,7 +218,9 @@
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",
-      "WORLDMONITOR_RELAY_KEY"
+      "WORLDMONITOR_RELAY_KEY",
+      "CONVEX_URL",
+      "CONVEX_NOTIFICATION_RELAY_SECRET"
     ],
     "watchPatterns": [
       "scripts/_cii-risk-cache-keys.mjs",
@@ -234,6 +236,7 @@
       "scripts/lib/occurrence-events.cjs",
       "scripts/lib/point-to-iso2.mjs",
       "scripts/lib/shipping-webhook-delivery.mjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -291,6 +294,7 @@
       "scripts/lib/reservoir-level-alerts.cjs",
       "scripts/lib/sent-alert-history.cjs",
       "scripts/lib/user-context.cjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/notification-relay.cjs",
       "scripts/package-lock.json",
@@ -558,6 +562,7 @@
       "scripts/_seed-utils.mjs",
       "scripts/_static-ref-heavy-order.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
@@ -745,7 +750,7 @@
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json"
     ],
-    "cronSchedule": "*/30 * * * *",
+    "cronSchedule": "7,37 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
   {
@@ -843,6 +848,7 @@
       "scripts/shared/military-bases-data.js",
       "scripts/shared/military-surge-core.js",
       "scripts/shared/news-clustering-core.js",
+      "scripts/shared/news-item-fields.js",
       "scripts/shared/news-digest-editions.json",
       "scripts/shared/notification-dedup.cjs",
       "scripts/shared/physical-divergence-contract.js",
@@ -898,6 +904,7 @@
       "scripts/_country-resolver.mjs",
       "scripts/_dosm-product-demand.mjs",
       "scripts/_energy-disruption-registry.mjs",
+      "scripts/_energy-evidence-age.mjs",
       "scripts/_epdk-crude-imports.mjs",
       "scripts/_env-file.mjs",
       "scripts/_fuel-shortage-registry.mjs",
@@ -1100,6 +1107,7 @@
       "scripts/_wb-country-dict-content-age-helpers.mjs",
       "scripts/_world-cpi-shared.mjs",
       "scripts/_xlsx-utils.mjs",
+      "scripts/_zip-expansion.mjs",
       "scripts/china-macro/adapters.mjs",
       "scripts/china-macro/calendar.mjs",
       "scripts/china-macro/snapshot-builder.mjs",
@@ -1207,6 +1215,7 @@
       "scripts/seed-food-prices-ucda.mjs",
       "scripts/seed-imf-macro.mjs",
       "scripts/seed-national-debt.mjs",
+      "scripts/seed-national-debt-treasury.mjs",
       "scripts/seed-physical-premiums.mjs",
       "scripts/seed-statcan-wds.mjs",
       "scripts/seed-trade-sitc-my.mjs",

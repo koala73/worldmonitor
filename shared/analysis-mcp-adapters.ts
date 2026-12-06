@@ -452,8 +452,22 @@ export function submarineCablesToCableInputs(payload: unknown): CableInput[] {
       if (lon !== null && lat !== null) points.push([lon, lat]);
     }
 
+    const segments: [number, number][][] = [];
+    for (const rawSegment of asArray(record.segments)) {
+      if (!Array.isArray(rawSegment)) continue;
+      const segment: [number, number][] = [];
+      for (const entry of rawSegment) {
+        if (!Array.isArray(entry)) continue;
+        const lon = finiteNumber(entry[0]);
+        const lat = finiteNumber(entry[1]);
+        if (lon !== null && lat !== null) segment.push([lon, lat]);
+      }
+      if (segment.length >= 2) segments.push(segment);
+    }
+
     const cable: CableInput = { id, name, countriesServed, landingPoints };
     if (points.length > 0) cable.points = points;
+    if (segments.length > 0) cable.segments = segments;
     const rfsYear = finiteNumber(record.rfsYear);
     if (rfsYear !== null) cable.rfsYear = rfsYear;
     const owners = asArray(record.owners).map((owner) => nonEmptyString(owner)).filter(Boolean);

@@ -143,6 +143,7 @@ jobs:
           if git diff --name-only "$BEFORE" "$AFTER" -- \
               'convex/' \
               'shared/checkout-errors.ts' \
+              'shared/checkout-unavailable-telemetry.ts' \
               'shared/chokepoint-alert-ids.ts' \
               'shared/cloud-preferences-contract.ts' \
               'shared/alert-rule-shape.ts' \
@@ -163,10 +164,12 @@ jobs:
               'shared/acquisition-source.ts' \
               'shared/audience-profile.ts' \
               'shared/email-frame.ts' \
+              'shared/free-email-domains.ts' \
               'shared/investigation-domain-core.js' \
               'scripts/shared/investigation-domain-core.js' \
               'shared/investigation-domain.ts' \
               'shared/promo-campaign.ts' \
+              'shared/plan-change-refusals.ts' \
               'scripts/lib/company-monitoring-classification.mjs' \
               'src/utils/country-codes.ts' | grep -q .; then
             echo "convex=true" >> "$GITHUB_OUTPUT"

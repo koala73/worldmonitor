@@ -4,6 +4,46 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Cross-Modal Physical Verification methodology and MCP `verify_claim` physical mode docs** (#11761, #11762, #11763, #11764, #11766, #11767, #11814): documents `POST /api/news/v1/verify-claim-physical` (`15` req/`60 s` per client) and `verify_claim` (`include_physical: true` with optional `lat`, `lon`, `claimed_at_ms`, `media_urls`) across orbital STAC passes, NASA FIRMS thermal detections, UKMTO/NGA maritime warnings, aviation NOTAM/delay feeds, Cloudflare Radar country outages, and USGS/NRCan `M4.5+` seismology; explains read-only live canonical URL sighting lookups (`media:sighting:v1:url:<sha256>`, exact URL/hash sighting attachment, no remote HTTP fetches) versus input-supplied perceptual `dHash` (`<= 6` Hamming distance) grouping and `>= 24 h` recycle detection in `media-provenance` / replay, plus fail-closed `0.75` pinning calibrated on the synthetic `18`/`12` uploader-disjoint fixture set (`tests/fixtures/physical-verify/uploader-holdout.json`), the three-way Read Outcome invariant, `VerdictTrace` audits, `/verify` and breaking-alert badges (`src/services/physical-verdict-badge.ts`), and `scripts/replay-physical-verdicts.mjs`. [Methodology](https://www.worldmonitor.app/docs/methodology/physical-verification).
+
+## [2.11.10] - 2026-12-05
+
+### Added
+
+- **Media perspective panel** (#11538, #11534): compares how outlets cover one story and one country, and labels each headline's framing toward the subject country.
+- **Live Strait of Hormuz monitor** (#11726, #11727, #11728, #11729, #11799): AIS metrics for the Hormuz and Bab el-Mandeb chokepoints, a Gulf of Oman ship-to-ship and Fujairah bypass map layer with click popups, `GetHormuzMonitor` and an MCP read, and bypass context in Energy Shock.
+- **Investigations War Room** (#11599, #11611): pin, tripwire and vote actions, transient deep links, a Discovery Drops composer and tripwire alerts, with MCP, WebMCP and Analyst parity.
+- **Analyst acts on the dashboard with risk-tiered actions and inline Undo** (#11628, #11553): replaces the opt-in dashboard toggle, and adds a persistent floating HUD and an in-place window.
+- **Self-serve account data download and a product analytics opt-out** (#11777): both in Settings, with a Data requests section in the privacy policy.
+- **Pro as a one-time 30-day pass** (#11785), so buyers in China can pay with WeChat Pay.
+- **Dashboard tabs sync across devices** (#11403).
+- **Server-generated intelligence findings on every alert channel** (#11690, #11702), including military surge and foreign presence findings.
+- **Region-scoped intel timeline** (#11498), including UN M49 sub-regions and African regions.
+- **Tech Monitor worldwide sweep** (#11781, #11773, #11804): hubs, labs, unicorns, cloud regions, AI regulation and AI research labs, with fuller coverage of Africa.
+- **Physical sensor corroboration on /verify** (#11790, #11796): a corroboration matrix, a confidence-gated map pin and physical badges on the breaking banner.
+- **New price feeds**: Saudi Arabia GASTAT monthly average food prices (#11598) and Peru Osinergmin distributor fuel prices (#11596).
+- **7-day Pro digest trial for new free accounts** (#11597).
+- **OAuth token revocation (RFC 7009)** (#11590) and Claude Enterprise Managed Auth for the MCP server (#11674).
+- **Self-host build switches** for analytics, live media and map overrides (#11478).
+
+### Changed
+
+- **A shorter default first-visit dashboard** (#11588), and the mission picker opens as a first-visit prompt on desktop, mobile and campaign arrivals (#11552).
+- **Headline translation is a Pro feature** (#11446). Climate News cards offer on-demand translation (#11086).
+- **Webhooks enforce per-plan subscription and daily delivery caps** (#11801).
+- **63 feeds read from the publishers' own RSS feeds and news sitemaps instead of Google News** (#11522, #11525).
+
+### Fixed
+
+- **Desktop builds install the bundled Node.js runtime through CI** instead of a repository download script (#11760).
+- **Map tooltips, popups, chrome and basemap labels follow the reader's language** (#11730, #11724), and Turkish number and diacritic fixes (#11733, #11459).
+- **Fewer false critical alerts** from idioms, multi-day recaps, running totals, live-blog headers and ongoing-conflict features (#11486, #11740, #11437, #11471, #11723), and alerts work on Safari before 16.4 (#11774).
+- **Sign-in loads more reliably and names the likely blocker when it cannot** (#11782, #11813).
+- **The dashboard no longer jumps while it loads** (#11716).
+- **Xinhua's feed is no longer empty** (#11788).
+
 ## [2.11.9] - 2026-11-26
 
 ### Added

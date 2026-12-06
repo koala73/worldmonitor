@@ -20,6 +20,7 @@ import {
 } from '../scripts/seo-umami-collect.mjs';
 import {
   AI_SURFACE_REASON,
+  aiOverviewSurfaceReason,
   buildWeeklyBaseline,
   findPreviousBaseline,
   runCli,
@@ -522,6 +523,37 @@ describe('weekly baseline: AI surfaces and context', () => {
     }
     assert.deepEqual(baseline.aiObservations, []);
     assert.match(markdown, /Actual observations: 0\./);
+  });
+
+  it('points the Google AI Overview row at the aio snapshot without counting it as reviewed-query coverage', async () => {
+    const aio = {
+      observedAt: `${DATE}T06:01:00.000Z`,
+      availability: 'available',
+      totalCitations: 102,
+      uniqueUrls: 31,
+    };
+    const without = build(await allSnapshots());
+    const { baseline, markdown } = build({ ...(await allSnapshots()), aio });
+    const overview = baseline.aiSurfaces.find((surface) => surface.platform === 'google_ai_overview');
+    assert.equal(overview.status, 'unavailable');
+    assert.equal(overview.reason, aiOverviewSurfaceReason(aio));
+    assert.match(overview.reason, /DataForSEO Labs reports 102 US Google searches .* across 31 URLs/);
+    // The scorecard lives in scorecards/, so the snapshot link climbs one level.
+    assert.match(markdown, /\| Google AI Overview \| Unavailable — .*\[aio\/2026-11-02\.md\]\(\.\.\/aio\/2026-11-02\.md\)/);
+    for (const surface of baseline.aiSurfaces.filter((entry) => entry.platform !== 'google_ai_overview')) {
+      assert.equal(surface.reason, AI_SURFACE_REASON);
+    }
+    assert.deepEqual(baseline.aiObservations, []);
+    assert.match(markdown, /Actual observations: 0\./);
+    assert.equal(baseline.observedAt, without.baseline.observedAt, 'the aio snapshot does not move the observation time');
+    assert.match(aiOverviewSurfaceReason({ ...aio, availability: 'partial' }), /reports at least 102/);
+  });
+
+  it('refuses an aio snapshot from another day', async () => {
+    const aio = { observedAt: '2026-11-01T06:00:00.000Z', availability: 'available', totalCitations: 1, uniqueUrls: 1 };
+    assert.throws(() => build({ gsc: null, aio }), /Search Console snapshot/);
+    const snapshots = await allSnapshots();
+    assert.throws(() => build({ ...snapshots, aio }), /aio snapshot was observed on 2026-11-01, not 2026-11-02/);
   });
 
   it('carries the comparable context but not the previous limitations', async () => {

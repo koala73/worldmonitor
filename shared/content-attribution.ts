@@ -33,13 +33,18 @@ export type ContentLandingPageFamily =
   | 'dashboard'
   | 'pricing'
   | 'documentation'
+  | 'docs_zh'
   | 'developer_mcp'
   | 'use-cases'
+  | 'use_cases'
   | 'crises'
   | 'tools'
   | 'chokepoints'
   | 'country_pages'
   | 'compare'
+  | 'blog'
+  | 'sources'
+  | 'research'
   | 'unknown';
 
 export interface ContentAttribution {
@@ -102,13 +107,18 @@ const CONTENT_LANDING_PAGE_FAMILIES = [
   'dashboard',
   'pricing',
   'documentation',
+  'docs_zh',
   'developer_mcp',
   'use-cases',
+  'use_cases',
   'crises',
   'tools',
   'chokepoints',
   'country_pages',
   'compare',
+  'blog',
+  'sources',
+  'research',
   'unknown',
 ] as const;
 const TOKEN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -275,18 +285,36 @@ function stripTrailingSlashes(value: string): string {
   return end === value.length ? value : value.slice(0, end);
 }
 
+const LOCALIZED_HOME_PATHS = new Set(['/es', '/pt', '/ru', '/fr', '/de', '/ar', '/id', '/ja']);
+const LANDING_FAMILY_PREFIXES: readonly (readonly [string, ContentLandingPageFamily])[] = [
+  ['/dashboard', 'dashboard'],
+  ['/pro', 'pricing'],
+  ['/mcp', 'developer_mcp'],
+  ['/api', 'developer_mcp'],
+  ['/agent', 'developer_mcp'],
+  ['/reference', 'developer_mcp'],
+  ['/docs/zh', 'docs_zh'],
+  ['/docs', 'documentation'],
+  ['/use-cases', 'use-cases'],
+  ['/tools', 'tools'],
+  ['/crises', 'crises'],
+  ['/monitor-the-situation', 'crises'],
+  ['/chokepoints', 'chokepoints'],
+  ['/countries', 'country_pages'],
+  ['/country-instability-index', 'country_pages'],
+  ['/compare', 'compare'],
+  ['/blog', 'blog'],
+  ['/sources', 'sources'],
+  ['/research', 'research'],
+  ['/accuracy', 'research'],
+  ['/trust', 'research'],
+];
+
 /** Keep scorecard page-family values closed even for crafted destination URLs. */
 export function inferLandingPageFamily(pathname: string): ContentLandingPageFamily {
   const path = stripTrailingSlashes(pathname.toLowerCase()) || '/';
-  if (path === '/') return 'homepage';
-  if (path === '/dashboard' || path.startsWith('/dashboard/')) return 'dashboard';
-  if (path === '/pro' || path.startsWith('/pro/')) return 'pricing';
-  if (path === '/mcp' || path.startsWith('/mcp/') || path === '/api' || path.startsWith('/api/')) {
-    return 'developer_mcp';
-  }
-  if (path === '/docs' || path.startsWith('/docs/')) return 'documentation';
-  if (path === '/use-cases' || path.startsWith('/use-cases/')) return 'use-cases';
-  return 'unknown';
+  if (path === '/' || LOCALIZED_HOME_PATHS.has(path)) return 'homepage';
+  return LANDING_FAMILY_PREFIXES.find(([p]) => path === p || path.startsWith(`${p}/`))?.[1] ?? 'unknown';
 }
 
 function readStoredContentAttribution(): ContentAttribution | null {

@@ -139,6 +139,10 @@ export interface CachedEntitlements {
        */
       desktopKeyRequestsPerDay?: number;
       desktopKeyBurstPerMinute?: number;
+      /** Max stored programmatic v2 webhook subscriptions per account. */
+      webhookSubscriptionsMax?: number;
+      /** Max outbound webhook deliveries per UTC day across the account (`null` = unlimited). */
+      webhookDeliveriesPerDay?: number | null;
     };
   };
   validUntil: number;

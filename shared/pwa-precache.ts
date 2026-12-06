@@ -8,7 +8,7 @@ export const appChunkRuntimeCache: RuntimeCaching = {
   options: {
     cacheName: 'app-chunks',
     // Retain a complete build; the generated-worker guard checks this capacity.
-    expiration: { maxEntries: 512, maxAgeSeconds: 30 * 24 * 60 * 60 },
+    expiration: { maxEntries: 768, maxAgeSeconds: 30 * 24 * 60 * 60 },
     cacheableResponse: { statuses: [200] },
   },
 };

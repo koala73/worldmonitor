@@ -19,7 +19,7 @@ vi.mock('@/services/generated-rpc-clients', () => ({
   },
 }));
 vi.mock('@/services/economic', () => ({ getEurostatCountryData: mockEurostat }));
-vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => undefined }));
+vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => undefined, ensureHydrated: async () => undefined }));
 
 const { MacroTilesPanel } = await import('@/components/MacroTilesPanel');
 

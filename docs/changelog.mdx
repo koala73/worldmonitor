@@ -8,7 +8,47 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
-No changes since the latest release yet.
+### Added
+
+- **Cross-Modal Physical Verification methodology and MCP `verify_claim` physical mode docs** (#11761, #11762, #11763, #11764, #11766, #11767, #11814): documents `POST /api/news/v1/verify-claim-physical` (`15` req/`60 s` per client) and MCP `verify_claim` (`include_physical: true` with optional `lat`, `lon`, `claimed_at_ms`, `media_urls`) across orbital STAC passes, FIRMS thermal anomalies, UKMTO/NGA maritime warnings, aviation NOTAM/delay feeds, Cloudflare Radar country outages, and USGS/NRCan `M4.5+` seismology; explains read-only live canonical URL sighting lookups (`media:sighting:v1:url:<sha256>`, exact URL/hash sighting attachment, no remote HTTP fetches) versus input-supplied perceptual `dHash` (`<= 6` Hamming distance) grouping and `>= 24 h` recycle detection in `media-provenance` / offline replay, plus fail-closed `0.75` pinning calibrated on the synthetic `18`/`12` uploader-disjoint fixture set (`tests/fixtures/physical-verify/uploader-holdout.json`), the distinction between `sensors-blind` and `observed-quiet`, deterministic `VerdictTrace` audits, async `/verify` and breaking-alert UI cards, and `scripts/replay-physical-verdicts.mjs`. [Methodology](https://www.worldmonitor.app/docs/methodology/physical-verification).
+
+</Update>
+
+<Update label="v2.11.10 - December 05, 2026" description="v2.11.10">
+
+### Added
+
+- **Media perspective panel** (#11538, #11534): compares how outlets cover one story and one country, and labels each headline's framing toward the subject country.
+- **Live Strait of Hormuz monitor** (#11726, #11727, #11728, #11729, #11799): AIS metrics for the Hormuz and Bab el-Mandeb chokepoints, a Gulf of Oman ship-to-ship and Fujairah bypass map layer with click popups, `GetHormuzMonitor` and an MCP read, and bypass context in Energy Shock.
+- **Investigations War Room** (#11599, #11611): pin, tripwire and vote actions, transient deep links, a Discovery Drops composer and tripwire alerts, with MCP, WebMCP and Analyst parity.
+- **Analyst acts on the dashboard with risk-tiered actions and inline Undo** (#11628, #11553): replaces the opt-in dashboard toggle, and adds a persistent floating HUD and an in-place window.
+- **Self-serve account data download and a product analytics opt-out** (#11777): both in Settings, with a Data requests section in the privacy policy.
+- **Pro as a one-time 30-day pass** (#11785), so buyers in China can pay with WeChat Pay.
+- **Dashboard tabs sync across devices** (#11403).
+- **Server-generated intelligence findings on every alert channel** (#11690, #11702), including military surge and foreign presence findings.
+- **Region-scoped intel timeline** (#11498), including UN M49 sub-regions and African regions.
+- **Tech Monitor worldwide sweep** (#11781, #11773, #11804): hubs, labs, unicorns, cloud regions, AI regulation and AI research labs, with fuller coverage of Africa.
+- **Physical sensor corroboration on /verify** (#11790, #11796): a corroboration matrix, a confidence-gated map pin and physical badges on the breaking banner.
+- **New price feeds**: Saudi Arabia GASTAT monthly average food prices (#11598) and Peru Osinergmin distributor fuel prices (#11596).
+- **7-day Pro digest trial for new free accounts** (#11597).
+- **OAuth token revocation (RFC 7009)** (#11590) and Claude Enterprise Managed Auth for the MCP server (#11674).
+- **Self-host build switches** for analytics, live media and map overrides (#11478).
+
+### Changed
+
+- **A shorter default first-visit dashboard** (#11588), and the mission picker opens as a first-visit prompt on desktop, mobile and campaign arrivals (#11552).
+- **Headline translation is a Pro feature** (#11446). Climate News cards offer on-demand translation (#11086).
+- **Webhooks enforce per-plan subscription and daily delivery caps** (#11801).
+- **63 feeds read from the publishers' own RSS feeds and news sitemaps instead of Google News** (#11522, #11525).
+
+### Fixed
+
+- **Desktop builds install the bundled Node.js runtime through CI** instead of a repository download script (#11760).
+- **Map tooltips, popups, chrome and basemap labels follow the reader's language** (#11730, #11724), and Turkish number and diacritic fixes (#11733, #11459).
+- **Fewer false critical alerts** from idioms, multi-day recaps, running totals, live-blog headers and ongoing-conflict features (#11486, #11740, #11437, #11471, #11723), and alerts work on Safari before 16.4 (#11774).
+- **Sign-in loads more reliably and names the likely blocker when it cannot** (#11782, #11813).
+- **The dashboard no longer jumps while it loads** (#11716).
+- **Xinhua's feed is no longer empty** (#11788).
 
 </Update>
 
@@ -20,7 +60,7 @@ No changes since the latest release yet.
 
 - **National air traffic collapse alerts** (#10779, #10788): the relay now alerts when airline departures collapse across the US, as in the 2026-11-13 ground stop, and sends a follow-up when they recover. It compares each 5-minute count of departing airline aircraft with the same local time on the four prior weeks and fires after two bins below 40%, with checks that a failing feed cannot raise the alert. The UK, France, Germany, Spain and Italy are covered too, each compared over 20 minutes in its own local time and firing below 30%. The collapse is `critical` and the recovery `high`. Both reach real-time rules that receive every event type or list `aviation_traffic_collapse`, and a rule with a `countries` list receives only the countries it names. `POST /api/notify` rejects the type. Replaying archived flight data raised one US alert in 111 days, for the 2026-11-13 stop, and one European alert, for the UK NATS failure of 2026-09-08. [Details](https://www.worldmonitor.app/docs/api-notifications#national-air-traffic-collapse-alerts).
 
-- **Trip assessment export in the dashboard** (#10451, phase 2): on a focused tab, **Trip assessment** in the focus bar opens a **Trip assessment** dialog, prefilled with the focus countries and dates, where you set the travel order, cities, dates and a task label, then download the draft as Markdown, as an `.html` file that Word and Google Docs open, or print it to PDF. It is the same 9-section draft as `prepare_travel_risk_assessment`. A new `POST /api/travel-risk-assessment` route builds it for a signed-in browser session on Pro Business, API Business or Enterprise, checks the plan before reading any source, and answers `403` with `UPGRADE_REQUIRED` for other plans. It accepts no API keys, stores nothing, is never cached and names the file by date only. The dialog loads on demand, so the dashboard entry does not grow. [Guide](https://www.worldmonitor.app/docs/travel-risk-assessment).
+- **Trip assessment export in the dashboard** (#10451, phase 2): on a focused tab, **Trip assessment** in the focus bar opens a **Trip assessment** dialog, prefilled with the focus countries and dates, where you set the travel order, cities, dates and a task label, then download the draft as Markdown, as an `.html` file that Word opens, or print it to PDF. It is the same 9-section draft as `prepare_travel_risk_assessment`. A new `POST /api/travel-risk-assessment` route builds it for a signed-in browser session on Pro Business, API Business or Enterprise, checks the plan before reading any source, and answers `403` with `UPGRADE_REQUIRED` for other plans. It accepts no API keys, stores nothing, is never cached and names the file by date only. The dialog loads on demand, so the dashboard entry does not grow. [Guide](https://www.worldmonitor.app/docs/travel-risk-assessment).
 
 - **Travel risk assessment drafts through MCP** (#10451, MCP server 1.53.0, 104 tools): `prepare_travel_risk_assessment` drafts a travel risk assessment for 1 to 6 countries in travel order, with optional cities and dates, as Markdown and structured blocks in 9 sections (summary and rating, government advice, security, natural hazards, health, getting in and out, communications, empty analyst headings, and sources with capture time). Every finding names its source and date, and a source that cannot be read is marked unavailable with the reason instead of failing the draft. The new `travelRiskAssessment` plan flag limits it to Pro Business, API Business and Enterprise; other plans get `-32002` with `data.planFeature` before validation or metering. Trip details are kept out of logs, telemetry and cache keys. The `tools/list` description budget moves from 68 KiB to 70 KiB. Recipe `prepare-travel-risk-assessment`; [guide](https://www.worldmonitor.app/docs/travel-risk-assessment).
 

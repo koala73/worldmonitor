@@ -1,7 +1,7 @@
 ---
 title: "Best intelligence APIs for developers"
 description: "Compare geopolitical intelligence APIs for developers and AI agents: World Monitor for self-serve REST, SDKs and MCP, Recorded Future, and ACLED event data."
-metaTitle: "Best intelligence APIs for developers and AI agents"
+metaTitle: "Best intelligence APIs for developers and AI agents (2026)"
 keywords: "Developers and AI agent builders, best intelligence apis for developers, geopolitical API, MCP server, signed webhooks, global intelligence tools"
 audience: "Developers and AI agent builders"
 pubDate: "2026-10-02"
@@ -112,7 +112,7 @@ Read the [World Monitor MCP guide](/blog/posts/worldmonitor-mcp-server-ai-agents
 
 ## Head-to-head comparisons
 
-- [World Monitor vs Recorded Future](/blog/vs/recorded-future/)
-- [Recorded Future alternatives](/blog/alternatives/recorded-future/)
-- [World Monitor vs ACLED](/blog/vs/acled/)
-- [ACLED alternatives](/blog/alternatives/acled/)
+- [World Monitor vs Recorded Future](/compare/worldmonitor-vs-recorded-future/)
+- [Recorded Future alternatives](/compare/recorded-future-alternatives/)
+- [World Monitor vs ACLED](/compare/worldmonitor-vs-acled/)
+- [ACLED alternatives](/compare/acled-alternatives/)

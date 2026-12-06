@@ -128,7 +128,7 @@ export class NationalDebtPanel extends Panel {
       id: 'national-debt',
       title: 'National Debt Clock',
       showCount: true,
-      infoTooltip: 'Live national debt estimates for 150+ countries. Data anchored at 2024-01-01 and accruing using IMF deficit projections.',
+      infoTooltip: 'Estimated government debt. The US starts from Treasury Debt to the Penny; others reach the IMF WEO figure at period end. Deficits accrue at IMF projections; surpluses and missing data stay flat.',
     });
 
     this.content.addEventListener('click', (e) => {
@@ -270,7 +270,7 @@ export class NationalDebtPanel extends Panel {
   }
 
   private get surplusCount(): number {
-    return this.entries.filter(e => e.perSecondRate === 0).length;
+    return this.entries.filter(e => e.fiscalBalance === 'FISCAL_BALANCE_STATUS_SURPLUS').length;
   }
 
   private getGlobalDebt(): number {

@@ -10,7 +10,7 @@ Treat each WebMCP change as a public UI contract change. Tool names, description
 ## Change checklist
 
 1. Add or change the canonical name and inventory in `src/config/webmcp.ts`. Do not create a second name registry.
-2. Define each imperative descriptor and bounded execution path in `src/services/webmcp.ts`. Reuse an existing human UI path. Do not add a privileged backend shortcut.
+2. Define each imperative descriptor in `src/services/webmcp.ts` and its lazy bounded execution path in `src/services/webmcp-executors.ts`. Reuse an existing human UI path. Do not add a privileged backend shortcut.
 3. Classify the tool as `read-only`, `view-state`, `cancellation-required`, or `result-dependent`. TypeScript must reject a new imperative tool that has no cancellation policy.
 4. Set accurate `readOnlyHint` and `untrustedContentHint` annotations. Keep names, descriptions, parameter descriptions, schemas, outputs, and errors within `WEBMCP_TOOL_BUDGETS`.
 5. Recheck authentication, entitlement, variant, renderer, mounted state, and capability state at invocation time. Discovery must not grant durable authority.
@@ -26,7 +26,7 @@ Treat each WebMCP change as a public UI contract change. Tool names, description
 | Source | Owns |
 |---|---|
 | `src/config/webmcp.ts` | Canonical homepage, dashboard, declarative, and per-variant inventories; shared schema and output budgets. |
-| `src/services/webmcp.ts` | Imperative descriptors, schemas, registration lifecycle, bounded results and errors, telemetry, and cancellation policy. |
+| `src/services/webmcp.ts` and `src/services/webmcp-executors.ts` | Imperative descriptors, schemas, registration lifecycle, lazy bounded execution, results and errors, telemetry, and cancellation policy. |
 | `src/services/followed-countries.ts` | Followed-country ISO validation, access state, free-tier cap, sign-in handoff, and anonymous or account persistence used by the WebMCP bindings. |
 | `src/services/webmcp-map-layer-catalog.ts`, `src/services/webmcp-panel-catalog.ts`, and `src/services/webmcp-mission-preset-catalog.ts` | Paginated layer and panel catalogs plus the bundled mission-preset catalog, filters, entitlement overlays, and stable availability reasons. |
 | `src/main.ts` | Dashboard registration before the deferred App import, the pending App bindings, the controller handed to `App.init`, and unregistration when App fails to load or construct. |

@@ -12,6 +12,11 @@ import {
   type SignUpSwitchDeps,
 } from '../../../shared/clerk-sign-up-escape';
 import type { SignUpEscapeFunnel } from '../../../shared/sign-up-escape-funnel';
+import {
+  CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  injectScript,
+  joinOrStartClerkLoad,
+} from '../../../shared/clerk-umd-loader';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
 export type ClerkUserResource = NonNullable<LoadedClerk['user']>;
@@ -52,22 +57,12 @@ function clerkFapiHost(publishableKey: string): string {
   }
 }
 
-function injectScript(src: string, attrs?: Record<string, string>): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    script.addEventListener('load', () => resolve(), { once: true });
-    script.addEventListener('error', () => {
-      script.remove();
-      reject(new Error(`[clerk] failed to load ${src}`));
-    }, { once: true });
-    document.head.appendChild(script);
-  });
-}
+export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
 
-function loadClerkUmd(publishableKey: string): Promise<void> {
+function loadClerkUmd(
+  publishableKey: string,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
   if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
   if (umdLoadPromise) return umdLoadPromise;
   umdLoadPromise = (async () => {
@@ -77,12 +72,14 @@ function loadClerkUmd(publishableKey: string): Promise<void> {
     await Promise.all([
       getClerkUICtor()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`),
+        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`, undefined, timeoutMs),
       getClerkInstance()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`, {
-            'data-clerk-publishable-key': publishableKey,
-          }),
+        : injectScript(
+            `${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`,
+            { 'data-clerk-publishable-key': publishableKey },
+            timeoutMs,
+          ),
     ]);
     if (!getClerkInstance()) throw new Error('[clerk] clerk.browser.js loaded but window.Clerk instance missing');
     if (!getClerkUICtor()) throw new Error('[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing');
@@ -184,14 +181,28 @@ export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwi
   };
 }
 
-export async function ensureClerk(): Promise<LoadedClerk> {
+export interface ClerkLoadOptions {
+  /** Give interactive callers a full timeout window if joining a nearly-expired preload. */
+  freshTimeout?: boolean;
+  /** Override script timeout in tests; defaults to `CLERK_SCRIPT_LOAD_TIMEOUT_MS`. */
+  timeoutMs?: number;
+}
+
+export async function ensureClerk(options?: ClerkLoadOptions): Promise<LoadedClerk> {
   if (clerk) return clerk;
-  if (clerkLoadPromise) return clerkLoadPromise;
-  clerkLoadPromise = loadClerk().catch((err) => {
-    clerkLoadPromise = null;
-    throw err;
-  });
-  return clerkLoadPromise;
+  const start = (timeoutMs: number): Promise<LoadedClerk> => {
+    clerkLoadPromise = loadClerk(timeoutMs).catch((err) => {
+      clerkLoadPromise = null;
+      throw err;
+    });
+    return clerkLoadPromise;
+  };
+  return joinOrStartClerkLoad(
+    () => clerkLoadPromise,
+    start,
+    options?.freshTimeout ?? true,
+    options?.timeoutMs ?? CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  );
 }
 
 export function scheduleClerkLoad(): Promise<LoadedClerk> | null {
@@ -203,7 +214,7 @@ export function scheduleClerkLoad(): Promise<LoadedClerk> | null {
 
   scheduledClerkLoadPromise = new Promise((resolve, reject) => {
     const startLoad = (): void => {
-      ensureClerk().then((loadedClerk) => {
+      ensureClerk({ freshTimeout: false }).then((loadedClerk) => {
         scheduledClerkLoadPromise = null;
         resolve(loadedClerk);
       }, (err) => {
@@ -248,7 +259,7 @@ function publishClerkLoaded(instance: LoadedClerk): void {
   }
 }
 
-async function loadClerk(): Promise<LoadedClerk> {
+async function loadClerk(timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS): Promise<LoadedClerk> {
   try {
     // Throws SecurityError when the browser blocks site data; Clerk cannot hold a session then.
     void window.localStorage;
@@ -257,7 +268,7 @@ async function loadClerk(): Promise<LoadedClerk> {
   }
   const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!key) throw new Error('VITE_CLERK_PUBLISHABLE_KEY not set');
-  await loadClerkUmd(key);
+  await loadClerkUmd(key, timeoutMs);
   const instance = getClerkInstance();
   if (!instance) throw new Error('[clerk] window.Clerk unavailable after load');
   const stopTranslatorProtection = protectClerkDomFromTranslators();

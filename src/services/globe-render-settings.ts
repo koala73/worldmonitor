@@ -65,8 +65,8 @@ export function resolvePerformanceProfile(scale: GlobeRenderScale): GlobePerform
 }
 
 export const GLOBE_TEXTURE_URLS: Record<GlobeTexture, string> = {
-  'topographic': '/textures/earth-topo-bathy.jpg',
-  'blue-marble': '/textures/earth-blue-marble.jpg',
+  'topographic': '/textures/earth-topo-bathy.webp',
+  'blue-marble': '/textures/earth-blue-marble.webp',
 };
 
 export function getGlobeTexture(): GlobeTexture {

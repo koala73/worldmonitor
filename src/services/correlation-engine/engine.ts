@@ -14,6 +14,7 @@ import { premiumFetch } from '@/services/premium-fetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { IntelligenceServiceClient } from '@/services/generated-rpc-clients';
 import type { CorrelationRuntimeMode } from '@/services/correlation-runtime-mode';
+import { matchEconomicEntity } from './adapters/economic';
 
 const LLM_SCORE_THRESHOLD = 60;
 const LLM_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -177,33 +178,14 @@ export class CorrelationEngine {
   }
 
   private clusterByEntity(signals: SignalEvidence[]): SignalCluster[] {
-    // Compound patterns checked first to avoid false positives from ambiguous
-    // single words ("bank" → "river bank", "reserve" → "nature reserve")
-    const COMPOUND_PATTERNS = [
-      'supply chain', 'rare earth', 'central bank', 'interest rate',
-      'trade war', 'oil price', 'gas price', 'federal reserve',
-    ];
-    const SINGLE_KEYS = new Set([
-      'oil', 'gas', 'sanctions', 'trade', 'tariff', 'commodity', 'currency',
-      'energy', 'wheat', 'crude', 'gold', 'silver', 'copper', 'bitcoin',
-      'crypto', 'inflation', 'embargo', 'opec', 'semiconductor', 'dollar',
-      'yuan', 'euro',
-    ]);
     const tokenMap = new Map<string, SignalEvidence[]>();
 
     for (const s of signals) {
-      const lower = s.label.toLowerCase();
-      // Try compound patterns first
-      let matchedKey = COMPOUND_PATTERNS.find(p => lower.includes(p));
-      if (!matchedKey) {
-        const words = lower.split(/\W+/);
-        matchedKey = words.find(w => SINGLE_KEYS.has(w));
-      }
+      const matchedKey = s.entityKey || matchEconomicEntity(s.label);
       if (!matchedKey) continue; // drop unmatched signals to avoid false convergence
-      const key = matchedKey;
-      const list = tokenMap.get(key) ?? [];
+      const list = tokenMap.get(matchedKey) ?? [];
       list.push(s);
-      tokenMap.set(key, list);
+      tokenMap.set(matchedKey, list);
     }
 
     const clusters: SignalCluster[] = [];

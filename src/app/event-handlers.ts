@@ -36,8 +36,6 @@ import type { PositionSample } from '@/services/aviation';
 import type { ClusteredEvent } from '@/types';
 import type { DashboardSnapshot } from '@/services/storage';
 import { PlaybackControl } from '@/components/PlaybackControl';
-import { PizzIntIndicator } from '@/components/PizzIntIndicator';
-import { LlmStatusIndicator } from '@/components/LlmStatusIndicator';
 import type { PredictionPanel } from '@/components/PredictionPanel';
 import {
   buildMapUrl,
@@ -59,10 +57,12 @@ import {
   STORAGE_KEYS,
   SITE_VARIANT,
   LAYER_TO_SOURCE,
-  FEEDS,
-  CANONICAL_FEEDS,
-  INTEL_SOURCES,
 } from '@/config';
+import {
+  FEEDS_META as FEEDS,
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import { resolveNewsCategories, enabledNewsCategoryKeys } from '@/config/feed-resolution';
 import { VARIANT_META } from '@/config/variant-meta';
 import { isDesktopRuntime } from '@/services/runtime';
@@ -80,12 +80,12 @@ import {
   type MissionPreset,
   type MissionPresetId,
 } from '@/services/mission-presets';
+import { saveSnapshot } from '@/services/storage';
 import {
-  saveSnapshot,
   initAisStream,
   disconnectAisStream,
   isAisConfigured,
-} from '@/services';
+} from '@/services/maritime';
 import {
   track,
   trackMissionPickerDismissed,
@@ -2598,20 +2598,43 @@ export class EventHandlerManager implements AppModule {
   setupPizzIntIndicator(): void {
     if (SITE_VARIANT !== 'full') return;
 
-    this.ctx.pizzintIndicator = new PizzIntIndicator();
-    const headerLeft = this.ctx.container.querySelector('.header-left');
-    if (headerLeft) {
-      headerLeft.appendChild(this.ctx.pizzintIndicator.getElement());
-    }
+    void import('@/components/PizzIntIndicator')
+      .then(({ PizzIntIndicator }) => {
+        if (this.ctx.isDestroyed) return;
+        this.ctx.pizzintIndicator = new PizzIntIndicator();
+        const headerLeft = this.ctx.container.querySelector('.header-left');
+        if (headerLeft) {
+          headerLeft.appendChild(this.ctx.pizzintIndicator.getElement());
+        }
+        // Replay any PizzINT reading that completed before the indicator chunk loaded.
+        const latest = this.ctx.pizzintLatest;
+        if (latest?.kind === 'data') {
+          this.ctx.pizzintIndicator.show();
+          this.ctx.pizzintIndicator.updateStatus(latest.status);
+          this.ctx.pizzintIndicator.updateTensions(latest.tensions);
+        } else if (latest?.kind === 'error') {
+          this.ctx.pizzintIndicator.hide();
+        }
+      })
+      .catch((err) => {
+        console.warn('[PizzIntIndicator] Failed to load:', err);
+      });
   }
 
   setupLlmStatusIndicator(): void {
     if (!isDesktopRuntime()) return;
-    this.ctx.llmStatusIndicator = new LlmStatusIndicator();
-    const headerRight = this.ctx.container.querySelector('.header-right');
-    if (headerRight) {
-      headerRight.appendChild(this.ctx.llmStatusIndicator.getElement());
-    }
+    void import('@/components/LlmStatusIndicator')
+      .then(({ LlmStatusIndicator }) => {
+        if (this.ctx.isDestroyed) return;
+        this.ctx.llmStatusIndicator = new LlmStatusIndicator();
+        const headerRight = this.ctx.container.querySelector('.header-right');
+        if (headerRight) {
+          headerRight.appendChild(this.ctx.llmStatusIndicator.getElement());
+        }
+      })
+      .catch((err) => {
+        console.warn('[LlmStatusIndicator] Failed to load:', err);
+      });
   }
 
   setupExportPanel(): void {
@@ -3588,7 +3611,10 @@ export class EventHandlerManager implements AppModule {
     };
     this.boundMapFullscreenEscHandler = (e: KeyboardEvent) => {
       // The orbital full view raises the map and owns Escape while it is open; it lowers the map itself on leaving.
-      if (e.key === 'Escape' && isFullscreen && !document.body.classList.contains('orbital-full-view')) toggle();
+      // Overlays opened over the fullscreen map close on the same Escape, so the map stays fullscreen.
+      if (e.key !== 'Escape' || !isFullscreen || document.body.classList.contains('orbital-full-view')) return;
+      if (document.querySelector('.map-context-menu, .imagery-evidence-sheet, .country-deep-dive.active')) return;
+      toggle();
     };
     document.addEventListener('keydown', this.boundMapFullscreenEscHandler);
   }

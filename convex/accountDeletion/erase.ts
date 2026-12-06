@@ -9,10 +9,17 @@ import {
   internalAction,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import { applyOwnerDeletedFence } from "../companyMonitoring/accounts";
 import { requireUserId, resolveUserId } from "../lib/auth";
-import { runEraseBatch, scheduleEraseContinuation } from "./batches";
+import {
+  PERSONAL_DELETE_TABLES,
+  personalRowsQuery,
+  runEraseBatch,
+  scheduleEraseContinuation,
+} from "./batches";
 import {
   BRIEF_SWEEP_DELAY_MS,
   PENDING_STALE_AFTER_MS,
@@ -350,6 +357,362 @@ const deletionStatusValidator = v.union(
     lastError: v.optional(v.string()),
   }),
 );
+
+/**
+ * Rows per table in a self-serve export. A table that reaches the cap is
+ * listed in `truncatedTables`, and the export tells the user to write to
+ * support for the rest, so a cap never reads as "this is everything".
+ */
+export const ACCOUNT_EXPORT_ROWS_PER_TABLE = 500;
+
+/**
+ * Credential material stays out of the file: key hashes, pairing tokens,
+ * encrypted webhook URLs and web-push keys. A downloaded JSON is easy to
+ * leak, and none of these tell the user anything about their data.
+ */
+const EXPORT_REDACTED_FIELDS = new Set([
+  "keyHash",
+  "token",
+  "webhookEnvelope",
+  "webhookSecret",
+  "auth",
+  "endpoint",
+]);
+/**
+ * Left out entirely. Raw payment-provider payloads duplicate the summary
+ * fields beside them. `refereeEmail` is the address of the person who used the
+ * account's referral link, a third party's data, not the downloader's.
+ * `payload` is a queued email's rendered copy, kept for a send retry; it holds
+ * a signed one-click unsubscribe link that works for anyone who has the file.
+ */
+const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail", "payload"]);
+
+export function redactExportRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(row)) {
+    if (EXPORT_OMITTED_FIELDS.has(field)) continue;
+    out[field] = EXPORT_REDACTED_FIELDS.has(field) && value != null ? "[redacted credential]" : value;
+  }
+  return out;
+}
+
+type AccountExportTables = {
+  tables: Record<string, Array<Record<string, unknown>>>;
+  truncatedTables: string[];
+};
+
+type AccountExport = AccountExportTables & {
+  exportedAt: string;
+  userId: string;
+  verifiedEmail: string | null;
+  notes: string[];
+};
+
+const accountExportValidator = v.object({
+  tables: v.record(v.string(), v.array(v.any())),
+  truncatedTables: v.array(v.string()),
+});
+
+/**
+ * Tables keyed by the account's user id. The action reads each one in pages
+ * whose bytes are bounded, so no document size can push a single query past
+ * the transaction read limit, and payloads are dropped before a page returns.
+ */
+const ACCOUNT_EXPORT_PAGED_TABLES = [
+  ...PERSONAL_DELETE_TABLES,
+  "followedCountries",
+  "customers",
+  "subscriptions",
+  "paymentEvents",
+  "deletedSubscriptionCustomers",
+] as const;
+type AccountExportPagedTable = (typeof ACCOUNT_EXPORT_PAGED_TABLES)[number];
+
+/** Bytes one export page may read, well under the 16 MiB transaction limit. */
+const ACCOUNT_EXPORT_PAGE_BYTES = 4 * 1024 * 1024;
+/** Pages per table: bounds the loop if pages keep splitting. */
+const ACCOUNT_EXPORT_MAX_PAGES = 64;
+
+/**
+ * Largest file the export returns, in UTF-8 bytes of its JSON. Convex caps a
+ * function's return value at 16 MiB; the rest is headroom for the envelope.
+ */
+export const ACCOUNT_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
+
+function pagedTableQuery(ctx: QueryCtx, table: AccountExportPagedTable, userId: string) {
+  switch (table) {
+    case "followedCountries":
+      return ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId));
+    case "customers":
+      return ctx.db.query("customers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "subscriptions":
+      return ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "paymentEvents":
+      return ctx.db.query("paymentEvents").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "deletedSubscriptionCustomers":
+      return ctx.db.query("deletedSubscriptionCustomers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    default:
+      return personalRowsQuery(ctx, table, userId);
+  }
+}
+
+export const collectAccountExportPage = internalQuery({
+  args: {
+    userId: v.string(),
+    table: v.union(...ACCOUNT_EXPORT_PAGED_TABLES.map((name) => v.literal(name))),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.number(),
+  },
+  returns: v.object({
+    rows: v.array(v.any()),
+    continueCursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const result = await (pagedTableQuery(ctx, args.table as AccountExportPagedTable, args.userId) as {
+      paginate(opts: PaginationOptions): Promise<PaginationResult<Record<string, unknown>>>;
+    }).paginate({
+      numItems: Math.max(1, Math.min(args.numItems, ACCOUNT_EXPORT_ROWS_PER_TABLE)),
+      cursor: args.cursor,
+      maximumBytesRead: ACCOUNT_EXPORT_PAGE_BYTES,
+    });
+    return {
+      rows: result.page.map(redactExportRow),
+      continueCursor: result.continueCursor,
+      isDone: result.isDone,
+    };
+  },
+});
+
+/**
+ * Records found through the account's subscriptions or its verified email.
+ * Subscriptions come in as ids (from the paged subscriptions table), so these
+ * queries never read subscription documents and their provider payloads.
+ */
+const ACCOUNT_EXPORT_SECTIONS = ["subscriptionLinked", "businessProGrants", "companyMonitoring", "emailKeyed"] as const;
+
+export const collectAccountExport = internalQuery({
+  args: {
+    userId: v.string(),
+    verifiedEmail: v.optional(v.string()),
+    section: v.union(...ACCOUNT_EXPORT_SECTIONS.map((name) => v.literal(name))),
+    subscriptions: v.array(v.object({ id: v.id("subscriptions"), dodoSubscriptionId: v.string() })),
+  },
+  returns: accountExportValidator,
+  handler: async (ctx, args): Promise<AccountExportTables> => {
+    const limit = ACCOUNT_EXPORT_ROWS_PER_TABLE;
+    const userId = args.userId;
+    const tables: Record<string, Array<Record<string, unknown>>> = {};
+    const truncatedTables: string[] = [];
+    const add = (table: string, rows: Array<Record<string, unknown>>) => {
+      if (rows.length === 0) return;
+      tables[table] = rows.map(redactExportRow);
+      if (rows.length >= limit) truncatedTables.push(table);
+    };
+    // Email-keyed rows only on a verified address, the same rule erasure uses:
+    // a profile address alone could match a third party's waitlist row.
+    const email = args.verifiedEmail ? normalizeVerifiedEmail(args.verifiedEmail) : undefined;
+
+    switch (args.section) {
+      case "subscriptionLinked": {
+        const presentations: Array<Record<string, unknown>> = [];
+        const dunning: Array<Record<string, unknown>> = [];
+        for (const subscription of args.subscriptions) {
+          if (presentations.length < limit) {
+            presentations.push(...await ctx.db.query("proActivationPresentations")
+              .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription.id))
+              .take(limit - presentations.length));
+          }
+          if (dunning.length < limit) {
+            dunning.push(...await ctx.db.query("dunningEmails")
+              .withIndex("by_sub_step_episode", (q) => q.eq("dodoSubscriptionId", subscription.dodoSubscriptionId))
+              .take(limit - dunning.length));
+          }
+        }
+        add("proActivationPresentations", presentations);
+        add("dunningEmails", dunning);
+        break;
+      }
+      case "businessProGrants": {
+        const grants = new Map<string, Record<string, unknown>>();
+        const collect = (rows: Array<Doc<"businessProGrants">>) => {
+          for (const grant of rows) if (grants.size < limit) grants.set(grant._id, grant);
+        };
+        for (const subscription of args.subscriptions) {
+          if (grants.size >= limit) break;
+          collect(await ctx.db.query("businessProGrants")
+            .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", subscription.dodoSubscriptionId))
+            .take(limit - grants.size));
+        }
+        collect(await ctx.db.query("businessProGrants")
+          .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
+          .take(limit));
+        if (email) {
+          // A grant accepted by another account keeps the address it was sent
+          // to, which its holder may have since given up: it is theirs, not
+          // this account's (the same rule erasure applies to Enterprise seats).
+          collect((await ctx.db.query("businessProGrants")
+            .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
+            .take(limit))
+            .filter((grant) => !grant.inviteeUserId || grant.inviteeUserId === userId));
+        }
+        add("businessProGrants", [...grants.values()]);
+        break;
+      }
+      case "companyMonitoring": {
+        const companyAccounts = await ctx.db.query("companyMonitoringAccounts")
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", userId)).take(limit);
+        add("companyMonitoringAccounts", companyAccounts);
+        const companies: Array<Record<string, unknown>> = [];
+        for (const account of companyAccounts) {
+          if (companies.length >= limit) break;
+          companies.push(...await ctx.db.query("companyMonitoringCompanies")
+            .withIndex("by_account_companyId", (q) => q.eq("ownerAccountId", account.logicalAccountId))
+            .take(limit - companies.length));
+        }
+        add("companyMonitoringCompanies", companies);
+        break;
+      }
+      case "emailKeyed":
+        if (!email) break;
+        add("registrations", await ctx.db.query("registrations")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("contactMessages", await ctx.db.query("contactMessages")
+          .withIndex("by_normalized_email_received", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("emailSuppressions", await ctx.db.query("emailSuppressions")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        // Pending Enterprise invitations hold only the address; a row bound to
+        // another account is that account's seat (same rule as erasure).
+        add("enterpriseMembers", (await ctx.db.query("enterpriseMembers")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .take(limit))
+          .filter((row) => !row.userId || row.userId === userId));
+        break;
+    }
+    return { tables, truncatedTables };
+  },
+});
+
+/**
+ * Merge per-section results into one file. Rows of a table found by more than
+ * one section (Enterprise memberships by user id and invitations by address)
+ * are kept once, and the row cap applies to the merged table. A section that
+ * would take the file past `maxBytes` is left out and its tables reported, so
+ * a large account still gets a file.
+ */
+export function assembleAccountExport(
+  sections: AccountExportTables[],
+  maxBytes: number = ACCOUNT_EXPORT_MAX_BYTES,
+  rowsPerTable: number = ACCOUNT_EXPORT_ROWS_PER_TABLE,
+): AccountExportTables & { oversizeTables: string[] } {
+  const encoder = new TextEncoder();
+  const tables: Record<string, Array<Record<string, unknown>>> = {};
+  const truncated = new Set<string>();
+  const oversize: string[] = [];
+  let bytes = 0;
+  for (const section of sections) {
+    const size = encoder.encode(JSON.stringify(section.tables)).length;
+    if (bytes + size > maxBytes) {
+      oversize.push(...Object.keys(section.tables));
+      continue;
+    }
+    bytes += size;
+    for (const [table, rows] of Object.entries(section.tables)) {
+      const merged = tables[table] ?? [];
+      const seen = new Set(merged.map((row) => row._id));
+      for (const row of rows) {
+        if (row._id !== undefined && seen.has(row._id)) continue;
+        if (merged.length >= rowsPerTable) {
+          truncated.add(table);
+          break;
+        }
+        merged.push(row);
+        if (row._id !== undefined) seen.add(row._id);
+      }
+      tables[table] = merged;
+    }
+    for (const table of section.truncatedTables) truncated.add(table);
+  }
+  return { tables, truncatedTables: [...truncated], oversizeTables: oversize };
+}
+
+/**
+ * Self-serve copy of the account's stored data (GDPR Article 15/20). Server
+ * logs, error reports and analytics live with the subprocessors listed in the
+ * privacy policy and are not in this file; the file says so.
+ */
+export const exportOwnAccountData = action({
+  args: {},
+  returns: v.object({
+    exportedAt: v.string(),
+    userId: v.string(),
+    verifiedEmail: v.union(v.string(), v.null()),
+    tables: v.record(v.string(), v.array(v.any())),
+    truncatedTables: v.array(v.string()),
+    notes: v.array(v.string()),
+  }),
+  handler: async (ctx): Promise<AccountExport> => {
+    const userId = await requireUserId(ctx);
+    // The signed-in token already proves the email, as notification channels
+    // accept. A Clerk Backend API lookup here would let any account spend the
+    // deployment's shared Clerk quota by repeating the download.
+    const identity = await ctx.auth.getUserIdentity();
+    const tokenEmail = typeof identity?.email === "string" ? identity.email.trim() : "";
+    const verifiedEmail = identity?.emailVerified === true && tokenEmail ? tokenEmail : undefined;
+    const sections: AccountExportTables[] = [];
+    const subscriptions: Array<{ id: Id<"subscriptions">; dodoSubscriptionId: string }> = [];
+    for (const table of ACCOUNT_EXPORT_PAGED_TABLES) {
+      const rows: Array<Record<string, unknown>> = [];
+      let cursor: string | null = null;
+      let isDone = false;
+      for (let page = 0; page < ACCOUNT_EXPORT_MAX_PAGES && !isDone && rows.length < ACCOUNT_EXPORT_ROWS_PER_TABLE; page += 1) {
+        const result: { rows: Array<Record<string, unknown>>; continueCursor: string; isDone: boolean } =
+          await ctx.runQuery(internal.accountDeletion.erase.collectAccountExportPage, {
+            userId, table, cursor, numItems: ACCOUNT_EXPORT_ROWS_PER_TABLE - rows.length,
+          });
+        rows.push(...result.rows);
+        cursor = result.continueCursor;
+        isDone = result.isDone;
+      }
+      if (table === "subscriptions") {
+        for (const row of rows) {
+          subscriptions.push({ id: row._id as Id<"subscriptions">, dodoSubscriptionId: String(row.dodoSubscriptionId) });
+        }
+      }
+      if (rows.length > 0) {
+        sections.push({ tables: { [table]: rows }, truncatedTables: isDone ? [] : [table] });
+      }
+    }
+    for (const section of ACCOUNT_EXPORT_SECTIONS) {
+      sections.push(await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
+        userId, verifiedEmail, section, subscriptions,
+      }));
+    }
+    const data = assembleAccountExport(sections);
+    const notes = [
+      "This file holds the account data World Monitor stores in its database. Credential values (key hashes, tokens, webhook secrets, push keys) are replaced with [redacted credential].",
+      "Server logs, error reports and product analytics are kept by the subprocessors listed in the World Monitor Privacy Policy for limited periods and are not included. Write to support@worldmonitor.app from your account email to request them.",
+      "Company monitoring research results (claims, evidence and scans about the companies you follow) and payment-provider webhook processing records are not included. Write to support@worldmonitor.app from your account email to request them.",
+    ];
+    if (!verifiedEmail) {
+      notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");
+    }
+    if (data.oversizeTables.length > 0) {
+      notes.push(`These tables were left out because the file reached its size limit: ${data.oversizeTables.join(", ")}. Write to support@worldmonitor.app from your account email to request them.`);
+    }
+    if (data.truncatedTables.length > 0) {
+      notes.push(`These tables reached the export limit of ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and may hold more: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);
+    }
+    return {
+      exportedAt: new Date().toISOString(),
+      userId,
+      verifiedEmail: verifiedEmail ?? null,
+      tables: data.tables,
+      truncatedTables: data.truncatedTables,
+      notes,
+    };
+  },
+});
 
 export const getOwnDeletionStatus = query({
   args: {},

@@ -18,6 +18,11 @@ import {
   evaluateProCheckoutChooser,
 } from "../readouts/specs/proCheckoutChooser";
 import {
+  type CheckoutSessionsWindowSummary,
+  checkoutAvailabilitySpec,
+  evaluateCheckoutAvailability,
+} from "../readouts/specs/checkoutAvailability";
+import {
   ANALYST_ADOPTION_FINAL_MS,
   ANALYST_USAGE_PROPERTY_SPLITS,
   evaluateWmAnalystAdoption,
@@ -428,7 +433,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { asOfMs: CHECKOUT_READOUT_END_MS, ageMs: 0, stale: false },
     );
 
-    // Pre-window (Dec 2) -> INCONCLUSIVE running
+    // Pre-window (Dec 6, while extended Black Friday runs) -> INCONCLUSIVE running
     const preEv = evaluateProCheckoutChooser(
       makeUmamiResult(
         { "checkout-chooser-shown": 10, "checkout-auth-choice": 8 },
@@ -440,11 +445,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-02", now: Date.parse("2026-12-02T14:35:00Z") },
+      { period: "2026-12-06", now: Date.parse("2026-12-06T14:35:00Z") },
     );
     expect(preEv.verdict).toBe("INCONCLUSIVE");
     expect(preEv.phase).toBe("running");
-    expect(preEv.windowProgress).toContain("pre-window");
+    expect(preEv.windowProgress).toContain("pre-window (starts 2026-12-07)");
 
     // Clerk open failures >= 5% -> digest guardrail triggered with needsAction=true,
     // NO immediate out-of-band email, and NO KILL override from client-forgeable Umami events.
@@ -487,16 +492,16 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(partialBrokenEv.verdict).toBe("BROKEN");
     expect(partialBrokenEv.guardrails.find((g) => g.id === "clerk_open_failures")?.triggered).toBe(true);
 
-    // Final read on Dec 19 with elevated Clerk open failures preserves phase="final"
+    // Final read on Dec 21 with elevated Clerk open failures preserves phase="final"
     const finalElevatedEv = evaluateProCheckoutChooser(
       failUmami,
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(finalElevatedEv.phase).toBe("final");
     expect(finalElevatedEv.verdict).toBe("INCONCLUSIVE");
 
-    // Final read on Dec 19 with <10 proceeded choices and 11.1% open-failure rate MUST NOT pass
+    // Final read on Dec 21 with <10 proceeded choices and 11.1% open-failure rate MUST NOT pass
     const smallSampleFailFinal = evaluateProCheckoutChooser(
       makeUmamiResult(
         { "checkout-chooser-shown": 9, "checkout-auth-choice": 9, "checkout-auth-open-failed": 1 },
@@ -509,12 +514,12 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(smallSampleFailFinal.verdict).toBe("INCONCLUSIVE");
     expect(smallSampleFailFinal.phase).toBe("final");
 
-    // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate,
+    // Final read on Dec 21 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate,
     // and return-URL checkout-success / checkout-failed (which emit without surface="pro-page") MUST NOT read as 0.
     const finalEv = evaluateProCheckoutChooser(
       makeUmamiResult(
@@ -534,7 +539,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
       ),
       subsResult,
-      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+      { period: "2026-12-21", now: CHECKOUT_READOUT_END_MS + 1000 },
     );
     expect(finalEv.verdict).toBe("PASS");
     expect(finalEv.phase).toBe("final");
@@ -1055,5 +1060,244 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(requestedUrls.some((u) => u.includes(`startAt=${day2Ms}`) && u.includes("/event-data/values"))).toBe(false);
     expect(requestedUrls.some((u) => u.includes(`startAt=${day3Ms}`))).toBe(false);
     expect(requestedUrls.some((u) => u.includes(`startAt=${day4Ms}`))).toBe(false);
+  });
+
+  test("checkout-availability: PASS on 0 errors, amber INCONCLUSIVE on 1-4 errors, red KILL on elevated errors or 0 Dodo sessions, BROKEN on source error, and live Convex checkoutSessionEvents query", async () => {
+    const now = Date.parse("2026-12-08T02:00:00Z");
+    const makeSessions = (overrides?: Partial<CheckoutSessionsWindowSummary>) =>
+      okAdapterResult(
+        "convex-table",
+        {
+          sessions: 24,
+          accounts: 20,
+          signedInSessions: 22,
+          signedInAccounts: 18,
+          truncated: false,
+          ...overrides,
+        },
+        { complete: true, partial: false, truncated: false },
+        { asOfMs: now, ageMs: 0, stale: false },
+      );
+
+    // 1. Healthy 24h window: 0 unavailable errors, active sessions -> PASS
+    const healthy = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0 },
+        {
+          "checkout-start": { surface: { "pro-page": 25, dashboard: 15 } },
+        },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(healthy.verdict).toBe("PASS");
+    expect(healthy.needsAction).toBe(false);
+    expect(healthy.primaryNumeric).toBe(0);
+    expect(healthy.immediateAlerts).toHaveLength(0);
+    expect(healthy.guardrails.every((g) => !g.triggered)).toBe(true);
+
+    // 2. Single buyer hits 2 unavailable errors (below red threshold) -> INCONCLUSIVE + needsAction amber
+    const amber = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 2 },
+        {
+          "checkout-start": { surface: { "pro-page": 25, dashboard: 15 } },
+          "checkout-unavailable": {
+            surface: { "pro-page": 2 },
+            reason: { network_error: 1, edge_403: 1 },
+          },
+        },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(amber.verdict).toBe("INCONCLUSIVE");
+    expect(amber.needsAction).toBe(true);
+    expect(amber.primaryNumeric).toBe(2);
+    expect(amber.guardrails.find((g) => g.id === "checkout_unavailable_any")?.triggered).toBe(true);
+    expect(amber.guardrails.find((g) => g.id === "checkout_unavailable_elevated")?.triggered).toBe(false);
+    expect(amber.cause).toContain("network_error=1");
+    expect(amber.cause).toContain("edge_403=1");
+
+    // 3. Elevated errors (>=5) -> KILL + needsAction red
+    const redCount = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 100, "checkout-unavailable": 6 },
+        {
+          "checkout-unavailable": {
+            surface: { "pro-page": 5, dashboard: 1 },
+            reason: { network_error: 6 },
+          },
+        },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(redCount.verdict).toBe("KILL");
+    expect(redCount.needsAction).toBe(true);
+    expect(redCount.guardrails.find((g) => g.id === "checkout_unavailable_elevated")?.triggered).toBe(true);
+
+    // 4. >=10 checkout starts with 0 server Dodo sessions -> KILL red guardrail even if 0 client errors logged
+    const zeroSessions = evaluateCheckoutAvailability(
+      makeUmamiResult({ "checkout-start": 12, "checkout-unavailable": 0 }),
+      makeSessions({ sessions: 0, accounts: 0, signedInSessions: 0, signedInAccounts: 0 }),
+      { period: "2026-12-08", now },
+    );
+    expect(zeroSessions.verdict).toBe("KILL");
+    expect(zeroSessions.needsAction).toBe(true);
+    expect(zeroSessions.guardrails.find((g) => g.id === "zero_sessions_with_starts")?.triggered).toBe(true);
+
+    // 5. Auth-unavailable amber (2) & red (>=5), entitlement-timeout amber (1) & red (>=3), and Dodo checkout-failed spike
+    const authAmber = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 2 },
+        { "auth-unavailable": { surface: { "pro-page": 1, dashboard: 1 }, reason: { clerk_load_timeout: 2 } } },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authAmber.verdict).toBe("INCONCLUSIVE");
+    expect(authAmber.needsAction).toBe(true);
+    expect(authAmber.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(true);
+
+    const authRed = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 8 },
+        {
+          "auth-unavailable": {
+            surface: { "pro-nav": 6, dashboard: 2 },
+            reason: { clerk_load_failed: 6, site_data_blocked: 2 },
+          },
+        },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authRed.verdict).toBe("KILL");
+    expect(authRed.needsAction).toBe(true);
+    expect(authRed.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(true);
+    expect(authRed.snapshot?.actionableAuthUnavailable).toBe(6);
+    expect(authRed.snapshot?.authSiteDataBlocked).toBe(2);
+
+    // User-browser cookie/storage blocks (`site_data_blocked`) alone must NOT trigger
+    // amber or red auth-outage guardrails, while remaining visible in the snapshot.
+    const authSiteDataOnly = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 6 },
+        { "auth-unavailable": { surface: { "pro-page": 4, "pro-nav": 2 }, reason: { site_data_blocked: 6 } } },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authSiteDataOnly.verdict).toBe("PASS");
+    expect(authSiteDataOnly.needsAction).toBe(false);
+    expect(authSiteDataOnly.cause).toContain("0 actionable auth-unavailable");
+    expect(authSiteDataOnly.cause).toContain("6 site_data_blocked");
+    expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(false);
+    expect(authSiteDataOnly.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(false);
+    expect(authSiteDataOnly.snapshot?.actionableAuthUnavailable).toBe(0);
+    expect(authSiteDataOnly.snapshot?.authSiteDataBlocked).toBe(6);
+
+    const entitlementRed = evaluateCheckoutAvailability(
+      makeUmamiResult({
+        "checkout-start": 30,
+        "checkout-unavailable": 0,
+        "checkout-entitlement-timeout": 3,
+      }),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(entitlementRed.verdict).toBe("KILL");
+    expect(entitlementRed.needsAction).toBe(true);
+    expect(entitlementRed.guardrails.find((g) => g.id === "entitlement_timeout_elevated")?.triggered).toBe(true);
+
+    const declineSpike = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { declined: 9, failed: 3 } } },
+      ),
+      makeSessions({ sessions: 20 }),
+      { period: "2026-12-08", now },
+    );
+    expect(declineSpike.verdict).toBe("INCONCLUSIVE");
+    expect(declineSpike.needsAction).toBe(true);
+    expect(declineSpike.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(true);
+
+    // Voluntary cancellations alone must NOT trigger the payment-decline spike guardrail
+    const cancellationsOnly = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { cancelled: 10, canceled: 2 } } },
+      ),
+      makeSessions({ sessions: 20 }),
+      { period: "2026-12-08", now },
+    );
+    expect(cancellationsOnly.verdict).toBe("PASS");
+    expect(cancellationsOnly.needsAction).toBe(false);
+    expect(cancellationsOnly.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(false);
+
+    // Truncated session scans must NOT treat the capped denominator as complete
+    const truncatedSessions = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { declined: 9, failed: 3 } } },
+      ),
+      makeSessions({ sessions: 20, truncated: true }),
+      { period: "2026-12-08", now },
+    );
+    expect(truncatedSessions.verdict).toBe("PASS");
+    expect(truncatedSessions.needsAction).toBe(false);
+    expect(truncatedSessions.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(false);
+    expect(truncatedSessions.guardrails.find((g) => g.id === "checkout_failed_elevated")?.summary).toContain(
+      "rate incomplete: session scan truncated",
+    );
+
+    // 6. Adapter failure -> BROKEN
+    const broken = evaluateCheckoutAvailability(
+      errorAdapterResult("umami", { code: "http_500", status: 500, message: "umami down", retryable: true }),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(broken.verdict).toBe("BROKEN");
+    expect(broken.needsAction).toBe(true);
+
+    // 6. End-to-end spec evaluate wired to real Convex checkoutSessionEvents table
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: "user_a",
+        productId: "pdt_test",
+        sessionId: "sess_1",
+        anonymous: false,
+        occurredAt: now - 2 * 60 * 60 * 1000,
+      });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: "user_old",
+        productId: "pdt_test",
+        sessionId: "sess_old",
+        anonymous: false,
+        occurredAt: now - 30 * 60 * 60 * 1000, // outside 24h window
+      });
+    });
+
+    const liveEval = await checkoutAvailabilitySpec.evaluate({
+      now,
+      date: "2026-12-08",
+      period: "2026-12-08",
+      budgetMs: 30_000,
+      env: { UMAMI_API_USERNAME: "u", UMAMI_API_PASSWORD: "p" },
+      runQuery: (ref, args) => t.query(ref as never, args as never),
+      fetchImpl: async (url) => {
+        if (url.includes("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/event-data/values")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ x: "checkout-start", y: 3 }]), { status: 200 });
+      },
+    });
+    expect(liveEval.verdict).toBe("PASS");
+    expect(liveEval.primaryValue).toBe("0 errors (1 sessions)");
   });
 });

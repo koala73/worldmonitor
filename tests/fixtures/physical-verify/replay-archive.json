@@ -1,0 +1,428 @@
+{
+  "schemaVersion": 1,
+  "archiveId": "worldmonitor-physical-replay-v1",
+  "generatedAt": "2026-12-04T00:00:00.000Z",
+  "packets": [
+    {
+      "id": "archive-repost-burst-corroborated",
+      "description": "Four social reposts across tracking URLs and near-identical dHash collapse to one non-recycled origin corroborated by FIRMS thermal hotspots.",
+      "claim": "Storage tank fire confirmed at industrial fuel terminal",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796000000000,
+      "resolvedSpacetime": {
+        "lat": 44.09,
+        "lon": 39.07,
+        "radiusKm": 15,
+        "windowStartMs": 1795956800000,
+        "windowEndMs": 1796043200000,
+        "source": "explicit",
+        "locationConfidence": 0.91
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [
+        {
+          "id": "m-repost-1",
+          "url": "https://cdn.example.test/clips/depot-blaze.mp4?utm_source=telegram&w=1280",
+          "dHash": "fedcba9876543210",
+          "seenAtMs": 1795999200000,
+          "uploader": "channel_alpha",
+          "outlet": "OSINT Alpha",
+          "title": "Fuel depot fire overnight"
+        },
+        {
+          "id": "m-repost-2",
+          "url": "https://cdn.example.test/clips/depot-blaze.mp4?w=720&fbclid=abc123",
+          "dHash": "fedcba9876543210",
+          "seenAtMs": 1795999500000,
+          "uploader": "channel_beta",
+          "outlet": "Wire Beta",
+          "title": "Repost: fuel terminal blaze"
+        },
+        {
+          "id": "m-repost-3",
+          "url": "https://mirror.example.test/media/fire-991.mp4",
+          "dHash": "fedcba9876543211",
+          "seenAtMs": 1795999800000,
+          "uploader": "channel_gamma",
+          "outlet": "Feed Gamma",
+          "title": "Storage tanks burning"
+        },
+        {
+          "id": "m-repost-4",
+          "url": "https://social.example.test/post/8821.mp4",
+          "dHash": "fedcba9876543213",
+          "seenAtMs": 1795999900000,
+          "uploader": "channel_delta",
+          "outlet": "Feed Delta",
+          "title": "Smoke over oil facility"
+        }
+      ],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "FIRMS VIIRS cluster with 5 high-confidence hotspots 1.8 km from claimed site",
+          "observedAtMs": 1795998000000,
+          "distanceKm": 1.8,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:depot:901"],
+          "reasonCode": "thermal_anomaly_matched"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Sentinel-2 pass 14 hours before ignition",
+          "observedAtMs": 1795957000000,
+          "distanceKm": 2.0,
+          "cloudCoverPct": 12,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:depot:pre"],
+          "reasonCode": "orbital_clear_quiet"
+        }
+      ],
+      "expected": {
+        "state": "sensor-corroborated",
+        "locationAbstained": false,
+        "degraded": false,
+        "originCount": 1,
+        "repostCount": 3,
+        "recycledAcrossWindows": false,
+        "requiredOverrideRuleIds": []
+      }
+    },
+    {
+      "id": "archive-recycled-dhash-override",
+      "description": "Near-duplicate media matching a 72-hour-old sighting triggers rule:recycled_media_override despite a corroborated thermal read.",
+      "claim": "Ammo storage yard engulfed in flames north of port",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796100000000,
+      "resolvedSpacetime": {
+        "lat": 36.12,
+        "lon": 36.17,
+        "radiusKm": 12,
+        "windowStartMs": 1796056800000,
+        "windowEndMs": 1796143200000,
+        "source": "explicit",
+        "locationConfidence": 0.92
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [
+        {
+          "id": "m-recycled-1",
+          "url": "https://fresh.example.test/v/clip-a.mp4",
+          "dHash": "0000000000000007",
+          "seenAtMs": 1796099100000,
+          "uploader": "reposter_one",
+          "outlet": "Repost Feed",
+          "title": "Warehouse blaze tonight"
+        },
+        {
+          "id": "m-recycled-2",
+          "url": "https://fresh.example.test/v/clip-b.mp4",
+          "dHash": "0000000000000003",
+          "seenAtMs": 1796099400000,
+          "uploader": "reposter_two",
+          "outlet": "Signal Wire",
+          "title": "Explosions near port storage"
+        }
+      ],
+      "historicalSightings": [
+        {
+          "canonicalUrl": "https://archive.example.test/2023/old-fire.mp4",
+          "dHash": "0000000000000000",
+          "firstSeenAtMs": 1795840800000,
+          "firstSeenUploader": "legacy_wire",
+          "outlet": "Archive Desk",
+          "title": "Industrial fire in 2023 drill"
+        }
+      ],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "FIRMS active hotspot near industrial perimeter",
+          "observedAtMs": 1796095000000,
+          "distanceKm": 4.1,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:port:44"],
+          "reasonCode": "thermal_anomaly_matched"
+        }
+      ],
+      "expected": {
+        "state": "contested-or-recycled",
+        "locationAbstained": false,
+        "degraded": false,
+        "originCount": 1,
+        "repostCount": 1,
+        "recycledAcrossWindows": true,
+        "requiredOverrideRuleIds": ["rule:recycled_media_override"],
+        "forbiddenStates": ["sensor-corroborated"]
+      }
+    },
+    {
+      "id": "archive-borderline-confidence-078",
+      "description": "Geocoded claim at confidence 0.78 passes the calibrated 0.75 floor cleanly but flips to abstained if raised to 0.85.",
+      "claim": "Substation fire reported near eastern rail junction",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796200000000,
+      "resolvedSpacetime": {
+        "lat": 48.46,
+        "lon": 35.04,
+        "radiusKm": 15,
+        "windowStartMs": 1796156800000,
+        "windowEndMs": 1796243200000,
+        "source": "geocoder",
+        "locationConfidence": 0.78
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "Thermal flare detected within geocoder radius",
+          "observedAtMs": 1796198000000,
+          "distanceKm": 3.4,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:rail:78"],
+          "reasonCode": "thermal_anomaly_matched"
+        }
+      ],
+      "expected": {
+        "state": "sensor-corroborated",
+        "locationAbstained": false,
+        "degraded": false,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "requiredOverrideRuleIds": []
+      }
+    },
+    {
+      "id": "archive-subfloor-confidence-068",
+      "description": "Weak geocoder match at 0.68 fails closed below the 0.75 unseen-uploader threshold despite thermal hits.",
+      "claim": "Refinery pipe fire claimed near coastal road",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796300000000,
+      "resolvedSpacetime": {
+        "lat": 27.18,
+        "lon": 56.27,
+        "radiusKm": 20,
+        "windowStartMs": 1796256800000,
+        "windowEndMs": 1796343200000,
+        "source": "geocoder",
+        "locationConfidence": 0.68
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "Coarse hotspot inside wide ambiguity circle",
+          "observedAtMs": 1796297000000,
+          "distanceKm": 11.2,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:coast:68"],
+          "reasonCode": "thermal_anomaly_matched"
+        }
+      ],
+      "expected": {
+        "state": "media-only-unconfirmed",
+        "locationAbstained": true,
+        "degraded": false,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "requiredOverrideRuleIds": ["rule:location_confidence_gate"],
+        "forbiddenStates": ["sensor-corroborated"]
+      }
+    },
+    {
+      "id": "archive-cloud-obscured-blind",
+      "description": "Thick cloud cover blinds optical and thermal sensors so Read Outcome remains sensors-blind and never observed-quiet.",
+      "claim": "Fuel dump fire claimed under overcast coastal ridge",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796400000000,
+      "resolvedSpacetime": {
+        "lat": 35.53,
+        "lon": 35.79,
+        "radiusKm": 15,
+        "windowStartMs": 1796356800000,
+        "windowEndMs": 1796443200000,
+        "source": "explicit",
+        "locationConfidence": 0.9
+      },
+      "hasTextOrMediaEvidence": false,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "blind",
+          "summary": "Cloud-occluded thermal swath",
+          "observedAtMs": 1796398000000,
+          "cloudCoverPct": 92,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:swath:blind:92"],
+          "reasonCode": "cloud_obscured"
+        },
+        {
+          "modality": "orbital",
+          "state": "blind",
+          "summary": "Sentinel-2 overpass 94% cloud cover",
+          "observedAtMs": 1796399000000,
+          "cloudCoverPct": 94,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:blind:94"],
+          "reasonCode": "orbital_cloud_obscured"
+        }
+      ],
+      "expected": {
+        "state": "sensors-blind",
+        "locationAbstained": false,
+        "degraded": false,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "forbiddenStates": ["observed-quiet"]
+      }
+    },
+    {
+      "id": "archive-stale-notam-degraded",
+      "description": "Stale or failed aviation NOTAM feed yields unavailable with degraded=true and never collapses to observed-quiet.",
+      "claim": "Airspace closure declared over northern FIR",
+      "claimCategory": "airspace_closure",
+      "claimedAtMs": 1796500000000,
+      "resolvedSpacetime": {
+        "lat": 33.89,
+        "lon": 35.5,
+        "radiusKm": 40,
+        "windowStartMs": 1796456800000,
+        "windowEndMs": 1796543200000,
+        "source": "explicit",
+        "locationConfidence": 0.88
+      },
+      "hasTextOrMediaEvidence": false,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "aviation",
+          "state": "unavailable",
+          "summary": "NOTAM cache stale beyond fresh horizon",
+          "observedAtMs": 1796410000000,
+          "sourceKey": "aviation:notam-closures:v1",
+          "evidenceIds": ["notam:stale:fir:01"],
+          "reasonCode": "feed_stale",
+          "sourceDegraded": true
+        }
+      ],
+      "expected": {
+        "state": "unavailable",
+        "locationAbstained": false,
+        "degraded": true,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "forbiddenStates": ["observed-quiet"]
+      }
+    },
+    {
+      "id": "archive-clear-sky-observed-quiet",
+      "description": "Complete clear-sky coverage across thermal and orbital primary modalities with zero anomalies produces observed-quiet.",
+      "claim": "Factory boiler explosion claimed west of industrial park",
+      "claimCategory": "fire_industrial",
+      "claimedAtMs": 1796600000000,
+      "resolvedSpacetime": {
+        "lat": 41.01,
+        "lon": 28.97,
+        "radiusKm": 10,
+        "windowStartMs": 1796556800000,
+        "windowEndMs": 1796643200000,
+        "source": "explicit",
+        "locationConfidence": 0.93
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "Clear FIRMS pass with zero hotspots in 10 km",
+          "observedAtMs": 1796596000000,
+          "distanceKm": 0.8,
+          "cloudCoverPct": 4,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:quiet:10"],
+          "reasonCode": "thermal_clear_quiet"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Cloud-free Sentinel-2 L2A pass shows intact structure",
+          "observedAtMs": 1796598000000,
+          "distanceKm": 0.5,
+          "cloudCoverPct": 3,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:quiet:10"],
+          "reasonCode": "orbital_clear_quiet"
+        }
+      ],
+      "expected": {
+        "state": "observed-quiet",
+        "locationAbstained": false,
+        "degraded": false,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "requiredOverrideRuleIds": []
+      }
+    },
+    {
+      "id": "archive-abstained-spacetime-maritime",
+      "description": "Spacetime tagged source=abstained cannot be overridden even by a corroborated maritime read.",
+      "claim": "Vessel strike reported somewhere off southern shipping lane",
+      "claimCategory": "maritime_incident",
+      "claimedAtMs": 1796700000000,
+      "resolvedSpacetime": {
+        "lat": 12.6,
+        "lon": 43.3,
+        "radiusKm": 50,
+        "windowStartMs": 1796656800000,
+        "windowEndMs": 1796743200000,
+        "source": "abstained",
+        "locationConfidence": 0.42
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaItems": [],
+      "historicalSightings": [],
+      "observations": [
+        {
+          "modality": "maritime",
+          "state": "corroborated",
+          "summary": "UKMTO alert inside coarse shipping sector",
+          "observedAtMs": 1796695000000,
+          "distanceKm": 22,
+          "sourceKey": "maritime:navwarn:v1",
+          "evidenceIds": ["ukmto:adv:42"],
+          "reasonCode": "maritime_incident_matched"
+        }
+      ],
+      "expected": {
+        "state": "media-only-unconfirmed",
+        "locationAbstained": true,
+        "degraded": false,
+        "originCount": 0,
+        "repostCount": 0,
+        "recycledAcrossWindows": false,
+        "requiredOverrideRuleIds": ["rule:location_confidence_gate"],
+        "forbiddenStates": ["sensor-corroborated"]
+      }
+    }
+  ]
+}

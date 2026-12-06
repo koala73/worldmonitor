@@ -153,6 +153,59 @@ test('getRouteImpact treats legacy __WM_NEG__ sentinel as unavailable instead of
   assert.deepEqual(result.topStrategicProducts, []);
 });
 
+test('getRouteImpact returns comtradeSource=lazy without negative-caching when another lazy fetch holds the isolate slot', async () => {
+  const origFetch = globalThis.fetch;
+  let releaseBlocker!: () => void;
+  const blocker = new Promise<void>((resolve) => { releaseBlocker = resolve; });
+  let blockerStarted!: () => void;
+  const started = new Promise<void>((resolve) => { blockerStarted = resolve; });
+  let firstCall = true;
+  globalThis.fetch = async () => {
+    if (firstCall) {
+      firstCall = false;
+      blockerStarted();
+      await blocker;
+      return new Response(JSON.stringify({ count: 0, data: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      count: 1,
+      data: [{ partnerCode: 842, cmdCode: '2709', primaryValue: 5000, period: 2024 }],
+    }), { status: 200 });
+  };
+  try {
+    const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-route-impact', {
+      headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
+    });
+    const blockingCall = routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'AL', hs2: '27' });
+    await started;
+
+    // While AL holds the single isolate lazy-fetch slot, a call for BO must get 'lazy'
+    // and must NOT poison ROUTE_IMPACT_KEY('US', 'BO', '27') with a negative sentinel.
+    const whileBusy = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'BO', hs2: '27' });
+    assert.equal(whileBusy.comtradeSource, 'lazy');
+
+    releaseBlocker();
+    await blockingCall;
+
+    // Once the slot clears, seeding BO's canonical key lets the next call succeed immediately.
+    sidecarCacheSet('comtrade:bilateral-hs4:BO:v1', {
+      iso2: 'BO',
+      products: [{
+        hs4: '2709', description: 'Crude petroleum',
+        totalValue: 5000, year: 2024,
+        topExporters: [{ partnerCode: 842, partnerIso2: 'US', value: 5000, share: 1 }],
+      }],
+      fetchedAt: '2026-12-01T00:00:00.000Z',
+    }, 86_400);
+    const afterSlotClears = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'BO', hs2: '27' });
+    assert.equal(afterSlotClears.comtradeSource, 'bilateral-hs4');
+    assert.equal(afterSlotClears.laneValueUsd, 5000);
+  } finally {
+    releaseBlocker();
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('getCountryChokepointIndex returns empty exposures when bilateral products are unavailable', async () => {
   const { getCountryChokepointIndex } = await import('../server/worldmonitor/supply-chain/v1/get-country-chokepoint-index.js');
   const origFetch = globalThis.fetch;

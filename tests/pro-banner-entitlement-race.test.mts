@@ -617,6 +617,41 @@ describe('wiring contracts (#5728)', () => {
     assert.match(ret, /applyProBannerEntitlementHint\(localStorage, true\)/);
   });
 
+  it('suppresses the Pro banner while post-checkout activation wait is active even if auth settled signed out (WORLDMONITOR-1HT)', async () => {
+    assert.equal(
+      decideProBannerMount({
+        inIframe: false,
+        dismissed: false,
+        hasPremiumAccess: false,
+        premiumHint: false,
+        authPending: false,
+        clerkConfigured: true,
+        signedIn: false,
+        entitlementLoaded: false,
+        entitlementUnavailable: false,
+        checkoutActivationActive: true,
+      }),
+      'suppress',
+    );
+    const {
+      isCheckoutActivationPending,
+      onCheckoutActivationPendingChange,
+      setCheckoutActivationPending,
+    } = await import('@/services/checkout-banner-state');
+    const changes: boolean[] = [];
+    const off = onCheckoutActivationPendingChange(() => changes.push(isCheckoutActivationPending()));
+    try {
+      setCheckoutActivationPending(false); // already false -> no-op
+      setCheckoutActivationPending(true);
+      setCheckoutActivationPending(true); // duplicate -> no-op
+      setCheckoutActivationPending(false);
+    } finally {
+      off();
+      setCheckoutActivationPending(false);
+    }
+    assert.deepEqual(changes, [true, false]);
+  });
+
   it('pre-paint script and policy share the same hint key/value', () => {
     const html = readFileSync(resolve(root, 'index.html'), 'utf-8');
     const script = html.match(/<script data-wm-prepaint>([\s\S]*?)<\/script>/)?.[1] ?? '';

@@ -3,12 +3,13 @@
 import {
   loadEnvFile,
   CHROME_UA,
+  markPreservableFetchFailure,
   runSeed,
   extendExistingTtl,
   writeExtraKeyWithMeta,
   resolveSeedMetaTtl,
 } from './_seed-utils.mjs';
-import { COUNTRY_COORDS, mapTrafficAnomaly, toEpochMs } from './lib/radar-country-coords.mjs';
+import { resolveCountryCoords, mapTrafficAnomaly, toEpochMs } from './lib/radar-country-coords.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -85,33 +86,67 @@ function requireRadarObject(result, field, source) {
   return value;
 }
 
+/**
+ * Radar is unavailable, not misconfigured: rate limit, 5xx, fetch timeout or a
+ * dropped socket. Only these are tagged so runSeed may exit 0 on last-good
+ * (allowPreservedFetchFailure). A rejected token or an unreadable envelope stays
+ * untagged and keeps exiting 75, so Railway still surfaces it.
+ */
+function isRadarUnavailable(err) {
+  return err?.name === 'TimeoutError' || err?.name === 'AbortError' || err instanceof TypeError;
+}
+
+let lastOutageDropStats = null;
+
 async function fetchOutages() {
+  lastOutageDropStats = null;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) {
     console.log('CLOUDFLARE_API_TOKEN not set — skipping');
     process.exit(0);
   }
 
-  const resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'User-Agent': CHROME_UA,
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!resp.ok) throw new Error(`Cloudflare Radar API error: ${resp.status}`);
+  let body;
+  try {
+    const resp = await fetch(`${CF_RADAR_URL}?dateRange=28d&limit=50`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'User-Agent': CHROME_UA,
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!resp.ok) {
+      const err = new Error(`Cloudflare Radar API error: ${resp.status}`);
+      throw resp.status === 408 || resp.status === 429 || resp.status >= 500 ? markPreservableFetchFailure(err) : err;
+    }
+    // Inside the try: the timeout signal also covers the body, so a stall or a
+    // dropped socket after the headers surfaces here, not at fetch().
+    body = await resp.json();
+  } catch (err) {
+    throw isRadarUnavailable(err) ? markPreservableFetchFailure(err) : err;
+  }
 
-  const result = requireRadarResult(await resp.json(), 'outage annotations');
+  const result = requireRadarResult(body, 'outage annotations');
   const annotations = requireRadarArray(result, 'annotations', 'outage annotations');
 
   const outages = [];
-  for (const raw of annotations) {
-    if (!raw.locations?.length) continue;
-    const countryCode = raw.locations[0];
-    if (!countryCode) continue;
+  let droppedNoLocationCount = 0;
+  let droppedUnmappedCount = 0;
+  const droppedUnmappedCodes = new Set();
 
-    const coords = COUNTRY_COORDS[countryCode];
-    if (!coords) continue;
+  for (const raw of annotations) {
+    const countryCode = raw.locations?.[0];
+    if (!countryCode) {
+      droppedNoLocationCount += 1;
+      continue;
+    }
+
+    const coords = resolveCountryCoords(countryCode);
+    if (!coords) {
+      droppedUnmappedCount += 1;
+      droppedUnmappedCodes.add(String(countryCode).trim().toUpperCase());
+      continue;
+    }
 
     const countryName = raw.locationsDetails?.[0]?.name ?? countryCode;
 
@@ -137,6 +172,17 @@ async function fetchOutages() {
       outageType: raw.outage?.outageType || '',
       endedAt: toEpochMs(raw.endDate),
     });
+  }
+
+  if (droppedNoLocationCount > 0 || droppedUnmappedCount > 0) {
+    const codes = [...droppedUnmappedCodes].sort();
+    lastOutageDropStats = {
+      ...(droppedUnmappedCount > 0 ? { droppedUnmappedCount, droppedUnmappedCodes: codes } : {}),
+      ...(droppedNoLocationCount > 0 ? { droppedNoLocationCount } : {}),
+    };
+    console.warn(
+      `  CF Radar outages: dropped ${droppedUnmappedCount} unmapped (${codes.join(', ') || 'none'}) and ${droppedNoLocationCount} without location`,
+    );
   }
 
   return { outages, pagination: undefined };
@@ -203,17 +249,29 @@ async function fetchDdosData(token) {
       .sort((a, b) => b.percentage - a.percentage);
   }
 
-  const topTargetLocations = targetSlice.items.map((item) => {
-    const code = item.clientCountryAlpha2 || '';
-    const coords = COUNTRY_COORDS[code] || null;
-    return {
+  const topTargetLocations = [];
+  let droppedUnmappedCount = 0;
+  const droppedUnmappedCodes = new Set();
+  for (const item of targetSlice.items) {
+    const code = item.targetCountryAlpha2 ?? item.clientCountryAlpha2 ?? '';
+    const coords = resolveCountryCoords(code);
+    if (!coords) {
+      droppedUnmappedCount += 1;
+      if (typeof code === 'string' && code.trim()) droppedUnmappedCodes.add(code.trim().toUpperCase());
+      continue;
+    }
+    topTargetLocations.push({
       countryCode: code,
-      countryName: item.clientCountryName || code,
+      countryName: item.targetCountryName ?? item.clientCountryName ?? code,
       percentage: parseFloat(item.value) || 0,
-      latitude: coords ? coords[0] : 0,
-      longitude: coords ? coords[1] : 0,
-    };
-  }).filter((item) => item.latitude !== 0 || item.longitude !== 0);
+      latitude: coords[0],
+      longitude: coords[1],
+    });
+  }
+  const droppedCodesList = [...droppedUnmappedCodes].sort();
+  if (droppedUnmappedCount > 0) {
+    console.warn(`  CF Radar DDoS target locations: dropped ${droppedUnmappedCount} unmapped (${droppedCodesList.join(', ') || 'none'})`);
+  }
 
   const meta = protocolResult.meta;
   return {
@@ -223,6 +281,8 @@ async function fetchDdosData(token) {
     dateRangeEnd: meta?.dateRange?.[0]?.endTime || '',
     topTargetLocations,
     _targetLocationsDegraded: targetSlice.degraded,
+    _droppedUnmappedCount: droppedUnmappedCount,
+    _droppedUnmappedCodes: droppedCodesList,
   };
 }
 
@@ -242,9 +302,29 @@ async function fetchTrafficAnomalies(token) {
   const result = requireRadarResult(await resp.json(), 'traffic anomalies');
   const raw = requireRadarArray(result, 'trafficAnomalies', 'traffic anomalies');
 
-  const anomalies = raw.map(mapTrafficAnomaly);
+  const anomalies = [];
+  let unmappedCount = 0;
+  const unmappedCodes = new Set();
+  for (const item of raw) {
+    const mapped = mapTrafficAnomaly(item);
+    anomalies.push(mapped);
+    if (mapped.latitude === 0 && mapped.longitude === 0) {
+      unmappedCount += 1;
+      const code = item.locationDetails?.code || item.asnDetails?.location?.code || '';
+      if (typeof code === 'string' && code.trim()) unmappedCodes.add(code.trim().toUpperCase());
+    }
+  }
+  const unmappedCodesList = [...unmappedCodes].sort();
+  if (unmappedCount > 0) {
+    console.warn(`  CF Radar traffic anomalies: ${unmappedCount} unmapped (${unmappedCodesList.join(', ') || 'none'})`);
+  }
 
-  return { anomalies, totalCount: anomalies.length };
+  return {
+    anomalies,
+    totalCount: anomalies.length,
+    _unmappedCount: unmappedCount,
+    _unmappedCodes: unmappedCodesList,
+  };
 }
 
 
@@ -261,8 +341,16 @@ const COMPANIONS = [
     ttlSeconds: DDOS_TTL,
     fetch: fetchDdosData,
     recordCount: (data) => data.protocol.length + data.vector.length,
-    toPayload: ({ _targetLocationsDegraded, ...payload }) => payload,
-    metaExtra: (data) => (data._targetLocationsDegraded ? { targetLocationsDegraded: true } : undefined),
+    toPayload: ({ _targetLocationsDegraded, _droppedUnmappedCount, _droppedUnmappedCodes, ...payload }) => payload,
+    metaExtra: (data) => {
+      const extra = {};
+      if (data._targetLocationsDegraded) extra.targetLocationsDegraded = true;
+      if (data._droppedUnmappedCount > 0) {
+        extra.droppedUnmappedTargetLocationsCount = data._droppedUnmappedCount;
+        extra.droppedUnmappedTargetLocationCodes = data._droppedUnmappedCodes;
+      }
+      return Object.keys(extra).length > 0 ? extra : undefined;
+    },
   },
   {
     label: 'traffic anomalies',
@@ -270,6 +358,12 @@ const COMPANIONS = [
     ttlSeconds: ANOMALIES_TTL,
     fetch: fetchTrafficAnomalies,
     recordCount: (data) => data.totalCount,
+    toPayload: ({ _unmappedCount, _unmappedCodes, ...payload }) => payload,
+    metaExtra: (data) => (
+      data._unmappedCount > 0
+        ? { unmappedAnomaliesCount: data._unmappedCount, unmappedAnomalyCodes: data._unmappedCodes }
+        : undefined
+    ),
   },
 ];
 
@@ -405,6 +499,7 @@ runSeed('infra', 'outages', CANONICAL_KEY, fetchAll, {
   sourceVersion: 'cloudflare-radar-28d',
 
   declareRecords,
+  afterPublish: () => (lastOutageDropStats ? { freshnessMetaPatch: lastOutageDropStats } : null),
   // The companion keys are written by publishCompanion(), outside runSeed's own
   // extra-key phase, so runSeed does not know to retain them when the
   // annotations leg fails, times out or is SIGTERMed. Each is declared at its
@@ -428,6 +523,11 @@ runSeed('infra', 'outages', CANONICAL_KEY, fetchAll, {
   zeroIsValid: true,
   schemaVersion: 1,
   maxStaleMin: 30,
+  // A Radar outage that outlasts withRetry exits 0 while last-good is within
+  // maxStaleMin: the next 15-minute tick is the retry, and exit 75 would fire a
+  // "Deploy Crashed!" alert for data that is not stale. A second consecutive
+  // failure puts last-good past 30 min and exits 75 again.
+  allowPreservedFetchFailure: true,
 }).catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
   process.exit(1);

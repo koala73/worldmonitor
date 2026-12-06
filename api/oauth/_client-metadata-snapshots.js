@@ -329,5 +329,241 @@ export const CLIENT_METADATA_SNAPSHOTS = {
     response_types: [
       'code'
     ]
+  },
+  'https://www.perplexity.ai/.well-known/mcp-client.json': {
+    client_id: 'https://www.perplexity.ai/.well-known/mcp-client.json',
+    client_name: 'Perplexity',
+    redirect_uris: [
+      'https://www.perplexity.ai/rest/connections/oauth_callback',
+      'https://www.perplexity.com/rest/connections/oauth_callback',
+      'https://enterprise.perplexity.ai/rest/connections/oauth_callback',
+      'https://enterprise.perplexity.com/rest/connections/oauth_callback',
+      'https://staging.perplexity.ai/rest/connections/oauth_callback',
+      'https://staging.perplexity.com/rest/connections/oauth_callback',
+      'https://testing.perplexity.ai/rest/connections/oauth_callback',
+      'https://testing.perplexity.com/rest/connections/oauth_callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://insiders.vscode.dev/oauth/client-metadata.json': {
+    client_id: 'https://insiders.vscode.dev/oauth/client-metadata.json',
+    client_name: 'Visual Studio Code',
+    redirect_uris: [
+      'http://127.0.0.1:33418/',
+      'https://insiders.vscode.dev/redirect'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token',
+      'urn:ietf:params:oauth:grant-type:device_code'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://api.devin.ai/mcp/oauth/client-metadata.json': {
+    client_id: 'https://api.devin.ai/mcp/oauth/client-metadata.json',
+    client_name: 'Devin',
+    redirect_uris: [
+      'https://api.devin.ai/mcp/oauth/document-callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://glama.ai/api/app/mcp/oauth/client-metadata.json': {
+    client_id: 'https://glama.ai/api/app/mcp/oauth/client-metadata.json',
+    client_name: 'Glama',
+    redirect_uris: [
+      'https://glama.ai/api/app/mcp/oauth/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://glama.ai/mcp/inspector/oauth/client-metadata.json': {
+    client_id: 'https://glama.ai/mcp/inspector/oauth/client-metadata.json',
+    client_name: 'Glama MCP Inspector',
+    redirect_uris: [
+      'https://glama.ai/mcp/inspector/oauth/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://muse.ai/oauth/client.json': {
+    client_id: 'https://muse.ai/oauth/client.json',
+    client_name: 'Muse',
+    redirect_uris: [
+      'https://muse.ai/api/hatch/oauth/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://zed.dev/oauth/client-metadata.json': {
+    client_id: 'https://zed.dev/oauth/client-metadata.json',
+    client_name: 'Zed',
+    redirect_uris: [
+      'http://127.0.0.1/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://kiro.dev/oauth/client-metadata.json': {
+    client_id: 'https://kiro.dev/oauth/client-metadata.json',
+    client_name: 'Kiro',
+    redirect_uris: [
+      'http://localhost/oauth/callback',
+      'http://127.0.0.1/oauth/callback',
+      'http://localhost/kiro-mcp/oauth/callback',
+      'http://127.0.0.1/kiro-mcp/oauth/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token',
+      'urn:ietf:params:oauth:grant-type:jwt-bearer'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://replit.com/oauth/client.json': {
+    client_id: 'https://replit.com/oauth/client.json',
+    client_name: 'Replit',
+    redirect_uris: [
+      'https://replit.com/connectors/oauth/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://dust.tt/.well-known/oauth-client.json': {
+    client_id: 'https://dust.tt/.well-known/oauth-client.json',
+    client_name: 'Dust',
+    redirect_uris: [
+      'https://dust.tt/oauth/mcp/finalize'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://eu.dust.tt/.well-known/oauth-client.json': {
+    client_id: 'https://eu.dust.tt/.well-known/oauth-client.json',
+    client_name: 'Dust',
+    redirect_uris: [
+      'https://eu.dust.tt/oauth/mcp/finalize'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://ampcode.com/oauth/client-metadata.json': {
+    client_id: 'https://ampcode.com/oauth/client-metadata.json',
+    client_name: 'Amp',
+    redirect_uris: [
+      'https://ampcode.com/auth/mcp/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://www.postman.com/.well-known/oauth/client-metadata.json': {
+    client_id: 'https://www.postman.com/.well-known/oauth/client-metadata.json',
+    client_name: 'Postman',
+    redirect_uris: [
+      'https://oauth.pstmn.io/v1/callback',
+      'https://oauth.pstmn.io/v1/browser-callback',
+      'https://oauth.pstmn-beta.io/v1/callback',
+      'https://oauth.pstmn-stage.io/v1/callback',
+      'https://oauth-dev.pstmn-beta.io/v1/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json': {
+    client_id: 'https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json',
+    client_name: 'Hermes Agent',
+    redirect_uris: [
+      'http://127.0.0.1:27890/callback',
+      'http://localhost:27890/callback',
+      'http://127.0.0.1:27891/callback',
+      'http://localhost:27891/callback',
+      'http://127.0.0.1:27892/callback',
+      'http://localhost:27892/callback',
+      'http://127.0.0.1:27893/callback',
+      'http://localhost:27893/callback',
+      'http://127.0.0.1:27894/callback',
+      'http://localhost:27894/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
   }
 };

@@ -57,6 +57,9 @@ export const CLOUD_SYNC_KEYS = [
   // last here" — synced so a phone visit doesn't re-flag stories already
   // read on desktop.
   'wm-read-state-v1',
+  // Product-analytics opt-out (src/services/analytics.ts): an account's choice
+  // follows it to every device and variant it signs in on.
+  'wm-analytics-opt-out',
 ] as const;
 
 export type CloudSyncKey = (typeof CLOUD_SYNC_KEYS)[number];

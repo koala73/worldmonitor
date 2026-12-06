@@ -117,7 +117,7 @@ describe('promo copy', () => {
       // deadline for cancelling.
       assert.doesNotMatch(promo[key], /\{\{date\}\}/, key);
     }
-    assert.equal(promo.stripEnds, 'Ends {{date}}.');
+    assert.equal(promo.stripEnds, 'Extended — ends {{date}}.');
     assert.match(promo.cancelNote, /^Cancel anytime\./);
     // Cancelling stops the renewal; nothing promises money back.
     for (const value of Object.values(promo)) assert.doesNotMatch(value, /refund/i, value);

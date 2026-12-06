@@ -63,7 +63,8 @@ export const SHIPPED_PATHS = [
   'scripts/docs-stats.mjs',
   'scripts/source-attribution.mjs',
   'scripts/source-catalog-identity.mjs',
-  'scripts/download-node.sh',
+  'scripts/bundle-node-runtime.mjs',
+  'scripts/bundled-node-version',
 ];
 
 function run(cmd, args) {

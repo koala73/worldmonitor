@@ -91,6 +91,9 @@ import {
   isPublisherLink,
   linkHostname,
 } from '../../../../shared/publisher-link-gate.js';
+import { countryMentionTerms, mentionsCountry, normalizeMentionText } from '../../../../shared/country-mention.js';
+import { escapeRegExp } from '../../../../shared/country-headline-match';
+import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
@@ -212,6 +215,10 @@ const ITEMS_PER_FEED = 5;
 // stories Google News World led with sat at AP entries 61, 92 and 95. Keeping
 // the whole feed grows the pool from about 4,400 to 8,300 headlines.
 const COUNTRY_ITEMS_PER_FEED = 100;
+// Beyond-cap fresh (<= ALERT_POOL_WINDOW_MS) items retained per English feed
+// for the alert pool (#11492), decoupling breaking-wire alert ingestion from
+// the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
+const ALERT_OVERFLOW_MAX_PER_FEED = 50;
 const MAX_ITEMS_PER_CATEGORY = 20;
 
 // Broad policy searches also return shopping deals and unrelated agency
@@ -244,6 +251,127 @@ const FUNDING_GUIDE_RE = /\b(?:guides?|explained|explainer|lessons|how to|need t
 // whole feed lands in the hardware panel.
 const HARDWARE_TOPIC_RE = /\b(?:hardware|cpus?|gpus?|graphics(?: cards?)?|video cards?|processors?|chips?|chipsets?|chipmakers?|semiconductors?|silicon|wafers?|fabs?|foundry|tsmc|intel|amd|nvidia|qualcomm|micron|sk hynix|samsung|apple silicon|m\d|radeon|geforce|rtx|ryzen|core ultra|xeon|epyc|threadripper|memory|ram|dram|ddr\d|hbm|ssds?|hdds?|nvme|storage|hard drives?|motherboards?|pcs?|desktops?|laptops?|macbooks?|imacs?|mac mini|chromebooks?|tablets?|ipads?|monitors?|displays?|oled|keyboards?|mice|mouse|peripherals?|routers?|wi-fi|ethernet|raspberry pi|arduino|3d print(?:ers?|ing)|tool changers?|coolers?|cooling|psus?|power supply|consoles?|ps5|xbox|switch 2|handhelds?|steam deck|benchmarks?|overclock\w*|servers?|datacenters?|data centers?|supercomputers?|quantum computers?)\b/i;
 
+// The regional panels assign stories by feed, so a wire's site: search
+// ("Reuters — Jordan", "AP — Montenegro") and a keyword search bring in the
+// wire's world desk: a Hezbollah story reached the Latin America panel through
+// Reuters LatAm (#11898). Their headlines must name a country of the panel's
+// region or one of the region's places, institutions and leaders. A search of a
+// regional publisher's own site is editorial, like a direct feed: La Hora's
+// headlines rarely name Guatemala. The US panel stays ungated: its one wire
+// search asks for US stories, and those rarely name the country.
+const REGION_GATED_SITE_HOSTS: ReadonlySet<string> = new Set(['reuters.com', 'apnews.com', 'bbc.com', 'theguardian.com', 'aljazeera.com']);
+
+type RegionGateSpec = {
+  /** Display regions of scripts/shared/iso2-to-region.json. */
+  regions: readonly string[];
+  /** Countries and territories the panel covers outside those regions. */
+  extraCountries: readonly string[];
+  /** Matched on normalizeMentionText output: lowercase, no diacritics, punctuation as spaces. */
+  places: RegExp;
+  /** Matched as written, diacritics stripped, so "Petro" is not "PetroChina" or "petrol".
+   *  A name that starts lowercase also lists its sentence-initial form. */
+  leaders: RegExp;
+};
+
+const placeTerms = (terms: string) => new RegExp(`(?:^|[^a-z0-9])(?:${terms})(?=$|[^a-z0-9])`);
+const leaderTerms = (terms: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms})(?![\\p{L}\\p{N}])`, 'u');
+
+// Wire searches return US stories about Georgia even when the query names a
+// different country. For the Europe panel, require evidence of the country.
+const GEORGIA_COUNTRY_CONTEXT = countryMentionTerms('GE').coTerms?.map(term => placeTerms(escapeRegExp(term))) ?? [];
+
+const REGION_GATES: Readonly<Record<string, RegionGateSpec>> = {
+  latam: {
+    regions: ['latam'],
+    // Mexico is filed under North America; French, Dutch and British territories are missing.
+    extraCountries: ['MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK'],
+    // "Amazon" alone is also the company. countryMentionTerms has no "Dominican":
+    // it cannot tell Dominica from the Dominican Republic, and both are here.
+    places: placeTerms('latin america(?:ns?)?|latinoamerica|south america(?:ns?)?|central america(?:ns?)?|caribbean|mercosu[rl]|celac|caricom|amazon (?:rainforest|basin|river|region|forest|fires|wildfires|tribes?|deforestation)|in the amazon|amazonia|amazonas|amazonian|andes|andean|patagonia|ancient maya|maya (?:sites?|ruins?|tombs?|cooking|culture)|mayan|argentines|dominicans?|falklands|malvinas|darien gap|fidel castro|raul castro|hugo chavez|havana|caracas|bogota|medellin|buenos aires|sao paulo|rio de janeiro|brasilia|lima|quito|guayaquil|la paz|asuncion|montevideo|port au prince|santo domingo|tegucigalpa|managua|san salvador|bridgetown|port of spain|paramaribo|monterrey|guadalajara|tijuana|ciudad juarez|cancun|acapulco|sinaloa|culiacan|michoacan|jalisco|chihuahua|tamaulipas|sonora|oaxaca|chiapas|veracruz|petrobras|pemex|pdvsa|ecopetrol|ypf|codelco|embraer|banxico|copom|i?bovespa|tren de aragua|cjng|ms 13|barrio 18|farc|conmebol'),
+    leaders: leaderTerms('Lula|Bolsonaro|Sheinbaum|Lopez Obrador|AMLO|Milei|Maduro|Chavismo|Chavistas?|Petro|Bukele|Boric|Noboa|Diaz[- ]Canel|Arevalo'),
+  },
+  africa: {
+    regions: ['sub-saharan-africa'],
+    // North Africa is filed under the Middle East and North Africa; the islands under no region.
+    extraCountries: ['DZ', 'EG', 'LY', 'MA', 'TN', 'EH', 'RE', 'YT', 'SH'],
+    // "Al-Sahel" can refer to the Kuwaiti football club.
+    places: placeTerms('africa|africans?|(?<!new )guineans?|afrika|afirka|congo|congolese|rdc|ebola|bundibugyo|niger delta|springboks|africa cup|cup of nations|dangote|sandton|kony|sub saharan|(?<!al )sahel|sahara|saharan|horn of africa|great lakes region|darfur|kordofan|el fasher|tigray|amhara|oromia|kivu|goma|ituri|m23|rapid support forces|wagner group|africa corps|al shabaab|boko haram|iswap|jnim|ecowas|african union|sadc|lake chad|zanzibar|somaliland|puntland|lagos|abuja|kano|nairobi|mombasa|addis ababa|johannesburg|cape town|pretoria|durban|soweto|kinshasa|khartoum|port sudan|omdurman|juba|mogadishu|accra|dakar|bamako|timbuktu|ouagadougou|niamey|n ?djamena|luanda|harare|lusaka|kampala|kigali|bujumbura|dodoma|dar es salaam|maputo|lilongwe|windhoek|gaborone|antananarivo|freetown|monrovia|conakry|bissau|banjul|abidjan|yamoussoukro|lome|cotonou|porto novo|yaounde|douala|libreville|malabo|bangui|brazzaville|asmara|djibouti|nouakchott|anc'),
+    leaders: leaderTerms('Ramaphosa|Zuma|Malema|Tinubu|Ruto|Odinga|Museveni|Bobi Wine|Kagame|Tshisekedi|Kabila|Abiy|Traore|Goita|Tiani|Burhan|Dagalo|Hemedti|Mnangagwa|Hichilema|Lourenco|Faye|Sonko|Ouattara|Mahama|Deby|Touadera|Biya|Hassan Sheikh|Afwerki|Suluhu|Samia|Daniel Chapo|Boko|Tebboune'),
+  },
+  middleeast: {
+    regions: ['mena'],
+    extraCountries: [],
+    places: placeTerms('middle east(?:ern)?|mideast|persian gulf|arabian gulf|gulf(?! coast| of (?:mexico|america|alaska|guinea|thailand|california|finland|bothnia|riga|maine|st lawrence|saint lawrence|tonkin|carpentaria|panama|honduras|venezuela|trieste|naples|corinth|biscay))|gcc|arab(?:s|ian|ia)?|levant|gaza|gazans?|bethlehem|giza|luxor|west bank|jerusalem|tel aviv|haifa|golan|rafah|khan younis|hamas|hezbollah|houthis?|idf|irgc|opec|red sea|strait of hormuz|hormuz|kurds|kurdish|kurdistan|isis|islamic state|riyadh|jeddah|neom|dubai|abu dhabi|doha|tehran|isfahan|natanz|fordow|baghdad|basra|mosul|erbil|damascus|aleppo|idlib|beirut|amman|cairo|suez|sinai|tripoli|benghazi|algiers|tunis|rabat|casablanca|sanaa|aden|hodeidah|muscat|manama|kuwait city|mecca|medina|hajj|aramco|adnoc'),
+    leaders: leaderTerms('Gaddafi|Arafat|Ahmadinejad|Netanyahu|Khamenei|Pezeshkian|Araghchi|MBS|Mohammed bin Salman|[Bb]in Zayed|King Abdullah|Erdogan|Sisi|Assad|Sharaa|Abbas|Haftar|Dbeibah|Tebboune|Sudani|Aoun|Salam|Nasrallah|Qassem|Sinwar'),
+  },
+  asia: {
+    regions: ['east-asia', 'south-asia'],
+    // Central Asia is filed under Europe and Central Asia.
+    extraCountries: ['KZ', 'KG', 'TJ', 'TM', 'UZ'],
+    places: placeTerms('asia|asian?s?|koreans?|asia pacific|indo pacific|pacific islands?|pacific island(?:ers?|nations?)|pacific nations?|pacific leaders|south pacific|melanesia|micronesia|polynesia|asean|apec|south china sea|east china sea|taiwan strait|himalaya(?:n|s)?|kashmir|ladakh|tibet(?:an)?|xinjiang|uyghurs?|beijing|shanghai|shenzhen|guangzhou|wuhan|tokyo|osaka|okinawa|seoul|pyongyang|taipei|delhi|new delhi|mumbai|kolkata|chennai|bengaluru|bangalore|manipur|bangkok|manila|jakarta|bali|papua|hanoi|ho chi minh city|kuala lumpur|sabah|sarawak|yangon|rangoon|naypyitaw|rakhine|dhaka|kathmandu|colombo|islamabad|kabul|karachi|lahore|balochistan|khyber|ulaanbaatar|vientiane|phnom penh|dili|port moresby|bougainville|suva|apia|nuku ?alofa|honiara|majuro|funafuti|tarawa|pohnpei|chuuk|yap|kosrae|port vila|koror|sydney|melbourne|canberra|brisbane|bondi|auckland|phuket|taliban|rohingya|pla|ccp|yen|yuan|rupee|rbi|boj|tsmc|sk hynix|diwali|nikkei|sensex|nifty|kospi'),
+    leaders: leaderTerms('Xi|Xi Jinping|Li Qiang|Modi|Jaishankar|Kim Jong Un|Kim Yo Jong|Ishiba|Takaichi|Kishida|Lee Jae[- ]?[Mm]yung|Yoon|Lai Ching-te|Ferdinand Marcos|Bongbong Marcos|Duterte|Prabowo|Anwar|Min Aung Hlaing|Hun Manet|Hun Sen|Albanese|Luxon|Shehbaz|Sharif|Imran Khan|Munir|Yunus|Hasina|Dissanayake|Sharma Oli|KP Oli|Tokayev|Mirziyoyev'),
+  },
+  europe: {
+    regions: ['europe'],
+    // Turkey is filed under the Middle East and North Africa.
+    extraCountries: ['TR'],
+    places: placeTerms('europe|europeans?|england|english|scotland|scottish|(?<!new south )wales|welsh|northern ireland|north macedonian|macedonian|st peter s|sistine|eiffel|valencia|seville|tenerife|canary islands|marseille|lyon|piraeus|eu|european union|european commission|european parliament|eurozone|euro zone|ecb|nato|brussels|strasbourg|kremlin|balkans?|baltics?|nordics?|scandinavia(?:n|ns)?|schengen|caucasus|pope|popes|papal|conclave|crimea|donbas|donetsk|luhansk|kharkiv|kyiv|kiev|odesa|odessa|zaporizhzhia|kherson|moscow|st petersburg|kaliningrad|london|paris|berlin|munich|frankfurt|rome|milan|madrid|barcelona|catalonia|lisbon|athens|warsaw|prague|budapest|vienna|bucharest|sofia|belgrade|zagreb|copenhagen|stockholm|oslo|helsinki|reykjavik|tallinn|riga|vilnius|dublin|amsterdam|the hague|minsk|chisinau|transnistria|tbilisi|yerevan|baku|nagorno karabakh|podgorica|skopje|tirana|sarajevo|pristina|valletta|nicosia|andorra la vella|vaduz|bundestag|bundesbank|dax|ftse|cac 40|euro'),
+    leaders: leaderTerms('Putin|Zelensky|Zelenskiy|Zelenskyy|Macron|Merz|Scholz|Starmer|Farage|Meloni|Pedro Sanchez|Tusk|Nawrocki|Orban|Fico|Vucic|[Vv]on der Leyen|Lagarde|Kallas|Antonio Costa|Rutte|Lukashenko|Erdogan|Frederiksen|Montenegro|Mitsotakis|Le Pen|Bardella|Pope Leo'),
+  },
+};
+
+type CompiledRegion = { terms: ReturnType<typeof countryMentionTerms>[]; names: RegExp; demonyms: RegExp };
+
+// mentionsCountry compiles its patterns on every call, and most headlines these
+// searches return name no country of the region. Any name or demonym it can
+// match is in one of the two prefilters (its exclusions only remove matches),
+// so a headline neither matches is rejected without the loop. Built on first
+// use: countryMentionTerms costs a few milliseconds per region.
+function compileRegion(spec: RegionGateSpec): CompiledRegion {
+  const codes = [
+    ...Object.entries(COUNTRY_REGIONS as Record<string, string>).filter(([, region]) => spec.regions.includes(region)).map(([code]) => code),
+    ...spec.extraCountries,
+  ];
+  const terms = codes.map(code => countryMentionTerms(code));
+  const alternation = (values: string[]) => values.map(escapeRegExp).join('|');
+  return {
+    terms,
+    names: new RegExp(`(?:^|[^a-z0-9])(?:${alternation(terms.flatMap(t => t.names))})(?=$|[^a-z0-9])`),
+    demonyms: new RegExp(`(?:^|[^A-Za-z0-9])(?:${alternation(terms.flatMap(t => t.demonyms))})(?=$|[^A-Za-z0-9])`),
+  };
+}
+
+function namesRegion(spec: RegionGateSpec): (headline: string) => boolean {
+  let compiled: CompiledRegion | undefined;
+  return (headline) => {
+    const normalized = normalizeMentionText(headline);
+    if (spec.places.test(normalized)) return true;
+    if (spec.leaders.test(headline.normalize('NFKD').replace(/\p{Diacritic}/gu, ''))) return true;
+    compiled ??= compileRegion(spec);
+    if (!compiled.names.test(normalized) && !compiled.demonyms.test(headline)) return false;
+    return compiled.terms.some(terms =>
+      (terms.code !== 'GE' || GEORGIA_COUNTRY_CONTEXT.some(pattern => pattern.test(normalized)))
+      && mentionsCountry(headline, terms));
+  };
+}
+
+function searchSiteHosts(feedUrl: string): string[] {
+  const query = new URL(feedUrl).searchParams.get('q') ?? '';
+  return [...query.matchAll(/(?:^|[\s(])site:(\S+)/gi)]
+    .map(match => match[1]!.toLowerCase().replace(/^www\./, '').split('/')[0]!);
+}
+
+// A keyword search for a regional publisher's own name returns that publisher,
+// like a search of its site: Thai PBS headlines rarely name Thailand.
+const REGIONAL_PUBLISHER_NAME_QUERY_RE = /^thai pbs\b/i;
+
+function isRegionGatedSearch(feedUrl: string): boolean {
+  if (!isGoogleNewsSearch(feedUrl)) return false;
+  const hosts = searchSiteHosts(feedUrl);
+  if (hosts.length === 0) return !REGIONAL_PUBLISHER_NAME_QUERY_RE.test(new URL(feedUrl).searchParams.get('q') ?? '');
+  return hosts.every(host => REGION_GATED_SITE_HOSTS.has(host));
+}
+
 type CategoryGate = { eligible: (headline: string) => boolean; appliesTo?: (feedUrl: string) => boolean };
 const searchTopicGate = (topic: RegExp): CategoryGate => ({ eligible: (headline) => topic.test(headline), appliesTo: isGoogleNewsSearch });
 
@@ -261,6 +389,7 @@ const CATEGORY_ELIGIBILITY: Readonly<Record<string, CategoryGate>> = {
         || FUNDING_RAISE_AMOUNT_RE.test(headline)),
     appliesTo: isGoogleNewsSearch,
   },
+  ...Object.fromEntries(Object.entries(REGION_GATES).map(([category, spec]) => [category, { eligible: namesRegion(spec), appliesTo: isRegionGatedSearch }])),
   hardware: {
     eligible: (headline) => HARDWARE_TOPIC_RE.test(headline),
     appliesTo: (feedUrl) => feedPublisherHost(feedUrl) === 'tomshardware.com',
@@ -300,6 +429,17 @@ const FEED_ELIGIBILITY_CATEGORIES: ReadonlyMap<string, readonly string[]> = (() 
   return new Map([...byUrl].flatMap(([url, categories]) => (categories ? [[url, [...categories]] as const] : [])));
 })();
 
+// Bump this when regional rules change so cached rows are checked under the
+// new rules before they can be served or renewed with a 304.
+const REGIONAL_ELIGIBILITY_VERSION = 1;
+
+function regionalEligibilityVersion(feedUrl: string): number | undefined {
+  if (FEED_ELIGIBILITY_CATEGORIES.get(feedUrl)?.some(category => Object.prototype.hasOwnProperty.call(REGION_GATES, category))) {
+    return REGIONAL_ELIGIBILITY_VERSION;
+  }
+  return undefined;
+}
+
 const FEED_CAP_LEDGER_TOP = 20;
 
 // #10976: the feeds that lost the most items to ITEMS_PER_FEED, so a missed
@@ -337,7 +477,10 @@ async function settleBeforeDeadline<T>(
   fallback: T,
 ): Promise<T> {
   const remainingMs = deadlineAt - Date.now();
-  if (remainingMs <= 0) return fallback;
+  // Past the deadline nothing is waited on, but a promise that already
+  // fulfilled still answers: its reaction runs before the resolved fallback's.
+  // A rejection answers with the fallback, as an expired deadline always did.
+  if (remainingMs <= 0) return Promise.race([promise, Promise.resolve(fallback)]).catch(() => fallback);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -1103,10 +1246,18 @@ async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTex
  * an unrecognized date dialect — see U2 in
  * docs/plans/2026-04-26-001-fix-brief-static-page-contamination-plan.md).
  */
+export type AlertOverflowItem = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'linkVerified' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted' | 'lang'
+>;
+
 export interface ParseResult {
   items: ParsedItem[];
   // Lightweight entries after the dashboard cap, for full-variant country snapshots.
   countryItems?: Pick<ParsedItem, 'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted'>[];
+  // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
+  // the alert pool (#11492) without adding extra Redis reads on digest builds.
+  alertOverflowItems?: AlertOverflowItem[];
   parsedTotal: number;     // titled blocks attempted within the dashboard cap
   droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
@@ -1120,6 +1271,7 @@ export interface ParseResult {
   // this, so the parse-time date gates still rerun at least hourly.
   parsedAt?: number;
   validators?: FeedValidators;
+  regionalEligibilityVersion?: number;
 }
 
 // Cache TTLs: a successful parse (parsedTotal > 0) caches for an hour to
@@ -1145,6 +1297,8 @@ const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
  */
 async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
+  const eligibilityVersion = regionalEligibilityVersion(feed.url);
+  if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
   // The desktop sidecar cache is an in-process map, so the split saves no
   // bandwidth there. Two keys would also let its LRU evict a pool while the
   // feed entry stays. Keep the country rows inline (readers accept both forms).
@@ -1201,7 +1355,7 @@ export async function fetchAndParseRss(
     const cached = (prefetchedCache?.confirmed.has(cacheKey)
       ? (prefetchedCache.values.get(cacheKey) ?? null)
       : await getCachedJson(cacheKey)) as ParseResult | null;
-    if (cached) {
+    if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
         // can also contain no entries; preserve that successful empty result
@@ -1378,9 +1532,11 @@ export async function refreshFeedCache(
   // body can still change which items pass, so reparse it at least hourly, as
   // the plain one-hour TTL used to.
   const lastFullParse = cached.parsedAt ?? cached.fetchedAt ?? 0;
-  const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000;
+  const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000
+    && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
   const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined);
   if (direct.notModified) {
+    if (!conditional) return 'failed';
     await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
     return 'not-modified';
   }
@@ -1535,6 +1691,7 @@ function hasExcludedPathSegment(link: string, segments: ReadonlySet<string>): bo
 function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResult | null {
   const items: ParsedItem[] = [];
   const countryItems: NonNullable<ParseResult['countryItems']> = [];
+  const alertOverflowItems: AlertOverflowItem[] = [];
   const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
@@ -1570,12 +1727,15 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   }
   const originPublisherTrusted = !isAtom && isTrustedOriginAggregator(feed.url);
   const snapshotDateMs = feed.channelDated ? channelDateMs(xml, xmlLower, isAtom) : null;
+  const retainAlertOverflow = feedHeadlineLanguage(feed) === 'en'
+    && (originPublisherTrusted || declaredSourceTier(feed.name) !== 4);
+  const alertWindowCutoff = Date.now() - ALERT_POOL_WINDOW_MS;
 
   // #4920 coverage ledger: items beyond the per-feed cap were previously
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
+  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
   for (const [index, block] of matches.slice(0, parseLimit).entries()) {
@@ -1632,13 +1792,22 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // identity bound.
     const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
     if (!forDigest) {
+      const wantAlertOverflow = retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
+        && publishedAt >= alertWindowCutoff;
+      if (!retainCountryItems && !wantAlertOverflow) {
+        // Matches are sorted newest-first, so once a non-channel-dated feed
+        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
+        // later in the feed can qualify.
+        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        continue;
+      }
 
-      // #8398: country-pool branch. parseRssXml is feed-scoped (it knows
-      // `feed`), so the ingest gate runs here — the per-category assembly
-      // below is item-scoped and no longer knows which feed an item came
-      // from (it only carries `source`, the feed label). A rejected link
-      // drops the item: the row never reaches the pool (the pool has its own
-      // link-length cap below, which a hostile link would otherwise satisfy).
+      // #8398: beyond-cap branch (country pool + alert overflow). parseRssXml
+      // is feed-scoped (it knows `feed`), so the ingest gate runs here — the
+      // per-category assembly below is item-scoped and no longer knows which
+      // feed an item came from (it only carries `source`, the feed label). A
+      // rejected link drops the item so no hostile link reaches either pool.
       if (
         link &&
         !isItemLinkAllowed(
@@ -1652,10 +1821,39 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
         continue;
       }
       if (title.length <= 1000 && link.length <= 2048 && originPublisher.length <= 200) {
-        countryItems.push({
-          source: feed.name, title, link, publishedAt,
-          originPublisher, originPublisherTrusted,
-        });
+        if (retainCountryItems) {
+          countryItems.push({
+            source: feed.name, title, link, publishedAt,
+            originPublisher, originPublisherTrusted,
+          });
+        }
+        if (wantAlertOverflow) {
+          const itemCredSource = resolveCredibilitySourceName({
+            source: feed.name,
+            originPublisher,
+            originPublisherTrusted,
+          });
+          if (declaredSourceTier(itemCredSource) !== 4) {
+            const description = extractDescription(block, isAtom, title, blockLower);
+            if (
+              !classifyOpinion({ title, link, description, publishedAt })
+              && !classifyFeelGood({ title, link, description })
+              && !classifyEphemeralLiveCoverage({ title, link, description })
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
+            ) {
+              alertOverflowItems.push({
+                source: feed.name,
+                title,
+                link,
+                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+                publishedAt,
+                originPublisher,
+                originPublisherTrusted,
+                lang: feed.lang ?? 'en',
+              });
+            }
+          }
+        }
         continue;
       }
       continue;
@@ -1744,11 +1942,12 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // Keep dashboard health counters even when its dated items are empty.
   // Later country entries can survive an untitled first-five window; retain
   // them while preserving the digest's empty-result counters and short TTL.
-  if (parsedTotal === 0 && countryItems.length === 0) return null;
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
   return {
     items, parsedTotal, droppedUndated,
     ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
     ...(retainCountryItems ? { countryItems } : {}),
+    ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
   };
 }
 
@@ -2653,13 +2852,22 @@ async function readAdoptionState(
   return { aliasTargetByHash, trackFirstSeenByHash, incompleteHashes };
 }
 
-export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+function resolveItemOrigin(item: CredibilitySourceItem): {
+  originPublisher: string;
+  publisherName: string;
+  credibilitySource: string;
+} {
   const publisherName = item.originPublisherTrusted === true && typeof item.originPublisher === 'string'
     ? item.originPublisher.trim()
     : '';
   const credibilitySource = resolveCredibilitySourceName(item);
   // The tier table's spelling: the relay's tier lookup is exact-key.
-  const origin = publisherName ? declaredSourceTierKey(credibilitySource) ?? '' : '';
+  const originPublisher = publisherName ? declaredSourceTierKey(credibilitySource) ?? '' : '';
+  return { originPublisher, publisherName, credibilitySource };
+}
+
+export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+  const { originPublisher: origin, publisherName, credibilitySource } = resolveItemOrigin(item);
   return {
     source: item.source,
     // Only a publisher with a curated tier: the aggregator's text alone is not an identity.
@@ -3120,43 +3328,164 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
   return headlineLanguages;
 }
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+// Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
+// 15-minute recency gate always rank ahead of older items when allocating the
+// bounded pool slots under RELAY_GATES_READY=1.
+const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
+const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
 
 /**
- * #10978: the relay classifies only the served digest, so the category cap
- * decided what could alert. Write the newest fresh items the cap kept off the
- * dashboard (6 h, the relay's recency gate) for the relay to classify too.
- * The classify cache keeps each title to one model call a day. Only headlines
- * in the digest language: the build also fetches local-language outlets, and
- * the pool once filled with those and alerted each story in every language.
+ * Pool slot priority (lower wins) within each freshness band: effective Tier 1
+ * wires (including wire country desks such as `Reuters — Myanmar (Burma)`) come
+ * first, then global Tier 2 / corroborated stories, then Tier 3 and
+ * uncorroborated local opt-in papers, then unlisted sources, and finally
+ * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
+ * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
+ * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
+ * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * items.
  */
-export function alertPoolItems(servable: readonly ParsedItem[], served: readonly ParsedItem[], now: number, lang: string) {
-  const inLanguage = (item: ParsedItem) => headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
+function alertPoolPriority(credibilitySource: string, scoringSource: string, corroborationCount: number): number {
+  const declared = declaredSourceTier(credibilitySource);
+  if (declared === 4) return ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+  return effectiveImportanceTier(
+    declared ?? 4,
+    scoringSource,
+    corroborationCount,
+    LOCAL_OPT_IN_SOURCES,
+  );
+}
+
+type AlertPoolCandidate = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'lang'
+> & {
+  originPublisherTrusted?: boolean;
+  linkVerified?: boolean;
+  corroborationCount?: number;
+  isOpinion?: boolean;
+  isFeelGood?: boolean;
+  isEphemeralLiveCoverage?: boolean;
+};
+
+/**
+ * #10978 / #11492: the relay classifies only the served digest plus this pool,
+ * so both the category cap and ITEMS_PER_FEED previously decided what could
+ * alert. Write the highest-priority fresh items kept off the dashboard — both
+ * category-capped `servable` rows and beyond-cap `overflow` wire rows — (6 h,
+ * the relay's recency gate) for the relay to classify too. The classify cache
+ * keeps each title to one model call a day. Only headlines in the digest
+ * language: the build also fetches local-language outlets, and the pool once
+ * filled with those and alerted each story in every language.
+ */
+export function alertPoolItems(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  now: number,
+  lang: string,
+  overflow: readonly AlertOverflowItem[] = [],
+) {
+  const inLanguage = (item: Pick<AlertPoolCandidate, 'source' | 'lang'>) =>
+    headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
-  return [...servable]
-    .filter(item => inLanguage(item)
-      && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
-      && !item.isOpinion
-      && !item.isFeelGood
-      && !item.isEphemeralLiveCoverage
-      && !isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source))
-    .sort((a, b) => b.publishedAt - a.publishedAt)
-    .filter(item => !taken.has(item.title) && taken.add(item.title))
+  const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
+
+  // Deduplicate exact titles before ranking distinct titles for pool slots:
+  // keep the newest non-explicit-Tier-4 copy so a fresher duplicate preserves
+  // headroom through the relay's 15-minute publication-time recency gate, while
+  // carrying the best effective tier and corroboration count seen for that
+  // title into slot priority and output.
+  const byTitle = new Map<string, {
+    item: AlertPoolCandidate;
+    originPublisher?: string;
+    publisherName?: string;
+    corroborationCount: number;
+    priority: number;
+    slotPriority: number;
+  }>();
+
+  const consider = (item: AlertPoolCandidate) => {
+    if (
+      taken.has(item.title)
+      || !inLanguage(item)
+      || item.publishedAt < now - ALERT_POOL_WINDOW_MS
+      || item.isOpinion
+      || item.isFeelGood
+      || item.isEphemeralLiveCoverage
+      || isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source)
+    ) {
+      return;
+    }
+    const { originPublisher, publisherName, credibilitySource } = resolveItemOrigin(item);
+    // When a direct feed label (e.g. `BBC Africa`, `Reuters Asia`) is not an
+    // exact key in SOURCE_TIERS but resolves to a curated publisher family tier,
+    // pass that tier key to the relay as `originPublisher` while keeping the
+    // feed label as `publisherName` so alerts score on the family tier and still
+    // display the feed name.
+    const familyTierKey = !originPublisher && !Object.prototype.hasOwnProperty.call(SOURCE_TIERS, item.source)
+      ? declaredSourceTierKey(credibilitySource) ?? ''
+      : '';
+    const relayOriginPublisher = originPublisher || familyTierKey;
+    const relayPublisherName = originPublisher ? publisherName : familyTierKey ? item.source : '';
+    const corroborationCount = item.corroborationCount ?? 1;
+    const priority = alertPoolPriority(credibilitySource, relayOriginPublisher || item.source, corroborationCount);
+    const existing = byTitle.get(item.title);
+    if (!existing) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount,
+        priority,
+        slotPriority: priority,
+      });
+      return;
+    }
+    const slotPriority = Math.min(existing.slotPriority, priority);
+    const mergedCorroboration = Math.max(existing.corroborationCount, corroborationCount);
+    const existingTier4 = existing.priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateTier4 = priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateWins = (existingTier4 !== candidateTier4 && !candidateTier4)
+      || (existingTier4 === candidateTier4 && (
+        item.publishedAt > existing.item.publishedAt
+        || (item.publishedAt === existing.item.publishedAt && priority < existing.priority)
+      ));
+    if (candidateWins) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount: mergedCorroboration,
+        priority,
+        slotPriority,
+      });
+    } else {
+      if (slotPriority < existing.slotPriority) existing.slotPriority = slotPriority;
+      if (mergedCorroboration > existing.corroborationCount) existing.corroborationCount = mergedCorroboration;
+    }
+  };
+
+  for (const item of servable) consider(item);
+  for (const item of overflow) consider(item);
+
+  return [...byTitle.values()]
+    .sort((a, b) => {
+      const freshDiff = (a.item.publishedAt >= freshCutoff ? 0 : 1) - (b.item.publishedAt >= freshCutoff ? 0 : 1);
+      return freshDiff || a.slotPriority - b.slotPriority || b.item.publishedAt - a.item.publishedAt;
+    })
     .slice(0, ALERT_POOL_MAX_ITEMS)
-    .map(item => {
-      const { originPublisher, publisherName } = toProtoItem(item);
-      return {
-        title: item.title,
-        source: item.source,
-        // The relay scores a topic feed's item on this publisher, as for served items (#10977),
-        // and labels the alert with the name the aggregator gave it.
-        ...(originPublisher ? { originPublisher, publisherName } : {}),
-        link: item.link,
-        ...(item.linkVerified === true ? { linkVerified: true } : {}),
-        publishedAt: item.publishedAt,
-        corroborationCount: item.corroborationCount,
-      };
-    });
+    .map(({ item, originPublisher, publisherName, corroborationCount }) => ({
+      title: item.title,
+      source: item.source,
+      // The relay scores a topic feed's item on this publisher, as for served items (#10977),
+      // and labels the alert with the name the aggregator gave it.
+      ...(originPublisher ? { originPublisher, publisherName } : {}),
+      link: item.link,
+      ...(item.linkVerified === true ? { linkVerified: true } : {}),
+      publishedAt: item.publishedAt,
+      corroborationCount,
+    }));
 }
 
 async function recordAlertPool(
@@ -3166,10 +3495,11 @@ async function recordAlertPool(
   lang: string,
   now: number,
   deadlineAt: number,
+  overflow: readonly AlertOverflowItem[] = [],
 ): Promise<void> {
   const timeout = redisTimeoutForDeadline(deadlineAt);
   if (!timeout) return;
-  const items = alertPoolItems(servable, served, now, lang);
+  const items = alertPoolItems(servable, served, now, lang, overflow);
   // v2: language-filtered. A relay still reading v1 loses the pool within its
   // 30 minute TTL, and the first v2 read is recorded as backlog, so the
   // refilled pool cannot alert hours-old headlines whichever side deploys first.
@@ -4112,6 +4442,7 @@ async function buildDigest(
             category,
             feedName: feed.name,
             items: result.items,
+            alertOverflowItems: result.alertOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -4121,11 +4452,13 @@ async function buildDigest(
 
     await depthWarming;
 
+    const allAlertOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, feedName, items, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
+      if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
       if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
@@ -4393,7 +4726,12 @@ async function buildDigest(
     // category cap. Runs alongside story tracking within the same deadline.
     const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
       .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
-    const alertPoolWrite = (lang === 'en' ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt) : Promise.resolve())
+    const servableOverflow = revokedUrls.size === 0
+      ? allAlertOverflow
+      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const alertPoolWrite = (lang === 'en'
+      ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
+      : Promise.resolve())
       .catch((err: unknown) => console.warn('[digest] alert pool unavailable:', err));
 
     // Read existing story tracking BEFORE writing so we know the previous cycle's
@@ -4665,6 +5003,7 @@ export const __testing__ = {
   normalizeTitle,
   ITEMS_PER_FEED,
   COUNTRY_ITEMS_PER_FEED,
+  ALERT_OVERFLOW_MAX_PER_FEED,
   hasHeadlineText,
   isReferencePageTitle,
 };

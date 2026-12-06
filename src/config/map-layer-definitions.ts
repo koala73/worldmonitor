@@ -90,7 +90,7 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   waterways:                def('waterways',                '&#9875;',   'strategicWaterways',       'Chokepoints'),
   economic:                 def('economic',                 '&#128176;', 'economicCenters',          'Economic Centers'),
   minerals:                 def('minerals',                 '&#128142;', 'criticalMinerals',         'Critical Minerals'),
-  gpsJamming:               def('gpsJamming',               '&#128225;', 'gpsJamming',               'GPS Jamming', ['svg', 'deck', 'globe'], _desktop ? 'locked' : undefined),
+  gpsJamming:               def('gpsJamming',               '&#128225;', 'gpsJamming',               'Navigation Interference', ['svg', 'deck', 'globe'], _desktop ? 'locked' : undefined),
   // Painted by DeckGLMap AND GlobeMap (both build CII choropleth polygons);
   // the SVG/mobile fallback has no CII paint path, so this is deck + globe,
   // NOT svg. Previously mislabeled `['flat']`, which wrongly kept it out of
@@ -107,6 +107,7 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   accelerators:             def('accelerators',             '&#9889;',   'accelerators',             'Accelerators', ['svg', 'deck']),
   cloudRegions:             def('cloudRegions',             '&#9729;',   'cloudRegions',             'Cloud Regions', ['svg', 'deck']),
   techEvents:               def('techEvents',               '&#128197;', 'techEvents',               'Tech Events'),
+  aiLabs:                   def('aiLabs',                   '&#129302;', 'aiLabs',                   'AI Research Labs', ['svg', 'deck']),
   stockExchanges:           def('stockExchanges',           '&#127963;', 'stockExchanges',           'Stock Exchanges', ['svg', 'deck']),
   financialCenters:         def('financialCenters',         '&#128176;', 'financialCenters',         'Financial Centers', ['svg', 'deck']),
   centralBanks:             def('centralBanks',             '&#127974;', 'centralBanks',             'Central Banks', ['svg', 'deck']),
@@ -184,7 +185,7 @@ const VARIANT_LAYER_ORDER: Record<MapVariant, Array<keyof MapLayers>> = {
     'diseaseOutbreaks',
   ],
   tech: [
-    'startupHubs', 'techHQs', 'accelerators', 'cloudRegions',
+    'startupHubs', 'techHQs', 'accelerators', 'cloudRegions', 'aiLabs',
     'datacenters', 'cables', 'outages', 'cyberThreats',
     'techEvents', 'resilienceScore', 'natural', 'fires', 'dayNight',
   ],
@@ -506,7 +507,7 @@ export const LAYER_SYNONYMS: Record<string, Array<keyof MapLayers>> = {
   stock: ['stockExchanges'],
   trade: ['tradeRoutes', 'waterways'],
   cloud: ['cloudRegions', 'datacenters'],
-  ai: ['datacenters'],
+  ai: ['datacenters', 'aiLabs'],
   startup: ['startupHubs', 'accelerators'],
   tech: ['techHQs', 'techEvents', 'startupHubs', 'cloudRegions', 'datacenters'],
   gps: ['gpsJamming'],

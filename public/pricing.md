@@ -16,7 +16,7 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 
 | Workflow or role | Recommended plan | Published price | Why it fits |
 | --- | --- | --- | --- |
-| Public map monitoring and OSINT browsing | Free | $0/month | No signup; all registered map layers except Resilience, 3 dashboard tabs, and 5 cached-data MCP calls/day with a free account. |
+| Public map monitoring and OSINT browsing | Free | $0/month | No signup; all registered map layers except Resilience, 3 dashboard tabs, and 5 cached-data MCP calls/day across up to 3 request windows/UTC day with a free account. |
 | Solo investor, trader, or personal researcher | Pro | $39.99/month ($359.99/year) | WM Analyst (500 AI requests/day), Scenario Engine, Route Explorer, scheduled digests, Resilience layer, and 50 MCP calls/day for personal use. |
 | Consultant, agency, or solo corporate analyst | Pro Business | $49.99/month ($449.99/year) | Commercial license for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support for 1 named user. |
 | Internal REST pipelines, bots, and API webhook subscriptions | API Starter | $99.99/month ($899.99/year) | REST API, official SDKs, 60 req/min and 1,000 req/day (REST + MCP combined), 5 webhook rules, and 1 internal Pro dashboard seat. |
@@ -49,7 +49,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Best for: Public situational awareness, OSINT research, market/geopolitical context, news monitoring
 - Includes: all registered map layers except the Pro-only Resilience layer, curated feeds backed by observed upstream hosts, country briefs, hotspots, instability scores, chokepoints, cables, cascade analysis, breaking alert pipeline and watchlists
 - Limits: 3 dashboard tabs; free dashboard refresh cadence is typically 5-15 minutes; advanced analyst, digest, API and team workflows require paid plans
-- MCP: 5 cached-data MCP calls/day with a free account; other MCP tools require a paid plan
+- MCP: 5 cached-data MCP calls/day across up to 3 request windows/UTC day with a free account; other MCP tools require a paid plan
 - Pros: No signup or credit card required, no trial expiration, open-source AGPL-3.0 code on GitHub, and full multi-domain map coverage outside the Resilience layer
 - Cons: No WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests, Resilience layer, CSV/JSON/PDF exports, or REST API key
 - Skip if: You need scheduled Slack/Teams/Telegram alerts, AI synthesis, exports, or programmatic REST/MCP workloads
@@ -65,7 +65,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - License: Personal use
 - Limits: 10 custom dashboards, 500 dashboard-AI requests/day, MCP + SDK 50 calls/day
 - Digest cadence: Daily, twice-daily or weekly
-- Delivery channels: Slack, Discord, Telegram, email and webhook
+- Delivery channels: Slack, Discord, Telegram, Microsoft Teams, email and webhook
 - Pros: Lowest paid tier with WM Analyst, Scenario Engine, Route Explorer, Resilience map layer, scheduled digests, alert rules, 50 MCP calls/day, and 2 desktop keys
 - Cons: Personal license only (excludes employer, business, and client use); no CSV/JSON/PDF report export, Travel Risk Assessment drafts, or REST API key
 - Skip if: You use outputs for client or employer work (choose Pro Business) or need REST API endpoints (choose API Starter)
@@ -92,11 +92,11 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Annual price: $899.99/year
 - Annual savings: about 25 percent versus monthly billing
 - Best for: Developers and teams that want programmatic access to World Monitor intelligence data
-- Includes: the full Pro dashboard for one named user, REST API access, license / API key creation (the `wm_` key used by the desktop app and API), structured JSON, cache headers, OpenAPI docs, real-time data streams and webhook notifications
+- Includes: the full Pro dashboard for one named user, REST API access, license / API key creation (the `wm_` key used by the desktop app and API), structured JSON, cache headers, OpenAPI docs, event webhooks and scheduled alerts
 - License: Commercial license for your organization — build internal tools and reporting on the data; redistributing it to your own customers requires API Business
 - Starter limit: 1,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
-- Starter webhooks: 5 webhook rules
-- Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook rules, and 1 full Pro dashboard seat for internal use
+- Starter webhooks: 5 webhook subscriptions, 500 webhook deliveries/UTC day
+- Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook subscriptions (500 deliveries/day), and 1 full Pro dashboard seat for internal use
 - Cons: Commercial use is internal only (no customer redistribution); live MCP calls draw 2-3 units from the shared daily pool; excludes Travel Risk Assessment drafts and shared team dashboards
 - Skip if: You redistribute outputs to external customers or need shared team dashboards (choose API Business)
 
@@ -108,7 +108,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Best for: Teams with high-volume programmatic workloads that outgrow the Starter quota
 - Includes: Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 5 Pro licenses — invite users at any corporate email domain, shared team dashboards, travel risk assessment drafts in the dashboard and over MCP and priority support
 - License: Commercial license for your customers — redistribute R1–R3 outputs in customer-facing products; OpenSky is excluded; the 5 bundled Pro seats may be assigned to users at any corporate email domain
-- Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
+- Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3), 25 webhook subscriptions, 5,000 webhook deliveries/UTC day
 - Pros: Grants R1–R3 customer-facing redistribution rights, scales throughput to 300 req/min and 10,000 req/day, and bundles 5 Pro seats (any corporate domain), shared team dashboards, Travel Risk Assessment drafts, and priority support
 - Cons: OpenSky data is excluded from API, MCP, SDK, webhook, and redistribution outputs; R4 full source content is not redistributable; capped at 5 bundled Pro seats without an Enterprise contract
 - Skip if: All of your usage is internal with no customer redistribution and fits API Starter (1,000 requests/day, 1 seat, no shared team dashboards), or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
@@ -168,7 +168,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
         "instability scores",
         "watchlists",
         "3 dashboard tabs",
-        "5 cached-data MCP calls/day with a free account",
+        "5 cached-data MCP calls/day across up to 3 request windows/UTC day with a free account",
         "Orbital Watch: satellite passes over any point, looked up in your browser; latest image and date on watched sites"
       ]
     },

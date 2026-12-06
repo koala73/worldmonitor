@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import {
   fetchNaturalEvents,
   naturalEventsAfterPublish,
   naturalEventsPublishTransform,
 } from '../scripts/seed-natural-events.mjs';
 import { __testing__ as health } from '../api/health.js';
+
+const prevRetryDelay = process.env.WM_SEED_RETRY_DELAY_MS;
+before(() => { process.env.WM_SEED_RETRY_DELAY_MS = '0'; });
+after(() => {
+  if (prevRetryDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+  else process.env.WM_SEED_RETRY_DELAY_MS = prevRetryDelay;
+});
 
 const NOW = Date.parse('2026-09-17T06:00:00Z');
 const HOUR = 3_600_000;

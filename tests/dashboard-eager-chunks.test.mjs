@@ -259,15 +259,16 @@ describe('eager chunk budget: Sentry stays behind the deferred scheduler', { ski
   const mainJs = mainFile ? readFileSync(resolve(assetsDir, mainFile), 'utf-8') : '';
 
   for (const chunk of DEFERRED_SENTRY_CHUNKS) {
+    const chunkFileRe = new RegExp(`^${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js$`);
     it(`${chunk}: built as its own isolated chunk`, () => {
       assert.ok(
-        assets.some((f) => f.startsWith(`${chunk}-`) && f.endsWith('.js')),
+        assets.some((f) => chunkFileRe.test(f)),
         `${chunk}-*.js chunk should exist (manualChunks rule present)`,
       );
     });
 
     it(`${chunk}: absent from dashboard.html modulepreload`, () => {
-      const modulepreloadRe = new RegExp(`<link\\b[^>]+rel=["']modulepreload["'][^>]+href=["']/assets/${chunk}-[A-Za-z0-9_-]+\\.js["']`);
+      const modulepreloadRe = new RegExp(`<link\\b[^>]+rel=["']modulepreload["'][^>]+href=["']/assets/${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js["']`);
       assert.ok(
         !modulepreloadRe.test(html),
         `${chunk} must not be eagerly modulepreloaded in dashboard.html — Sentry must load through the deferred scheduler`,
@@ -276,7 +277,7 @@ describe('eager chunk budget: Sentry stays behind the deferred scheduler', { ski
 
     it(`${chunk}: not statically imported by the main entry chunk`, () => {
       assert.ok(mainFile, 'main-*.js entry chunk should exist in dist/assets');
-      const staticImportRe = new RegExp(`(?:from|import)"\\./${chunk}-[A-Za-z0-9_-]+\\.js"`);
+      const staticImportRe = new RegExp(`(?:from|import)"\\./${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js"`);
       assert.ok(
         !staticImportRe.test(mainJs),
         `${chunk} must not be statically imported by ${mainFile} (dynamic preload-manifest references are fine)`,

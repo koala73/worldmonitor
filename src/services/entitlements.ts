@@ -13,6 +13,7 @@ import {
   waitForConvexAuth,
   waitForConvexAuthForUser,
 } from './convex-client';
+import { recordSentryPlan } from './sentry-plan-tags';
 import { getCurrentClerkUser } from './clerk';
 import { hasAccountEmbedAccess } from '../../shared/embed-access';
 import { hasTabFocus } from '../../shared/tab-focus-access';
@@ -159,6 +160,7 @@ export function resetEntitlementVerification(): void {
  * they cannot drift apart on that guarantee.
  */
 function notifyListeners(state: EntitlementState | null): void {
+  recordSentryPlan(state && { planKey: state.planKey, isPaid: (now) => isEntitlementActive(state, now) });
   for (const cb of listeners) {
     try {
       cb(state);

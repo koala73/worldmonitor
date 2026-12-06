@@ -104,9 +104,12 @@ const ERB_ROWS = { 'Uniform Pump Price': 'fuel.retail_price', 'WHOLESALE PRICE T
 export function parseErbBuildUp(items, period) {
   if (!Array.isArray(items) || !items.length) throw new Error('Empty ERB PDF');
   validDay(period);
-  const heading = items.find(i => new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) PUMP PRICE BUILD UP$`, 'i').test(i.text.trim()));
-  const h = heading?.text.trim().match(/^([A-Za-z]+) (20\d{2})/);
-  if (!h || ymd(h[2], monthIndex(h[1]), 1) !== period) throw new Error('ERB build-up month does not match its release');
+  // November 2026 dated the build-up heading; December 2026 printed it bare and
+  // dated only "<MONTH> <YEAR> PRICE ADJUSTMENT". Every dated heading must name
+  // the release month, and at least one must exist.
+  const dated = new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) (?:PUMP PRICE BUILD UP|PRICE ADJUSTMENT)$`, 'i');
+  const months = items.map(i => i.text.trim().match(dated)).filter(Boolean).map(m => ymd(m[2], monthIndex(m[1]), 1));
+  if (!months.length || months.some(m => m !== period)) throw new Error('ERB build-up month does not match its release');
   const headers = ERB_PRODUCTS.map(p => items.find(i => i.text.trim().toUpperCase() === p.toUpperCase()));
   if (headers.some(x => !x) || headers.some((x, i) => i && centre(x) <= centre(headers[i - 1]))) throw new Error('Changed ERB build-up columns');
   if (items.filter(i => /^ZMW\/\s*M$/.test(i.text.trim())).length !== 3) throw new Error('Changed ERB build-up unit');

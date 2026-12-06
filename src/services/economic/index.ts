@@ -543,8 +543,8 @@ function applyTechReadinessCoverage(
 export async function getTechReadinessRankings(
   countries?: string[],
 ): Promise<TechReadinessScore[]> {
-  // Fast path: bootstrap-hydrated data available on first page load
-  const hydrated = getHydratedData('techReadiness') as CachedTechReadinessScore[] | undefined;
+  // Fast path: tier hydration, else the CDN-shielded public per-key URL.
+  const hydrated = (await ensureHydrated('techReadiness')) as CachedTechReadinessScore[] | undefined;
   if (hydrated?.length) {
     return applyTechReadinessCoverage(hydrated, countries);
   }
@@ -587,10 +587,8 @@ const nationalDebtBreaker = createCircuitBreaker<GetNationalDebtResponse>({ name
 const emptyNationalDebtFallback: GetNationalDebtResponse = { entries: [], seededAt: '', unavailable: true };
 
 export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
-  const hydrated = getHydratedData('nationalDebt') as GetNationalDebtResponse | undefined;
-  if (hydrated?.entries?.length) return hydrated;
-
-  // Race all fetch paths against a hard 20s deadline so the panel never hangs.
+  // Race all fetch paths, the on-demand bootstrap read included, against one
+  // hard 20s deadline so the panel never hangs.
   return Promise.race([
     _fetchNationalDebt(),
     new Promise<GetNationalDebtResponse>(resolve =>
@@ -600,15 +598,8 @@ export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
 }
 
 async function _fetchNationalDebt(): Promise<GetNationalDebtResponse> {
-  try {
-    const resp = await fetch(toApiUrl('/api/bootstrap?keys=nationalDebt'), {
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (resp.ok) {
-      const { data } = (await resp.json()) as { data: { nationalDebt?: GetNationalDebtResponse } };
-      if (data.nationalDebt?.entries?.length) return data.nationalDebt;
-    }
-  } catch { /* fall through to RPC */ }
+  const published = (await ensureHydrated('nationalDebt')) as GetNationalDebtResponse | undefined;
+  if (published?.entries?.length) return published;
 
   // Anonymous (non-premium) users stay on the shared bootstrap copy above.
   // The RPC is free, but it serves the same seed, so a bootstrap miss would
@@ -633,16 +624,15 @@ export interface BisData {
   fetchedAt: Date;
 }
 
-export async function getBisCreditData(): Promise<GetBisCreditResponse> {
-  const hydrated = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
-  if (hydrated?.entries?.length) {
-    bisCreditBreaker.recordSuccess(hydrated);
-    return hydrated;
-  }
+async function bisCreditFetch(): Promise<GetBisCreditResponse> {
+  const hydrated = (await ensureHydrated('bisCredit')) as GetBisCreditResponse | undefined;
+  return hydrated?.entries?.length ? hydrated : client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) });
+}
 
+export async function getBisCreditData(): Promise<GetBisCreditResponse> {
   try {
     return await bisCreditBreaker.execute(
-      () => client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) }),
+      () => bisCreditFetch(),
       emptyBisCreditFallback,
       { shouldCache: (r) => (r.entries?.length ?? 0) > 0 },
     );
@@ -654,17 +644,6 @@ export async function getBisCreditData(): Promise<GetBisCreditResponse> {
 export async function fetchBisData(): Promise<BisData> {
   const empty: BisData = { policyRates: [], exchangeRates: [], creditToGdp: [], fetchedAt: new Date() };
 
-  const hPolicy = getHydratedData('bisPolicy') as GetBisPolicyRatesResponse | undefined;
-  const hEer = getHydratedData('bisExchange') as GetBisExchangeRatesResponse | undefined;
-  const hCredit = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
-
-  // Warm the three breakers with the accepted hydration so a later recurring
-  // fetchBisData/getBisCreditData reads them from cache instead of refetching
-  // (#7048). The same acceptance guards as the Promise.resolve fast paths
-  // below mirror each breaker's shouldCache.
-  if (hPolicy?.rates?.length) bisPolicyBreaker.recordSuccess(hPolicy);
-  if (hEer?.rates?.length) bisEerBreaker.recordSuccess(hEer);
-  if (hCredit?.entries?.length) bisCreditBreaker.recordSuccess(hCredit);
 
   // BIS WS_CBPOL has no Russia (scripts/seed-bis-data.mjs covers 12 banks and the
   // CBR is not one), so the key rate comes from its own seeder and is appended to
@@ -675,9 +654,17 @@ export async function fetchBisData(): Promise<BisData> {
 
   try {
     const [policy, eer, credit] = await Promise.all([
-      hPolicy?.rates?.length ? Promise.resolve(hPolicy) : bisPolicyBreaker.execute(() => client.getBisPolicyRates({}, { signal: AbortSignal.timeout(20_000) }), emptyBisPolicyFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
-      hEer?.rates?.length ? Promise.resolve(hEer) : bisEerBreaker.execute(() => client.getBisExchangeRates({}, { signal: AbortSignal.timeout(20_000) }), emptyBisEerFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
-      hCredit?.entries?.length ? Promise.resolve(hCredit) : bisCreditBreaker.execute(() => client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) }), emptyBisCreditFallback, { shouldCache: (r) => (r.entries?.length ?? 0) > 0 }),
+      // Each breaker answers from its fresh cache without a request; on a miss
+      // its fetcher reads the public per-key URL before the RPC.
+      bisPolicyBreaker.execute(async () => {
+        const hydrated = (await ensureHydrated('bisPolicy')) as GetBisPolicyRatesResponse | undefined;
+        return hydrated?.rates?.length ? hydrated : client.getBisPolicyRates({}, { signal: AbortSignal.timeout(20_000) });
+      }, emptyBisPolicyFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
+      bisEerBreaker.execute(async () => {
+        const hydrated = (await ensureHydrated('bisExchange')) as GetBisExchangeRatesResponse | undefined;
+        return hydrated?.rates?.length ? hydrated : client.getBisExchangeRates({}, { signal: AbortSignal.timeout(20_000) });
+      }, emptyBisEerFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
+      bisCreditBreaker.execute(() => bisCreditFetch(), emptyBisCreditFallback, { shouldCache: (r) => (r.entries?.length ?? 0) > 0 }),
     ]);
     return {
       policyRates: mergeCbrPolicyRate(policy.rates, await cbrPayload),
@@ -806,15 +793,13 @@ export async function getEuGasStorageData(): Promise<GetEuGasStorageResponse> {
 export type { GetEurostatCountryDataResponse, EurostatCountryEntry };
 
 export async function getEurostatCountryData(): Promise<GetEurostatCountryDataResponse> {
-  const hydrated = getHydratedData('eurostatCountryData') as GetEurostatCountryDataResponse | undefined;
-  if (hydrated && !hydrated.unavailable && Object.keys(hydrated.countries).length > 0) {
-    eurostatBreaker.recordSuccess(hydrated);
-    return hydrated;
-  }
-
   try {
     return await eurostatBreaker.execute(
-      () => client.getEurostatCountryData({}, { signal: AbortSignal.timeout(12_000) }),
+      async () => {
+        const hydrated = (await ensureHydrated('eurostatCountryData')) as GetEurostatCountryDataResponse | undefined;
+        if (hydrated && !hydrated.unavailable && Object.keys(hydrated.countries ?? {}).length > 0) return hydrated;
+        return client.getEurostatCountryData({}, { signal: AbortSignal.timeout(12_000) });
+      },
       emptyEurostatFallback,
       { shouldCache: (r) => !r.unavailable && Object.keys(r.countries).length > 0 },
     );

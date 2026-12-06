@@ -9,6 +9,7 @@ import { __testing__ as digestTesting } from '../server/worldmonitor/news/v1/lis
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { selectSourcesUnderCap } from '../src/services/source-cap';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK } from '../src/config/source-provenance.ts';
 
 interface FeedEntry {
   name: string;
@@ -41,11 +42,12 @@ const tempDir = join(repoRoot, 'tmp-times-of-india-feed-test');
 let client: ClientFeedsModule;
 
 before(async () => {
-  client = await bundleFeedsModule<ClientFeedsModule>({
+  const clientBundle = await bundleFeedsModule<ClientFeedsModule>({
     repoRoot,
     tempDir,
     outfileName: 'client-feeds.mjs',
   });
+  client = { ...clientBundle, SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK };
 });
 
 after(() => rmSync(tempDir, { recursive: true, force: true }));

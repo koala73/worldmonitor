@@ -37,7 +37,7 @@ vi.mock('@/services/analysis-worker', () => ({
 }));
 
 await import('@/app/data-loader');
-const { INTEL_SOURCES } = await import('@/config');
+const { INTEL_SOURCES } = await import('@/config/feeds');
 
 interface SelectedNewsDigest {
   digest: ListFeedDigestResponse;
@@ -1067,6 +1067,7 @@ describe('digest coverage follows the selected browser response', () => {
     }));
 
     const pending = internal.runCorrelationAnalysis();
+    await vi.waitFor(() => expect(resolveClusters).toBeTypeOf('function'));
     internal.beginNewsLoad();
     resolveClusters([staleCluster]);
     await pending;

@@ -284,6 +284,7 @@ describe('resilience runtime manifest gateway auth', () => {
         '/api/news/v1/review-error-report',
         '/api/news/v1/search-fact-checks',
         '/api/news/v1/search-claim-headlines',
+        '/api/news/v1/verify-claim-physical',
         '/api/investigations/v1/list-investigations',
         '/api/investigations/v1/get-investigation',
         '/api/investigations/v1/list-zero-day-sensors',

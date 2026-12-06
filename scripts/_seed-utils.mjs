@@ -767,16 +767,29 @@ export function freshnessMetaDiagnosticsPatch(existingMeta) {
 }
 
 /**
+ * Strict read of the current seed-meta value for a domain/resource.
+ * Returns the bare meta object, or null ONLY when the key is confirmed absent.
+ * Throws on Redis/network errors or malformed payloads so callers can avoid
+ * granting first-failure grace when history could not be read.
+ */
+export async function readExistingSeedMetaStrict(domain, resource) {
+  const { url, token } = getRedisCredentials();
+  const metaKey = `seed-meta:${domain}:${resource}`;
+  const value = await redisGet(url, token, metaKey, { strict: true });
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${metaKey} is not an object`);
+  }
+  return value;
+}
+
+/**
  * Best-effort read of the current seed-meta value for a domain/resource.
  * Returns the bare meta object, or null when missing / unreadable. Never throws.
  */
 export async function readExistingSeedMeta(domain, resource) {
   try {
-    const { url, token } = getRedisCredentials();
-    const metaKey = `seed-meta:${domain}:${resource}`;
-    const value = await redisGet(url, token, metaKey);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    return value;
+    return await readExistingSeedMetaStrict(domain, resource);
   } catch {
     return null;
   }
@@ -1242,7 +1255,7 @@ export function shouldEnvelopeKey(key) {
 
 export async function writeExtraKey(key, data, ttl, envelopeMeta, options = {}) {
   const { url, token } = getRedisCredentials();
-  const payload = serializeExtraKeyValue(key, data, envelopeMeta);
+  const payload = serializeExtraKeyValue(key, data, envelopeMeta, options);
   // options.lockFence (runSeed only): write only while the run still holds
   // its seed lock (SM-122).
   const lockFence = options?.lockFence;
@@ -1263,14 +1276,21 @@ export async function writeExtraKey(key, data, ttl, envelopeMeta, options = {}) 
 }
 
 /** Serialize an extra key exactly as it is persisted to Redis. */
-export function serializeExtraKeyValue(key, data, envelopeMeta) {
+export function serializeExtraKeyValue(key, data, envelopeMeta, options = {}) {
   const value = envelopeMeta && shouldEnvelopeKey(key) ? buildEnvelope({ ...envelopeMeta, data }) : data;
-  return JSON.stringify(value);
+  const json = JSON.stringify(value);
+  if (options?.compressPayload) {
+    if (Buffer.byteLength(json, 'utf8') > MAX_DECODED_PAYLOAD_BYTES) {
+      throw new Error(`Extra key ${key} payload too large: ${(Buffer.byteLength(json, 'utf8') / 1024 / 1024).toFixed(1)}MB decoded > ${MAX_DECODED_PAYLOAD_BYTES / 1024 / 1024}MB decode limit`);
+    }
+    return encodeGzipPayload(json);
+  }
+  return json;
 }
 
 /** Return the UTF-8 size of an extra-key value as Redis receives it. */
-export function extraKeyPayloadBytes(key, data, envelopeMeta) {
-  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta), 'utf8');
+export function extraKeyPayloadBytes(key, data, envelopeMeta, options = {}) {
+  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta, options), 'utf8');
 }
 
 /**
@@ -1372,11 +1392,11 @@ export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaT
   return true;
 }
 
-export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra) {
+export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra, options = {}) {
   // Resolve (and reject) the meta key BEFORE the data write: a colliding pair
   // must fail the run with the previous value intact, not after erasing it.
   const metaKey = resolveSeedMetaKey(key, metaKeyOverride);
-  await writeExtraKey(key, data, ttl);
+  await writeExtraKey(key, data, ttl, undefined, options);
   // The data TTL is right here, so the meta never has to be the shorter of the
   // two. seed-economy's four EIA weekly keys (21d data, 14d health budget) rode
   // the bare 7d default and went silent-OK for the 14 days in between.
@@ -1796,7 +1816,9 @@ async function fredDirectFetchJson(url) {
     } catch (error) {
       lastError = error;
       if (attempt < FRED_DIRECT_ATTEMPTS && isRetriableFredStatus(error?.status)) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        }
         continue;
       }
       if (isRetriableFredStatus(error?.status) || error?.status === 429) markPreservableFetchFailure(error);
@@ -1843,7 +1865,9 @@ export async function fredFetchJson(url, proxyAuth) {
         // one attempt because the transient predicate matches no 4xx.
         const rotatable = isTransientProxyError(proxyErr.message) || isExitRefusalError(proxyErr);
         if (attempt < 3 && rotatable) {
-          await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+            await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          }
           continue;
         }
         break;
@@ -3273,13 +3297,20 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       let validationSkipResult = null;
       let validationSkipMetaRead = false;
       let validationSkipExistingMeta = null;
+      let validationSkipExistingMetaReadFailed = false;
       if (!strictFailure && afterValidationSkip) {
-        validationSkipExistingMeta = await readExistingSeedMeta(domain, resource);
+        try {
+          validationSkipExistingMeta = await readExistingSeedMetaStrict(domain, resource);
+        } catch {
+          validationSkipExistingMeta = null;
+          validationSkipExistingMetaReadFailed = true;
+        }
         validationSkipMetaRead = true;
         assertLockStillHeld();
         validationSkipResult = await afterValidationSkip(data, {
           ...validationSkipContext,
           existingSeedMeta: validationSkipExistingMeta,
+          existingSeedMetaReadFailed: validationSkipExistingMetaReadFailed,
         });
       }
       if (strictFailure) {

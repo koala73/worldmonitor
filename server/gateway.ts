@@ -686,6 +686,10 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // RSS caches the digest already writes (no publisher fetch). Free like
   // /verify; bounded by a per-IP limit and the 'fast' CDN tier.
   '/api/news/v1/search-claim-headlines',
+  // #11763 /verify physical verification: public like /verify alongside
+  // search-claim-headlines and search-fact-checks; bounded by fail-closed
+  // per-IP rate limits, per-sensor timeouts, and no-store when degraded.
+  '/api/news/v1/verify-claim-physical',
   // Living investigations read-only public index, detail, and sanitized sensor telemetry.
   '/api/investigations/v1/list-investigations',
   '/api/investigations/v1/get-investigation',

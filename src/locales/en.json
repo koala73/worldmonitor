@@ -1588,6 +1588,7 @@
         "startupHubs": "Startup Hubs",
         "techHQs": "Tech HQs",
         "accelerators": "Accelerators",
+        "aiLabs": "AI Research Labs",
         "cloudRegions": "Cloud Regions",
         "aiDataCenters": "AI Data Centers",
         "underseaCables": "Undersea Cables",
@@ -1793,6 +1794,7 @@
           "techCloudRegions": "AWS, Azure, GCP data center regions",
           "techHQs": "Headquarters of major tech companies",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups locations",
+          "techAILabs": "Corporate, university, government and non-profit AI research labs",
           "infraCables": "Major undersea fiber optic cables (internet backbone)",
           "infraDatacenters": "AI compute clusters >=10,000 GPUs",
           "infraOutages": "Internet blackouts and service disruptions",
@@ -2688,6 +2690,7 @@
     "fuelPrices": {
       "infoTooltip": "<strong>Fuel Prices</strong> Retail pump prices for gasoline and diesel across 30+ countries, normalized to USD/liter for comparison. Prices are sourced from official government open-data programs and updated weekly. Cheapest and most expensive countries are highlighted. Week-over-week change shown when prior week data is available.",
       "countries": "countries",
+      "unit": "US$/L",
       "observedStale": "{{date}}, {{days}} days old",
       "monthlyMean": "{{month}} avg"
     },
@@ -3037,7 +3040,7 @@
       "tagline": "plus WM Analyst, alert rules and MCP for Claude",
       "cta": "Upgrade to Pro →",
       "dismiss": "Dismiss",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday Extended",
       "promoHeadline": "{{savings}}% off Pro for your first year",
       "promoTagline": "{{perMonth}} a month instead of {{monthly}}, billed yearly. Cancel anytime. Ends {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% off Pro Yearly for your first year",
@@ -4100,6 +4103,20 @@
       "founded": "FOUNDED",
       "notableAlumni": "NOTABLE ALUMNI"
     },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATE",
+        "academic": "ACADEMIC",
+        "government": "GOVERNMENT",
+        "nonprofit": "NON-PROFIT",
+        "industry": "INDUSTRY",
+        "researchInstitute": "RESEARCH INSTITUTE"
+      },
+      "founded": "FOUNDED",
+      "parent": "PARENT",
+      "focusAreas": "FOCUS AREAS",
+      "labsCount": "{{count}} LABS"
+    },
     "techEvent": {
       "days": {
         "today": "TODAY",
@@ -5010,7 +5027,9 @@
         "lapsed": "The account's Pro plan is not active.",
         "unavailable": "Could not reach World Monitor to check this key. Try again later."
       }
-    }
+    },
+    "productAnalytics": "Product analytics",
+    "productAnalyticsDesc": "Record page views and feature use so we can see what works. When signed in, events carry your account ID and plan. Turn this off to stop all product analytics; a signed-in account keeps the choice on every device."
   },
   "premium": {
     "pro": "PRO",
@@ -5057,7 +5076,7 @@
       "change": "Change place",
       "showUtc": "UTC",
       "showLocal": "Local time",
-      "alert": "Alert before each open pass overhead, and on each new clear image.",
+      "alert": "Alert on imaging windows and confirmed changes.",
       "alertCta": "Set alert · Pro",
       "height": {
         "collapsed": "Sheet collapsed. Expand to half height",
@@ -5241,7 +5260,8 @@
       "agoHours": "{{count}} h ago",
       "agoDays": "{{count}} d ago",
       "clear": "Clear",
-      "clouded": "Cloud {{pct}}%",
+      "cloudAtPoint": "Cloud at point",
+      "sceneCloud": "Scene {{pct}}% cloud",
       "tabImage": "Scene",
       "tabChange": "Compare",
       "metaAcquired": "Acquired",
@@ -6024,6 +6044,13 @@
       "portal": {
         "openFailed": "Could not open the billing portal. Please allow pop-ups and try again.",
         "unavailable": "Billing portal unavailable. Email support@worldmonitor.app for help."
+      },
+      "dataExport": {
+        "heading": "Your data",
+        "desc": "Download a JSON copy of the data this account stores: profile, preferences, alerts, keys (without secrets), billing records and email history.",
+        "button": "Download my data",
+        "preparing": "Preparing download…",
+        "failed": "Download failed. Try again, or write to support from your account email."
       },
       "deletion": {
         "heading": "Delete account",

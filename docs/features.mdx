@@ -44,7 +44,7 @@ Layers are organized into logical groups for efficient monitoring:
 | **Conflicts** | Active conflict zones with involved parties and status |
 | **Hotspots** | Intelligence hotspots with activity levels based on news correlation |
 | **Sanctions** | Countries under economic sanctions regimes |
-| **Protests** | Live social unrest events from ACLED and GDELT |
+| **Protests** | Live social unrest signals from GDELT |
 | **Armed Conflict Events** | UCDP georeferenced events, coloured by violence type and sized by deaths. Refreshed every 6 hours. Off by default |
 | **Middle East Strikes** | Strike reports from Telegram channels, classified and geocoded, with a GDELT backstop that requires multi-source reporting. State-media claims from a belligerent appear only when an independent source corroborates them within 2 hours. Shown only on deployments built with `VITE_ENABLE_IRAN_ATTACKS=true` and served with `IRAN_EVENTS_ENABLED=true`; Pro-only on desktop |
 | **Cyber Threats** | Threat-intelligence indicators by country, with severity. Shown only on deployments built with `VITE_ENABLE_CYBER_LAYER=true`. Off by default |
@@ -471,55 +471,30 @@ APT markers appear as warning triangles with distinct styling. Clicking a marker
 
 ## Social Unrest Tracking
 
-The Protests layer aggregates civil unrest data from two independent sources, providing corroboration and global coverage.
-
-### ACLED (Armed Conflict Location & Event Data)
-
-Academic-grade conflict data with human-verified events:
-
-- **Coverage**: Global, 30-day rolling window
-- **Event types**: Protests, riots, strikes, demonstrations
-- **Metadata**: Actors involved, fatalities, detailed notes
-- **Confidence**: High (human-curated)
+The Protests layer shows unrest from GDELT. worldmonitor.app holds no ACLED data, so on the hosted site every protest row comes from GDELT.
 
 ### GDELT (Global Database of Events, Language, and Tone)
 
-Real-time news-derived event data:
+News-derived media signals:
 
-- **Coverage**: Global, 7-day rolling window
-- **Event types**: Geocoded protest mentions from news
+- **Coverage**: Global, articles from the last two hours
+- **Event types**: Locations named in articles tagged protest, strike or violent unrest, kept once at least five articles mention them
 - **Volume**: Reports per location (signal strength)
-- **Confidence**: Medium (algorithmic extraction)
+- **Confidence**: Low. A row says articles mention the place; no local event is confirmed
 
-### Multi-Source Corroboration
+### ACLED (self-hosted only)
 
-Events from both sources are deduplicated using a 0.5 degree spatial grid and date matching. When both ACLED and GDELT report events in the same area:
-
-- Confidence is elevated to "high"
-- ACLED data takes precedence (higher accuracy)
-- Source list shows corroboration
+A self-hosted deployment with its own ACLED credentials also adds ACLED Protests events from the last 30 days, with actors and fatalities. ACLED rows and GDELT rows are not merged with each other: rows are deduplicated only within one source, on a 0.1° grid and UTC day.
 
 ### Severity Classification
 
-| Severity | Criteria |
-|----------|----------|
-| **High** | Fatalities reported, riots, or clashes |
-| **Medium** | Large demonstrations, strikes |
-| **Low** | Smaller protests, localized events |
+The feed stores GDELT rows without a severity, and the dashboard shows them as low. ACLED rows on a self-hosted deployment are High when the event has fatalities and Medium otherwise.
 
 Events near intelligence hotspots are cross-referenced to provide geopolitical context.
 
-### Map Display Filtering
+### Map Display
 
-To reduce visual clutter and focus attention on significant events, the map displays only **high-severity protests and riots**:
-
-| Displayed | Event Type | Visual |
-|-----------|------------|--------|
-| Yes | Riot | Bright red marker |
-| Yes | High-severity protest | Red marker |
-| No | Medium/low-severity protest | Not shown on map |
-
-Lower-severity events are still tracked for CII scoring and data exports: they simply do not create map markers. This filtering prevents dense urban areas (which naturally generate more low-severity demonstrations) from overwhelming the map display.
+The WebGL map and the 3D globe show every protest row that has coordinates, grouped into clusters on the WebGL map as you zoom out; neither filters by severity. The SVG fallback map shows GDELT rows, riots and high-severity rows only, so on a self-hosted deployment it hides medium-severity ACLED rows. On worldmonitor.app every row is GDELT, so every renderer shows all of them. The dashboard displays GDELT media signals as low severity. Clusters that contain a high-severity row or a riot pulse, so they stand out from routine activity.
 
 ---
 

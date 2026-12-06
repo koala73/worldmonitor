@@ -29,6 +29,9 @@ import { semanticText } from '@/utils/theme-colors';
 
 type TabId = 'chokepoints' | 'shipping' | 'indicators' | 'minerals' | 'stress';
 
+const SPARKLINE_MIN_WIDTH = 200;
+const SPARKLINE_CONTENT_INSET = 40;
+
 const FLOW_SUPPORTED_IDS = new Set(['hormuz_strait', 'malacca_strait', 'suez', 'bab_el_mandeb']);
 
 // Scenario country options, built once rather than per chokepoint card per render.
@@ -103,9 +106,16 @@ export class SupplyChainPanel extends Panel {
   /** When true, the next render() commits via setSafeContentImmediate (user gesture). */
   private pendingImmediateRender = false;
   private scenarioPollController: AbortController | null = null;
+  private sparklineSpecs: Array<{ values: number[]; dates?: string[] }> = [];
+  private lastSparklineWidth = SPARKLINE_MIN_WIDTH;
+  private sparklineResize: ResizeObserver | null = null;
 
   constructor() {
     super({ id: 'supply-chain', title: t('panels.supplyChain'), infoTooltip: t('components.supplyChain.infoTooltip') });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.sparklineResize = new ResizeObserver(() => this.refitSparklines());
+      this.sparklineResize.observe(this.content);
+    }
     bindActivationKeys(this.content, '.trade-restriction-header');
     // `input` commits every keystroke; `change` additionally invalidates the run.
     // A number input fires `change` only on blur/Enter, so without the `input` half a
@@ -213,6 +223,14 @@ export class SupplyChainPanel extends Panel {
     this.bypassGateTracked = false;
   }
 
+  public override destroy(): void {
+    this.sparklineResize?.disconnect();
+    this.sparklineResize = null;
+    this.sparklineSpecs = [];
+    this.clearTransitChart();
+    super.destroy();
+  }
+
   public updateShippingRates(data: GetShippingRatesResponse): void {
     this.shippingData = data;
     this.render();
@@ -303,6 +321,10 @@ export class SupplyChainPanel extends Panel {
       ? `<div class="economic-warning">${escapeHtml(unavailableText)}</div>`
       : '';
 
+    this.sparklineSpecs = [];
+    const renderedSparklineWidth = this.measureSparklineWidth();
+    this.lastSparklineWidth = renderedSparklineWidth;
+
     let contentHtml = '';
     switch (this.activeTab) {
       case 'chokepoints': contentHtml = this.renderChokepoints(); break;
@@ -335,6 +357,8 @@ export class SupplyChainPanel extends Panel {
       // activeScenarioState. Running it inside the setContent callback (rather than
       // after) guarantees it lands on the freshly committed DOM.
       if (this.activeScenarioState) this.renderScenarioBanner();
+      this.lastSparklineWidth = renderedSparklineWidth;
+      this.refitSparklines();
     };
     if (immediate) {
       this.setSafeContentImmediate(html, afterUpdate);
@@ -903,12 +927,47 @@ export class SupplyChainPanel extends Panel {
     return `<div class="trade-restrictions-list">${header}${rows}</div>`;
   }
 
+  private measureSparklineWidth(): number {
+    const host = this.content.querySelector<HTMLElement>('.sc-sparkline-host');
+    if (host && host.clientWidth > 0) return Math.max(SPARKLINE_MIN_WIDTH, Math.round(host.clientWidth));
+    const contentWidth = this.content.clientWidth - SPARKLINE_CONTENT_INSET;
+    if (contentWidth > 0) return Math.max(SPARKLINE_MIN_WIDTH, Math.round(contentWidth));
+    return SPARKLINE_MIN_WIDTH;
+  }
+
+  private refitSparklines(): void {
+    if (this.sparklineSpecs.length === 0) return;
+    const hosts = this.content.querySelectorAll<HTMLElement>('.sc-sparkline-host[data-sparkline-idx]');
+    const first = hosts[0];
+    if (!first || first.clientWidth <= 0) return;
+    const nextWidth = Math.max(SPARKLINE_MIN_WIDTH, Math.round(first.clientWidth));
+    if (Math.abs(nextWidth - this.lastSparklineWidth) < 2) return;
+    this.lastSparklineWidth = nextWidth;
+    for (const host of hosts) {
+      const idx = Number(host.dataset.sparklineIdx);
+      const spec = this.sparklineSpecs[idx];
+      if (!spec) continue;
+      const hostWidth = host.clientWidth > 0 ? Math.max(SPARKLINE_MIN_WIDTH, Math.round(host.clientWidth)) : nextWidth;
+      setTrustedHtml(
+        host,
+        trustedHtml(this.renderSparklineSvg(spec.values, spec.dates, hostWidth), 'supply-chain sparkline SVG (escaped dates)'),
+      );
+    }
+  }
+
   private renderSparkline(values: number[], dates?: string[]): string {
+    if (values.length < 2) return '';
+    const idx = this.sparklineSpecs.length;
+    this.sparklineSpecs.push({ values, dates });
+    return `<div class="sc-sparkline-host" data-sparkline-idx="${idx}">${this.renderSparklineSvg(values, dates, this.lastSparklineWidth)}</div>`;
+  }
+
+  private renderSparklineSvg(values: number[], dates: string[] | undefined, drawnWidth: number): string {
     if (values.length < 2) return '';
     const min = Math.min(...values);
     const max = Math.max(...values);
     const range = max - min || 1;
-    const w = 200;
+    const w = Math.max(SPARKLINE_MIN_WIDTH, Math.round(drawnWidth || SPARKLINE_MIN_WIDTH));
     const h = 40;
     const totalH = dates?.length ? h + 14 : h;
     const points = values.map((v, i) => {
@@ -922,7 +981,7 @@ export class SupplyChainPanel extends Panel {
       <text x="${w}" y="${totalH - 1}" style="fill:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))" text-anchor="end">${escapeHtml(dates[dates.length - 1]!.slice(0, 7))}</text>
     ` : '';
 
-    return `<svg width="${w}" height="${totalH}" viewBox="0 0 ${w} ${totalH}" style="display:block;margin:4px 0">
+    return `<svg width="100%" height="${totalH}" viewBox="0 0 ${w} ${totalH}" style="display:block;margin:4px 0">
       <polyline points="${points}" fill="none" style="stroke:var(--semantic-info)" stroke-width="1.5" />
       ${dateLabels}
     </svg>`;

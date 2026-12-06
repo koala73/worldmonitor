@@ -1,4 +1,5 @@
 import type { PanelConfig, MapLayers, DataSourceId } from '@/types';
+import type { PanelCategoryKey } from './panel-category-keys';
 import { SITE_VARIANT } from './variant';
 // boundary-ignore: isDesktopRuntime is a pure env probe with no service dependencies
 import { isDesktopRuntime } from '@/services/runtime';
@@ -148,7 +149,7 @@ const FULL_PANELS: Record<string, PanelConfig> = {
   'airline-intel': { name: 'Airline Intelligence', enabled: false, priority: 2 },
   'tech-readiness': { name: 'Tech Readiness Index', enabled: false, priority: 2 },
   'world-clock': { name: 'World Clock', enabled: false, priority: 2 },
-  'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 },
+  'national-debt': { name: 'National Debt Clock', enabled: false, priority: 2 },
   'cross-source-signals': { name: 'Cross-Source Signals', enabled: false, priority: 2 },
   'market-implications': { name: 'AI Market Implications', enabled: false, priority: 1, premium: 'locked' as const },
   'regional-intelligence': { name: 'Regional Intelligence', enabled: false, priority: 1, premium: 'locked' as const },
@@ -204,6 +205,7 @@ const FULL_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (disabled in full variant)
   stockExchanges: false,
   financialCenters: false,
@@ -274,6 +276,7 @@ const FULL_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (disabled in full variant)
   stockExchanges: false,
   financialCenters: false,
@@ -385,6 +388,7 @@ const TECH_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: true,
   techEvents: true,
+  aiLabs: false,
   // Finance layers (disabled in tech variant)
   stockExchanges: false,
   financialCenters: false,
@@ -449,6 +453,7 @@ const TECH_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: true,
+  aiLabs: false,
   // Finance layers (disabled in tech variant)
   stockExchanges: false,
   financialCenters: false,
@@ -597,6 +602,7 @@ const FINANCE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (enabled in finance variant)
   stockExchanges: true,
   financialCenters: true,
@@ -661,6 +667,7 @@ const FINANCE_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (limited on mobile)
   stockExchanges: true,
   financialCenters: false,
@@ -742,6 +749,7 @@ const HAPPY_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (disabled)
   stockExchanges: false,
   financialCenters: false,
@@ -806,6 +814,7 @@ const HAPPY_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (disabled)
   stockExchanges: false,
   financialCenters: false,
@@ -917,6 +926,7 @@ const COMMODITY_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (enabled for commodity hubs)
   stockExchanges: false,
   financialCenters: false,
@@ -981,6 +991,7 @@ const COMMODITY_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (limited on mobile)
   stockExchanges: false,
   financialCenters: false,
@@ -1024,14 +1035,14 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'live-news': { name: 'Energy Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Energy Insights', enabled: true, priority: 1 },
   // Energy complex — existing panels reused at launch
-  'energy-complex': { name: 'Oil & Gas Complex', enabled: true, priority: 1 },
+  'energy-complex': { name: 'Energy Complex', enabled: true, priority: 1 },
   'oil-inventories': { name: 'Oil & Gas Inventories', enabled: true, priority: 1 },
   'hormuz-tracker': { name: 'Strait of Hormuz Tracker', enabled: true, priority: 1 },
   'energy-crisis': { name: 'Energy Crisis Policy Tracker', enabled: true, priority: 1 },
   'fuel-prices': { name: 'Retail Fuel Prices', enabled: true, priority: 1 },
   renewable: { name: 'Renewable Energy', enabled: true, priority: 2 },
   // Markets relevant to energy
-  commodities: { name: 'Energy Commodities (WTI, Brent, NatGas)', enabled: true, priority: 1 },
+  commodities: { name: 'Metals & Materials', enabled: true, priority: 1 },
   energy: { name: 'Energy Markets News', enabled: true, priority: 1 },
   'macro-signals': { name: 'Market Regime', enabled: true, priority: 2 },
   // Supply-chain & chokepoint context
@@ -1089,6 +1100,7 @@ const ENERGY_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   // Finance layers (energy hubs = commodity hubs for our purposes)
   stockExchanges: false,
   financialCenters: false,
@@ -1154,6 +1166,7 @@ const ENERGY_MOBILE_MAP_LAYERS: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   stockExchanges: false,
   financialCenters: false,
   centralBanks: false,
@@ -1574,7 +1587,7 @@ export const LAYER_TO_SOURCE: Partial<Record<keyof MapLayers, DataSourceId[]>> =
 // ============================================
 // Maps category keys to panel keys. Only categories with at least one
 // matching panel in the user's active panel settings are shown.
-export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: string[]; variants?: string[] }> = {
+const PANEL_CATEGORY_MAP_DEF = {
   // All variants — essential panels
   core: {
     labelKey: 'header.panelCatCore',
@@ -1701,7 +1714,9 @@ export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: s
     panelKeys: ['species', 'renewable', 'giving'],
     variants: ['happy'],
   },
-};
+} satisfies Record<PanelCategoryKey, { labelKey: string; panelKeys: string[]; variants?: string[] }>;
+
+export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: string[]; variants?: string[] }> = PANEL_CATEGORY_MAP_DEF;
 
 export interface VariantPanelCategory {
   key: string;

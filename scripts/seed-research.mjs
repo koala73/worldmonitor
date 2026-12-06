@@ -2,7 +2,7 @@
 
 /**
  * Seed research data to Redis for 4 research endpoints:
- * - listArxivPapers (cs.AI default category)
+ * - listArxivPapers (all tracked categories)
  * - listHackernewsItems (top feed)
  * - listTechEvents (Techmeme ICS + dev.events RSS) — relay also seeds this
  * - listTrendingRepos (python, javascript, typescript daily; github.com/trending, GitHub search fallback)
@@ -44,6 +44,7 @@ export const TRENDING_TTL = 10800;
 
 // ─── arXiv Papers ───
 
+const arxivCategoryKey = category => `research:arxiv:v1:${category}::50`;
 
 // Parse arXiv Atom XML into paper records. Pure — split out so the fetch path stays testable.
 function parseArxivEntries(xml) {
@@ -72,8 +73,8 @@ function parseArxivEntries(xml) {
 }
 
 // Fetch ONE arXiv category with a bounded retry. arXiv intermittently times out (#5409); a
-// single transient timeout on the PRIMARY category (cs.AI) used to zero the whole record set,
-// so retry once before giving up. Returns [] on a non-retryable HTTP error; throws only if
+// transient timeout can leave a category empty, so retry once before giving up.
+// Returns [] on a non-retryable HTTP error; throws only if
 // every attempt failed (the caller isolates that per-category). `fetchFn`/`sleepFn` injectable
 // for tests.
 export async function fetchArxivCategory(cat, { fetchFn = fetch, retries = 1, sleepFn = sleep } = {}) {
@@ -95,18 +96,14 @@ export async function fetchArxivCategory(cat, { fetchFn = fetch, retries = 1, sl
   throw lastErr;
 }
 
-// Fetch all arXiv categories with PER-CATEGORY ISOLATION (#5409). A timeout on one category
-// must not discard the others — in particular a good cs.AI (the primary record key that drives
-// declareRecords) must survive a cs.CL/cs.CR blip. Previously the loop let any category error
-// reject the whole function, so a single arXiv timeout zeroed the primary record set → exit 1 +
-// `researchArxivHnTrending` EMPTY in prod. Never throws: a total outage returns {} so the caller's
-// Promise.allSettled stays fulfilled and runSeed takes the graceful last-good RETRY path.
+// Fetch categories independently (#5409). A total outage returns {} so runSeed
+// takes the last-good RETRY path.
 export async function fetchArxivPapers({ fetchFn = fetch, retries = 1, sleepFn = sleep } = {}) {
   const results = {};
   for (const cat of ARXIV_CATEGORIES) {
     try {
       const papers = await fetchArxivCategory(cat, { fetchFn, retries, sleepFn });
-      if (papers.length > 0) results[`research:arxiv:v1:${cat}::50`] = { papers, pagination: undefined };
+      if (papers.length > 0) results[arxivCategoryKey(cat)] = { papers, pagination: undefined };
       console.log(`  arXiv ${cat}: ${papers.length} papers`);
     } catch (e) {
       console.warn(`  arXiv ${cat} failed: ${e?.message || e} — other categories unaffected`);
@@ -360,8 +357,6 @@ export async function fetchTrendingRepos() {
 
 // ─── Main ───
 
-let allData = null;
-
 async function fetchAll() {
   const [arxiv, hn, techEvents, trending] = await Promise.allSettled([
     fetchArxivPapers(),
@@ -370,7 +365,7 @@ async function fetchAll() {
     fetchTrendingRepos(),
   ]);
 
-  allData = {
+  const allData = {
     arxiv: arxiv.status === 'fulfilled' ? arxiv.value : null,
     hn: hn.status === 'fulfilled' ? hn.value : null,
     techEvents: techEvents.status === 'fulfilled' ? techEvents.value : null,
@@ -384,19 +379,12 @@ async function fetchAll() {
 
   if (!allData.arxiv && !allData.hn && !allData.trending) throw new Error('All research fetches failed');
 
-  // Write secondary keys BEFORE returning (runSeed calls process.exit after primary write)
-  if (allData.arxiv) {
-    for (const [key, data] of Object.entries(allData.arxiv)) {
-      if (key === 'research:arxiv:v1:cs.AI::50') continue;
-      await writeExtraKeyWithMeta(key, data, ARXIV_TTL, data.papers?.length ?? 0);
-    }
-  }
+  // Publish these independent feeds even when every arXiv category is unavailable.
   if (allData.hn) { for (const [key, data] of Object.entries(allData.hn)) await writeExtraKeyWithMeta(key, data, HN_TTL, data.items?.length ?? 0); }
   if (allData.techEvents?.events?.length > 0) await writeTechEventsMirror(allData.techEvents);
   if (allData.trending) { for (const [key, data] of Object.entries(allData.trending)) await writeExtraKeyWithMeta(key, data, TRENDING_TTL, data.repos?.length ?? 0); }
 
-  const primaryKey = allData.arxiv?.['research:arxiv:v1:cs.AI::50'];
-  return primaryKey || { papers: [], pagination: undefined };
+  return allData.arxiv ?? {};
 }
 
 // Persist the tech-events mirror under the SEEDER-owned meta key. Extracted so
@@ -410,26 +398,36 @@ export async function writeTechEventsMirror(techEvents, deps = {}) {
   await write('research:tech-events:v1', techEvents, TECH_EVENTS_TTL, techEvents.events.length, TECH_EVENTS_SEED_META_KEY);
 }
 
-function validate(data) {
-  return data?.papers?.length > 0;
+export function declareRecords(data) {
+  return Object.values(data).reduce((count, category) => count + category.papers.length, 0);
 }
 
-export function declareRecords(data) {
-  return data?.papers?.length ?? 0;
-}
+export const ARXIV_SEED_OPTIONS = {
+  publishTransform: data => ({ recordCount: declareRecords(data) }),
+  ttlSeconds: ARXIV_TTL,
+  sourceVersion: 'arxiv-hn-gitter',
+  declareRecords: coverage => coverage.recordCount,
+  schemaVersion: 1,
+  maxStaleMin: RESEARCH_MAX_STALE_MIN,
+  // runSeed preserves category snapshots during aggregate retries and advances
+  // the heartbeat only after the category writes complete.
+  extraKeys: ARXIV_CATEGORIES.map(category => {
+    const key = arxivCategoryKey(category);
+    return {
+      key,
+      transform: categories => categories[key] ?? { papers: [] },
+      declareRecords: data => data.papers.length,
+      skipWhenEmpty: true,
+      allowMissingOnSkip: true,
+    };
+  }),
+};
 
 // Only run the seeder when invoked directly, so tests can import the fetch helpers above
 // without the top-level runSeed firing (mirrors seed-economy.mjs). `.endsWith` avoids the
 // import.meta.url-vs-argv symlink realpath fail-open (see test-ci-gotchas).
 if (process.argv[1]?.endsWith('seed-research.mjs')) {
-  runSeed('research', 'arxiv-hn-trending', 'research:arxiv:v1:cs.AI::50', fetchAll, {
-    validateFn: validate,
-    ttlSeconds: ARXIV_TTL,
-    sourceVersion: 'arxiv-hn-gitter',
-    declareRecords,
-    schemaVersion: 1,
-    maxStaleMin: RESEARCH_MAX_STALE_MIN,
-  }).catch((err) => {
+  runSeed('research', 'arxiv-hn-trending', 'research:arxiv:coverage:v1', fetchAll, ARXIV_SEED_OPTIONS).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
     process.exit(1);
   });

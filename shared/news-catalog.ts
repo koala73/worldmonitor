@@ -17,6 +17,7 @@ import {
   type BrowserCatalogFeed,
   type CatalogUrl,
 } from './news-catalog-browser';
+import { isServerFeedReachableForLanguage } from './news-feed-reach';
 
 export { INTEL_EDITION };
 export type { BrowserCatalog, BrowserCatalogFeed, CatalogUrl };
@@ -211,8 +212,9 @@ export interface ServerNewsCatalog {
 
 /**
  * The server's slice. Generated into shared/news-catalog.server.generated.ts
- * so the digest and MCP bundles ship only server fetch metadata, not the
- * catalog's browser URLs, placements and notes.
+ * so the digest bundles ship only server fetch metadata, not the catalog's
+ * browser URLs, placements and notes. Claim search reads its own smaller
+ * slice (buildClaimSearchFeeds) so the MCP bundle carries neither.
  */
 export function buildServerCatalog(): ServerNewsCatalog {
   return {
@@ -221,6 +223,26 @@ export function buildServerCatalog(): ServerNewsCatalog {
     editions: Object.keys(NEWS_CATALOG.layout.server),
     gateExempt: NEWS_CATALOG.gateExempt,
   };
+}
+
+/** A feed claim search reads: its cache URL, source name and optional depth feed. */
+export type ClaimSearchFeed = Pick<ServerCatalogFeed, 'name' | 'url' | 'depthUrl'>;
+
+/**
+ * The feeds claim search (/verify, verify_claim) reads: every full-edition
+ * server feed and intel source an English digest fetches, one per URL (at its
+ * first position, with its last placement's fields), in server order. Generated into
+ * shared/news-catalog.claim-search.generated.ts so the MCP bundle carries
+ * these three fields instead of the whole server catalog.
+ */
+export function buildClaimSearchFeeds(): ClaimSearchFeed[] {
+  const feeds = [...Object.values(buildServerVariantFeeds().full ?? {}).flat(), ...buildServerIntelSources()]
+    .filter((feed) => isServerFeedReachableForLanguage(feed, 'en'));
+  const byUrl = new Map<string, ClaimSearchFeed>();
+  for (const { name, url, depthUrl } of feeds) {
+    byUrl.set(url, depthUrl === undefined ? { name, url } : { name, url, depthUrl });
+  }
+  return [...byUrl.values()];
 }
 
 export interface DigestWarmCell {

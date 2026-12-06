@@ -168,6 +168,40 @@ test('Chile reports the Mercado Público error envelope instead of a missing-dat
   /Mercado Público returned status 404: No se encontraron resultados\./);
 });
 
+test('Chile reads the previous month while the new month has no listing yet', async () => {
+  // Observed 2026-12-01 to 12-04: the December listing answered the 404
+  // envelope while November listed 5,751 releases.
+  const empty = { status: 404, detail: 'No se encontraron resultados.' };
+  const listed = (calls, months) => async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('listaOCDS')) {
+      const month = String(url).match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1];
+      return months.includes(month) ? { data: [{ ocid: 'ocds-70d2nz-123-LE26' }] } : empty;
+    }
+    return { releases: [release({ tender: { ...release().tender, id: '123-LE26', tenderPeriod: { endDate: '2027-02-01T12:00:00Z' } } })] };
+  };
+  const december = [];
+  const result = await fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: listed(december, ['2026/11']) });
+  assert.deepEqual(december.slice(0, 2).map(u => u.match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1]), ['2026/12', '2026/11']);
+  assert.equal(result.records.length, 1);
+  const january = [];
+  await fetchChile({ now: Date.parse('2027-01-02T12:00:00Z'), fetchJsonFn: listed(january, ['2026/12']) });
+  assert.deepEqual(january.slice(0, 2).map(u => u.match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1]), ['2027/1', '2026/12']);
+  // A listing that is current is read alone.
+  const current = [];
+  await fetchChile({ now: Date.parse('2026-12-20T12:00:00Z'), fetchJsonFn: listed(current, ['2026/12', '2026/11']) });
+  assert.equal(current.filter(u => u.includes('listaOCDS')).length, 1);
+  // Two empty months are a real failure, and other listing errors never fall back.
+  await assert.rejects(fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: listed([], []) }),
+    /Mercado Público returned status 404/);
+  const failed = [];
+  await assert.rejects(fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: async (url) => {
+    failed.push(String(url));
+    return { status: 500, detail: 'Unable to connect to the remote server' };
+  } }), /status 500/);
+  assert.equal(failed.length, 1);
+});
+
 test('Brazil reads active proposals across modalities and builds an official PNCP link', async () => {
   let requested;
   const result = await fetchBrazil({ now: NOW, fetchJsonFn: async (url) => {

@@ -1,8 +1,15 @@
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 import { CHROME_UA, fredFetchJson, httpsProxyFetchRaw, isExitRefusalError, isTransientProxyError } from '../scripts/_seed-utils.mjs';
+
+const prevRetryDelay = process.env.WM_SEED_RETRY_DELAY_MS;
+before(() => { process.env.WM_SEED_RETRY_DELAY_MS = '0'; });
+after(() => {
+  if (prevRetryDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+  else process.env.WM_SEED_RETRY_DELAY_MS = prevRetryDelay;
+});
 
 // fredFetchJson retries the Decodo proxy only when the error is classified
 // transient; otherwise it breaks to a direct FRED fetch, which a datacenter IP

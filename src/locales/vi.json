@@ -1384,7 +1384,8 @@
         "storageFacilities": "Cơ sở lưu trữ",
         "fuelShortages": "Thiếu hụt nhiên liệu",
         "liveTankers": "Vị trí tàu chở dầu trực tiếp",
-        "hormuzBypass": "Vượt tuyến Hormuz STS"
+        "hormuzBypass": "Vượt tuyến Hormuz STS",
+        "aiLabs": "Phòng lab AI"
       },
       "tooltip": {
         "earthquake": "Động đất",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Cảnh báo an toàn công cộng cấp tỉnh từ Alberta Emergency Alert, B.C. Evacuation Orders and Alerts và SaskAlert",
           "notamAirspace": "Hạn chế bay tạm thời và không phận bị hạn chế, nguy hiểm và bị cấm từ NOTAM của FAA, có hiệu lực ngay bây giờ hoặc bắt đầu trong vòng 24 giờ",
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
-          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo."
+          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
+          "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận"
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -2760,6 +2762,7 @@
       "infoTooltip": "<strong>Bản đồ nhiệt ngành</strong> Hiệu suất ngành S&P 500 một cách nhanh chóng. Cường độ màu phản ánh độ lớn của thay đổi hàng ngày. Xanh = lợi nhuận, Đỏ = thua lỗ."
     },
     "fuelPrices": {
+      "unit": "USD/lít",
       "infoTooltip": "<strong>Fuel Prices</strong> Giá bán lẻ tại cây xăng dầu cho xăng và dầu diesel trên 30+ quốc gia, chuẩn hóa thành USD/lít để so sánh. Giá được lấy từ các chương trình dữ liệu mở chính thức của chính phủ và cập nhật hàng tuần. Các quốc gia có giá rẻ nhất và đắt nhất được làm nổi bật. Thay đổi tuần so với tuần trước được hiển thị khi dữ liệu tuần trước có sẵn.",
       "countries": "quốc gia",
       "observedStale": "{{date}}, {{days}} ngày trước",
@@ -2819,7 +2822,7 @@
       "tagline": "cộng với WM Analyst, quy tắc cảnh báo và MCP cho Claude",
       "cta": "Nâng cấp lên Pro →",
       "dismiss": "Bỏ qua",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Gia hạn Black Friday",
       "promoHeadline": "Giảm {{savings}}% cho Pro năm đầu tiên",
       "promoTagline": "{{perMonth}}/tháng thay vì {{monthly}}, tính phí hàng năm. Hủy bất kỳ lúc nào. Kết thúc {{date}}.",
       "promoHeadlineYearlyOnly": "Giảm {{percent}}% cho Pro Yearly năm đầu tiên",
@@ -4584,6 +4587,20 @@
       "high": "Hoạt động cao",
       "elevated": "Hoạt động gia tăng",
       "recent": "Những đề cập gần đây"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CÔNG TY",
+        "academic": "HỌC THUẬT",
+        "government": "CHÍNH PHỦ",
+        "nonprofit": "PHI LỢI NHUẬN",
+        "industry": "CÔNG NGHIỆP",
+        "researchInstitute": "VIỆN NGHIÊN CỨU"
+      },
+      "founded": "THÀNH LẬP",
+      "parent": "TỔ CHỨC MẸ",
+      "focusAreas": "LĨNH VỰC TẬP TRUNG",
+      "labsCount": "{{count}} PHÒNG LAB"
     }
   },
   "signals": {
@@ -4834,7 +4851,9 @@
         "lapsed": "Gói Pro của tài khoản không hoạt động.",
         "unavailable": "Không thể kết nối đến World Monitor để kiểm tra khóa này. Vui lòng thử lại sau."
       }
-    }
+    },
+    "productAnalytics": "Phân tích sản phẩm",
+    "productAnalyticsDesc": "Ghi lại lượt xem trang và cách sử dụng tính năng để chúng tôi có thể thấy những gì hiệu quả. Khi đã đăng nhập, các sự kiện sẽ chứa ID tài khoản và gói dịch vụ của bạn. Tắt tính năng này để dừng tất cả phân tích sản phẩm; một tài khoản đã đăng nhập sẽ giữ lựa chọn trên mọi thiết bị."
   },
   "contextMenu": {
     "openCountryBrief": "Mở tổng quan quốc gia",
@@ -5600,7 +5619,8 @@
       "agoHours": "{{count}} giờ trước",
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
-      "clouded": "Mây {{pct}}%",
+      "cloudAtPoint": "Mây tại điểm",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",
@@ -5740,7 +5760,7 @@
       "change": "Thay đổi vị trí",
       "showUtc": "UTC",
       "showLocal": "Giờ địa phương",
-      "alert": "Cảnh báo trước mỗi lượt vệ tinh dữ liệu mở bay qua trên đầu, và khi có ảnh không mây mới.",
+      "alert": "Cảnh báo về khung giờ chụp ảnh và các thay đổi đã xác nhận.",
       "alertCta": "Đặt cảnh báo · Pro",
       "height": {
         "collapsed": "Bảng dữ liệu bị thu gọn. Mở rộng đến nửa chiều cao",
@@ -5824,7 +5844,7 @@
       "clouded": "Mây tại điểm · {{pct}}%",
       "cloudShadow": "Bóng mây tại điểm",
       "spotNotChecked": "Mây tại điểm không xác định",
-      "sceneCloud": "Cảnh {{pct}}% mây · điểm không xác định",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh · điểm không xác định",
       "radar": "Radar · không bị ảnh hưởng bởi mây"
     },
     "tile": {
@@ -6107,6 +6127,13 @@
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
         "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Dữ liệu của bạn",
+        "desc": "Tải xuống bản sao JSON của dữ liệu mà tài khoản này lưu trữ: hồ sơ, tùy chọn, cảnh báo, khóa (không bao gồm bí mật), hồ sơ thanh toán và lịch sử email.",
+        "button": "Tải xuống dữ liệu của tôi",
+        "preparing": "Đang chuẩn bị tải xuống…",
+        "failed": "Tải xuống không thành công. Hãy thử lại hoặc liên hệ bộ phận hỗ trợ từ email tài khoản của bạn."
       }
     },
     "keywords": {

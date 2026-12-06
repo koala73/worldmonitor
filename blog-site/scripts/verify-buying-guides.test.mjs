@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 const dist = new URL('../dist/', import.meta.url);
 const content = new URL('../src/content/guides/', import.meta.url);
-const categories = { vs: 6, alternatives: 7, best: 11 };
+const categories = { best: 11 };
 const site = 'https://www.worldmonitor.app';
 const hub = readFileSync(new URL('guides/index.html', dist), 'utf8');
 const llms = readFileSync(new URL('llms.txt', dist), 'utf8');
@@ -20,7 +20,7 @@ test('guide index structured data matches the displayed card order', () => {
   const nodes = [...hub.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)]
     .map(match => JSON.parse(match[1]));
   const items = nodes.find(node => node['@type'] === 'CollectionPage').mainEntity.itemListElement;
-  assert.equal(cards.length, 24);
+  assert.equal(cards.length, 11);
   assert.deepEqual(items.map(item => item.url), cards);
   assert.deepEqual(items.map(item => item.position), cards.map((_, index) => index + 1));
 });
@@ -80,8 +80,11 @@ for (const [category, count] of Object.entries(categories)) {
       assert.equal(article?.author.name, 'World Monitor editorial team');
       assert.equal(article?.author['@type'], 'Organization', 'editorial team is not a person');
       assert.ok(article?.citation.length > 0, 'official sources included in structured data');
+      const faqSection = markdown.split(/^## Frequently Asked Questions$/m)[1]?.split(/^## /m)[0] ?? '';
+      const visibleQuestions = [...faqSection.matchAll(/^\*\*([^\n*]+\?)\*\*$/gm)].map(match => match[1]);
       const faq = nodes.find(node => node['@type'] === 'FAQPage');
-      assert.equal(faq?.mainEntity.length, 3, 'visible FAQ is machine-readable');
+      assert.ok(visibleQuestions.length >= 3, 'guide has at least 3 visible FAQs');
+      assert.equal(faq?.mainEntity.length, visibleQuestions.length, 'visible FAQ is machine-readable');
       for (const question of faq.mainEntity) {
         assert.ok(html.includes(question.name), 'FAQ question appears on the page');
         assert.ok(question.acceptedAnswer.text.length > 30, 'FAQ has a substantive answer');

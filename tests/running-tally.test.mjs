@@ -1,6 +1,7 @@
 // Headlines from the relay score log, 2026-11-20 to 2026-11-27. The running
 // totals were labelled critical and one reached 26 realtime subscribers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { isRunningTally } from '../shared/running-tally.js';
 
@@ -30,6 +31,32 @@ const RUNNING_TOTALS = [
   '200 freed prisoners killed in Sudan over the past month',
   '200 freed Palestinian prisoners killed in Sudan over the past month',
   '50 released hostages killed in airstrikes this month',
+  'Russian attacks on Kyiv kill 19, injure about 160 over past three days',
+  'Russian strikes on Kyiv kill 19 over the last 3 days',
+  '16 terrorists killed in multiple Balochistan IBOs over past 3 days: ISPR',
+  '25 civilians killed in Sudan over the past few days',
+  'Russian strikes kill 19 in Kyiv in the past couple of days',
+  'Russian strikes kill 19 in Kyiv over past several days',
+  '19 killed in Kyiv over three days',
+  '19 killed in three days of Russian strikes on Kyiv',
+  '30 killed during three days of clashes in Sudan',
+  'Two days of Russian attacks on Kyiv leave 14 dead and 96 injured',
+  'Ukraine: Two days of Russian attacks on Kyiv leave 14 dead',
+  'Past three days of Russian strikes on Kyiv leave 19 dead',
+  'Three Tankers Attacked in Two Days in Strait of Hormuz Crisis - The Maritime Executive',
+  'Russia fires 200 drones at Ukraine in two days',
+  'Russian attacks on Kyiv kill 19, injure about 160 over past 72 hours',
+  '25 killed in Gaza in the past 72 hours',
+  '25 civilians killed in Russian drone and missile attacks on Kyiv over past three days',
+  'Over the past three days, Russian attacks on Kyiv killed 19 and injured 160',
+  'Gaza death toll over past three days reaches 40',
+  '10 strikes over past three days',
+  'At least 10 strikes over past three days',
+  'Amid ongoing clashes, 25 civilians killed in Sudan over the past three days',
+  'Two days of Russian attacks on Kyiv claim 14 lives',
+  'Two days of Russian attacks on Kyiv raise death toll to 40',
+  '200 drones fired over past three days',
+  '19 killed in Kyiv over past three days; UN calls emergency meeting',
 ];
 
 const NEW_EVENTS = [
@@ -80,6 +107,36 @@ const NEW_EVENTS = [
   'Earthquake leaves 1,200 dead during Gaza ceasefire',
   'Magnitude 7.2 earthquake in Myanmar kills 1,200 during civil war',
   '1,200 dead after earthquake during Gaza ceasefire',
+  'Second tanker carrying Indian seafarers attacked in Hormuz in two days',
+  'Third Russian strike on Kyiv in two days kills 14',
+  'A third straight day of Russian daylight strikes kills 4 in Kyiv - AP News',
+  'Russian strike on Kyiv shopping mall kills four, after days of deadly attacks - Reuters',
+  'Russian drones hit Kyiv mall after two days of Russian attacks',
+  'Israel launches ground operation after three days of airstrikes',
+  'Niger: Bandits kill 52 in two-day attack',
+  'Russia strikes Kyiv killing 10 as NATO summit begins in three days',
+  'Russia bombs Kyiv, killing 10, ahead of NATO summit in three days',
+  'Russia strikes Kyiv; NATO to deploy 200 troops in three days',
+  'Russian drones hit Kyiv after lull in attacks over past three days',
+  'Russian drones hit Kyiv after 10 strikes over past three days',
+  'Russian drones hit Kyiv after at least 10 strikes over past three days',
+  'Russian drones hit Kyiv after 1,200 strikes over past three days',
+  'Russia launches fresh strikes on Kyiv, killing 5, after firing 200 drones in three days',
+  'Russian drones hit Kyiv after Gaza death toll over past three days reaches 40',
+  'Two days of Russian attacks on Kyiv prompt NATO to enter the war',
+  'Two days of Russian attacks on Kyiv prompt Ukraine to fire 20 missiles at Moscow',
+  'Over the past three days, 3 NATO countries joined the war',
+  'Rebels claim 3 cities in two days',
+  'US leaves 2 bases in three days',
+  'Israel launches ground operation; 200 drones fired over past three days',
+  'Russia will launch 200 missiles at Ukraine in three days',
+  'Over the past three days, Iran warned it will launch 200 missiles tomorrow',
+  'Over the past three days, Iran threatened to launch 200 missiles',
+  'Israel bombs Beirut during three days of national mourning',
+  'Israel bombs Beirut in three days of national mourning',
+  'Israel fires 20 missiles in three days of national mourning after attacks',
+  'Two days of national mourning after attacks leave 10 dead in stampede',
+  'IRGC reports three oil tanker explosions in Strait of Hormuz in one day',
 ];
 
 describe('isRunningTally', () => {
@@ -93,6 +150,27 @@ describe('isRunningTally', () => {
     const started = performance.now();
     isRunningTally(`Death toll rises to ${'1,'.repeat(32_000)}1`);
     assert.ok(performance.now() - started < 50, 'a crafted headline must not stall the relay');
+  });
+  // Safari before 16.4 (iOS 15) has no lookbehind and throws when the module
+  // builds such a pattern, so the dashboard's breaking-news alerts never load
+  // (WORLDMONITOR-1HP).
+  it('builds no lookbehind pattern, which Safari before 16.4 rejects', async () => {
+    const source = readFileSync(new URL('../shared/running-tally.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /\(\?<[=!]/);
+    const NativeRegExp = globalThis.RegExp;
+    globalThis.RegExp = new Proxy(NativeRegExp, {
+      construct(target, args) {
+        const pattern = args[0] instanceof NativeRegExp ? args[0].source : String(args[0]);
+        if (/\(\?<[=!]/.test(pattern)) throw new SyntaxError('Invalid regular expression: invalid group specifier name');
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      const fresh = await import(`../shared/running-tally.js?safari15=${Date.now()}`);
+      assert.equal(fresh.isRunningTally('Russian attacks on Kyiv kill 19, injure about 160 over past three days'), true);
+    } finally {
+      globalThis.RegExp = NativeRegExp;
+    }
   });
   it('is false for a value that is not a string', () => {
     assert.equal(isRunningTally(undefined), false);

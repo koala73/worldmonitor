@@ -1,7 +1,7 @@
 import { anyApi, httpRouter } from "convex/server";
 import type { Infer } from "convex/values";
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { lookupVerifiedAccountEmail, requireVerifiedAccountEmail } from "./lib/notificationEmail";
 import { isDeliveryError } from "./lib/notificationDelivery";
 import { redactChannelForSettings } from "./notificationChannels";
@@ -22,6 +22,7 @@ import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-s
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
+import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
 import { verifyDunningPortalToken } from "./lib/identitySigning";
 import { buildUnsubscribeUrl, EMAIL_UNSUBSCRIBE_PATH, verifyUnsubscribeToken } from "./lib/emailUnsubscribe";
 import {
@@ -869,6 +870,60 @@ http.route({
       }
       throw err;
     }
+  }),
+});
+
+http.route({
+  path: "/api/users/ensure-record",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const headers = corsHeaders(request.headers.get("Origin"));
+    headers.set("Content-Type", "application/json");
+    headers.set("Cache-Control", "private, no-store");
+
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return new Response(JSON.stringify({ error: "UNAUTHENTICATED" }), {
+        status: 401,
+        headers,
+      });
+    }
+
+    const body = await parseJsonObjectBody<{
+      localeTag?: unknown;
+      localePrimary?: unknown;
+      timezone?: unknown;
+      signupRef?: unknown;
+    }>(request);
+    if (!body) {
+      return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+        status: 400,
+        headers,
+      });
+    }
+
+    if (typeof body.localeTag !== "string" || typeof body.localePrimary !== "string") {
+      return new Response(JSON.stringify({ error: "MISSING_FIELDS" }), {
+        status: 400,
+        headers,
+      });
+    }
+
+    const result = await ctx.runMutation(api.users.ensureRecord, {
+      localeTag: body.localeTag,
+      localePrimary: body.localePrimary,
+      ...(typeof body.timezone === "string" ? { timezone: body.timezone } : {}),
+      ...(typeof body.signupRef === "string" ? { signupRef: body.signupRef } : {}),
+    });
+
+    const status = result.ok
+      ? 200
+      : result.reason === "unauthenticated"
+        ? 401
+        : result.reason === "invalid-input"
+          ? 400
+          : 200;
+    return new Response(JSON.stringify(result), { status, headers });
   }),
 });
 
@@ -1901,9 +1956,18 @@ http.route({
       ),
     ]);
     const tier = ent?.features?.tier ?? 0;
+    const webhookSubscriptionsMax =
+      ent?.features?.planLimits?.webhookSubscriptionsMax ?? 0;
+    const webhookDeliveriesPerDay =
+      ent?.features?.planLimits?.webhookDeliveriesPerDay !== undefined
+        ? ent.features.planLimits.webhookDeliveriesPerDay
+        : 0;
     return new Response(
       JSON.stringify({
         tier,
+        planKey: ent?.planKey ?? "free",
+        webhookSubscriptionsMax,
+        webhookDeliveriesPerDay,
         digestTrialStartedAt: trial?.startedAt ?? null,
         digestTrialEndsAt: trial?.endsAt ?? null,
       }),
@@ -2554,28 +2618,20 @@ http.route({
 // directly). The edge handlers have already verified the Clerk JWT. Each plan
 // change has its own route, so an edge deployment never reaches a Convex
 // deployment that predates the change it relays: that route answers 404.
-const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
-  "NO_UPGRADEABLE_PRO",
-  "ALREADY_PRO_BUSINESS",
-  "PRO_CANCEL_SCHEDULED",
-  "UPGRADE_IN_PROGRESS",
-  "UPGRADE_RATE_LIMITED",
-  "ACCOUNT_DELETION_IN_PROGRESS",
-  // Pro Monthly → Pro Yearly.
-  "ALREADY_PRO_ANNUAL",
-  "PROMO_ENDED",
-  "PROMO_CODE_REJECTED",
-  // The re-checked charge is above the one the user accepted; nothing changed.
-  "CHARGE_CHANGED",
-  // Pro → API Starter: the account already has an API plan.
-  "ALREADY_API_PLAN",
-]);
+// The refusals the user can act on answer 409; the list lives in shared/ so
+// the Sentry inbound filters drop exactly these kinds.
+const PRO_BUSINESS_UPGRADE_REFUSALS: ReadonlySet<string> = new Set(PLAN_CHANGE_REFUSAL_KINDS);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */
 function isNotSwitchableResult(result: unknown): result is { kind: "not_switchable"; reason: string } {
   return typeof result === "object" && result !== null
     && (result as { kind?: unknown }).kind === "not_switchable"
     && typeof (result as { reason?: unknown }).reason === "string";
+}
+
+function isInProgressResult(result: unknown): result is { kind: "in_progress" } {
+  return typeof result === "object" && result !== null
+    && (result as { kind?: unknown }).kind === "in_progress";
 }
 
 async function planChangeRelayResponse(label: string, run: () => Promise<unknown>): Promise<Response> {
@@ -2585,6 +2641,9 @@ async function planChangeRelayResponse(label: string, run: () => Promise<unknown
     // the action returned it as a value.
     if (isNotSwitchableResult(result)) {
       return Response.json({ error: result.reason }, { status: 409 });
+    }
+    if (isInProgressResult(result)) {
+      return Response.json({ error: "UPGRADE_IN_PROGRESS" }, { status: 409 });
     }
     return Response.json(result, { status: 200 });
   } catch (err) {

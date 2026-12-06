@@ -75,7 +75,8 @@ const FRONTEX_WORKBOOKS = [
     publishedAt: match => frontexCalendarDate(2000 + Number(match[3]), FRONTEX_MONTHS.indexOf(match[2].toUpperCase()), Number(match[1])),
   },
   {
-    pattern: /^Monthly_detections_of_IBC_(\d{4})_(\d{2})_(\d{2})\.xlsx$/i,
+    // Dated 2026_10_05 until November 2026, 20261202 from December 2026.
+    pattern: /^Monthly_detections_of_IBC_(\d{4})_?(\d{2})_?(\d{2})\.xlsx$/i,
     publishedAt: match => frontexCalendarDate(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
   },
 ];

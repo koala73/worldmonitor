@@ -4,7 +4,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import { axisTicks } from '@/utils/chart-axis-ticks';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 
 import type { GetFaoFoodPriceIndexResponse, FaoFoodPricePoint } from '@/generated/client/worldmonitor/economic/v1/service_client';
@@ -131,14 +131,10 @@ export class FaoFoodPriceIndexPanel extends Panel {
 
   private async fetchMonthly(): Promise<void> {
     try {
-      const hydrated = getHydratedData('faoFoodPriceIndex') as GetFaoFoodPriceIndexResponse | undefined;
+      const hydrated = (await ensureHydrated('faoFoodPriceIndex')) as GetFaoFoodPriceIndexResponse | undefined;
       if (hydrated?.points?.length) {
         if (!this.element?.isConnected) return;
         this.renderChart(hydrated);
-        void getEconomicClient().getFaoFoodPriceIndex({}).then(data => {
-          if (!this.element?.isConnected || !data.points?.length) return;
-          this.renderChart(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().getFaoFoodPriceIndex({});

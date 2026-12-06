@@ -11,6 +11,12 @@ import {
 // @ts-expect-error — JS module, no declaration file
 import { getHeaderApiKey, USER_API_KEY_GATEWAY_VALIDATION_ERROR, validateApiKey } from '../../../../api/_api-key.js';
 import { validateUserApiKey } from '../../../_shared/user-api-key';
+import { getEntitlements } from '../../../_shared/entitlement-check';
+import {
+  API_STARTER_WEBHOOK_LIMITS,
+  OPERATOR_WEBHOOK_LIMITS,
+  resolveWebhookPlanLimits,
+} from '../../../../shared/webhook-limits';
 import {
   requirePremiumRpcAccess,
 } from '../../../_shared/premium-check';
@@ -35,7 +41,8 @@ import {
   type WebhookRecord,
 } from './webhook-shared';
 
-export const MAX_WEBHOOKS_PER_OWNER = 10;
+export const MAX_WEBHOOKS_PER_OWNER = API_STARTER_WEBHOOK_LIMITS.maxSubscriptions;
+export const OPERATOR_MAX_WEBHOOKS_PER_OWNER = OPERATOR_WEBHOOK_LIMITS.maxSubscriptions;
 // Admission and all writes share one Redis operation; a SCARD followed by a
 // pipeline of writes would allow concurrent registrations to exceed the cap.
 export const REGISTER_WEBHOOK_SCRIPT = [
@@ -85,6 +92,15 @@ export async function registerWebhook(
   }
 
   await requirePremiumRpcAccess(ctx.request, ApiError, 'PRO subscription required');
+
+  const ent = quotaUserId ? await getEntitlements(quotaUserId) : null;
+  if (ent?.verificationUnavailable) {
+    throw new ApiError(503, 'Service temporarily unavailable', '');
+  }
+  const webhookLimits = quotaUserId ? resolveWebhookPlanLimits(ent) : OPERATOR_WEBHOOK_LIMITS;
+  if (webhookLimits.maxSubscriptions <= 0) {
+    throw new ApiError(403, 'Webhook subscriptions require an API plan', '');
+  }
 
   const callbackUrl = (req.callbackUrl ?? '').trim();
   if (!callbackUrl) {
@@ -173,6 +189,9 @@ export async function registerWebhook(
     subscriberId: newSubscriberId,
     ownerTag,
     quotaTag,
+    ...(quotaUserId ? { ownerUserId: quotaUserId } : {}),
+    ...(ent?.planKey ? { planKey: ent.planKey } : {}),
+    dailyDeliveryLimit: webhookLimits.dailyDeliveries,
     callbackUrl,
     chokepointIds: chokepointIds.length ? chokepointIds : [...VALID_CHOKEPOINT_IDS],
     alertThreshold,
@@ -188,14 +207,14 @@ export async function registerWebhook(
   const results = await runRedisPipeline([[
     'EVAL', REGISTER_WEBHOOK_SCRIPT, '4', webhookKey(newSubscriberId),
     ownerIndexKey(ownerTag), ALL_INDEX_KEY, ownerIndexKey(quotaTag),
-    JSON.stringify(record), newSubscriberId, String(WEBHOOK_TTL), String(MAX_WEBHOOKS_PER_OWNER),
+    JSON.stringify(record), newSubscriberId, String(WEBHOOK_TTL), String(webhookLimits.maxSubscriptions),
   ]]);
   if (results.length !== 1 || !results[0] || results[0].error
     || ![0, 1, '0', '1'].includes(results[0].result as number | string)) {
     throw new ApiError(503, 'Webhook registration could not be confirmed', '');
   }
   if (Number(results[0].result) === 0) {
-    throw new ApiError(429, `Webhook limit reached (${MAX_WEBHOOKS_PER_OWNER}); delete an existing subscription before registering another`, '');
+    throw new ApiError(429, `Webhook limit reached (${webhookLimits.maxSubscriptions}); delete an existing subscription or upgrade your plan before registering another`, '');
   }
 
   return { subscriberId: newSubscriberId, secret };

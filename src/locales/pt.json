@@ -626,7 +626,8 @@
         "storageFacilities": "Instalações de armazenamento",
         "fuelShortages": "Escassez de combustível",
         "liveTankers": "Posições de navios-tanque em tempo real",
-        "hormuzBypass": "Desvio de Ormuz STS"
+        "hormuzBypass": "Desvio de Ormuz STS",
+        "aiLabs": "Laboratórios de Pesquisa em IA"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",
@@ -837,7 +838,8 @@
           "canadaAlerts": "Alertas provinciais de segurança pública do Alberta Emergency Alert, B.C. Evacuation Orders and Alerts e SaskAlert",
           "notamAirspace": "Restrições temporárias de voo e espaço aéreo restrito, perigoso e proibido dos NOTAMs da FAA, em vigência agora ou começando nas próximas 24 horas",
           "no2Activity": "Direção da atividade de NO2 do Sentinel-5P para 167 países e 32 polos industriais: a janela mais recente de 56 dias comparada com as mesmas datas de anos anteriores, após uma banda morta de 10%. Contém dados Copernicus Sentinel modificados.",
-          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição."
+          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição.",
+          "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos"
         },
         "notes": {
           "timeAffects": "Afeta: terremotos, clima, protestos, interrupções"
@@ -2376,6 +2378,7 @@
       "infoTooltip": "<strong>Mapa de Calor de Setores</strong> Desempenho de setores do S&P 500 em um relance. A intensidade da cor reflete a magnitude da mudança diária. Verde = ganhos, Vermelho = perdas."
     },
     "fuelPrices": {
+      "unit": "US$/L",
       "infoTooltip": "<strong>Fuel Prices</strong> Preços de varejo na bomba para gasolina e diesel em mais de 30 países, normalizados para USD/litro para comparação. Os preços são provenientes de programas de dados abertos do governo oficial e atualizados semanalmente. Os países mais baratos e mais caros são destacados. A variação semana contra semana é mostrada quando dados da semana anterior estão disponíveis.",
       "countries": "países",
       "observedStale": "{{date}}, há {{days}} dias",
@@ -2435,7 +2438,7 @@
       "tagline": "mais WM Analyst, regras de alerta e MCP para Claude",
       "cta": "Assinar o Pro →",
       "dismiss": "Descartar",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday estendida",
       "promoHeadline": "{{savings}}% de desconto no Pro no seu primeiro ano",
       "promoTagline": "{{perMonth}} por mês em vez de {{monthly}}, cobrado anualmente. Cancele a qualquer momento. Encerra em {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% de desconto no Pro Anual no seu primeiro ano",
@@ -4222,6 +4225,20 @@
       "high": "Atividade alta",
       "elevated": "Atividade elevada",
       "recent": "Menções recentes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIVO",
+        "academic": "ACADÊMICO",
+        "government": "GOVERNAMENTAL",
+        "nonprofit": "SEM FINS LUCRATIVOS",
+        "industry": "INDUSTRIAL",
+        "researchInstitute": "INSTITUTO DE PESQUISA"
+      },
+      "founded": "FUNDADO",
+      "parent": "ENTIDADE-MÃE",
+      "focusAreas": "ÁREAS DE FOCO",
+      "labsCount": "{{count}} LABORATÓRIOS"
     }
   },
   "signals": {
@@ -4894,7 +4911,9 @@
         "lapsed": "O plano Pro da conta não está ativo.",
         "unavailable": "Não foi possível alcançar o World Monitor para verificar esta chave. Tente novamente mais tarde."
       }
-    }
+    },
+    "productAnalytics": "Análise de produtos",
+    "productAnalyticsDesc": "Registre visualizações de página e uso de recursos para que possamos ver o que funciona. Quando conectado, os eventos carregam seu ID de conta e plano. Desative isso para parar toda análise de produtos; uma conta conectada mantém a escolha em todos os dispositivos."
   },
   "contextMenu": {
     "openCountryBrief": "Abrir resumo do país",
@@ -5672,7 +5691,8 @@
       "agoHours": "há {{count}} h",
       "agoDays": "há {{count}} d",
       "clear": "Limpo",
-      "clouded": "Nuvem {{pct}}%",
+      "cloudAtPoint": "Nuvem no ponto",
+      "sceneCloud": "Cena com {{pct}}% de nuvens",
       "tabImage": "Cena",
       "tabChange": "Comparar",
       "metaAcquired": "Adquirida",
@@ -5820,7 +5840,7 @@
       "change": "Alterar local",
       "showUtc": "UTC",
       "showLocal": "Hora local",
-      "alert": "Alerta antes de cada passagem aberta sobre o ponto e a cada nova imagem sem nuvens.",
+      "alert": "Alerta sobre janelas de captura e alterações confirmadas.",
       "alertCta": "Definir alerta · Pro",
       "height": {
         "collapsed": "Painel recolhido. Expandir para meia altura",
@@ -5912,7 +5932,7 @@
       "clouded": "Nuvem no ponto · {{pct}}%",
       "cloudShadow": "Sombra no ponto",
       "spotNotChecked": "Nebulosidade no ponto desconhecida",
-      "sceneCloud": "Cena {{pct}}% nuvem · ponto desconhecido",
+      "sceneCloud": "Cena com {{pct}}% de nuvens · ponto desconhecido",
       "radar": "Radar · não afetado por nuvem"
     },
     "tile": {
@@ -6195,6 +6215,13 @@
         "accountChangedTitle": "Conta alterada",
         "accountChangedBody": "Você trocou de conta após esta cotação. Inicie a mudança novamente a partir da conta que deseja mudar para o Pro Anual.",
         "unavailable": "Não conseguimos calcular o preço da mudança no momento. Tente novamente em alguns minutos, ou envie um email para support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Seus dados",
+        "desc": "Baixe uma cópia em JSON dos dados que esta conta armazena: perfil, preferências, alertas, chaves (sem segredos), registros de faturamento e histórico de e-mails.",
+        "button": "Baixar meus dados",
+        "preparing": "Preparando download…",
+        "failed": "Falha no download. Tente novamente ou escreva para suporte a partir do e-mail da sua conta."
       }
     },
     "keywords": {

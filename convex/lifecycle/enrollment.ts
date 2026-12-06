@@ -7,7 +7,10 @@ import {
   getLifecycleLaunchCutoffMs,
   isDigestTrialEligible,
 } from "../digestTrials";
-import { normalizeVerifiedEmail } from "./verification";
+import {
+  isIdentityEmailVerifiedWithFallback,
+  normalizeVerifiedEmail,
+} from "./verification";
 
 export const LIFECYCLE_EMAILS_ENABLED_ENV = "LIFECYCLE_EMAILS_ENABLED";
 export const LIFECYCLE_HARD_FLOOR_MS = DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS;
@@ -158,7 +161,7 @@ export const getD0LifecycleState = query({
       cohort: enrollment.cohort,
       d0ShownAt: enrollment.d0ShownAt ?? null,
       d0Action: enrollment.d0Action ?? null,
-      emailVerified,
+      emailVerified: isIdentityEmailVerifiedWithFallback(identity, enrollment),
     };
 
     if (enrollment.cohort !== "treatment" || enrollment.d0ShownAt !== undefined) {

@@ -14,7 +14,7 @@ const root = resolve(here, '..');
 const blogDir = resolve(root, 'blog-site/src/content/blog');
 const postFiles = readdirSync(blogDir).filter((name) => name.endsWith('.md')).sort();
 const guidesRoot = resolve(root, 'blog-site/src/content/guides');
-const guideFiles = ['vs', 'alternatives', 'best'].flatMap((category) =>
+const guideFiles = ['best'].flatMap((category) =>
   readdirSync(join(guidesRoot, category))
     .filter((name) => name.endsWith('.md'))
     .sort()
@@ -201,8 +201,8 @@ describe('blog SEO and GEO corpus contract', () => {
     }
   });
 
-  it('keeps every comparison and audience guide metadata complete and unique', () => {
-    assert.ok(guides.length >= 22, `expected at least 22 guides, got ${guides.length}`);
+  it('keeps every audience guide metadata complete and unique', () => {
+    assert.ok(guides.length >= 11, `expected at least 11 audience guides, got ${guides.length}`);
     const guideTitles = new Set();
     const guideMetaTitles = new Set();
     const guideDescriptions = new Set();

@@ -1200,6 +1200,22 @@ The period is a calendar year by default. For economies that report government f
 
 Before the anchor the clock counts up to the figure. A country in surplus is the exception: its clock stays flat rather than ticking. After the anchor, the clock runs on the next period's projected deficit, because the closed period's deficit no longer describes current borrowing. That switch needs both the next period's deficit and its GDP; if either is missing, the clock keeps the closed period's rate. A direct official reading with its own record date, such as US Treasury debt to the penny, replaces both the figure and the anchor. See also: Reference Period, Content-Age Contract.
 
+## Physical Verification
+
+Cross-Modal Physical Verification evaluates whether World Monitor's live domain sensors (`orbital`, `thermal`, `maritime`, `aviation`, `outage`, `seismic`) and historical media fingerprints corroborate a physical-event claim within resolved spacetime. It reports sensor observability (`PHYSICAL_VERDICT_CAVEAT`), never a truth ruling. See `docs/methodology/physical-verification.mdx`.
+
+### VerdictTrace
+
+Deterministic audit record (`PhysicalVerdictTrace` in `proto/worldmonitor/news/v1/verify_claim_physical.proto` and `VerdictTrace` in `shared/physical-corroboration.ts`) emitted with every physical verification response. It captures the classified `claimCategory`, optional `resolvedSpacetime`, `locationAbstained` flag, deterministically ordered `sensorsQueried`, sorted `evidenceIds`, ordered `rulesEvaluated` (`rule:sensor_aggregation`, `rule:location_confidence_gate`, `rule:media_only_fallback`, `rule:recycled_media_override`), state-changing `overrides[]`, and `finalState` so policy changes can be replayed against frozen packets in `scripts/replay-physical-verdicts.mjs`.
+
+### Observed Quiet vs. Sensors Blind
+
+Per-sensor read outcomes distinguish `corroborated`, `quiet`, `blind`, and `unavailable` (`SENSOR_READ_STATES`). Under the fail-closed three-way Read Outcome invariant enforced in `shared/physical-corroboration.ts` and `scripts/replay-physical-verdicts.mjs`, `observed-quiet` is emitted only when location is pinned cleanly and every required primary modality in `PRIMARY_MODALITIES_BY_CATEGORY` observed unobstructed quiet within its retention window. Any obstructed pass (such as optical cloud cover `>= 40%`), disabled automation (`orbital_imagery_uninspected` per `#10708`), missing geographic footprint, sub-floor tremor (`M4.5+`), unmonitored airport or power-grid scope, future timestamp (`FUTURE_WINDOW_TOLERANCE_MS = 60 s`), live-tail lag beyond `LIVE_OBSERVATION_LAG_MS = 1 h`, stale cache, or timeout **prevents `observed-quiet`** (emitting `sensors-blind` or `unavailable` when no eligible sensor corroborates and no override applies), while an eligible sensor corroboration (such as a pinned `fire_industrial` claim with `thermal=corroborated` and cloud-obscured `orbital=blind` -> `sensor-corroborated`) or later overrides (`rule:location_confidence_gate`, `rule:recycled_media_override`) can still produce other verdicts.
+
+### Uploader-Disjoint Pinning
+
+Location-extraction confidence gating where training/reference splits and evaluation splits share zero uploaders or forwarding channels, preventing models from memorizing channel identity as location evidence. `DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` is calibrated against the synthetic fixture set in `tests/fixtures/physical-verify/uploader-holdout.json` (`18` reference fixture samples across `12` unseen-uploader evaluation fixture samples using `.example` hosts and patterned `dHash` values, not observed production claims); claims whose extracted coordinates fall below `0.75` or span candidates more than `150 km` apart abstain (`rule:location_confidence_gate`) into `media-only-unconfirmed` or `sensors-blind`.
+
 ## Flagged ambiguities
 
 - *"Pool"* had been used for both a labelled market category and the complete set of markets — these are distinct. A pool is always a labelled subset; the complete set has no pool and must be requested as an explicit union.

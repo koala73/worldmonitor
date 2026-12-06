@@ -27,27 +27,19 @@ export { SECTORS, COMMODITIES, MARKET_SYMBOLS, CRYPTO_MAP, STOCK_CATALOG, AUXILI
 // search) import directly from '@/config/ai-datacenters'; related-assets lazy-
 // loads it. (#4404)
 
-// Feeds configuration (shared functions, variant-specific data)
+// Feeds configuration (URL-free metadata functions & types).
+// Full URL-bearing maps (`FEEDS`, `CANONICAL_FEEDS`, `INTEL_SOURCES`) live in
+// `@/config/feeds` so importing this barrel does not eagerly pull ~155 kB of
+// RSS URL strings into the deferred App graph. Startup/UI code that only needs
+// names/categories/defaults should import from `@/config/feeds-meta`.
 export {
-  SOURCE_TIERS,
-  getSourceTier,
-  SOURCE_TYPES,
-  getSourceType,
-  getSourcePropagandaRisk,
-  getSourceTierBadgeTitle,
-  describePropagandaBadge,
-  hasDeclaredPropagandaRisk,
-  hasDeclaredSourceType,
-  hasReviewedPropagandaRisk,
-  hasReviewedSourceType,
   listConfiguredFeedNames,
-  getFeedProvenanceState,
-  UNREVIEWED_SOURCE_RISK,
+  digestEditionsFor,
   ALERT_KEYWORDS,
   ALERT_EXCLUSIONS,
   type SourceRiskProfile,
   type SourceType,
-} from './feeds';
+} from './feeds-meta';
 
 // Panel configuration - imported from panels.ts
 export {
@@ -80,18 +72,9 @@ export {
 // Only import what's needed for each variant
 // ============================================
 
-// Full variant (geopolitical) - only included in full builds
-// These are large data files that should be tree-shaken in tech builds
-export {
-  FEEDS,
-  INTEL_SOURCES,
-} from './feeds';
-
-// CANONICAL_FEEDS is the union of every variant's feed map — by design it
-// references all *_FEEDS consts, so unlike FEEDS it is NOT tree-shaken per
-// variant (~10KB gz). Required so a panel customized in from another variant
-// can resolve its feeds. See src/config/feed-resolution.ts.
-export { CANONICAL_FEEDS, digestEditionsFor } from './feeds';
+// Full/canonical URL-bearing feed maps are intentionally NOT re-exported on
+// this barrel (import from `@/config/feeds` when RSS URLs are required, or
+// `@/config/feeds-meta` for names/categories/defaults).
 
 // MILITARY_BASES moved to the lazy military-bases chunk (#4478) — import it
 // directly from '@/config/military-bases', not via this barrel, so the ~48KB

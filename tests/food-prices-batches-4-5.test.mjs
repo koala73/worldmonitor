@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as XLSX from '@e965/xlsx';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { test } from 'node:test';
 import { parseFews, FEWS_COUNTRIES } from '../scripts/lib/food-prices-adapters/fews.mjs';
 import { parseTaiwan } from '../scripts/lib/food-prices-adapters/twmoa.mjs';
@@ -264,6 +266,18 @@ test('Argentina decodes real legacy XLS, uses modal per-kg prices and omits conf
   const conflict = [...row]; conflict[12] = 9.5;
   assert.deepEqual(parseMercado([header, row, conflict, other]).map(row => row.item), ['TOMATE · NEGRA · BO 20 kg · 1A']);
   assert.equal(parseMercado([header, row])[0].price, 9);
+});
+
+test('Argentina parses each archive in a heap-capped child', () => {
+  // SheetJS reads a .xls entry by its content, and sheetRows does not stop it building
+  // a cell for every cell a <hyperlink ref> spans: this 6 KB entry asks for about 270 MB.
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ESP']]), 'S');
+  const files = unzipSync(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
+  const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+  const bomb = zipSync({ ...files, 'xl/worksheets/sheet1.xml': strToU8(sheet.replace('</worksheet>', '<hyperlinks><hyperlink ref="A1:Z60000" location="A1"/></hyperlinks></worksheet>')) });
+  assert.ok(readMercadoArchive(file('mcba-fruit.zip'), { maxHeapMb: 64 }).length);
+  assert.throws(() => readMercadoArchive(zipSync({ 'MO041126.xls': bomb }), { maxHeapMb: 64 }), /document parse exceeded 64 MB of heap/);
 });
 
 test('Argentina falls back to the previous archive when current-month archives are unpublished', async () => {

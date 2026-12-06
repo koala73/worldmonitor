@@ -1538,7 +1538,8 @@
         "storageFacilities": "Vituo vya Hifadhi",
         "fuelShortages": "Upungufu wa Mafuta",
         "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa",
-        "hormuzBypass": "Njia Mbadala ya Hormuz STS"
+        "hormuzBypass": "Njia Mbadala ya Hormuz STS",
+        "aiLabs": "Maabara za Utafiti wa AI"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",
@@ -1736,7 +1737,8 @@
           "canadaAlerts": "Tahadhari za usalama wa umma za majimbo kutoka Alberta Emergency Alert, B.C. Evacuation Orders and Alerts na SaskAlert.",
           "notamAirspace": "Vikwazo vya kuruka kwa muda na anga yenye vikwazo, hatari na iliyokatazwa kutoka kwa NOTAMs za FAA, inayotumika sasa au kuanza ndani ya saa 24",
           "no2Activity": "Mwelekeo wa shughuli za NO2 kutoka Sentinel-5P kwa nchi 167 na makundi 32 ya viwanda: dirisha la hivi karibuni la siku 56 ikilinganishwa na tarehe zile zile za miaka iliyopita, baada ya ukanda usiohesabiwa wa 10%. Ina data iliyorekebishwa ya Copernicus Sentinel.",
-          "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa."
+          "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa.",
+          "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida"
         },
         "notes": {
           "timeAffects": "Athari: Matetemeko ya Ardhi, Hali ya Hewa, Maandamano, Kukatika"
@@ -2567,6 +2569,7 @@
       "infoTooltip": "<strong>Real Big Mac Index</strong> The Economist's Big Mac Index hupima usawa wa uwezo wa kununua kwa kulinganisha bei za baga za McDonald katika nchi zote. Inasasishwa data mpya inapochapishwa (robo mwaka/kila mwaka)."
     },
     "fuelPrices": {
+      "unit": "US$/lita",
       "infoTooltip": "<strong>Fuel Prices</strong> Bei za pump ya rejareja kwa petroli na gesi kote nchi 30+, zilizosawazishwa kuwa USD/lita kwa kulinganisha. Bei zinakuja kutoka programu za data zilizofunguliwa za serikali na kusasishwa kila wiki. Nchi nyingi za bei nafuu zaidi na ghali zaidi zimeangaziwa. Mabadiliko ya juma kwa juma yanaonyeshwa wakati data ya juma iliyopita inapatikana.",
       "countries": "nchi",
       "observedStale": "{{date}}, umri wa siku {{days}}",
@@ -2910,7 +2913,7 @@
       "tagline": "pamoja na WM Analyst, sheria za arifa na MCP kwa Claude",
       "cta": "Jiunge na Pro →",
       "dismiss": "Ondoa",
-      "promoBadge": "Ijumaa Nyeusi",
+      "promoBadge": "Ijumaa Nyeusi imeongezwa",
       "promoHeadline": "{{savings}}% punguzo kwenye Pro kwa mwaka wako wa kwanza",
       "promoTagline": "{{perMonth}} kwa mwezi badala ya {{monthly}}, kulipwa kila mwaka. Futa wakati wowote. Inaishia {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% punguzo kwenye Pro Yearly kwa mwaka wako wa kwanza",
@@ -4683,6 +4686,20 @@
       "high": "Shughuli ya Juu",
       "elevated": "Shughuli ya Kuinuka",
       "recent": "Kutaja Hivi Karibuni"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORETI",
+        "academic": "ELIMU",
+        "government": "SERIKALI",
+        "nonprofit": "SHIRIKA LISILO LA FAIDA",
+        "industry": "SEKTA YA VIWANDA",
+        "researchInstitute": "TAASISI YA UTAFITI"
+      },
+      "founded": "KUANZISHWA",
+      "parent": "TAASISI MAMA",
+      "focusAreas": "MAENEO YA MTAZAMO",
+      "labsCount": "MAABARA {{count}}"
     }
   },
   "signals": {
@@ -4938,7 +4955,9 @@
         "lapsed": "Mpango wa Pro wa akaunti sio kamili.",
         "unavailable": "Haiwezi kufikia World Monitor ili kugundua funguo hii. Jaribu tena baadaye."
       }
-    }
+    },
+    "productAnalytics": "Uchambuzi wa bidhaa",
+    "productAnalyticsDesc": "Rekodi mwonekano wa ukurasa na matumizi ya vipengele ili tuone kile kinachofanya kazi. Wakati umeingia, matukio hubeba kitambulisho cha akaunti yako na mpango. Zima hii kusimamisha uchambuzi wa bidhaa; akaunti inayoingia husanya chaguo hili kila kila kifaa."
   },
   "premium": {
     "pro": "PRO",
@@ -5636,7 +5655,8 @@
       "agoHours": "saa {{count}} zilizopita",
       "agoDays": "siku {{count}} zilizopita",
       "clear": "Safi",
-      "clouded": "Mawingu {{pct}}%",
+      "cloudAtPoint": "Mawingu kwenye nukta",
+      "sceneCloud": "Mawingu {{pct}}% kwenye taswira",
       "tabImage": "Taswira",
       "tabChange": "Ulinganisho",
       "metaAcquired": "Ilipigwa",
@@ -5780,7 +5800,7 @@
       "change": "Badilisha mahali",
       "showUtc": "UTC",
       "showLocal": "Saa ya ndani",
-      "alert": "Tahadhari kabla ya kila kupita kwa satelaiti ya data wazi juu ya nukta, na kwa kila picha mpya isiyo na mawingu.",
+      "alert": "Tahadhari kuhusu madirisha ya upigaji picha na mabadiliko yaliyothibitishwa.",
       "alertCta": "Weka tahadhari · Pro",
       "height": {
         "collapsed": "Paneli imekunjwa. Panua hadi nusu ya urefu",
@@ -5868,7 +5888,7 @@
       "clouded": "Mawingu kwenye nukta · {{pct}}%",
       "cloudShadow": "Kivuli kwenye nukta",
       "spotNotChecked": "Mawingu kwenye nukta hayajulikani",
-      "sceneCloud": "Taswira {{pct}}% mawingu · nukta haijulikani",
+      "sceneCloud": "Mawingu {{pct}}% kwenye taswira · nukta haijulikani",
       "radar": "Rada · haiathiriwi na mawingu"
     },
     "tile": {
@@ -6151,6 +6171,13 @@
         "accountChangedTitle": "Akaunti imebadilika",
         "accountChangedBody": "Ulibadilisha akaunti baada ya makadirio haya. Anza mabadiliko upya kutoka kwenye akaunti unayotaka kuihamishia Pro Yearly.",
         "unavailable": "Hatukuweza kukokotoa bei ya mabadiliko kwa sasa. Jaribu tena baada ya dakika chache, au tuma barua pepe kwa support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Data yako",
+        "desc": "Pakua nakala ya JSON ya data ambayo akaunti hii huhifadhi: wasifu, mapendeleo, onyo, funguo (bila siri), rekodi za upagaji na historia ya barua pepe.",
+        "button": "Pakua data yangu",
+        "preparing": "Kuandaa kupakua…",
+        "failed": "Kupakua kulifeli. Jaribu tena, au andika kwa msaada kutoka kwa barua pepe ya akaunti yako."
       }
     },
     "keywords": {

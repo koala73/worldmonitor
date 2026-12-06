@@ -338,11 +338,11 @@ describe('webmcp.ts: current API contract', () => {
 
   it('switches monitors through the visible header variant path', () => {
     const eventHandlersSrc = readFileSync(resolve(ROOT, 'src/app/event-handlers.ts'), 'utf-8');
-    const appSrc = readFileSync(resolve(ROOT, 'src/App.ts'), 'utf-8');
+    const appBindingsSrc = readFileSync(resolve(ROOT, 'src/app/webmcp-app-bindings.ts'), 'utf-8');
     assert.match(eventHandlersSrc, /public async navigateToVisibleVariant\(/);
     assert.match(eventHandlersSrc, /\.variant-option\[data-variant="\$\{variant\}"\]/);
-    assert.match(appSrc, /navigateToVisibleVariant\(variant\)/);
-    assert.match(appSrc, /waitForDashboardReady\(false,/);
+    assert.match(appBindingsSrc, /navigateToVisibleVariant\(variant\)/);
+    assert.match(appBindingsSrc, /waitForDashboardReady\(false,/);
   });
 
   it('classifies structured denials by exact reason codes', () => {
@@ -2969,6 +2969,17 @@ describe('webmcp App.ts binding invariants', () => {
     true,
     ts.ScriptKind.TS,
   );
+  const appBindingsSrc = readFileSync(
+    resolve(ROOT, 'src/app/webmcp-app-bindings.ts'),
+    'utf-8',
+  );
+  const appBindingsFile = ts.createSourceFile(
+    'src/app/webmcp-app-bindings.ts',
+    appBindingsSrc,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
   const dashboardActionBindingSrc = readFileSync(
     resolve(ROOT, 'src/app/dashboard-action-binding.ts'),
     'utf-8',
@@ -3047,6 +3058,32 @@ describe('webmcp App.ts binding invariants', () => {
     'App.getWebMcpBindings return',
   ).expression;
   assert.ok(ts.isObjectLiteralExpression(bindings), 'App.getWebMcpBindings must return the binding object');
+
+  const createBindingsFn = findNode(
+    appBindingsFile,
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'createWebMcpAppBindings',
+    'createWebMcpAppBindings function',
+  );
+  const lazyBindings = findNode(
+    createBindingsFn,
+    (node) => ts.isReturnStatement(node) && node.parent === createBindingsFn.body,
+    'createWebMcpAppBindings return',
+  ).expression;
+  assert.ok(
+    ts.isObjectLiteralExpression(lazyBindings),
+    'createWebMcpAppBindings must return the binding object',
+  );
+
+  const ensureBindingsMethod = appMember('ensureWebMcpAppBindings');
+  const hostArg = callByExpression(
+    ensureBindingsMethod,
+    appFile,
+    'createWebMcpAppBindings',
+  ).arguments[0];
+  assert.ok(
+    ts.isObjectLiteralExpression(hostArg),
+    'App.ensureWebMcpAppBindings must pass the host object to createWebMcpAppBindings',
+  );
 
   function objectPropertyInitializer(object, sourceFile, name) {
     assert.ok(ts.isObjectLiteralExpression(object), `${name} owner must be an object literal`);
@@ -3145,68 +3182,76 @@ describe('webmcp App.ts binding invariants', () => {
   });
 
   it('wires entitlement-aware actions and post-settlement URL synchronization', () => {
-    const applyDashboardAction = objectPropertyInitializer(bindings, appFile, 'applyDashboardAction');
+    const applyDashboardActionProxy = objectPropertyInitializer(bindings, appFile, 'applyDashboardAction');
+    callByExpression(applyDashboardActionProxy, appFile, 'this.ensureWebMcpAppBindings');
+
+    const applyDashboardAction = objectPropertyInitializer(lazyBindings, appBindingsFile, 'applyDashboardAction');
     const bindingCall = callByExpression(
       applyDashboardAction,
-      appFile,
+      appBindingsFile,
       'runDashboardActionBinding',
     );
     const options = bindingCall.arguments[2];
     assert.ok(ts.isObjectLiteralExpression(options));
 
-    const waitForUiReady = objectPropertyInitializer(options, appFile, 'waitForUiReady');
+    const waitForUiReady = objectPropertyInitializer(options, appBindingsFile, 'waitForUiReady');
     assertCallArguments(
-      callByExpression(waitForUiReady, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(waitForUiReady, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['false', 'execution?.signal'],
     );
-    const waitForMapReady = objectPropertyInitializer(options, appFile, 'waitForMapReady');
+    const waitForMapReady = objectPropertyInitializer(options, appBindingsFile, 'waitForMapReady');
     assertCallArguments(
-      callByExpression(waitForMapReady, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(waitForMapReady, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
 
-    const applierOptions = objectPropertyInitializer(options, appFile, 'applierOptions');
-    const isPanelAllowed = objectPropertyInitializer(applierOptions, appFile, 'isPanelAllowed');
-    const entitlementCall = callByExpression(isPanelAllowed, appFile, 'isPanelEntitled');
-    assert.equal(entitlementCall.arguments[0]?.getText(appFile), 'panelId');
-    assert.equal(entitlementCall.arguments[1]?.getText(appFile), 'config');
+    const applierOptions = objectPropertyInitializer(options, appBindingsFile, 'applierOptions');
+    const isPanelAllowed = objectPropertyInitializer(applierOptions, appBindingsFile, 'isPanelAllowed');
+    const entitlementCall = callByExpression(isPanelAllowed, appBindingsFile, 'isPanelEntitled');
+    assert.equal(entitlementCall.arguments[0]?.getText(appBindingsFile), 'panelId');
+    assert.equal(entitlementCall.arguments[1]?.getText(appBindingsFile), 'config');
     const premiumAccessCall = entitlementCall.arguments[2];
     assert.ok(ts.isCallExpression(premiumAccessCall));
-    assert.equal(premiumAccessCall.expression.getText(appFile), 'hasPremiumAccess');
+    assert.equal(premiumAccessCall.expression.getText(appBindingsFile), 'hasPremiumAccess');
     const authStateCall = premiumAccessCall.arguments[0];
     assert.ok(ts.isCallExpression(authStateCall));
-    assert.equal(authStateCall.expression.getText(appFile), 'getAuthState');
+    assert.equal(authStateCall.expression.getText(appBindingsFile), 'getAuthState');
 
-    const listMapLayerCatalog = objectPropertyInitializer(bindings, appFile, 'listMapLayerCatalog');
+    const listMapLayerCatalog = objectPropertyInitializer(lazyBindings, appBindingsFile, 'listMapLayerCatalog');
     assertCallArguments(
-      callByExpression(listMapLayerCatalog, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(listMapLayerCatalog, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
     const catalogSnapshotCall = callByExpression(
       listMapLayerCatalog,
-      appFile,
+      appBindingsFile,
       'getWebMcpMapLayerCatalogSnapshot',
       'map-layer catalog snapshot',
     );
     assert.equal(
-      catalogSnapshotCall.arguments[4]?.getText(appFile),
-      'this.getMapLayerRuntimeAvailability()',
+      catalogSnapshotCall.arguments[4]?.getText(appBindingsFile),
+      'host.getMapLayerRuntimeAvailability()',
     );
     assert.equal(
-      objectPropertyInitializer(applierOptions, appFile, 'getMapLayerRuntimeAvailability')
-        .getText(appFile),
-      'this.getMapLayerRuntimeAvailability',
+      objectPropertyInitializer(applierOptions, appBindingsFile, 'getMapLayerRuntimeAvailability')
+        .getText(appBindingsFile),
+      'host.getMapLayerRuntimeAvailability',
       'catalog and setter must share the App runtime-availability source',
     );
+    assert.equal(
+      objectPropertyInitializer(hostArg, appFile, 'getMapLayerRuntimeAvailability').getText(appFile),
+      'this.getMapLayerRuntimeAvailability',
+      'App host must forward its runtime-availability source',
+    );
 
-    const syncUrlStateNow = objectPropertyInitializer(options, appFile, 'syncUrlStateNow');
+    const syncUrlStateNow = objectPropertyInitializer(options, appBindingsFile, 'syncUrlStateNow');
     callByExpression(
       syncUrlStateNow,
-      appFile,
-      'this.eventHandlers.syncUrlStateNow',
+      appBindingsFile,
+      'host.eventHandlers.syncUrlStateNow',
       'App URL synchronization callback',
     );
 
@@ -3275,78 +3320,79 @@ describe('webmcp App.ts binding invariants', () => {
   });
 
   it('hydrates the physical comparison before selecting its panel tab', () => {
-    const selectPanelTab = objectPropertyInitializer(bindings, appFile, 'selectPanelTab');
-    const selectCall = callByExpression(selectPanelTab, appFile, 'selectWebMcpPanelTab');
+    const selectPanelTab = objectPropertyInitializer(lazyBindings, appBindingsFile, 'selectPanelTab');
+    const selectCall = callByExpression(selectPanelTab, appBindingsFile, 'selectWebMcpPanelTab');
     const options = selectCall.arguments[3];
     assert.ok(ts.isObjectLiteralExpression(options));
 
-    const prepareTab = objectPropertyInitializer(options, appFile, 'prepareTab');
+    const prepareTab = objectPropertyInitializer(options, appBindingsFile, 'prepareTab');
     const loadCall = callByExpression(
       prepareTab,
-      appFile,
-      'this.dataLoader.loadPhysicalPremiumComparison',
+      appBindingsFile,
+      'host.dataLoader.loadPhysicalPremiumComparison',
     );
-    assertCallArguments(loadCall, appFile, ['signal']);
-    assert.match(prepareTab.getText(appFile), /selectedTab === 'physical'/);
+    assertCallArguments(loadCall, appBindingsFile, ['signal']);
+    assert.match(prepareTab.getText(appBindingsFile), /selectedTab === 'physical'/);
   });
 
   it('keeps search readiness lazy and refuses fabricated opener keys without loading search', () => {
-    const searchDashboard = objectPropertyInitializer(bindings, appFile, 'searchDashboard');
+    const searchDashboard = objectPropertyInitializer(lazyBindings, appBindingsFile, 'searchDashboard');
     const searchReady = callByExpression(
       searchDashboard,
-      appFile,
-      'this.waitForDashboardReady',
+      appBindingsFile,
+      'host.waitForDashboardReady',
       'search dashboard readiness',
     );
-    assertCallArguments(searchReady, appFile, ['false', 'execution?.signal']);
-    const ensureSearch = callByExpression(searchDashboard, appFile, 'this.ensureSearchManager');
-    const executeSearch = callByExpression(searchDashboard, appFile, 'manager.searchDashboard');
-    assert.ok(searchReady.getStart(appFile) < ensureSearch.getStart(appFile));
-    assert.ok(ensureSearch.getStart(appFile) < executeSearch.getStart(appFile));
+    assertCallArguments(searchReady, appBindingsFile, ['false', 'execution?.signal']);
+    const ensureSearch = callByExpression(searchDashboard, appBindingsFile, 'host.ensureSearchManager');
+    const executeSearch = callByExpression(searchDashboard, appBindingsFile, 'manager.searchDashboard');
+    assert.ok(searchReady.getStart(appBindingsFile) < ensureSearch.getStart(appBindingsFile));
+    assert.ok(ensureSearch.getStart(appBindingsFile) < executeSearch.getStart(appBindingsFile));
     const destroyedErrors = findNodes(
       searchDashboard,
       (node) => (
         ts.isNewExpression(node)
-        && node.expression.getText(appFile) === 'DashboardBindingError'
-        && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+        && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+        && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
       ),
     );
     assert.ok(destroyedErrors.length >= 2, 'search must re-check destruction across its lazy import');
 
-    const openSearchResult = objectPropertyInitializer(bindings, appFile, 'openSearchResult');
+    const openSearchResult = objectPropertyInitializer(lazyBindings, appBindingsFile, 'openSearchResult');
     assert.equal(
       findNodes(openSearchResult, (node) => (
         ts.isCallExpression(node)
-        && node.expression.getText(appFile) === 'this.ensureSearchManager'
+        && node.expression.getText(appBindingsFile) === 'host.ensureSearchManager'
       )).length,
       0,
       'opening an opaque result key must not initialize the lazy search manager',
     );
-    findNode(
-      openSearchResult,
-      (node) => ts.isPropertyAccessExpression(node) && node.getText(appFile) === 'this.searchManager',
-      'existing search manager capability check',
+    callByExpression(openSearchResult, appBindingsFile, 'host.getSearchManager', 'existing search manager capability check');
+    assert.match(
+      objectPropertyInitializer(hostArg, appFile, 'getSearchManager').getText(appFile),
+      /this\.searchManager/,
+      'App host getSearchManager must read this.searchManager without initializing it',
     );
     findNode(
       openSearchResult,
       (node) => ts.isStringLiteral(node) && node.text === 'invalid_or_expired_key',
       'invalid or expired result-key denial',
     );
-    const openReady = callByExpression(openSearchResult, appFile, 'this.waitForUiReady');
-    assertCallArguments(openReady, appFile, ['execution?.signal']);
-    const openResult = callByExpression(openSearchResult, appFile, 'manager.openSearchResult');
-    assert.ok(openReady.getStart(appFile) < openResult.getStart(appFile));
+    const openReady = callByExpression(openSearchResult, appBindingsFile, 'host.waitForUiReady');
+    assertCallArguments(openReady, appBindingsFile, ['execution?.signal']);
+    const openResult = callByExpression(openSearchResult, appBindingsFile, 'manager.openSearchResult');
+    assert.ok(openReady.getStart(appBindingsFile) < openResult.getStart(appBindingsFile));
     assert.ok(openResult.arguments[1], 'open_search_result must receive a renderer readiness callback');
     assertCallArguments(
-      callByExpression(openResult.arguments[1], appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(openResult.arguments[1], appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
   });
 
   it('reads access context and opens sign-in without waiting for map or UI ready', () => {
     const accessImport = findNode(
-      appFile,
+      appBindingsFile,
       (node) => (
         ts.isImportDeclaration(node)
         && ts.isStringLiteral(node.moduleSpecifier)
@@ -3359,50 +3405,50 @@ describe('webmcp App.ts binding invariants', () => {
     assert.ok(importedNames.includes('getWebMcpAccessContext'));
     assert.ok(importedNames.includes('openWebMcpSignIn'));
 
-    const getAccessContext = objectPropertyInitializer(bindings, appFile, 'getAccessContext');
-    const openSignIn = objectPropertyInitializer(bindings, appFile, 'openSignIn');
+    const getAccessContext = objectPropertyInitializer(lazyBindings, appBindingsFile, 'getAccessContext');
+    const openSignIn = objectPropertyInitializer(lazyBindings, appBindingsFile, 'openSignIn');
     for (const [name, initializer] of [
       ['getAccessContext', getAccessContext],
       ['openSignIn', openSignIn],
     ]) {
-      const text = initializer.getText(appFile);
+      const text = initializer.getText(appBindingsFile);
       assert.equal(text.includes('waitForUiReady'), false, `${name} must not wait for UI ready`);
       assert.equal(text.includes('waitForDashboardReady'), false, `${name} must not wait for the map`);
     }
-    callByExpression(getAccessContext, appFile, 'getWebMcpAccessContext');
+    callByExpression(getAccessContext, appBindingsFile, 'getWebMcpAccessContext');
     assert.match(
-      getAccessContext.getText(appFile),
-      /freeTierFallbackActive:\s*this\.freeTierGate\.authSettleDeadlineExceeded/,
+      getAccessContext.getText(appBindingsFile),
+      /freeTierFallbackActive:\s*host\.freeTierGate\.authSettleDeadlineExceeded/,
     );
     assertCallArguments(
-      callByExpression(openSignIn, appFile, 'openWebMcpSignIn'),
-      appFile,
+      callByExpression(openSignIn, appBindingsFile, 'openWebMcpSignIn'),
+      appBindingsFile,
       ['execution?.signal'],
     );
   });
 
   it('enables catalog panels through settings after UI readiness and waits until live', () => {
-    const setPanelEnabled = objectPropertyInitializer(bindings, appFile, 'setPanelEnabled');
+    const setPanelEnabled = objectPropertyInitializer(lazyBindings, appBindingsFile, 'setPanelEnabled');
     const ready = callByExpression(
       setPanelEnabled,
-      appFile,
-      'this.waitForDashboardReady',
+      appBindingsFile,
+      'host.waitForDashboardReady',
       'set_panel_enabled readiness',
     );
-    assertCallArguments(ready, appFile, ['false', 'execution?.signal']);
+    assertCallArguments(ready, appBindingsFile, ['false', 'execution?.signal']);
     const apply = callByExpression(
       setPanelEnabled,
-      appFile,
-      'this.eventHandlers.setPanelEnabledById',
+      appBindingsFile,
+      'host.eventHandlers.setPanelEnabledById',
     );
-    assertCallArguments(apply, appFile, ['panelId', 'enabled']);
-    assert.ok(ready.getStart(appFile) < apply.getStart(appFile));
+    assertCallArguments(apply, appBindingsFile, ['panelId', 'enabled']);
+    assert.ok(ready.getStart(appBindingsFile) < apply.getStart(appBindingsFile));
     findNode(
       setPanelEnabled,
       (node) => (
         ts.isNewExpression(node)
-        && node.expression.getText(appFile) === 'DashboardBindingError'
-        && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+        && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+        && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
       ),
       'set_panel_enabled app_destroyed guard',
     );
@@ -3410,36 +3456,41 @@ describe('webmcp App.ts binding invariants', () => {
       setPanelEnabled,
       (node) => (
         ts.isBinaryExpression(node)
-        && node.getText(appFile) === "panelId !== 'map'"
+        && node.getText(appBindingsFile) === "panelId !== 'map'"
       ),
       'skip wait-until-live for the map panel',
     );
-    const waitLive = callByExpression(setPanelEnabled, appFile, 'waitUntilPanelLive');
-    assert.ok(apply.getStart(appFile) < waitLive.getStart(appFile));
+    const waitLive = callByExpression(setPanelEnabled, appBindingsFile, 'waitUntilPanelLive');
+    assert.ok(apply.getStart(appBindingsFile) < waitLive.getStart(appBindingsFile));
     assert.equal(waitLive.arguments.length, 1);
     const waitOptions = waitLive.arguments[0];
     assert.ok(ts.isObjectLiteralExpression(waitOptions), 'waitUntilPanelLive takes one options object');
     assert.deepEqual(
-      waitOptions.properties.map((property) => property.name?.getText(appFile)),
+      waitOptions.properties.map((property) => property.name?.getText(appBindingsFile)),
       ['isLive', 'signal'],
       'post-persist wait takes the App lifecycle signal, not the caller signal',
     );
     const waitSignal = waitOptions.properties.find((property) => (
-      property.name?.getText(appFile) === 'signal'
+      property.name?.getText(appBindingsFile) === 'signal'
     ));
     assert.ok(ts.isPropertyAssignment(waitSignal));
     assert.equal(
-      waitSignal.initializer.getText(appFile),
-      'this.lifecycleController.signal',
+      waitSignal.initializer.getText(appBindingsFile),
+      'host.lifecycleSignal',
       'post-persist wait must cancel with App.destroy, not the invocation signal',
+    );
+    assert.equal(
+      objectPropertyInitializer(hostArg, appFile, 'lifecycleSignal').getText(appFile),
+      'this.lifecycleController.signal',
+      'App host must pass this.lifecycleController.signal for post-persist waits',
     );
     assert.equal(
       findNodes(
         setPanelEnabled,
         (node) => (
           ts.isNewExpression(node)
-          && node.expression.getText(appFile) === 'DashboardBindingError'
-          && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+          && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+          && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
         ),
       ).length,
       2,
@@ -3447,15 +3498,15 @@ describe('webmcp App.ts binding invariants', () => {
     );
     const abortGuards = findNodes(
       setPanelEnabled,
-      (node) => ts.isCallExpression(node) && node.expression.getText(appFile) === 'throwIfWebMcpAborted',
+      (node) => ts.isCallExpression(node) && node.expression.getText(appBindingsFile) === 'throwIfWebMcpAborted',
     );
     assert.equal(abortGuards.length, 1, 'cancellation is gated before persist, not after');
-    assert.ok(abortGuards[0].getStart(appFile) < apply.getStart(appFile));
+    assert.ok(abortGuards[0].getStart(appBindingsFile) < apply.getStart(appBindingsFile));
     findNode(
       setPanelEnabled,
       (node) => (
         ts.isPropertyAccessExpression(node)
-        && node.getText(appFile) === 'result.effectiveEnabled'
+        && node.getText(appBindingsFile) === 'result.effectiveEnabled'
       ),
       'wait-until-live only after a successful enable',
     );
@@ -3463,7 +3514,7 @@ describe('webmcp App.ts binding invariants', () => {
       setPanelEnabled,
       (node) => (
         ts.isCallExpression(node)
-        && node.expression.getText(appFile) === 'isCatalogPanelLive'
+        && node.expression.getText(appBindingsFile) === 'isCatalogPanelLive'
       ),
       'live check uses catalog panel presence',
     );
@@ -3569,9 +3620,12 @@ describe('webmcp App.ts binding invariants', () => {
     assert.ok(abortTools.getStart(appFile) < clearController.getStart(appFile));
   });
 
-  it('keeps the heavy dashboard applier out of the eager App bundle', () => {
+  it('keeps the heavy dashboard applier and WebMCP bindings out of the eager App bundle', () => {
     const dashboardSrc = readFileSync(resolve(ROOT, 'src/app/webmcp-dashboard.ts'), 'utf-8');
     assert.doesNotMatch(appSrc, /from '@\/app\/agent-bus-applier'/);
+    assert.doesNotMatch(appSrc, /from '@\/app\/webmcp-dashboard'/);
+    assert.doesNotMatch(appSrc, /from '@\/app\/webmcp-access'/);
+    assert.match(appSrc, /import\('@\/app\/webmcp-app-bindings'\)/);
     assert.match(dashboardSrc, /await import\('\.\/agent-bus-applier'\)/);
   });
 });

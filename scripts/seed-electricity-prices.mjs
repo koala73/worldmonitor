@@ -229,7 +229,10 @@ async function fetchAllEntsoE(token, today, yesterday) {
     );
     results.push(...batchResults);
     if (i + BATCH < ENTSO_E_REGIONS.length) {
-      await new Promise((res) => setTimeout(res, 300));
+      const batchDelayMs = process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0' ? 0 : 300;
+      if (batchDelayMs > 0) {
+        await new Promise((res) => setTimeout(res, batchDelayMs));
+      }
     }
   }
 

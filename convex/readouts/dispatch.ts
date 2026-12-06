@@ -19,11 +19,13 @@ import {
   type DigestFinalItem,
   type DigestNeedsYouItem,
   type DigestRenderedData,
+  READOUT_DIGEST_SCHEDULE,
   type ReadoutSpecDefinition,
   type SpecEvaluation,
   type StoredEmailPayload,
   addUtcDays,
   alertExperimentId,
+  buildSpecSchedule,
   isOnOrAfterWeekdayInIsoWeek,
   isoWeekKey,
   nextWeekdayDate,
@@ -769,12 +771,15 @@ export async function runDailyReadoutDispatch(
         const alertScope = outcome.spec.cadence.kind === "weekly" ? ev.period : dateStr;
         for (const trigger of ev.immediateAlerts) {
           const alertExpId = alertExperimentId(outcome.spec.id);
-          const alertPeriod = `${alertScope}/${trigger.eventKey}`;
+          const eventScoped = trigger.dedupeScope === "event";
+          const alertPeriod = eventScoped ? trigger.eventKey : `${alertScope}/${trigger.eventKey}`;
+          const alertIdempotencyKey = `alert/${outcome.spec.id}/${alertPeriod}`;
           const renderedAlert = renderImmediateAlertEmail({
             specTitle: outcome.spec.title,
             linkedIssue: outcome.spec.linkedIssue,
             date: dateStr,
             generatedAt: now,
+            schedule: buildSpecSchedule(outcome.spec),
             trigger,
           });
           const claim = (await ctx.runMutation(internal.readouts.ledger.claimSendPayload, {
@@ -788,6 +793,9 @@ export async function runDailyReadoutDispatch(
               html: renderedAlert.html,
               text: renderedAlert.text,
             },
+            ...(eventScoped
+              ? { legacyEventKeySuffix: `/${trigger.eventKey}`, reclaimAbandoned: true }
+              : {}),
           })) as { outcome: string; payload?: StoredEmailPayload };
 
           if ((claim.outcome === "claimed" || claim.outcome === "reused") && claim.payload) {
@@ -810,7 +818,7 @@ export async function runDailyReadoutDispatch(
                 html: claim.payload.html,
                 text: claim.payload.text,
                 purpose: "transactional",
-                idempotencyKey: `alert/${outcome.spec.id}/${alertScope}/${trigger.eventKey}`,
+                idempotencyKey: alertIdempotencyKey,
               });
               if (res.sent) {
                 immediateAlertsSent++;
@@ -880,6 +888,7 @@ export async function runDailyReadoutDispatch(
         title: spec.title,
         linkedIssue: spec.linkedIssue,
         cadence: spec.cadence.kind,
+        schedule: buildSpecSchedule(spec),
         verdict: "AWAITING",
         phase: "running",
         primaryLabel: spec.primaryMetric.label,
@@ -972,11 +981,13 @@ export async function runDailyReadoutDispatch(
       });
     }
 
+    const specSchedule = buildSpecSchedule(spec);
     activeRows.push({
       experimentId: spec.id,
       title: spec.title,
       linkedIssue: spec.linkedIssue,
       cadence: spec.cadence.kind,
+      schedule: specSchedule,
       verdict: ev.verdict,
       phase: ev.phase,
       primaryLabel: ev.primaryLabel,
@@ -996,6 +1007,7 @@ export async function runDailyReadoutDispatch(
       period: ev.period,
       verdict: ev.verdict,
       phase: ev.phase,
+      schedule: specSchedule,
       slots: ev.detailSlots,
     });
   }
@@ -1007,6 +1019,7 @@ export async function runDailyReadoutDispatch(
   const renderedData: DigestRenderedData = {
     date: dateStr,
     generatedAt: now,
+    digestSchedule: READOUT_DIGEST_SCHEDULE.summary,
     subject,
     counts,
     needsYou,

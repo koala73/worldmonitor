@@ -23,8 +23,11 @@ export const IDU_ACTIVATION_KEY = 'seed-activated:displacement:idmc-idu';
 const HDX_SEARCH_URL = 'https://data.humdata.org/api/3/action/package_search';
 const HDX_ORGANIZATION = 'international-displacement-monitoring-centre-idmc';
 // HDX's bot rules challenge browser agents, block agents naming WorldMonitor, and
-// serve file downloads only to agents carrying a known HTTP-client token.
-const HDX_USER_AGENT = 'IDU-Displacement-Seeder/1.0 (compatible; python-requests/2.32.3)';
+// serve file downloads only to agents carrying a known HTTP-client token. Since
+// about 2026-11-25 they also challenge a client token wrapped in a product name
+// ("IDU-Displacement-Seeder/1.0 (compatible; python-requests/2.32.3)"), so the
+// agent is the bare token.
+const HDX_USER_AGENT = 'python-requests/2.32.3';
 const DATASET_NAME = /^([a-z]{3})-idmc-idu-events$/;
 const SEARCH_ROWS = 1000;
 const CACHE_TTL_SECONDS = 3 * 24 * 60 * 60;

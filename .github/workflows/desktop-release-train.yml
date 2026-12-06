@@ -154,21 +154,32 @@ jobs:
           echo "Created release tag $TAG at $RELEASE_SHA."
 
       - name: Dispatch desktop build
-        # Existing tags can contain an older dispatch schema. The current
-        # workflow checks out TAG explicitly for validation, builds and notes.
+        # Dispatch on the tag, so the build runs the tag's own build-desktop.yml
+        # against the tag's own tree. A dispatch on main ran main's workflow
+        # against an older tag, and the nightly retry of an unpublished tag
+        # broke as soon as main's workflow read a file the tag predates
+        # (#11760 added scripts/bundled-node-version; v2.11.9 failed every
+        # rebuild). A workflow fix that lands after the tag therefore ships
+        # with the next version bump, the same as a code fix.
+        #
+        # Tags cut before the release_tag input existed reject the dispatch
+        # with HTTP 422. That fails here, loudly, rather than building them
+        # with a workflow they were never tested against.
         if: steps.release.outputs.action == 'release' && steps.active.outputs.running == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-          WORKFLOW_REF: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
-          gh workflow run build-desktop.yml \
+          if ! gh workflow run build-desktop.yml \
             --repo "$GITHUB_REPOSITORY" \
-            --ref "$WORKFLOW_REF" \
+            --ref "$TAG" \
             -f draft=false \
-            -f release_tag="$TAG"
+            -f release_tag="$TAG"; then
+            echo "::error::Could not dispatch build-desktop.yml on $TAG. If its workflow predates the release_tag input, bump the version so the train cuts a new tag."
+            exit 1
+          fi
           echo "::notice::Dispatched Build Desktop App for $TAG."
 
       - name: Report no pending release

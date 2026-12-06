@@ -186,6 +186,16 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
         { value: 'persisted' },
         'hydrate must still restore the stale persisted entry into the in-memory cache',
       );
+      assert.equal(
+        breaker.getCacheTimestamp(),
+        updatedAt,
+        'getCacheTimestamp must expose the persisted entry updatedAt timestamp',
+      );
+      assert.equal(
+        breaker.getCacheTimestamp('missing-key'),
+        null,
+        'getCacheTimestamp must return null for unpopulated keys',
+      );
     } finally {
       clearAllCircuitBreakers();
     }

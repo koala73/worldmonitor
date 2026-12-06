@@ -166,6 +166,18 @@ const ON_DEMAND_CACHE_PROFILES = {
     browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=1800',
     cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=1800',
   },
+  // Relay loop every 30min against a 90min health budget. It left the slow
+  // tier, whose 2h shield it had inherited, for the on-demand tier.
+  climateNews: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=1800',
+    cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=1800',
+  },
+  // seed-bundle-market-backup member interval 5min, 30min health budget. Same
+  // move off the slow tier as climateNews.
+  hyperliquidFlow: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
+    cdn: 'public, s-maxage=300, stale-while-revalidate=120, stale-if-error=900',
+  },
   // seed-live-video-resolved publishes every 6h against an 18h health budget
   // (#8545). A 30-minute shield keeps a fresh video id reaching players within
   // the hour after a refresh; the default 2h shield would hold a rotated id.

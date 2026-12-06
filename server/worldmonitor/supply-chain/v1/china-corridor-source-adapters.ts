@@ -257,8 +257,11 @@ function adaptPortwatch(
           // The seeder writes trendDelta 0 when the prior window had no calls;
           // that is an undefined comparison, not a measured flat trend.
           ['trendDelta', numberValue(port.prevTankerCalls30d) === 0 ? null : numberValue(port.trendDelta)],
-          ['importTankerDwt30d', numberValue(port.importTankerDwt30d)],
-          ['exportTankerDwt30d', numberValue(port.exportTankerDwt30d)],
+          ['importTankerTonnes30d', numberValue(port.importTankerTonnes30d ?? port.importTankerDwt30d)],
+          ['exportTankerTonnes30d', numberValue(port.exportTankerTonnes30d ?? port.exportTankerDwt30d)],
+          // Backwards-compat aliases for already-open tabs reading old metric keys.
+          ['importTankerDwt30d', numberValue(port.importTankerTonnes30d ?? port.importTankerDwt30d)],
+          ['exportTankerDwt30d', numberValue(port.exportTankerTonnes30d ?? port.exportTankerDwt30d)],
           ['anomalySignal', booleanValue(port.anomalySignal)],
         ]),
       }));

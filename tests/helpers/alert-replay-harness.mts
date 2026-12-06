@@ -89,8 +89,8 @@ export interface Wording {
 
 export interface Match { candidate: string; earlier: string; similarity: number; same?: boolean }
 
-/** The repeat check's two production replies for one shortlist: 0, or the 1-based earlier headline. */
-export interface RewriteVerdict { candidate: string; earlier: string[]; votes: number[] }
+/** The repeat check's two production replies for one shortlist: 0 or 1-based index, or 1-based indices for a compound headline. */
+export interface RewriteVerdict { candidate: string; earlier: string[]; votes: Array<number | number[]> }
 
 export interface Incident {
   id: string;
@@ -318,6 +318,70 @@ export function parseRewritePrompt(userPrompt: string): { candidate: string; ear
 export const sameTitle = (a: string, b: string) => normalizeForEmbedding(a) === normalizeForEmbedding(b);
 
 /**
+ * Count the leading query texts in an embed batch. `findRewriteAnchor` sends
+ * `[title, ...clauses, ...anchors]` for a compound headline, whereas
+ * `news-corroboration.mjs` always sends `[title, ...earlierTitles]`, so a
+ * batch only has multiple queries when its leading entries actually match the
+ * normalized clauses of `texts[0]`.
+ */
+export function embedQueryCount(texts: string[]): number {
+  const clauses = rewrite.compoundClauses(texts[0] ?? '').map(normalizeForEmbedding);
+  if (clauses.length >= 2 && texts.length > 1 + clauses.length && clauses.every((c, i) => texts[1 + i] === c)) {
+    return 1 + clauses.length;
+  }
+  return 1;
+}
+
+// Construct unit vectors U (Q x d) and V (A x d) whose pairwise dot products
+// reproduce a recorded Q x A cosine matrix S, even when multiple correlated
+// anchors share high cosines (where orthogonal anchors would exceed unit norm).
+function fitCosineVectors(similarities: number[][]): { queryVectors: number[][]; anchorVectors: number[][]; maxErr: number } {
+  const Q = similarities.length;
+  const A = similarities[0]!.length;
+  const d = Q + A;
+  const U = Array.from({ length: Q }, (_, q) => {
+    const v = new Array<number>(d).fill(0);
+    v[q] = 1;
+    return v;
+  });
+  const V = Array.from({ length: A }, (_, a) => {
+    const v = new Array<number>(d).fill(0);
+    for (let q = 0; q < Q; q++) v[q] = similarities[q]![a]!;
+    v[Q + a] = 0.5;
+    const norm = Math.hypot(...v) || 1;
+    return v.map((x) => x / norm);
+  });
+  const dot = (x: number[], y: number[]) => x.reduce((sum, xi, i) => sum + xi * y[i]!, 0);
+  const normalize = (v: number[]) => {
+    const norm = Math.hypot(...v) || 1;
+    for (let i = 0; i < v.length; i++) v[i] = v[i]! / norm;
+  };
+  for (let iter = 0; iter < 400; iter++) {
+    let maxErr = 0;
+    for (let q = 0; q < Q; q++) {
+      for (let a = 0; a < A; a++) {
+        const err = similarities[q]![a]! - dot(U[q]!, V[a]!);
+        if (Math.abs(err) > maxErr) maxErr = Math.abs(err);
+        for (let k = 0; k < d; k++) {
+          U[q]![k] = U[q]![k]! + 0.5 * err * V[a]![k]!;
+          V[a]![k] = V[a]![k]! + 0.5 * err * U[q]![k]!;
+        }
+        normalize(U[q]!);
+        normalize(V[a]!);
+      }
+    }
+    if (maxErr < 1e-9) break;
+  }
+  let maxErr = 0;
+  for (let q = 0; q < Q; q++) {
+    for (let a = 0; a < A; a++) {
+      maxErr = Math.max(maxErr, Math.abs(similarities[q]![a]! - dot(U[q]!, V[a]!)));
+    }
+  }
+  return { queryVectors: U, anchorVectors: V, maxErr };
+}
+
+/**
  * The embedder and judge answering from the incident's recorded matches. The
  * embedder returns vectors whose cosine to the candidate is the recorded
  * similarity, so the retrieval floor and the shortlist cut still run. A
@@ -328,20 +392,41 @@ export function recordedMatcher(incident: Incident) {
   const find = (candidate: string, earlier: string) =>
     incident.matches?.find((m) => sameTitle(m.candidate, candidate) && sameTitle(m.earlier, earlier));
   const embed: Embed = async (texts) => {
-    const vectors: number[][] = [texts.map((_, i) => (i === 0 ? 1 : 0))];
-    texts.slice(1).forEach((text, i) => {
-      const similarity = find(texts[0]!, text)?.similarity;
-      if (similarity === undefined) {
-        missing.push(`similarity of ${JSON.stringify(texts[0])} to ${JSON.stringify(text)}`);
-        throw new Error('no recorded similarity');
-      }
-      vectors.push(texts.map((_, j) => (j === 0 ? similarity : j === i + 1 ? Math.sqrt(1 - similarity ** 2) : 0)));
-    });
-    return vectors;
+    const queryCount = embedQueryCount(texts);
+    if (queryCount === 1) {
+      const vectors: number[][] = [texts.map((_, i) => (i === 0 ? 1 : 0))];
+      texts.slice(1).forEach((text, i) => {
+        const similarity = find(texts[0]!, text)?.similarity;
+        if (similarity === undefined) {
+          missing.push(`similarity of ${JSON.stringify(texts[0])} to ${JSON.stringify(text)}`);
+          throw new Error('no recorded similarity');
+        }
+        vectors.push(texts.map((_, j) => (j === 0 ? similarity : j === i + 1 ? Math.sqrt(1 - similarity ** 2) : 0)));
+      });
+      return vectors;
+    }
+    const queries = texts.slice(0, queryCount);
+    const anchors = texts.slice(queryCount);
+    const matrix = queries.map((query) =>
+      anchors.map((anchor) => {
+        const similarity = find(query, anchor)?.similarity;
+        if (similarity === undefined) {
+          missing.push(`similarity of ${JSON.stringify(query)} to ${JSON.stringify(anchor)}`);
+          throw new Error('no recorded similarity');
+        }
+        return similarity;
+      }),
+    );
+    const { queryVectors, anchorVectors, maxErr } = fitCosineVectors(matrix);
+    if (maxErr > 1e-4) {
+      missing.push(`inconsistent recorded similarity matrix for ${JSON.stringify(queries[0])} (maxErr=${maxErr.toExponential(2)})`);
+      throw new Error('inconsistent recorded similarity matrix');
+    }
+    return [...queryVectors, ...anchorVectors];
   };
   const rewriteCalls = new Map<RewriteVerdict, number>();
   const judge: Judge = async (systemPrompt, userPrompt) => {
-    if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT) {
+    if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT || systemPrompt === rewrite.REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT) {
       const asked = parseRewritePrompt(userPrompt);
       const record = incident.rewrites?.find((r) => sameTitle(rewrite.judgedHeadline(r.candidate), asked.candidate)
         && r.earlier.length === asked.earlier.length && r.earlier.every((t, i) => sameTitle(t, asked.earlier[i]!)));

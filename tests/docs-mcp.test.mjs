@@ -494,3 +494,42 @@ describe('docs-mcp handler', () => {
     assert.equal(body.id, 8);
   });
 });
+
+describe('docs-mcp browser navigation', () => {
+  // Accept headers browsers send on a top-level navigation.
+  const BROWSER_ACCEPTS = {
+    chrome: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+    firefox: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    safari: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'mixed-case': 'Text/HTML,*/*;q=0.8',
+  };
+
+  function get(accept) {
+    return new Request('https://www.worldmonitor.app/api/docs-mcp', {
+      method: 'GET',
+      headers: { accept, 'x-real-ip': '203.0.113.42' },
+    });
+  }
+
+  for (const [browser, accept] of Object.entries(BROWSER_ACCEPTS)) {
+    it(`redirects a ${browser} page load to the MCP quickstart instead of serving the endpoint JSON`, async () => {
+      const calls = mockUpstream('{"server":{"name":"World Monitor"}}', { contentType: 'application/json' });
+      const res = await handler(get(accept));
+      assert.equal(res.status, 302);
+      assert.equal(res.headers.get('location'), '/docs/mcp-quickstart');
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.match(res.headers.get('vary') ?? '', /\bAccept\b/i, 'the answer depends on Accept');
+      assert.equal(calls.length, 0, 'a page load must not reach the upstream MCP server');
+    });
+  }
+
+  for (const accept of ['text/event-stream', 'application/json, text/event-stream', 'text/html, text/event-stream', 'text/html, Text/Event-Stream', 'application/json', '*/*']) {
+    it(`still proxies a GET with Accept: ${accept} to the docs MCP server`, async () => {
+      const calls = mockUpstream('', { contentType: 'text/event-stream' });
+      const res = await handler(get(accept));
+      assert.equal(res.status, 200);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, 'https://worldmonitor.mintlify.dev/docs/mcp');
+    });
+  }
+});

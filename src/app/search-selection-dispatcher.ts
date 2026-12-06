@@ -396,6 +396,8 @@ export class SearchSelectionDispatcher {
           );
           if (!lab) return false;
           ctx.map?.setView('global');
+          ctx.map?.enableLayer('aiLabs');
+          ctx.mapLayers.aiLabs = true;
           ctx.map?.setCenter(lab.lat, lab.lon, 4);
         }, 300, epoch);
       }

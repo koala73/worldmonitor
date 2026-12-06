@@ -2,19 +2,20 @@ import './styles/base-layer.css';
 import './bootstrap/zod-csp';
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
-import { initPwaInstall } from '@/services/pwa-install';
+import { initPwaInstall } from '@/services/pwa-install-init';
 import { SITE_VARIANT } from '@/config/variant';
 import { installLcpAttributionDebug } from '@/bootstrap/lcp-attribution';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { registerWebMcpTools, type WebMcpAppBindings } from '@/services/webmcp';
 import { safeStorageRemove } from '@/utils/safe-storage';
-import { enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { addSentryEventProcessor, enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { tagEventWithPlan } from '@/services/sentry-plan-tags';
 import { renderBootFailureScreen } from '@/bootstrap/boot-failure';
 import { activateDeferredDashboardStyles } from '@/bootstrap/dashboard-styles';
 import { registerClsReporting } from '@/bootstrap/cls-report';
 import { registerInpReporting } from '@/bootstrap/inp-report';
 import { registerLcpReporting } from '@/bootstrap/lcp-report';
-import { initVercelAnalytics, stripSensitiveParamsFromUrl } from '@/bootstrap/secondary-startup';
+import { initAnalytics, initVercelAnalytics, stripSensitiveParamsFromUrl, trackContentHandoff } from '@/bootstrap/secondary-startup';
 import { loadVariantThemeStylesheet } from '@/bootstrap/variant-theme';
 import { installUtmInterceptor } from './utils/utm';
 import { captureContentAttributionFromUrl } from '../shared/content-attribution';
@@ -47,6 +48,8 @@ installLcpAttributionDebug();
 // the actual SDK load via requestIdleCallback. The init options + SDK ship in
 // the deferred sentry-*.js chunk, not the main entry.
 installPreInitErrorQueue();
+// Tags every event with the viewer's plan; registered before the queue drains, so queued reports carry it too.
+addSentryEventProcessor(tagEventWithPlan);
 scheduleSentryInit();
 
 // Report field INP attribution to Sentry (through the deferred-Sentry queue) so
@@ -557,12 +560,11 @@ import { installFetchFailureAttribution } from '@/services/fetch-failure-attribu
 import { installRuntimeFetchPatch, installWebApiRedirect } from '@/services/runtime';
 import { primeBootstrapFastTier } from '@/services/bootstrap-prefetch';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
-import { loadDesktopSecrets } from '@/services/runtime-config';
 import { applyStoredTheme } from '@/utils/theme-manager';
 import { applyDeviceTierClass } from '@/utils/device-tier';
 import { applyFont } from '@/services/font-settings';
 import { applyFontScale, FONT_SCALE_STORAGE_KEY } from '@/services/font-scale-settings';
-import { initAnalytics, rememberLandingUtm, trackContentHandoff } from '@/services/analytics';
+import { rememberLandingUtm } from '@/services/landing-utm';
 import { installChunkReloadGuard, readChunkModule, stripChunkReloadParamFromUrl } from '@/bootstrap/chunk-reload';
 import { initDebugBearRum } from '@/bootstrap/debugbear-rum';
 import { installStaleBundleCheck } from '@/bootstrap/stale-bundle-check';
@@ -606,7 +608,7 @@ if (capturedContentAttribution) {
 // Drop unread secrets (email, license_key) from the live URL before any
 // telemetry vendor initializes.
 stripSensitiveParamsFromUrl();
-void initAnalytics();
+void initAnalytics({ waitForAccountRestore: true });
 initVercelAnalytics();
 initDebugBearRum();
 
@@ -630,7 +632,9 @@ installWebApiRedirect();
 // wire-shape change); any other deploy waits until the tab is hidden and
 // quiet. Skips when build-hash is the 'dev' marker.
 installStaleBundleCheck();
-loadDesktopSecrets().catch(() => {});
+if (isDesktopRuntime()) {
+  void import('@/services/runtime-config').then((m) => m.loadDesktopSecrets()).catch(() => {});
+}
 
 // Apply stored theme preference before app initialization (safety net for inline script)
 applyStoredTheme();

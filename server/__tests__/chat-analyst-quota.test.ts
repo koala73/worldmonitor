@@ -36,9 +36,14 @@ const buildAnalystMessages = vi.fn(({ query }: { query: string }) => [
   { role: "system", content: "system prompt" },
   { role: "user", content: query },
 ]);
+const buildAnalystMetaEvent = vi.fn((ctx: { activeSources: string[]; degraded: boolean }, _domainFocus?: string) => ({
+  sources: ctx.activeSources,
+  degraded: ctx.degraded,
+}));
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-prompt", () => ({
   buildAnalystMessages: (...args: unknown[]) => buildAnalystMessages(...args),
   buildAnalystPriceGroundText: ({ query }: { query: string }) => query,
+  buildAnalystMetaEvent: (...args: Parameters<typeof buildAnalystMetaEvent>) => buildAnalystMetaEvent(...args),
 }));
 
 const buildActionEvents = vi.fn(() => []);
@@ -102,6 +107,7 @@ beforeEach(() => {
     directLlmDailyLimit: 500,
   });
   checkRateLimit.mockReset().mockResolvedValue(null);
+  buildAnalystMetaEvent.mockClear();
   assembleAnalystContext.mockReset().mockResolvedValue({
     activeSources: ["Brief"],
     degraded: false,
@@ -151,6 +157,36 @@ describe("api/chat-analyst direct LLM quota lifecycle", () => {
     await expect(response.text()).resolves.toContain('data: {"done":true}');
     expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
     expect(quotaCounter).toBe(1);
+  });
+
+  test("the first event is the meta event built from the assembled context and the validated domain (#11958)", async () => {
+    const context = { activeSources: ["Brief"], degraded: false, articleCitations: [] };
+    assembleAnalystContext.mockResolvedValueOnce(context);
+    const meta = {
+      sources: ["Brief"],
+      degraded: false,
+      citations: [{ n: 1, title: "Taiwan chip exports climb", url: "https://a.example/1" }],
+    };
+    buildAnalystMetaEvent.mockReturnValueOnce(meta);
+    // An action event too, so the meta event must come before it.
+    const action = { type: "set_view", label: "Show Asia", view: "asia" };
+    buildActionEvents.mockReturnValueOnce([action]);
+
+    const response = await handler(analystRequest(JSON.stringify({ query: "What changed?", domainFocus: "market" })));
+
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    const events = body.split("\n\n").filter((chunk) => chunk.startsWith("data: ")).map((chunk) => JSON.parse(chunk.slice("data: ".length)));
+    expect(events[0]).toEqual({ meta });
+    expect(events[1]).toEqual({ action });
+    expect(buildAnalystMetaEvent).toHaveBeenCalledTimes(1);
+    expect(buildAnalystMetaEvent).toHaveBeenCalledWith(context, "market");
+  });
+
+  test("an unknown domainFocus reaches the meta event as 'all'", async () => {
+    const response = await handler(analystRequest(JSON.stringify({ query: "What changed?", domainFocus: "bogus" })));
+    await response.text();
+    expect(buildAnalystMetaEvent).toHaveBeenCalledWith(expect.anything(), "all");
   });
 
   test("the answer streams with hidden reasoning off inside the 600-token budget", async () => {

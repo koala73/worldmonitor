@@ -465,4 +465,24 @@ describe('runProAnnualSwitchFlow', () => {
     assert.deepEqual(h.calls, [{ confirm: false }]);
     assert.equal(h.dialogs[1]?.title, 'Account changed');
   });
+
+  it('falls back silently without calling reportError when a preview returns in_progress', async () => {
+    let reported = 0;
+    const sw = switchHarness(async () => ({ kind: 'in_progress' }), {
+      reportError: () => { reported += 1; },
+    });
+    await runProAnnualSwitchFlow(sw.options);
+    assert.equal(sw.fellBack(), true);
+    assert.equal(sw.dialogs.length, 0);
+    assert.equal(reported, 0);
+
+    const up = harness({
+      requestUpgrade: async () => ({ kind: 'in_progress' }),
+      reportError: () => { reported += 1; },
+    });
+    await runProBusinessUpgradeFlow(up.options);
+    assert.equal(up.fellBack(), true);
+    assert.equal(up.dialogs.length, 0);
+    assert.equal(reported, 0);
+  });
 });

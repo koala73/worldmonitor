@@ -1384,7 +1384,8 @@
         "storageFacilities": "储存设施",
         "fuelShortages": "燃料短缺",
         "liveTankers": "油轮实时位置",
-        "hormuzBypass": "霍尔木兹绕行与过驳"
+        "hormuzBypass": "霍尔木兹绕行与过驳",
+        "aiLabs": "AI 研究实验室"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "来自 Alberta Emergency Alert、B.C. 疏散令与警报及 SaskAlert 的省级公共安全警报",
           "notamAirspace": "FAA NOTAM 中的临时飞行限制和受限、危险及禁飞空域，当前生效或将在 24 小时内生效",
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
-          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。"
+          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
+          "techAILabs": "企业、大学、政府和非营利 AI 研究实验室"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -2760,6 +2762,7 @@
       "infoTooltip": "<strong>板块热力图</strong> S&P 500 板块表现一览。颜色强度反映每日变化幅度。绿色 = 涨幅，红色 = 跌幅。"
     },
     "fuelPrices": {
+      "unit": "美元/升",
       "infoTooltip": "<strong>燃油价格</strong>30多个国家的汽油和柴油零售泵价，以美元/升为单位进行比较。价格来自官方政府开放数据计划，每周更新。最便宜和最昂贵的国家突出显示。当获得上周数据时显示周环比变化。",
       "countries": "个国家",
       "observedStale": "{{date}}，{{days}} 天前",
@@ -2819,7 +2822,7 @@
       "tagline": "另含WM Analyst、告警规则和适用于Claude的MCP",
       "cta": "升级到Pro →",
       "dismiss": "关闭",
-      "promoBadge": "黑色星期五",
+      "promoBadge": "黑色星期五延长",
       "promoHeadline": "Pro 首年立省 {{savings}}%",
       "promoTagline": "每月{{perMonth}}，而非{{monthly}}，按年计费。随时取消。优惠截止于{{date}}。",
       "promoHeadlineYearlyOnly": "Pro 年度版首年立省 {{percent}}%",
@@ -4584,6 +4587,20 @@
       "high": "高活跃度",
       "elevated": "活跃度上升",
       "recent": "最近提及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企业",
+        "academic": "学术",
+        "government": "政府",
+        "nonprofit": "非营利",
+        "industry": "产业",
+        "researchInstitute": "研究所"
+      },
+      "founded": "成立于",
+      "parent": "所属机构",
+      "focusAreas": "关注领域",
+      "labsCount": "{{count}} 个实验室"
     }
   },
   "signals": {
@@ -4834,7 +4851,9 @@
         "lapsed": "账户的 Pro 计划未激活。",
         "unavailable": "无法连接到 World Monitor 来检查此密钥。请稍后重试。"
       }
-    }
+    },
+    "productAnalytics": "产品分析",
+    "productAnalyticsDesc": "记录页面浏览和功能使用情况，以便我们了解什么有效。登录后，事件会包含您的账户 ID 和套餐信息。关闭此选项可停止所有产品分析；已登录的账户会在每台设备上保留此选择。"
   },
   "contextMenu": {
     "openCountryBrief": "打开国家简报",
@@ -5600,7 +5619,8 @@
       "agoHours": "{{count}} 小时前",
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
-      "clouded": "云 {{pct}}%",
+      "cloudAtPoint": "该点有云",
+      "sceneCloud": "场景云量 {{pct}}%",
       "tabImage": "场景",
       "tabChange": "对比",
       "metaAcquired": "拍摄",
@@ -5740,7 +5760,7 @@
       "change": "更换位置",
       "showUtc": "UTC",
       "showLocal": "本地时间",
-      "alert": "每次开放数据卫星过境上空前提醒，并在每幅新的无云影像出现时提醒。",
+      "alert": "在成像窗口和已确认变化时提醒。",
       "alertCta": "设置警报 · Pro",
       "height": {
         "collapsed": "面板已折叠。展开至半高",
@@ -5824,7 +5844,7 @@
       "clouded": "该点有云 · {{pct}}%",
       "cloudShadow": "该点有阴影",
       "spotNotChecked": "该点云量未知",
-      "sceneCloud": "场景云量 {{pct}}% · 点位未知",
+      "sceneCloud": "场景云量 {{pct}}% · 该点云量未知",
       "radar": "雷达 · 不受云影响"
     },
     "tile": {
@@ -6107,6 +6127,13 @@
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
         "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+      },
+      "dataExport": {
+        "heading": "您的数据",
+        "desc": "下载此账户存储的数据的 JSON 副本：个人资料、偏好设置、提醒、密钥（不含机密凭据）、账单记录和电子邮件历史记录。",
+        "button": "下载我的数据",
+        "preparing": "准备下载中…",
+        "failed": "下载失败。请重试，或从您的账户邮箱与支持团队联系。"
       }
     },
     "keywords": {

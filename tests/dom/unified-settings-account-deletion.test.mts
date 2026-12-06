@@ -26,6 +26,7 @@ let subscriptionLoaded = true;
 const deletionMocks = vi.hoisted(() => ({
   request: vi.fn(),
 }));
+const exportMock = vi.hoisted(() => vi.fn());
 const signOutMock = vi.hoisted(() => vi.fn(async () => {}));
 const toastMock = vi.hoisted(() => vi.fn());
 
@@ -73,6 +74,10 @@ vi.mock('@/services/account-deletion', () => ({
   requestOwnAccountDeletion: (...args: unknown[]) => deletionMocks.request(...args),
 }));
 
+vi.mock('@/services/account-export', () => ({
+  downloadOwnAccountExport: (...args: unknown[]) => exportMock(...args),
+}));
+
 vi.mock('@/utils/toast', () => ({
   showToast: (...args: unknown[]) => toastMock(...args),
 }));
@@ -107,9 +112,9 @@ vi.mock('@/services/notifications-settings', () => ({
   renderNotificationsSettings: () => ({ html: '', attach: () => () => {} }),
 }));
 
-vi.mock('@/config/feeds', () => ({
-  CANONICAL_FEEDS: {},
-  INTEL_SOURCES: [],
+vi.mock('@/config/feeds-meta', () => ({
+  CANONICAL_FEEDS_META: {},
+  INTEL_SOURCES_META: [],
   SOURCE_REGION_MAP: {},
 }));
 
@@ -231,6 +236,8 @@ beforeEach(() => {
   deletionMocks.request.mockResolvedValue({ status: 'complete', userIdHash: 'abc' });
   signOutMock.mockReset();
   toastMock.mockReset();
+  exportMock.mockReset();
+  exportMock.mockResolvedValue(undefined);
   settings = new UnifiedSettings(config());
 });
 
@@ -375,6 +382,58 @@ describe('UnifiedSettings sign out', () => {
     await vi.waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
     expect(toastMock).toHaveBeenCalledWith('Could not sign out. Try again.');
     expect(signOutRow()!.disabled).toBe(false);
+  });
+});
+
+describe('UnifiedSettings account data download', () => {
+  it('offers Download my data above Delete account and saves the export once per click', async () => {
+    let resolveExport!: () => void;
+    exportMock.mockReturnValue(new Promise<void>((resolve) => { resolveExport = resolve; }));
+    settings.open('account');
+    const zone = document.querySelector('[data-account-data]');
+    expect(zone).not.toBeNull();
+    expect(zone!.compareDocumentPosition(document.querySelector('[data-account-deletion]')!)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const button = document.querySelector<HTMLButtonElement>('[data-download-account-data]')!;
+    expect(button.textContent).toBe('Download my data');
+    button.click();
+    button.click();
+    expect(exportMock).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe('Preparing download…');
+
+    resolveExport();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(button.textContent).toBe('Download my data');
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the busy state when Settings is reopened during a download', async () => {
+    let resolveExport!: () => void;
+    exportMock.mockReturnValue(new Promise<void>((resolve) => { resolveExport = resolve; }));
+    settings.open('account');
+    document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.click();
+    settings.close();
+    settings.open('account');
+
+    const reopened = document.querySelector<HTMLButtonElement>('[data-download-account-data]')!;
+    expect(reopened.disabled).toBe(true);
+    expect(reopened.textContent).toBe('Preparing download…');
+
+    resolveExport();
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.disabled).toBe(false));
+    expect(document.querySelector('[data-download-account-data]')!.textContent).toBe('Download my data');
+    expect(exportMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the user when the download fails', async () => {
+    exportMock.mockRejectedValue(new Error('EMAIL_VERIFICATION_UNAVAILABLE'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    settings.open('account');
+    document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.click();
+    await vi.waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.stringMatching(/Download failed/)));
+    expect(document.querySelector<HTMLButtonElement>('[data-download-account-data]')!.disabled).toBe(false);
   });
 });
 

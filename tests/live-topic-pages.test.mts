@@ -14,6 +14,7 @@ import { finiteNumber, liveSectionMarkers, replaceLiveSection } from '../scripts
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 import { isPublicSharedRpcRequest, LIVE_TOPIC_RPC_PATHS } from '../src/shared/public-rpc-cache.ts';
+import { renderLiveTopicPage } from '../scripts/build-live-topic-pages.mjs';
 import { WORLD_MONITOR_ORG } from '../scripts/build-crawlable-corpus.mjs';
 
 const NOW = Date.parse('2026-10-18T09:00:00Z');
@@ -137,6 +138,15 @@ describe('live topic readings', () => {
     assert.deepEqual(record.top.map((country: { name: string }) => country.name), ['United States', 'Japan', 'Norway']);
     assert.equal(record.countryCount, 3);
     assert.equal(liveTopicReading(page('national-debt-clock'), debtPayload(new Date(NOW - 61 * 24 * HOUR).toISOString()), NOW), null);
+  });
+
+  it('explains the Treasury and IMF measures only when Treasury supplies the US figure', () => {
+    const note = "US debt is Treasury's federal total public debt outstanding";
+    const render = (payload: ReturnType<typeof debtPayload>) => page('national-debt-clock').renderSection(liveTopicReading(page('national-debt-clock'), payload, NOW), { live: true });
+    assert.doesNotMatch(render(debtPayload()), new RegExp(note));
+    const treasuryBacked = debtPayload();
+    treasuryBacked.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    assert.match(render(treasuryBacked), new RegExp(note));
   });
 
   it('lists outages newest first, marks ongoing ones and drops unsafe links', () => {
@@ -350,6 +360,89 @@ describe('live topic sections', () => {
     assert.equal(replaceLiveSection('no markers', 'x', 'new'), null);
     assert.equal(replaceLiveSection(`${start}1${end}${start}2${end}`, 'x', 'new'), null);
   });
+
+  const pageTpl = {
+    escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
+    absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+    breadcrumbLd: () => ({}),
+    pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+  };
+
+  it('labels built fallback pages with a published reading eyebrow and non-live subtitle', () => {
+    const debt = page('national-debt-clock');
+    const debtRecord = liveTopicReading(debt, debtPayload(), NOW);
+    const builtDebt = renderLiveTopicPage({ page: debt, record: debtRecord, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.match(builtDebt, /<p class="eyebrow">Published reading · Oct 18, 2026<\/p>/);
+    assert.doesNotMatch(builtDebt, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(builtDebt, /<p class="lede">[^<]*updated live/i);
+
+    for (const topic of LIVE_TOPIC_PAGES) {
+      const builtEmpty = renderLiveTopicPage({ page: topic, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+      assert.match(builtEmpty, /<p class="eyebrow">No current reading<\/p>/, topic.slug);
+      assert.doesNotMatch(builtEmpty, /<p class="eyebrow">Live data<\/p>/, topic.slug);
+      assert.doesNotMatch(builtEmpty, /<p class="lede">[^<]*latest published reading/i, topic.slug);
+      assert.ok(builtEmpty.includes(`<p class="lede">${pageTpl.escapeHtml(topic.description)}</p>`), topic.slug);
+    }
+  });
+
+  it('drops live and right-now wording on internet-outages when zero disruptions are ongoing', () => {
+    const topic = page('internet-outages');
+    const endedPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: NOW - 4 * DAY, endedAt: NOW - 3 * DAY, description: 'Substation fault.', link: 'https://x.com/CloudflareRadar/status/1' },
+        { id: 'b', country: 'Uruguay', severity: 'OUTAGE_SEVERITY_MAJOR', categories: ['Cloudflare Radar', 'CABLE CUT'], detectedAt: NOW - 6 * DAY, endedAt: NOW - 5 * DAY, description: 'Fiber cut.', link: '' },
+      ],
+    };
+    const record = liveTopicReading(topic, endedPayload, NOW) as { latestEndedAt: string | null };
+    assert.equal(record.latestEndedAt, new Date(NOW - 3 * DAY).toISOString());
+
+    const liveSection = topic.renderSection(record, { live: true });
+    assert.doesNotMatch(liveSection, /Live reading/);
+    assert.doesNotMatch(liveSection, /right now/i);
+    assert.match(liveSection, /latest confirmed disruption ended on Oct 15, 2026/i);
+    assert.match(liveSection, /No ongoing disruptions/);
+
+    const built = renderLiveTopicPage({ page: topic, record, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.doesNotMatch(built, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(built, /Live reading/);
+    assert.doesNotMatch(built, /right now/i);
+    assert.match(built, /latest confirmed disruption ended on Oct 15, 2026/i);
+
+    const emptyRecord = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
+    const emptyLiveSection = topic.renderSection(emptyRecord, { live: true });
+    assert.doesNotMatch(emptyLiveSection, /Live reading|right now/i);
+    assert.match(emptyLiveSection, /No ongoing disruptions/);
+
+    const legacyEnded = { asOf: new Date(NOW).toISOString(), total: 1, ongoing: 0, countries: 1, oldest: new Date(NOW - 4 * DAY).toISOString(), outages: [{ country: 'Namibia', severity: 'Nationwide', cause: 'Power outage', detectedAt: new Date(NOW - 4 * DAY).toISOString(), ongoing: false, description: '', link: null }] };
+    const legacyBuilt = renderLiveTopicPage({ page: topic, record: legacyEnded, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.doesNotMatch(legacyBuilt, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(legacyBuilt, /Invalid Date|Live reading|right now/i);
+
+    const overlappingPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: NOW - 4 * DAY, endedAt: NOW - 3 * DAY, description: '', link: '' },
+        { id: 'b', country: 'Uruguay', severity: 'OUTAGE_SEVERITY_MAJOR', categories: ['Cloudflare Radar', 'CABLE CUT'], detectedAt: NOW - 6 * DAY, endedAt: NOW - DAY, description: '', link: '' },
+      ],
+    };
+    const overlappingSection = topic.renderSection(liveTopicReading(topic, overlappingPayload, NOW), { live: true });
+    assert.match(overlappingSection, /The latest confirmed disruption ended on Oct 17, 2026: a regional disruption in Uruguay \(cable cut\)/);
+
+    const snapshotAt = Date.UTC(2026, 11, 5, 23, 55);
+    const renderAfterMidnight = Date.UTC(2026, 11, 6, 0, 5);
+    const midnightPayload = {
+      fetchedAt: snapshotAt,
+      outages: [
+        { id: 'c', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: Date.UTC(2026, 11, 5, 20, 0), endedAt: Date.UTC(2026, 11, 6, 0, 2), description: '', link: '' },
+      ],
+    };
+    const midnightRecord = liveTopicReading(topic, midnightPayload, renderAfterMidnight) as { ongoing: number; latestEndedAt: string | null; outages: Array<{ endedAt: string | null; ongoing: boolean }> };
+    assert.equal(midnightRecord.ongoing, 1);
+    assert.equal(midnightRecord.latestEndedAt, null);
+    assert.equal(midnightRecord.outages[0]?.endedAt, null);
+    assert.equal(midnightRecord.outages[0]?.ongoing, true);
+  });
 });
 
 describe('live topic public shapes', () => {
@@ -421,6 +514,76 @@ ${topic.renderSection(null, { live: false })}
     stubFetch(() => Response.json(fearGreedPayload()));
     assert.equal(await middleware(request('HEAD')), undefined);
     assert.equal(await middleware(new Request(builtUrl, { headers: { accept: 'text/html' } })), undefined);
+  });
+
+  it('swaps the page eyebrow and subtitle to live copy on a fresh read, and keeps published copy on fallback', async () => {
+    const debt = page('national-debt-clock');
+    const debtUrl = `https://www.worldmonitor.app${debt.path}`;
+    const debtBuiltUrl = `${debtUrl}?wm-built=1`;
+    const tpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+    };
+    const frozenRecord = liveTopicReading(debt, debtPayload(), NOW);
+    const builtPage = renderLiveTopicPage({ page: debt, record: frozenRecord, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
+
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === debtBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(debt))) return Response.json(debtPayload(new Date(Date.now() - HOUR).toISOString()));
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const liveResponse = await middleware(new Request(debtUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const liveHtml = await liveResponse!.text();
+    assert.match(liveHtml, /<p class="eyebrow">Live data<\/p>/);
+    assert.match(liveHtml, /<p class="lede">[^<]*updated live\.<\/p>/);
+
+    mock.restoreAll();
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === debtBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(debt))) return new Response('nope', { status: 503 });
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const fallbackResponse = await middleware(new Request(debtUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const fallbackHtml = await fallbackResponse!.text();
+    assert.match(fallbackHtml, /<p class="eyebrow">Published reading · Oct 18, 2026<\/p>/);
+    assert.doesNotMatch(fallbackHtml, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(fallbackHtml, /<p class="lede">[^<]*updated live/i);
+  });
+
+  it('serves internet-outages with ended-disruption copy when middleware fetches zero ongoing outages', async () => {
+    const outages = page('internet-outages');
+    const outagesUrl = `https://www.worldmonitor.app${outages.path}`;
+    const outagesBuiltUrl = `${outagesUrl}?wm-built=1`;
+    const tpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+    };
+    const builtPage = renderLiveTopicPage({ page: outages, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
+    const endedAt = Date.now() - 2 * DAY;
+    const livePayload = {
+      fetchedAt: Date.now() - 10 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: endedAt - DAY, endedAt, description: 'Substation fault.', link: '' },
+      ],
+    };
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === outagesBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(outages))) return Response.json(livePayload);
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const response = await middleware(new Request(outagesUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const html = await response!.text();
+    assert.doesNotMatch(html, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(html, /Live reading/);
+    assert.doesNotMatch(html, /right now/i);
+    assert.match(html, /latest confirmed disruption ended on /i);
   });
 });
 

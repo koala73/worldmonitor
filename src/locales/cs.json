@@ -1384,7 +1384,8 @@
         "storageFacilities": "Skladovací zařízení",
         "fuelShortages": "Nedostatek paliva",
         "liveTankers": "Pozice tankerů v reálném čase",
-        "hormuzBypass": "Obchvat Hormuzu (STS)"
+        "hormuzBypass": "Obchvat Hormuzu (STS)",
+        "aiLabs": "AI výzkumná centra"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1594,7 +1595,8 @@
           "canadaAlerts": "Provinční výstrahy pro veřejnou bezpečnost z Alberta Emergency Alert, B.C. Evacuation Orders and Alerts a SaskAlert.",
           "notamAirspace": "Dočasná omezení letů a omezený, nebezpečný a zakázaný vzdušný prostor z NOTAMů FAA, která jsou právě v platnosti nebo začínají do 24 hodin",
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
-          "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření."
+          "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
+          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra"
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -2817,6 +2819,7 @@
       "infoTooltip": "<strong>Sektorová heatmapa</strong> Výkonnost sektoru S&P 500 na první pohled. Intenzita barvy odráží velikost denní změny. Zelená = zisky, Červená = ztráty."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Maloobchodní ceny benzínu a nafty na čerpacích stanicích v 30+ zemích, normalizované na USD/litr pro srovnání. Ceny pocházejí z oficiálních vládních programů otevřených dat a jsou aktualizovány týdně. Nejlevnější a nejdražší země jsou zvýrazněny. Změna týden na týden je zobrazena, pokud jsou dostupná data z předchozího týdne.",
       "countries": "zemí",
       "observedStale": "{{date}}, staré {{days}} dní",
@@ -2876,7 +2879,7 @@
       "tagline": "plus WM Analyst, pravidla upozornění a MCP pro Claude",
       "cta": "Upgradovat na Pro →",
       "dismiss": "Zavřít",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Prodloužený Black Friday",
       "promoHeadline": "{{savings}}% sleva na Pro na první rok",
       "promoTagline": "{{perMonth}} měsíčně místo {{monthly}}, fakturováno ročně. Zrušit lze kdykoliv. Končí {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% sleva na Pro Yearly na první rok",
@@ -4674,6 +4677,20 @@
       "high": "Vysoká aktivita",
       "elevated": "Zvýšená aktivita",
       "recent": "Nedávné zmínky"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "PODNIKOVÉ",
+        "academic": "AKADEMICKÉ",
+        "government": "STÁTNÍ",
+        "nonprofit": "NEZISKOVÁ",
+        "industry": "PRŮMYSLOVÁ",
+        "researchInstitute": "VÝZKUMNÝ ÚSTAV"
+      },
+      "founded": "ZALOŽENO",
+      "parent": "MATEŘSKÁ ORGANIZACE",
+      "focusAreas": "OBLASTI ZAMĚŘENÍ",
+      "labsCount": "{{count}} LABORATOŘE"
     }
   },
   "signals": {
@@ -4924,7 +4941,9 @@
         "lapsed": "Plán Pro pro tento účet není aktivní.",
         "unavailable": "Nepodařilo se připojit k World Monitor pro ověření tohoto klíče. Zkuste později."
       }
-    }
+    },
+    "productAnalytics": "Analytika produktu",
+    "productAnalyticsDesc": "Zaznamenávání zobrazení stránek a používání funkcí nám pomáhá vidět, co funguje. Když jste přihlášeni, události obsahují ID vašeho účtu a plán. Vypnutím zastavíte veškerou analytiku produktu; přihlášený účet si tuto volbu zachovává na všech zařízeních."
   },
   "contextMenu": {
     "openCountryBrief": "Otevřít přehled země",
@@ -5708,7 +5727,8 @@
       "agoHours": "před {{count}} h",
       "agoDays": "před {{count}} d",
       "clear": "Jasno",
-      "clouded": "Oblačnost {{pct}}%",
+      "cloudAtPoint": "Oblačnost v bodě",
+      "sceneCloud": "Oblačnost scény {{pct}}%",
       "tabImage": "Scéna",
       "tabChange": "Porovnání",
       "metaAcquired": "Pořízeno",
@@ -5860,7 +5880,7 @@
       "change": "Změnit polohu",
       "showUtc": "UTC",
       "showLocal": "Místní čas",
-      "alert": "Upozornění před každým otevřeným průletem nad bodem a u každého nového bezoblačného snímku.",
+      "alert": "Upozornění na snímkovací okna a potvrzené změny.",
       "alertCta": "Nastavit upozornění · Pro",
       "height": {
         "collapsed": "Panel sbalený. Rozbalte na polovinu výšky",
@@ -6239,6 +6259,13 @@
         "accountChangedTitle": "Účet se změnil",
         "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
         "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Vaše data",
+        "desc": "Stáhněte si JSON kopii dat, která tento účet ukládá: profil, předvolby, výstrahy, klíče (bez tajemství), faktury a historii e-mailů.",
+        "button": "Stáhnout moje data",
+        "preparing": "Příprava stahování…",
+        "failed": "Stahování selhalo. Zkuste znovu nebo se obraťte na podporu z e-mailu vašeho účtu."
       }
     },
     "keywords": {

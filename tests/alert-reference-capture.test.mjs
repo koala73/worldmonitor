@@ -14,6 +14,7 @@ import {
   placeRecord,
   recordField,
   referenceFeeds,
+  rotateFeeds,
 } from '../scripts/lib/alert-reference-capture.mjs';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -257,7 +258,16 @@ describe('Google schedule', () => {
 
   it('a live gate skips the searches and says why', () => {
     assert.deepEqual(googleDecision({ reason: 'schedule', until: NOW + 1 }, NOW), { fetch: false, skip: 'schedule' });
-    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 30 * 60_000), { fetch: false, skip: 'backoff' });
+    assert.equal(GOOGLE_BACKOFF_S, 15 * 60);
+    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 10 * 60_000), { fetch: false, skip: 'backoff' });
     assert.equal(googleDecision(googleBackoffGate(NOW), NOW + GOOGLE_BACKOFF_S * 1000).fetch, true);
+  });
+
+  it('rotates feeds modulo length so omitted tail searches run first next batch (#11492)', () => {
+    assert.deepEqual(rotateFeeds([], 3), []);
+    assert.deepEqual(rotateFeeds(['a', 'b', 'c', 'd'], 0), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(rotateFeeds(['a', 'b', 'c', 'd'], 2), ['c', 'd', 'a', 'b']);
+    assert.deepEqual(rotateFeeds(['a', 'b', 'c', 'd'], 6), ['c', 'd', 'a', 'b']);
+    assert.deepEqual(rotateFeeds(['a', 'b', 'c', 'd'], -1), ['d', 'a', 'b', 'c']);
   });
 });

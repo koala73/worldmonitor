@@ -56,7 +56,7 @@ bounded to 0-100.
 
 | Component | What It Measures | Main Inputs |
 |-----------|------------------|-------------|
-| **Unrest** | Civil disorder pressure before or below open conflict | ACLED protests and riots, protest fatalities, high-severity unrest, internet/power outages |
+| **Unrest** | Civil disorder pressure before or below open conflict | ACLED protests and riots, protest fatalities, high-severity unrest, internet/power outages; GDELT protest coverage while ACLED returns no events |
 | **Conflict** | Kinetic violence | ACLED battles, explosions, violence against civilians, fatalities, OREF alerts for Israel; GDELT conflict coverage while ACLED returns no events |
 | **Security** | Hard-security pressure on the country | Foreign military flights and vessels located in it, aviation closures/delays, GPS/GNSS jamming |
 | **Information** | Information-environment pressure | Classified news headlines and country-attributed threat summaries |
@@ -103,12 +103,19 @@ country as UCDP **active war** when total deaths are greater than 1000 or event
 count is greater than 100, and as UCDP **minor conflict** when event count is
 greater than 10 but the war thresholds are not met. Because UCDP GED ships as
 annual releases that lag real time, recent kinetic conflict is carried by
-**ACLED** (real-time) and the cross-source signal feed; UCDP supplies the
-historical baseline floor. In the `riskScores` health/cache signal, the conflict realtime
-family is covered when either ACLED or an in-window UCDP feed is present. ACLED
-auth being unconfigured degrades the conflict signal to UCDP-only; it becomes
-`COVERAGE_PARTIAL` only when ACLED is dark and UCDP is also absent, stale, or
-outside the 2-year scoring window (see [Data Sources](/data-sources#dual-source-protest-tracking)).
+GDELT conflict coverage and the cross-source signal feed; UCDP supplies the
+historical baseline floor. worldmonitor.app holds no ACLED data, so the ACLED
+terms are 0 there and the GDELT terms stand in. In the `riskScores` health/cache
+signal, the conflict realtime family is covered when a Tier-1 country has an
+ACLED event, an in-window UCDP classification (minor conflict or war, by the
+thresholds above), or, while ACLED returns no events, a GDELT
+country-events row with a positive conflict or protest count (last 24 hours,
+28-day baseline median, or last seven days) or a strike tally.
+ACLED being dark does not cause `COVERAGE_PARTIAL` by itself. The check counts
+signal, not feed freshness: a fresh GDELT snapshot that holds only article rows
+does not cover the family, so quiet feeds can read `COVERAGE_PARTIAL` while every
+feed is healthy (see [health endpoints](/health-endpoints) and
+[Data Sources](/data-sources#protest-and-unrest-events)).
 
 ## Instability Levels
 

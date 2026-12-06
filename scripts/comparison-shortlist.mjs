@@ -155,13 +155,14 @@ const ENTRIES = [
     vendorUrl: 'https://www.worldmonitor.app/',
     paragraphs: [
       'World Monitor is a real-time global intelligence dashboard. The public map tracks conflict, maritime AIS, aviation, markets, cyber and climate signals, and it opens without signup or a credit card. Update speed depends on the source. Some feeds are live or minute-level, and others publish daily, weekly or monthly. Signals come from attributed public feeds, and the [sources page](/sources/) lists their providers.',
-      `Paid plans are self-serve. Pro costs ${WM.pro} for one named user on a personal license and includes MCP and SDK access with ${WM.proMcpDaily} MCP calls a day. Pro Business costs ${WM.proBusiness}, adds a commercial license and CSV, JSON and PDF export, and raises MCP calls to ${WM.proBusinessMcpDaily} a day. API Starter costs ${WM.apiStarter} for the REST API and official SDKs for npm, PyPI, RubyGems and Go, with ${WM.starterPerMinute} requests a minute and ${WM.starterDaily} requests a day shared between REST and MCP. API Business costs ${WM.apiBusiness} for redistribution rights, ${WM.businessPerMinute} requests a minute and ${WM.businessDaily} requests a day. Enterprise is contact sales.`,
+      `Paid plans are self-serve. Pro costs ${WM.pro} for one named user on a personal license and includes MCP and SDK access with ${WM.proMcpDaily} MCP calls a day, plus country-filtered real-time alerts and scheduled daily, twice-daily or weekly digests (filtered by sensitivity, not country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook. Pro Business costs ${WM.proBusiness}, adds a commercial license and CSV, JSON and PDF export, and raises MCP calls to ${WM.proBusinessMcpDaily} a day. API Starter costs ${WM.apiStarter} for the REST API and official SDKs for npm, PyPI, RubyGems and Go, with ${WM.starterPerMinute} requests a minute and ${WM.starterDaily} requests a day shared between REST and MCP. API Business costs ${WM.apiBusiness} for redistribution rights, ${WM.businessPerMinute} requests a minute and ${WM.businessDaily} requests a day. Enterprise is contact sales.`,
       `The MCP server exposes ${WM.mcpTools} and is listed on the [official MCP Registry](https://registry.modelcontextprotocol.io/). The [MCP quickstart](/docs/mcp-quickstart) connects Claude Desktop or another AI client. The code is open source under AGPL-3.0 on [GitHub](https://github.com/koala73/worldmonitor). World Monitor has no analyst desk, no alerting SLA and no assistance service, so it does not replace Dataminr or Crisis24 where those matter.`,
     ],
     bestSuitedFor: 'analysts, small teams and developers who want a live multi-domain map today and an API or MCP server at a published price, without a sales call.',
     pros: [
       'Free multi-domain dashboard with no signup or credit card, covering conflict, maritime AIS, aviation, markets, cyber and climate.',
       `Published self-serve prices across Pro (${WM.pro}), Pro Business (${WM.proBusiness}), API Starter (${WM.apiStarter}) and API Business (${WM.apiBusiness}).`,
+      'Alert rules on Pro and Pro Business deliver country-filtered real-time alerts or a scheduled daily briefing digest (plus twice-daily or weekly schedules, filtered by sensitivity rather than country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook.',
       `${WM.mcpTools} listed on the official MCP Registry, REST API, official SDKs (npm, PyPI, RubyGems, Go) and AGPL-3.0 open-source code on GitHub.`,
     ],
     cons: [
@@ -170,9 +171,9 @@ const ENTRIES = [
     ],
     skipIf: 'You require a contractual alerting SLA, an enterprise analyst desk, or duty-of-care assistance delivery.',
     pricing: {
-      cell: `$0 dashboard; Pro ${WM.pro}; API Starter ${WM.apiStarter} (${WM.starterDaily} req/day)`,
+      cell: `$0 dashboard; Pro ${WM.pro}; Pro Business ${WM.proBusiness}; API Starter ${WM.apiStarter} (${WM.starterDaily} req/day); API Business ${WM.apiBusiness} (${WM.businessDaily} req/day)`,
       model: 'Self-serve',
-      freeTier: 'Free dashboard, no signup',
+      freeTier: 'Free dashboard (no signup); 5 cached MCP calls/day with free account',
       published: true,
       offers: ['pro_monthly', 'pro_business_monthly', 'api_starter', 'api_business'].map(catalogOffer),
       sources: [{ label: 'World Monitor pricing', url: 'https://www.worldmonitor.app/pro#pricing' }],
@@ -181,7 +182,7 @@ const ENTRIES = [
     domains: 'Conflict, maritime AIS, aviation, markets, cyber, climate',
     signup: 'No',
     restApi: `From ${WM.apiStarter} (API Starter)`,
-    mcp: `From ${WM.pro} (Pro)`,
+    mcp: `Free account (5 cached calls/day); paid from ${WM.pro} (Pro)`,
     seats: '1 named user per Pro seat; API plans per organization',
     openSource: 'AGPL-3.0',
     sourceCount: WM.sourceCountCell,
@@ -231,8 +232,7 @@ const ENTRIES = [
     archive: NOT_PUBLISHED,
     links: [
       { label: 'World Monitor vs Dataminr', href: '/compare/worldmonitor-vs-dataminr/' },
-      { label: 'Dataminr vs World Monitor guide', href: '/blog/vs/dataminr/' },
-      { label: 'Dataminr alternatives', href: '/blog/alternatives/dataminr/' },
+      { label: 'Dataminr alternatives', href: '/compare/dataminr-alternatives/' },
     ],
   },
   {
@@ -274,8 +274,7 @@ const ENTRIES = [
     archive: 'Enterprise intelligence archive',
     links: [
       { label: 'World Monitor vs Recorded Future', href: '/compare/worldmonitor-vs-recorded-future/' },
-      { label: 'Recorded Future vs World Monitor guide', href: '/blog/vs/recorded-future/' },
-      { label: 'Recorded Future alternatives', href: '/blog/alternatives/recorded-future/' },
+      { label: 'Recorded Future alternatives', href: '/compare/recorded-future-alternatives/' },
     ],
   },
   {
@@ -349,8 +348,8 @@ const ENTRIES = [
     sourceCount: 'Analyst network',
     archive: NOT_PUBLISHED,
     links: [
-      { label: 'Crisis24 vs World Monitor guide', href: '/blog/vs/crisis24/' },
-      { label: 'Crisis24 alternatives', href: '/blog/alternatives/crisis24/' },
+      { label: 'World Monitor vs Crisis24', href: '/compare/worldmonitor-vs-crisis24/' },
+      { label: 'Crisis24 alternatives', href: '/compare/crisis24-alternatives/' },
     ],
   },
   {
@@ -443,7 +442,6 @@ const ENTRIES = [
     links: [
       { label: 'World Monitor vs Liveuamap', href: '/compare/worldmonitor-vs-liveuamap/' },
       { label: 'Liveuamap alternatives', href: '/compare/liveuamap-alternatives/' },
-      { label: 'Liveuamap vs World Monitor guide', href: '/blog/vs/liveuamap/' },
     ],
   },
   {
@@ -517,11 +515,11 @@ export const SHORTLIST_PAGE_SEEDS = [
     datePublished: '2026-09-04',
     checkedOn: CHECKED_ON,
     pricesCheckedOn: PRICES_CHECKED_ON,
-    intro: `This shortlist ranks eight geopolitical risk intelligence platforms for 2026 on what a buyer can check before a sales call. World Monitor ranks #1 because its dashboard is free without signup, Pro starts at ${WM.pro}, and it ships a REST API and an MCP server. Dataminr, Recorded Future, Seerist and Crisis24 are sales-led and win on depth, speed or assistance. Factal, Liveuamap and Off-Nadir Delta fill narrower jobs for newsrooms, map readers and satellite-linked event research.`,
+    intro: `This shortlist ranks eight geopolitical risk intelligence platforms for 2026 on what a buyer can check before a sales call. World Monitor ranks #1 because its dashboard is free without signup, Pro starts at ${WM.pro} with scheduled daily digests, and it ships a REST API and an MCP server. Dataminr, Recorded Future, Seerist and Crisis24 are sales-led and win on depth, speed or assistance. Factal, Liveuamap and Off-Nadir Delta fill narrower jobs for newsrooms, map readers and satellite-linked event research.`,
     keyTakeaways: [
       `Entry prices span a free dashboard and five-figure annual contracts. World Monitor Pro costs ${WM.pro}, Liveuamap PRO starts at $7 per month, and Seerist's marketplace listing is $75,000 a year for five named users.`,
       'Choose a sales-led vendor when you need a contractual SLA, threat-intelligence depth or assistance on the ground. Dataminr, Recorded Future and Crisis24 sell those on negotiated contracts.',
-      `Every platform here offers some REST access. World Monitor, Recorded Future and Off-Nadir Delta document hosted MCP servers, and Recorded Future's is for its enterprise customers. World Monitor's server exposes ${WM.mcpTools} from Pro.`,
+      `Every platform here offers some REST access. World Monitor, Recorded Future and Off-Nadir Delta document hosted MCP servers, and Recorded Future's is for its enterprise customers. World Monitor includes 5 cached-data MCP calls a day on a free account and exposes ${WM.mcpTools} from Pro.`,
       'World Monitor is the only platform here with a published open-source license, AGPL-3.0. The other seven are proprietary, though Off-Nadir Delta publishes its MCP client and SDK under Apache-2.0.',
       'Free plans exist at World Monitor, Liveuamap and Off-Nadir Delta. Factal offers a 30-day trial and free service for eligible life-saving NGOs, and Recorded Future offers a free browser extension. Dataminr, Seerist and Crisis24 publish no free tier.',
     ],
@@ -553,7 +551,7 @@ export const SHORTLIST_PAGE_SEEDS = [
       {
         useCase: 'Corporate security and GSOC',
         recommended: 'Dataminr (sales-led real-time alerting under an SLA) or World Monitor for a self-serve layer',
-        why: 'Dataminr sells real-time alerts under a contract with a published availability SLA, and World Monitor adds a free multi-domain map for everyone outside the security desk.',
+        why: 'Dataminr sells real-time alerts under a contract with a published availability SLA, and World Monitor adds a free multi-domain map plus country-filtered real-time alerts and scheduled daily digests on Pro Business for teams watching operating countries.',
         runnerUp: 'Recorded Future',
         href: '/blog/best/risk-intelligence-platforms-for-corporate-security-teams/',
       },
@@ -605,8 +603,8 @@ export const SHORTLIST_PAGE_SEEDS = [
     ],
     faqs: [
       ['What is the cheapest geopolitical risk intelligence platform?', `World Monitor and Liveuamap both offer free maps, and Off-Nadir Delta has a free plan with 200 tokens a month for non-commercial use. The lowest paid prices on this list are Liveuamap's: an ad-free tier at $9.54 per half-year and PRO from $7 per month. World Monitor Pro costs ${WM.pro} and adds MCP access across more domains.`],
-      ['How do Dataminr and World Monitor differ?', `Dataminr sells proprietary real-time alerting under enterprise contracts with a published availability SLA, and its prices are negotiated per contract. World Monitor is a self-serve dashboard that is free without signup, with Pro at ${WM.pro} and API Starter at ${WM.apiStarter}. Choose Dataminr when an SLA matters and World Monitor when published prices and API access matter.`],
-      ['What does an MCP server add to a risk platform?', `An MCP server lets an AI agent such as Claude Desktop query the platform's data directly instead of scraping pages. World Monitor's server exposes ${WM.mcpTools} from Pro, Off-Nadir Delta includes MCP on every plan, and Recorded Future offers a hosted MCP server to its customers. MCP support for the other five vendors is unverified.`],
+      ['How do Dataminr and World Monitor differ?', `Dataminr sells proprietary real-time alerting under enterprise contracts with a published availability SLA, and its prices are negotiated per contract. World Monitor combines political, conflict, shipping, aviation and market signals on a free no-signup dashboard with published self-serve tiers: Pro at ${WM.pro}, Pro Business at ${WM.proBusiness}, API Starter at ${WM.apiStarter} and API Business at ${WM.apiBusiness}. Pro and Pro Business rules also send country-filtered real-time alerts or a scheduled daily, twice-daily or weekly briefing digest (filtered by sensitivity, not country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook, with source links on email digest items. Choose Dataminr when an alerting SLA matters and World Monitor when business, political and market context with scheduled digests, published prices and API access matter.`],
+      ['What does an MCP server add to a risk platform?', `An MCP server lets an AI agent such as Claude Desktop query the platform's data directly instead of scraping pages. World Monitor includes 5 cached-data MCP calls a day on a free account and exposes ${WM.mcpTools} from Pro, Off-Nadir Delta includes MCP on every plan, and Recorded Future offers a hosted MCP server to its customers. MCP support for the other five vendors is unverified.`],
       ['How fast do updates arrive?', 'Speed depends on the source as much as the platform. GDELT news data arrives in 15-minute batches, World Monitor refreshes IMF PortWatch history every 6 hours, and UCDP Candidate conflict data is released monthly. Dataminr describes its alerts as real time, Off-Nadir Delta shows paid users today\'s events as they come in, and most vendors describe their speed without a number.'],
       ['What can I use for free?', "World Monitor's dashboard is free with no signup and no credit card. Liveuamap has a free map with ads, and Off-Nadir Delta has a free plan with API and MCP access for non-commercial use. Factal offers a 30-day trial and is free for eligible life-saving NGOs, and Recorded Future offers a free browser extension. [Free geopolitical risk dashboards](/compare/free-geopolitical-risk-dashboards/) compares the free options in more depth."],
       ['How should I compare sales-led prices?', "Ask each vendor for a written quote with seat count, contract length and API limits, because Dataminr, Recorded Future and Crisis24 do not publish list prices. Vendr's public benchmarks report a $22,000 median for Dataminr and $72,703 for Recorded Future. Treat those as third-party figures, not prices you will be offered."],
@@ -616,7 +614,7 @@ export const SHORTLIST_PAGE_SEEDS = [
     cta: {
       heading: CTA_HEADING,
       paragraphs: [
-        `Open the live map and watch conflict, shipping, aviation and markets on one screen. The dashboard needs no account and no credit card. When you need more, Pro costs ${WM.pro} and adds MCP access for AI clients. API Starter costs ${WM.apiStarter} for the REST API and official SDKs. Compare every plan on the pricing page, or connect an agent with the MCP quickstart.`,
+        `Open the live map and watch conflict, shipping, aviation and markets on one screen. The dashboard needs no account and no credit card. When you need more, Pro costs ${WM.pro} and adds scheduled daily digests, country-filtered real-time alerts and MCP access for AI clients. API Starter costs ${WM.apiStarter} for the REST API and official SDKs. Compare every plan on the pricing page, or connect an agent with the MCP quickstart.`,
       ],
       links: [
         { label: 'Compare plans', href: '/pro#pricing' },

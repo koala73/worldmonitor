@@ -625,7 +625,8 @@
         "storageFacilities": "Lagranläggningar",
         "fuelShortages": "Bränslebrister",
         "liveTankers": "Livepositioner för tankfartyg",
-        "hormuzBypass": "Hormuz-omledning STS"
+        "hormuzBypass": "Hormuz-omledning STS",
+        "aiLabs": "AI-forskningslaboratorier"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -830,7 +831,8 @@
           "canadaAlerts": "Provinsiella varningar om allmän säkerhet från Alberta Emergency Alert, B.C. Evacuation Orders and Alerts och SaskAlert",
           "notamAirspace": "Tillfälliga flygbegränsningar och begränsat, farligt och förbjudet luftrum från FAA NOTAMs, gäller nu eller börjar inom 24 timmar",
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
-          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen."
+          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
+          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer"
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -2359,6 +2361,7 @@
       "infoTooltip": "<strong>Sektorkarta</strong> S&P 500-sektorprestanda i en överblick. Färgintensitet återspeglar storleken på den dagliga förändringen. Grön = vinster, Röd = förluster."
     },
     "fuelPrices": {
+      "unit": "US-dollar/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Detaljhandelspriser för bensin och diesel i 30+ länder, normaliserat till USD/liter för jämförelse. Priser kommer från officiella statliga öppna datakällor och uppdateras veckovis. Billigaste och dyraste länder är markerade. Veckovis förändring visas när tidigare veckas data är tillgänglig.",
       "countries": "länder",
       "observedStale": "{{date}}, {{days}} dagar gammal",
@@ -2418,7 +2421,7 @@
       "tagline": "plus WM Analyst, varningsregler och MCP för Claude",
       "cta": "Uppgradera till Pro →",
       "dismiss": "Stäng",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Förlängd Black Friday",
       "promoHeadline": "{{savings}}% rabatt på Pro första året",
       "promoTagline": "{{perMonth}} per månad istället för {{monthly}}, faktureras årligen. Avbryt när som helst. Slutar {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% rabatt på Pro Yearly första året",
@@ -4194,6 +4197,20 @@
       "high": "Hög aktivitet",
       "elevated": "Förhöjd aktivitet",
       "recent": "Senaste omnämnanden"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "FÖRETAG",
+        "academic": "AKADEMISK",
+        "government": "STATLIG",
+        "nonprofit": "IDEELL",
+        "industry": "INDUSTRI",
+        "researchInstitute": "FORSKNINGSINSTITUT"
+      },
+      "founded": "GRUNDAD",
+      "parent": "MODERORGANISATION",
+      "focusAreas": "FOKUSOMRÅDEN",
+      "labsCount": "{{count}} LABB"
     }
   },
   "signals": {
@@ -4864,7 +4881,9 @@
         "lapsed": "Kontots Pro-plan är inte aktiv.",
         "unavailable": "Kunde inte nå World Monitor för att verifiera denna nyckel. Försök igen senare."
       }
-    }
+    },
+    "productAnalytics": "Produktanalys",
+    "productAnalyticsDesc": "Registrera sidvisningar och funktionsanvändning så att vi kan se vad som fungerar. När du är inloggad innehåller händelser ditt konto-ID och plan. Stäng av detta för att stoppa all produktanalys; ett inloggat konto behåller valet på varje enhet."
   },
   "contextMenu": {
     "openCountryBrief": "Öppna landsöversikt",
@@ -5636,7 +5655,8 @@
       "agoHours": "för {{count}} h sedan",
       "agoDays": "för {{count}} d sedan",
       "clear": "Klart",
-      "clouded": "Moln {{pct}}%",
+      "cloudAtPoint": "Moln vid punkt",
+      "sceneCloud": "Scenens molntäcke {{pct}}%",
       "tabImage": "Scen",
       "tabChange": "Jämför",
       "metaAcquired": "Tagen",
@@ -5780,7 +5800,7 @@
       "change": "Ändra plats",
       "showUtc": "UTC",
       "showLocal": "Lokal tid",
-      "alert": "Meddela före varje öppen passage över punkten och vid varje ny molnfri bild.",
+      "alert": "Meddela vid avbildningsfönster och bekräftade förändringar.",
       "alertCta": "Ställ in avisering · Pro",
       "height": {
         "collapsed": "Panelen hopfälld. Expandera till halv höjd",
@@ -5868,7 +5888,7 @@
       "clouded": "Moln vid punkt · {{pct}}%",
       "cloudShadow": "Skugga vid punkt",
       "spotNotChecked": "Punktmoln okänt",
-      "sceneCloud": "Scen {{pct}}% moln · punkt okänd",
+      "sceneCloud": "Scenens molntäcke {{pct}}% · punkt okänd",
       "radar": "Radar · opåverkad av moln"
     },
     "tile": {
@@ -6151,6 +6171,13 @@
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
         "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Dina data",
+        "desc": "Ladda ned en JSON-kopia av de data som det här kontot lagrar: profil, inställningar, aviseringar, nycklar (utan hemligheter), fakturahistorik och e-posthistorik.",
+        "button": "Ladda ned mina data",
+        "preparing": "Förbereder nedladdning…",
+        "failed": "Nedladdningen misslyckades. Försök igen eller kontakta support från ditt kontos e-postadress."
       }
     },
     "keywords": {

@@ -102,6 +102,7 @@ export interface CableInput {
   id: string;
   name: string;
   points?: [number, number][];
+  segments?: [number, number][][];
   landingPoints?: { country: string; countryName?: string; city?: string; lat?: number; lon?: number }[];
   countriesServed?: { country: string; capacityShare: number; isRedundant?: boolean }[];
   capacityTbps?: number;
@@ -666,8 +667,13 @@ const inBox = (box: BasinBox, lat: number, lon: number) =>
   lat >= box.minLat && lat <= box.maxLat && lon >= box.minLon && lon <= box.maxLon;
 
 function cableCrossesChokepoint(cable: CableInput, chokepointKey: string, lat: number, lon: number): boolean {
-  for (const [pLon, pLat] of cable.points ?? []) {
-    if (haversineKm(pLat, pLon, lat, lon) <= CHOKEPOINT_CROSSING_RADIUS_KM) return true;
+  const segments = cable.segments && cable.segments.length > 0
+    ? cable.segments
+    : (cable.points ? [cable.points] : []);
+  for (const segment of segments) {
+    for (const [pLon, pLat] of segment) {
+      if (haversineKm(pLat, pLon, lat, lon) <= CHOKEPOINT_CROSSING_RADIUS_KM) return true;
+    }
   }
   const exit = CHOKEPOINT_BASIN_EXITS[chokepointKey];
   if (exit) {

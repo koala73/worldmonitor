@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 
 import type { GetEnergyCrisisPoliciesResponse, EnergyCrisisPolicy } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
@@ -54,14 +54,13 @@ export class EnergyCrisisPanel extends Panel {
   }
 
   public async fetchData(): Promise<void> {
-    const hydrated = getHydratedData('energyCrisisPolicies') as PolicyData | undefined;
+    const hydrated = (await ensureHydrated('energyCrisisPolicies')) as PolicyData | undefined;
     if (hydrated?.policies?.length) {
       this.data = hydrated;
       this.error = null;
       this.loading = false;
       this.setCount(hydrated.policies.length);
       this.render();
-      void this.refreshFromRpc();
       return;
     }
     await this.refreshFromRpc();

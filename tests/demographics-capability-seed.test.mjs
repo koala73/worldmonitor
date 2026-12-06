@@ -376,6 +376,7 @@ describe('demographics partial-stage publication', () => {
       failedPages: 1,
       completionRatio: 2 / 3,
       rejectedCount: 0,
+      failedStages: ['education'],
     });
   });
 

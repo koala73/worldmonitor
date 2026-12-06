@@ -69,8 +69,45 @@ describe('categorized tooltip', () => {
     expect(tip?.html.endsWith('<span>bare</span>')).toBe(true);
   });
 
+  it('names AI research lab pins and their city', () => {
+    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Kampala', labs: [{ name: 'Sunbird AI' }] } });
+    const el = document.createElement('div');
+    el.innerHTML = tip!.html;
+    expect(el.querySelector('.deckgl-tooltip-category')?.textContent).toContain('AI Research Labs');
+    expect(el.querySelector('strong')?.textContent).toBe('Sunbird AI');
+    expect(el.textContent).toContain('Kampala');
+  });
+
+  it('names every lab that shares one pin', () => {
+    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Berkeley', labs: [{ name: 'BAIR' }, { name: 'CHAI' }] } });
+    const el = document.createElement('div');
+    el.innerHTML = tip!.html;
+    expect(el.querySelector('strong')?.textContent).toBe('BAIR · CHAI');
+    expect(el.textContent).toContain('Berkeley');
+  });
+
+  it('shows the cloud region name and city', () => {
+    const tip = host().getCategorizedTooltip({ layer: { id: 'cloud-regions-layer' }, object: { provider: 'aws', name: 'Africa (Cape Town)', city: 'Cape Town' } });
+    const el = document.createElement('div');
+    el.innerHTML = tip!.html;
+    expect(el.textContent).toContain('Africa (Cape Town)');
+  });
+
   it('returns null when nothing is picked', () => {
     expect(host().getCategorizedTooltip({ layer: { id: 'fires-layer' }, object: null })).toBeNull();
+  });
+
+  it('uses the ship glyph for military vessels while keeping the Military Activity label', () => {
+    const vesselTip = host().getCategorizedTooltip({
+      layer: { id: 'military-vessels-layer' },
+      object: { name: 'USS Arleigh Burke', operator: 'usn', vesselType: 'destroyer' },
+    });
+    const el = document.createElement('div');
+    el.innerHTML = vesselTip!.html;
+    const header = el.querySelector('.deckgl-tooltip-category')?.textContent ?? '';
+    expect(header).toContain('🚢');
+    expect(header).not.toContain('✈');
+    expect(header).toContain('Military Activity');
   });
 });
 
@@ -195,5 +232,18 @@ describe('category glyph layers', () => {
 
   it('drops dense layers at world zoom but keeps sparse ones', () => {
     expect(glyphIds(1.5, [marker('fires-layer', 5000), marker('bases-layer', 40)])).toEqual(['bases-layer-category-glyph']);
+  });
+
+  it('badges military vessels and vessel clusters with the ship glyph instead of the plane glyph', () => {
+    const out = withGlyphs(4, [
+      marker('military-flights-layer', 2),
+      marker('military-vessels-layer', 2),
+      marker('military-vessel-clusters-layer', 2),
+    ]);
+    const byId = new Map(out.map((l) => [l.id, l]));
+    const iconOf = (id: string) => (byId.get(id)!.props.getIcon as () => string)();
+    expect(iconOf('military-flights-layer-category-glyph')).toBe('military');
+    expect(iconOf('military-vessels-layer-category-glyph')).toBe('ais');
+    expect(iconOf('military-vessel-clusters-layer-category-glyph')).toBe('ais');
   });
 });

@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/openapi.md"
 
 # World Monitor OpenAPI Specification
 
-Last updated: July 7, 2026
+Last updated: December 5, 2026
 
 The World Monitor OpenAPI Specification is the machine-readable contract for the World Monitor REST API — the HTTP surface that exposes the same real-time global-intelligence tools and data as the [MCP server](https://www.worldmonitor.app/mcp-server.md) via granular REST endpoints, returning source-attributed structured JSON. Point your OpenAPI client, code generator, or agent at the spec to discover every endpoint, parameter, and response shape.
 
@@ -31,7 +31,7 @@ The YAML and JSON forms describe the same API: identical paths, operations, para
 
 ## Authentication
 
-Send the header `X-WorldMonitor-Key: wm_<40-hex>` on data calls (issue a key at https://www.worldmonitor.app/pro); discovery routes are public. Always send a descriptive `User-Agent` — the edge firewall challenges generic library agents (`curl/*`, `python-requests/*`), and a 403 means "retry with a real UA", not "endpoint missing". Rate limit: 60 requests/minute/key; honor `Retry-After` on 429. Full matrix: https://www.worldmonitor.app/docs/usage-auth · walkthrough: [auth.md](https://www.worldmonitor.app/auth.md)
+Send the header `X-WorldMonitor-Key: wm_<40-hex>` on protected REST data calls (requires an API plan; issue a key at https://www.worldmonitor.app/pro); discovery routes are public. Always send a descriptive `User-Agent` — the edge firewall challenges generic library agents (`curl/*`, `python-requests/*`), and a 403 means "retry with a real UA", not "endpoint missing". Protected REST endpoints require API Starter (60 requests/minute, 1,000 units/day), API Business (300 requests/minute, 10,000 units/day), or Enterprise (300 requests/minute default, custom contract limits); live MCP calls drawn from an API plan's daily pool cost 2–5 units (5 for `get_airspace`). A user's API keys share that user's REST rate-limit bucket and daily meter, while OAuth MCP sessions use a separate per-user MCP limiter (Pro and Pro Business include 60 requests/minute for MCP only, with no REST API access); Enterprise account pools share a single budget across members and MCP. Honor `Retry-After` on 429. Full matrix: https://www.worldmonitor.app/docs/usage-auth · pricing: [pricing.md](https://www.worldmonitor.app/pricing.md) · walkthrough: [auth.md](https://www.worldmonitor.app/auth.md)
 
 ## Use it
 

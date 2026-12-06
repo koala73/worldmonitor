@@ -312,6 +312,7 @@ export function trimResponseExampleLists(spec) {
  */
 export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/cyber/v1/get-network-info': 'Budget: the optional cyber popup enrichment (#10186) puts the scanner bundle 1,793 bytes over its cap. The endpoint remains served and fully documented in the CyberService spec and YAML bundle.',
+  '/api/economic/v1/get-national-debt': 'Budget: the National Debt Clock fiscal-balance status (#11888) puts the scanner bundle 384 bytes over its cap. The endpoint remains served, fully documented in the EconomicService spec and YAML bundle, and exposed to agents by MCP.',
   '/api/economic/v1/get-food-prices': 'Budget: the dashboard food-price card (#9841) puts the scanner bundle 2,983 bytes over its cap. The endpoint remains served and fully documented in the EconomicService spec and YAML bundle.',
   '/api/maritime/v1/list-ukmto-incidents': 'Budget: the optional UKMTO dashboard dataset puts the scanner bundle 2,045 bytes over its cap. The endpoint remains served and fully documented in the MaritimeService spec and YAML bundle; worker activation is tracked in #9831.',
   '/api/supply-chain/v1/get-hormuz-monitor': 'Budget: the live Fujairah bypass, Gulf of Oman STS, and dark-gap crossing overlay (#11725) would push the scanner bundle over its 950 KB cap. Served and fully documented in the SupplyChainService spec and YAML bundle.',
@@ -322,6 +323,7 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/news/v1/review-error-report': 'Operator review decision, secret-gated (#9093).',
   '/api/news/v1/search-fact-checks': 'Fact-check lookup for the /verify page and verify_claim (#9094); documented in the NewsService spec.',
   '/api/news/v1/search-claim-headlines': 'Claim headline search for the /verify page and verify_claim; documented in the NewsService spec.',
+  '/api/news/v1/verify-claim-physical': 'Physical sensor corroboration for the /verify page and verify_claim (#11763); documented in the NewsService spec and YAML bundle.',
   '/api/news/v1/search-headlines': 'Cmd+K headline search over the last 24 hours of served headlines, built for the dashboard; documented in the NewsService spec.',
   '/api/news/v1/search-headline-archive': 'Cmd+K headline search over up to 7 days by language (Pro), built for the dashboard; documented in the NewsService spec.',
   '/api/news/v1/list-source-items': 'Cached rows for a dashboard panel\'s enabled sources below the digest category cap (#9796); documented in the NewsService spec.',

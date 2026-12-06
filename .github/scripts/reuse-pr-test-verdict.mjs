@@ -29,11 +29,11 @@ import { isMainModule } from '../../scripts/lib/main-module.mjs';
 // hashFiles() input in test.yml and its actions). Skipping such a push would
 // leave the new entry unsaved and every later PR missing it. Workflow edits
 // change what the jobs do.
-export const REUSE_BLOCKER = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/|^scripts\/download-node\.sh$|^e2e\/fetch-embeddings-model\.ts$/;
+export const REUSE_BLOCKER = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/|^scripts\/(bundle-node-runtime\.mjs|bundled-node-version)$|^e2e\/fetch-embeddings-model\.ts$/;
 // The subset of REUSE_BLOCKER that changes what a Test run does: the cache
 // key inputs, test.yml itself, and the local actions and scripts it runs.
 // Other workflows (codeql.yml, convex-deploy.yml, ...) do not.
-export const TEST_INPUT = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/(workflows\/test\.yml$|actions\/|scripts\/)|^scripts\/download-node\.sh$|^e2e\/fetch-embeddings-model\.ts$/;
+export const TEST_INPUT = /(^|\/)(package(-lock)?\.json|\.npmrc)$|^vendor\/|^\.github\/(workflows\/test\.yml$|actions\/|scripts\/)|^scripts\/(bundle-node-runtime\.mjs|bundled-node-version)$|^e2e\/fetch-embeddings-model\.ts$/;
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // More untested main commits than this and browser runs on main instead of
 // looking each one up (three requests a commit).

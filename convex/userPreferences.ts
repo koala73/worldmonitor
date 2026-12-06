@@ -14,7 +14,11 @@ import {
   USER_PREFS_WRITE_RATE_LIMIT,
   USER_PREFS_WRITE_RATE_WINDOW_MS,
 } from "./constants";
-import { PREFERENCE_VARIANTS, ROLLING_DEPLOYMENT_PREFERENCE_KEYS } from "../shared/cloud-preferences-contract";
+import {
+  ACCOUNT_WIDE_PREFERENCE_KEYS,
+  PREFERENCE_VARIANTS,
+  ROLLING_DEPLOYMENT_PREFERENCE_KEYS,
+} from "../shared/cloud-preferences-contract";
 import { normalizeWebcamPreferences } from "../shared/pinned-webcams";
 import {
   INVESTIGATION_PINNED_MAX,
@@ -38,7 +42,7 @@ import {
   checkDashboardTabRecord,
   dashboardTabRecordValidator,
 } from "./lib/dashboardTabRecord";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 
 const preferenceVariant = v.union(...PREFERENCE_VARIANTS.map(variant => v.literal(variant)));
 
@@ -130,6 +134,75 @@ export function preserveOmittedRollingDeploymentFields(
     }
   }
   return merged ?? incomingData;
+}
+
+type AccountWidePlan = {
+  data: unknown;
+  siblingPatches: Array<{ id: Id<"userPreferences">; data: Record<string, unknown>; syncVersion: number }>;
+};
+
+// Account-wide choices are flags with an explicit value for each state, so a
+// propagated write can never grow another variant's row by more than a few bytes.
+function isAccountWideValue(value: unknown): value is "0" | "1" {
+  return value === "0" || value === "1";
+}
+
+/**
+ * Keep ACCOUNT_WIDE_PREFERENCE_KEYS the same on every variant row of the
+ * account. A change to an existing row is copied to the others. A variant's
+ * first row takes the account's value instead of the upload's: that upload is
+ * this browser's local storage, which can still hold the previous user's
+ * choice. When no row has a choice yet, a first row's opt-out is copied to
+ * the others. Sibling rows are read only for those cases, so ordinary writes
+ * keep their one-row read set. Plans without writing, so the caller can
+ * size-check every final blob first.
+ */
+async function planAccountWidePreferences(
+  ctx: MutationCtx,
+  userId: string,
+  variant: string,
+  existingData: unknown,
+  data: unknown,
+): Promise<AccountWidePlan> {
+  if (!isRecord(data)) return { data, siblingPatches: [] };
+  const previous = isRecord(existingData) ? existingData : null;
+  const changed = previous === null
+    ? []
+    : ACCOUNT_WIDE_PREFERENCE_KEYS.filter((key) => isAccountWideValue(data[key]) && previous[key] !== data[key]);
+  const takenFromAccount = previous === null ? ACCOUNT_WIDE_PREFERENCE_KEYS : [];
+  if (changed.length === 0 && takenFromAccount.length === 0) return { data, siblingPatches: [] };
+
+  const siblings = (await ctx.db
+    .query("userPreferences")
+    .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+    .collect())
+    .filter((row) => row.variant !== variant);
+
+  let next = data;
+  // Keys this first row sets for an account that has no choice yet. Only an
+  // opt-out is copied: a missing flag already means tracking, and a '0' this
+  // browser kept from a previous user would later outrank the account's own
+  // choice on its next new variant.
+  const seeded: string[] = [];
+  for (const key of takenFromAccount) {
+    const inherited = siblings
+      .filter((row) => isRecord(row.data) && isAccountWideValue(row.data[key]))
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (inherited) next = { ...next, [key]: (inherited.data as Record<string, string>)[key] };
+    else if (data[key] === "1") seeded.push(key);
+  }
+  const propagated = [...changed, ...seeded];
+
+  const siblingPatches: AccountWidePlan["siblingPatches"] = [];
+  for (const row of siblings) {
+    const rowData = isRecord(row.data) ? row.data : {};
+    const updates = propagated.filter((key) => rowData[key] !== data[key]);
+    if (updates.length === 0) continue;
+    const patched = { ...rowData };
+    for (const key of updates) patched[key] = data[key];
+    siblingPatches.push({ id: row._id, data: patched, syncVersion: row.syncVersion + 1 });
+  }
+  return { data: next, siblingPatches };
 }
 
 function currentRateLimitWindowStart(now: number): number {
@@ -312,10 +385,31 @@ export const setPreferences = mutation({
 
     const nextSyncVersion = (existing?.syncVersion ?? 0) + 1;
     const schemaVersion = args.schemaVersion ?? CURRENT_PREFS_SCHEMA_VERSION;
+    const plan = await planAccountWidePreferences(ctx, userId, args.variant, existing?.data, data);
+    // Inherited or propagated account-wide values can grow a blob, so check
+    // every final row before writing any of them: a returned rejection still
+    // commits earlier writes.
+    const plannedSize = Math.max(
+      JSON.stringify(plan.data).length,
+      ...plan.siblingPatches.map((patch) => JSON.stringify(patch.data).length),
+    );
+    if (plannedSize > MAX_PREFS_BLOB_SIZE) {
+      return {
+        ok: false,
+        reason: "BLOB_TOO_LARGE",
+        size: plannedSize,
+        max: MAX_PREFS_BLOB_SIZE,
+      };
+    }
+    const now = Date.now();
+    for (const patch of plan.siblingPatches) {
+      await ctx.db.patch(patch.id, { data: patch.data, updatedAt: now, syncVersion: patch.syncVersion });
+    }
+    const storedData = plan.data;
 
     if (existing) {
       await ctx.db.patch(existing._id, {
-        data,
+        data: storedData,
         schemaVersion,
         updatedAt: Date.now(),
         syncVersion: nextSyncVersion,
@@ -324,7 +418,7 @@ export const setPreferences = mutation({
       await ctx.db.insert("userPreferences", {
         userId,
         variant: args.variant,
-        data,
+        data: storedData,
         schemaVersion,
         updatedAt: Date.now(),
         syncVersion: nextSyncVersion,

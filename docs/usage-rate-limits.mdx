@@ -43,7 +43,7 @@ Authenticated REST API keys (`wm_…`) are limited **per account**, not per IP �
 
 - **Per-minute** is a hard burst limit — exceeding it returns 429 immediately.
 - **Daily included** is your plan's allowance; it resets at **00:00 UTC**. Requests beyond it are rejected with **429** — the sold plan limit is authoritative, with no overage headroom. The exception is an Enterprise contract account, which is billed overage past its allowance and gets **429** only at its daily safety limit; see [Enterprise contract accounts](#enterprise-contract-accounts). Usage is metered against the same counter that enforces, so the Settings notice and the 429 agree.
-- **MCP calls draw on this same daily allowance.** An API or Enterprise plan has one budget covering both REST requests and MCP tool calls; there is no separate MCP allowance to track. An MCP call that answers from cache costs the same as one REST request, one that fetches live data downstream costs two, `get_country_brief` costs three, and `get_airspace` costs five. See [MCP calls against an API plan](#mcp-calls-against-an-api-plan).
+- **MCP calls draw on this same daily allowance.** An API or Enterprise plan has one budget covering both REST requests and MCP tool calls; there is no separate MCP allowance to track. An MCP call that answers from cache costs the same as one REST request, one that fetches live data downstream costs two, `get_country_brief` and `verify_claim` cost three, and `get_airspace` costs five. See [MCP calls against an API plan](#mcp-calls-against-an-api-plan).
 - The per-minute burst and daily allowance are both **per account** (shared across all of an account's `wm_…` keys), so issuing more keys does not raise your limit. (Operator-issued Enterprise keys are the exception — each is rate-limited independently, with its own daily ceilings of **100,000** REST requests, **10,000** MCP units and **5,000** direct-AI requests.)
 - Need a higher limit? **Contact support** to raise your plan's allowance.
 
@@ -57,7 +57,7 @@ A single MCP tool call is not always one unit, because the tools do not cost the
 |--------------------|---------------|----------|
 | Answers from the cache | **1** | `get_market_data`, `get_conflict_events`, `get_news_intelligence` |
 | Fetches live data downstream | **2** | `get_country_risk`, `get_wto_trade_flows`, `search_intel_history` |
-| Fetches downstream twice | **3** | `get_country_brief` |
+| Fetches downstream twice | **3** | `get_country_brief`, `verify_claim` |
 | Fetches downstream up to four times | **5** | `get_airspace` |
 
 `get_airspace` has a fixed weight of 5, including when only one source or longitude interval is needed. Dateline-crossing countries require two bounded queries per source. Dedicated Pro MCP allowances charge one unit per standalone call. Embedded panels include their internal readers as described below.
@@ -187,7 +187,7 @@ Other write endpoints (`/api/brief/share-url`, `/api/notification-channels`, `/a
 
 These mostly use the default public API limit. Cache headers vary by endpoint:
 
-- `GET /api/bootstrap` — only the explicitly-marked `?...&public=1` URLs are shared-cacheable. `?tier=fast&public=1` / `?tier=slow&public=1` use browser `max-age=60` / `max-age=300` and CDN `s-maxage=600` / `s-maxage=7200`. Single-key public URLs: on-demand keys (`?keys=<onDemandName>&public=1`) inherit the slow profile — browser `max-age=300`, CDN `s-maxage=7200` — unless the key declares its own, which every key published more often than that shield does: `ukmtoIncidents` (browser `max-age=60`, CDN `s-maxage=60`), `gridDisruptionClock` (browser `max-age=60`, CDN `s-maxage=300`), `correlationCards` (browser `max-age=60`, CDN `s-maxage=300`), `notamAirspace` (browser `max-age=60`, CDN `s-maxage=300`), `chinaDecisionSignals` (browser `max-age=60`, CDN `s-maxage=900`), `canadaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `albertaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `manitobaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `marketCorrelationSeries` (browser `max-age=60`, CDN `s-maxage=900`), `imdCycloneMarine` (browser `max-age=60`, CDN `s-maxage=900`), `bcOpen511` (browser `max-age=60`, CDN `s-maxage=1800`), `flightDelays` (browser `max-age=60`, CDN `s-maxage=1800`), `liveVideoResolved` (browser `max-age=300`, CDN `s-maxage=1800`), and `forecasts` (browser `max-age=300`, CDN `s-maxage=3600`); `?keys=weatherAlerts&public=1` uses `Cache-Control: public, s-maxage=600, stale-while-revalidate=120, stale-if-error=900` with the fast-tier CDN shield. Every other shape — key-authenticated, session-authenticated, the unmarked `?tier=...` URLs, and the anonymous `?keys=weatherAlerts` path — uses `Cache-Control: no-store` and emits no CDN cache headers, so a credentialed URL can never be answered from a shared cache. User API key validation also has a fail-closed fixed 60 s per-IP pre-validation limit of 600 attempts.
+- `GET /api/bootstrap` — only the explicitly-marked `?...&public=1` URLs are shared-cacheable. `?tier=fast&public=1` / `?tier=slow&public=1` use browser `max-age=60` / `max-age=300` and CDN `s-maxage=600` / `s-maxage=7200`. Single-key public URLs: on-demand keys (`?keys=<onDemandName>&public=1`) inherit the slow profile — browser `max-age=300`, CDN `s-maxage=7200` — unless the key declares its own, which every key published more often than that shield does: `ukmtoIncidents` (browser `max-age=60`, CDN `s-maxage=60`), `gridDisruptionClock` (browser `max-age=60`, CDN `s-maxage=300`), `correlationCards` (browser `max-age=60`, CDN `s-maxage=300`), `notamAirspace` (browser `max-age=60`, CDN `s-maxage=300`), `hyperliquidFlow` (browser `max-age=60`, CDN `s-maxage=300`), `chinaDecisionSignals` (browser `max-age=60`, CDN `s-maxage=900`), `canadaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `albertaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `manitobaRoads` (browser `max-age=60`, CDN `s-maxage=900`), `marketCorrelationSeries` (browser `max-age=60`, CDN `s-maxage=900`), `imdCycloneMarine` (browser `max-age=60`, CDN `s-maxage=900`), `bcOpen511` (browser `max-age=60`, CDN `s-maxage=1800`), `flightDelays` (browser `max-age=60`, CDN `s-maxage=1800`), `climateNews` (browser `max-age=60`, CDN `s-maxage=1800`), `liveVideoResolved` (browser `max-age=300`, CDN `s-maxage=1800`), and `forecasts` (browser `max-age=300`, CDN `s-maxage=3600`); `?keys=weatherAlerts&public=1` uses `Cache-Control: public, s-maxage=600, stale-while-revalidate=120, stale-if-error=900` with the fast-tier CDN shield. Every other shape — key-authenticated, session-authenticated, the unmarked `?tier=...` URLs, and the anonymous `?keys=weatherAlerts` path — uses `Cache-Control: no-store` and emits no CDN cache headers, so a credentialed URL can never be answered from a shared cache. User API key validation also has a fail-closed fixed 60 s per-IP pre-validation limit of 600 attempts.
 - `GET /api/health` — `private, no-store, max-age=0` plus `CDN-Cache-Control: no-store`.
 - `GET /api/version` — `public, s-maxage=300, stale-while-revalidate=60, stale-if-error=3600`.
 
@@ -238,16 +238,16 @@ Note the IETF `RateLimit-Reset` (and the `t` value in the combined `RateLimit` m
 
 API and MCP plan caps are tracked against the product catalog limits that ship with entitlements:
 
-| Plan | API requests / day | API burst / minute | MCP units / day | MCP burst / minute |
-|------|--------------------|--------------------|-----------------|--------------------|
-| Free | 0 | 0 | 0 | 0 |
-| Pro | 0 | 0 | 50 | 60 |
-| Pro Business | 0 | 0 | 250 | 60 |
-| API Starter | 1,000 | 60 | shares the 1,000 | 60 |
-| API Business | 10,000 | 300 | shares the 10,000 | 300 |
-| Enterprise | 10,000 | 300 | shares the 10,000 | 300 |
+| Plan | API requests / day | API burst / minute | MCP units / day | MCP burst / minute | Webhook subscriptions (v2) | Webhook deliveries / UTC day |
+|------|--------------------|--------------------|-----------------|--------------------|----------------------------|------------------------------|
+| Free | 0 | 0 | 0 | 0 | 0 | 0 |
+| Pro | 0 | 0 | 50 | 60 | 0 | 25 (notification relay only) |
+| Pro Business | 0 | 0 | 250 | 60 | 0 | 50 (notification relay only) |
+| API Starter | 1,000 | 60 | shares the 1,000 | 60 | 5 | 500 |
+| API Business | 10,000 | 300 | shares the 10,000 | 300 | 25 | 5,000 |
+| Enterprise | 10,000 | 300 | shares the 10,000 | 300 | 25 (more by contract) | 5,000 (more by contract) |
 
-Pro and Pro Business have no REST allowance. Their separate counter charges one unit per standalone call or bounded panel request. API and Enterprise plans have one budget. The "MCP units / day" column is not an additional allowance on top of the API one, it is the same number, spent at the [per-tool weight](#mcp-calls-against-an-api-plan).
+Pro and Pro Business have no REST allowance. Their separate counter charges one unit per standalone call or bounded panel request. API and Enterprise plans have one budget. The "MCP units / day" column is not an additional allowance on top of the API one, it is the same number, spent at the [per-tool weight](#mcp-calls-against-an-api-plan). Outbound webhook deliveries use their own dedicated UTC-day delivery counter and do not deduct from the REST/MCP request quota.
 
 When a paid user approaches or exceeds one of these limits, WorldMonitor records a compact Convex rollup and opens a current account notice in Settings. The daily count is read from the same per-account meter that governs enforcement, so a warning reflects the same usage number the plan is metered against. Daily limits warn at 80% and switch to over-limit at 100%; burst limits only notify on sustained pressure, not a single isolated spike.
 

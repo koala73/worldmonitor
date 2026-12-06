@@ -32,6 +32,7 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     action: "delete",
     notes: "Billing email change cooldown",
   },
+  { target: "passReminderSends", action: "delete", notes: "Pass expiry reminder send markers" },
   { target: "notificationChannels", action: "delete", notes: "Contact endpoints" },
   { target: "alertRules", action: "delete", notes: "Alert config" },
   { target: "digestTrials", action: "delete", notes: "7-day Pro digest trial record (#11548)" },

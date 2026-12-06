@@ -8,7 +8,7 @@ import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getEurostatCountryData } from '@/services/economic';
 import type { GetEurostatCountryDataResponse } from '@/services/economic';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import {
   chinaTileHtml,
   hasChinaMacroData,
@@ -188,16 +188,19 @@ export class MacroTilesPanel extends Panel {
     this.showLoading();
     try {
       const client = getEconomicClient();
-      const hydratedMacro = getHydratedData('chinaMacro');
-      const hydratedCalendar = getHydratedData('chinaReleaseCalendar');
-      const hydratedChina = normalizeHydratedChina(hydratedMacro, hydratedCalendar);
+      const china = Promise.all([
+        ensureHydrated('chinaMacro'),
+        ensureHydrated('chinaReleaseCalendar'),
+      ]).then(([hydratedMacro, hydratedCalendar]) => (
+        normalizeHydratedChina(hydratedMacro, hydratedCalendar) ?? client.getChinaMacroSnapshot({})
+      ));
       const [fredResp, eurostatResp, chinaResp] = await Promise.allSettled([
         client.getFredSeriesBatch({
           seriesIds: ['CPIAUCSL', 'UNRATE', 'GDP', 'FEDFUNDS', 'ESTR'],
           limit: 14,
         }),
         getEurostatCountryData(),
-        hydratedChina ?? client.getChinaMacroSnapshot({}),
+        china,
       ]);
 
       const results = fredResp.status === 'fulfilled' ? (fredResp.value.results ?? {}) : {};

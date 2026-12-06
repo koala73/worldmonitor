@@ -93,6 +93,9 @@ const SITC_RPC = {
   operationId: 'GetMonthlySitcTrade',
   path: '/api/trade/v1/get-monthly-sitc-trade',
 };
+const VERIFY_PHYSICAL_MAX_URL_LENGTH = 2048;
+const VERIFY_PHYSICAL_MAX_MEDIA_URLS = 5;
+const VERIFY_PHYSICAL_MEDIA_URL_PATTERN = '^https://\\S+$';
 const BASELINE_REGION_DESCRIPTION = 'Only the global baseline is defined. Omitted or empty defaults to global.';
 
 function scorecardResponseOneOf(unavailableReasons) {
@@ -258,6 +261,27 @@ function injectSitcJsonContract(spec) {
   return changed;
 }
 
+function injectVerifyClaimPhysicalJsonContract(spec) {
+  const mediaUrls = spec.components?.schemas?.VerifyClaimPhysicalRequest?.properties?.mediaUrls;
+  if (!mediaUrls) return false;
+  let changed = false;
+  const items = mediaUrls.items ?? {};
+  if (
+    items.maxLength !== VERIFY_PHYSICAL_MAX_URL_LENGTH ||
+    items.pattern !== VERIFY_PHYSICAL_MEDIA_URL_PATTERN ||
+    'maxItems' in items ||
+    mediaUrls.maxItems !== VERIFY_PHYSICAL_MAX_MEDIA_URLS
+  ) {
+    delete items.maxItems;
+    items.maxLength = VERIFY_PHYSICAL_MAX_URL_LENGTH;
+    items.pattern = VERIFY_PHYSICAL_MEDIA_URL_PATTERN;
+    mediaUrls.items = items;
+    mediaUrls.maxItems = VERIFY_PHYSICAL_MAX_MEDIA_URLS;
+    changed = true;
+  }
+  return changed;
+}
+
 const sortRec = (x) =>
   Array.isArray(x)
     ? x.map(sortRec)
@@ -404,6 +428,7 @@ function injectJson(spec) {
   let changed = injectScorecardJsonContracts(spec);
   if (injectPhysicalMetalJsonContracts(spec)) changed = true;
   if (injectSitcJsonContract(spec)) changed = true;
+  if (injectVerifyClaimPhysicalJsonContract(spec)) changed = true;
   const schemas = spec.components?.schemas ?? {};
   // The generator emits const but does not account for IGNORE_IF_ZERO_VALUE.
   const baselineRegion = schemas.GetTemporalBaselineRequest?.properties?.region;
@@ -991,11 +1016,43 @@ function injectYamlSitcContract(lines) {
   return changed;
 }
 
+function injectYamlVerifyClaimPhysicalContract(lines) {
+  let changed = false;
+  for (const block of [...yamlSchemaBlocks(lines, 'VerifyClaimPhysicalRequest')].reverse()) {
+    const schemaEnd = () => yamlChildEnd(lines, block.start, lines.length);
+    const properties = yamlChildIndex(lines, block.start, schemaEnd(), 'properties');
+    if (properties === -1) continue;
+    const propertiesEnd = () => yamlChildEnd(lines, properties, schemaEnd());
+    const mediaUrls = yamlChildIndex(lines, properties, propertiesEnd(), 'mediaUrls');
+    if (mediaUrls === -1) continue;
+    const mediaUrlsEnd = () => yamlChildEnd(lines, mediaUrls, propertiesEnd());
+    const items = yamlChildIndex(lines, mediaUrls, mediaUrlsEnd(), 'items');
+    if (items !== -1) {
+      const copied = yamlChildIndex(lines, items, yamlChildEnd(lines, items, mediaUrlsEnd()), 'maxItems');
+      if (copied !== -1) {
+        lines.splice(copied, 1);
+        changed = true;
+      }
+      if (setYamlChild(lines, items, mediaUrlsEnd(), 'maxLength', String(VERIFY_PHYSICAL_MAX_URL_LENGTH))) {
+        changed = true;
+      }
+      if (setYamlChild(lines, items, mediaUrlsEnd(), 'pattern', `'${VERIFY_PHYSICAL_MEDIA_URL_PATTERN}'`)) {
+        changed = true;
+      }
+    }
+    if (setYamlChild(lines, mediaUrls, propertiesEnd(), 'maxItems', String(VERIFY_PHYSICAL_MAX_MEDIA_URLS))) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function injectYaml(text, contracts) {
   const lines = text.split('\n');
   let changed = injectYamlScorecardContracts(lines);
   if (injectYamlPhysicalMetalContracts(lines)) changed = true;
   if (injectYamlSitcContract(lines)) changed = true;
+  if (injectYamlVerifyClaimPhysicalContract(lines)) changed = true;
   for (const [schemaName, field] of COUNTRY_HEADLINE_ARRAY_FIELDS) {
     for (const block of [...yamlSchemaBlocks(lines, schemaName)].reverse()) {
       const indent = leadingSpaces(lines[block.start]) + 8;

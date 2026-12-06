@@ -11,7 +11,7 @@ import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
 import type { ArchiveRequestOptions } from './archive-result';
 import type { ImagingProfileId } from './archive-stac';
 import type { MatchedAcquisition } from './match';
-import { CLEAR_LOOK_CLOUD_PCT, imageGrid, searchSceneHistory } from './scene-history';
+import { imageGrid, isClearScene, searchSceneHistory } from './scene-history';
 
 const DAY_MS = 86_400_000;
 /** How far past the event the window reaches, when that is not in the future. */
@@ -33,7 +33,7 @@ export const eventWindowEndMs = (eventMs: number, nowMs: number): number =>
 
 const usable = (scene: MatchedAcquisition): boolean =>
   scene.imageUrl !== null && imageGrid(scene.imageUrl) === 'north-up'
-  && (scene.profileId === 'sentinel-1' || (scene.cloudCoverPct !== null && scene.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT));
+  && isClearScene({ ...scene, timeMs: scene.startMs, cloudApplies: scene.profileId !== 'sentinel-1' });
 
 /** The last usable scene before the event and the first at or after it. */
 export function pickEventPair(eventMs: number, scenes: readonly MatchedAcquisition[]): { before: MatchedAcquisition | null; after: MatchedAcquisition | null } {

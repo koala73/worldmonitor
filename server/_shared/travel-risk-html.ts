@@ -17,7 +17,7 @@
  * a tag whatever the Markdown layer missed.
  *
  * The output uses plain CSS 2 only (no variables, flex, grid or external
- * resources) so Word and Google Docs open it, and a print stylesheet that
+ * resources) so Word opens it, and a print stylesheet that
  * wraps wide cells instead of clipping them.
  */
 

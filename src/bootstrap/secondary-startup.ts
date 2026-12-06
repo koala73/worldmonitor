@@ -1,4 +1,5 @@
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import type { BeforeSendEvent } from '@vercel/analytics';
 import {
   STRIPPABLE_AT_BOOT_RE,
@@ -8,6 +9,7 @@ import {
 
 let vercelAnalyticsScheduled = false;
 let dashboardFontsScheduled = false;
+let analyticsInitPromise: Promise<typeof import('@/services/analytics') | null> | null = null;
 
 export interface DashboardFontContext {
   variant?: string | null;
@@ -32,22 +34,13 @@ export function dashboardFontFamilies(context: DashboardFontContext = {}): Dashb
   return families;
 }
 
-// Self-hosted @fontsource loaders — Vite bundles these to hashed /assets/*.woff2,
-// served immutable (vercel.json) and therefore cached at the CDN/Cloudflare edge
-// (unlike fonts.gstatic.com, a third-party origin). Each family pulls only the
-// weights the UI actually uses.
+// Self-hosted WOFF2-only @fontsource loaders — Vite bundles these to hashed
+// /assets/*.woff2 (dropping legacy .woff fallbacks), served immutable
+// (vercel.json) and therefore cached at the CDN/Cloudflare edge. Each family
+// pulls only the weights the UI actually uses with unicode-range subsetting.
 const DASHBOARD_FONT_LOADERS: Record<DashboardFontFamily, () => Promise<unknown>> = {
-  nunito: () => Promise.all([
-    import('@fontsource/nunito/400.css'),
-    import('@fontsource/nunito/600.css'),
-    import('@fontsource/nunito/700.css'),
-    import('@fontsource/nunito/400-italic.css'),
-  ]),
-  tajawal: () => Promise.all([
-    import('@fontsource/tajawal/400.css'),
-    import('@fontsource/tajawal/500.css'),
-    import('@fontsource/tajawal/700.css'),
-  ]),
+  nunito: () => import('./fonts-nunito.css'),
+  tajawal: () => import('./fonts-tajawal.css'),
 };
 
 function getBuildVariant(): string {
@@ -83,14 +76,40 @@ export function initDeferredDashboardFonts(): void {
   scheduleAfterFirstPaint(loadDeferredDashboardFonts, 3000);
 }
 
+export function initAnalytics(options?: { waitForAccountRestore?: boolean }): void {
+  analyticsInitPromise = import('@/services/analytics')
+    .then((m) => {
+      m.initAnalytics(options);
+      return m;
+    })
+    .catch(() => null);
+}
+
+export function trackContentHandoff(): void {
+  void import('@/services/analytics')
+    .then((m) => { m.trackContentHandoff(); })
+    .catch(() => {
+      // Analytics is best-effort; never fail dashboard boot.
+    });
+}
+
 export function initVercelAnalytics(): void {
   if (vercelAnalyticsScheduled || typeof window === 'undefined') return;
   vercelAnalyticsScheduled = true;
   scheduleAfterFirstPaint(() => {
-    void import('@vercel/analytics')
-      .then(({ inject }) => {
+    // Wait for the same account restore as Umami, so a signed-in account's
+    // stored opt-out is in place before the first pageview can leave.
+    // Await analyticsInitPromise first so initAnalytics({ waitForAccountRestore: true })
+    // has armed the gate before whenAccountRestoreSettled() checks it.
+    void (analyticsInitPromise ?? import('@/services/analytics').catch(() => null))
+      .then(async (analytics) => {
+        if (!analytics) return;
+        const { whenAccountRestoreSettled, isAnalyticsHeldForAccountRestore } = analytics;
+        await whenAccountRestoreSettled();
+        const { inject } = await import('@vercel/analytics');
         inject({
           beforeSend: (event) => {
+            if (isAnalyticsOptedOut() || isAnalyticsHeldForAccountRestore()) return null;
             const redacted = redactAnalyticsUrl(event);
             // Sampling is a cost control, not a privacy control: redaction
             // must hold for every event that is kept.

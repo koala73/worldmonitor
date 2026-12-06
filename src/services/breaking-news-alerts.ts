@@ -7,7 +7,7 @@ import { createTimeoutSignal } from '@/services/timeout-signal';
 //   Enforced by tests/notification-relay-payload-audit.test.mjs.
 import type { NewsItem } from '@/types';
 import type { OrefAlert } from '@/services/oref-alerts';
-import { getSourceTier } from '@/config/feeds';
+import { getSourceTier } from '@/config/source-provenance';
 import { isDesktopRuntime, getRemoteApiBaseUrl } from '@/services/runtime';
 import { getClerkToken } from '@/services/clerk';
 import { SITE_VARIANT } from '@/config/variant';
@@ -20,6 +20,7 @@ import {
   evidenceFromItem,
   type Corroboration,
 } from '@/utils/corroboration-flag';
+import type { PhysicalBadgeVerdict } from '@/services/physical-verdict-badge';
 import {
   isStorageAvailable,
   safeStorageGetChecked,
@@ -52,6 +53,14 @@ export interface BreakingAlert {
   description?: string;
   /** Computed once at creation: an alert is an immutable snapshot, so it cannot drift. */
   corroboration: Corroboration;
+  /** Optional explicit coordinates from a caller/feed; heuristic RSS coords stay off the banner. */
+  lat?: number;
+  lon?: number;
+  locationName?: string;
+  /** Marks high-impact/located alerts eligible for non-blocking physical badge enrichment. */
+  physicalLookup?: boolean;
+  /** Pre-resolved physical corroboration summary when supplied upfront or cached. */
+  physicalVerdict?: PhysicalBadgeVerdict;
 }
 
 export interface AlertSettings {
@@ -85,6 +94,7 @@ const DEFAULT_SETTINGS: AlertSettings = {
 };
 
 const dedupeMap = new Map<string, number>();
+let dedupeLoaded = false;
 let lastGlobalAlertMs = 0;
 let lastGlobalAlertLevel: 'critical' | 'high' | null = null;
 let storageListener: ((e: StorageEvent) => void) | null = null;
@@ -121,6 +131,7 @@ function makeAlertKey(headline: string, source: string, link?: string): string {
 // Prevents the same article from re-firing on every page load/refresh.
 
 function loadDedupeMap(): void {
+  dedupeLoaded = true;
   try {
     // Best effort: a dedupe map that cannot be read only means an alert the
     // reader already saw may fire once more.
@@ -134,6 +145,10 @@ function loadDedupeMap(): void {
       }
     }
   } catch {}
+}
+
+function ensureDedupeLoaded(): void {
+  if (!dedupeLoaded) loadDedupeMap();
 }
 
 function saveDedupeMap(): void {
@@ -210,6 +225,7 @@ function pruneDedupeMap(): void {
 }
 
 function isDuplicate(key: string): boolean {
+  ensureDedupeLoaded();
   const lastFired = dedupeMap.get(key);
   if (lastFired === undefined) return false;
   return (Date.now() - lastFired) < PER_EVENT_COOLDOWN_MS;
@@ -222,6 +238,7 @@ function isGlobalCooldown(candidateLevel: 'critical' | 'high'): boolean {
 }
 
 function dispatchAlert(alert: BreakingAlert): void {
+  ensureDedupeLoaded();
   console.log('[breaking-news-alerts] dispatching:', alert.origin, alert.threatLevel, alert.headline.slice(0, 60));
   pruneDedupeMap();
   dedupeMap.set(alert.id, Date.now());
@@ -327,6 +344,12 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
 
     if (isBetter) {
       bestEffectiveMs = itemEffectiveMs;
+      const hasLocationHint =
+        Boolean(item.locationName) ||
+        (typeof item.lat === 'number' &&
+          Number.isFinite(item.lat) &&
+          typeof item.lon === 'number' &&
+          Number.isFinite(item.lon));
       best = {
         id: key,
         headline: item.title,
@@ -337,6 +360,8 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
         origin: 'rss_alert',
         importanceScore: item.importanceScore,
         ...(item.snippet ? { description: item.snippet } : {}),
+        ...(item.locationName ? { locationName: item.locationName } : {}),
+        ...(level === 'critical' || hasLocationHint ? { physicalLookup: true } : {}),
         corroboration: assessCorroboration(evidenceFromItem(item)),
       };
     }
@@ -377,14 +402,21 @@ export function dispatchOrefBreakingAlert(alerts: OrefAlert[]): void {
 }
 
 export function initBreakingNewsAlerts(): void {
+  if (initTimestamp > 0) return;
   initTimestamp = Date.now();
-  loadDedupeMap();
-  storageListener = (e: StorageEvent) => {
-    if (e.key === SETTINGS_KEY) {
-      cachedSettings = null;
-    }
-  };
-  window.addEventListener('storage', storageListener);
+  ensureDedupeLoaded();
+  if (!storageListener) {
+    storageListener = (e: StorageEvent) => {
+      if (e.key === SETTINGS_KEY) {
+        cachedSettings = null;
+      }
+    };
+    window.addEventListener('storage', storageListener);
+  }
+}
+
+export function ensureBreakingNewsAlertsInitialized(): void {
+  if (initTimestamp === 0) initBreakingNewsAlerts();
 }
 
 export function destroyBreakingNewsAlerts(): void {
@@ -393,6 +425,7 @@ export function destroyBreakingNewsAlerts(): void {
     storageListener = null;
   }
   dedupeMap.clear();
+  dedupeLoaded = false;
   cachedSettings = null;
   lastGlobalAlertMs = 0;
   lastGlobalAlertLevel = null;

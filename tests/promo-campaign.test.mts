@@ -72,10 +72,10 @@ describe('the configured promotion', () => {
     assert.ok(ACTIVE_PROMO.discountCode.length >= 3);
   });
 
-  it('ends at 23:45 UTC on 4 December 2026, before the Dodo code expires', () => {
+  it('ends at 23:45 UTC on 6 December 2026, before the Dodo code expires', () => {
     assert.ok(ACTIVE_PROMO);
     assert.equal(ACTIVE_PROMO.discountCode, 'BLACKFRIDAY');
-    assert.equal(new Date(ACTIVE_PROMO.endsAtMs).toISOString(), '2026-12-04T23:45:00.000Z');
-    assert.ok(ACTIVE_PROMO.endsAtMs < Date.parse('2026-12-04T23:59:59.999Z'));
+    assert.equal(new Date(ACTIVE_PROMO.endsAtMs).toISOString(), '2026-12-06T23:45:00.000Z');
+    assert.ok(ACTIVE_PROMO.endsAtMs < Date.parse('2026-12-06T23:59:59.999Z'));
   });
 });

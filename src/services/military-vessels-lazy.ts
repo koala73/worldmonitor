@@ -1,5 +1,6 @@
 export type MilitaryVesselsModule = Pick<
   typeof import('@/services/military-vessels'),
+  | 'classifyMilitaryVessel'
   | 'fetchMilitaryVessels'
   | 'disconnectMilitaryVesselStream'
   | 'initMilitaryVesselStream'

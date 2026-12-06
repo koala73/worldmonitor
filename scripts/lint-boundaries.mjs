@@ -18,6 +18,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
+import { checkLazyBoundaries } from './lib/lazy-boundary-checks.mjs';
 
 const SRC = 'src';
 const ROOT = process.cwd();
@@ -166,6 +167,9 @@ for (const file of apiFiles) {
   }
 }
 
+// --- Check 4-6: Lazy-loading boundary guards ---
+violations.push(...checkLazyBoundaries(ROOT));
+
 // --- Output ---
 if (violations.length === 0) {
   console.log('✓ No architectural boundary violations found.');
@@ -174,7 +178,7 @@ if (violations.length === 0) {
   console.error(`✖ Found ${violations.length} architectural boundary violation(s):\n`);
   for (const v of violations) {
     console.error(`  ${v.file}:${v.line}`);
-    console.error(`    ${v.from} → ${v.to} (backward import)`);
+    console.error(`    ${v.from} → ${v.to} (${v.kind ?? 'backward import'})`);
     console.error(`    ${v.text}`);
     console.error(`    Remedy: ${v.remedy}`);
     console.error('');

@@ -134,7 +134,7 @@ export class MarketPanel extends Panel {
     this.setSafeContent(unsafeRawHtml(
       content.html,
       'legacy Panel.setContent() migration',
-    ));
+    ), this._markets.length > 0 ? () => this.reportDataPainted() : undefined);
   }
 }
 

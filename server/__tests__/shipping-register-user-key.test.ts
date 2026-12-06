@@ -156,7 +156,7 @@ for (const key of [keyA, keyB]) {
       'webhook:all:v1', `webhook:owner:${hash(`webhook-user:owner-${key.slice(-1)}`)}:v1`,
     ]);
     expect(record.quotaTag).toBe(hash(`webhook-user:owner-${key.slice(-1)}`));
-    expect(commands[0].slice(8)).toEqual([body.subscriberId, String(86400 * 30), '10']);
+    expect(commands[0].slice(8)).toEqual([body.subscriberId, String(86400 * 30), '5']);
   });
 }
 

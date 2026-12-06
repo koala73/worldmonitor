@@ -7,7 +7,7 @@ export const Footer = ({ disclaimer = true }: { disclaimer?: boolean }) => (
     <div className="flex flex-col items-center max-w-7xl mx-auto text-xs text-wm-muted font-mono">
       <div className="flex flex-col md:flex-row items-center justify-between w-full">
         <div className="flex items-center gap-3 mb-4 md:mb-0">
-          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" className="rounded-full" />
+          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" loading="lazy" decoding="async" className="rounded-full" />
           <span className="font-display font-medium text-sm leading-none tracking-tight text-wm-text">WORLD MONITOR</span>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
@@ -24,6 +24,7 @@ export const Footer = ({ disclaimer = true }: { disclaimer?: boolean }) => (
           <a href="https://status.worldmonitor.app/" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">Status</a>
           <a href="https://github.com/koala73/worldmonitor" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">GitHub</a>
           <a href="https://x.com/worldmonitorai" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">X (Twitter)</a>
+          <a href="https://www.youtube.com/@WorldMonitorai" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">YouTube</a>
         </div>
       </div>
       {/* The visible byline backs the welcome page's JSON-LD `author` (#7459a).

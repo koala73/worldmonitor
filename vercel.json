@@ -60,7 +60,11 @@
     { "source": "/blog/posts", "destination": "/blog/", "permanent": true },
     { "source": "/blog/posts/:slug([a-z0-9-]+)", "destination": "/blog/posts/:slug/", "permanent": true },
     { "source": "/blog/glossary/:slug([a-z0-9-]+)", "destination": "/blog/glossary/:slug/", "permanent": true },
-    { "source": "/blog/:category(vs|alternatives|best)/:slug([a-z0-9-]+)", "destination": "/blog/:category/:slug/", "permanent": true },
+    { "source": "/blog/alternatives/:slug([a-z0-9-]+)", "destination": "/compare/:slug-alternatives/", "permanent": true },
+    { "source": "/blog/alternatives/:slug([a-z0-9-]+)/", "destination": "/compare/:slug-alternatives/", "permanent": true },
+    { "source": "/blog/vs/:slug([a-z0-9-]+)", "destination": "/compare/worldmonitor-vs-:slug/", "permanent": true },
+    { "source": "/blog/vs/:slug([a-z0-9-]+)/", "destination": "/compare/worldmonitor-vs-:slug/", "permanent": true },
+    { "source": "/blog/best/:slug([a-z0-9-]+)", "destination": "/blog/best/:slug/", "permanent": true },
     { "source": "/pro/", "destination": "/pro", "permanent": true },
     { "source": "/changelog", "destination": "/reference/changelog/", "permanent": true },
     { "source": "/reference", "destination": "/reference/changelog/", "permanent": false },
@@ -349,6 +353,15 @@
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Cache-Control", "value": "public, max-age=3600" },
         { "key": "Link", "value": "<https://www.worldmonitor.app/schemamap.xml>; rel=\"canonical\"" }
+      ]
+    },
+    {
+      "source": "/schema-feed.jsonl",
+      "headers": [
+        { "key": "Content-Type", "value": "application/x-ndjson; charset=utf-8" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" },
+        { "key": "Link", "value": "<https://www.worldmonitor.app/schema-feed.jsonl>; rel=\"canonical\"" }
       ]
     },
     {
@@ -903,7 +916,7 @@
       ]
     },
     {
-      "source": "/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)",
+      "source": "/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|schema-feed\\.jsonl|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)",
       "headers": [
         { "key": "Cache-Control", "value": "private, no-cache, must-revalidate" }
       ]

@@ -1384,7 +1384,8 @@
         "storageFacilities": "저장 시설",
         "fuelShortages": "연료 부족",
         "liveTankers": "실시간 유조선 위치",
-        "hormuzBypass": "호르무즈 우회 STS"
+        "hormuzBypass": "호르무즈 우회 STS",
+        "aiLabs": "AI 연구 랩"
       },
       "tooltip": {
         "earthquake": "지진",
@@ -1576,7 +1577,8 @@
           "canadaAlerts": "Alberta Emergency Alert, B.C. Evacuation Orders and Alerts, SaskAlert의 주(州) 공공안전 경보",
           "notamAirspace": "FAA NOTAM에서 현재 시행 중이거나 24시간 이내에 시작되는 임시 비행 제한, 제한된 공역, 위험 및 금지 공역",
           "no2Activity": "167개국과 32개 산업 클러스터에 대한 Sentinel-5P NO2 활동 방향: 최근 56일 창을 이전 연도의 같은 날짜와 비교하고 10% 데드밴드를 적용합니다. 수정된 Copernicus Sentinel 데이터를 포함합니다.",
-          "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다."
+          "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다.",
+          "techAILabs": "기업, 대학, 정부 및 비영리 AI 연구 랩"
         },
         "notes": {
           "timeAffects": "영향 대상: 지진, 기상, 시위, 장애"
@@ -2760,6 +2762,7 @@
       "infoTooltip": "<strong>섹터 히트맵</strong> S&P 500 섹터 성과를 한눈에 확인합니다. 색상 강도는 일일 변화의 규모를 반영합니다. 녹색 = 상승, 빨강 = 하락."
     },
     "fuelPrices": {
+      "unit": "미국 달러/L",
       "infoTooltip": "<strong>연료 가격</strong> 30개 이상의 국가에서 휘발유 및 경유의 소매 펌프 가격을 USD/리터로 정규화하여 비교. 가격은 공식 정부 공개 데이터 프로그램에서 수집되며 주간 단위로 업데이트됨. 가장 저렴한 국가와 가장 비싼 국가가 강조 표시됨. 전주 데이터를 사용할 수 있을 때 주 대비 변화를 표시.",
       "countries": "개국",
       "observedStale": "{{date}}, {{days}}일 전",
@@ -2819,7 +2822,7 @@
       "tagline": "WM Analyst, 알림 규칙, Claude용 MCP 포함",
       "cta": "Pro로 업그레이드 →",
       "dismiss": "닫기",
-      "promoBadge": "블랙 프라이데이",
+      "promoBadge": "블랙 프라이데이 연장",
       "promoHeadline": "첫 해 Pro {{savings}}% 할인",
       "promoTagline": "월 {{monthly}} 대신 월 {{perMonth}}, 연간 청구. 언제든지 취소할 수 있습니다. {{date}}에 종료됩니다.",
       "promoHeadlineYearlyOnly": "첫 해 Pro 연간 {{percent}}% 할인",
@@ -4584,6 +4587,20 @@
       "high": "높은 활동",
       "elevated": "활동 증가",
       "recent": "최근 언급"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "기업",
+        "academic": "학술",
+        "government": "정부",
+        "nonprofit": "비영리",
+        "industry": "산업",
+        "researchInstitute": "연구 기관"
+      },
+      "founded": "설립",
+      "parent": "소속 기관",
+      "focusAreas": "주요 분야",
+      "labsCount": "{{count}}개 랩"
     }
   },
   "signals": {
@@ -4834,7 +4851,9 @@
         "lapsed": "계정의 Pro 플랜이 활성 상태가 아닙니다.",
         "unavailable": "World Monitor에 도달하여 이 키를 확인할 수 없습니다. 나중에 다시 시도하세요."
       }
-    }
+    },
+    "productAnalytics": "제품 분석",
+    "productAnalyticsDesc": "페이지 뷰와 기능 사용을 기록하여 무엇이 효과적인지 파악합니다. 로그인 시 이벤트에는 계정 ID와 플랜이 포함됩니다. 이를 끄면 모든 제품 분석이 중지되며, 로그인한 계정은 모든 기기에서 선택 사항을 유지합니다."
   },
   "contextMenu": {
     "openCountryBrief": "국가 개요 열기",
@@ -5600,7 +5619,8 @@
       "agoHours": "{{count}}시간 전",
       "agoDays": "{{count}}일 전",
       "clear": "맑음",
-      "clouded": "구름 {{pct}}%",
+      "cloudAtPoint": "지점에 구름",
+      "sceneCloud": "장면 운량 {{pct}}%",
       "tabImage": "장면",
       "tabChange": "비교",
       "metaAcquired": "촬영",
@@ -5740,7 +5760,7 @@
       "change": "위치 변경",
       "showUtc": "UTC",
       "showLocal": "현지 시간",
-      "alert": "공개 데이터 위성이 상공을 통과하기 전과, 구름 없는 새 영상이 나올 때마다 알림",
+      "alert": "촬영 창과 확인된 변화에 대해 알림.",
       "alertCta": "알림 설정 · Pro",
       "height": {
         "collapsed": "시트 축소됨. 절반 높이로 확장",
@@ -5824,7 +5844,7 @@
       "clouded": "지점에 구름 · {{pct}}%",
       "cloudShadow": "지점에 그림자",
       "spotNotChecked": "지점 구름 불명",
-      "sceneCloud": "장면 {{pct}}% 구름 · 지점 불명",
+      "sceneCloud": "장면 운량 {{pct}}% · 지점의 구름 미확인",
       "radar": "레이더 · 구름의 영향 없음"
     },
     "tile": {
@@ -6107,6 +6127,13 @@
         "accountChangedTitle": "계정 변경됨",
         "accountChangedBody": "견적을 받은 후 계정이 전환되었습니다. Pro 연간 요금제로 전환할 계정에서 다시 시작하세요.",
         "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요."
+      },
+      "dataExport": {
+        "heading": "내 데이터",
+        "desc": "이 계정이 저장하는 데이터의 JSON 사본을 다운로드합니다: 프로필, 환경설정, 알림, 키(시크릿 제외), 청구 기록 및 이메일 기록.",
+        "button": "내 데이터 다운로드",
+        "preparing": "다운로드 준비 중…",
+        "failed": "다운로드에 실패했습니다. 다시 시도하거나 계정 이메일에서 지원팀에 문의하세요."
       }
     },
     "keywords": {

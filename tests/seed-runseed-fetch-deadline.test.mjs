@@ -31,13 +31,15 @@ describe('runSeed fetch-phase deadline (issue #4786)', () => {
   const realLog = console.log;
   const realErr = console.error;
   const realWarn = console.warn;
-  let prevUrl, prevTok;
+  let prevUrl, prevTok, prevRetryDelay;
 
   before(() => {
     prevUrl = process.env.UPSTASH_REDIS_REST_URL;
     prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+    prevRetryDelay = process.env.WM_SEED_RETRY_DELAY_MS;
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'tok';
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
   });
   after(() => {
     process.exit = realExit;
@@ -47,6 +49,7 @@ describe('runSeed fetch-phase deadline (issue #4786)', () => {
     console.warn = realWarn;
     if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
     if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+    if (prevRetryDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS; else process.env.WM_SEED_RETRY_DELAY_MS = prevRetryDelay;
   });
 
   // Permissive Upstash mock: lock SET-NX → OK, EXPIRE pipeline → all-extended,

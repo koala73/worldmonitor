@@ -802,6 +802,7 @@ export class OrbitalWatchPage {
     this.sheet.remove();
     stopWatchingNearView();
     lookupImages.reset();
+    setOrbitalDisplayZone('UTC', 'UTC');
     this.state = null;
     this.selectedKey = null;
     this.callbacks.onClose();
@@ -939,10 +940,15 @@ export class OrbitalWatchPage {
       this.capabilitySection(lookup, passes, isPending),
       this.windowsSection(lookup, passes),
       this.slots.satellites,
-      h('div', { className: 'ies-alert', dataset: { section: 'alert' } },
-        h('span', null, t('orbitalWatch.sheet.alert')),
-        h('a', { className: 'ies-alert-cta', href: '/pro#pricing', target: '_blank', rel: 'noopener' }, t('orbitalWatch.sheet.alertCta'))),
+      this.alertSection(),
     ];
+  }
+
+  private alertSection(): DomChild {
+    if (this.watchedSite.kind === 'none') return null;
+    return h('div', { className: 'ies-alert', dataset: { section: 'alert' } },
+      h('span', null, t('orbitalWatch.sheet.alert')),
+      h('a', { className: 'ies-alert-cta', href: '/pro#pricing', target: '_blank', rel: 'noopener' }, t('orbitalWatch.sheet.alertCta')));
   }
 
   private staleBanner(lookup: PointPassLookup): DomChild {
@@ -1266,7 +1272,7 @@ export class OrbitalWatchPage {
     const seq = this.openSeq;
     void import('./OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForImage }) => {
       const subject = subjectForImage(evidence, image, lookup, shownTileUrl(trigger.closest<HTMLElement>('.ow-tile')), (url) => lookupImages.isEmpty(url));
-      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName }, returnFocusTo, undefined, { compareKey });
+      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone }, returnFocusTo, undefined, { compareKey });
     });
   }
 

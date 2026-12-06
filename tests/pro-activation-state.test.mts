@@ -545,7 +545,7 @@ describe('plan classification helpers (allowlist)', () => {
     // Pro Business gets the Pro day-0 activation lifecycle (KTD9), so the
     // allowlist tracks BOTH pro-family tier groups — not tierGroup === 'pro'.
     const catalogProPlanKeys = Object.values(PRODUCT_CATALOG)
-      .filter((e) => e.tierGroup === 'pro' || e.tierGroup === 'pro_business')
+      .filter((e) => !e.pass && (e.tierGroup === 'pro' || e.tierGroup === 'pro_business'))
       .map((e) => e.planKey)
       .sort();
     assert.deepEqual([...PRO_PLAN_KEYS].sort(), catalogProPlanKeys);

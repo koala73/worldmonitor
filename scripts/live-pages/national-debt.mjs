@@ -12,7 +12,7 @@ import {
 import ISO2_TO_ISO3 from '../../shared/iso2-to-iso3.js';
 import weoFiscalPeriods from '../shared/weo-fiscal-periods.mjs';
 
-// Monthly seed; health allows 60 days (api/health.js nationalDebt).
+// Monthly IMF seed with a daily US Treasury re-anchor; health allows 60 days (api/health.js nationalDebt).
 const MAX_AGE_MS = 60 * 24 * 3_600_000;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -108,6 +108,7 @@ ${metric('US government debt', formatUsdCompact(record.us.debtUsd), `${formatUsd
 ${metric('US debt to GDP', record.us.debtToGdp !== null ? `${record.us.debtToGdp.toFixed(1)}%` : '—')}
 ${metric(`Government debt, ${record.countryCount} countries`, formatUsdCompact(record.worldDebtUsd))}
         </div>
+${record.us.source.includes('Treasury') ? `        <p class="tool-note">US debt is Treasury's federal total public debt outstanding. US debt to GDP is the IMF's general government ratio, a different measure, so it is not the dollar figure divided by GDP.</p>` : ''}
         <div class="table-scroll">
           <table>
             <caption>Largest government debts, estimated at the time above</caption>
@@ -127,6 +128,7 @@ export const nationalDebtPage = Object.freeze({
   h1: 'National debt clock',
   question: 'How much is the US national debt right now?',
   description: 'US and world government debt estimated to the second from IMF World Economic Outlook data, with debt-to-GDP and the largest national debts, updated live.',
+  publishedDescription: 'US and world government debt estimated from IMF World Economic Outlook data, with debt-to-GDP and the largest national debts, from the latest published reading.',
   dashboardPanel: 'National Debt',
   record: nationalDebtRecord,
   renderSection(record, { live }) {
@@ -145,7 +147,7 @@ export const nationalDebtPage = Object.freeze({
       <p>World Monitor starts from each country's government debt-to-GDP ratio and GDP in the IMF World Economic Outlook, which measures debt at the end of its reporting period. A country running a deficit accrues debt at its projected annual deficit spread evenly over the year, reaching the IMF figure at the period end; a country in surplus does not tick upward.</p>
       <p>These economies report government finance on a fiscal year, so their IMF figure is reached at the verified end of that year:</p>
 ${fiscalPeriodList()}
-      <p>The clock uses midnight UTC immediately after each period ends. Other countries use the December 31 calendar-year fallback, as does Singapore, whose IMF calendar-year figures already blend two fiscal years. When US Treasury FiscalData is available, it replaces the IMF figure for the United States and the clock starts from its record date.</p>
+      <p>The clock uses midnight UTC immediately after each period ends. Other countries use the December 31 calendar-year fallback, as does Singapore, whose IMF calendar-year figures already blend two fiscal years. When US Treasury FiscalData is available, it replaces the IMF figure for the United States, and the clock starts at midnight UTC after its record date, because that figure is the total at the close of business.</p>
       <p>The result is an estimate, not an official count: official debt figures move in steps when governments borrow and repay.</p>
       <h2>What counts as government debt</h2>
       <p>The IMF measure is general government gross debt: central, state and local government and social security funds. It is broader than the US "debt subject to limit" and is not netted against government-held assets.</p>`,

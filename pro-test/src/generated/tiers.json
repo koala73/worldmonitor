@@ -21,6 +21,8 @@
       "mcpBurstRequestsPerMinute": 0,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 0,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 3,
@@ -58,6 +60,8 @@
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 25,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 10,
@@ -94,6 +98,8 @@
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 50,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 25,
@@ -112,10 +118,10 @@
       "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications"
+      "5 webhook subscriptions · 500 deliveries/day"
     ],
     "highlightFeatures": [
       "Commercial use — internal only, not customer-facing"
@@ -128,6 +134,8 @@
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 5,
+      "webhookDeliveriesPerDay": 500,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 25,
@@ -145,7 +153,7 @@
     "features": [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
       "Shared team dashboards",
@@ -163,6 +171,8 @@
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 100,
@@ -179,7 +189,7 @@
     "features": [
       "Everything in Pro + API",
       "Shared team dashboards",
-      "10,000 API requests a day, more by contract",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
       "SLA guarantee (by contract)",
@@ -199,6 +209,8 @@
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": -1,

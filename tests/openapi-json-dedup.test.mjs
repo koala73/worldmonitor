@@ -1078,7 +1078,8 @@ describe('public OpenAPI dedupe (real bundle)', () => {
     // the 2 idempotency headers (review is exempt from replay). #8721 adds
     // feedback submit-report, which carries the same 2 headers.
     // #11556 adds three POST investigation actions, each carrying 2 idempotency headers (+6).
-    assert.deepEqual(headerStats, { hoisted: 4, replacedRefs: 49 });
+    // #11763 adds POST verify-claim-physical, carrying the same 2 idempotency headers (+2).
+    assert.deepEqual(headerStats, { hoisted: 4, replacedRefs: 51 });
     // 54: list-security-advisories fetchedAt (travel advisory map) shares it.
     // 56: the orbital point-passes and country-evidence operations add two more.
     // 68: InvestigationsService timestamps/counters add 12 more.

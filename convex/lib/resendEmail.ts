@@ -32,6 +32,8 @@ export type ResendEmailInput = {
   apiKey: string;
   from: string;
   to: string;
+  /** Optional CC addresses. Deduplicated against `to` and individually suppression-checked. */
+  cc?: readonly string[];
   subject: string;
   html: string;
   text?: string;
@@ -65,7 +67,7 @@ export type ResendEmailInput = {
 };
 
 export type ResendEmailResult =
-  | { sent: true; id: string | null }
+  | { sent: true; id: string | null; cc?: string[] }
   | { sent: false; reason: "suppressed" | "withdrawn" };
 
 /** Thrown on a non-2xx Resend response. `body` may echo the recipient. */
@@ -144,6 +146,21 @@ export async function fetchResendWithRateLimitRetry(
   }
 }
 
+function normalizeCc(to: string, cc: readonly string[] | undefined): string[] {
+  if (!cc || cc.length === 0) return [];
+  const seen = new Set<string>([to.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const raw of cc) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 export function buildResendEmailPayload(input: ResendEmailInput): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     from: input.from,
@@ -151,6 +168,8 @@ export function buildResendEmailPayload(input: ResendEmailInput): Record<string,
     subject: input.subject,
     html: input.html,
   };
+  const cc = normalizeCc(input.to, input.cc);
+  if (cc.length > 0) payload.cc = cc;
   if (input.text !== undefined) payload.text = input.text;
   const replyTo = input.replyTo === undefined ? DEFAULT_REPLY_TO : input.replyTo;
   if (replyTo) payload.reply_to = replyTo;
@@ -172,6 +191,22 @@ export async function sendResendEmail(
     return { sent: false, reason: "suppressed" };
   }
 
+  const candidateCc = normalizeCc(input.to, input.cc);
+  const filterSuppressedCc = async (): Promise<string[]> => {
+    if (candidateCc.length === 0) return [];
+    const checks = await Promise.all(
+      candidateCc.map(async (email) => ({
+        email,
+        suppressed: await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
+          email,
+          purpose: input.purpose,
+        }),
+      })),
+    );
+    return checks.filter((entry) => !entry.suppressed).map((entry) => entry.email);
+  };
+  let activeCc = await filterSuppressedCc();
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${input.apiKey}`,
@@ -183,10 +218,11 @@ export async function sendResendEmail(
   const res = await fetchResendWithRateLimitRetry(() => fetch(RESEND_EMAILS_URL, {
     method: "POST",
     headers: { ...headers, ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}) },
-    body: JSON.stringify(buildResendEmailPayload(input)),
+    body: JSON.stringify(buildResendEmailPayload({ ...input, cc: activeCc })),
     signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   }), async () => {
     if (await isSuppressed()) return false;
+    activeCc = await filterSuppressedCc();
     if (input.stillWanted && !(await input.stillWanted())) {
       withdrawn = true;
       return false;
@@ -205,5 +241,9 @@ export async function sendResendEmail(
   const body = typeof res.json === "function"
     ? ((await res.json().catch(() => null)) as { id?: unknown } | null)
     : null;
-  return { sent: true, id: typeof body?.id === "string" ? body.id : null };
+  return {
+    sent: true,
+    id: typeof body?.id === "string" ? body.id : null,
+    ...(activeCc.length > 0 ? { cc: activeCc } : {}),
+  };
 }

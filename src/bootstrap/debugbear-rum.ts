@@ -36,8 +36,8 @@ import { getDeviceTier } from '../utils/device-tier';
 type DebugBearRumEvent =
   | ['presampling', number]
   | ['error' | 'unhandledrejection', Event]
-  | ['metric1' | 'metric2' | 'metric3', number]
-  | ['tag1' | 'tag2' | 'tag3' | 'tag4', string];
+  | ['metric1' | 'metric2' | 'metric3' | 'metric4', number]
+  | ['tag1' | 'tag2' | 'tag3' | 'tag4' | 'tag5', string];
 
 declare global {
   interface Window {
@@ -175,6 +175,16 @@ export function reportBootstrapTransferRum(sample: BootstrapTransferRumSample): 
     ['tag2', sample.outcome],
     ['tag3', sample.device_class],
   );
+}
+
+/**
+ * The north-star timing from first-data-mark.ts: `metric4` is ms from
+ * navigation start to the first real data painted, `tag5` names what painted
+ * it (`shell-brief` or a panel id).
+ */
+export function reportFirstDataRum(ms: number, source: string): void {
+  if (!debugBearRumStarted || typeof window === 'undefined' || !window.dbbRum) return;
+  window.dbbRum.push(['metric4', ms], ['tag5', source]);
 }
 
 export function resetDebugBearRumForTesting(): void {

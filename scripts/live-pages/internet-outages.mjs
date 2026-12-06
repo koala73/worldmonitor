@@ -1,6 +1,8 @@
 import {
+  defaultLiveEyebrow,
   escapeHtml,
   finiteNumber,
+  formatStaticDate,
   formatStaticDateTime,
   metric,
   renderLiveSection,
@@ -49,6 +51,7 @@ function causeOf(outage) {
 export function internetOutagesRecord(payload, now = Date.now()) {
   if (!Array.isArray(payload?.outages)) throw new UnpublishableReading('internet outages: no outage list');
   const asOf = requireFreshTimestamp(payload.fetchedAt, { now, maxAgeMs: MAX_AGE_MS, label: 'internet outages' });
+  const asOfMs = Date.parse(asOf);
   const outages = payload.outages
     .map((outage) => {
       const detectedAt = finiteNumber(outage.detectedAt);
@@ -59,30 +62,57 @@ export function internetOutagesRecord(payload, now = Date.now()) {
         severity: SEVERITY_LABELS[outage.severity] || 'Reported',
         cause: causeOf(outage),
         detectedAt: new Date(detectedAt).toISOString(),
-        ongoing: !endedAt || endedAt > now,
+        endedAt: endedAt && endedAt <= asOfMs ? new Date(endedAt).toISOString() : null,
+        ongoing: !endedAt || endedAt > asOfMs,
         description: String(outage.description || '').trim(),
         link: /^https:\/\//.test(outage.link || '') ? outage.link : null,
       };
     })
     .filter(Boolean)
     .sort((a, b) => Date.parse(b.detectedAt) - Date.parse(a.detectedAt));
+  let latestEnded = null;
+  let latestEndedMs = -Infinity;
+  for (const outage of outages) {
+    const ms = outage.endedAt ? Date.parse(outage.endedAt) : NaN;
+    if (Number.isFinite(ms) && ms > latestEndedMs) {
+      latestEndedMs = ms;
+      latestEnded = outage;
+    }
+  }
   return {
     asOf,
     total: outages.length,
     ongoing: outages.filter((outage) => outage.ongoing).length,
     countries: new Set(outages.map((outage) => outage.country)).size,
     oldest: outages.at(-1)?.detectedAt ?? null,
+    latestEndedAt: latestEnded?.endedAt ?? null,
+    latestEnded,
     outages: outages.slice(0, LISTED_OUTAGES),
   };
 }
 
 export function internetOutagesAnswer(record) {
   if (!record) return 'World Monitor has no current internet outage reading.';
-  if (record.total === 0) return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists no internet disruptions in the current Cloudflare Radar window.`;
+  if (record.total === 0) return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists no ongoing or recent internet disruptions in the current Cloudflare Radar window.`;
   const latest = record.outages[0];
   const disruptions = record.total === 1 ? '1 internet disruption' : `${record.total} internet disruptions`;
   const countries = record.countries === 1 ? '1 country' : `${record.countries} countries`;
-  const status = record.total === 1 ? (record.ongoing ? 'still ongoing' : 'now ended') : `${record.ongoing} of them ongoing`;
+  if (record.ongoing === 0) {
+    const status = record.total === 1 ? 'now ended' : 'none ongoing';
+    const endedOutage = record.latestEnded ?? latest;
+    const endedSummary = `a ${endedOutage.severity.toLowerCase()} disruption in ${endedOutage.country}${endedOutage.cause ? ` (${endedOutage.cause.toLowerCase()})` : ''}, detected ${formatStaticDateTime(endedOutage.detectedAt)}.`;
+    if (record.total === 1) {
+      const endedSentence = record.latestEndedAt
+        ? ` The latest confirmed disruption ended on ${formatStaticDate(record.latestEndedAt)}.`
+        : '';
+      return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}.${endedSentence} It was ${endedSummary}`;
+    }
+    if (record.latestEndedAt) {
+      return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. The latest confirmed disruption ended on ${formatStaticDate(record.latestEndedAt)}: ${endedSummary}`;
+    }
+    return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. The most recent was ${endedSummary}`;
+  }
+  const status = record.total === 1 ? 'still ongoing' : `${record.ongoing} of them ongoing`;
   return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. ${record.total === 1 ? 'It was' : 'The most recent is'} a ${latest.severity.toLowerCase()} disruption in ${latest.country}${latest.cause ? ` (${latest.cause.toLowerCase()})` : ''}, detected ${formatStaticDateTime(latest.detectedAt)}.`;
 }
 
@@ -117,18 +147,45 @@ export const internetOutagesPage = Object.freeze({
   h1: 'Internet outages around the world',
   question: 'Where is the internet down right now?',
   description: 'Is the internet down worldwide? Live internet disruptions by country from Cloudflare Radar: how wide each outage is, its cause, and whether it is still ongoing.',
-  dashboardPanel: 'Internet Outages map layer',
+  publishedDescription: 'Internet disruptions by country from Cloudflare Radar: how wide each outage is, its cause, and whether it was ongoing in the latest published reading.',
+  dashboardPanel: 'Internet Disruptions map layer',
   record: internetOutagesRecord,
+  headerCopy(record, { live }) {
+    if (record && record.ongoing === 0) {
+      const endedDate = record.latestEndedAt ? formatStaticDate(record.latestEndedAt) : null;
+      const eyebrow = live
+        ? (endedDate ? `No ongoing disruptions · Latest ended ${endedDate}` : 'No ongoing disruptions')
+        : defaultLiveEyebrow(record, { live: false });
+      const lede = endedDate
+        ? (live
+          ? `No ongoing internet disruptions confirmed by Cloudflare Radar; the latest confirmed disruption ended on ${endedDate}.`
+          : `No ongoing internet disruptions in the published Cloudflare Radar reading; the latest confirmed disruption ended on ${endedDate}.`)
+        : (live
+          ? 'No ongoing internet disruptions confirmed in the current Cloudflare Radar window.'
+          : 'No ongoing internet disruptions in the published Cloudflare Radar reading.');
+      return { eyebrow, lede };
+    }
+    return {
+      eyebrow: defaultLiveEyebrow(record, { live }),
+      lede: !record || live ? this.description : this.publishedDescription,
+    };
+  },
   renderSection(record, { live }) {
+    const noneOngoing = Boolean(record && record.ongoing === 0);
     return renderLiveSection({
       slug: this.slug,
-      question: this.question,
+      question: noneOngoing ? 'Are any internet disruptions ongoing?' : this.question,
       record,
       live,
       answer: internetOutagesAnswer(record),
       bodyHtml: internetOutagesBody(record),
       asOf: record?.asOf,
       sourceHtml: 'Source: Cloudflare Radar outage center (<a href="https://radar.cloudflare.com/outage-center" rel="nofollow">radar.cloudflare.com</a>).',
+      ...(noneOngoing ? {
+        sectionEyebrow: live ? 'Latest check' : 'Published reading',
+        statusLabel: 'No ongoing disruptions',
+        timePrefix: live ? 'Checked' : 'Published reading',
+      } : {}),
     });
   },
   explainer: `      <h2>What this page tracks</h2>

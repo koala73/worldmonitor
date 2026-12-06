@@ -6,6 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }));
+vi.mock('@sentry/react', () => ({
+  addBreadcrumb: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage,
+}));
+
 // A variable specifier keeps tsconfig.dom-tests.json from type-checking the
 // pro-test module, whose `@sentry/react` is installed only under pro-test/.
 // At run time vitest.dom.config.mts aliases that import to a no-op stub.
@@ -70,6 +77,7 @@ beforeEach(() => {
   bodies = [];
   paths = [];
   fellBack = false;
+  captureMessage.mockReset();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     paths.push(new URL(url).pathname);
     bodies.push(JSON.parse(String(init.body)));
@@ -320,5 +328,59 @@ describe('/pro Pro Yearly switch flow', () => {
     await runProAnnualSwitchFlow(options());
     expect(dialog().title).toBe('Resume Pro Monthly first');
     expect(fellBack).toBe(false);
+  });
+
+  it('falls back cleanly without retrying or reporting to Sentry when a preview returns 409 UPGRADE_IN_PROGRESS', async () => {
+    replies = [{ status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } }];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    expect(fellBack).toBe(true);
+    expect(dialog().open).toBe(false);
+    expect(paths).toEqual(['/api/pro-annual-switch']);
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    fellBack = false;
+    paths = [];
+    replies = [{ status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } }];
+    await runProBusinessUpgradeFlow({
+      ...options(),
+      apiBase: 'https://www.worldmonitor.app/api',
+      planDisplayName: 'Pro Monthly',
+    });
+    expect(fellBack).toBe(true);
+    expect(dialog().open).toBe(false);
+    expect(paths).toEqual(['/api/pro-business-upgrade']);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('still reports to Sentry when a preview returns 502 DODO_PLAN_CHANGE_ERROR', async () => {
+    replies = [
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProAnnualSwitchFlow(options());
+    expect(fellBack).toBe(true);
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Yearly switch preview unavailable',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
+
+    captureMessage.mockReset();
+    fellBack = false;
+    replies = [
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly' });
+    expect(fellBack).toBe(true);
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Business upgrade preview unavailable',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
   });
 });

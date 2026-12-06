@@ -36,7 +36,13 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/services', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services')>()),
   openStorageForBoot: vi.fn(async () => true),
+}));
+vi.mock('@/services/maritime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/maritime')>()),
   disconnectAisStream: spies.disconnectAisStream,
+}));
+vi.mock('@/services/military-flights', () => ({
+  fetchMilitaryFlights: vi.fn(async () => ({ flights: [], clusters: [] })),
   startFlightHistoryCleanup: spies.startFlightHistoryCleanup,
   stopFlightHistoryCleanup: spies.stopFlightHistoryCleanup,
 }));
@@ -79,6 +85,12 @@ import {
 } from '@/services/entitlements';
 import { dataFreshness } from '@/services/data-freshness';
 import {
+  FlightRuntimeStoppedError,
+  enableFlightRuntime,
+  getMilitaryFlightsModule,
+  stopLoadedFlightHistoryCleanup,
+} from '@/services/military-flights-lazy';
+import {
   VesselRuntimeStoppedError,
   enableVesselRuntime,
   getMilitaryVesselsModule,
@@ -113,6 +125,7 @@ type AppInternals = {
     loadIntelligenceSignals: () => Promise<void>;
   };
   initFindingsBadge: () => Promise<void>;
+  initBreakingAlerts: () => Promise<void>;
 };
 
 function makeApp(): { app: App; internals: AppInternals } {
@@ -170,8 +183,11 @@ describe('App.destroy', () => {
 
   it('tears down the map, AIS, flight cleanup, workers and WebMCP even when a module destructor throws', async () => {
     const { app, internals } = makeApp();
+    enableFlightRuntime();
+    await getMilitaryFlightsModule();
     enableVesselRuntime();
     await getMilitaryVesselsModule();
+    await internals.initBreakingAlerts();
     const order: string[] = [];
     internals.modules = [
       { destroy: () => { order.push('first'); } },
@@ -202,6 +218,8 @@ describe('App.destroy', () => {
     expect(internals.webMcpController).toBeNull();
     expect(spies.disconnectAisStream).toHaveBeenCalledTimes(1);
     expect(spies.stopFlightHistoryCleanup).toHaveBeenCalledTimes(1);
+    await expect(getMilitaryFlightsModule()).rejects.toBeInstanceOf(FlightRuntimeStoppedError);
+    expect(spies.startFlightHistoryCleanup).toHaveBeenCalledTimes(1);
     expect(spies.vessels.stopVesselHistoryCleanup).toHaveBeenCalledTimes(1);
     expect(spies.vessels.disconnectMilitaryVesselStream).toHaveBeenCalledTimes(1);
     await expect(getMilitaryVesselsModule()).rejects.toBeInstanceOf(VesselRuntimeStoppedError);
@@ -262,13 +280,16 @@ describe('App.destroy', () => {
     expect(internals.state.findingsBadge).toBeNull();
   });
 
-  it('restarts flight cleanup and re-enables lazy vessels during a later startup', async () => {
+  it('re-enables lazy flights and vessels during a later startup', async () => {
+    stopLoadedFlightHistoryCleanup();
     stopLoadedVesselHistoryCleanup();
     const { app } = makeApp();
     const checkpoint = new Error('stop at the i18n startup checkpoint');
     spies.initI18n.mockRejectedValue(checkpoint);
     try {
       await expect(app.init(null)).rejects.toBe(checkpoint);
+      expect(spies.startFlightHistoryCleanup).not.toHaveBeenCalled();
+      await getMilitaryFlightsModule();
       expect(spies.startFlightHistoryCleanup).toHaveBeenCalledTimes(1);
       expect(spies.vessels.startVesselHistoryCleanup).not.toHaveBeenCalled();
       await getMilitaryVesselsModule();

@@ -1337,7 +1337,8 @@
         "storageFacilities": "Installations de stockage",
         "fuelShortages": "Pénuries de carburant",
         "liveTankers": "Positions des pétroliers en direct",
-        "hormuzBypass": "Contournement d’Ormuz STS"
+        "hormuzBypass": "Contournement d’Ormuz STS",
+        "aiLabs": "Laboratoires de recherche en IA"
       },
       "tooltip": {
         "earthquake": "Tremblement de terre",
@@ -1541,7 +1542,8 @@
           "canadaAlerts": "Alertes provinciales de sécurité publique d’Alberta Emergency Alert, B.C. Evacuation Orders and Alerts et SaskAlert",
           "notamAirspace": "Restrictions de vol temporaires et espaces aériens restreints, dangereux et interdits selon les NOTAMs de la FAA, en vigueur maintenant ou à partir des 24 prochaines heures",
           "no2Activity": "Direction de l’activité NO2 de Sentinel-5P pour 167 pays et 32 pôles industriels : la dernière fenêtre de 56 jours comparée aux mêmes dates des années précédentes, après une bande morte de 10 %. Contient des données Copernicus Sentinel modifiées.",
-          "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure."
+          "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure.",
+          "techAILabs": "Laboratoires de recherche en IA des secteurs privé, universitaire, gouvernemental et à but non lucratif"
         },
         "notes": {
           "timeAffects": "Affecte : tremblements de terre, conditions météorologiques, manifestations, pannes"
@@ -2798,6 +2800,7 @@
       "infoTooltip": "<strong>Carte thermique des secteurs</strong> Performance des secteurs du S&P 500 en un coup d'œil. L'intensité de la couleur reflète l'ampleur de la variation quotidienne. Vert = gains, Rouge = pertes."
     },
     "fuelPrices": {
+      "unit": "$ US/L",
       "infoTooltip": "<strong>Fuel Prices</strong> Prix de détail à la pompe pour l'essence et le diesel dans 30+ pays, normalisés en USD/litre pour la comparaison. Les prix proviennent de programmes officiels de données ouvertes gouvernementales et sont mis à jour hebdomadairement. Les pays les moins chers et les plus chers sont mis en évidence. La variation semaine après semaine s'affiche lorsque les données de la semaine précédente sont disponibles.",
       "countries": "pays",
       "observedStale": "{{date}}, il y a {{days}} jours",
@@ -2857,7 +2860,7 @@
       "tagline": "plus WM Analyst, règles d'alerte et MCP pour Claude",
       "cta": "Passer à Pro →",
       "dismiss": "Rejeter",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday prolongé",
       "promoHeadline": "{{savings}}% de réduction sur Pro la première année",
       "promoTagline": "{{perMonth}} par mois au lieu de {{monthly}}, facturé annuellement. Résiliable à tout moment. Expire {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% de réduction sur Pro Annuel la première année",
@@ -4644,6 +4647,20 @@
       "high": "Activité élevée",
       "elevated": "Activité accrue",
       "recent": "Mentions récentes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "ENTREPRISE",
+        "academic": "UNIVERSITAIRE",
+        "government": "GOUVERNEMENTAL",
+        "nonprofit": "À BUT NON LUCRATIF",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "INSTITUT DE RECHERCHE"
+      },
+      "founded": "FONDÉ",
+      "parent": "PARENT",
+      "focusAreas": "DOMAINES DE FOCUS",
+      "labsCount": "{{count}} LABORATOIRES"
     }
   },
   "signals": {
@@ -4894,7 +4911,9 @@
         "lapsed": "Le plan Pro du compte n'est pas actif.",
         "unavailable": "Impossible d'atteindre World Monitor pour vérifier cette clé. Réessayez plus tard."
       }
-    }
+    },
+    "productAnalytics": "Analytique produit",
+    "productAnalyticsDesc": "Enregistrer les pages consultées et l'utilisation des fonctionnalités pour voir ce qui fonctionne. Lorsque vous êtes connecté, les événements incluent votre ID de compte et votre forfait. Désactivez cette option pour arrêter toute analytique produit ; un compte connecté conserve ce choix sur chaque appareil."
   },
   "contextMenu": {
     "openCountryBrief": "Ouvrir la fiche pays",
@@ -5672,7 +5691,8 @@
       "agoHours": "il y a {{count}} h",
       "agoDays": "il y a {{count}} j",
       "clear": "Dégagé",
-      "clouded": "Nuages {{pct}}%",
+      "cloudAtPoint": "Nuage au point",
+      "sceneCloud": "Scène avec {{pct}}% de nuages",
       "tabImage": "Scène",
       "tabChange": "Comparer",
       "metaAcquired": "Acquise",
@@ -5820,7 +5840,7 @@
       "change": "Changer de lieu",
       "showUtc": "UTC",
       "showLocal": "Heure locale",
-      "alert": "Alerte avant chaque passage ouvert au-dessus du point, et à chaque nouvelle image sans nuages.",
+      "alert": "Alerte sur les fenêtres de prise de vue et les changements confirmés.",
       "alertCta": "Définir une alerte · Pro",
       "height": {
         "collapsed": "Panneau réduit. Agrandir à mi-hauteur",
@@ -5912,7 +5932,7 @@
       "clouded": "Nuage au point · {{pct}}%",
       "cloudShadow": "Ombre au point",
       "spotNotChecked": "Nébulosité au point inconnue",
-      "sceneCloud": "Scène {{pct}}% nuages · point inconnu",
+      "sceneCloud": "Scène avec {{pct}}% de nuages · point inconnu",
       "radar": "Radar · non affecté par les nuages"
     },
     "tile": {
@@ -6195,6 +6215,13 @@
         "accountChangedTitle": "Compte modifié",
         "accountChangedBody": "Vous avez changé de compte après ce devis. Recommencez le changement depuis le compte que vous souhaitez faire passer à Pro Annuel.",
         "unavailable": "Nous ne pouvons pas calculer le tarif du changement pour le moment. Réessayez dans quelques minutes, ou écrivez à support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Vos données",
+        "desc": "Télécharger une copie JSON des données que ce compte stocke : profil, préférences, alertes, clés (sans secrets), dossiers de facturation et historique des e-mails.",
+        "button": "Télécharger mes données",
+        "preparing": "Préparation du téléchargement…",
+        "failed": "Le téléchargement a échoué. Réessayez ou contactez le support depuis l'e-mail de votre compte."
       }
     },
     "keywords": {
