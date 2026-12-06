@@ -625,6 +625,18 @@ test('a complete official Kerala PDF recovers an incomplete HTML bulletin withou
     assert.match(row.synopticSituation, /^THE WELL MARKED LOW PRESSURE AREA/);
   }
   assert.equal(rows.find((row) => row.area === 'North Kerala coast').portSignal, 'LC III.');
+  const warn = t.mock.method(console, 'warn', () => {});
+  const recovered = await fetchImdCycloneMarine({
+    fetchFn: async (url) => url === kerala.url ? htmlResponse('unavailable', 503) : fetchFn(url),
+    now: Date.parse('2026-10-21T18:30:00Z'),
+    delayMs: 0,
+  });
+  assert.equal(recovered.coverageState, 'ok');
+  assert.equal(recovered.products.coastalBulletin.pages[kerala.key].status, 'ok');
+  assert.deepEqual(recovered.coastalBulletins.filter((row) => row.page === kerala.key), rows);
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_primary_failed', productId: 'coastalBulletin', pageKey: kerala.key, reason: 'HTTP 503',
+  }]);
   const expired = await fetchImdCycloneMarine({ fetchFn, previous: snapshot, now: Date.parse('2026-10-21T22:00:00Z'), delayMs: 0 });
   assert.equal(expired.coastalBulletins.length, 0);
   assert.equal(expired.products.coastalBulletin.pages[kerala.key].status, 'expired');

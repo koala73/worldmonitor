@@ -823,6 +823,10 @@ export async function fetchImdCycloneMarine({
           event: 'imd_bulletin_fallback_failed', productId, pageKey,
           reason: details.fallbackFailure, primaryFailure: details.primaryFailure,
         }));
+      } else if (details.fallbackUsed && details.primaryFailure) {
+        console.warn(JSON.stringify({
+          event: 'imd_bulletin_primary_failed', productId, pageKey, reason: details.primaryFailure,
+        }));
       }
     }
   }
