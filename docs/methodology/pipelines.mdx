@@ -97,7 +97,7 @@ No human review queue gates the transition — quality comes from the tiered evi
 
 - Pipeline registry fields (geometry, operator, capacity): 35 days
 - Pipeline public badge (derived state): re-derived on every read. `REDUCED` and `OFFLINE` need evidence dated within the last 14 days; older evidence reads `DISPUTED`. `FLOWING` has no age-based expiry.
-- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. `/api/health` reports `STALE_CONTENT` for `pipelinesGas` or `pipelinesOil` once any `REDUCED` or `OFFLINE` row's evidence is older than 14 days.
+- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. `/api/health` reports `STALE_CONTENT` for `pipelinesGas` or `pipelinesOil` once evidence older than 14 days has demoted a badge: a `REDUCED` row, or an `OFFLINE` row backed by an operator statement, a sanction reference, or an expired or suspended contract. Press-only `OFFLINE` rows read `DISPUTED` at any age, and cancelled or closed lines never decay, so neither affects health.
 
 ## Known limits
 

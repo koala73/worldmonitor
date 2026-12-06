@@ -2218,12 +2218,8 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "operator",
-        "operatorStatement": {
-          "text": "TAG GmbH reported provisional physical flow of 329,013,262 kWh/d at the Arnoldstein / Tarvisio exit point for gas day 4 December 2026, about 27% of its roughly 1,200,359,256 kWh/d firm technical capacity.",
-          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=AT-TSO-0003&pointKey=ITP-00040&directionKey=exit&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
-          "date": "2026-12-05"
-        },
+        "physicalStateSource": "press",
+        "operatorStatement": null,
         "commercialState": "under_contract",
         "sanctionRefs": [
           {
@@ -2233,7 +2229,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
           }
         ],
-        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
+        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.82
       }
