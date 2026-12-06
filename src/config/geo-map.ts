@@ -1373,14 +1373,16 @@ export const UNDERSEA_CABLES: UnderseaCable[] = [
     landingPoints: [
       { country: 'AR', countryName: 'Argentina', city: 'Las Toninas', lat: -36.47, lon: -56.7 },
       { country: 'BR', countryName: 'Brazil', city: 'Praia Grande', lat: -24.01, lon: -46.41 },
+      { country: 'DO', countryName: 'Dominican Republic', city: 'Punta Cana', lat: 18.62, lon: -68.44 },
       { country: 'US', countryName: 'United States', city: 'Myrtle Beach', lat: 33.69, lon: -78.88 },
       { country: 'UY', countryName: 'Uruguay', city: 'Punta del Este', lat: -34.97, lon: -54.95 },
     ],
     countriesServed: [
-      { country: 'AR', capacityShare: 0.25, isRedundant: true },
-      { country: 'BR', capacityShare: 0.25, isRedundant: true },
-      { country: 'US', capacityShare: 0.25, isRedundant: true },
-      { country: 'UY', capacityShare: 0.25, isRedundant: true },
+      { country: 'AR', capacityShare: 0.20, isRedundant: true },
+      { country: 'BR', capacityShare: 0.20, isRedundant: true },
+      { country: 'DO', capacityShare: 0.20, isRedundant: true },
+      { country: 'US', capacityShare: 0.20, isRedundant: true },
+      { country: 'UY', capacityShare: 0.20, isRedundant: true },
     ],
   },
   {
