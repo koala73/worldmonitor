@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventHandlerManager } from '@/app/event-handlers';
+import { showMapContextMenu } from '@/components/MapContextMenu';
 
 describe('map fullscreen resize synchronization', () => {
   let resize: ReturnType<typeof vi.fn>;
@@ -80,6 +81,42 @@ describe('map fullscreen resize synchronization', () => {
     document.body.classList.remove('orbital-full-view');
     pressEscape();
     expect(document.body.classList.contains('live-news-fullscreen-active')).toBe(false);
+  });
+
+  it('leaves Escape to an overlay opened over the fullscreen map', () => {
+    const section = document.createElement('section');
+    section.id = 'mapSection';
+    const pinButton = document.createElement('button');
+    pinButton.id = 'mapPinBtn';
+    const fullscreenButton = document.createElement('button');
+    fullscreenButton.id = 'mapFullscreenBtn';
+    document.body.append(section, pinButton, fullscreenButton);
+    manager.setupMapPin();
+    fullscreenButton.click();
+    const pressEscape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const isFullscreen = () => document.body.classList.contains('map-fullscreen-active');
+
+    showMapContextMenu(10, 10, [{ label: 'Satellite passes here', action: () => {} }]);
+    pressEscape();
+    expect(document.querySelector('.map-context-menu')).toBeNull();
+    expect(isFullscreen()).toBe(true);
+
+    const sheet = document.createElement('section');
+    sheet.className = 'imagery-evidence-sheet';
+    document.body.append(sheet);
+    pressEscape();
+    expect(isFullscreen()).toBe(true);
+    sheet.remove();
+
+    const brief = document.createElement('aside');
+    brief.className = 'country-deep-dive active';
+    document.body.append(brief);
+    pressEscape();
+    expect(isFullscreen()).toBe(true);
+    brief.remove();
+
+    pressEscape();
+    expect(isFullscreen()).toBe(false);
   });
 
   it('keeps the map-height separator value synchronized', () => {

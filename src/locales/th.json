@@ -5619,7 +5619,8 @@
       "agoHours": "{{count}} ชม. ที่แล้ว",
       "agoDays": "{{count}} วันที่แล้ว",
       "clear": "ท้องฟ้าโปร่ง",
-      "clouded": "เมฆ {{pct}}%",
+      "cloudAtPoint": "มีเมฆที่จุดนี้",
+      "sceneCloud": "เมฆปกคลุมฉาก {{pct}}%",
       "tabImage": "ฉาก",
       "tabChange": "เปรียบเทียบ",
       "metaAcquired": "ถ่ายเมื่อ",
@@ -5843,7 +5844,7 @@
       "clouded": "มีเมฆที่จุดนี้ · {{pct}}%",
       "cloudShadow": "เงาที่จุดนี้",
       "spotNotChecked": "ไม่ทราบเมฆที่จุดนี้",
-      "sceneCloud": "ฉาก {{pct}}% เมฆ · ไม่ทราบที่จุดนี้",
+      "sceneCloud": "เมฆปกคลุมฉาก {{pct}}% · ไม่ทราบที่จุดนี้",
       "radar": "เรดาร์ · ไม่ได้รับผลกระทบจากเมฆ"
     },
     "tile": {

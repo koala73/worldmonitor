@@ -5619,7 +5619,8 @@
       "agoHours": "{{count}} 小時前",
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
-      "clouded": "雲 {{pct}}%",
+      "cloudAtPoint": "該點有雲",
+      "sceneCloud": "場景雲量 {{pct}}%",
       "tabImage": "場景",
       "tabChange": "對比",
       "metaAcquired": "拍攝",
@@ -5840,10 +5841,10 @@
     "caption": {
       "clear": "該點無雲",
       "clearSceneCloud": "該點無雲 · 場景雲量 {{pct}}%",
-      "clouded": "該點有云 · {{pct}}%",
+      "clouded": "該點有雲 · {{pct}}%",
       "cloudShadow": "該點有陰影",
       "spotNotChecked": "該點雲量未知",
-      "sceneCloud": "場景雲量 {{pct}}% · 點位未知",
+      "sceneCloud": "場景雲量 {{pct}}% · 該點雲量未知",
       "radar": "雷達 · 不受雲影響"
     },
     "tile": {

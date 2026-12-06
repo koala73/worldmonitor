@@ -5,7 +5,8 @@ import { seedProfile, waitForBoot, waitForMap } from './_profile.mjs';
 // list. The fixture replays the 7 WMO SWIC Serbia warnings that shared one
 // centroid in production on 2026-12-05 (onset and expiry moved to the drive's
 // clock), plus one lone Norwegian alert. TEST DATA served through a route.
-// WM_VERIFY_HEADED=1 draws the deck.gl map; WM_VERIFY_MOBILE=1 drives the SVG map.
+// WM_VERIFY_HEADED=1 draws the deck.gl map; WM_VERIFY_MOBILE=1 drives the SVG map;
+// WM_VERIFY_WEATHER_MAP=globe drives the 3D globe (#11871).
 const SERBIA = [21.005859, 44.016521];
 const REGIONS = ['Backa', 'Srem', 'Banat', 'Pomoravlje', 'Belgrade', 'Sumadija', 'Western Serbia'];
 
@@ -56,16 +57,26 @@ export default async function ({ page, base, shot, log }) {
     return route.fulfill({ response, json: body });
   });
 
-  await seedProfile(page, { localStorage: { 'worldmonitor-map-mode': '"flat"' } });
+  const mapMode = process.env.WM_VERIFY_WEATHER_MAP === 'globe' ? 'globe' : 'flat';
+  await seedProfile(page, { localStorage: { 'worldmonitor-map-mode': JSON.stringify(mapMode) } });
   await page.goto(`${base}/dashboard?layers=weather&lat=${SERBIA[1]}&lon=${SERBIA[0]}&zoom=5`, { waitUntil: 'domcontentloaded' });
   await waitForBoot(page, { data: true });
   if (mobile) await page.locator('[data-mobile-tab="map"]').click();
   const renderer = await waitForMap(page);
+  if (mapMode === 'globe' && renderer !== 'globe') throw new Error(`requested the globe map, got ${renderer}`);
   log('renderer', renderer, 'fixture alerts', payload.alerts.length);
   await page.waitForTimeout(2500);
 
   const popup = page.locator('.map-popup');
-  if (renderer === 'svg') {
+  if (renderer === 'globe') {
+    const markers = page.locator('#mapContainer [title^="Snow and Ice"]');
+    await markers.first().waitFor({ state: 'attached', timeout: 30_000 });
+    const serbiaMarkers = await markers.count();
+    log('globe markers at the Serbia point', serbiaMarkers);
+    if (serbiaMarkers !== 1) throw new Error(`expected one globe marker at the Serbia point, found ${serbiaMarkers}`);
+    // The globe spins on idle, so the marker never holds still for an actionability check.
+    await markers.first().click({ force: true });
+  } else if (renderer === 'svg') {
     const markers = page.locator('.weather-marker');
     await markers.first().waitFor({ state: 'attached', timeout: 30_000 });
     log('svg weather markers', await markers.count());
@@ -81,7 +92,8 @@ export default async function ({ page, base, shot, log }) {
   }
   await popup.waitFor({ timeout: 15_000 });
   await page.mouse.move(5, 5);
-  await shot(`weather-point-${mobile ? 'mobile' : 'desktop'}`);
+  const surface = renderer === 'globe' ? 'globe' : mobile ? 'mobile' : 'desktop';
+  await shot(`weather-point-${surface}`);
 
   const items = popup.locator('[data-weather-index]');
   const count = await items.count();
@@ -92,7 +104,7 @@ export default async function ({ page, base, shot, log }) {
     const headline = await popup.locator('.popup-headline').innerText();
     if (headline !== `Snow and Ice ${REGIONS[index]} red`) throw new Error(`item ${index} opened "${headline}"`);
     if (await popup.locator('.popup-body > .popup-description').count()) throw new Error(`item ${index} repeats its headline as the description`);
-    if (index === 0) await shot(`weather-member-${mobile ? 'mobile' : 'desktop'}`);
+    if (index === 0) await shot(`weather-member-${surface}`);
     await popup.locator('.popup-back').click();
   }
   log('every listed alert opened and Back restored the list');

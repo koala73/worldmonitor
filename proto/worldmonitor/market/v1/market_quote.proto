@@ -98,7 +98,7 @@ message CommodityQuote {
   double change = 5;
   // Sparkline closes, oldest first. Bars with no trades are left out.
   repeated double sparkline = 6;
-  // Observed price provider, when known for Brent and WTI.
+  // Price source for Brent, WTI and natural gas.
   optional string price_source = 7;
   // "futures" for a futures quote, "spot" for a daily spot observation.
   optional string price_basis = 8;

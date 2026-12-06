@@ -2253,6 +2253,12 @@ export class UnifiedSettings {
       .filter(([key]) => (key !== 'runtime-config' || this.config.isDesktopApp) && !key.startsWith('cw-'));
   }
 
+  // Preserve saved config for dynamic cw-* panels; unknown keys should not
+  // collapse to getEffectivePanelConfig's disabled synthetic fallback.
+  private resolvePanel(key: string, panel: PanelConfig): PanelConfig {
+    return ALL_PANELS[key] ? getEffectivePanelConfig(key, SITE_VARIANT) : panel;
+  }
+
   private getVisiblePanelEntries(): Array<[string, PanelConfig]> {
     let entries = this.listedPanelEntries();
 
@@ -2269,11 +2275,12 @@ export class UnifiedSettings {
 
     if (this.panelFilter) {
       const lower = this.panelFilter.toLowerCase();
-      entries = entries.filter(([key, panel]) =>
-        key.toLowerCase().includes(lower) ||
-        panel.name.toLowerCase().includes(lower) ||
-        this.config.getLocalizedPanelName(key, panel.name).toLowerCase().includes(lower)
-      );
+      entries = entries.filter(([key, panel]) => {
+        const name = this.resolvePanel(key, panel).name ?? panel.name;
+        return key.toLowerCase().includes(lower) ||
+          name.toLowerCase().includes(lower) ||
+          this.config.getLocalizedPanelName(key, name).toLowerCase().includes(lower);
+      });
     }
 
     return entries;
@@ -2299,9 +2306,7 @@ export class UnifiedSettings {
     const panelFontScaleLabel = t('preferences.panelFontScale', { defaultValue: 'Text size' });
     const followGlobalFontScaleLabel = t('preferences.followGlobalFontScale', { defaultValue: 'Use global' });
     setTrustedHtml(container, trustedHtml(entries.map(([key, panel]) => {
-      // Preserve saved config for dynamic cw-* panels; unknown keys should not
-      // collapse to getEffectivePanelConfig's disabled synthetic fallback.
-      const resolvedPanel = ALL_PANELS[key] ? getEffectivePanelConfig(key, SITE_VARIANT) : panel;
+      const resolvedPanel = this.resolvePanel(key, panel);
       const entitled = isPanelEntitled(key, resolvedPanel, pro);
       const locked = !entitled;
       const changed = !locked && this.isPanelDraftChanged(key, panel, savedSettings);

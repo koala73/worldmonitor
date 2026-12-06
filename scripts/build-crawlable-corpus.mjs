@@ -4280,7 +4280,7 @@ export function renderCountryPage({
     : null;
   const body = `      <p class="eyebrow">Country &middot; ${escapeHtml(country.code)}</p>
       <h1>${escapeHtml(country.name)} ${ciiEntry ? 'Country Instability Index' : 'country risk and resilience'}</h1>
-      <p class="lede">${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
+      <p class="lede"${ciiAnswer ? ' data-cii-answer' : ''}>${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
 ${ciiEntry ? `      <p>CII measures current stress. World Monitor's separate Country Resilience Index measures ${escapeHtml(country.name)}'s longer-term structural capacity.</p>\n` : ''}
 ${officialNameNote}      <section class="live-tool" data-live-country-risk data-country-code="${escapeHtml(country.code)}" data-country-name="${escapeHtml(country.name)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}>
         <div class="tool-head">

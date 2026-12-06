@@ -66,7 +66,7 @@ Works in the Claude desktop app, on claude.ai and in the mobile apps. You add th
     </Frame>
 
     <Accordion title="Add it by hand instead">
-      In Claude, open **Customize → Connectors** (older layout; on Claude's newer layout the sidebar entry **Customize** is named **Plugins** and connectors are listed on that one page), click **+ Add**, then **Add custom connector**. Name it `World Monitor`, paste `https://worldmonitor.app/mcp`, click **Continue**, then **Add**.
+      On Claude's older layout, open **Customize → Connectors**, click **+ Add**, then **Add custom connector**. Name it `World Monitor`, paste `https://worldmonitor.app/mcp`, click **Continue**, then **Add**. On Claude's newer layout, **Customize** is named **Plugins** in the sidebar and connectors are listed on that page; Anthropic has not published its steps for adding a custom connector there.
 
       <Frame>
         <img src="/images/mcp/claude-add-menu.webp" alt="Claude Customize page, Connectors tab, with the + Add menu open on Add custom connector" />
@@ -105,7 +105,7 @@ Works in the Claude desktop app, on claude.ai and in the mobile apps. You add th
 </Steps>
 
 <Note>
-On Claude Team and Enterprise, an owner first adds the connector under **Organization settings → Connectors**. Members then click **Connect** next to it in **Customize → Connectors**, or under **Plugins** in the sidebar on Claude's newer layout. Claude's Free plan allows one custom connector.
+On Claude Team and Enterprise, an owner adds the connector first. On the older layout, the owner adds it under **Organization settings → Connectors**, then members click **Connect** next to it in **Customize → Connectors**. On the newer layout, the owner adds it on the **Connectors** page of the **Plugins** group in **Organization settings**. Members open **Plugins** in the sidebar, then **Your plugins → Show all**, filter to connectors, open World Monitor and connect it with their own World Monitor sign-in; adding it for the team does not sign anyone in ([Anthropic's connector guide](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)). The exception on either layout: when a World Monitor Enterprise admin has set up [Enterprise Managed Auth](/enterprise-managed-auth), including **Auto-connect** in Claude, Claude connects members without a separate World Monitor sign-in. This works only for members whose Enterprise seat is **Active** (invited members must accept their invite first), whose verified primary World Monitor email matches their Claude email, and whose Claude role is included in Auto-connect. If auto-connect fails on an account with more than 20 active seats, World Monitor may not have the member's current email on record (common after a seat added without an invite or an email change): have the member sign in to the World Monitor dashboard once, then try again. Claude's Free plan allows one custom connector.
 </Note>
 
 ## ChatGPT
@@ -199,7 +199,7 @@ A call is one request from the assistant to World Monitor. Allowances reset at 0
 ## If something goes wrong
 
 - **The sign-in window never opened.** Remove the connector and add it again, then click **Connect**. Pop-up blockers can stop the window.
-- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. Open **Customize → Connectors** (the sidebar entry is **Plugins** on Claude's newer layout), select **World Monitor** and click **Reconnect**.
+- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. On Claude's older layout, open **Customize → Connectors**, select **World Monitor** and click **Reconnect**. On the newer layout, open **Plugins** in the sidebar, then **Your plugins → Show all**, open World Monitor, disconnect it and connect it again, then sign in ([Anthropic's troubleshooting steps](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)).
 - **The World Monitor window says sign-in was cancelled after a passkey prompt.** The passkey step was cancelled, timed out, or was closed by a password manager. Click **Sign in** to try again, or use the email code.
 - **The code email didn't arrive.** Check spam or quarantine. Corporate filters sometimes hold it.
 - **The assistant says it needs a subscription.** Your account is on the free plan. Upgrade, then ask again; there's no need to reconnect. The new plan usually applies within a minute, and at most 15 minutes later.

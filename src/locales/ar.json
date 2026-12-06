@@ -5799,7 +5799,8 @@
       "agoHours": "قبل {{count}} س",
       "agoDays": "قبل {{count}} ي",
       "clear": "صافٍ",
-      "clouded": "السحب {{pct}}%",
+      "cloudAtPoint": "سحابة عند النقطة",
+      "sceneCloud": "الغطاء السحابي للمشهد {{pct}}%",
       "tabImage": "المشهد",
       "tabChange": "مقارنة",
       "metaAcquired": "الالتقاط",
@@ -6063,7 +6064,7 @@
       "clouded": "سحابة عند النقطة · {{pct}}%",
       "cloudShadow": "الظل عند النقطة",
       "spotNotChecked": "سحابة النقطة غير معروفة",
-      "sceneCloud": "المشهد {{pct}}% سحابة · النقطة غير معروفة",
+      "sceneCloud": "الغطاء السحابي للمشهد {{pct}}% · النقطة غير معروفة",
       "radar": "رادار · غير متأثر بالسحب"
     },
     "tile": {

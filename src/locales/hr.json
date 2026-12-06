@@ -5701,7 +5701,8 @@
       "agoHours": "prije {{count}} h",
       "agoDays": "prije {{count}} d",
       "clear": "Vedro",
-      "clouded": "Oblaci {{pct}}%",
+      "cloudAtPoint": "Oblak na točki",
+      "sceneCloud": "Naoblaka scene {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Usporedi",
       "metaAcquired": "Snimljeno",
@@ -5941,7 +5942,7 @@
       "clouded": "Oblak na točki · {{pct}}%",
       "cloudShadow": "Sjena na točki",
       "spotNotChecked": "Oblak točke nepoznat",
-      "sceneCloud": "Scena {{pct}}% oblaka · točka nepoznata",
+      "sceneCloud": "Naoblaka scene {{pct}}% · točka nepoznata",
       "radar": "Radar · neosjetljiv na oblake"
     },
     "tile": {

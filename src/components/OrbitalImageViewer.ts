@@ -8,7 +8,6 @@ import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { describePointCondition, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
 import {
-  CLEAR_LOOK_CLOUD_PCT,
   defaultCompareScene,
   isClearScene,
   HISTORY_ARCHIVE,
@@ -91,6 +90,7 @@ export function sceneFromAcquisition(acquisition: MatchedAcquisition): ViewerSce
     imageUrl,
     cloudCoverPct: acquisition.cloudCoverPct,
     cloudApplies: acquisition.profileId !== 'sentinel-1',
+    condition: acquisition.condition,
     credit: acquisition.profileId === 'landsat' ? IMAGE_CREDIT.usgs : IMAGE_CREDIT.copernicus(new Date(acquisition.startMs).getUTCFullYear()),
     conditionText: describePointCondition(acquisition),
     grid: imageUrl ? imageGrid(imageUrl) : 'unreferenced',
@@ -111,6 +111,7 @@ export function scenesFromMosaic(mosaic: DailyMosaicRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -137,6 +138,7 @@ export function scenesFromFrame(frame: GeostationaryRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: eumetsat ? IMAGE_CREDIT.eumetsat : IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -156,13 +158,17 @@ type HistoryState =
 
 type ViewerMode = 'image' | 'change';
 
-/** One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare. */
+/**
+ * One acquisition per sensing time, since the lookup and the history search can return the same one. Only crops requested for this point's box in a latitude-longitude grid line up, so only they compare.
+ * The first copy wins, except that a later copy's reading at the point replaces one the first could not make.
+ */
 function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerScene[] {
   const merged: ViewerScene[] = [];
   for (const scene of sources.flat()) {
     if (scene.collection !== collection || !scene.imageUrl || scene.grid !== 'north-up') continue;
-    if (merged.some((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000))) continue;
-    merged.push(scene);
+    const index = merged.findIndex((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000));
+    if (index < 0) merged.push(scene);
+    else if (merged[index]!.condition === 'unknown' && scene.condition !== 'unknown') merged[index] = { ...merged[index]!, condition: scene.condition, conditionText: scene.conditionText };
   }
   return merged.sort((a, b) => b.timeMs - a.timeMs);
 }
@@ -245,8 +251,12 @@ function ago(ms: number, nowMs: number): string {
 
 function cloudWord(scene: ViewerScene): string | null {
   if (!scene.cloudApplies) return null;
-  if (scene.cloudCoverPct === null) return null;
-  return scene.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT ? t('orbitalWatch.viewer.clear') : t('orbitalWatch.viewer.clouded', { pct: Math.round(scene.cloudCoverPct) });
+  switch (scene.condition) {
+    case 'clear': return t('orbitalWatch.viewer.clear');
+    case 'cloud': return t('orbitalWatch.viewer.cloudAtPoint');
+    case 'cloud-shadow': return t('orbitalWatch.caption.cloudShadow');
+    default: return scene.cloudCoverPct === null ? null : t('orbitalWatch.viewer.sceneCloud', { pct: Math.round(scene.cloudCoverPct) });
+  }
 }
 
 /** Paints from the loaded copy: an archive image URL carries the point, and DebugBear reports the largest painted image's URL. */
@@ -283,7 +293,11 @@ export class OrbitalImageViewer {
   private readonly pendingUrls = new Set<string>();
   private readonly deps: Required<ViewerDependencies>;
 
-  constructor(private readonly subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+  private readonly subject: ImageViewerSubject;
+
+  constructor(subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+    // A copy, since a point reading the history recovers replaces the selected scene.
+    this.subject = { ...subject };
     this.deps = {
       searchHistory: deps.searchHistory ?? searchSceneHistory,
       loadImage: deps.loadImage ?? loadLookupImage,
@@ -359,6 +373,9 @@ export class OrbitalImageViewer {
     } else {
       this.history = { kind: 'answered' };
       this.scenes = mergeScenes(this.subject.selected.collection, this.scenes, result.scenes.map(sceneFromAcquisition));
+      // The history may have read the point for the open scene when the lookup could not.
+      const selected = this.scenes.find((scene) => scene.key === this.subject.selected.key);
+      if (selected) this.subject.selected = selected;
     }
     this.render();
   }

@@ -5446,7 +5446,7 @@ export class DataLoaderManager implements AppModule {
         this.ctx.intelligenceCache.satelliteFires = satelliteFires;
         await runSignalAggregator(this.ctx.statusPanel, 'satellite fires', (aggregator) => aggregator.ingestSatelliteFires(satelliteFires));
 
-        this.ctx.map?.setFires(toMapFires(flat));
+        this.ctx.map?.setFires(toMapFires(flat), { sent: flat.length, total: totalCount });
 
         (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update(summarizeFires(regions), totalCount);
 

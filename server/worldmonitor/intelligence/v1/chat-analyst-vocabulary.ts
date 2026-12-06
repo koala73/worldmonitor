@@ -34,7 +34,7 @@ export const CURATED_PANEL_ALIASES: Readonly<Record<string, readonly string[]>> 
   cii: ['cii', 'country instability index', 'instability index'],
   markets: ['market', 'markets', 'macro panel', 'finance panel'],
   commodities: ['commodity', 'commodities'],
-  'energy-complex': ['energy commodities', 'energy commodities (WTI, Brent, NatGas)'],
+  'energy-complex': ['energy commodities', 'energy commodities (WTI, Brent, NatGas)', 'oil and gas complex'],
   'macro-signals': ['macro signal', 'macro signals'],
   polymarket: ['polymarket'],
   economic: ['economic indicator', 'economic indicators'],

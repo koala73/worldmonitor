@@ -88,6 +88,7 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 export type { ScenarioVisualState, ScenarioResult };
 
 import type { TimeRange } from '@/utils/time-range';
+import type { LayerFeedCap } from '@/utils/layer-truncation-badge';
 export type { TimeRange } from '@/utils/time-range';
 export type MapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
 
@@ -306,6 +307,7 @@ export class MapContainer {
   private cachedMilitaryVesselClusters: MilitaryVesselCluster[] | null = null;
   private cachedNaturalEvents: NaturalEvent[] | null = null;
   private cachedFires: FireMarker[] | null = null;
+  private cachedFiresFeed: { sent: number; total: number } | undefined;
   private cachedTechEvents: TechEventMarker[] | null = null;
   private cachedUcdpEvents: UcdpGeoEvent[] | null = null;
   private cachedDisplacementFlows: DisplacementFlow[] | null = null;
@@ -920,7 +922,10 @@ export class MapContainer {
 
   private rehydrateActiveMap(): void {
     // A renderer built while a lookup holds the zoom comes up held too; one built with no cap needs nothing.
-    if (this.useDeckGL && this.zoomCap != null) this.deckGLMap?.setZoomCap(this.zoomCap);
+    if (this.zoomCap != null) {
+      if (this.useDeckGL) this.deckGLMap?.setZoomCap(this.zoomCap);
+      if (this.useGlobe) this.globeMap?.setZoomCap(this.zoomCap);
+    }
     // 1. Re-wire callbacks (through own public methods for adapter safety)
     if (this.cachedOnStateChanged) this.onStateChanged(this.cachedOnStateChanged);
     if (this.cachedOnLayerChange) this.setOnLayerChange(this.cachedOnLayerChange);
@@ -954,7 +959,7 @@ export class MapContainer {
     if (this.useDeckGL && this.cachedNotamAirspace.length) this.deckGLMap?.setNotamAirspace(this.cachedNotamAirspace);
     if (this.cachedMilitaryVessels) this.setMilitaryVessels(this.cachedMilitaryVessels, this.cachedMilitaryVesselClusters ?? []);
     if (this.cachedNaturalEvents) this.setNaturalEvents(this.cachedNaturalEvents);
-    if (this.cachedFires) this.setFires(this.cachedFires);
+    if (this.cachedFires) this.setFires(this.cachedFires, this.cachedFiresFeed);
     if (this.cachedTechEvents) this.setTechEvents(this.cachedTechEvents);
     if (this.cachedUcdpEvents) this.setUcdpEvents(this.cachedUcdpEvents);
     if (this.cachedDisplacementFlows) this.setDisplacementFlows(this.cachedDisplacementFlows);
@@ -1208,12 +1213,13 @@ export class MapContainer {
   }
 
   /**
-   * Caps how far the flat map zooms in, or lifts the cap with null. Only the flat map fetches viewport-sized basemap tiles;
-   * the globe draws fixed textures and the SVG map one country topology, so neither needs a cap.
+   * Caps how far the map zooms in, or lifts the cap with null. The flat map fetches viewport-sized basemap tiles; the globe
+   * caps lower still, at the zoom its fixed textures hold. The SVG map draws one country topology, so it needs no cap.
    */
   public capZoom(max: number | null): void {
     this.zoomCap = max;
     this.deckGLMap?.setZoomCap(max);
+    this.globeMap?.setZoomCap(max);
   }
 
   /** Where (lat, lon) is drawn in client coordinates, or null when the renderer cannot say or it faces away. */
@@ -1465,13 +1471,18 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setNaturalEvents(events); } else { this.svgMap?.setNaturalEvents(events); }
   }
 
-  public setFires(fires: FireMarker[]): void {
+  /** `feed` counts detections the feed sent against its pre-cap total; when it sent fewer, the layer row discloses the cap. */
+  public setFires(fires: FireMarker[], feed?: { sent: number; total: number }): void {
     this.cachedFires = fires;
-    if (this.useGlobe) { this.globeMap?.setFires(fires); return; }
+    this.cachedFiresFeed = feed;
+    const feedCap: LayerFeedCap | null = feed && feed.total > feed.sent
+      ? { sent: feed.sent, total: feed.total, items: 'fire detections', ranking: 'suspected explosions first, then by confidence, brightness and fire power, with places kept for Canadian agency fires' }
+      : null;
+    if (this.useGlobe) { this.globeMap?.setFires(fires, feedCap); return; }
     if (this.useDeckGL) {
-      this.deckGLMap?.setFires(fires);
+      this.deckGLMap?.setFires(fires, feedCap);
     } else {
-      this.svgMap?.setFires(fires);
+      this.svgMap?.setFires(fires, feedCap);
     }
   }
 
