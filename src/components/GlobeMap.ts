@@ -63,7 +63,7 @@ import {
   type GlobeLayerTruncation,
   type GlobeMarkerGroup,
 } from '@/utils/globe-marker-budget';
-import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
@@ -666,6 +666,7 @@ export class GlobeMap {
   private webcamMarkers: (WebcamMarkerData | WebcamClusterData)[] = [];
   /** Layers the marker budget is currently withholding markers from (#5368). */
   private markerTruncation: Record<string, GlobeLayerTruncation> = {};
+  private layerFeedCaps: Record<string, LayerFeedCap> = {};
   private markerBudgetProfile: 'mobile' | 'desktop' = 'desktop';
   private webcamMarkerMode: string = (() => {
     try {
@@ -3546,7 +3547,7 @@ export class GlobeMap {
   private updateLayerTruncationLabels(): void {
     const root = this.layerTogglesEl;
     if (!root) return;
-    renderLayerTruncationBadges(root, this.markerTruncation, 'rotate');
+    renderLayerTruncationBadges(root, this.markerTruncation, 'rotate', this.layerFeedCaps);
   }
 
   /**
@@ -4354,7 +4355,8 @@ export class GlobeMap {
     }));
     this.flushMarkers();
   }
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; region: string; [key: string]: any }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; region: string; [key: string]: any }>, feedCap: LayerFeedCap | null = null): void {
+    this.layerFeedCaps = feedCap ? { fires: feedCap } : {};
     this.fireMarkers = (fires ?? []).filter(f => f.lat != null && f.lon != null).map(f => ({
       _kind: 'fire' as const,
       _lat: f.lat,

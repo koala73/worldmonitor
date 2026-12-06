@@ -76,7 +76,7 @@ import type { CountryClickPayload } from './DeckGLMap';
 import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import { isLowEndDevice } from '@/utils/device-tier';
 import {
   overlayMarkerPosition,
@@ -364,6 +364,7 @@ export class MapComponent {
   // clear timers that would otherwise fire against a torn-down instance.
   private readonly activeFlashes = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   private overlayMarkerTruncation: Record<string, GlobeLayerTruncation> = {};
+  private layerFeedCaps: Record<string, LayerFeedCap> = {};
   // Truncated layer keys with no toggle row to disclose them on; see
   // updateLayerTruncationLabels().
   private overlayUndisclosedTruncation: string[] = [];
@@ -2536,16 +2537,16 @@ export class MapComponent {
       return;
     }
 
-    const key = Object.entries(this.overlayMarkerTruncation)
-      .map(([layer, counts]) => `${layer}:${counts.shown}/${counts.total}`)
-      .sort()
-      .join(',');
+    const key = [
+      ...Object.entries(this.overlayMarkerTruncation).map(([layer, counts]) => `${layer}:${counts.shown}/${counts.total}`),
+      ...Object.entries(this.layerFeedCaps).map(([layer, cap]) => `feed:${layer}:${cap.shown}/${cap.total}`),
+    ].sort().join(',');
     // Same key means the same truncation, so the badges and the undisclosed set
     // are both already correct. Latching only after the write above is what lets
     // a render that ran before the rail existed be redone once it appears.
     if (key === this.lastTruncationLabelKey) return;
     this.lastTruncationLabelKey = key;
-    const { undisclosed } = renderLayerTruncationBadges(root, this.overlayMarkerTruncation, 'pan');
+    const { undisclosed } = renderLayerTruncationBadges(root, this.overlayMarkerTruncation, 'pan', this.layerFeedCaps);
     this.overlayUndisclosedTruncation = undisclosed;
     this.renderCompactTruncationSummary(this.overlayMarkerTruncation.news ? [this.overlayMarkerTruncation.news] : []);
   }
@@ -5932,9 +5933,11 @@ export class MapComponent {
     this.render();
   }
 
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; frp: number; confidence: number; region: string; acq_date: string; daynight: string; detected_at?: number; satellite?: string; source?: string }>, feedCap: LayerFeedCap | null = null): void {
     this.firmsFireData = fires;
+    this.layerFeedCaps = feedCap ? { fires: feedCap } : {};
     this.render();
+    this.updateLayerTruncationLabels();
   }
 
   public setWebcams(markers: Array<WebcamEntry | WebcamCluster>): void {

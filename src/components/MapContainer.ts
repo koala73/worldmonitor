@@ -88,6 +88,7 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 export type { ScenarioVisualState, ScenarioResult };
 
 import type { TimeRange } from '@/utils/time-range';
+import type { LayerFeedCap } from '@/utils/layer-truncation-badge';
 export type { TimeRange } from '@/utils/time-range';
 export type MapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
 
@@ -306,6 +307,7 @@ export class MapContainer {
   private cachedMilitaryVesselClusters: MilitaryVesselCluster[] | null = null;
   private cachedNaturalEvents: NaturalEvent[] | null = null;
   private cachedFires: FireMarker[] | null = null;
+  private cachedFiresTotal = 0;
   private cachedTechEvents: TechEventMarker[] | null = null;
   private cachedUcdpEvents: UcdpGeoEvent[] | null = null;
   private cachedDisplacementFlows: DisplacementFlow[] | null = null;
@@ -954,7 +956,7 @@ export class MapContainer {
     if (this.useDeckGL && this.cachedNotamAirspace.length) this.deckGLMap?.setNotamAirspace(this.cachedNotamAirspace);
     if (this.cachedMilitaryVessels) this.setMilitaryVessels(this.cachedMilitaryVessels, this.cachedMilitaryVesselClusters ?? []);
     if (this.cachedNaturalEvents) this.setNaturalEvents(this.cachedNaturalEvents);
-    if (this.cachedFires) this.setFires(this.cachedFires);
+    if (this.cachedFires) this.setFires(this.cachedFires, this.cachedFiresTotal);
     if (this.cachedTechEvents) this.setTechEvents(this.cachedTechEvents);
     if (this.cachedUcdpEvents) this.setUcdpEvents(this.cachedUcdpEvents);
     if (this.cachedDisplacementFlows) this.setDisplacementFlows(this.cachedDisplacementFlows);
@@ -1465,13 +1467,18 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setNaturalEvents(events); } else { this.svgMap?.setNaturalEvents(events); }
   }
 
-  public setFires(fires: FireMarker[]): void {
+  /** `totalCount` is the feed's pre-cap detection count; above `fires.length` the layer row discloses the cap. */
+  public setFires(fires: FireMarker[], totalCount = fires.length): void {
     this.cachedFires = fires;
-    if (this.useGlobe) { this.globeMap?.setFires(fires); return; }
+    this.cachedFiresTotal = totalCount;
+    const feedCap: LayerFeedCap | null = totalCount > fires.length
+      ? { shown: fires.length, total: totalCount, items: 'fire detections', ranking: 'strongest first (by confidence, brightness and fire power)' }
+      : null;
+    if (this.useGlobe) { this.globeMap?.setFires(fires, feedCap); return; }
     if (this.useDeckGL) {
-      this.deckGLMap?.setFires(fires);
+      this.deckGLMap?.setFires(fires, feedCap);
     } else {
-      this.svgMap?.setFires(fires);
+      this.svgMap?.setFires(fires, feedCap);
     }
   }
 
