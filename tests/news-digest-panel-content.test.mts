@@ -366,6 +366,12 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       ['middleeast', 'Abdullah scores twice in derby', false],
       ['asia', 'Korean voters head to polls', true],
       ['asia', 'Koreans rally against tariffs', true],
+      ['africa', 'Guinean election results delayed amid protests', true],
+      ['africa', 'Papua New Guinean miners strike', false],
+      ['middleeast', 'Russian tanker detained in Gulf of Finland after cable damage', false],
+      ['middleeast', 'Gulf Coast refinery fire halts output', false],
+      ['middleeast', 'Gulf of Aden shipping attacked', true],
+      ['middleeast', 'Tanker seized in the Persian Gulf', true],
     ];
     for (const [category, headline, kept] of cases) {
       assert.equal(isCategoryEligible(category, headline), kept, `${category}: ${headline}`);
