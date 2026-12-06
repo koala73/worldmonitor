@@ -90,6 +90,7 @@ import {
   linkHostname,
 } from '../../../../shared/publisher-link-gate.js';
 import { countryMentionTerms, mentionsCountry, normalizeMentionText } from '../../../../shared/country-mention.js';
+import { escapeRegExp } from '../../../../shared/country-headline-match';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
@@ -255,28 +256,18 @@ const HARDWARE_TOPIC_RE = /\b(?:hardware|cpus?|gpus?|graphics(?: cards?)?|video 
 // regional publisher's own site is editorial, like a direct feed: La Hora's
 // headlines rarely name Guatemala.
 const LATAM_GATED_SITE_HOSTS: ReadonlySet<string> = new Set(['reuters.com', 'apnews.com', 'bbc.com', 'theguardian.com']);
-// The latam region of shared/geography.js (which this edge bundle cannot
-// import: it reads JSON with import attributes), plus Mexico, which it files
-// under North America, and territories it omits.
+// shared/geography.js has the latam region, but this edge bundle cannot import
+// it: it reads JSON with import attributes.
 const LATAM_COUNTRY_TERMS = [
   'AG', 'AR', 'AW', 'BB', 'BO', 'BR', 'BS', 'BZ', 'CL', 'CO', 'CR', 'CU', 'CW', 'DM', 'DO', 'EC', 'GD', 'GT', 'GY', 'HN',
   'HT', 'JM', 'KN', 'KY', 'LC', 'MF', 'NI', 'PA', 'PE', 'PR', 'PY', 'SR', 'SV', 'SX', 'TC', 'TT', 'UY', 'VC', 'VE', 'VG',
   'VI', 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK',
 ].map(code => countryMentionTerms(code));
-// Matched on normalizeMentionText output: lowercase, no diacritics, hyphens as spaces.
-// "Amazon" alone is also the company, so the region needs a second word.
 const LATAM_PLACE_RE = /(?:^|[^a-z0-9])(?:latin america(?:ns?)?|latinoamerica|south america(?:ns?)?|central america(?:ns?)?|caribbean|mercosu[rl]|celac|caricom|amazon (?:rainforest|basin|river|region|forest|fires|wildfires|tribes?|deforestation)|in the amazon|amazonia|amazonas|amazonian|andes|andean|patagonia|ancient maya|maya (?:sites?|ruins?|tombs?|cooking|culture)|mayan|argentines|falklands|malvinas|darien gap|fidel castro|raul castro|hugo chavez|havana|caracas|bogota|medellin|buenos aires|sao paulo|rio de janeiro|brasilia|lima|quito|guayaquil|la paz|asuncion|montevideo|port au prince|santo domingo|tegucigalpa|managua|san salvador|bridgetown|port of spain|paramaribo|monterrey|guadalajara|tijuana|ciudad juarez|cancun|acapulco|sinaloa|culiacan|michoacan|jalisco|chihuahua|tamaulipas|sonora|oaxaca|chiapas|veracruz|petrobras|pemex|pdvsa|ecopetrol|ypf|codelco|embraer|banxico|copom|i?bovespa|tren de aragua|cjng|ms 13|barrio 18|farc|conmebol)(?=$|[^a-z0-9])/;
-// Surnames match as written (diacritics stripped): "Petro" is Colombia's
-// president, "PetroChina" and "petrol" are not.
 const LATAM_LEADER_RE = /(?<![\p{L}\p{N}])(?:Lula|Bolsonaro|Sheinbaum|Lopez Obrador|AMLO|Milei|Maduro|Chavismo|Chavistas?|Petro|Bukele|Boric|Noboa|Diaz-Canel|Arevalo)(?![\p{L}\p{N}])/u;
 
-// mentionsCountry compiles its patterns on every call, and most headlines
-// these searches return name no Latin American country. Any name or demonym
-// it can match is in one of these two patterns (its exclusions only remove
-// matches), so a headline neither matches is rejected without the loop.
-const escapeForRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const LATAM_NAME_PREFILTER_RE = new RegExp(`(?:^|[^a-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.names).map(escapeForRegExp).join('|')})(?=$|[^a-z0-9])`);
-const LATAM_DEMONYM_PREFILTER_RE = new RegExp(`(?:^|[^A-Za-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.demonyms).map(escapeForRegExp).join('|')})(?=$|[^A-Za-z0-9])`);
+const LATAM_NAME_PREFILTER_RE = new RegExp(`(?:^|[^a-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.names).map(escapeRegExp).join('|')})(?=$|[^a-z0-9])`);
+const LATAM_DEMONYM_PREFILTER_RE = new RegExp(`(?:^|[^A-Za-z0-9])(?:${LATAM_COUNTRY_TERMS.flatMap(terms => terms.demonyms).map(escapeRegExp).join('|')})(?=$|[^A-Za-z0-9])`);
 
 function namesLatinAmerica(headline: string): boolean {
   const normalized = normalizeMentionText(headline);

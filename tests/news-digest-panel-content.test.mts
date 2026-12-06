@@ -198,8 +198,6 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Platinum Price Forecast: XPT/USD Holds Above $1,500 - FXEmpire',
       ],
     },
-    // #11898: a wire's site: search returns its world desk, and the Latin
-    // America panel showed a Hezbollah story from the Reuters LatAm search.
     {
       category: 'latam', feed: 'Reuters LatAm', source: 'Reuters',
       offTopic: [
@@ -207,6 +205,8 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         "Tanker struck by unidentified projectile off UAE's Fujairah, UKMTO says - Reuters",
         "South Korea court reduces Yoon's jail sentence in North Korea drone case to 23 years - Reuters",
         'New Mexico wildfire forces evacuations near Santa Fe - Reuters',
+        'PetroChina signs gas supply deal with Turkmenistan - Reuters',
+        'UK petrol prices hit two-year high - Reuters',
       ],
       onTopic: [
         'Mexico arrests four mayors as cartel probe extends to wealthy resort town - Reuters',
@@ -265,15 +265,16 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
     }
   });
 
-  it('keeps a headline naming any country of the latam region', () => {
-    for (const code of [...getRegionCountries('latam'), 'MX']) {
-      const name = countryMentionTerms(code).names[0];
-      assert.equal(isCategoryEligible('latam', `${name} holds talks on trade`), true, `${code} (${name})`);
+  it('keeps a headline naming any country or territory of the region by name or demonym', () => {
+    for (const code of [...getRegionCountries('latam'), 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK']) {
+      const { names, demonyms } = countryMentionTerms(code);
+      for (const term of [...names, ...demonyms]) {
+        assert.equal(isCategoryEligible('latam', `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade`), true, `${code} (${term})`);
+      }
     }
   });
 
   it('leaves site: searches of Latin American publishers alone', () => {
-    // A local outlet's headlines rarely name its own country.
     const title = 'Krisla administre des « prisons » à Carrefour et à Fontamara - AyiboPost';
     for (const feed of [feedNamed('latam', 'AyiboPost'), feedNamed('latam', 'La Hora'), feedNamed('latam', 'The Gleaner')]) {
       const parsed = parseRssXml(googleNewsXml([{ title, source: 'AyiboPost' }]), feed, 'full');
