@@ -610,8 +610,10 @@ describe('display time-zone consistency with the lookup sheet', () => {
   it('keeps daily archive mosaics on their UTC calendar day in display zones west of UTC', async () => {
     const mosaic: DailyMosaicRow = {
       kind: 'daily-mosaic',
+      archive: 'nasa-gibs',
       source: 'MODIS',
       layer: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+      noradId: 25994,
       days: [
         { date: '2026-11-12', imageUrl: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?CRS=EPSG:4326&BBOX=-74.1,40.6,-73.9,40.8&TIME=2026-11-12' },
         { date: '2026-11-11', imageUrl: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?CRS=EPSG:4326&BBOX=-74.1,40.6,-73.9,40.8&TIME=2026-11-11' },
