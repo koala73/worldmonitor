@@ -344,7 +344,6 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
     assert.deepEqual(mismatches([
       ['Open IPOs, Earnings and M&A', ['open_panel:ipo']],
       ['open ipos earnings & m&a', ['open_panel:ipo']],
-      ['Open Energy Commodities', ['open_panel:commodities']],
       ['Open Today’s Hero', ['open_panel:spotlight']],
       ['Open News <-> Markets', ['open_panel:news-market-correlation']],
       ['Open Asia Pacific', ['open_panel:asia']],

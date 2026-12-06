@@ -59,18 +59,12 @@ export interface PanelName {
   name: string;
 }
 
-// "Energy Commodities (WTI, Brent, NatGas)" is also "Energy Commodities".
-function displayedForms(name: string): string[] {
-  const base = name.replace(/\s*\([^)]*\)\s*$/, '');
-  return base && base !== name ? [name, base] : [name];
-}
-
 export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = Object.entries(DASHBOARD_PANEL_NAMES).map(
   ([panelId, names]) => ({
     panelId,
     name: names[0] ?? panelId,
     phrases: [...new Set([
-      ...names.flatMap(displayedForms),
+      ...names,
       ...(CURATED_PANEL_ALIASES[panelId] ?? []),
     ].map(normalizePhrase))],
   }),
@@ -81,10 +75,8 @@ const PANEL_BY_PHRASE: ReadonlyMap<string, PanelName> = (() => {
   // Catalog names first, so an exact displayed name always labels the chip.
   for (const [panelId, names] of Object.entries(DASHBOARD_PANEL_NAMES)) {
     for (const name of names) {
-      for (const form of displayedForms(name)) {
-        const phrase = normalizePhrase(form);
-        if (!byPhrase.has(phrase)) byPhrase.set(phrase, { panelId, name });
-      }
+      const phrase = normalizePhrase(name);
+      if (!byPhrase.has(phrase)) byPhrase.set(phrase, { panelId, name });
     }
   }
   for (const intent of ANALYST_PANEL_INTENTS) {
