@@ -117,7 +117,7 @@ export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> 
   "mining-companies": ["Mining Companies"],
   "mining-news": ["Mining News"],
   "monitors": ["My Monitors"],
-  "national-debt": ["Global Debt Clock"],
+  "national-debt": ["National Debt Clock"],
   "news-market-correlation": ["News ↔ Markets"],
   "nq-catalysts": ["NQ Catalysts"],
   "nq-news": ["NQ News"],

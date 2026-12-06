@@ -254,12 +254,12 @@ Step-by-step setup with screenshots for Claude, ChatGPT, Codex, Claude Code and 
 
 ### Claude (desktop app, claude.ai, mobile)
 
-Add via **Customize → Connectors → + Add → Add custom connector** (older layout; on Claude's newer layout the sidebar entry **Customize** is named **Plugins** and connectors are listed on that one page):
+On Claude's newer layout, **Customize** is named **Plugins** in the sidebar and connectors are listed on that page; Anthropic has not published its steps for adding a custom connector there. On the older layout, add via **Customize → Connectors → + Add → Add custom connector**:
 
 - Name: `WorldMonitor`
 - URL: `https://worldmonitor.app/mcp`
 
-Keep the detected sign-in settings and click **Add**, then sign in. Connectors belong to your Claude account, so Claude web, Claude Desktop and the mobile apps use the same one. On Team and Enterprise, an owner adds it first under **Organization settings → Connectors**, and World Monitor Enterprise admins can enable [Enterprise Managed Auth](/enterprise-managed-auth) so Claude connects active members automatically without a separate sign-in. Claude Desktop's `claude_desktop_config.json` launches local (stdio) servers only, so a remote `url` entry there is not a supported way to connect; use the connector, or the `mcp-remote` bridge below.
+Keep the detected sign-in settings and click **Add**, then sign in. Connectors belong to your Claude account, so Claude web, Claude Desktop and the mobile apps use the same one. On Team and Enterprise, an owner adds it first (under **Organization settings → Connectors** on the older layout; on the newer layout, on the **Connectors** page of the **Plugins** group in Organization settings), and World Monitor Enterprise admins can enable [Enterprise Managed Auth](/enterprise-managed-auth) so Claude connects active members automatically without a separate sign-in. Claude Desktop's `claude_desktop_config.json` launches local (stdio) servers only, so a remote `url` entry there is not a supported way to connect; use the connector, or the `mcp-remote` bridge below.
 
 ### The `mcp-remote` bridge (stdio-only clients)
 

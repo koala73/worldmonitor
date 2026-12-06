@@ -9,7 +9,7 @@ description: "面向 World Monitor 企业账户管理员的 Enterprise Managed A
 
 - 一个合同有效中的 World Monitor 企业账户，且您是该账户的管理员。
 - 一个支持 Enterprise Managed Auth 的 Claude 组织，以及一位可以配置其连接器的 Claude 所有者。
-- 每位成员都已创建 World Monitor 账户、**接受**了企业席位邀请（状态为 **有效**，而非待接受），并且其 World Monitor **已验证的主邮箱**与 Claude 账户邮箱一致（不区分大小写，保留点号和 `+` 标签）。World Monitor 不会在登录时自动创建账户或自动接受待处理邀请。
+- 每位成员都已创建 World Monitor 账户、拥有状态为 **有效** 的企业席位（受邀成员须先**接受**邀请；待接受的席位无法使用），并且其 World Monitor **已验证的主邮箱**与 Claude 账户邮箱一致（不区分大小写，保留点号和 `+` 标签）。World Monitor 不会在登录时自动创建账户或自动接受待处理邀请。
 
 World Monitor 只接受 **Claude 颁发**的登录，不支持由您自己的身份提供商（例如 Okta）颁发的登录。
 
@@ -50,7 +50,7 @@ World Monitor 只接受 **Claude 颁发**的登录，不支持由您自己的身
 | 您必须是有效 World Monitor 企业账户的管理员 | 请使用账户管理员登录，并确认企业合同有效。 |
 | World Monitor 只接受 Claude 颁发的断言 | 在 Claude 中选择 **Claude-issued** 作为身份来源。 |
 | `The assertion could not be verified` | 确认 **设置 → 账户** 中的 **从 Claude 登录** 为 **已开启**，列表中包含精确的颁发者 URL，且 Claude 中的 **Tenant ID** 与 World Monitor 的 **租户 ID** 一致（或留空）。 |
-| `No member of this workspace has a verified World Monitor account with this email` 或成员未能登录 | 确认成员已接受企业席位邀请（非待接受状态）、其 World Monitor 主邮箱已**验证**，且与 Claude 邮箱完全一致（包含点号与 `+` 标签）。对于超过 20 个有效席位的账户，更改过 World Monitor 主邮箱的成员需打开一次仪表板以同步邮箱。 |
+| `No member of this workspace has a verified World Monitor account with this email` 或成员未能登录 | 确认成员的企业席位状态为**有效**（受邀成员须已接受邀请；待接受状态无法使用）、其 World Monitor 主邮箱已**验证**，且与 Claude 邮箱完全一致（包含点号与 `+` 标签）。对于超过 20 个有效席位的账户，World Monitor 只匹配已记录的邮箱；如果该邮箱缺失或已过时（例如未经邀请直接添加的席位，或更改过邮箱），请让成员登录一次 World Monitor 仪表板以同步邮箱，然后重试。 |
 | `The member's World Monitor account has no MCP access` | 确认企业合同处于有效期内且成员席位有效。 |
 
 协议细节请参阅 [OAuth 2.1 授权服务器](/zh/api-oauth#enterprise-managed-auth)。
