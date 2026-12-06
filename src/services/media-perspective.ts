@@ -32,6 +32,13 @@ function isPlanDenial(status: number, body: unknown): boolean {
   return classifyPremiumDenial({ status, errorCode, belief }) === 'upgrade_required';
 }
 
+export function audienceLabel(audience: string): string {
+  if (audience === 'domestic') return t('components.mediaPerspective.audienceDomestic');
+  if (audience === 'international') return t('components.mediaPerspective.audienceInternational');
+  if (audience === 'diaspora') return t('components.mediaPerspective.audienceDiaspora');
+  return t('components.mediaPerspective.audienceUnknown');
+}
+
 let client: InstanceType<typeof NewsServiceClient> | null = null;
 
 /**

@@ -3630,7 +3630,12 @@
       "gateDescription": "La couverture par pays fait partie de Pro. Voyez comment les médias de chaque pays ont couvert n'importe quel pays, et d'où aucune couverture n'est venue.",
       "noOutletFromRegion": "Aucun média de {{region}} n'a couvert {{country}} sur cette période.",
       "intlOrganisations": "Organisations internationales",
-      "checkingPlan": "Vérification de votre offre…"
+      "checkingPlan": "Vérification de votre offre…",
+      "storyMethodSharedWording": "« Même formulation » affiche cinq mots ou plus consécutifs que des titres de différentes salles de rédaction partagent. Il s'agit de dépêches quand Reuters, AP ou AFP ont utilisé les mots aussi, ou qu'un titre en crédite l'une d'elles. Une correspondance montre que les mots sont identiques, pas pourquoi.",
+      "sameWording": "Même formulation",
+      "sameWordingWire": "Dépêches, médias : {{count}}",
+      "sameWordingUnrelated": "Médias sans lien : {{count}}",
+      "audienceDiaspora": "Audience diaspora"
     },
     "widgetBuilder": {
       "loadFailed": "Impossible d’ouvrir le Générateur de Widget. Rechargez la page et réessayez."

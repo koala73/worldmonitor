@@ -3630,7 +3630,12 @@
       "gateDescription": "La copertura per paese fa parte di Pro. Scopri come le testate di ogni paese hanno coperto qualsiasi paese e da dove non è arrivata copertura.",
       "noOutletFromRegion": "Nessuna testata di {{region}} ha coperto {{country}} in questo periodo.",
       "intlOrganisations": "Organizzazioni internazionali",
-      "checkingPlan": "Verifica del tuo piano…"
+      "checkingPlan": "Verifica del tuo piano…",
+      "storyMethodSharedWording": "\"Stessa formulazione\" mostra cinque o più parole consecutive che titoli da diverse redazioni condividono. È copia d'agenzia quando Reuters, AP o AFP hanno usato le stesse parole, oppure un titolo cita una di queste agenzie. Un match indica che le parole sono identiche, non il perché.",
+      "sameWording": "Stessa formulazione",
+      "sameWordingWire": "Copia d'agenzia, testate: {{count}}",
+      "sameWordingUnrelated": "Testate non correlate: {{count}}",
+      "audienceDiaspora": "Pubblico della diaspora"
     },
     "widgetBuilder": {
       "loadFailed": "Impossibile aprire il Generatore di widget. Ricarica la pagina e riprova."
