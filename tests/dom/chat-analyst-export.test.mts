@@ -214,6 +214,12 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '<p>Done<br>Next</p>',
       '',
       '<table><tr><td><pre><code>a&#92;&#10;b</code></pre></td></tr></table>',
+      '',
+      '7. Seventh',
+      '',
+      'Between the items.',
+      '',
+      '8. Eighth',
     ].join('\n');
     const { panel, exported } = await exportTurns([{ question: 'Question', answer }]);
 
@@ -225,7 +231,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(squash((rendered.textContent ?? '').replace(/(^|\W)\[(\d+)\]/g, '$1$2'))).toBe(squash(shown.textContent));
 
     expect(rendered.querySelector('ul ul')?.textContent).toContain('TSMC');
-    expect(rendered.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(rendered.querySelector('ol')?.querySelectorAll(':scope > li')).toHaveLength(2);
     expect(rendered.querySelectorAll('table tbody tr')).toHaveLength(3);
     expect(rendered.querySelector('table tbody tr:nth-child(2) td')?.textContent).toBe('A|B');
     // Code keeps every backslash before a pipe, and a cell's paragraphs stay apart.
@@ -248,6 +254,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(para('Done').map((p) => p.innerHTML.replace(/\s+/g, ''))).toEqual(['Done', 'Done<br>Next']);
     // Code in a cell keeps its own backslash when its line break is flattened.
     expect(rendered.querySelectorAll('table')[2]?.querySelector('th code')?.textContent).toBe('a\\ b');
+    // A list a paragraph split keeps counting where the panel did.
+    expect(Array.from(rendered.querySelectorAll('ol')).slice(-2).map((ol) => ol.start)).toEqual([7, 8]);
     expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);
     expect(exported).toContain('[1] Taiwan chip exports climb');
     expect(exported).toContain('[2] Export controls reshape');

@@ -234,8 +234,12 @@ function codeBlock(pre: Element): string {
 function listBlock(list: Element, inCell: boolean): string {
   const ordered = list.tagName === 'OL';
   const items = Array.from(list.children).filter((child) => child.tagName === 'LI');
+  // A list a paragraph split continues from its `start`. CommonMark list
+  // numbers have at most nine digits, so a start it cannot write counts from 1.
+  const start = ordered ? (list as HTMLOListElement).start : 1;
+  const first = Number.isInteger(start) && start >= 0 && start + items.length - 1 <= 999_999_999 ? start : 1;
   return items.map((item, i) => {
-    const marker = ordered ? `${i + 1}. ` : '- ';
+    const marker = ordered ? `${first + i}. ` : '- ';
     const indent = ' '.repeat(marker.length);
     const lines = blockMarkdown(item, inCell).join('\n\n').split('\n');
     return lines.map((line, j) => (j === 0 ? marker + line : line ? indent + line : line)).join('\n');
