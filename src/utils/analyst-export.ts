@@ -13,9 +13,10 @@ import type { AnalystCitation } from '../../shared/analyst-citations';
 
 /**
  * Escape text so no viewer reads it as Markdown or HTML: link and image
- * brackets, emphasis, code, raw HTML and autolinks (`<…>`, a bare
- * `scheme://`, a domain and `user@host`), strikethrough, table pipes and
- * entities. Whitespace collapses to single spaces, as the panel shows it.
+ * brackets, emphasis, code, raw HTML and autolinks (`<…>`, a `//` that
+ * starts a scheme or protocol-relative URL, a domain and `user@host`),
+ * strikethrough, table pipes and entities. Whitespace collapses to single
+ * spaces, as the panel shows it.
  * An escape splits the text a linkifier scans (markdown-it's linkify, as in
  * VS Code's preview), so a bare domain with an escaped dot stays text.
  */
@@ -23,7 +24,7 @@ function escapeExportText(text: string): string {
   return text
     .replace(/\s+/g, ' ')
     .replace(/[\\`*_[\]<>|~@]/g, '\\$&')
-    .replace(/:\/\//g, '\\://')
+    .replace(/\/(?=\/)/g, '/\\')
     .replace(/([a-z0-9])\.(?=[a-z])/gi, '$1\\.')
     .replace(/&(?=#?\w+;)/g, '\\&');
 }
