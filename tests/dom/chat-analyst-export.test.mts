@@ -9,6 +9,9 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Marked } from 'marked';
+// markdown-it (pinned through markdownlint-cli2) with linkify on is a second
+// viewer: VS Code's preview links bare domains like this.
+import MarkdownIt from 'markdown-it';
 import { initTestI18n } from './helpers/i18n.mts';
 
 vi.mock('@/utils/after-paint', async (importOriginal) => ({
@@ -73,6 +76,12 @@ function view(markdown: string): HTMLElement {
   return el;
 }
 
+function viewLinkified(markdown: string): HTMLElement {
+  const el = document.createElement('div');
+  el.innerHTML = new MarkdownIt({ html: true, linkify: true }).render(markdown);
+  return el;
+}
+
 const MARKDOWN_TAGS = new Set([
   'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'STRONG', 'EM', 'BR', 'HR', 'UL', 'OL', 'LI', 'CODE', 'PRE',
   'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'A', 'DEL', 'BLOCKQUOTE',
@@ -97,6 +106,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       'Reference [full][r], collapsed [r][] and shortcut [r]. Image ![pic][r].',
       '<img src="https://evil.example/raw.png"> <a href="https://evil.example/raw">raw</a> <iframe src="https://evil.example/f"></iframe>',
       'Autolink <https://evil.example/auto>, bare https://evil.example/bare, www.evil.example and mail evil@evil.example.',
+      'Bare domains evil.com, sub.evil.co.uk/path and mail evil@evil.com.',
       'Cited fact.[1] A stray ` tick then [tick](https://evil.example/tick).',
       'Escaped \\[shown\\](https://evil.example/escaped) shows as literal brackets in the panel.',
       '',
@@ -115,11 +125,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
     ]);
     const rendered = view(exported);
 
-    const hrefs = Array.from(rendered.querySelectorAll('a')).map((a) => a.getAttribute('href'));
-    expect(hrefs.length).toBeGreaterThan(0);
-    for (const href of hrefs) expect(SOURCE_URLS).toContain(href);
-    expect(rendered.querySelectorAll('img, iframe')).toHaveLength(0);
-    for (const el of Array.from(rendered.querySelectorAll('*'))) expect(MARKDOWN_TAGS).toContain(el.tagName);
+    for (const viewer of [rendered, viewLinkified(exported)]) {
+      const hrefs = Array.from(viewer.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+      expect(hrefs.length).toBeGreaterThan(0);
+      for (const href of hrefs) expect(SOURCE_URLS).toContain(href);
+      expect(viewer.querySelectorAll('img, iframe')).toHaveLength(0);
+      for (const el of Array.from(viewer.querySelectorAll('*'))) expect(MARKDOWN_TAGS).toContain(el.tagName);
+    }
 
     // Neutralized, not deleted: the text the panel showed is still there.
     expect(rendered.textContent).toContain('the report');
