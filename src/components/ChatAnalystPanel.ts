@@ -1158,7 +1158,9 @@ export class ChatAnalystPanel extends Panel {
         continue;
       }
       const { markdown, cited: citedNumbers } = exportAnswerMarkdown(msg.content, msg.citations ?? []);
-      lines.push(`\n**Analyst**:\n${markdown}`);
+      // The blank line lets any block open the answer; a list starting past 1
+      // cannot interrupt the label's paragraph.
+      lines.push(`\n**Analyst**:\n\n${markdown}`);
       const markers = new Set(citedNumbers);
       const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
       if (cited.length > 0) {

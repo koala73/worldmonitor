@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+// happy-dom's DOMPurify drops an answer's first element (#11983); jsdom sanitizes as a browser does.
+
 /**
  * #11963: WM Analyst's Export writes a Markdown file. The panel shows each
  * answer with no links or images (the sanitizer allows no `a` or `img`), so
@@ -263,6 +266,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);
     expect(exported).toContain('[1] Taiwan chip exports climb');
     expect(exported).toContain('[2] Export controls reshape');
+    panel.destroy();
+  });
+
+  it('renders a list that opens an answer as a list in the full file', async () => {
+    const { panel, exported } = await exportTurns([{ question: 'Question', answer: '7. Seventh\n8. Eighth' }]);
+    // A list starting past 1 cannot interrupt the label's paragraph.
+    expect(view(exported).querySelector('ol')?.start).toBe(7);
     panel.destroy();
   });
 });
