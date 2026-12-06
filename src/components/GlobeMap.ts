@@ -68,12 +68,12 @@ import type { FeatureCollection, Geometry } from 'geojson';
 import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
 import type { AirportDelayAlert } from '@/services/aviation';
-import { MapPopup } from './MapPopup';
+import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
 import type { MapContainerState, MapView, TimeRange } from './MapContainer';
 import type { CountryClickPayload } from './DeckGLMap';
-import type { WeatherAlert } from '@/services/weather';
+import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
 import { type IranEvent, getIranEventHexColor } from '@/services/conflict';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow } from '@/services/displacement';
 import { createCrossBorderMarker, crossBorderMarkerOffsets, renderCrossBorderDetails } from './cross-border-marker';
@@ -185,9 +185,8 @@ interface ClusterMarker extends BaseMarker {
 }
 interface WeatherMarker extends BaseMarker {
   _kind: 'weather';
-  id: string;
-  severity: string;
-  headline: string;
+  /** Every alert at this point, most severe first. */
+  alerts: WeatherAlert[];
 }
 interface NaturalMarker extends BaseMarker {
   _kind: 'natural';
@@ -612,7 +611,7 @@ export class GlobeMap {
   // Bumped by every reservoir reveal, marker click and drag start, so a delayed reveal from a
   // panel row cannot replace a popup the user opened after it.
   private reservoirRevealSeq = 0;
-  private weatherMarkers: WeatherMarker[] = [];
+  private weatherAlerts: WeatherAlert[] = [];
   private naturalMarkers: NaturalMarker[] = [];
   private iranMarkers: IranMarker[] = [];
   private outageMarkers: OutageMarker[] = [];
@@ -1288,9 +1287,10 @@ export class GlobeMap {
       const severityColors: Record<string, string> = {
         Extreme: '#ff0044', Severe: '#ff6600', Moderate: '#ffaa00', Minor: '#88aaff',
       };
-      const c = severityColors[d.severity] ?? '#88aaff';
+      const lead = d.alerts[0]!;
+      const c = severityColors[lead.severity] ?? '#88aaff';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${c};text-shadow:0 0 4px ${c}88;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
-      el.title = d.headline;
+      el.title = lead.headline || lead.event;
     } else if (d._kind === 'radiation') {
       const c = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
       const ring = d.severity === 'spike'
@@ -1608,6 +1608,14 @@ export class GlobeMap {
         return;
       }
     }
+    if (d._kind === 'weather' && this.popup) {
+      const rect = anchor.getBoundingClientRect();
+      const containerRect = this.container.getBoundingClientRect();
+      this.hideTooltip();
+      this.popup.show({ ...weatherPopupContent(d.alerts),
+        x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
+      return;
+    }
     if (d._kind === 'crossBorder' && this.popup) {
       const rect = anchor.getBoundingClientRect();
       const containerRect = this.container.getBoundingClientRect();
@@ -1799,10 +1807,6 @@ export class GlobeMap {
         + `<br><span style="opacity:.7;">${d.vesselCount} ${t('components.deckgl.tooltip.vessels')}</span>`
         + (actLabel ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.activity')}: ${esc(actLabel)}</span>` : '')
         + (d.region ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.region)}</span>` : '');
-    } else if (d._kind === 'weather') {
-      const wc = d.severity === 'Extreme' ? '#ff0044' : d.severity === 'Severe' ? '#ff6600' : '#88aaff';
-      html = `<span style="color:${wc};font-weight:bold;">⚡ ${esc(severityLabel(d.severity, { upper: false }))}</span>` +
-             `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.headline.slice(0, 90))}</span>`;
     } else if (d._kind === 'radiation') {
       const rc = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
       html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(severityLabel(d.severity))}</span>` +
@@ -2637,7 +2641,7 @@ export class GlobeMap {
       add('military', this.vessels, { rank: m => (m._kind === 'vessel' && m.type === 'carrier' ? 1 : 0) });
       add('military', this.clusterMarkersInRange(cutoff));
     }
-    if (this.layers.weather) add('weather', this.weatherMarkers);
+    if (this.layers.weather) add('weather', this.weatherMarkersInRange(cutoff));
     if (this.layers.natural) {
       add('natural', this.naturalMarkers);
       add('natural', this.earthquakeMarkers, { rank: m => (m._kind === 'earthquake' ? m.magnitude : 0) });
@@ -2813,6 +2817,19 @@ export class GlobeMap {
         vessels.reduce((sum, v) => sum + Math.cos(v.lon * rad), 0),
       ) / rad,
     };
+  }
+
+  /** One marker per point, so alerts sharing a centroid are not stacked out of reach (#11871). */
+  private weatherMarkersInRange(cutoff: number | null): WeatherMarker[] {
+    const alerts = cutoff == null
+      ? this.weatherAlerts
+      : this.weatherAlerts.filter(a => (parseTimestamp(a.onset) ?? Infinity) >= cutoff);
+    return groupWeatherAlertsByPoint(alerts).map(group => ({
+      _kind: 'weather' as const,
+      _lat: group[0]!.centroid![1], // centroid is [lon, lat]
+      _lng: group[0]!.centroid![0],
+      alerts: group,
+    }));
   }
 
   private clusterMarkersInRange(cutoff: number | null): ClusterMarker[] {
@@ -3379,17 +3396,7 @@ export class GlobeMap {
   }
 
   public setWeatherAlerts(alerts: WeatherAlert[]): void {
-    this.weatherMarkers = (alerts ?? [])
-      .filter(a => a.centroid != null)
-      .map(a => ({
-        _kind: 'weather' as const,
-        _lat: a.centroid![1],   // centroid is [lon, lat]
-        _lng: a.centroid![0],
-        _time: parseTimestamp(a.onset),
-        id: a.id,
-        severity: a.severity ?? 'Minor',
-        headline: a.headline ?? a.event ?? '',
-      }));
+    this.weatherAlerts = alerts ?? [];
     this.flushMarkers();
   }
 
