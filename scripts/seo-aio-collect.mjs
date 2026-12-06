@@ -27,6 +27,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CHROME_UA, loadEnvFile } from './_seed-utils.mjs';
+import { queryCell } from './seo-gsc-collect.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -257,7 +258,7 @@ function formatComparison(comparison) {
     ];
   }
   const sign = comparison.citationsChange > 0 ? '+' : '';
-  const keywordRows = (rows) => rows.map((row) => `| ${row.keyword} | ${row.searchVolume} | \`${row.relativeUrl}\` |`);
+  const keywordRows = (rows) => rows.map((row) => `| ${queryCell(row.keyword)} | ${row.searchVolume} | ${queryCell(row.relativeUrl)} |`);
   return [
     `## Change since ${comparison.previousDate}`,
     '',
@@ -296,13 +297,13 @@ export function formatAioMarkdown(snapshot) {
     '',
     '| URL | Cited keywords | Combined US monthly volume |',
     '|---|---:|---:|',
-    ...snapshot.byUrl.map((row) => `| \`${row.url}\` | ${row.citations} | ${row.totalSearchVolume} |`),
+    ...snapshot.byUrl.map((row) => `| ${queryCell(row.url)} | ${row.citations} | ${row.totalSearchVolume} |`),
     '',
     '## Top cited keywords',
     '',
     '| Keyword | Rank | US vol | URL |',
     '|---|---:|---:|---|',
-    ...snapshot.keywords.slice(0, 30).map((row) => `| ${row.keyword} | ${row.rankGroup} | ${row.searchVolume} | \`${row.relativeUrl}\` |`),
+    ...snapshot.keywords.slice(0, 30).map((row) => `| ${queryCell(row.keyword)} | ${row.rankGroup} | ${row.searchVolume} | ${queryCell(row.relativeUrl)} |`),
     '',
   ];
   return `${lines.join('\n')}`;

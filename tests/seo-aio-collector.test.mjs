@@ -59,7 +59,7 @@ describe('Google AI Overview citation collector', () => {
       assert.equal(snapshot.keywords[1].keyword, 'what wars are currently happening');
       const md = formatAioMarkdown(snapshot);
       assert.match(md, /Total cited keywords: \*\*3\*\* across \*\*2\*\* URLs/);
-      assert.match(md, /`\/crises\/` \| 2 \| 1200/);
+      assert.match(md, /\| \/crises\/ \| 2 \| 1200 \|/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -176,7 +176,7 @@ describe('Google AI Overview citation collector', () => {
       );
       assert.match(second.markdown, /## Change since 2026-11-29/);
       assert.match(second.markdown, /Cited searches: 3 → 4 \(\+1\)/);
-      assert.match(second.markdown, /\| is the strait of hormuz open \| 2900 \| `\/chokepoints\/strait-of-hormuz\/` \|/);
+      assert.match(second.markdown, /\| is the strait of hormuz open \| 2900 \| \/chokepoints\/strait-of-hormuz\/ \|/);
       const written = JSON.parse(readFileSync(join(out, '2026-12-08.json'), 'utf8'));
       assert.equal(written.comparison.previousDate, '2026-11-29');
 
@@ -186,6 +186,42 @@ describe('Google AI Overview citation collector', () => {
     } finally {
       rmSync(fixtures, { recursive: true, force: true });
       rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it('escapes DataForSEO keywords and URLs so no cell renders as a link, image, HTML or extra column', () => {
+    const keyword = 'x | [click](https://evil.example) ![i](a.png) <img src=x> `tick` www.evil.example';
+    const relativeUrl = '/a|b/`c`/[l](http://e.example)/<s>';
+    const row = { keyword, rankGroup: 1, searchVolume: 10, etv: 0, relativeUrl };
+    const markdown = formatAioMarkdown({
+      observedAt: '2026-12-01T00:00:00.000Z',
+      source: 'test',
+      reason: null,
+      totalCitations: 1,
+      uniqueUrls: 1,
+      byUrl: [{ url: relativeUrl, citations: 1, totalSearchVolume: 10 }],
+      keywords: [row],
+      comparison: {
+        previousDate: '2026-11-24',
+        complete: true,
+        previousCitations: 1,
+        citationsChange: 0,
+        newlyCitedCount: 1,
+        noLongerCitedCount: 1,
+        newlyCited: [row],
+        noLongerCited: [row],
+      },
+    });
+    const hostileRows = markdown.split('\n').filter((line) => line.includes('evil') || line.startsWith('| /a') || line.startsWith('| `/a'));
+    // Newly cited, no longer cited, by URL, top keywords.
+    assert.equal(hostileRows.length, 4);
+    for (const line of hostileRows) {
+      // Only unescaped pipes delimit cells; each table here has 3 or 4 columns.
+      const delimiters = line.match(/(?<!\\)\|/g).length;
+      assert.ok(delimiters === 4 || delimiters === 5, line);
+      assert.doesNotMatch(line, /(?<!\\)[[\]()<>`]/, line);
+      assert.doesNotMatch(line, /https?:\/\//, line);
+      assert.doesNotMatch(line, /www\.evil/, line);
     }
   });
 
