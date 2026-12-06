@@ -165,6 +165,10 @@ export function weoYearWindow(now = new Date()) {
   return [String(y - 2), String(y - 1), String(y), String(y + 1)];
 }
 
+// Bumping this makes seed-bundle-macro reseed on its next tick instead of
+// serving the previous payload until the 30-day interval elapses.
+export const NATIONAL_DEBT_SOURCE_VERSION = 'imf-sdmx-weo-fiscal-balance';
+
 // WEO editions are named by publication month (April and October).
 export function weoEditionFromRelease(release) {
   const match = /^(\d{4})-(\d{2})/.exec(release?.publishedAt ?? '');
@@ -202,7 +206,7 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
   runSeed('economic', 'national-debt', CANONICAL_KEY, fetchNationalDebt, {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
-    sourceVersion: 'imf-sdmx-weo',
+    sourceVersion: NATIONAL_DEBT_SOURCE_VERSION,
     recordCount: (data) => data?.entries?.length ?? 0,
     publishTransform: ({ weoEdition: _weoEdition, ...payload }) => payload,
     afterPublish: (data) => ({ freshnessMetaPatch: { weoEdition: data.weoEdition } }),
