@@ -306,7 +306,9 @@ export default async function handler(req: Request): Promise<Response> {
     // extraction cap before prior-turn terms. This ensures pivot words like
     // "Germany" in "What about Germany?" are never crowded out by a long
     // previous question. Prior turn backfills remaining slots for topic continuity.
-    const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
+    const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
+    const prevUserTurn = priorUserTurns.slice(-1)[0] ?? '';
+    const earlierUserTurns = priorUserTurns.slice(0, -1);
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
     // Canonical World Monitor product/plan/settings help is derived strictly
@@ -316,7 +318,7 @@ export default async function handler(req: Request): Promise<Response> {
     // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
     // without weakening the frontier-LLM gate for unauthenticated/Free callers.
     // Billing answers start from the caller's own plan, read alongside the context.
-    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn, earlierUserTurns);
 
     // Chat turns are the caller's own text: a restricted account streams only
     // from its allowed providers (ai-routing-policy.ts). The routing lookup

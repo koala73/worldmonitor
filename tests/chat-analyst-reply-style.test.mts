@@ -369,6 +369,12 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     assert.equal(findLanguageDrift('Какова ситуация в Сирии сегодня?', russianLeak), 'stray-cjk');
   });
 
+  it('does not flag a Korean answer to a one-character Korean question', () => {
+    const korean = '한국의 불안정성 점수는 낮은 수준을 유지하고 있습니다. 북한의 미사일 발사 가능성과 한미 연합훈련 일정이 이번 주의 주요 관심사입니다.';
+    assert.equal(findLanguageDrift('왜?', korean), null);
+    assert.equal(findLanguageDrift('日本?', '日本の不安定性スコアは21.0で、過去24時間に大きな変化はありません。日銀の政策決定会合が今週の注目点です。'), null);
+  });
+
   it('flags those characters in a short answer too', () => {
     assert.equal(findLanguageDrift('How is Japan?', 'Stable, 下一步 unclear.'), 'stray-cjk');
   });
@@ -452,10 +458,32 @@ describe('#12018 — sources are published product facts, and background knowled
     assert.equal(resolveProductHelpTopic('How fresh is it?', SOURCES_Q), 'sources');
   });
 
+  it('keeps the sources list through a chain of follow-ups about it', () => {
+    const opened = 'What are your sources?';
+    assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it?', [opened]), 'sources');
+    assert.equal(resolveProductHelpTopic('How often is that updated?', 'Is Reuters included?', [opened, 'How fresh is it?']), 'sources');
+    assert.equal(resolveProductHelpTopic('How fresh is it right now?', opened), 'sources');
+    // The chain ends at a question that leaves the subject, and at a billing turn.
+    assert.equal(resolveProductHelpTopic('How fresh is it?', 'What is Brent trading at?', [opened]), null);
+    assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it?', [opened, 'What is Brent trading at?']), null);
+    assert.equal(resolveProductHelpTopic('How fresh is it?', 'How can I upgrade to Pro?', [opened]), null);
+    // Billing follow-ups are unchanged: they still resolve one turn back.
+    assert.equal(resolveProductHelpTopic('What is included?', 'How can I upgrade to Pro?', [opened]), 'billing');
+    assert.equal(resolveProductHelpTopic('What is included?', 'How much is that per month?', ['How can I upgrade to Pro?']), null);
+    assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it?', []), null, 'no sources question opened the thread');
+  });
+
+  it('hands the route every earlier user turn, not only the last', () => {
+    const route = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf8');
+    assert.match(route, /resolveProductHelpTopic\(query, prevUserTurn, earlierUserTurns\)/);
+  });
+
   it('drops the sources list when the next question leaves the subject', () => {
     for (const pivot of [
       'What is Brent trading at?',
       'How fresh is the Sudan ceasefire news?',
+      'How fresh is this Sudan ceasefire news?',
+      'How current is that Reuters report on Gaza?',
       'How is it going in Sudan?',
       'How much is that per month?',
       'What does that cost?',

@@ -165,15 +165,36 @@ const PRODUCT_HELP_FOLLOWUP_RE =
 const PRICE_FOLLOWUP_RE = /\b(how\s+much|cost|per\s+(?:month|year)|seats?|licen[cs]e)\b/i;
 
 // Follow-ups about the sources list just given: "How fresh is it?", "How often
-// is that updated?". The subject must be a pronoun, so "How fresh is the Sudan
-// ceasefire news?" after a sources question stays analysis.
+// is that updated?". The subject must be a pronoun and nothing more, so "How
+// fresh is the Sudan ceasefire news?" and "How fresh is this Sudan ceasefire
+// news?" after a sources question stay analysis.
 const SOURCES_ANAPHOR = String.raw`(?:it|that|this|they|those|these|all\s+of\s+(?:it|that|them|those))`;
 const SOURCES_FOLLOWUP_RE = new RegExp([
-  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${SOURCES_ANAPHOR}\b`,
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${SOURCES_ANAPHOR}(?:\s+(?:right\s+now|now|today|usually|typically|exactly|generally))?\s*(?:[?.!,;:]|$)`,
   String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+${SOURCES_ANAPHOR}\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
   String.raw`\b(?:is|are)\s+${SOURCES_ANAPHOR}\s+(?:real[- ]?time|live|delayed|up[- ]to[- ]date)\b`,
   String.raw`\bwhere\s+(?:does|do)\s+${SOURCES_ANAPHOR}\s+come\s+from\b`,
 ].join('|'), 'i');
+
+function isSourcesFollowUp(query: string): boolean {
+  // "Is Reuters included?" and "Where can I find the full list?" carry the
+  // list on; "How much is that per month?" is not about it.
+  return SOURCES_FOLLOWUP_RE.test(query) || (PRODUCT_HELP_FOLLOWUP_RE.test(query) && !PRICE_FOLLOWUP_RE.test(query));
+}
+
+// True while the thread is still on the sources list: walks back over
+// follow-ups about it to the question that opened it ("What are your
+// sources?" -> "How fresh is it?" -> "Is Reuters included?"). Any other turn
+// ends the chain.
+function sourcesThreadOpen(priorUserTurns: readonly string[]): boolean {
+  for (let i = priorUserTurns.length - 1; i >= 0; i--) {
+    const turn = priorUserTurns[i] ?? '';
+    const topic = detectProductHelpTopic(turn);
+    if (topic) return topic === 'sources';
+    if (!isSourcesFollowUp(turn)) return false;
+  }
+  return false;
+}
 
 /**
  * Resolve product-help topic across the current user turn and — only when the
@@ -185,6 +206,8 @@ const SOURCES_FOLLOWUP_RE = new RegExp([
 export function resolveProductHelpTopic(
   query: string,
   prevUserTurn?: string,
+  /** User turns before `prevUserTurn`, oldest first. */
+  earlierUserTurns: readonly string[] = [],
 ): ProductHelpTopic | null {
   const direct = detectProductHelpTopic(query);
   if (
@@ -199,16 +222,10 @@ export function resolveProductHelpTopic(
   }
   if (direct) return direct;
   if (!prevUserTurn) return null;
-  const previous = detectProductHelpTopic(prevUserTurn);
-  if (previous === 'sources') {
-    // "Is Reuters included?" and "Where can I find the full list?" carry the
-    // list on; "How much is that per month?" is not about it.
-    const aboutTheList = SOURCES_FOLLOWUP_RE.test(query) || (PRODUCT_HELP_FOLLOWUP_RE.test(query) && !PRICE_FOLLOWUP_RE.test(query));
-    return aboutTheList ? 'sources' : null;
-  }
+  if (sourcesThreadOpen([...earlierUserTurns, prevUserTurn])) return isSourcesFollowUp(query) ? 'sources' : null;
   // A freshness follow-up ("How fresh is it?") does not carry a billing or
   // settings topic on.
-  return PRODUCT_HELP_FOLLOWUP_RE.test(query) ? previous : null;
+  return PRODUCT_HELP_FOLLOWUP_RE.test(query) ? detectProductHelpTopic(prevUserTurn) : null;
 }
 
 function formatPlanPrice(plan: PublicProductPlan): string {

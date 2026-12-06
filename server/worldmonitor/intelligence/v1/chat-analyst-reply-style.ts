@@ -126,7 +126,9 @@ const SCRIPT_LETTERS: readonly [ScriptId, RegExp][] = [
   ['greek', letters(String.raw`\p{Script=Greek}`)],
 ];
 const LETTER_RE = /\p{L}/gu;
-const CJK_RUN_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{2,}/u;
+const CJK_CLASS = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
+const CJK_CHAR_RE = new RegExp(CJK_CLASS, 'u');
+const CJK_RUN_RE = new RegExp(`${CJK_CLASS}{2,}`, 'u');
 
 // How the note names the language. A script shared by several languages
 // (Arabic, Persian and Urdu; Russian and Ukrainian) is named as a script and
@@ -280,8 +282,8 @@ export function findLanguageDrift(question: string, answer: string): AnalystLang
     if (mismatch) return 'script-mismatch';
   }
   // Checked whatever the script and length of the answer: an Arabic answer or
-  // a one-line answer can carry the same leak. A Chinese, Japanese or Korean
-  // question uses these characters itself.
-  if (!CJK_RUN_RE.test(question) && CJK_RUN_RE.test(answer)) return 'stray-cjk';
+  // a one-line answer can carry the same leak. A question that uses any of
+  // these characters itself is exempt, down to a one-character "왜?".
+  if (!CJK_CHAR_RE.test(question) && CJK_RUN_RE.test(answer)) return 'stray-cjk';
   return null;
 }
