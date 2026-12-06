@@ -2531,12 +2531,15 @@ describe('#11958 — selectRelevantArticles numbers linkable articles', () => {
   });
 
   it('each empty result is its own object, so one caller cannot change another\'s', () => {
-    const a = selectRelevantArticles(CHIP_ITEMS, 'wheat harvest');
-    const b = selectRelevantArticles(CHIP_ITEMS, 'wheat harvest');
-    assert.notEqual(a, b);
-    assert.notEqual(a.citations, b.citations);
-    a.citations.push({ n: 1, title: 't', url: 'https://example.com/' });
-    assert.deepEqual(selectRelevantArticles(CHIP_ITEMS, 'wheat harvest'), { text: '', citations: [] });
+    // Both the no-keyword early return and the no-match path.
+    for (const query of ['', 'the of and', 'wheat harvest']) {
+      const a = selectRelevantArticles(CHIP_ITEMS, query);
+      const b = selectRelevantArticles(CHIP_ITEMS, query);
+      assert.notEqual(a, b, query);
+      assert.notEqual(a.citations, b.citations, query);
+      a.citations.push({ n: 1, title: 't', url: 'https://example.com/' });
+      assert.deepEqual(selectRelevantArticles(CHIP_ITEMS, query), { text: '', citations: [] }, query);
+    }
   });
 });
 
@@ -2631,5 +2634,14 @@ describe('#11958 — the prompt asks for [n] citations without contradicting its
     ];
     const messages = buildAnalystMessages({ context: citedCtx(), domainFocus: 'all', history, query: 'And Korea?' });
     assert.equal(messages[2]!.content, 'Exports rose. Controls tightened.');
+  });
+
+  it('treats an earlier answer as finished: a stray backtick before a clipped marker is text, not code', () => {
+    const history = [
+      { role: 'user' as const, content: 'Q' },
+      { role: 'assistant' as const, content: 'A stray ` mark and rose.[1' },
+    ];
+    const messages = buildAnalystMessages({ context: citedCtx(), domainFocus: 'all', history, query: 'And Korea?' });
+    assert.equal(messages[2]!.content, 'A stray ` mark and rose.');
   });
 });

@@ -33,25 +33,33 @@ const MAX_SOURCE_LENGTH = 80;
  */
 export const CITATION_MARKER_RE = /\[(\d{1,2})\]/g;
 
-/** Invisible format characters: zero-width, direction marks, bidi embeddings, overrides and isolates, BOM. */
-const FORMAT_CONTROLS = '\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff';
+/**
+ * Characters that render as nothing: zero-width spaces and joiners, direction
+ * marks (including the Arabic letter mark), bidi embeddings, overrides and
+ * isolates, the Mongolian vowel separator, the combining grapheme joiner,
+ * variation selectors, Hangul fillers, and the BOM.
+ */
+const FORMAT_CONTROLS = '\\u034f\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\u3164\\ufe00-\\ufe0f\\uffa0\\ufeff';
 const FORMAT_CONTROLS_RE = new RegExp(`[${FORMAT_CONTROLS}]`, 'g');
 
 /**
- * Any text that renders as `[n]`, or that a model would read as one: plain
- * or escaped brackets (`\[1\]`), bracket entities (`&#91;1&#93;`),
- * fullwidth brackets and digits, and padding that renders as nothing or as
- * a space (spaces, invisible format characters, emphasis marks, inline HTML
- * tags and comments). Each padding run is bounded, so a scan stays linear.
+ * Text that renders as `[n]`, or that a model would read as one: plain or
+ * escaped brackets (`\[1\]`), bracket entities (`&#91;1&#93;`), fullwidth
+ * and lenticular brackets, fullwidth digits, and padding that renders as
+ * nothing or as a space (spaces, invisible characters, emphasis marks, and
+ * inline HTML tags or comments). A `<` padding item must open a real tag, so
+ * `[<10, >5]` stays. Each padding run is bounded, so a scan stays linear.
+ *
+ * This is the set a model writes in practice, not every composition HTML
+ * allows: a digit spelled as an entity (`[&#49;]`) or split by a tag
+ * (`[1</u>2]`) is not covered. Missing one only leaves an old number in the
+ * history the model reads; links always come from the current list.
  */
-const LOOSE_PAD = `(?:[\\s~*_${FORMAT_CONTROLS}]|<[^<>]{0,200}>){0,16}`;
-const LOOSE_OPEN = String.raw`(?:\\?\[|\uff3b|&#0*91;|&#[xX]0*5[bB];|&lbrack;|&lsqb;)`;
-const LOOSE_CLOSE = String.raw`(?:\\?\]|\uff3d|&#0*93;|&#[xX]0*5[dD];|&rbrack;|&rsqb;)`;
+const LOOSE_PAD = `(?:[\\s~*_${FORMAT_CONTROLS}]|<(?:[A-Za-z/][^<>]{0,200}|!--[^<>]{0,200}--)>){0,16}`;
+const LOOSE_OPEN = String.raw`(?:\\?\[|\uff3b|\u3010|&#0*91;|&#[xX]0*5[bB];|&lbrack;|&lsqb;)`;
+const LOOSE_CLOSE = String.raw`(?:\\?\]|\uff3d|\u3011|&#0*93;|&#[xX]0*5[dD];|&rbrack;|&rsqb;)`;
 const LOOSE_DIGITS = '[0-9\\uff10-\\uff19]{1,2}';
 const LOOSE_MARKER_RE = new RegExp(`${LOOSE_OPEN}${LOOSE_PAD}${LOOSE_DIGITS}${LOOSE_PAD}${LOOSE_CLOSE}`, 'g');
-
-/** A Markdown reference definition for a marker number, `[1]: https://…`, as a whole line. */
-const MARKER_DEFINITION_LINE_RE = /^ {0,3}\\?\[\d{1,2}\\?\]:[^\n]*(?:\n|$)/gm;
 
 /** The number a loose marker holds, in ASCII digits. */
 function markerNumber(marker: string): string {
@@ -139,16 +147,17 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
  * history, the model could copy one and it would link to a different
  * article this turn.
  *
- * This strips every marker the panel could have linked, and more: markers
- * in code, escaped and entity-encoded ones, markers padded with emphasis or
- * inline HTML, and reference definitions (`[1]: https://…`) all go. Losing
- * an `arr[1]` index from an old turn's code costs nothing; a marker left in
- * history can repoint a citation.
+ * This errs toward stripping more than the panel links: markers in code,
+ * escaped and entity-encoded ones, markers padded with emphasis, invisible
+ * characters or inline HTML, and the label of a reference definition
+ * (`[1]: https://…`, whose text stays) all go. Losing an `arr[1]` index or a
+ * `[ 1 ]` from an old turn costs nothing; a marker left in history can
+ * repoint a citation. See LOOSE_MARKER_RE for the forms it does not cover.
  */
 export function stripCitationMarkers(text: string): string {
   // Removing an inner marker can join a new one (`[[1]2]` -> `[2]`), so
   // repeat until nothing changes. Each pass that changes the text shortens it.
-  let out = text.replace(MARKER_DEFINITION_LINE_RE, '');
+  let out = text;
   for (;;) {
     const next = stripMarkersOnce(out);
     if (next === out) return out;

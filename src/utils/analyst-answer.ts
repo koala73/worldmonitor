@@ -36,16 +36,16 @@ export const ANALYST_PURIFY_CONFIG = {
  * Markdown for analyst answers: the defaults, except that a citation marker
  * `[n]` is always plain text. Otherwise Markdown reads `[1]` as a link when
  * the model adds a reference definition (`[1]: https://…`) or a target
- * (`[1](Reuters)`), the sanitizer unwraps that link, and the marker is lost
- * as a bare "1".
+ * (`[1](Reuters)`), and `![1]` as an image; the sanitizer unwraps or drops
+ * those, and the marker is lost.
  */
 const analystMarked = new Marked({
   extensions: [{
     name: 'citationMarker',
     level: 'inline',
-    start: (src: string) => src.indexOf('['),
+    start: (src: string) => src.search(/!?\[/),
     tokenizer(src: string) {
-      const match = /^\[\d{1,2}\]/.exec(src);
+      const match = /^!?\[\d{1,2}\]/.exec(src);
       return match ? { type: 'text', raw: match[0], text: match[0] } : undefined;
     },
   }],

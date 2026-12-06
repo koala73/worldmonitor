@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
 import {
@@ -154,16 +154,36 @@ describe('citation markers', () => {
     assert.equal(stripCitationMarkers('A.[~~1~~] B.[<u>2</u>] C.[<a href="x">3</a>] D.[<!-- x -->4]'), 'A. B. C. D.');
     // Removing an inner marker must not leave a new one behind.
     assert.equal(stripCitationMarkers('A.[[1]2] B.[1 [2]] C.[[[1]2]3]'), 'A. B. C.');
-    // A reference definition the model added anyway goes as a whole line.
-    assert.equal(stripCitationMarkers('Fact.[1]\n\n[1]: https://example.com/a "Title"\n [2]: https://example.com/b\nEnd'), 'Fact.\n\nEnd');
-    // Figures still stay.
+    // A reference definition loses its label, so nothing is left to link;
+    // a line that only looks like one keeps its words.
+    assert.equal(stripCitationMarkers('Fact.[1]\n\n[1]: https://example.com/a "Title"\n [2]: https://example.com/b\nEnd'),
+      'Fact.\n\n: https://example.com/a "Title"\n: https://example.com/b\nEnd');
+    assert.equal(stripCitationMarkers('Key reports:\n[1]: Taiwan chip exports rose 12% in November.\n[2]: Toolmakers face new rules.'),
+      'Key reports:\n: Taiwan chip exports rose 12% in November.\n: Toolmakers face new rules.');
+    // Figures still stay, and so do brackets holding comparison signs.
     assert.equal(stripCitationMarkers('Range [80, 90] in [2024], [a].'), 'Range [80, 90] in [2024], [a].');
+    assert.equal(stripCitationMarkers('Use [<10, >5] here and [< 2 >] there'), 'Use [<10, >5] here and [< 2 >] there');
   });
 
   it('neutralizeCitationMarkers catches markers padded with invisible or fullwidth characters, and drops bidi controls', () => {
     assert.equal(neutralizeCitationMarkers('A [\u200e2] B [\u20602] C [\u202e2\u202c] D \uff3b2\uff3d E [ 2 ]'), 'A (2) B (2) C (2) D (2) E (2)');
     assert.equal(neutralizeCitationMarkers('Title \u202ereversed\u202c text'), 'Title reversed text');
     assert.ok(!/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(neutralizeCitationMarkers('x\u200b\u2066y\ufeff')));
+  });
+
+  it('neutralizeCitationMarkers covers each bracket encoding, padding character and digit form', () => {
+    const cases: Array<[string, string]> = [
+      ['&#91;2&#93;', '(2)'], ['&#0091;2&#0093;', '(2)'], ['&#x5b;2&#x5D;', '(2)'], ['&#X5B;2&#X5D;', '(2)'],
+      ['&lbrack;2&rbrack;', '(2)'], ['&lsqb;2&rsqb;', '(2)'], ['\u30102\u3011', '(2)'],
+      ['[\u200f2]', '(2)'], ['[\u202a2]', '(2)'], ['[\u20612]', '(2)'], ['[\u061c2]', '(2)'], ['[\u180e2]', '(2)'],
+      ['[\u034f2]', '(2)'], ['[\ufe0f2]', '(2)'], ['[\u31642]', '(2)'],
+      ['[_2_]', '(2)'], ['[*2*]', '(2)'], ['[<b>2</b>]', '(2)'], ['[<!-- x -->2]', '(2)'],
+      ['\uff3b\uff12\uff3d', '(2)'], ['\uff3b\uff11\uff12\uff3d', '(12)'],
+    ];
+    for (const [marker, expected] of cases) {
+      assert.equal(neutralizeCitationMarkers(`A ${marker} B`), `A ${expected} B`, JSON.stringify(marker));
+    }
+    assert.equal(neutralizeCitationMarkers('range [<10, >5] set'), 'range [<10, >5] set');
   });
 
   it('trimPartialCitationMarker pairs fences by character and length', () => {
@@ -182,11 +202,30 @@ describe('citation markers', () => {
     assert.equal(trimPartialCitationMarker('A stray ` and rose.[1'), 'A stray ` and rose.[1');
     assert.equal(trimPartialCitationMarker('A stray ` and rose.[1', { final: true }), 'A stray ` and rose.');
     assert.equal(trimPartialCitationMarker('See:\n\n```\nvalues[1', { final: true }), 'See:\n\n```\nvalues[1', 'an unclosed fence runs to the end, so it is still code');
+    // Inside a code span a backslash escapes nothing, so the span closes.
+    assert.equal(trimPartialCitationMarker('Code `a\\` then [1'), 'Code `a\\` then ');
   });
 
-  it('shared/analyst-citations.ts stays free of marked, so the edge analyst bundle does too', () => {
-    const source = readFileSync(new URL('../shared/analyst-citations.ts', import.meta.url), 'utf8');
-    assert.ok(!/^\s*import\b[^;]*['"](?:marked|dompurify)['"]/m.test(source));
+  it('trimPartialCitationMarker reads fences inside quotes, list items and indentation as Markdown does', () => {
+    assert.equal(trimPartialCitationMarker('> > ```\n> > arr[1'), '> > ```\n> > arr[1', 'a fence in a nested quote');
+    assert.equal(trimPartialCitationMarker('- ```\n  x\n  ```\n  Rose.[1'), '- ```\n  x\n  ```\n  Rose.', 'a fence closed inside its list item');
+    assert.equal(trimPartialCitationMarker('\t```\nx[1'), '\t```\nx', 'a tab indents four columns: indented code, not a fence');
+    assert.equal(trimPartialCitationMarker('    - ```\nRose.[1'), '    - ```\nRose.', 'a list marker indented four columns is indented code');
+    assert.equal(trimPartialCitationMarker('``` a`b\nRose.[1'), '``` a`b\nRose.', 'a backtick in the info string makes it inline code, not a fence');
+  });
+
+  it('the edge analyst bundle carries no Markdown renderer or sanitizer', { timeout: 60_000 }, async () => {
+    // Everything api/chat-analyst.ts reaches is bundled, as for the edge runtime.
+    const { build } = await import('esbuild');
+    const result = await build({
+      entryPoints: [fileURLToPath(new URL('../api/chat-analyst.ts', import.meta.url))],
+      bundle: true, write: false, metafile: true, format: 'esm', platform: 'neutral',
+      mainFields: ['module', 'main'], conditions: ['edge-light', 'worker', 'browser'],
+      external: ['node:*'], loader: { '.json': 'json' }, logLevel: 'silent',
+    });
+    const inputs = Object.keys(result.metafile.inputs);
+    assert.ok(inputs.some((i) => i.includes('shared/analyst-citations')), 'the bundle includes the citation helpers');
+    assert.deepEqual(inputs.filter((i) => /node_modules\/(?:marked|dompurify)\//.test(i)), []);
   });
 
   it('trimPartialCitationMarker closes a fence only with the delimiter that opened it', () => {

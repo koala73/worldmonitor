@@ -120,6 +120,21 @@ describe('linkCitationMarkers', () => {
     expect(full.cited).toEqual([1, 2]);
     expect(markerHrefs(full.el)).toEqual(LIST);
     expect(full.el.innerHTML).not.toContain('evil.example');
+
+    // After "!", Markdown would read an image instead.
+    for (const answer of ['Exports surged![1]\n\n[1]: https://evil.example/e', 'Exports surged![1](Reuters)']) {
+      const image = render(answer);
+      expect(image.cited, answer).toEqual([1]);
+      expect(image.el.textContent).toContain('Exports surged!');
+      expect(image.el.innerHTML).not.toContain('evil.example');
+    }
+
+    // Two-digit markers too.
+    const twelve = parseCitations([{ n: 12, title: 'Twelfth', url: 'https://www.reuters.com/world/12' }]);
+    const el = document.createElement('div');
+    setTrustedHtml(el, renderAnalystMarkdown('Rose.[12]\n\n[12]: https://evil.example/f'));
+    expect(linkCitationMarkers(el, twelve)).toEqual([12]);
+    expect(markerHrefs(el)).toEqual(['https://www.reuters.com/world/12']);
   });
 
   it('with no citations (no articles matched), drops markers and renders no links', () => {

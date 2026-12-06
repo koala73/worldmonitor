@@ -114,7 +114,8 @@ describe('ChatAnalystPanel citations (#11958)', () => {
           if (!sent) {
             sent = true;
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ meta: { sources: ['Articles'], degraded: false, citations: CITATIONS } })}\n`));
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: 'Taiwan chip exports rose.[1] Toolmakers face new rules [2' })}\n`));
+            // A stray backtick: the answer is finished, so it is text and the marker after it goes.
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: 'Taiwan chip exports rose.[1] Toolmakers face ` new rules [2' })}\n`));
             return;
           }
           controller.error(Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' }));
@@ -127,7 +128,7 @@ describe('ChatAnalystPanel citations (#11958)', () => {
 
     const body = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
     expect(body.textContent).toContain('Response cut off.');
-    expect(body.textContent).toContain('Toolmakers face new rules');
+    expect(body.textContent).toContain('new rules');
     expect(body.textContent).not.toMatch(/\[\d?/);
     expect(Array.from(body.querySelectorAll('sup.chat-cite > a')).map((a) => a.textContent)).toEqual(['1']);
     panel.destroy();
@@ -136,7 +137,7 @@ describe('ChatAnalystPanel citations (#11958)', () => {
   it('an answer whose stream ends without a done event drops its unfinished trailing marker', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
       { meta: { sources: ['Articles'], degraded: false, citations: CITATIONS } },
-      { delta: 'Taiwan chip exports rose.[1] Toolmakers face new rules [2' },
+      { delta: 'Taiwan chip exports rose.[1] Toolmakers face ` new rules [2' },
     ));
     const panel = mountPanel();
     await panel.send('How are Taiwan chip exports doing?');
@@ -144,6 +145,22 @@ describe('ChatAnalystPanel citations (#11958)', () => {
 
     const body = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
     expect(body.textContent).toContain('Response may be incomplete.');
+    expect(body.textContent).not.toMatch(/\[\d?/);
+    panel.destroy();
+  });
+
+  it('a finished answer drops a trailing marker even after a stray backtick', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      { meta: { sources: ['Articles'], degraded: false, citations: CITATIONS } },
+      { delta: 'Taiwan chip exports rose.[1] A stray ` mark and more [2' },
+      { done: true },
+    ));
+    const panel = mountPanel();
+    await panel.send('How are Taiwan chip exports doing?');
+    await settle();
+
+    const body = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
+    expect(body.textContent).toContain('A stray ` mark and more');
     expect(body.textContent).not.toMatch(/\[\d?/);
     panel.destroy();
   });
