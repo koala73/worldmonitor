@@ -122,7 +122,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '| `x\\|[cell](https://evil.example/cell)` | ok |',
       '| `a\\\\\\|![even](https://evil.example/even.png)` | ok |',
       '',
-      '<table><tr><td><code>a\\\\|![html](https://evil.example/html.png)</code></td><td><code>b\\\\\\\\|[four](https://evil.example/four)</code></td><td><code>c\\|![odd](https://evil.example/odd.png) [odd](https://evil.example/odd) evil.com &lt;img src=x&gt;</code></td></tr></table>',
+      '<table><tr><td><code>a\\\\|![html](https://evil.example/html.png)</code></td><td><code>b\\\\\\\\|[four](https://evil.example/four)</code></td><td><code>c\\|![odd](https://evil.example/odd.png) [odd](https://evil.example/odd) evil.com &lt;img src=x&gt; mail odd@evil.example</code></td></tr></table>',
       '',
       '',
       '<div class="chat-section-header"><code>a`** ![hdr](https://evil.example/hdr.png)</code></div>',
@@ -151,6 +151,12 @@ describe('ChatAnalystPanel export (#11963)', () => {
       expect(viewer.querySelectorAll('img, iframe')).toHaveLength(0);
       for (const el of Array.from(viewer.querySelectorAll('*'))) expect(MARKDOWN_TAGS).toContain(el.tagName);
     }
+
+    // GitHub links an email after backslash escapes and entities are applied;
+    // an HTML comment right after every @ is what splits the text it scans.
+    expect(exported).toMatch(/@<!---->/);
+    expect(exported).not.toMatch(/@(?!<!---->)/);
+    expect(exported).not.toMatch(/&#64;(?!<!---->)/);
 
     // Neutralized, not deleted: the text the panel showed is still there.
     expect(rendered.textContent).toContain('the report');

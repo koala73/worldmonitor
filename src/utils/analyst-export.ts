@@ -20,13 +20,21 @@ import type { AnalystCitation } from '../../shared/analyst-citations';
  * An escape splits the text a linkifier scans (markdown-it's linkify, as in
  * VS Code's preview), so a bare domain with an escaped dot stays text.
  */
+/**
+ * GitHub links `user@host` after backslash escapes and entities are applied,
+ * so escaping alone leaves an email live. An empty HTML comment right after
+ * the `@` splits the text it scans and renders as nothing.
+ */
+const SPLIT = '<!---->';
+
 function escapeExportText(text: string): string {
   return text
     .replace(/\s+/g, ' ')
     .replace(/[\\`*_[\]<>|~@]/g, '\\$&')
     .replace(/\/(?=\/)/g, '/\\')
     .replace(/\.(?=\S)/g, '\\.')
-    .replace(/&(?=#?\w+;)/g, '\\&');
+    .replace(/&(?=#?\w+;)/g, '\\&')
+    .replace(/@/g, `@${SPLIT}`);
 }
 
 /**
@@ -69,7 +77,7 @@ const LINE_ENDING = /\r\n?|\n/g;
  * read as Markdown and keep a linkifier from seeing a domain.
  */
 function entityCode(text: string): string {
-  const encoded = Array.from(text.replace(LINE_ENDING, ' '), (c) => (/[A-Za-z0-9 ]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('');
+  const encoded = Array.from(text.replace(LINE_ENDING, ' '), (c) => (/[A-Za-z0-9 ]/.test(c) ? c : `&#${c.codePointAt(0)};${c === '@' ? SPLIT : ''}`)).join('');
   return `<code>${encoded}</code>`;
 }
 
