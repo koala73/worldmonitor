@@ -3844,6 +3844,13 @@ describe('#12034 review round 3', () => {
     assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
     assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% annual GDP growth.', SCORE_GROUND).probabilities, []);
     assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45% after weak jobs data.', SCORE_GROUND).probabilities, ['45% probability']);
+    // The words after the figure stop at a preposition, and only the subject
+    // names the forecast event.
+    assert.deepEqual(findUnsupportedFigures('The forecast for a Hormuz closure is 45% with oil production disrupted.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% growth in a recession.', SCORE_GROUND).probabilities, []);
+    // The forecast's object may open with "for" or "of".
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% for GDP growth.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The market forecast is 45% for a Fed rate cut.', SCORE_GROUND).probabilities, ['45% probability']);
   });
 
   it('a probability column named for a change event is checked; a probability-change column is not', () => {

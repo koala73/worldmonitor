@@ -311,16 +311,22 @@ const PROBABILITY_HEADER_RE = /probab|chance|odds|likelihood/i;
 // probability. "Probability of regime change" names an event: it is checked.
 const MOVEMENT_HEADER_RE = /\b(?:probab\w*|chances?|odds|likelihood)\s+(?:changes?|moves?|movement|delta|shift|trend)\b|^\s*(?:changes?|moves?|movement|delta|shift|trend)\b|\bvs\b|Δ/i;
 
-// The clause a forecast match sits in, through the noun phrase after its
-// figure: "the GDP growth forecast is 2%" in "…, the GDP growth forecast is 2%
-// after the rate cut", and "the IMF forecast is 3% annual GDP growth". A later
-// clause ("after the rate cut") does not make the growth a probability.
-const CLAUSE_BREAK_WORD = '(?:after|as|while|because|but|and|or|which|that|when|since|following|despite|amid|before|if|though|although|given|due)';
-const NOUN_PHRASE_AFTER_RE = new RegExp(String.raw`^(?:\s+(?!${CLAUSE_BREAK_WORD}\b)[\p{L}\d'’-]+){0,4}`, 'iu');
-function forecastClause(text: string, m: RegExpMatchArray): string {
+// What a forecast match is about: its subject (the clause up to the figure)
+// and its object, the noun phrase right after the figure, optionally opened by
+// "for" or "of", which stops at the next preposition or conjunction.
+// "the IMF forecast is 3% annual GDP growth" / "is 3% for GDP growth": the
+// object is the growth. "the forecast for a Hormuz closure is 45% with oil
+// production disrupted": the object is empty, so the closure is checked.
+// "3% growth in a recession": the object is "growth"; the recession is not
+// what is forecast.
+const PHRASE_BREAK_WORD = '(?:after|as|while|because|but|and|or|which|that|when|since|following|despite|amid|before|if|though|although|given|due|with|without|in|on|at|for|of|to|by|from|into|under|over|during|than|per|this|next)';
+const FORECAST_OBJECT_RE = new RegExp(String.raw`^(?:\s+(?:for|of)\b)?(?:\s+(?!${PHRASE_BREAK_WORD}\b)[\p{L}\d'’-]+){0,4}`, 'iu');
+function isEconomicForecast(text: string, m: RegExpMatchArray): boolean {
   const start = Math.max(0, text.lastIndexOf(',', m.index!), text.lastIndexOf(';', m.index!));
   const end = m.index! + m[0].length;
-  return text.slice(start, end) + (NOUN_PHRASE_AFTER_RE.exec(text.slice(end))?.[0] ?? '');
+  const about = text.slice(start, end) + (FORECAST_OBJECT_RE.exec(text.slice(end))?.[0] ?? '');
+  // "the forecast for a rate cut is 45%", "45% for a Fed rate cut": an event.
+  return ECONOMIC_FORECAST_RE.test(about) && !FORECAST_EVENT_RE.test(about);
 }
 
 function checkProbability(written: string, facts: GroundFacts, out: string[]): void {
@@ -342,10 +348,7 @@ function findUnsupportedProbabilitiesIn(prose: string, tables: MarkdownTable[], 
     if (OWN_ESTIMATE_RE.test(text)) continue;
     for (const re of PROBABILITY_CLAIM_RES) {
       for (const m of text.matchAll(re)) {
-        if (re === FORECAST_CLAIM_RE) {
-          const clause = forecastClause(text, m);
-          if (ECONOMIC_FORECAST_RE.test(clause) && !FORECAST_EVENT_RE.test(clause)) continue;
-        }
+        if (re === FORECAST_CLAIM_RE && isEconomicForecast(text, m)) continue;
         checkProbability(m[1]!, facts, out);
       }
     }
