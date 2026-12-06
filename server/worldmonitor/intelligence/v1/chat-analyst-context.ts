@@ -191,24 +191,101 @@ export function buildWorldBrief(data: unknown): string {
 // CII_RISK_SCORE_CACHE_KEYS.stale: `ciiScores` rows keyed by an ISO2 `region`
 // and scored by `combinedScore` (#11973). The name comes from the region code,
 // so a row whose region is not an assigned country code is dropped.
-export function buildRiskScores(data: unknown): string {
-  if (!data || typeof data !== 'object') return '';
+interface CiiRow { code: string; country: string; score: number; row: Record<string, unknown> }
+
+function readCiiRows(data: unknown): CiiRow[] {
+  if (!data || typeof data !== 'object') return [];
   const rows = (data as Record<string, unknown>).ciiScores;
-  if (!Array.isArray(rows)) return '';
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row: unknown) => {
+    if (!row || typeof row !== 'object') return [];
+    const r = row as Record<string, unknown>;
+    const country = displayNameForIso2(r.region);
+    const score = Number(r.combinedScore);
+    return country && Number.isFinite(score)
+      ? [{ code: String(r.region).toUpperCase(), country, score, row: r }]
+      : [];
+  });
+}
 
-  const lines = rows
-    .flatMap((row: unknown) => {
-      if (!row || typeof row !== 'object') return [];
-      const r = row as Record<string, unknown>;
-      const country = displayNameForIso2(r.region);
-      const score = Number(r.combinedScore);
-      return country && Number.isFinite(score) ? [{ country, score }] : [];
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 15)
-    .map(({ country, score }) => `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}`);
+const CII_TREND_WORDS: Record<string, string> = {
+  TREND_DIRECTION_RISING: 'rising',
+  TREND_DIRECTION_FALLING: 'falling',
+  TREND_DIRECTION_STABLE: 'stable',
+};
 
-  return lines.length ? `Top Risk Countries:\n${lines.join('\n')}` : '';
+// get-risk-scores.ts writes `dynamicScore` as the move against the reading
+// ~24h earlier, and UNSPECIFIED when there was no such reading (#12009).
+function ciiMovement(row: Record<string, unknown>): string {
+  if (row.trend === 'TREND_DIRECTION_UNSPECIFIED') return ' (no reading from 24h ago)';
+  const word = CII_TREND_WORDS[safeStr(row.trend)];
+  const delta = Number(row.dynamicScore);
+  if (!word || !Number.isFinite(delta)) return '';
+  return ` (${word}, ${delta > 0 ? '+' : ''}${Math.round(delta * 10) / 10} vs 24h ago)`;
+}
+
+function ciiLine({ country, score, row }: CiiRow, movement = true): string {
+  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}`;
+}
+
+/**
+ * The top 15 scores, then the countries the question names: their own rows
+ * when they rank lower, and an explicit "no score" line when the index does
+ * not score them, so the model is never left to estimate one (#12009).
+ */
+export function buildRiskScores(
+  data: unknown,
+  askedIso2: readonly string[] = [],
+  /** false keeps the bare `- Country: 66.0` rows a length-capped caller needs. */
+  { movement = true }: { movement?: boolean } = {},
+): string {
+  const rows = readCiiRows(data).sort((a, b) => b.score - a.score);
+  const top = rows.slice(0, 15);
+  const topCodes = new Set(top.map((r) => r.code));
+  const asked = [...new Set(askedIso2.map((c) => c.toUpperCase()))].filter((c) => !topCodes.has(c));
+  const askedLines = asked.flatMap((code) => {
+    const row = rows.find((r) => r.code === code);
+    if (row) return [ciiLine(row, movement)];
+    const country = displayNameForIso2(code);
+    return country ? [`- ${sanitizeForPromptLine(country)}: no instability score in this data`] : [];
+  });
+
+  const blocks: string[] = [];
+  if (top.length) blocks.push(`Top Risk Countries:\n${top.map((r) => ciiLine(r, movement)).join('\n')}`);
+  if (askedLines.length) blocks.push(`Countries in the question:\n${askedLines.join('\n')}`);
+  return blocks.join('\n\n');
+}
+
+const CII_COMPONENT_LABELS: ReadonlyArray<[string, string]> = [
+  // get-risk-scores.ts keeps legacy wire names for the four CII components.
+  ['ciiContribution', 'unrest'],
+  ['geoConvergence', 'conflict'],
+  ['militaryActivity', 'security'],
+  ['newsActivity', 'information'],
+];
+
+/** The focus country's score drivers and live travel advisory from its CII row (#12010). */
+export function buildCountryFocus(data: unknown, iso2: string | null): string {
+  if (!iso2) return '';
+  const hit = readCiiRows(data).find((r) => r.code === iso2.toUpperCase());
+  if (!hit) return '';
+  const components = hit.row.components;
+  const parts: string[] = [];
+  if (components && typeof components === 'object') {
+    const c = components as Record<string, unknown>;
+    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label]) => {
+      const v = Number(c[key]);
+      return Number.isFinite(v) ? [`${label} ${Math.round(v)}`] : [];
+    });
+    if (drivers.length) parts.push(`Instability score drivers: ${drivers.join(', ')}.`);
+  }
+  // A `fallback` level is a hand-kept scoring input, not a current advisory.
+  const advisory = hit.row.advisoryProvenance === 'live'
+    ? sanitizeForPromptLine(safeStr(hit.row.advisoryLevel)).slice(0, 40)
+    : '';
+  if (advisory) parts.push(`Travel advisory: ${advisory}.`);
+  if (!parts.length) return '';
+  return `Country Focus — ${sanitizeForPromptLine(hit.country)}:\n${parts.join(' ')}`;
 }
 
 export function buildMarketImplications(data: unknown): string {
@@ -1599,10 +1676,6 @@ export async function assembleAnalystContext(
     energyExposure: 'energy:exposure:v1:index',
   };
 
-  const countryKey = geoContext && /^[A-Z]{2}$/.test(geoContext.toUpperCase())
-    ? `intelligence:country-brief:v1:${geoContext.toUpperCase()}`
-    : null;
-
   const resolvedDomain = domainFocus ?? 'all';
   const keywords = userQuery ? extractKeywords(userQuery) : [];
   // Every term, not the retrieval cap: the instrument a long question names
@@ -1621,7 +1694,13 @@ export async function assembleAnalystContext(
   const needsSpr = new Set(['economic', 'all']).has(resolvedDomain);
   const needsRefinery = new Set(['economic', 'all']).has(resolvedDomain);
 
-  const iso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
+  // The panel sends no geoContext, so the country a question names is the
+  // focus; with two or more there is no single-country focus (#12010).
+  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
+  const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
+  const iso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext)
+    ? geoContext.toUpperCase()
+    : askedIso2.length === 1 ? askedIso2[0]! : null;
   const needsProductSupply = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
@@ -1638,7 +1717,6 @@ export async function assembleAnalystContext(
     macroResult,
     predResult,
     energyExposureResult,
-    countryResult,
     headlinesResult,
     relevantArticlesResult,
     gasStorageResult,
@@ -1663,7 +1741,6 @@ export async function assembleAnalystContext(
     getCachedJson(keys.macroSignals, true),
     getCachedJson(keys.predictions, true),
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-    countryKey ? getCachedJson(countryKey, true) : Promise.resolve(null),
     buildLiveHeadlines(resolvedDomain, keywords),
     userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(noRelevantArticles()),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
@@ -1699,7 +1776,6 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
-  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
   const relevantArticles = relevantArticlesResult.status === 'fulfilled'
     ? relevantArticlesResult.value as RelevantArticles
     : noRelevantArticles();
@@ -1707,7 +1783,7 @@ export async function assembleAnalystContext(
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),
     worldBrief: buildWorldBrief(get(insightsResult)),
-    riskScores: buildRiskScores(get(riskResult)),
+    riskScores: buildRiskScores(get(riskResult), iso2 ? [iso2, ...askedIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms),
@@ -1716,7 +1792,7 @@ export async function assembleAnalystContext(
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
     gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
     predictionMarkets: buildPredictionMarkets(get(predResult), question),
-    countryBrief: buildCountryBrief(get(countryResult)),
+    countryBrief: buildCountryFocus(get(riskResult), iso2),
     liveHeadlines: getStr(headlinesResult),
     relevantArticles: relevantArticles.text,
     articleCitations: relevantArticles.citations,
