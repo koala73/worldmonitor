@@ -187,9 +187,9 @@
     {
       "name": "track-military-flights",
       "type": "skill-md",
-      "description": "Retrieve tracked military aircraft positions (OpenSky + Wingbits) with callsign, type, operator, altitude, and activity clusters, filterable by bounding box, operator, and aircraft type. Use when the user asks about military air activity in a region.",
+      "description": "Retrieve tracked military aircraft positions (adsb.lol + Wingbits) with callsign, type, operator, altitude, and activity clusters, filterable by bounding box, operator, and aircraft type. Use when the user asks about military air activity in a region.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/track-military-flights/SKILL.md",
-      "digest": "sha256:0d90defe0041219759ba53cb1b50e6b011ab63257bc4409b6975ad5862c8e82f"
+      "digest": "sha256:a091fc81911f121530319f45c48e4a5e029b9db441a4614d020f997defc42b43"
     },
     {
       "name": "track-tariff-trends",

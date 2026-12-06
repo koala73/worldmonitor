@@ -5656,7 +5656,7 @@
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
       "cloudAtPoint": "Wolken am Punkt",
-      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung",
+      "sceneCloud": "Bewölkung der Szene {{pct}}%",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",
@@ -5888,7 +5888,7 @@
       "clouded": "Wolken am Punkt · {{pct}}%",
       "cloudShadow": "Schatten am Punkt",
       "spotNotChecked": "Bewölkung am Punkt unbekannt",
-      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung · Punkt unbekannt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}% · Punkt unbekannt",
       "radar": "Radar · unbeeinflusst durch Wolken"
     },
     "tile": {

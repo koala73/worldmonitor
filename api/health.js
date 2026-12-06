@@ -420,6 +420,7 @@ const STANDALONE_KEYS = {
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
   reservoirLevels: 'climate:reservoir-levels:v1',
+  nationalDebtTreasury: 'economic:national-debt-treasury:v1',
   // Imaging-satellite orbit elements and their daily ring (scripts/seed-orbital-catalog.mjs).
   // No dashboard consumer yet; the orbital lookup reads it through its own RPC.
   orbitalCatalog: 'orbital:catalog:v1',
@@ -1997,6 +1998,10 @@ const SEED_META = {
   thermalEscalation:   { key: 'seed-meta:thermal:escalation',                 maxStaleMin: 360 }, // cron every 2h; 360 = 3x interval (was 240 = 2x)
   thermalEscalationBootstrap: { key: 'seed-meta:thermal:escalation-bootstrap', maxStaleMin: 360 }, // Same cron as above. Monitored separately because the bootstrap tier now hydrates from the compact projection, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
   nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 86400 }, // monthly seed (seed-bundle-macro intervalMs: 30 * DAY); 60d = 2x interval absorbs one missed run. Prior 10080 (7d) was narrower than the cron interval so every cron past day 7 alarmed STALE_SEED.
+  // Daily US Treasury re-anchor of economic:national-debt:v1, first at 10:00 UTC and second at 08:00/09:00; 48h alarms after one
+  // fully missed day. New probe: ROLLOUT_PENDING for up to a day after deploy, until the first run writes its activation marker.
+  nationalDebtTreasury: { key: 'seed-meta:economic:national-debt-treasury', maxStaleMin: 2880, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:economic:national-debt-treasury',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11891, activationKey: 'seed-activated:economic:national-debt-treasury' } },
   // recordCount is the number of reporter/World pairs actually published, so a
   // shortfall reads as COVERAGE_PARTIAL (warn) while a dead seeder still reads
   // as STALE_SEED — which is the distinction #6309 needs: "WTO never had this
@@ -3155,6 +3160,9 @@ const ON_DEMAND_KEYS = new Set([
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
+  // New Treasury re-anchor probe: absent before the first macro run after deploy. firstPublicationMaxWaitMin
+  // bounds the grace to one day; seed-activated:economic:national-debt-treasury revokes it.
+  'nationalDebtTreasury',
   // New imaging catalog: absent before the climate bundle's first run after deploy.
   'orbitalCatalog',
   'orbitalSites',
@@ -3416,6 +3424,7 @@ const ACTIVATION_MARKERS = {
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
   regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
+  nationalDebtTreasury: SEED_META.nationalDebtTreasury.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,
   orbitalSites: SEED_META.orbitalSites.activationKey,
   orbitalWaterExtent: SEED_META.orbitalWaterExtent.activationKey,

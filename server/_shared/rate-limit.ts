@@ -108,6 +108,7 @@ function getRatelimit(): Ratelimit | null {
     prefix: GLOBAL_RATE_PREFIX,
     analytics: false,
     ephemeralCache: globalBlockedUntil,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   return ratelimit;
 }
@@ -1410,6 +1411,7 @@ function getScopedRatelimit(scope: string, limit: number, window: Duration): Rat
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: 'rl:scope',
     analytics: false,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   scopedLimiters.set(cacheKey, rl);
   return rl;

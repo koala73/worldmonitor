@@ -69,6 +69,8 @@ function runFixture(bodyJs) {
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
     child.on('close', (code, signal) => {
+      clearInterval(readyCheck);
+      clearTimeout(killTimer);
       try { unlinkSync(path); } catch {}
       resolve({ code, signal, stdout, stderr });
     });
@@ -80,10 +82,11 @@ function runFixture(bodyJs) {
         child.kill('SIGTERM');
       }
     }, 25);
-    setTimeout(() => {
+    const killTimer = setTimeout(() => {
       clearInterval(readyCheck);
       try { child.kill('SIGKILL'); } catch {}
     }, 10_000);
+    killTimer.unref();
   });
 }
 
@@ -192,6 +195,7 @@ test('runSeed SIGTERM handler fires once even if multiple SIGTERMs arrive', { sk
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          WM_SEED_RETRY_DELAY_MS: '0',
           UPSTASH_REDIS_REST_URL: 'https://fake-upstash.example.com',
           UPSTASH_REDIS_REST_TOKEN: 'fake-token',
         },
@@ -204,20 +208,25 @@ test('runSeed SIGTERM handler fires once even if multiple SIGTERMs arrive', { sk
         stderr += c;
         sigtermLinesSeen = (stderr.match(/SIGTERM received/g) || []).length;
       });
+      let secondTermTimer;
       const ready = setInterval(() => {
         if (stdout.includes('READY')) {
           clearInterval(ready);
           child.kill('SIGTERM');
-          setTimeout(() => { try { child.kill('SIGTERM'); } catch {} }, 50);
+          secondTermTimer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} }, 50);
+          secondTermTimer.unref();
         }
       }, 25);
+      const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
+      killTimer.unref();
       child.on('close', (_code) => {
         clearInterval(ready);
+        clearTimeout(secondTermTimer);
+        clearTimeout(killTimer);
         assert.equal(sigtermLinesSeen, 1,
           `handler must fire once (process.once); saw ${sigtermLinesSeen} SIGTERM lines\nstderr:\n${stderr}`);
         resolve();
       });
-      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
     });
   } finally {
     try { unlinkSync(path); } catch {}
@@ -304,6 +313,7 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          WM_SEED_RETRY_DELAY_MS: '0',
           UPSTASH_REDIS_REST_URL: 'https://fake-upstash.example.com',
           UPSTASH_REDIS_REST_TOKEN: 'fake-token',
         },
@@ -320,8 +330,11 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
           child.kill('SIGTERM');
         }
       }, 25);
+      const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
+      killTimer.unref();
       child.on('close', (code, signal) => {
         clearInterval(ready);
+        clearTimeout(killTimer);
         // Cleanup log line MUST appear AND must indicate publish-phase context.
         // We anchor every "post-SIGTERM" assertion to the position of THIS log
         // line in stderr — not to a parent-side op-count snapshot. The
@@ -357,7 +370,6 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
           `expected exit 143 or SIGTERM signal; got code=${code} signal=${signal}\nstderr:\n${stderr}`);
         resolve();
       });
-      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
     });
   } finally {
     try { unlinkSync(path); } catch {}
@@ -442,6 +454,7 @@ test('SIGTERM during fetch-failure cleanup still triggers handler (no leak windo
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          WM_SEED_RETRY_DELAY_MS: '0',
           UPSTASH_REDIS_REST_URL: 'https://fake-upstash.example.com',
           UPSTASH_REDIS_REST_TOKEN: 'fake-token',
         },
@@ -456,8 +469,11 @@ test('SIGTERM during fetch-failure cleanup still triggers handler (no leak windo
           child.kill('SIGTERM');
         }
       }, 25);
+      const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
+      killTimer.unref();
       child.on('close', (code, signal) => {
         clearInterval(ready);
+        clearTimeout(killTimer);
         // Decisive signal that the handler fired (NOT default termination):
         // the cleanup log line. Pre-fix this would NOT appear because
         // process.off had already removed the handler.
@@ -469,7 +485,6 @@ test('SIGTERM during fetch-failure cleanup still triggers handler (no leak windo
           `expected exit 143 (handler-driven) or SIGTERM signal; got code=${code} signal=${signal}\nstderr:\n${stderr}`);
         resolve();
       });
-      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
     });
   } finally {
     try { unlinkSync(path); } catch {}

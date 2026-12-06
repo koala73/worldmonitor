@@ -477,16 +477,24 @@ export function chokepointEvidenceNarrative({
   return { passage, scoreDriver };
 }
 
-function humanizeToken(value, prefixes = []) {
+const MILITARY_UPPERCASE_TOKENS = new Set([
+  'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS', 'VIP',
+]);
+
+function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
     token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
   }
   return token
     .replace(/[_-]+/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
+    .trim()
+    .replace(/[A-Za-z]+/g, (word) => {
+      const upper = word.toUpperCase();
+      if (uppercaseTokens?.has(upper)) return upper;
+      return upper[0] + upper.slice(1).toLowerCase();
+    });
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {
@@ -1058,8 +1066,8 @@ export function militaryFlightsViewModel(payload, now = Date.now()) {
       return {
         id: String(flight.id || ''),
         callsign: String(flight.callsign || '').trim() || 'Callsign not reported',
-        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_']) || 'Unknown',
-        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_']) || 'Operator not reported',
+        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_'], MILITARY_UPPERCASE_TOKENS) || 'Unknown',
+        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_'], MILITARY_UPPERCASE_TOKENS) || 'Operator not reported',
         lastSeenAt,
         interesting: flight.isInteresting === true,
       };

@@ -5932,7 +5932,7 @@
       "clouded": "Nuvem no ponto · {{pct}}%",
       "cloudShadow": "Sombra no ponto",
       "spotNotChecked": "Nebulosidade no ponto desconhecida",
-      "sceneCloud": "Cena {{pct}}% nuvem · ponto desconhecido",
+      "sceneCloud": "Cena com {{pct}}% de nuvens · ponto desconhecido",
       "radar": "Radar · não afetado por nuvem"
     },
     "tile": {
