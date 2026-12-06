@@ -244,6 +244,64 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Mercury contamination found at more ancient Maya sites - Example News',
       ],
     },
+    {
+      category: 'middleeast', feed: 'Reuters — Jordan', source: 'Reuters',
+      offTopic: [
+        "Malaysia's king orders ex-transport minister's return to cabinet, PM says - Reuters",
+        'Fort Hood shooter asks US Supreme Court to halt execution - Reuters',
+        "Spain's Sanchez quits as Socialist Party leader after election loss - Reuters",
+      ],
+      onTopic: [
+        'Most Gulf bourses end higher, buoyed by diplomatic momentum - Reuters',
+        "Houthi strike damages Riyadh's tallest skyscraper - Reuters",
+        "Jordan's King Abdullah meets Egyptian president in Amman - Reuters",
+        'Gazans camp by rubble of their homes - Reuters',
+        '40 years of Gaddafi - Reuters',
+      ],
+    },
+    {
+      category: 'africa', feed: 'Sahel Crisis', source: 'Example News',
+      offTopic: [
+        'Bobby Wagner gives credit to a surprising source for selling him on Lions - Example News',
+        'Spain election winner Feijoo pledges support to Ukraine in call with Zelenskiy - Example News',
+      ],
+      onTopic: [
+        "Congo's Ebola cases exceed 12,000 as responders struggle to contain outbreak - Example News",
+        'Rebels take key town in eastern Congo in renewed push against army - Example News',
+        'Malian junta extends transition by five years - Example News',
+        'Wagner Group fighters pull out of central Sahel base - Example News',
+        'Springboks make seven changes for Nations Championship final - Example News',
+      ],
+    },
+    {
+      category: 'asia', feed: 'Reuters Asia', source: 'Reuters',
+      offTopic: [
+        'Kenyan starvation cult leader guilty of manslaughter for 123 deaths in latest conviction - Reuters',
+        "Erdogan completes Turkey's ratification of Mecca defence pact - Reuters",
+      ],
+      onTopic: [
+        'TSMC to invest additional $100 billion in US - Reuters',
+        'BOJ sees rising inflation risks, but no wage-price spiral, sources say - Reuters',
+        'Rupee ends choppy day flat, all eyes turn to RBI policy outcome - Reuters',
+        'Fire in Phuket shophouse kills 11 injures 16, police say - Reuters',
+        'Taiwan\'s ruling party makes nationwide gains while opposition holds Taipei - Reuters',
+      ],
+    },
+    {
+      category: 'europe', feed: 'AP — Montenegro', source: 'AP News',
+      offTopic: [
+        'Fort Hood families and survivors meet Nidal Hasan’s execution with anguish and relief - AP News',
+        'Cuba condemns airspace violation after plane drops leaflets over Havana - AP News',
+        'Wedding party bus falls into India river, killing at least 24 - AP News',
+      ],
+      onTopic: [
+        'Hundreds of roaming cows wreak havoc in North Macedonian town, frustrating farmers - AP News',
+        'Scottish Gossip: Balogun, Coulibaly, Forrest, Ralston, Sterling, Wilson - AP News',
+        'St. Peter’s Basilica marks 400 years at the heart of Roman Catholicism - AP News',
+        "Montenegro's parliament elects new speaker - AP News",
+        'Kremlin says Europe hindering Ukraine peace prospects - AP News',
+      ],
+    },
   ];
 
   for (const { category, feed, source, offTopic, onTopic } of cases) {
@@ -267,16 +325,32 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
     }
   });
 
-  it('keeps a headline naming any country or territory of the region by name or demonym', () => {
-    for (const code of [...getRegionCountries('latam'), 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK']) {
-      const { names, demonyms } = countryMentionTerms(code);
-      for (const term of [...names, ...demonyms]) {
-        assert.equal(isCategoryEligible('latam', `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade`), true, `${code} (${term})`);
+  it('keeps a headline naming any country or territory of the panel\'s region by name or demonym', () => {
+    const panels: Array<[category: string, codes: string[]]> = [
+      ['latam', [...getRegionCountries('latam'), 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK']],
+      ['africa', [...getRegionCountries('sub-saharan-africa'), 'DZ', 'EG', 'LY', 'MA', 'TN', 'EH', 'RE', 'YT', 'SH']],
+      ['middleeast', getRegionCountries('mena')],
+      ['asia', [...getRegionCountries('east-asia'), ...getRegionCountries('south-asia'), 'KZ', 'KG', 'TJ', 'TM', 'UZ']],
+      ['europe', [...getRegionCountries('europe'), 'TR']],
+    ];
+    for (const [category, codes] of panels) {
+      for (const code of codes) {
+        const { names, demonyms } = countryMentionTerms(code);
+        for (const term of [...names, ...demonyms]) {
+          const headline = `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade`;
+          assert.equal(isCategoryEligible(category, headline), true, `${category} ${code} (${term})`);
+        }
       }
     }
   });
 
-  it('leaves site: searches of Latin American publishers alone', () => {
+  it('leaves a keyword search for a regional publisher\'s own name alone', () => {
+    const title = 'Cabinet to consider revised solar rooftop scheme criteria on Tuesday - Thai PBS World';
+    const parsed = parseRssXml(googleNewsXml([{ title, source: 'Thai PBS World' }]), feedNamed('asia', 'Thai PBS'), 'full');
+    assert.deepEqual(parsed?.items.map(item => item.title), [title]);
+  });
+
+  it('leaves site: searches of regional publishers alone', () => {
     const title = 'Krisla administre des « prisons » à Carrefour et à Fontamara - AyiboPost';
     for (const feed of [feedNamed('latam', 'AyiboPost'), feedNamed('latam', 'La Hora'), feedNamed('latam', 'The Gleaner')]) {
       const parsed = parseRssXml(googleNewsXml([{ title, source: 'AyiboPost' }]), feed, 'full');
