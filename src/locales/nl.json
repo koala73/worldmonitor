@@ -3182,7 +3182,7 @@
       "noOutletFromRegion": "Geen enkel medium uit {{region}} berichtte in deze periode over {{country}}.",
       "intlOrganisations": "Internationale organisaties",
       "checkingPlan": "Je abonnement wordt gecontroleerd…",
-      "storyMethodSharedWording": "'Dezelfde formulering' toont vijf of meer woorden achter elkaar die koppen van verschillende nieuwsredacties delen. Het is agentuurkopij als Reuters, AP of AFP de woorden ook gebruikten, of een kop verwijst naar één van hen. Een match toont dat de woorden gelijk zijn, niet waarom.",
+      "storyMethodSharedWording": "'Dezelfde formulering' toont vijf of meer woorden achter elkaar die koppen van verschillende nieuwsredacties delen. Het is agentuurkopij als Reuters, AP of AFP de woorden ook gebruikten, of een kop één van hen als bron vermeldt. Een match toont dat de woorden gelijk zijn, niet waarom.",
       "sameWording": "Dezelfde formulering",
       "sameWordingWire": "Agentuurkopij, media: {{count}}",
       "sameWordingUnrelated": "Niet-gerelateerde media: {{count}}",

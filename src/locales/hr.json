@@ -3706,7 +3706,7 @@
       "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
       "intlOrganisations": "Međunarodne organizacije",
       "checkingPlan": "Provjera vašeg paketa…",
-      "storyMethodSharedWording": "\"Ista formulacija\" prikazuje pet ili više uzastopnih riječi koje naslovi različitih redakcija dijele. To je agenturna kopija kada su Reuters, AP ili AFP koristili te riječi, ili naslov spominje jednu od njih. Pronalazak pokazuje da su riječi identične, ali ne zašto.",
+      "storyMethodSharedWording": "\"Ista formulacija\" prikazuje pet ili više uzastopnih riječi koje naslovi različitih redakcija dijele. To je agenturna kopija kada su Reuters, AP ili AFP koristili te riječi, ili naslov jednu od njih navodi kao izvor. Pronalazak pokazuje da su riječi identične, ali ne zašto.",
       "sameWording": "Ista formulacija",
       "sameWordingWire": "Agenturna kopija, mediji: {{count}}",
       "sameWordingUnrelated": "Nepovezani mediji: {{count}}",
