@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -8,6 +8,7 @@ import {
   DATAFORSEO_AIO_ENDPOINT,
   assertNoSecrets,
   collectAioSnapshot,
+  compareAioSnapshots,
   createFixtureTransport,
   createLiveTransport,
   formatAioMarkdown,
@@ -137,5 +138,69 @@ describe('Google AI Overview citation collector', () => {
     assert.equal(snapshot.availability, 'partial');
     assert.equal(snapshot.reportedTotalCount, 350);
     assert.match(snapshot.reason, /350 matching rows/);
+  });
+
+  it('compares with the newest earlier snapshot when writing files, and says when there is none', async () => {
+    const fixtures = mkdtempSync(join(tmpdir(), 'wm-aio-fixture-'));
+    const out = mkdtempSync(join(tmpdir(), 'wm-aio-out-'));
+    try {
+      writeFileSync(join(fixtures, 'ranked_keywords_aio.json'), JSON.stringify(SAMPLE_RESPONSE));
+      const first = await runCli(['--fixtures', fixtures, '--out-dir', out, '--date', '2026-11-29'], { log: () => {} });
+      assert.equal(first.snapshot.comparison, null);
+      assert.match(first.markdown, /No earlier snapshot to compare with\./);
+
+      const later = structuredClone(SAMPLE_RESPONSE);
+      later.tasks[0].result[0].items = later.tasks[0].result[0].items.filter((item) => item.keyword_data.keyword !== 'debt clock live');
+      later.tasks[0].result[0].items.push({
+        keyword_data: { keyword: 'is the strait of hormuz open', keyword_info: { search_volume: 2900 } },
+        ranked_serp_element: { serp_item: { type: 'ai_overview_reference', rank_group: 2, relative_url: '/chokepoints/strait-of-hormuz/' } },
+      }, {
+        keyword_data: { keyword: 'kerch strait', keyword_info: { search_volume: 880 } },
+        ranked_serp_element: { serp_item: { type: 'ai_overview_reference', rank_group: 4, relative_url: '/chokepoints/kerch-strait/' } },
+      });
+      writeFileSync(join(fixtures, 'ranked_keywords_aio.json'), JSON.stringify(later));
+      const second = await runCli(['--fixtures', fixtures, '--out-dir', out, '--date', '2026-12-08'], { log: () => {} });
+      assert.deepEqual(
+        { ...second.snapshot.comparison, newlyCited: second.snapshot.comparison.newlyCited.map((row) => row.keyword), noLongerCited: second.snapshot.comparison.noLongerCited.map((row) => row.keyword) },
+        {
+          previousDate: '2026-11-29',
+          previousCitations: 3,
+          citationsChange: 1,
+          previousUniqueUrls: 2,
+          lowerBound: false,
+          newlyCitedCount: 2,
+          noLongerCitedCount: 1,
+          newlyCited: ['is the strait of hormuz open', 'kerch strait'],
+          noLongerCited: ['debt clock live'],
+        },
+      );
+      assert.match(second.markdown, /## Change since 2026-11-29/);
+      assert.match(second.markdown, /Cited searches: 3 → 4 \(\+1\)/);
+      assert.match(second.markdown, /\| is the strait of hormuz open \| 2900 \| `\/chokepoints\/strait-of-hormuz\/` \|/);
+      const written = JSON.parse(readFileSync(join(out, '2026-12-08.json'), 'utf8'));
+      assert.equal(written.comparison.previousDate, '2026-11-29');
+
+      // A rerun for the earlier date ignores the later file, so reruns are stable.
+      const rerun = await runCli(['--fixtures', fixtures, '--out-dir', out, '--date', '2026-11-29'], { log: () => {} });
+      assert.equal(rerun.snapshot.comparison, null);
+    } finally {
+      rmSync(fixtures, { recursive: true, force: true });
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it('flags a comparison as a lower bound when either snapshot is partial', () => {
+    const snapshot = (availability, keywords) => ({
+      observedAt: '2026-12-01T00:00:00.000Z',
+      availability,
+      totalCitations: keywords.length,
+      uniqueUrls: 1,
+      keywords: keywords.map((keyword) => ({ keyword, searchVolume: 10, relativeUrl: '/' })),
+    });
+    const comparison = compareAioSnapshots(snapshot('partial', ['a', 'b']), snapshot('available', ['b', 'c']));
+    assert.equal(comparison.lowerBound, true);
+    assert.equal(comparison.citationsChange, 0);
+    assert.deepEqual(comparison.newlyCited.map((row) => row.keyword), ['c']);
+    assert.deepEqual(comparison.noLongerCited.map((row) => row.keyword), ['a']);
   });
 });

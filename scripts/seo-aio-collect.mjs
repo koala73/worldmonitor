@@ -16,9 +16,13 @@
  *   --out-dir <dir>       snapshot directory (default docs/research/seo-ai-visibility/aio)
  *   --date <YYYY-MM-DD>   snapshot date (default today UTC)
  *   --stdout              print the snapshot instead of writing files
+ *
+ * When writing files, the newest earlier snapshot in the output directory is
+ * the comparison: the snapshot records the change in cited searches and which
+ * searches started or stopped citing worldmonitor.app since then.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,9 +34,12 @@ export const DATAFORSEO_AIO_ENDPOINT = 'https://api.dataforseo.com/v3/dataforseo
 export const TARGET_DOMAIN = 'worldmonitor.app';
 const LOCATION_CODE_US = 2840;
 const LANGUAGE_CODE = 'en';
-const DEFAULT_LIMIT = 200;
+// DataForSEO's per-request maximum; a larger reported total marks the snapshot partial.
+const DEFAULT_LIMIT = 1000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SNAPSHOT_SCHEMA_VERSION = 1;
+const COMPARISON_LIST_LIMIT = 20;
+const SNAPSHOT_FILE_PATTERN = /^\d{4}-\d{2}-\d{2}\.json$/;
 const SECRET_MARKERS = Object.freeze(['Basic ', '"password":', 'Authorization']);
 
 function invariant(condition, message) {
@@ -183,11 +190,78 @@ export async function collectAioSnapshot({ transport, observedAt }) {
     uniqueUrls: byUrl.length,
     byUrl,
     keywords: rows,
+    comparison: null,
     guardrails: [
       'Counts US Google AI Overview citations reported by DataForSEO Labs (modeled SERP index, not Google Search Console).',
       'Credentials stay in operator configuration and never reach this file.',
     ],
   };
+}
+
+/**
+ * Change since an earlier snapshot. Both are lower bounds when partial, so the
+ * comparison says so instead of reporting the difference as a measured change.
+ */
+export function compareAioSnapshots(previous, current) {
+  invariant(previous && current, 'both snapshots are required to compare');
+  const before = new Set(previous.keywords.map((row) => row.keyword));
+  const after = new Set(current.keywords.map((row) => row.keyword));
+  const byVolume = (rows) => rows
+    .sort((left, right) => right.searchVolume - left.searchVolume || left.keyword.localeCompare(right.keyword))
+    .slice(0, COMPARISON_LIST_LIMIT)
+    .map((row) => ({ keyword: row.keyword, searchVolume: row.searchVolume, relativeUrl: row.relativeUrl }));
+  const newlyCited = current.keywords.filter((row) => !before.has(row.keyword));
+  const noLongerCited = previous.keywords.filter((row) => !after.has(row.keyword));
+  return {
+    previousDate: previous.observedAt.slice(0, 10),
+    previousCitations: previous.totalCitations,
+    citationsChange: current.totalCitations - previous.totalCitations,
+    previousUniqueUrls: previous.uniqueUrls,
+    lowerBound: previous.availability !== 'available' || current.availability !== 'available',
+    newlyCitedCount: newlyCited.length,
+    noLongerCitedCount: noLongerCited.length,
+    newlyCited: byVolume([...newlyCited]),
+    noLongerCited: byVolume([...noLongerCited]),
+  };
+}
+
+/** The newest `<date>.json` in `directory` strictly before `date`, or null. */
+export function findPreviousAioSnapshot(directory, date) {
+  if (!existsSync(directory)) return null;
+  const earlier = readdirSync(directory)
+    .filter((name) => SNAPSHOT_FILE_PATTERN.test(name) && name.slice(0, 10) < date)
+    .sort();
+  return earlier.length > 0 ? JSON.parse(readFileSync(join(directory, earlier.at(-1)), 'utf8')) : null;
+}
+
+function formatComparison(comparison) {
+  if (!comparison) return ['## Change since the last snapshot', '', 'No earlier snapshot to compare with.', ''];
+  const sign = comparison.citationsChange > 0 ? '+' : '';
+  const keywordRows = (rows) => rows.map((row) => `| ${row.keyword} | ${row.searchVolume} | \`${row.relativeUrl}\` |`);
+  return [
+    `## Change since ${comparison.previousDate}`,
+    '',
+    `- Cited searches: ${comparison.previousCitations} → ${comparison.previousCitations + comparison.citationsChange} (${sign}${comparison.citationsChange})`,
+    `- Newly cited: ${comparison.newlyCitedCount}; no longer cited: ${comparison.noLongerCitedCount}`,
+    ...(comparison.lowerBound ? ['- At least one snapshot is partial, so these counts are lower bounds, not a measured change.'] : []),
+    '',
+    ...(comparison.newlyCited.length ? [
+      `### Newly cited (top ${comparison.newlyCited.length} by US volume)`,
+      '',
+      '| Keyword | US vol | URL |',
+      '|---|---:|---|',
+      ...keywordRows(comparison.newlyCited),
+      '',
+    ] : []),
+    ...(comparison.noLongerCited.length ? [
+      `### No longer cited (top ${comparison.noLongerCited.length} by US volume)`,
+      '',
+      '| Keyword | US vol | URL |',
+      '|---|---:|---|',
+      ...keywordRows(comparison.noLongerCited),
+      '',
+    ] : []),
+  ];
 }
 
 export function formatAioMarkdown(snapshot) {
@@ -196,7 +270,9 @@ export function formatAioMarkdown(snapshot) {
     '',
     `- Source: \`${snapshot.source}\` (US Google, \`ai_overview_reference\`)`,
     `- Total cited keywords: **${snapshot.totalCitations}** across **${snapshot.uniqueUrls}** URLs`,
+    ...(snapshot.reason ? [`- ${snapshot.reason}`] : []),
     '',
+    ...formatComparison(snapshot.comparison ?? null),
     '## Citations by URL',
     '',
     '| URL | Cited keywords | Combined US monthly volume |',
@@ -262,6 +338,10 @@ export async function runCli(argv = process.argv.slice(2), {
   }
 
   const snapshot = await collectAioSnapshot({ transport, observedAt });
+  if (!toStdout) {
+    const previous = findPreviousAioSnapshot(outDir, observedAt.slice(0, 10));
+    snapshot.comparison = previous ? compareAioSnapshots(previous, snapshot) : null;
+  }
   const jsonText = assertNoSecrets(`${JSON.stringify(snapshot, null, 2)}\n`, { secrets });
   const markdown = assertNoSecrets(formatAioMarkdown(snapshot), { secrets });
 
