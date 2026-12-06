@@ -460,6 +460,7 @@ describe('analyst dataset blocks are sanitized', () => {
     assertClean(buildMilitaryPosture({ theaters: [{ theater: INJECTION, postureLevel: INJECTION, activeFlights: 1, trackedVessels: 0, activeOperations: [INJECTION] }] }, { surges: [{ theaterId: INJECTION, description: INJECTION }], stats: { totalFlights: 1 } }, input('x'))!);
     assertClean(buildCyberThreats({ threats: [{ country: 'US', severity: 'CRITICALITY_LEVEL_CRITICAL', type: INJECTION, malwareFamily: INJECTION, indicator: INJECTION }] }, input('cyber'))!);
     assertClean(buildInternetOutages({ outages: [{ country: INJECTION, title: INJECTION, description: INJECTION, cause: INJECTION, severity: INJECTION, outageType: INJECTION, detectedAt: now }] }, { anomalies: [{ asnName: INJECTION, locationName: INJECTION }] }, { vector: [{ label: INJECTION, percentage: 50 }] }, input('outages'))!);
+    assertClean(buildInternetOutages({ outages: [] }, null, { topTargetLocations: [{ countryCode: 'IR', countryName: INJECTION, percentage: 12 }] }, input('DDoS attacks targeting Iran'))!);
     assertClean(buildSanctions({ fetchedAt: now, events: [{ at: now - 1000, effectiveAt: String(now - 1000), op: INJECTION, list: INJECTION, name: INJECTION, cc: ['IR'], pr: [INJECTION] }], gaps: [] }, { totalCount: 1, countries: [{ countryCode: 'IR', countryName: INJECTION, entryCount: 1 }] }, input('sanctions'))!);
     assertClean(buildDisplacement({ summary: { year: 2026, globalTotals: {}, countries: [{ code: 'SDN', name: INJECTION, totalDisplaced: 5 }], topFlows: [{ originCode: 'SDN', asylumName: INJECTION, refugees: 3 }] } }, input('displaced in Sudan'))!);
     assertClean(buildAviationDelays({ alerts: [{ iata: 'XXX', name: INJECTION, country: INJECTION, city: INJECTION, severity: 'FLIGHT_DELAY_SEVERITY_MAJOR', delayType: INJECTION, reason: INJECTION }] }, input('airport delays'))!);
@@ -544,8 +545,12 @@ describe('a dataset that cannot be read says so instead of reading as "none"', (
     // The change log fails, the standing totals load: "new this week" is unknown, not none.
     const [sanctions] = await blocksFor('What new sanctions were announced this week?', 'all', failing('sanctions:changes:v1'));
     assert.equal(sanctions!.loaded, true);
-    assert.match(sanctions!.text, /^World Monitor Data: Sanctions\nNot loaded for this answer: the list-change log for the past 7 days\. That part is unknown, not zero/);
-    assert.match(sanctions!.text, /Standing designations tracked: 25,716/);
+    assert.match(sanctions!.text, /^World Monitor Data: Sanctions\nNot loaded for this answer: the list-change log for the past 7 days\. That is a loading failure, not a reading of zero: do not report it as "none" or "no new"/);
+    assert.match(sanctions!.text, /Standing designations tracked: 25,716\./);
+    // The totals' own "new since the previous snapshot: 0" was read as "no new
+    // sanctions this week" in a real answer: it stays out while the log is missing.
+    assert.doesNotMatch(sanctions!.text, /new since the previous snapshot/);
+    assert.match((await blocksFor('What new sanctions were announced this week?'))[0]!.text, /Standing designations tracked: 25,716; new since the previous snapshot: \d+\./);
     const [outages] = await blocksFor('Are there any major internet outages going on?', 'all', failing('cf:radar:ddos:v1'));
     assert.match(outages!.text, /Not loaded for this answer: DDoS attack shares\./);
     const [macro] = await blocksFor('What is US CPI inflation right now and what is the Fed funds rate?', 'all', failing(macroSeriesKey('CPIAUCSL')));

@@ -579,7 +579,9 @@ export function buildSanctions(changes: unknown, pressure: unknown, input: Datas
   if (totals) {
     const total = num(totals.totalCount);
     const fresh = num(totals.newEntryCount);
-    if (total !== null) lines.push(`Standing designations tracked: ${int(total)}${fresh !== null ? `; new since the previous snapshot: ${int(fresh)}` : ''}.`);
+    // Without the change log, a "new since the previous snapshot: 0" here was
+    // read as "no new sanctions this week" in a real answer.
+    if (total !== null) lines.push(`Standing designations tracked: ${int(total)}${fresh !== null && log ? `; new since the previous snapshot: ${int(fresh)}` : ''}.`);
     const countries = rows(totals.countries).filter((c) => !codes || codes.has(clean(c.countryCode, 2).toUpperCase()));
     const listed = countries.slice(0, 5).flatMap((c) => (num(c.entryCount) !== null
       ? [`${clean(c.countryName, 40) || countryName(c.countryCode)} ${int(num(c.entryCount)!)}`] : []));
@@ -1195,7 +1197,7 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
       // this line the missing part reads as "nothing to report".
       const failed = reads.flatMap((r, i) => (r.status !== 'hit' && def.parts?.[i] ? [def.parts[i]!] : []));
       if (body !== null && failed.length) {
-        body = `Not loaded for this answer: ${failed.join('; ')}. That part is unknown, not zero: do not report it as "none"; say it could not be loaded.\n${body}`;
+        body = `Not loaded for this answer: ${failed.join('; ')}. That is a loading failure, not a reading of zero: do not report it as "none" or "no new", and do not rebuild it from the other sections. Open the answer by saying that it could not be loaded. The lines below cover the rest of this dataset only.\n${body}`;
       }
     } catch (err) {
       // A builder that throws is a payload shape this module does not handle:
