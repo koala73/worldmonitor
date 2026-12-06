@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 /**
  * ChatAnalystPanel defers the synchronous marked + DOMPurify render of a
  * finished answer off the current task (#4537), so the stream's last paint
