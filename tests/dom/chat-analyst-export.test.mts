@@ -1,0 +1,183 @@
+/**
+ * #11963: WM Analyst's Export writes a Markdown file. The panel shows each
+ * answer with no links or images (the sanitizer allows no `a` or `img`), so
+ * the export must not let a Markdown viewer turn model-written text into
+ * one. The cited Sources list is the only place a link may appear.
+ *
+ * The oracle is a stock Markdown parser (marked with its defaults: GFM,
+ * raw HTML passed through, no sanitizer), the way a viewer reads the file.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { Marked } from 'marked';
+import { initTestI18n } from './helpers/i18n.mts';
+
+vi.mock('@/utils/after-paint', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/utils/after-paint')>(),
+  yieldToMain: () => Promise.resolve(),
+}));
+vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
+
+import { premiumFetch } from '@/services/premium-fetch';
+import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
+
+const CITATIONS = [
+  { n: 1, title: 'Taiwan chip exports climb as export controls tighten', url: 'https://www.reuters.com/world/asia/chips-1', source: 'Reuters', publishedAt: Date.UTC(2026, 11, 5, 12) },
+  { n: 2, title: 'Export controls reshape Taiwan supply chain', url: 'https://www.bloomberg.com/news/chips-2', source: 'Bloomberg', publishedAt: Date.UTC(2026, 11, 4, 12) },
+];
+const SOURCE_URLS = new Set(CITATIONS.map((c) => c.url));
+
+function streamOf(...events: unknown[]): Response {
+  const encoder = new TextEncoder();
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n`));
+      controller.close();
+    },
+  }));
+}
+
+function answerStream(answer: string): () => Promise<Response> {
+  return async () => streamOf(
+    { meta: { sources: [], degraded: false, citations: CITATIONS } },
+    { delta: answer },
+    { done: true },
+  );
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+}
+
+/** Run the turns, click Export and return the file's text. */
+async function exportTurns(turns: Array<{ question: string; answer: string }>): Promise<{ panel: ChatAnalystPanel; exported: string }> {
+  const blobs: Blob[] = [];
+  const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { blobs.push(blob as Blob); return 'blob:test'; });
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  onTestFinished(() => { create.mockRestore(); revoke.mockRestore(); });
+  const panel = new ChatAnalystPanel();
+  document.body.append(panel.getElement());
+  for (const turn of turns) {
+    vi.mocked(premiumFetch).mockImplementationOnce(answerStream(turn.answer));
+    await panel.send(turn.question);
+    await settle();
+  }
+  panel.getElement().querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
+  expect(blobs).toHaveLength(1);
+  return { panel, exported: await blobs[0]!.text() };
+}
+
+/** The exported file as a Markdown viewer renders it. */
+function view(markdown: string): HTMLElement {
+  const el = document.createElement('div');
+  el.innerHTML = new Marked().parse(markdown) as string;
+  return el;
+}
+
+const MARKDOWN_TAGS = new Set([
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'STRONG', 'EM', 'BR', 'HR', 'UL', 'OL', 'LI', 'CODE', 'PRE',
+  'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'A', 'DEL', 'BLOCKQUOTE',
+]);
+
+beforeAll(initTestI18n);
+
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(premiumFetch).mockReset();
+  document.body.replaceChildren();
+});
+
+describe('ChatAnalystPanel export (#11963)', () => {
+  it('links only the cited Sources: no model-written link, image or HTML becomes live', async () => {
+    const injected = [
+      'See [the report](https://evil.example/inline) and ![chart](https://evil.example/pixel.png).',
+      'Reference [full][r], collapsed [r][] and shortcut [r]. Image ![pic][r].',
+      '<img src="https://evil.example/raw.png"> <a href="https://evil.example/raw">raw</a> <iframe src="https://evil.example/f"></iframe>',
+      'Autolink <https://evil.example/auto>, bare https://evil.example/bare, www.evil.example and mail evil@evil.example.',
+      'Cited fact.[1] A stray ` tick then [tick](https://evil.example/tick).',
+      'Escaped \\[shown\\](https://evil.example/escaped) shows as literal brackets in the panel.',
+      '',
+      '[r]: https://evil.example/ref',
+      '[1]: https://evil.example/one',
+      '[2]: https://evil.example/two',
+    ].join('\n');
+    const { panel, exported } = await exportTurns([
+      { question: 'Defs in my question\n\n[2]: https://evil.example/user-def\n\n<img src="https://evil.example/q.png">', answer: injected },
+      { question: 'Second question', answer: 'Supply chains shifted.[2]' },
+    ]);
+    const rendered = view(exported);
+
+    const hrefs = Array.from(rendered.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) expect(SOURCE_URLS).toContain(href);
+    expect(rendered.querySelectorAll('img, iframe')).toHaveLength(0);
+    for (const el of Array.from(rendered.querySelectorAll('*'))) expect(MARKDOWN_TAGS).toContain(el.tagName);
+
+    // Neutralized, not deleted: the text the panel showed is still there.
+    expect(rendered.textContent).toContain('the report');
+    expect(rendered.textContent).toContain('https://evil.example/bare');
+    expect(rendered.textContent).toContain('Defs in my question');
+    panel.destroy();
+  });
+
+  it('keeps the answer formatting the panel showed', async () => {
+    const answer = [
+      '**SITUATION**',
+      '',
+      'Taiwan chip exports rose **sharply** and *quickly*.[1] Use `arr[1]` or `` a`b ``.',
+      '',
+      '- Foundries',
+      '  - TSMC [2]',
+      '  - UMC',
+      '- Tooling: 2024. was flat',
+      '',
+      '1. First',
+      '2. Second',
+      '',
+      '| Firm | Share |',
+      '| --- | --- |',
+      '| TSMC | 61% |',
+      '| A\\|B | 5% |',
+      '',
+      '```python',
+      'print("[x](https://evil.example)")',
+      '```',
+      '',
+      '```',
+      'fence ``` inside',
+      '````',
+      '',
+      '2024\\. was a year, \\- not a list item.',
+      '',
+      '# Heading text',
+      '',
+      '- 1990s note',
+      '+ plus item',
+    ].join('\n');
+    const { panel, exported } = await exportTurns([{ question: 'Question', answer }]);
+
+    const shown = panel.getElement().querySelector<HTMLElement>('.chat-msg-assistant .chat-msg-body')!;
+    const answerMd = exported.split('**Analyst**:')[1]!.split('\nSources:')[0]!;
+    const rendered = view(answerMd);
+    const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '');
+    // The panel shows a cited [n] as a superscript n; the export keeps the brackets.
+    expect(squash((rendered.textContent ?? '').replace(/(^|\W)\[(\d+)\]/g, '$1$2'))).toBe(squash(shown.textContent));
+
+    expect(rendered.querySelector('ul ul')?.textContent).toContain('TSMC');
+    expect(rendered.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(rendered.querySelectorAll('table tbody tr')).toHaveLength(2);
+    expect(rendered.querySelector('table tbody tr:last-child td')?.textContent).toBe('A|B');
+    expect(rendered.querySelector('pre code.language-python')?.textContent).toBe('print("[x](https://evil.example)")\n');
+    expect(rendered.querySelectorAll('pre')[1]?.textContent).toBe('fence ``` inside\n');
+    expect(Array.from(rendered.querySelectorAll('strong')).map((e) => e.textContent)).toEqual(['SITUATION', 'sharply']);
+    expect(rendered.querySelector('em')?.textContent).toBe('quickly');
+    expect(Array.from(rendered.querySelectorAll('p > code')).map((e) => e.textContent)).toEqual(['arr[1]', 'a`b']);
+    expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);
+    expect(exported).toContain('[1] Taiwan chip exports climb');
+    expect(exported).toContain('[2] Export controls reshape');
+    panel.destroy();
+  });
+});

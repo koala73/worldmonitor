@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { ANALYST_PURIFY_CONFIG, buildCitationList, citedInAnswer, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { ANALYST_PURIFY_CONFIG, buildCitationList, exportAnswerMarkdown, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { setTrustedHtml } from '@/utils/dom-utils';
 import { CITATION_MARKER_RE, parseCitations, stripCitationMarkers, trimPartialCitationMarker } from '../../shared/analyst-citations';
 
@@ -190,7 +190,7 @@ describe('history stripping and export agree with the panel', () => {
   });
 
   it.each(FIXTURES)('export cites exactly what the panel linked: %s', (answer) => {
-    expect(citedInAnswer(answer, CITATIONS)).toEqual(render(answer).cited);
+    expect(exportAnswerMarkdown(answer, CITATIONS).cited).toEqual(render(answer).cited);
   });
 
   it('a stripped answer keeps no text that the next turn could read as a marker', () => {
@@ -200,8 +200,8 @@ describe('history stripping and export agree with the panel', () => {
     }
   });
 
-  it('citedInAnswer is empty without a list', () => {
-    expect(citedInAnswer('Fact.[1]', [])).toEqual([]);
+  it('export cites nothing without a list', () => {
+    expect(exportAnswerMarkdown('Fact.[1]', []).cited).toEqual([]);
   });
 });
 

@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { buildCitationList, citedInAnswer, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { buildCitationList, exportAnswerMarkdown, exportPlainText, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -1152,12 +1152,17 @@ export class ChatAnalystPanel extends Panel {
     if (this.history.length === 0) return;
     const lines = [`# WM Analyst Session\n*Exported: ${new Date().toISOString()}*\n`];
     for (const msg of this.history) {
-      const role = msg.role === 'user' ? '**You**' : '**Analyst**';
-      lines.push(`\n${role}:\n${msg.content}`);
-      // The same render-and-link pass the panel ran, so the export lists
-      // exactly the sources the answer showed.
-      const markers = new Set(citedInAnswer(msg.content, msg.citations ?? []));
-      const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
+      if (msg.role === 'user') {
+        // The panel shows the question as plain text, so the file does too.
+        lines.push(`\n**You**:\n${exportPlainText(msg.content)}`);
+        continue;
+      }
+      // Written from the panel's own render, so a link, image or HTML the
+      // model wrote stays text in a Markdown viewer (#11963), and the Sources
+      // are exactly the ones the answer showed.
+      const { markdown, cited: markers } = exportAnswerMarkdown(msg.content, msg.citations ?? []);
+      lines.push(`\n**Analyst**:\n${markdown}`);
+      const cited = (msg.citations ?? []).filter((c) => markers.includes(c.n));
       if (cited.length > 0) {
         lines.push('\nSources:');
         for (const c of cited) lines.push(formatCitationSourceLine(c));
