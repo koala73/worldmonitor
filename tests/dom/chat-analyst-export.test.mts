@@ -206,6 +206,14 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '+ plus item',
       '',
       'Adjacent <strong>a</strong><strong>b</strong>, <em>c</em><em>d</em>, <em><code>x</code></em><em>y</em>, <strong><code>code</code></strong>text, x<strong>`</strong>y and <strong><em>e</em></strong>f, x<strong>"q"</strong>y, <strong>a.</strong>b, x<strong>"q</strong> y and <strong>z<br></strong> w.',
+      '',
+      '<p>Breaks <em>two<br><br></em>after</p>',
+      '',
+      '<p>Done<br></p>',
+      '',
+      '<p>Done<br>Next</p>',
+      '',
+      '<table><tr><td><pre><code>a&#92;&#10;b</code></pre></td></tr></table>',
     ].join('\n');
     const { panel, exported } = await exportTurns([{ question: 'Question', answer }]);
 
@@ -233,6 +241,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(Array.from(rendered.querySelectorAll('strong')).map((e) => e.textContent).slice(0, 2)).toEqual(['SITUATION', 'sharply']);
     expect(rendered.querySelector('em')?.textContent).toBe('quickly');
     expect(Array.from(rendered.querySelectorAll('p > code')).map((e) => e.textContent)).toEqual(['arr[1]', 'a`b', ' x ']);
+    const para = (start: string) => Array.from(rendered.querySelectorAll('p')).filter((p) => p.textContent?.startsWith(start));
+    // Every break that ended the emphasis is kept.
+    expect(para('Breaks')[0]?.innerHTML).toMatch(/<em>two<\/em><br>\s*<br>\s*after/);
+    // A break ending a paragraph leaves no stray backslash; one inside it stays.
+    expect(para('Done').map((p) => p.innerHTML.replace(/\s+/g, ''))).toEqual(['Done', 'Done<br>Next']);
+    // Code in a cell keeps its own backslash when its line break is flattened.
+    expect(rendered.querySelectorAll('table')[2]?.querySelector('th code')?.textContent).toBe('a\\ b');
     expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);
     expect(exported).toContain('[1] Taiwan chip exports climb');
     expect(exported).toContain('[2] Export controls reshape');

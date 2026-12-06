@@ -165,8 +165,9 @@ function inlineMarkdown(nodes: readonly Node[]): string {
     if (inner.startsWith(' ')) text += ' ';
     flush();
     parts.push({ marker, tag, inner: inner.slice(0, inner.length - tail.length).trim() });
-    if (tail.includes('\\')) {
-      parts.push('\\\n');
+    const breaks = tail.match(/\\\n/g) ?? [];
+    if (breaks.length) {
+      parts.push(...breaks);
     } else if (tail) {
       text += ' ';
     }
@@ -188,7 +189,7 @@ function inlineMarkdown(nodes: readonly Node[]): string {
       case 'CODE':
         if (!el.textContent) return;
         flush();
-        parts.push(ODD_ESCAPED_PIPE.test(el.textContent) ? entityCode(el.textContent) : codeSpan(el.textContent));
+        parts.push(inlineCode(el.textContent));
         return;
       case 'BR':
         flush();
@@ -209,8 +210,14 @@ function inlineMarkdown(nodes: readonly Node[]): string {
   return joinInline(parts);
 }
 
+function inlineCode(text: string): string {
+  return ODD_ESCAPED_PIPE.test(text) ? entityCode(text) : codeSpan(text);
+}
+
 function paragraph(nodes: Node[]): string {
+  // A break ending the paragraph shows nothing; kept, its backslash would print.
   return inlineMarkdown(nodes)
+    .replace(/(?:\\\n|\s)+$/, '')
     .split('\n')
     .map((line) => escapeLineStart(line.trim()))
     .join('\n')
@@ -224,13 +231,13 @@ function codeBlock(pre: Element): string {
   return `${fence}${lang}\n${code}\n${fence}`;
 }
 
-function listBlock(list: Element): string {
+function listBlock(list: Element, inCell: boolean): string {
   const ordered = list.tagName === 'OL';
   const items = Array.from(list.children).filter((child) => child.tagName === 'LI');
   return items.map((item, i) => {
     const marker = ordered ? `${i + 1}. ` : '- ';
     const indent = ' '.repeat(marker.length);
-    const lines = blockMarkdown(item).join('\n\n').split('\n');
+    const lines = blockMarkdown(item, inCell).join('\n\n').split('\n');
     return lines.map((line, j) => (j === 0 ? marker + line : line ? indent + line : line)).join('\n');
   }).join('\n');
 }
@@ -243,7 +250,7 @@ function listBlock(list: Element): string {
  * pipe behind an even run (including none) gets one more backslash.
  */
 function tableCell(cell: Element): string {
-  return blockMarkdown(cell).join(' ').replace(/\\?\n/g, ' ').replace(/(\\*)\|/g, (pipe, slashes: string) => (slashes.length % 2 === 1 ? pipe : `${slashes}\\|`));
+  return blockMarkdown(cell, true).join(' ').replace(/\\?\n/g, ' ').replace(/(\\*)\|/g, (pipe, slashes: string) => (slashes.length % 2 === 1 ? pipe : `${slashes}\\|`));
 }
 
 function tableBlock(table: Element): string {
@@ -254,7 +261,12 @@ function tableBlock(table: Element): string {
   return [line(rows[0]!), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\n');
 }
 
-function blockMarkdown(container: Element): string[] {
+/**
+ * In a table cell, which must stay one line, a code block becomes one code
+ * span; the cell's break flattening would otherwise eat the code's own
+ * backslashes.
+ */
+function blockMarkdown(container: Element, inCell = false): string[] {
   const blocks: string[] = [];
   let inline: Node[] = [];
   const flush = () => {
@@ -277,10 +289,10 @@ function blockMarkdown(container: Element): string[] {
           block = text ? joinInline([{ marker: '**', tag: 'strong', inner: text }]) : '';
           break;
         }
-        blocks.push(...blockMarkdown(el));
+        blocks.push(...blockMarkdown(el, inCell));
         continue;
-      case 'UL': case 'OL': block = listBlock(el); break;
-      case 'PRE': block = codeBlock(el); break;
+      case 'UL': case 'OL': block = listBlock(el, inCell); break;
+      case 'PRE': block = inCell ? (el.textContent ? inlineCode(el.textContent.replace(/(?:\r\n?|\n)$/, '')) : '') : codeBlock(el); break;
       case 'TABLE': block = tableBlock(el); break;
       case 'HR': block = '---'; break;
     }
