@@ -344,6 +344,10 @@ describe('linkCitationMarkers drops a marker whose sentence the article does not
       [`Regional picture.\n\n<div>${cia}</div>\nThe port reopened on Sunday.[4]\n\n${filler}`, []],
       [`${cia}<hr>The port reopened on Sunday.[4]\n\n${filler}`, []],
       [`Regional picture.\n\n<div>${cia}.[4]</div>\n\n${filler}`, [4]],
+      // A tag the sanitizer removes leaves its text in the sentence, and an escaped tag is text.
+      [`Regional picture.\n\n<div>${cia} <blockquote>on Sunday.[4]</blockquote></div>\n\n${filler}`, [4]],
+      [`${cia} \\<div> on Sunday.[4] ${filler}`, [4]],
+      [`${cia} \\<br> on Sunday.[4] ${filler}`, [4]],
     ];
     for (const [markdown, expected] of cases) {
       expect(renderWith(markdown).cited, markdown).toEqual(expected);

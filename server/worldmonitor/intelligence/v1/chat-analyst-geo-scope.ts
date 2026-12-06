@@ -360,15 +360,26 @@ function placesMissingFrom(places: HeadlinePlace[], other: string, otherPlaces: 
     : !otherPlaces.some((p) => p.name === place.name)));
 }
 
+/** Letters Unicode does not split into a base letter and a mark. */
+const BASE_LETTERS: Record<string, string> = { ı: 'i', ə: 'a', ǝ: 'a', ø: 'o', ł: 'l', đ: 'd', ð: 'd', ħ: 'h' };
+
 /**
  * A place name with the differences between two romanizations of it removed:
- * spaces, apostrophes and marks ("Xi'an", "Xi an"), and "i" against "y"
- * ("Zaporizhzhia", "Zaporizhzhya"; "Mykolaiv", "Mykolayiv"; "Nizhny",
- * "Nizhniy"). Nothing looser: one vowel apart is another place (Hebei and
- * Hubei, Henan and Hunan).
+ * spaces, apostrophes and marks ("Xi'an", "Xi an"; "Balıkesir", "Balikesir"),
+ * an umlaut written out ("Zuerich", "Zurich"), and "i" against "y"
+ * ("Zaporizhzhia", "Zaporizhzhya"; "Mykolaiv", "Mykolayiv"). These are the
+ * ways the gazetteer itself spells one place twice: within a country they
+ * pair 184 sets of its names, each one place. Nothing looser: one vowel apart
+ * is another place (Hebei and Hubei, Henan and Hunan).
  */
 function spellingKey(name: string): string {
-  return name.normalize('NFKD').replace(/[^a-z0-9]/g, '').replace(/iy|yi/g, 'i').replace(/y/g, 'i');
+  return name
+    .replace(/[ıəǝøłđðħ]/g, (letter) => BASE_LETTERS[letter]!)
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/([aou])e/g, '$1')
+    .replace(/iy|yi/g, 'i')
+    .replace(/y/g, 'i');
 }
 
 /** Whether a country is the only place its headline gives there: "Ukraine", not "Ukraine's Odesa". */

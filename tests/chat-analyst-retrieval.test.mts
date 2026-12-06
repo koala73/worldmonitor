@@ -153,6 +153,8 @@ describe('#12012 — wire copies of one story take one slot', () => {
     assert.equal(sameStory('Heavy flooding forces evacuations in Hebei', 'Heavy flooding forces evacuations in Hubei'), false);
     assert.equal(sameStory('Heavy flooding forces evacuations in Henan', 'Heavy flooding forces evacuations in Hunan'), false);
     assert.equal(sameStory('Russian drones hit Mykolaiv port overnight', 'Russian drones hit Mykolayiv port overnight'), true);
+    // A letter with no accent to strip: the Turkish dotless i.
+    assert.equal(sameStory('Strong earthquake rattles Balıkesir overnight', 'Strong earthquake rattles Balikesir overnight'), true);
     // A country does not stand for another city when its headline names its own.
     assert.equal(sameStory('Russian missile strike kills five in Kharkiv', "Russian missile strike kills five in Ukraine's Odesa"), false);
     assert.equal(sameStory('Russian missile strike kills five in Kharkiv', 'Russian missile strike kills five in Ukraine'), true);
