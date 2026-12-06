@@ -5,7 +5,7 @@ import { imfSdmxFetchIndicator } from '../scripts/_seed-utils.mjs';
 import { treasuryContentMeta } from '../scripts/seed-national-debt-treasury.mjs';
 
 // Import only the pure compute function (no Redis, no fetch side-effects)
-import { applyTreasuryAnchor, computeEntries, fetchNationalDebt, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
+import { applyTreasuryAnchor, computeEntries, fetchNationalDebt, fetchTreasury, weoEditionFromRelease, weoYearWindow } from '../scripts/seed-national-debt.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 
@@ -61,6 +61,41 @@ describe('computeEntries formula', () => {
 
     const entries = computeEntries(debtPct, gdp, {}, null);
     assert.equal(entries[0].baselineTs, BASELINE_TS);
+  });
+});
+
+describe('computeEntries fiscal balance status', () => {
+  const gdp = { AAA: { '2024': 1e12 }, BBB: { '2024': 1e12 }, CCC: { '2024': 1e12 } };
+  const debtPct = { AAA: { '2024': '50' }, BBB: { '2024': '50' }, CCC: { '2024': '50' } };
+  const now = new Date(Date.UTC(2024, 5, 1));
+
+  it('marks deficit, surplus, and missing deficit data distinctly', () => {
+    const deficit = { AAA: { '2024': '-3' }, BBB: { '2024': '2' } };
+    const byIso = Object.fromEntries(
+      computeEntries(debtPct, gdp, deficit, null, now).map((e) => [e.iso3, e]),
+    );
+    assert.equal(byIso.AAA.fiscalBalance, 'FISCAL_BALANCE_STATUS_DEFICIT');
+    assert.equal(byIso.BBB.fiscalBalance, 'FISCAL_BALANCE_STATUS_SURPLUS');
+    assert.equal(byIso.CCC.fiscalBalance, 'FISCAL_BALANCE_STATUS_NO_DATA');
+    assert.equal(byIso.BBB.perSecondRate, 0);
+    assert.equal(byIso.CCC.perSecondRate, 0);
+  });
+
+  it('treats a deficit series missing the accrual year as no data', () => {
+    const deficit = { AAA: { '2023': '-3' } };
+    const [entry] = computeEntries({ AAA: debtPct.AAA }, { AAA: gdp.AAA }, deficit, null, now);
+    assert.equal(entry.fiscalBalance, 'FISCAL_BALANCE_STATUS_NO_DATA');
+  });
+});
+
+describe('weoEditionFromRelease', () => {
+  it('records the WEO edition month from the IMF publication date', () => {
+    assert.equal(weoEditionFromRelease({ publishedAt: '2026-10-13T02:00:00Z' }), '2026-10');
+  });
+
+  it('returns null when the release date is missing', () => {
+    assert.equal(weoEditionFromRelease({ publishedAt: null }), null);
+    assert.equal(weoEditionFromRelease(undefined), null);
   });
 });
 

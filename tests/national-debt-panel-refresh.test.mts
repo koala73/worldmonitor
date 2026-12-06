@@ -264,15 +264,11 @@ describe('NationalDebtPanel detached refresh', () => {
       return new Response(JSON.stringify({
         data: {
           nationalDebt: {
-            entries: [{
-              iso3: 'USA',
-              debtUsd: 34_000_000_000_000,
-              perSecondRate: 1,
-              baselineTs: Date.now(),
-              debtToGdp: 120,
-              annualGrowth: 3,
-              source: 'test',
-            }],
+            entries: [
+              { iso3: 'USA', debtUsd: 34e12, perSecondRate: 1, baselineTs: Date.now(), debtToGdp: 120, annualGrowth: 3, source: 'test', fiscalBalance: 'FISCAL_BALANCE_STATUS_DEFICIT' },
+              { iso3: 'NOR', debtUsd: 2e11, perSecondRate: 0, baselineTs: Date.now(), debtToGdp: 40, annualGrowth: 1, source: 'test', fiscalBalance: 'FISCAL_BALANCE_STATUS_SURPLUS' },
+              { iso3: 'LBN', debtUsd: 1e11, perSecondRate: 0, baselineTs: Date.now(), debtToGdp: 150, annualGrowth: 2, source: 'test', fiscalBalance: 'FISCAL_BALANCE_STATUS_NO_DATA' },
+            ],
             seededAt: new Date().toISOString(),
           },
         },
@@ -342,6 +338,13 @@ describe('NationalDebtPanel detached refresh', () => {
         content.innerHTML,
         /World Debt/,
         'connected retry should render the populated debt panel',
+      );
+      const stats = [...content.innerHTML.matchAll(/panel-stat-label">([^<]+)<\/span>\s*<span class="debt-summary-value panel-stat-value">([^<]+)</g)]
+        .map(([, label, value]) => [label, value]);
+      assert.deepEqual(
+        Object.fromEntries(stats.filter(([label]) => label !== 'World Debt')),
+        { 'In Deficit': '1', 'Running Surplus': '1' },
+        'only a reported surplus counts as running a surplus; missing deficit data counts as neither',
       );
     } finally {
       panel.destroy();

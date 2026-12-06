@@ -1,13 +1,21 @@
 ---
 title: "轨道监视"
-description: "WorldMonitor 轨道监视功能在交互式 3D 地球仪上实时追踪卫星轨道位置，采用 CelesTrak TLE 两行根数数据与 SGP4 轨道传播算法精确推算，支持按国家、用途与轨道类型筛选，覆盖侦察、通信、导航与气象卫星，并提供针脚抽屉查看轨道参数、过境时间与地面覆盖范围。"
+description: "WorldMonitor 轨道监视图层在 3D 地球仪上实时追踪约 80–120 颗情报相关卫星，在地球仪和平面地图上显示近期 Sentinel 影像覆盖范围，采用 CelesTrak TLE 两行根数数据与 SGP4 轨道传播算法，并说明卫星筛选、国家分类、缓存成本、免费与付费方案的功能差异，及轨道观察查询入口。"
 ---
 
 ## 概览
 
 轨道监视图层实时追踪约 80–120 颗与情报相关的卫星。卫星按其实际轨道高度渲染在地球仪上，带有国家编码颜色、轨道轨迹和地面覆盖投影。
 
-**仅限地球仪** — 轨道力学无法有意义地转换为平面地图投影。
+各地图渲染器绘制此图层的方式不同：
+
+| 渲染器 | 图层绘制内容 |
+|--------|--------------|
+| **3D 地球仪** | 实时卫星位置、轨道轨迹和预测的地面覆盖范围，以及视图中心 5° 范围内最多 20 景近期 Sentinel-1 和 Sentinel-2 影像的覆盖范围，来自 `search-imagery` |
+| **平面地图（WebGL）** | 当前视图内最多 20 景近期 Sentinel-1 和 Sentinel-2 影像的覆盖范围，来自 `search-imagery`。不绘制卫星位置 |
+| **SVG 后备地图** | 可以启用图层，但不绘制任何内容 |
+
+要查看哪些卫星经过某一点以及该点最新的公开影像，请使用[轨道观察](/zh/orbital-watch)：在地图上右键单击（触摸屏上长按）并选择 **经过此处的卫星**。
 
 ### 显示内容
 
@@ -27,8 +35,8 @@ description: "WorldMonitor 轨道监视功能在交互式 3D 地球仪上实时�
 
 ```
 CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edge ──CDN 1h──▶ Browser
-                         (TLE parse,              (read-only,              (SGP4 propagation
-                          filter,                  10min cache)             every 3 seconds)
+                         (TLE parse,              (list-satellites         (SGP4 propagation
+                          filter,                  RPC, read-only)          every 3 seconds)
                           classify)
 ```
 
@@ -38,8 +46,8 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 |-----------|------|-------|
 | CelesTrak API | 免费 | 公开 NORAD TLE 数据，2h 更新周期 |
 | Railway relay | ~$0 | 播种循环在现有 `ais-relay.cjs` 进程内运行 |
-| Redis (Upstash) | 可忽略 | 单键，4h TTL，约 50KB 负载 |
-| Vercel edge | ~$0 | CDN 缓存 1h（`s-maxage=3600`），stale-while-revalidate 30min |
+| Redis (Upstash) | 可忽略 | 单键，6h TTL，约 50KB 负载 |
+| Vercel edge | ~$0 | 网关 `static` 缓存层级：浏览器 10min，CDN 1h（`s-maxage=3600`），Vercel edge 缓存 4h |
 | 浏览器 CPU | 客户端 | SGP4 计算每 3s 在本地运行 — 实时移动的服务器成本为零 |
 
 **关键洞察**：TLE 数据变化缓慢（每 2h），但卫星位置每秒变化。通过将 TLE 送达浏览器并在客户端进行 SGP4 传播，我们以零持续服务器成本获得了实时移动。
@@ -48,22 +56,24 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 
 ## 卫星选择
 
-抓取两组 CelesTrak 数据：`military`（约 21 颗卫星）和 `resource`（约 164 颗卫星）。经过去重和名称模式筛选后，保留约 80–120 颗与情报相关的卫星。
+抓取两组 CelesTrak 数据：`military` 和 `resource`。经过去重和名称模式筛选后，保留约 80–120 颗与情报相关的卫星（2026-12-06 为 115 颗）。
 
 ### 筛选模式
 
 | 类别 | 模式 | 类型分类 |
 |----------|----------|---------------------|
-| **中国侦察** | YAOGAN, GAOFEN, JILIN | SAR (YAOGAN)，光学 |
-| **俄罗斯侦察** | COSMOS 24xx/25xx | 军事 |
-| **商业 SAR** | COSMO-SKYMED, TERRASAR, PAZ, SAR-LUPE, ICEYE | SAR |
+| **中国侦察** | YAOGAN, GAOFEN, JILIN, ZIYUAN | SAR (YAOGAN)，光学 |
+| **俄罗斯侦察** | COSMOS 24xx–29xx | 军事 |
+| **商业 SAR** | COSMO-SKYMED, TERRASAR, PAZ, SAR-LUPE | SAR |
 | **商业光学** | WORLDVIEW, SKYSAT, PLEIADES, KOMPSAT | 光学 |
-| **军事** | SAPPHIRE, PRAETORIAN | 军事 |
-| **欧盟/民用** | SENTINEL | SAR (Sentinel-1)，光学 (Sentinel-2) |
+| **印度** | CARTOSAT | 光学 |
+| **土耳其** | GOKTURK, RASAT | 军事 |
+| **美国军事** | USA-nnn, SAPPHIRE, PRAETORIAN | 军事 |
+| **欧盟/民用** | SENTINEL | 军事（不匹配 SAR 或光学模式） |
 
 ### 国家分类
 
-卫星按运营国分类：CN、RU、US、EU、IN、KR、JP、IL 或 OTHER。分类基于名称（例如，YAOGAN → CN，COSMOS → RU，WORLDVIEW → US）。
+卫星按运营国分类：CN、RU、US、EU、IN、KR、TR 或 OTHER。分类基于名称（例如，YAOGAN → CN，COSMOS → RU，WORLDVIEW → US）。
 
 > **注意**：美国 KH-11 间谍卫星（USA-224/245/290/314/338）属于机密 — 不存在公开 TLE。所追踪的卫星是那些具有公开可用轨道根数的卫星。
 
@@ -94,7 +104,7 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 |-------|--------|
 | 图层启用 | `loadSatellites()` → 抓取 TLE → 初始化 satrecs → 启动 3s 传播循环 |
 | 图层禁用 | `stopSatellitePropagation()` → 清除 interval |
-| 地球仪 → 平面地图 | 传播停止（仅地球仪图层） |
+| 平面地图 | 不绘制卫星位置；图层加载当前视图的影像覆盖范围 |
 | 页面加载（冷启动） | 如果 `satellites` 已启用且为地球仪模式：与其他情报信号一起加载 |
 | 页面卸载 | 在 `destroy()` 中清理 |
 
@@ -108,20 +118,20 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 
 | 键 | TTL | 写入方 | 形状 |
 |-----|-----|--------|-------|
-| `intelligence:satellites:tle:v1` | 4h | Railway relay（2h 周期） | `{ satellites: SatelliteTLE[], fetchedAt: number }` |
+| `intelligence:satellites:tle:v1` | 6h | Railway relay（2h 周期） | `{ satellites: SatelliteTLE[], fetchedAt: number }` |
 | `seed-meta:intelligence:satellites` | 7d | Railway relay | `{ fetchedAt: number, recordCount: number }` |
 
 ### 健康监控
 
 - `api/health.js` 将 `intelligence:satellites:tle:v1` 作为独立键检查
-- 播种元数据以 `maxStaleMin: 180` 检查（3h — 可承受 1 次错过的周期）
+- 播种元数据以 `maxStaleMin: 240` 检查（4h — 可承受 1 次错过的周期）
 
 ### 后端端点
 
 | 访问面 | 端点 | 备注 |
 |---|---|---|
-| 卫星 TLE 镜像 | `GET /api/intelligence/v1/list-satellites` | 生成的 IntelligenceService RPC，读取 `intelligence:satellites:tle:v1`；当前渲染器仍使用下方列出的遗留 `api/satellites.js` 路径。 |
-| SAR / 光学场景搜索 | `GET /api/imagery/v1/search-imagery` | 按 `bbox`、`datetime`、`source` 和 `limit` 的 STAC 后端 Sentinel 搜索，按吸附后的查询缓存。 |
+| 卫星 TLE 镜像 | `GET /api/intelligence/v1/list-satellites` | 生成的 IntelligenceService RPC，读取 `intelligence:satellites:tle:v1`；地球仪图层从这里加载 TLE。 |
+| SAR / 光学场景搜索 | `GET /api/imagery/v1/search-imagery` | 按 `bbox`、`datetime`、`source` 和 `limit` 的 STAC 后端 Sentinel 搜索，按规范的上游请求缓存，包括精确的 `bbox`。地球仪和平面地图绘制这些覆盖范围。 |
 
 ---
 
@@ -130,50 +140,39 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 | 文件 | 用途 |
 |------|---------|
 | `scripts/ais-relay.cjs` | `seedSatelliteTLEs()` + `startSatelliteSeedLoop()` |
-| `api/satellites.js` | Vercel edge 处理器（Redis 读取，CDN 缓存） |
+| `server/worldmonitor/intelligence/v1/list-satellites.ts` | `list-satellites` RPC 处理器（Redis 读取） |
+| `server/worldmonitor/imagery/v1/search-imagery.ts` | `search-imagery` RPC 处理器（STAC 影像搜索） |
 | `src/services/satellites.ts` | 前端服务：抓取、解析、传播、循环 |
-| `src/components/GlobeMap.ts` | 标记渲染、轨迹、覆盖、工具提示 |
+| `src/components/GlobeMap.ts` | 标记渲染、轨迹、覆盖、影像覆盖范围、工具提示 |
+| `src/components/DeckGLMap.ts` | 平面地图上的影像覆盖图层和工具提示 |
 | `src/components/MapContainer.ts` | 带缓存和重水合的适配器 |
 | `src/app/data-loader.ts` | 生命周期：加载、循环、停止、清理 |
-| `src/config/map-layer-definitions.ts` | 图层注册表条目（仅地球仪） |
+| `src/config/map-layer-definitions.ts` | 图层注册表条目（`svg`、`deck`、`globe`） |
 
 ---
 
 ## 分层可用性
 
-| 功能 | Free | Pro | Enterprise |
-|---------|------|-----|------------|
-| 地球仪上的实时卫星位置 | 是 | 是 | 是 |
-| 轨道轨迹（15 分钟迹线） | 是 | 是 | 是 |
-| 地面覆盖标记 | 是 | 是 | 是 |
-| 过顶预测 | — | 计划中 | 计划中 |
-| 重访频率分析 | — | 计划中 | 计划中 |
-| 成像窗口告警 | — | 计划中 | 计划中 |
-| 跨图层关联（卫星 + GPS 干扰，卫星 + 冲突） | — | 计划中 | 计划中 |
-| 卫星情报摘要面板 | — | 计划中 | 计划中 |
-| 传感器幅宽 / FOV 可视化 | — | 计划中 | — |
-| 历史过顶日志（24h） | — | 计划中 | 计划中（30 天归档） |
-| 实际卫星图像（SAR/光学） | — | — | 是 |
+跟踪图层和[轨道观察](/zh/orbital-watch)查询均免费，未登录用户也可使用。查询在你的浏览器中运行，显示某一点过去 7 天和未来 72 小时内的过境，以及该点最新的公开存档影像。付费方案增加告警和程序化访问；参见[定价](/zh/pricing)。
+
+| 功能 | Free | Pro | API 与 Enterprise |
+|---------|------|-----|------------------|
+| 地球仪上的实时卫星位置、轨道轨迹和地面覆盖标记 | 是 | 是 | 是 |
+| 地球仪和平面地图上的近期 Sentinel 影像覆盖范围 | 是 | 是 | 是 |
+| 任意点上空的卫星过境，在浏览器中查询 | 是 | 是 | 是 |
+| 所查询点的公开存档影像（SAR/光学） | 是 | 是 | 是 |
+| 关注站点的最新影像及日期 | 是 | 是 | 是 |
+| 成像窗口告警，覆盖你在告警规则中列出的最多 25 个[关注站点](/zh/orbital-watch)。与查询不同，告警不覆盖任意点 | — | 是 | 是 |
+| 通过 MCP 获取卫星过境和关注站点影像 | — | 是 | 是 |
+| 单点过境 API（`/api/orbital/v1/get-point-passes`）和国家影像证据 API（`/api/orbital/v1/get-country-imagery-evidence`） | — | — | 是 |
 
 ---
 
-## 路线图（第 2 阶段）
-
-### 过顶预测
-
-计算用户所选位置（热点、冲突区、基地）的下次过顶时间。示例：_"GAOFEN-12 将在 14 分钟后过顶塔尔图斯。"_
+## 路线图
 
 ### 重访时间分析
 
 计算某位置被敌方或友方卫星观测的频率。适用于作战安全和情报缺口分析。
-
-### 成像窗口告警
-
-当 SAR 或光学卫星过顶用户关注区域时推送通知。与 Pro 投递渠道（Slack、Telegram、WhatsApp、Email）集成。
-
-### 传感器幅宽可视化
-
-基于卫星传感器规格和轨道高度，用实际视场锥替换星下点覆盖。
 
 ### 跨图层关联
 
@@ -186,7 +185,3 @@ CelesTrak (free) ──2h──▶ Railway relay ──Redis──▶ Vercel edg
 ### 卫星情报摘要面板
 
 专用 Pro 面板，包含所追踪卫星的表格：运营方、传感器能力、轨道类型、当前位置以及下次过顶用户定义关注点的时间。
-
-### 历史过顶日志
-
-过去 24h（Pro）或 30 天（Enterprise）内过顶给定位置的卫星。适用于事后分析：_"事件发生时有哪些成像资产过顶？"_

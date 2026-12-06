@@ -9,7 +9,7 @@ With [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enter
 
 - A World Monitor Enterprise account with an active contract, and you are its admin.
 - A Claude organization on a plan that offers Enterprise Managed Auth, and a Claude owner who can configure its connectors.
-- Each member has already created a World Monitor account, **accepted** their Enterprise seat invite (status **Active**, not Pending), and has a **verified primary email** on World Monitor matching their Claude account email (case-insensitive; dots and `+` tags are kept). World Monitor does not create accounts or accept pending invites automatically on sign-in.
+- Each member has already created a World Monitor account, has an **Active** Enterprise seat (an invited member must first **accept** the invite; a Pending seat does not work), and has a **verified primary email** on World Monitor matching their Claude account email (case-insensitive; dots and `+` tags are kept). World Monitor does not create accounts or accept pending invites automatically on sign-in.
 
 World Monitor accepts only **Claude-issued** sign-ins. Sign-ins issued by your own identity provider (such as Okta) are not supported.
 
@@ -50,7 +50,7 @@ Turn off **Sign in from Claude**, remove the issuer, or remove the member's seat
 | `You must be an admin of an active World Monitor Enterprise account` | Sign in with the account admin, and check that the Enterprise contract is active. |
 | `World Monitor accepts only Claude-issued assertions` | In Claude, choose **Claude-issued** as the identity source. |
 | `The assertion could not be verified` | Confirm **Sign in from Claude** is **On** in **Settings → Account**, the exact issuer URL is listed, and **Tenant ID** in Claude matches your World Monitor **Tenant ID** (or is left blank if not set). |
-| `No member of this workspace has a verified World Monitor account with this email` or a member is not signed in | Confirm the member accepted their Enterprise seat invite (not **Pending**), their World Monitor primary email is **verified**, and it matches their Claude email exactly (including dots and `+` tags). On accounts with more than 20 active seats, a member who changed their World Monitor primary email must open the dashboard once to sync it. |
+| `No member of this workspace has a verified World Monitor account with this email` or a member is not signed in | Confirm the member's Enterprise seat is **Active** (an invited member must have accepted the invite; **Pending** does not work), their World Monitor primary email is **verified**, and it matches their Claude email exactly (including dots and `+` tags). On accounts with more than 20 active seats, World Monitor matches only the email it has on record; if that is missing or stale (for example after a seat added without an invite, or an email change), have the member sign in to the World Monitor dashboard once to sync it, then retry. |
 | `The member's World Monitor account has no MCP access` | Confirm the Enterprise contract is active and the member's seat is active. |
 
 For the protocol details, see [OAuth 2.1 Server](/api-oauth#enterprise-managed-auth).

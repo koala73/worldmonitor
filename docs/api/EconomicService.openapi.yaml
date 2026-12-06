@@ -1898,7 +1898,7 @@ paths:
                                       "baselineTs": "1717200000000"
                                       "debtToGdp": 1.5
                                       "debtUsd": 1.5
-                                      "gdpUsd": 1.5
+                                      "fiscalBalance": "FISCAL_BALANCE_STATUS_DEFICIT"
                                 "seededAt": "2026-01-15T12:00:00Z"
                                 "unavailable": false
                             schema:
@@ -6372,10 +6372,22 @@ components:
                 baselineTs:
                     type: string
                     format: int64
-                    description: UTC ms timestamp anchoring the debt_usd figure (2024-01-01T00:00:00Z).
+                    description: |-
+                        UTC ms timestamp anchoring the debt_usd figure: the end of the IMF
+                         reporting period, or the US Treasury record date.
                 source:
                     type: string
                     description: Human-readable source string.
+                fiscalBalance:
+                    type: string
+                    enum:
+                        - FISCAL_BALANCE_STATUS_UNSPECIFIED
+                        - FISCAL_BALANCE_STATUS_DEFICIT
+                        - FISCAL_BALANCE_STATUS_SURPLUS
+                        - FISCAL_BALANCE_STATUS_NO_DATA
+                    description: |-
+                        FiscalBalanceStatus is the sign of the IMF general government net
+                         lending/borrowing figure the clock accrues on.
             description: NationalDebtEntry holds debt data for a single country.
         ListFuelPricesRequest:
             type: object

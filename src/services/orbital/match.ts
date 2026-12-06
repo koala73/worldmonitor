@@ -280,14 +280,20 @@ export async function findArchiveEvidence(lookup: PointPassLookup, options: Arch
   ]);
   const stac = (['earth-search', 'planetary-computer'] as const).map((id) => stacById.get(id)!);
   const items = stac.flatMap((r) => (r.status === 'ok' ? r.items : []));
+  const { conditions, failures: conditionFailures } = await readAcquisitionConditions(items, point, requestOptions);
+  return assembleEvidence({ lookup, stac, mosaics, frames: [frames.get('gibs-geostationary')!, frames.get('eumetsat')!], conditions, conditionFailures, box });
+}
+
+/** Reads the classification at the point for each acquisition that carries one, keyed by acquisition. */
+export async function readAcquisitionConditions(items: readonly ArchiveItem[], point: GeoPoint, options: ArchiveRequestOptions): Promise<{ conditions: Map<string, PointCondition>; failures: ArchiveFailure[] }> {
   const conditions = new Map<string, PointCondition>();
-  const conditionFailures: ArchiveFailure[] = [];
+  const failures: ArchiveFailure[] = [];
   await Promise.all(groupAcquisitions(items).map(async (acquisition) => {
     const classified = acquisition.items.find((item) => item.classification);
     if (!classified) return;
-    const reading = await readPointCondition(classified, point, requestOptions);
+    const reading = await readPointCondition(classified, point, options);
     conditions.set(acquisition.key, reading.condition);
-    if (reading.failure) conditionFailures.push(reading.failure);
+    if (reading.failure) failures.push(reading.failure);
   }));
-  return assembleEvidence({ lookup, stac, mosaics, frames: [frames.get('gibs-geostationary')!, frames.get('eumetsat')!], conditions, conditionFailures, box });
+  return { conditions, failures };
 }
