@@ -269,6 +269,9 @@ export function buildStaticLayers() {
     id: c.id,
     name: c.name,
     points: c.points.map(([lon, lat]) => pt(lon, lat)),
+    segments: c.segments && c.segments.length > 1
+      ? c.segments.map((seg) => seg.map(([lon, lat]) => pt(lon, lat)))
+      : undefined,
     major: c.major || undefined,
     rfsYear: c.rfsYear,
     capacityTbps: c.capacityTbps,

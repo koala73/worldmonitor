@@ -68,12 +68,18 @@ export const LAYERS = [
   // Infrastructure
   {
     id: 'cables', group: 'infra', label: 'Undersea cables', glyph: '━', kind: 'line', on: true, color: 'accent',
-    build: ({ catalog, t }) => (catalog.layers?.cables || []).map((c) => ({
-      id: `cable:${c.id}`, name: c.name, points: c.points, lat: c.points[0][1], lon: c.points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
-      ...lineEnds(c.points), nodes: (c.landings || []).map((l) => ({ lat: l.lat, lon: l.lon, name: `${l.city || ''} ${l.country || ''}`.trim() })),
-      fromName: c.landings?.[0] && `${c.landings[0].city || ''}, ${c.landings[0].country}`, toName: c.landings?.length > 1 && `${c.landings[c.landings.length - 1].city || ''}, ${c.landings[c.landings.length - 1].country}`,
-      info: info([['Type', c.major ? 'major submarine cable' : 'submarine cable'], ['In service', c.rfsYear], ['Capacity', c.capacityTbps && `${c.capacityTbps} Tbps`], ['Owners', c.owners], ['Landings', (c.landings || []).map((l) => `${l.city ? `${l.city}, ` : ''}${l.country}`)]]),
-    })),
+    build: ({ catalog, t }) => (catalog.layers?.cables || []).flatMap((c) => {
+      const segs = c.segments?.length ? c.segments : [c.points];
+      const fromName = c.landings?.[0] && `${c.landings[0].city || ''}, ${c.landings[0].country}`;
+      const toName = c.landings?.length > 1 && `${c.landings[c.landings.length - 1].city || ''}, ${c.landings[c.landings.length - 1].country}`;
+      const detail = info([['Type', c.major ? 'major submarine cable' : 'submarine cable'], ['In service', c.rfsYear], ['Capacity', c.capacityTbps && `${c.capacityTbps} Tbps`], ['Owners', c.owners], ['Landings', (c.landings || []).map((l) => `${l.city ? `${l.city}, ` : ''}${l.country}`)]]);
+      const nodes = (c.landings || []).map((l) => ({ lat: l.lat, lon: l.lon, name: `${l.city || ''} ${l.country || ''}`.trim() }));
+      return segs.filter((pts) => pts.length >= 2).map((points, idx) => ({
+        id: idx === 0 ? `cable:${c.id}` : `cable:${c.id}:${idx}`, name: c.name, points, lat: points[0][1], lon: points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
+        ...lineEnds(points), ...(idx === 0 ? { nodes } : {}),
+        fromName, toName, info: detail,
+      }));
+    }),
   },
   {
     id: 'pipelines', group: 'infra', label: 'Pipelines', glyph: '─', kind: 'line', on: true, color: 'accent3',
