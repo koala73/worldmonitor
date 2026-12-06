@@ -58,7 +58,6 @@ export interface StoryPerspective {
 
 export const MIN_STORY_PUBLISHERS = 3;
 const MAX_DIVERGENT_TERMS = 4;
-/** Shorter runs turn up in headlines that never copied each other. */
 const MIN_SHARED_WORDS = 5;
 const MIN_SHARED_CONTENT_WORDS = 3;
 const WIRES: ReadonlySet<string> = new Set(WIRE_FAMILIES);
@@ -94,12 +93,16 @@ export function outletGroupFor(outlet: string): OutletGroupId {
   return GROUP_BY_SOURCE_TYPE[sourceType];
 }
 
+function headlineWords(title: string): string[] {
+  return title.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+function isContentWord(word: string): boolean {
+  return word.length >= 3 && !STOPWORDS.has(word);
+}
+
 function headlineTerms(title: string): Set<string> {
-  const terms = new Set<string>();
-  for (const token of title.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
-    if (token.length >= 3 && !STOPWORDS.has(token)) terms.add(token);
-  }
-  return terms;
+  return new Set(headlineWords(title).map((word) => word.toLowerCase()).filter(isContentWord));
 }
 
 let feedLanguages: Map<string, string> | undefined;
@@ -139,11 +142,6 @@ function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   return new Map([...byFamily.values()].map((item) => [outletNameOf(item), item]));
 }
 
-/**
- * The cluster's items in its main language (the one the most newsrooms wrote
- * in), with the first item of each family. Wording is only compared within
- * one language. Undefined when fewer than three newsrooms wrote in it.
- */
 function mainLanguageItems(cluster: ClusteredEvent): { items: NewsItem[]; firstPerFamily: Map<string, NewsItem> } | undefined {
   const langOf = (item: NewsItem) => item.lang ?? feedLanguage(item.source) ?? cluster.lang ?? 'en';
   const byLang = new Map<string, { items: NewsItem[]; firstPerFamily: Map<string, NewsItem> }>();
@@ -175,10 +173,6 @@ function divergentHeadlines(main: Map<string, NewsItem> | undefined): DivergentH
   return divergent;
 }
 
-function headlineWords(title: string): string[] {
-  return title.normalize('NFKC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-}
-
 /** True when the headline ends with a " - <wire>" credit, as Google News prints a reprint. */
 function creditsWire(title: string): boolean {
   const separators = [...title.matchAll(/\s[-–—|]\s+/g)];
@@ -186,16 +180,15 @@ function creditsWire(title: string): boolean {
   return separator !== undefined && WIRES.has(publisherFamilyFor(title.slice(separator.index + separator[0].length)));
 }
 
-/** The longest run of consecutive words two lower-cased word lists share, as [start in a, length]. */
-function longestSharedRun(a: string[], b: string[]): [number, number] {
-  let best: [number, number] = [0, 0];
-  let previous = new Array<number>(b.length + 1).fill(0);
-  for (let i = 1; i <= a.length; i++) {
-    const current = new Array<number>(b.length + 1).fill(0);
-    for (let j = 1; j <= b.length; j++) {
-      if (a[i - 1] === b[j - 1]) {
+function longestSharedRun(lowerA: string[], lowerB: string[]): { start: number; length: number } {
+  let best = { start: 0, length: 0 };
+  let previous = new Array<number>(lowerB.length + 1).fill(0);
+  for (let i = 1; i <= lowerA.length; i++) {
+    const current = new Array<number>(lowerB.length + 1).fill(0);
+    for (let j = 1; j <= lowerB.length; j++) {
+      if (lowerA[i - 1] === lowerB[j - 1]) {
         current[j] = previous[j - 1]! + 1;
-        if (current[j]! > best[1]) best = [i - current[j]!, current[j]!];
+        if (current[j]! > best.length) best = { start: i - current[j]!, length: current[j]! };
       }
     }
     previous = current;
@@ -211,12 +204,6 @@ function containsRun(words: string[], run: string[]): boolean {
   return false;
 }
 
-/**
- * Runs of five or more words that headlines from different newsrooms share,
- * split by whether a wire service was involved. Editions of one newsroom count
- * once, so a newsroom repeating itself is never a match. This reports that the
- * words match and who used them; it does not say why.
- */
 function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
   if (!items) return [];
   const headlines: Array<{ family: string; outlet: string; words: string[]; lower: string[]; wire: boolean }> = [];
@@ -237,10 +224,10 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
       const first = headlines[a]!;
       const second = headlines[b]!;
       if (first.family === second.family) continue;
-      const [start, length] = longestSharedRun(first.lower, second.lower);
+      const { start, length } = longestSharedRun(first.lower, second.lower);
       if (length < MIN_SHARED_WORDS) continue;
       const lower = first.lower.slice(start, start + length);
-      if (lower.filter((word) => word.length >= 3 && !STOPWORDS.has(word)).length < MIN_SHARED_CONTENT_WORDS) continue;
+      if (lower.filter(isContentWord).length < MIN_SHARED_CONTENT_WORDS) continue;
       const key = lower.join(' ');
       if (!runs.has(key)) runs.set(key, { phrase: first.words.slice(start, start + length).join(' '), lower });
     }
@@ -265,9 +252,10 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
   return (['wire', 'unrelated'] as const).flatMap((kind) => best.get(kind) ?? []);
 }
 
-function storyPerspective(cluster: ClusteredEvent, presentGroups: Set<OutletGroupId>): StoryPerspective {
+type StoryCoverageSummary = Omit<StoryPerspective, 'divergent' | 'sharedWording'>;
+
+function storyCoverage(cluster: ClusteredEvent, presentGroups: Set<OutletGroupId>): StoryCoverageSummary {
   const byOutlet = firstHeadlinePerOutlet(cluster.allItems);
-  const main = mainLanguageItems(cluster);
   const coverage = new Map<OutletGroupId, StoryCoverage>();
   for (const [outlet, item] of byOutlet) {
     const group = GROUP_BY_ID.get(outletGroupFor(outlet))!;
@@ -284,8 +272,6 @@ function storyPerspective(cluster: ClusteredEvent, presentGroups: Set<OutletGrou
     publisherCount: byOutlet.size,
     covered: OUTLET_GROUPS.flatMap((group) => coverage.get(group.id) ?? []),
     notCovered: OUTLET_GROUPS.filter((group) => presentGroups.has(group.id) && !coverage.has(group.id)),
-    divergent: divergentHeadlines(main?.firstPerFamily),
-    sharedWording: sharedWording(main?.items),
   };
 }
 
@@ -301,8 +287,12 @@ export function buildStoryPerspectives(clusters: readonly ClusteredEvent[], limi
     for (const outlet of firstHeadlinePerOutlet(cluster.allItems).keys()) presentGroups.add(outletGroupFor(outlet));
   }
   return clusters
-    .map((cluster) => storyPerspective(cluster, presentGroups))
-    .filter((story) => story.publisherCount >= MIN_STORY_PUBLISHERS)
-    .sort((a, b) => b.publisherCount - a.publisherCount || b.lastUpdated.getTime() - a.lastUpdated.getTime())
-    .slice(0, limit);
+    .map((cluster) => ({ cluster, story: storyCoverage(cluster, presentGroups) }))
+    .filter(({ story }) => story.publisherCount >= MIN_STORY_PUBLISHERS)
+    .sort((a, b) => b.story.publisherCount - a.story.publisherCount || b.story.lastUpdated.getTime() - a.story.lastUpdated.getTime())
+    .slice(0, limit)
+    .map(({ cluster, story }) => {
+      const main = mainLanguageItems(cluster);
+      return { ...story, divergent: divergentHeadlines(main?.firstPerFamily), sharedWording: sharedWording(main?.items) };
+    });
 }
