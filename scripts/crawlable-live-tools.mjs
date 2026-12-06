@@ -1540,6 +1540,23 @@ function renderCiiAnswer(tool, view) {
   );
 }
 
+// A partial reading has no combined score, so the lede's score (published or
+// an earlier live reading) is kept only as a dated previous reading.
+function renderPreviousCiiAnswer(tool) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  const reading = answer?.querySelector('strong');
+  const asOf = answer?.querySelector('time');
+  if (!reading || !asOf || !countryName) return;
+  answer.replaceChildren(
+    `${countryName}'s previous Country Instability Index reading was `,
+    reading,
+    ', as of ',
+    asOf,
+    '. No current combined score is available.',
+  );
+}
+
 function renderCountryRiskViewModel(tool, view) {
   setText(tool, '[data-live-score]', view.partial ? '—' : view.score);
   setText(tool, '[data-live-band]', view.partial ? 'No current score' : view.band);
@@ -1579,6 +1596,7 @@ function renderCountryRiskViewModel(tool, view) {
   }
   markPublishedLivePulse(tool);
   if (view.partial) {
+    renderPreviousCiiAnswer(tool);
     setToolState(tool, 'partial', 'Partial live reading');
   } else {
     renderCiiAnswer(tool, view);
