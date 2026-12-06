@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 /**
  * ChatAnalystPanel end to end for #11958: the SSE `meta` event carries the
  * matched articles, the answer's [n] markers link to them, and a Sources list
@@ -269,11 +271,18 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     const blobs: Blob[] = [];
     const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { blobs.push(blob as Blob); return 'blob:test'; });
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    onTestFinished(() => { create.mockRestore(); revoke.mockRestore(); });
+    // The link is detached and jsdom cannot download the blob.
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    onTestFinished(() => {
+      create.mockRestore();
+      revoke.mockRestore();
+      download.mockRestore();
+    });
     const panel = mountPanel();
     await panel.send('Question');
     await settle();
     panel.getElement().querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
+    expect(download).toHaveBeenCalledOnce();
     expect(blobs).toHaveLength(1);
     const exported = await blobs[0]!.text();
     expect(exported).toContain('Sources:');

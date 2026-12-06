@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+
+import DOMPurify from 'dompurify';
 import { describe, expect, it } from 'vitest';
 
 import { DEDUCTION_PURIFY_CONFIG } from '../../src/components/DeductionPanel';
@@ -6,13 +9,16 @@ import { DEDUCTION_PURIFY_CONFIG } from '../../src/components/DeductionPanel';
 // headlines. Default DOMPurify keeps <img> and <a href>, which is enough for a
 // prompt-injected headline to plant a tracking pixel or an outbound link in
 // the analysis. The panel's config must reduce the output to text structure.
-//
-// This pins the config object rather than DOMPurify's output: happy-dom's
-// NodeIterator breaks DOMPurify's walk (it keeps <img> and drops the parent),
-// so sanitizer output under this runner proves nothing. DOMPurify's own suite
-// covers ALLOWED_TAGS / ALLOWED_ATTR semantics against a real DOM.
 describe('DEDUCTION_PURIFY_CONFIG', () => {
   const tags = new Set(DEDUCTION_PURIFY_CONFIG.ALLOWED_TAGS);
+
+  it('keeps paragraph and emphasis markup while removing images and links', () => {
+    const result = DOMPurify.sanitize(
+      '<p><strong>Summary</strong> <a href="https://example.com">Source</a><img src="example.png"></p>',
+      DEDUCTION_PURIFY_CONFIG,
+    );
+    expect(result).toBe('<p><strong>Summary</strong> Source</p>');
+  });
 
   it('allows no element that can load a subresource or navigate', () => {
     for (const tag of ['img', 'a', 'picture', 'source', 'video', 'audio', 'iframe', 'object', 'embed',
