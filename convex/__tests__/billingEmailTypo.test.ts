@@ -425,6 +425,28 @@ describe("repairTypoBillingEmail guards", () => {
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("a second Settings save is refused while the first is still in flight", async () => {
+    // Otherwise the second save replaces the first's mark, and if it fails it
+    // clears the mark while the first is still writing to Dodo.
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await t.run((ctx) =>
+      ctx.db.insert("billingEmailUpdateAttempts", {
+        userId: USER_ID,
+        attemptedAt: Date.now() - 60_000,
+        settingsSaveUntil: Date.now() + 60_000,
+      }),
+    );
+
+    await expect(
+      t
+        .withIdentity({ subject: USER_ID, tokenIdentifier: `clerk|${USER_ID}` })
+        .action(api.payments.billing.updateBillingEmail, { email: "finance@acme.io" }),
+    ).rejects.toThrow("BILLING_EMAIL_RATE_LIMITED");
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
   test("a Settings save marks itself in flight and clears the mark when it ends, even on failure", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);

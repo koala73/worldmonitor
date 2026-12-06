@@ -5080,7 +5080,12 @@ export const claimBillingEmailUpdate = internalMutation({
       .query("billingEmailUpdateAttempts")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .first();
-    if (attempt && now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) {
+    // An earlier save still talking to Dodo also refuses: replacing its mark
+    // would let a failing second save clear it while the first still writes.
+    if (
+      attempt &&
+      (now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS || (attempt.settingsSaveUntil ?? 0) > now)
+    ) {
       throw new ConvexError({ kind: "BILLING_EMAIL_RATE_LIMITED" });
     }
     const settingsSaveUntil = now + BILLING_EMAIL_SETTINGS_SAVE_MAX_MS;
