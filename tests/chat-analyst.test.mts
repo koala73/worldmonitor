@@ -2932,6 +2932,9 @@ describe('Issue #11952 — global forecasts and markets follow the question\'s p
       assert.match(forecasts, /Supply chain disruption: Strait of Hormuz/, `${question}\n${forecasts}`);
       assert.match(forecasts, /Oil price impact from Strait of Hormuz disruption/, `${question}\n${forecasts}`);
     }
+    // The seeder's "Israel/Gaza" theater is MENA, so an Iran question keeps it and a Japan one does not.
+    assert.match(buildForecasts(forecastsFixture(), resolveQuestionScope('What is the risk to Iran this week?')), /Military posture escalation: Israel\/Gaza/);
+    assert.doesNotMatch(buildForecasts(forecastsFixture(), resolveQuestionScope('What are the political risks in Japan?')), /Israel\/Gaza/);
     const iranMarkets = buildPredictionMarkets(marketsFixture(), resolveQuestionScope('What is the risk to Iran this week?'));
     assert.match(iranMarkets, /Israel x Iran ceasefire/);
     // Names neither Saudi Arabia nor a Gulf phrase; its seeder region tag is mena.

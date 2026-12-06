@@ -110,8 +110,9 @@ function contextFor(c: EvalCase, arm: Arm): AnalystContext {
 }
 
 interface OpenRouterResponse {
+  error?: { message?: string };
   usage?: { cost?: number };
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ error?: { message?: string }; finish_reason?: string; message?: { content?: string } }>;
 }
 
 let usd = 0;
@@ -130,9 +131,18 @@ async function complete(messages: AnalystLlmMessage[]): Promise<string | null> {
       if (resp.ok) {
         const json = await resp.json() as OpenRouterResponse;
         usd += json.usage?.cost ?? 0;
-        return json.choices?.[0]?.message?.content ?? '';
+        // A 200 can still carry an error or no answer; scoring one would count
+        // it as not mentioning Hormuz. A 600-token cut stays scored: production
+        // streams under the same cap.
+        const choice = json.choices?.[0];
+        const content = choice?.message?.content?.trim() ?? '';
+        const error = json.error?.message ?? choice?.error?.message
+          ?? (choice?.finish_reason === 'error' ? 'finish_reason error' : !content ? 'empty answer' : null);
+        if (!error) return content;
+        if (attempt === 0) process.stderr.write(`OpenRouter: ${error.slice(0, 200)}\n`);
+      } else if (attempt === 0) {
+        process.stderr.write(`HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}\n`);
       }
-      if (attempt === 0) process.stderr.write(`HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}\n`);
     } catch (err) {
       if (attempt === 0) process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     }
