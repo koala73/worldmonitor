@@ -231,6 +231,9 @@ test('natural 168-to-60 expiry cliff preserves publication and reports incomplet
   assert.equal(response.available, true);
   assert.equal(response.stale, false);
   assert.equal(response.fetchedAt, input[`${PREFIX}${retained}`].fetchedAt);
+  assert.equal(response.dataAsOf, input[`${PREFIX}${retained}`].asof);
+  assert.equal(response.ports[0]?.importTankerTonnes, response.ports[0]?.importTankerDwt);
+  assert.equal(response.ports[0]?.exportTankerTonnes, response.ports[0]?.exportTankerDwt);
   // A country that crossed seven days is a coverage gap for health (above),
   // but its last data is still under its key and the canonical list still
   // names it, so the API serves it marked stale instead of a blank panel.
