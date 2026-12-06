@@ -224,8 +224,8 @@ function ciiMovement(row: Record<string, unknown>): string {
   return ` (${word}, ${delta > 0 ? '+' : ''}${Math.round(delta * 10) / 10} vs 24h ago)`;
 }
 
-function ciiLine({ country, score, row }: CiiRow): string {
-  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${ciiMovement(row)}`;
+function ciiLine({ country, score, row }: CiiRow, movement = true): string {
+  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}`;
 }
 
 /**
@@ -233,20 +233,25 @@ function ciiLine({ country, score, row }: CiiRow): string {
  * when they rank lower, and an explicit "no score" line when the index does
  * not score them, so the model is never left to estimate one (#12009).
  */
-export function buildRiskScores(data: unknown, askedIso2: readonly string[] = []): string {
+export function buildRiskScores(
+  data: unknown,
+  askedIso2: readonly string[] = [],
+  /** false keeps the bare `- Country: 66.0` rows a length-capped caller needs. */
+  { movement = true }: { movement?: boolean } = {},
+): string {
   const rows = readCiiRows(data).sort((a, b) => b.score - a.score);
   const top = rows.slice(0, 15);
   const topCodes = new Set(top.map((r) => r.code));
   const asked = [...new Set(askedIso2.map((c) => c.toUpperCase()))].filter((c) => !topCodes.has(c));
   const askedLines = asked.flatMap((code) => {
     const row = rows.find((r) => r.code === code);
-    if (row) return [ciiLine(row)];
+    if (row) return [ciiLine(row, movement)];
     const country = displayNameForIso2(code);
     return country ? [`- ${sanitizeForPromptLine(country)}: no instability score in this data`] : [];
   });
 
   const blocks: string[] = [];
-  if (top.length) blocks.push(`Top Risk Countries:\n${top.map(ciiLine).join('\n')}`);
+  if (top.length) blocks.push(`Top Risk Countries:\n${top.map((r) => ciiLine(r, movement)).join('\n')}`);
   if (askedLines.length) blocks.push(`Countries in the question:\n${askedLines.join('\n')}`);
   return blocks.join('\n\n');
 }
