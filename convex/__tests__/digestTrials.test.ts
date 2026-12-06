@@ -681,6 +681,56 @@ describe("7-day Pro digest trial (#11548)", () => {
     expect(full?.countries).toEqual(["UA", "CN", "PL"]);
   });
 
+  test("startDigestTrial falls back to matching webhook-verified enrollment when JWT omits email_verified, but rejects explicit false or mismatched email", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: VERIFIED_USER.subject,
+        cohort: "treatment",
+        enrolledAt: POST_LAUNCH_NOW - 60_000,
+        emailVerifiedAt: POST_LAUNCH_NOW - 60_000,
+        verifiedEmail: VERIFIED_USER.email,
+      });
+    });
+
+    // Explicit false -> rejected even when enrollment has verifiedEmail
+    await expect(
+      t
+        .withIdentity({
+          subject: VERIFIED_USER.subject,
+          email: VERIFIED_USER.email,
+          emailVerified: false,
+        })
+        .mutation(api.digestTrials.startDigestTrial, { source: "d0" }),
+    ).rejects.toThrow(/EMAIL_NOT_VERIFIED|verified account email/i);
+
+    // Omitted claim with a different email -> rejected
+    await expect(
+      t
+        .withIdentity({
+          subject: VERIFIED_USER.subject,
+          email: "other@example.org",
+        })
+        .mutation(api.digestTrials.startDigestTrial, { source: "d0" }),
+    ).rejects.toThrow(/EMAIL_NOT_VERIFIED|verified account email/i);
+
+    // Omitted claim with the exact same webhook-verified email -> succeeds
+    const started = await t
+      .withIdentity({
+        subject: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+      })
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    expect(started.startedAt).toBe(POST_LAUNCH_NOW);
+  });
+
   test("a fitting followed country is found past the first three follows", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
