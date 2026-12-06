@@ -66,7 +66,7 @@ Works in the Claude desktop app, on claude.ai and in the mobile apps. You add th
     </Frame>
 
     <Accordion title="Add it by hand instead">
-      In Claude, open **Customize → Connectors**, click **+ Add**, then **Add custom connector**. Name it `World Monitor`, paste `https://worldmonitor.app/mcp`, click **Continue**, then **Add**.
+      In Claude, open **Customize → Connectors** (older layout; on Claude's newer layout the sidebar entry **Customize** is named **Plugins** and connectors are listed on that one page), click **+ Add**, then **Add custom connector**. Name it `World Monitor`, paste `https://worldmonitor.app/mcp`, click **Continue**, then **Add**.
 
       <Frame>
         <img src="/images/mcp/claude-add-menu.webp" alt="Claude Customize page, Connectors tab, with the + Add menu open on Add custom connector" />
@@ -105,7 +105,7 @@ Works in the Claude desktop app, on claude.ai and in the mobile apps. You add th
 </Steps>
 
 <Note>
-On Claude Team and Enterprise, an owner first adds the connector under **Organization settings → Connectors**. Members then click **Connect** next to it in **Customize → Connectors**. Claude's Free plan allows one custom connector.
+On Claude Team and Enterprise, an owner first adds the connector under **Organization settings → Connectors**. Members then click **Connect** next to it in **Customize → Connectors**, or under **Plugins** in the sidebar on Claude's newer layout. Claude's Free plan allows one custom connector.
 </Note>
 
 ## ChatGPT
@@ -199,7 +199,7 @@ A call is one request from the assistant to World Monitor. Allowances reset at 0
 ## If something goes wrong
 
 - **The sign-in window never opened.** Remove the connector and add it again, then click **Connect**. Pop-up blockers can stop the window.
-- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. Open **Customize → Connectors → World Monitor** and click **Reconnect**.
+- **Claude says "Connection has expired".** The sign-in lapses after 30 days without use. Open **Customize → Connectors** (the sidebar entry is **Plugins** on Claude's newer layout), select **World Monitor** and click **Reconnect**.
 - **The World Monitor window says sign-in was cancelled after a passkey prompt.** The passkey step was cancelled, timed out, or was closed by a password manager. Click **Sign in** to try again, or use the email code.
 - **The code email didn't arrive.** Check spam or quarantine. Corporate filters sometimes hold it.
 - **The assistant says it needs a subscription.** Your account is on the free plan. Upgrade, then ask again; there's no need to reconnect. The new plan usually applies within a minute, and at most 15 minutes later.
