@@ -3712,7 +3712,7 @@ export class GlobeMap {
     durationMs = SET_CENTER_ROTATION_MS,
   ): void {
     if (!this.globe) return;
-    if (this.zoomCap != null) target = { ...target, altitude: Math.max(target.altitude, mapZoomToGlobeAltitude(this.zoomCap)) };
+    target = { ...target, altitude: Math.max(target.altitude, this.zoomCap == null ? 0 : mapZoomToGlobeAltitude(this.zoomCap)) };
     this.wakeGlobe();
     const controls = this.controls;
     if (controls) {
@@ -3786,6 +3786,7 @@ export class GlobeMap {
     if (!this.globe || !this.controls) return;
     const minAltitude = this.zoomCap === null ? 0.01 : mapZoomToGlobeAltitude(this.zoomCap);
     this.controls.minDistance = 100 * (1 + minAltitude);
+    if (this.viewportTarget) this.viewportTarget.altitude = Math.max(this.viewportTarget.altitude, minAltitude);
     const pov = this.globe.pointOfView();
     if (pov && pov.altitude < minAltitude) this.globe.pointOfView({ ...pov, altitude: minAltitude }, 0);
   }

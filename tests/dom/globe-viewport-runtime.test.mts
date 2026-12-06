@@ -88,6 +88,10 @@ describe('Globe viewport runtime', () => {
     map.fitFocusBounds({ south: 35, north: 36, west: 139, east: 140, lonSpan: 1, latSpan: 1, center: { lat: 35.5, lon: 139.5 } }, 0.35);
     expect(map.viewportTarget.altitude, 'a pass framed closer than the cap settles at the cap').toBe(0.5);
     map.setZoomCap(null);
+    map.setCenter(35.5, 139.8, 7, 1000);
+    map.setZoomCap(7);
+    expect(map.viewportTarget.altitude, 'a move under way when the cap lands settles at the cap').toBe(0.5);
+    map.setZoomCap(null);
     map.setCenter(35.5, 139.8, 7, 0);
     expect(pov().altitude).toBe(0.08);
     expect(controls.minDistance).toBe(101);
