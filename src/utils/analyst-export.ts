@@ -157,10 +157,11 @@ function listBlock(list: Element): string {
  * A row is one line, so a hard break becomes a space. GFM splits a row on
  * every `|` not preceded by a backslash, even one inside a code span, so a
  * cell's code pipes are escaped too; otherwise the code's tail lands in the
- * next cell as live Markdown.
+ * next cell as live Markdown. The splitter reads the whole backslash run, so a
+ * pipe behind an even run (including none) gets one more backslash.
  */
 function tableCell(cell: Element): string {
-  return paragraph(Array.from(cell.childNodes)).replace(/\\?\n/g, ' ').replace(/\\?\|/g, (pipe) => (pipe.length === 2 ? pipe : '\\|'));
+  return paragraph(Array.from(cell.childNodes)).replace(/\\?\n/g, ' ').replace(/(\\*)\|/g, (pipe, slashes: string) => (slashes.length % 2 === 1 ? pipe : `${slashes}\\|`));
 }
 
 function tableBlock(table: Element): string {
