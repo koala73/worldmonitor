@@ -1784,15 +1784,22 @@ variables, and `RAILPACK_NODE_VERSION` references `seed-comtrade-bilateral-hs4`.
 A run sends at most 60 batches of 25 headlines. Each batch tries the paid
 `deepseek/deepseek-v4.1-flash` model first and falls through to the two free
 OpenRouter models only when the one before fails, so a run makes at most 180
-OpenRouter requests during an outage and about 60 otherwise. Each (URL, subject) pair is labelled once, so after the first runs a
-tick only labels new headlines. To publish before the next tick, run the
-deployed image on Railway:
+OpenRouter requests during an outage and about 60 otherwise. A labelled
+(URL, subject) pair is kept until its title or the prompt version changes,
+which queues it for relabelling. Pending pairs are labelled newest first, so
+headlines past the 60-batch cap, or ones a model left out of its answer, stay
+unlabeled until a later tick reaches them. Coverage therefore builds over
+several ticks. To publish before the next tick, run the deployed image on Railway:
 `npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-media-framing --yes`.
-The first publish sets `seed-activated:news:media-framing`, which moves the
-`mediaFraming` health check off the on-demand bridge. Confirm it with
-`EXISTS seed-activated:news:media-framing`, and confirm labels with
-`get_media_perspective`: groups should show non-zero framing counts and a
-filled `method`, `model` and `promptVersion`.
+Each successful publish sets `seed-activated:news:media-framing`, which moves the
+`mediaFraming` health check off the on-demand bridge. A failed marker write
+does not fail the run: it logs `[media-framing] activation marker write failed`,
+and the next successful publish writes the marker again. Confirm the marker with
+`EXISTS seed-activated:news:media-framing`. A `seed_complete` log line with
+state `OK` confirms the publish. Then confirm labels with `get_media_perspective`:
+groups that have labels show a filled `method`, `model` and `promptVersion`.
+Early on, some groups can still be all `unlabeled`, which is expected while
+coverage builds.
 
 The bilateral HS4 cron uses `COMTRADE_API_KEYS` and a 480-request hard budget
 under the provider's 500-call daily quota (corrected in #7990). The authenticated route requests
