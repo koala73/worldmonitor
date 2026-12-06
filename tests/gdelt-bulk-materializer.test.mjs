@@ -8,6 +8,7 @@ import {
   carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_COUNTRY_INDEX_WINDOW_MS,
+  GDELT_TOPIC_GATE,
   gdeltHeadlineDedupeKey,
   MAX_ARTICLES_PER_COUNTRY,
   materializeGdeltBulk,
@@ -1031,6 +1032,42 @@ describe('GDELT topic membership needs a headline that names the topic (#12042)'
       nowMs,
     });
     assert.deepEqual([...topicUrls(result).get('military')], [kept.url]);
+  });
+
+  it('drops a legacy carried row whose only topic word needs a theme the published row no longer has', () => {
+    // Greptile on #12044: a feed published before this gate carries rows that
+    // joined on a body theme alone; "surveillance" needs a spy theme that the
+    // published row cannot show.
+    const dengue = fixture.records.find((row) => row.record.title.includes('Dengue Cases Surge')).record;
+    const espionage = fixture.records.find((row) => row.record.title.includes('Espionage Case')).record;
+    const result = materializeGdeltBulk({
+      batches: batchOf([fixture.records.find((row) => row.record.title.includes('Gift cards')).record]),
+      previous: {
+        intel: {
+          topics: [{ id: 'intelligence', articles: [gdeltArticleForTests(dengue), gdeltArticleForTests(espionage)] }],
+        },
+      },
+      nowMs,
+    });
+    assert.deepEqual([...topicUrls(result).get('intelligence')], [espionage.url]);
+    assert.equal(result.topicGate, GDELT_TOPIC_GATE);
+  });
+
+  it('keeps a carried row the gate already admitted on a corroborated word', () => {
+    const corroborated = {
+      ...gdeltArticleForTests(fixture.records.find((row) => row.record.title.includes('Hamas militant')).record),
+      title: 'Israeli strike hits Gaza City',
+      url: 'https://example.test/strike',
+    };
+    const result = materializeGdeltBulk({
+      batches: batchOf([fixture.records.find((row) => row.record.title.includes('Gift cards')).record]),
+      previous: {
+        intel: { topics: [{ id: 'military', articles: [corroborated] }] },
+        topicGate: GDELT_TOPIC_GATE,
+      },
+      nowMs,
+    });
+    assert.deepEqual([...topicUrls(result).get('military')], [corroborated.url]);
   });
 
   it('ranks outlets the dashboard carries ahead of others in the same 15-minute file', () => {

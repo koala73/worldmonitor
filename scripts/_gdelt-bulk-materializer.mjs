@@ -151,17 +151,21 @@ export function carriedOutletMatcher({ allowedDomains = [], newsCatalog = null }
   };
 }
 
-// The topic's headline sense, without the theme check. A carried-over article
-// keeps only its published fields (no themes), so this re-tests it against the
-// headline lexicon alone: a row that once joined under a body theme is dropped
-// on the next run instead of staying for the rest of its 24 hours.
+// Carried-over articles keep only their published fields, not their themes.
+// The seeder stores this marker in its state key once a run has published
+// through the headline gate. Rows from a marked run passed the full check and
+// keep the headline half of it. Rows from an earlier feed may have joined on a
+// body theme alone, so they need a standalone `headline` word: a `corroborated`
+// word ("surveillance") cannot show the theme it depends on.
+export const GDELT_TOPIC_GATE = 'headline-v1';
+
 function headlineText(title, topic) {
   return String(title || '').replace(topic.idioms, ' ');
 }
 
-export function headlineNamesTopic(title, topic) {
+export function headlineNamesTopic(title, topic, { gated = true } = {}) {
   const text = headlineText(title, topic);
-  return topic.headline.test(text) || topic.corroborated.test(text);
+  return topic.headline.test(text) || (gated && topic.corroborated.test(text));
 }
 
 export function recordJoinsTopic(record, topic) {
@@ -903,7 +907,9 @@ export function materializeGdeltBulk({
     const matchingRecords = matchingRecordsByTopic.get(topic.id);
     const previousTopic = previousTopicMap.get(topic.id);
     const articles = mergeArticles(matchingRecords, previousTopic?.articles, nowMs, MAX_ARTICLES_PER_TOPIC, {
-      keepPrevious: (article) => headlineNamesTopic(article?.title, topic),
+      keepPrevious: (article) => headlineNamesTopic(article?.title, topic, {
+        gated: previous.topicGate === GDELT_TOPIC_GATE,
+      }),
       isCarriedOutlet,
     });
     const current = timelinePointsByTopic.get(topic.id);
@@ -966,6 +972,7 @@ export function materializeGdeltBulk({
   });
   return {
     cursor,
+    topicGate: GDELT_TOPIC_GATE,
     freshTopicCount,
     intel: { topics, fetchedAt: new Date(nowMs).toISOString() },
     timelines,
