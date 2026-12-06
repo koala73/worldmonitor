@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { imfSdmxFetchIndicator } from '../scripts/_seed-utils.mjs';
+import { treasuryContentMeta } from '../scripts/seed-national-debt-treasury.mjs';
 
 // Import only the pure compute function (no Redis, no fetch side-effects)
 import { applyTreasuryAnchor, computeEntries, fetchNationalDebt, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
@@ -202,6 +203,12 @@ describe('US Treasury override', () => {
     assert.deepEqual(updated.entries[1], payload.entries[1]);
     const imfOnly = { ...payload, entries: [{ ...payload.entries[0], source: 'IMF WEO 2026' }] };
     assert.equal(applyTreasuryAnchor(imfOnly, { date: '2026-11-15', debtUsd: 40e12 }, REANCHOR_NOW).entries[0].source, 'IMF WEO 2026 + US Treasury FiscalData');
+  });
+
+  it('ages the re-anchor by its Treasury record date, not by the run time', () => {
+    const recordEnd = Date.UTC(2026, 10, 16);
+    assert.deepEqual(treasuryContentMeta({ _treasury: { date: '2026-11-15', debtUsd: 40e12 } }), { newestItemAt: recordEnd, oldestItemAt: recordEnd });
+    assert.equal(treasuryContentMeta({ _treasury: { date: 'not-a-date' } }), null);
   });
 
   it('refuses to re-anchor without a Treasury record or a published US entry', () => {

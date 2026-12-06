@@ -21,6 +21,17 @@ export async function fetchTreasuryReanchor() {
   return { ...applyTreasuryAnchor(payload, treasury), _treasury: treasury };
 }
 
+// Treasury publishes record D at the end of the next business day, so a long
+// holiday weekend leaves the newest record about 5.5 days old at the 10:00 UTC
+// run. Seven days alarms on a frozen record without paging every holiday.
+export const NATIONAL_DEBT_TREASURY_MAX_CONTENT_AGE_MIN = 7 * 24 * 60;
+const DAY_MS = 86_400_000;
+
+export function treasuryContentMeta(data) {
+  const recordEndTs = Date.parse(data?._treasury?.date) + DAY_MS;
+  return Number.isFinite(recordEndTs) ? { newestItemAt: recordEndTs, oldestItemAt: recordEndTs } : null;
+}
+
 function stripTreasury({ _treasury, ...payload }) {
   return payload;
 }
@@ -30,6 +41,8 @@ if (process.argv[1]?.endsWith('seed-national-debt-treasury.mjs')) {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
     publishTransform: stripTreasury,
+    contentMeta: treasuryContentMeta,
+    maxContentAgeMin: NATIONAL_DEBT_TREASURY_MAX_CONTENT_AGE_MIN,
     extraKeys: [{
       key: NATIONAL_DEBT_TREASURY_KEY,
       ttl: CACHE_TTL,
