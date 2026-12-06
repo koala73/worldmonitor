@@ -108,9 +108,17 @@ function listBlock(list: Element): string {
   }).join('\n');
 }
 
+/**
+ * GFM splits a table row on every `|` not preceded by a backslash, even one
+ * inside a code span, so a cell's code pipes are escaped too; otherwise the
+ * code's tail lands in the next cell as live Markdown.
+ */
+function tableCell(cell: Element): string {
+  return paragraph(Array.from(cell.childNodes)).replace(/\n/g, ' ').replace(/\\?\|/g, (pipe) => (pipe.length === 2 ? pipe : '\\|'));
+}
+
 function tableBlock(table: Element): string {
-  const rows = Array.from(table.querySelectorAll('tr')).map((tr) =>
-    Array.from(tr.children).map((cell) => paragraph(Array.from(cell.childNodes)).replace(/\n/g, ' ')));
+  const rows = Array.from(table.querySelectorAll('tr')).map((tr) => Array.from(tr.children).map(tableCell));
   if (rows.length === 0) return '';
   const width = Math.max(...rows.map((r) => r.length));
   const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
