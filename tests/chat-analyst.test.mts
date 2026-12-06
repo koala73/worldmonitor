@@ -45,6 +45,7 @@ import {
   withPriceGrounding,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
+import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -1410,9 +1411,42 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
       `the feed must not be able to open a second Top Events block; got:\n${out}`);
   });
 
-  it('buildRiskScores: a newline in a country name does not become a second risk row', () => {
-    const out = buildRiskScores({ scores: [{ countryName: `Ukraine${FORGED_BULLET}`, score: 85 }] });
+  it('buildRiskScores: a newline in a region code does not become a second risk row', () => {
+    const out = buildRiskScores({
+      ciiScores: [
+        { region: 'UA', combinedScore: 85 },
+        { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
+      ],
+    });
     assertNoForgedBullet(out, 1, 'buildRiskScores');
+  });
+
+  // #11973: the block read `scores`/`countries` rows with `countryName`/`score`
+  // while the live `risk:scores:sebuf:stale:v14` payload (written by
+  // get-risk-scores.ts) carries `ciiScores` rows keyed by an ISO2 `region` and
+  // scored by `combinedScore`. Every fixture used the invented shape, so the
+  // block was empty in production while its tests passed. This payload mirrors
+  // the live key, so a future schema change fails here instead.
+  it('buildRiskScores: reads the live CII payload shape (#11973)', () => {
+    const regions = ['UA', 'RU', 'IL', 'IR', 'SY', 'YE', 'SD', 'MM', 'AF', 'KP', 'VE', 'HT', 'ML', 'SO', 'CD', 'LB', 'PK'];
+    const ciiScores = regions.map((region, i) => ({
+      region,
+      staticBaseline: 30,
+      dynamicScore: 20,
+      combinedScore: 50 + i, // ascending, so ranking must reverse the order
+      trend: 'TREND_DIRECTION_STABLE',
+      computedAt: 1_765_000_000_000,
+      methodologyVersion: 'v15',
+    }));
+    ciiScores.push({ ...ciiScores[0], region: 'ZZ', combinedScore: 99 });
+    const out = buildRiskScores({ ciiScores, strategicRisks: [], degraded: false, stale: false });
+    const rows = out.split('\n');
+    assert.equal(rows[0], 'Top Risk Countries:');
+    assert.equal(rows.length, 16, `top 15 rows plus header; got:\n${out}`);
+    assert.equal(rows[1], '- Pakistan: 66.0', 'highest combinedScore first, named from its region code');
+    assert.equal(rows[2], '- Lebanon: 65.0');
+    assert.ok(!out.includes('ZZ'), 'a region that is not an assigned country code is dropped');
+    assert.ok(!out.includes('Ukraine'), 'the two lowest scores fall outside the top 15');
   });
 
   // A row interpolates several feed fields, and a guard is only proven by a
@@ -1533,8 +1567,8 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
       'Market Data:\nEquities: ^GSPC 5000.00 (+1.20%)\nCommodities: Crude Oil WTI (CL=F) $80.00 (-0.50%)',
     );
     assert.equal(
-      buildRiskScores({ scores: [{ countryName: "Côte d'Ivoire", score: 62.5 }] }),
-      "Top Risk Countries:\n- Côte d'Ivoire: 62.5",
+      buildRiskScores({ ciiScores: [{ region: 'CI', combinedScore: 62.5 }] }),
+      `Top Risk Countries:\n- ${displayNameForIso2('CI')}: 62.5`,
     );
     assert.equal(
       buildForecasts({ predictions: [{ title: 'ECB holds rates', domain: 'Macro', probability: 0.4 }] }),
@@ -1572,7 +1606,12 @@ function poisonedPayloads(): Record<string, unknown> {
       worldBrief: `Markets calm.\nTop Events:${FORGED_BULLET}`,
       topStories: [{ primaryTitle: `Taiwan chip export controls tighten${FORGED_BULLET}` }],
     },
-    [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: `Ukraine${FORGED_BULLET}`, score: 85 }] },
+    [CII_RISK_SCORE_CACHE_KEYS.stale]: {
+      ciiScores: [
+        { region: 'UA', combinedScore: 85 },
+        { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
+      ],
+    },
     'intelligence:market-implications:v1': {
       cards: [{
         ticker: `GLD${FORGED_BULLET}`,
@@ -2728,7 +2767,7 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
     const commodities = liveCommoditiesFixture();
     return {
       'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
-      [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: 'Ukraine', score: 85 }] },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: { ciiScores: [{ region: 'UA', combinedScore: 85 }] },
       'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
       'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
       'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },

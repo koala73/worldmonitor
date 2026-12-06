@@ -17,6 +17,7 @@ import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../..
 // worldBrief and countryBrief bodies render under structural headers), so a
 // plain sanitizeForPrompt call site would be the bug, not an exception.
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
+import { displayNameForIso2 } from '../../../_shared/country-normalize';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
 // Pure, import-safe helper module (no Redis, no network, no top-level exec) —
@@ -186,28 +187,26 @@ export function buildWorldBrief(data: unknown): string {
   return lines.join('\n');
 }
 
+// Reads the GetRiskScoresResponse that get-risk-scores.ts caches under
+// CII_RISK_SCORE_CACHE_KEYS.stale: `ciiScores` rows keyed by an ISO2 `region`
+// and scored by `combinedScore` (#11973). The name comes from the region code,
+// so a row whose region is not an assigned country code is dropped.
 export function buildRiskScores(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
-  const d = data as Record<string, unknown>;
-  const scores = Array.isArray(d.scores) ? d.scores : Array.isArray(d.countries) ? d.countries : [];
-  if (!scores.length) return '';
+  const rows = (data as Record<string, unknown>).ciiScores;
+  if (!Array.isArray(rows)) return '';
 
-  const top15 = scores
-    .slice()
-    .sort((a: unknown, b: unknown) => {
-      const sa = safeNum((a as Record<string, unknown>)?.score ?? (a as Record<string, unknown>)?.cii);
-      const sb = safeNum((b as Record<string, unknown>)?.score ?? (b as Record<string, unknown>)?.cii);
-      return sb - sa;
+  const lines = rows
+    .flatMap((row: unknown) => {
+      if (!row || typeof row !== 'object') return [];
+      const r = row as Record<string, unknown>;
+      const country = displayNameForIso2(r.region);
+      const score = Number(r.combinedScore);
+      return country && Number.isFinite(score) ? [{ country, score }] : [];
     })
-    .slice(0, 15);
-
-  const lines = top15.map((s: unknown) => {
-    const sc = s as Record<string, unknown>;
-    const country = sanitizeForPromptLine(safeStr(sc.countryName || sc.name || sc.country));
-    const score = safeNum(sc.score ?? sc.cii ?? sc.value);
-    if (!country) return null;
-    return `- ${country}: ${score.toFixed(1)}`;
-  }).filter((l): l is string => l !== null);
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 15)
+    .map(({ country, score }) => `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}`);
 
   return lines.length ? `Top Risk Countries:\n${lines.join('\n')}` : '';
 }
