@@ -1055,9 +1055,12 @@ describe('planned Railway service lifecycle', () => {
       // 7f20f833-57ca-4ffe-abfa-956f7bf788f9 runs `node seed-investigations.mjs`
       // on cron */30 * * * * in shadow mode (`SHADOW_ENABLED=true`).
       'seed-market-quotes',
-      // seed-media-framing (#11384) lands planned until its Railway service
-      // exists with OPENROUTER_API_KEY.
-      'seed-media-framing',
+      // seed-media-framing (#11384) is deliberately ABSENT now: #11534 landed
+      // it planned until the Railway service existed, and service
+      // e4e23fc3-528c-4c6a-b8f1-f9751ea9169b now runs
+      // `node seed-media-framing.mjs` on cron */30 * * * * with
+      // OPENROUTER_API_KEY. Leaving it planned would exempt a live cron from
+      // the watch-path and deploy-drift checks.
       'seed-service-statuses',
       // seed-ukmto-incidents (#9832) is deliberately ABSENT now: service
       // fa702bee-b70c-44de-9aca-9cea889e89fb runs
