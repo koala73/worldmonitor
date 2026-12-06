@@ -75,9 +75,13 @@
         "lon": 19.04
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": null,
+        "operatorStatement": {
+          "text": "Euronews reported on 3 December 2026 that Hungary and Slovakia continue to receive Russian crude through the Druzhba pipeline.",
+          "url": "https://www.euronews.com/2026/12/03/hungary-says-it-is-ready-to-ditch-russian-gas-by-november-2027",
+          "date": "2026-12-03"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [
           {
@@ -87,7 +91,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R0879"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-03T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.82
       }
@@ -309,13 +313,17 @@
         "lon": 35.93
       },
       "evidence": {
-        "physicalState": "offline",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": null,
-        "commercialState": "suspended",
+        "operatorStatement": {
+          "text": "Iraqi News reported on 29 November 2026, citing the Oil Ministry, that the IT1 pumping station in Kirkuk province was inaugurated and flows resumed through the Iraq-Turkey pipeline toward Ceyhan, with an initial export capacity of 300,000 bpd.",
+          "url": "https://www.iraqinews.com/iraq/iraq-restarts-kirkuk-ceyhan-oil-pipeline-ending-12-year-halt/",
+          "date": "2026-11-29"
+        },
+        "commercialState": "under_contract",
         "sanctionRefs": [],
         "note": "Flow halted in Mar 2023 following ICC arbitration ruling; intermittent resumption since.",
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-29T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }

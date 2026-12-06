@@ -69,9 +69,9 @@
         "physicalState": "offline",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "One of two lines damaged in Sep 2022 sabotage; commissioning halted by Germany in Feb 2022.",
-          "url": "https://www.bundesregierung.de/breg-en/news/baerbock-ukraine-russia-nordstream2-2005934",
-          "date": "2022-02-22"
+          "text": "Gasunie Deutschland reported provisional physical flow of 0 kWh/d at the Lubmin II entry point (Nord Stream 2 landfall) for every gas day from 24 November to 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=DE-TSO-0005&pointKey=ITP-00501&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
         },
         "commercialState": "suspended",
         "sanctionRefs": [
@@ -82,7 +82,7 @@
             "url": "https://home.treasury.gov/news/press-releases/jy0602"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.95
       }
@@ -141,8 +141,12 @@
       },
       "evidence": {
         "physicalState": "offline",
-        "physicalStateSource": "press",
-        "operatorStatement": null,
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "GASCADE reported provisional physical flow of 0 kWh/d at the Mallnow (PL to DE) entry point for every gas day from 24 November to 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=DE-TSO-0001&pointKey=ITP-00096&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
+        },
         "commercialState": "expired",
         "sanctionRefs": [
           {
@@ -152,7 +156,7 @@
             "url": "https://www.gov.pl/web/aktywa-panstwowe/"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.9
       }
@@ -182,13 +186,13 @@
         "physicalState": "offline",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "Ukraine transit contract expired 2024-12-31; Naftogaz did not renew.",
-          "url": "https://www.naftogaz.com/en/news",
-          "date": "2025-01-01"
+          "text": "eustream reported provisional physical flow of 0 kWh/d at the Uzhhorod (UA) / Velke Kapusany (SK) entry point for every gas day from 24 November to 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=SK-TSO-0001&pointKey=ITP-00117&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
         },
         "commercialState": "expired",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.92
       }
@@ -644,11 +648,15 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": "Libya supply constrained since 2011 civil conflict; Eni/Mellitah flows reportedly well below 8 Bcm/yr nameplate per Reuters and Eni operator statements (2020-2024).",
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "Snam Rete Gas reported provisional physical flow of 5,513,324 kWh/d at the Gela entry point for gas day 4 December 2026, down from 38,644,472 kWh/d on 29 November.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=IT-TSO-0001&pointKey=ITP-00074&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -676,15 +684,15 @@
       },
       "evidence": {
         "physicalState": "offline",
-        "physicalStateSource": "regulator",
+        "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "Contract not renewed Oct 2021; pipeline closed between Algeria and Morocco amid diplomatic dispute.",
-          "url": "https://www.energy.gov.dz/",
-          "date": "2021-10-31"
+          "text": "Enagas published no Morocco-to-Spain physical flow at Tarifa for gas days 29 November to 4 December 2026; the Spanish section runs in reverse, carrying 30,936,904 kWh/d from Spain to Morocco on gas day 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=ES-TSO-0006&pointKey=ITP-00082&directionKey=exit&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
         },
         "commercialState": "expired",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.9
       }
@@ -2074,12 +2082,16 @@
         "lon": 7.77
       },
       "evidence": {
-        "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": "Direct Nord Stream 1 continuation; flows reduced to zero post-Sep-2022 sabotage per Gasunie Deutschland operator notice + BBC coverage.",
+        "physicalState": "offline",
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "NEL Gastransport reported provisional physical flow of 0 kWh/d at the Greifswald / NEL entry point for every gas day from 24 November to 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=DE-TSO-0017&pointKey=ITP-00247&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -2245,11 +2257,11 @@
       },
       "evidence": {
         "physicalState": "offline",
-        "physicalStateSource": "regulator",
+        "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "Ukraine did not renew the 2019 transit agreement; transit via Sudzha halted 1 Jan 2025. Pipeline physically intact; flow zero.",
-          "url": "https://naftogaz.com/",
-          "date": "2025-01-01"
+          "text": "eustream reported provisional physical flow of 0 kWh/d at the Uzhhorod (UA) / Velke Kapusany (SK) entry point for every gas day from 24 November to 4 December 2026.",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=SK-TSO-0001&pointKey=ITP-00117&directionKey=entry&from=2026-11-24&to=2026-12-05&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-05"
         },
         "commercialState": "expired",
         "sanctionRefs": [
@@ -2260,7 +2272,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-05T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.92
       }

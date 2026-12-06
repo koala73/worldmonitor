@@ -151,6 +151,17 @@ const EUROSTAT_MACRO_KEYS: Readonly<Record<string, readonly [string, string]>> =
   'industrial-production': ['economic:eurostat:industrial-production:v1', 'seed-meta:economic:eurostat-industrial-production'],
 };
 
+const FUEL_PRICE_SCHEMA = {
+  type: ['object', 'null'],
+  properties: {
+    usdPrice: { type: 'number', description: 'US dollars per litre.' },
+    localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
+    grade: { type: 'string' },
+    observedAt: { type: 'string' },
+    wowPct: { type: 'number', description: 'Percent change in usdPrice versus the stored comparison snapshot, which is at least six days old and not necessarily the latest seed.' },
+  },
+};
+
 // IDMC rows per events-view call: 100 full rows stay well inside the output budget.
 const IDU_EVENTS_MAX = 100;
 // get_aviation_status disrupted_only: severities that mean no disruption, lowercased.
@@ -2043,9 +2054,13 @@ export const CACHE_TOOLS: ToolDef[] = [
           event: { type: 'string' }, countryCode: { type: 'string' }, releaseDate: { type: 'string' }, status: { type: 'string' }, source: { type: 'string' },
         } } } },
       },
+      // Per litre: usdPrice in USD, localPrice in `currency` (#11877).
       'fuel-prices': {
         type: ['object', 'null'],
-        properties: { countries: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, price: { type: 'number' }, currency: { type: 'string' } } } } },
+        properties: { countries: { type: 'array', items: { type: 'object', properties: {
+          code: { type: 'string' }, name: { type: 'string' }, currency: { type: 'string', description: 'ISO 4217 code of localPrice.' },
+          gasoline: FUEL_PRICE_SCHEMA, diesel: FUEL_PRICE_SCHEMA,
+        } } } },
       },
       'ecb-fx-rates': { type: ['object', 'null'] },
       // Described rather than left as a bare object, unlike its ecb-fx-rates

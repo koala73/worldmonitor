@@ -89,14 +89,15 @@ The designed audit surface is a public revision log that records every transitio
 
 - `{ assetId, fieldChanged, previousValue, newValue, trigger, sourcesUsed[], classifierVersion }`
 
-No human review queue gates the transition — quality comes from the tiered evidence threshold + an LLM second-pass sanity check + auto-decay of stale evidence. The classifier's version string ships with every public badge so scientific reproducibility is possible.
+No human review queue gates the transition — quality comes from the tiered evidence threshold and the 14-day decay of stale evidence to `DISPUTED`. The classifier's version string ships with every public badge so scientific reproducibility is possible.
 
 **Status (v1 launch):** the revision-log surface is not yet live — see [`/corrections`](/corrections) for the planned shape and current state. The classifier that writes entries ships post-launch. Today, the audit path is the evidence bundle embedded in each RPC response + the methodology on this page.
 
 ## Freshness SLA
 
 - Pipeline registry fields (geometry, operator, capacity): 35 days
-- Pipeline public badge (derived state): 24 hours; auto-decay to `stale` at 48 h and excluded from "active disruptions" counts after 7 days
+- Pipeline public badge (derived state): re-derived on every read. `REDUCED` and `OFFLINE` need evidence dated within the last 14 days; older evidence reads `DISPUTED`. `FLOWING` has no age-based expiry.
+- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. `/api/health` reports `STALE_CONTENT` for `pipelinesGas` or `pipelinesOil` once evidence older than 14 days has demoted a badge: a `REDUCED` row, or an `OFFLINE` row backed by an operator statement, a sanction reference, or an expired or suspended contract. Press-only `OFFLINE` rows read `DISPUTED` at any age, and cancelled or closed lines never decay, so neither affects health.
 
 ## Known limits
 

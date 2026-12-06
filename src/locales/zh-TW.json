@@ -2762,6 +2762,7 @@
       "infoTooltip": "<strong>板塊熱力圖</strong> S&P 500 板塊表現一覽。顏色強度反映每日變化幅度。綠色 = 漲幅，紅色 = 跌幅。"
     },
     "fuelPrices": {
+      "unit": "美元/升",
       "infoTooltip": "<strong>燃油價格</strong>30多個國家的汽油和柴油零售泵價，以美元/升為單位進行比較。價格來自官方政府開放資料計劃，每週更新。最便宜和最昂貴的國家突出顯示。當獲得上週資料時顯示周環比變化。",
       "countries": "個國家",
       "observedStale": "{{date}}，{{days}} 天前",
