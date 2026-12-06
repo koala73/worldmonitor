@@ -117,7 +117,7 @@ describe('ChatAnalystPanel imagery credit (#12020)', () => {
     panel.getElement().querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
     const exported = await blobs[0]!.text();
     expect(exported).toContain('Imagery: Contains modified Copernicus Sentinel data 2026; Orbit elements from CelesTrak;');
-    expect(exported).not.toMatch(/(?<!\\)<img/, 'credit text is escaped, so a viewer shows it as text');
+    expect(exported, 'credit text is escaped, so a viewer shows it as text').not.toMatch(/(?<!\\)<img/);
     panel.destroy();
   });
 
