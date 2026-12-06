@@ -32630,6 +32630,9 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
 .media-perspective-outlets { min-width: 0; overflow-wrap: anywhere; }
 .media-perspective-outlet { flex-shrink: 0; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .media-perspective-missing { color: var(--text-dim); }
+.media-perspective-shared { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
+.media-perspective-shared-item { display: flex; flex-direction: column; gap: 1px; }
+.media-perspective-phrase { color: var(--text); }
 .media-perspective-divergent { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
 .media-perspective-divergent-item { display: flex; flex-direction: column; gap: 1px; }
 .media-perspective-terms { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-muted); }

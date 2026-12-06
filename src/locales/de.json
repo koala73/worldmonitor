@@ -3601,7 +3601,12 @@
       "gateDescription": "Die Länderberichterstattung ist Teil von Pro. Sehen Sie, wie Medien aus jedem Land über jedes Land berichtet haben und woher keine Berichterstattung kam.",
       "noOutletFromRegion": "Kein Medium aus {{region}} hat in diesem Zeitraum über {{country}} berichtet.",
       "intlOrganisations": "Internationale Organisationen",
-      "checkingPlan": "Ihr Tarif wird geprüft…"
+      "checkingPlan": "Ihr Tarif wird geprüft…",
+      "storyMethodSharedWording": "„Gleiche Formulierung“ zeigt fünf oder mehr aufeinanderfolgende Wörter, die Schlagzeilen verschiedener Redaktionen gemeinsam haben. Es ist eine Agenturmeldung, wenn auch Reuters, AP oder AFP die Wörter verwendet haben oder eine Schlagzeile eine dieser Agenturen als Quelle nennt. Eine Übereinstimmung zeigt, dass die Wörter gleich sind, nicht warum.",
+      "sameWording": "Gleiche Formulierung",
+      "sameWordingWire": "Agenturmeldung, Medienorgane: {{count}}",
+      "sameWordingUnrelated": "Unabhängige Medienorgane: {{count}}",
+      "audienceDiaspora": "Diaspora-Publikum"
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."

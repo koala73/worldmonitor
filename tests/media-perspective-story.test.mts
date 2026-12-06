@@ -162,4 +162,75 @@ describe('media perspective story view', () => {
     const [perspective] = buildStoryPerspectives([story]);
     assert.deepEqual(perspective!.covered.find((coverage) => coverage.group.id === 'mainstream')?.outlets, ['BBC World']);
   });
+
+  describe('shared wording', () => {
+    const wordingOf = (items: NewsItem[]) => buildStoryPerspectives([cluster('wording', items)])[0]!.sharedWording;
+
+    it('counts a run a wire also used as wire copy, with the outlets that used it', () => {
+      const wording = wordingOf([
+        item('Reuters', 'Flooding closes ports along the Bangladesh coast as cyclone nears'),
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast, officials say'),
+        item('Al Jazeera', 'Bangladesh braces as storm nears'),
+      ]);
+      assert.deepEqual(wording, [
+        { kind: 'wire', phrase: 'Flooding closes ports along the Bangladesh coast', outlets: ['Reuters', 'BBC World'] },
+      ]);
+    });
+
+    it('counts a run whose headlines credit a wire as wire copy when the wire item is absent', () => {
+      const wording = wordingOf([
+        item('The Hindu', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('Dawn', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Bangladesh braces as storm nears'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['The Hindu', 'Dawn']]]);
+    });
+
+    it('lists a run shared by unrelated newsrooms, none of them a wire, separately', () => {
+      const wording = wordingOf([
+        item('BBC World', 'Opposition leader detained after rally in the capital overnight'),
+        item('CNN World', 'Opposition leader detained after rally in the capital, police say'),
+        item('Reuters', 'Police hold opposition figure following protest'),
+      ]);
+      assert.deepEqual(wording, [
+        { kind: 'unrelated', phrase: 'Opposition leader detained after rally in the capital', outlets: ['BBC World', 'CNN World'] },
+      ]);
+    });
+
+    it('ignores runs shorter than five words or made of filler words', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Ceasefire talks resume in Cairo today'),
+        item('CNN World', 'Ceasefire talks resume in Cairo with hostages on agenda'),
+        item('Reuters', 'Mediators meet again over Gaza truce'),
+      ]).length, 1, 'six shared words count');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Ceasefire talks resume as mediators gather'),
+        item('CNN World', 'Ceasefire talks resume after a pause'),
+        item('Reuters', 'Mediators meet again over Gaza truce'),
+      ]), [], 'three shared words do not');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'What we know so far about it and the blast'),
+        item('CNN World', 'Port blast: what we know so far about it'),
+        item('Reuters', 'Explosion rocks port district'),
+      ]), [], 'a run of filler words does not');
+    });
+
+    it('does not match a newsroom with its own editions', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('BBC Asia', 'Flooding closes ports along the Bangladesh coast'),
+        item('CNN World', 'Bangladesh storm shuts harbours'),
+        item('Al Jazeera', 'Cyclone approaches Bangladesh'),
+      ]), []);
+    });
+
+    it('does not compare headlines across languages', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Earthquake shakes central Japan, no tsunami warning issued'),
+        item('CNN World', 'Strong earthquake jolts Japan'),
+        item('Reuters', 'Japan quake: officials assess damage'),
+        item('Le Monde', 'Earthquake shakes central Japan, no tsunami warning issued', { lang: 'fr' }),
+      ]), []);
+    });
+  });
 });
