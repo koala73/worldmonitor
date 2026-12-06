@@ -150,6 +150,9 @@ export function parseTcbIndex(html) {
   });
 }
 
+// Each workbook carries today's low/high (columns C-D) and the low/high from one week earlier (E-F), each under a
+// dated header. Reading both from one workbook keeps the exact-week baseline even when TCB published the earlier
+// day only as a PDF (30-11 to 04-12-2026).
 export function parseTcb(sheets, onUnknown = () => {}) {
   const rows = sheets?.[0];
   if (!rows?.length) throw new Error('tcb workbook format changed: no worksheet');
@@ -163,6 +166,10 @@ export function parseTcb(sheets, onUnknown = () => {}) {
   }
   const date = memo || dates[0];
   if (!date || dates.some(value => value !== date)) throw new Error('tcb workbook format changed: report date mismatch');
+  // The week-ago columns are optional: without a consistent dated low/high pair, only today's prices are read.
+  const weekDates = headers.map(i => starts(rows[i]?.[4], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[4], 'সর্বনিম্ন') && starts(rows[i + 2]?.[5], 'সর্ব্বোচ্চ') ? cellDate(rows[i + 1]?.[4]) : '');
+  const weekAgo = weekDates[0] && weekDates[0] < date && weekDates.every(value => value === weekDates[0]) ? weekDates[0] : '';
+  const columns = [[date, 2], ...(weekAgo ? [[weekAgo, 4]] : [])];
   const result = [];
   for (let i = headers[0] + 3; i < end; i++) {
     const row = rows[i] ?? [];
@@ -172,12 +179,14 @@ export function parseTcb(sheets, onUnknown = () => {}) {
     const unit = unitOf(row[1]);
     if (item === null) continue;
     if (item === undefined || !unit) { onUnknown(`${text(row[0]).trim()} / ${text(row[1]).trim()}`); continue; }
-    for (const [suffix, value] of [[' (low)', row[2]], [' (high)', row[3]]]) {
-      const price = amount(value);
-      if (price !== null) result.push({ item: item + suffix, market: 'Dhaka', marketType: 'retail', unit, currency: 'BDT', date, price, origin: '' });
+    for (const [day, column] of columns) {
+      for (const [suffix, value] of [[' (low)', row[column]], [' (high)', row[column + 1]]]) {
+        const price = amount(value);
+        if (price !== null) result.push({ item: item + suffix, market: 'Dhaka', marketType: 'retail', unit, currency: 'BDT', date: day, price, origin: '' });
+      }
     }
   }
-  if (result.length < 40) throw new Error('tcb workbook format changed: too few priced items');
+  if (result.filter(row => row.date === date).length < 40) throw new Error('tcb workbook format changed: too few priced items');
   return result;
 }
 
@@ -188,29 +197,13 @@ export async function collect(ctx) {
     ctx.warn(`index unavailable (${error.message}); retrying with trailing slash`);
     index = await ctx.get(`${INDEX}/`);
   }
-  const reports = parseTcbIndex(index).filter(report => report.date <= today).sort((a, b) => b.date.localeCompare(a.date));
-  const latest = reports[0];
+  const latest = parseTcbIndex(index).filter(report => report.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!latest) throw new Error('tcb has no report links');
   if (!latest.url) throw new Error(`tcb latest report ${latest.date} has no supported XLSX attachment; refusing older reports`);
+  const observations = parseTcb(await ctx.readWorkbook(await ctx.get(latest.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
+  if (!observations.some(row => row.date === latest.date)) throw new Error('tcb report date mismatch');
   const priorDate = ctx.dated(new Date(`${latest.date}T00:00:00Z`), -7);
-  if (!reports.some(report => report.date === priorDate) && reports.at(-1).date > priorDate) {
-    try { reports.push(...parseTcbIndex(await ctx.get(`${INDEX}?page=2`))); } catch (error) { ctx.warn(`index page 2 unavailable: ${error.message}`); }
-  }
-  const prior = reports.find(report => report.date === priorDate);
-  const observations = [];
-  const refreshedReports = [];
-  for (const report of [latest, prior].filter(Boolean)) {
-    try {
-      if (!report.url) throw new Error(`tcb report ${report.date} has no supported XLSX attachment`);
-      const rows = parseTcb(await ctx.readWorkbook(await ctx.get(report.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
-      if (rows.some(row => row.date !== report.date)) throw new Error('tcb report date mismatch');
-      observations.push(...rows);
-      refreshedReports.push({ date: report.date });
-    } catch (error) {
-      if (report === latest) throw error;
-      ctx.warn(`prior-week report unavailable: ${error.message}`);
-    }
-  }
-  if (!prior) ctx.warn(`no report dated ${priorDate}`);
-  return { observations, contexts: [], refreshedReports, reportUrl: latest.url };
+  if (!observations.some(row => row.date === priorDate)) ctx.warn(`no week-ago prices dated ${priorDate} in the ${latest.date} report`);
+  // Only the latest date is refreshed: week-ago rows overwrite matching series but keep that day's other stored rows.
+  return { observations, contexts: [], refreshedReports: [{ date: latest.date }], reportUrl: latest.url };
 }
