@@ -631,9 +631,13 @@ const AFTER_CLOSE_TAG = 'after the last US close';
 
 const MARKET_QUESTION_RE = /\b(markets?|stocks?|shares|equit(?:y|ies)|ind(?:ex|ices)|S&P|Dow|Nasdaq|futures|oil|Brent|WTI|crude|gold|silver|copper|commodit(?:y|ies)|yields?|bonds?|dollar|currenc(?:y|ies)|forex|FX|prices?|trad(?:e|es|ed|ing)|rall(?:y|ied)|sell-?off|VIX)\b/i;
 
+// "Why is NVDA down?": a ticker names no market word (CodeRabbit, #12034
+// review). Case sensitive, so the ticker must be written in capitals.
+const TICKER_MOVE_RE = /\b[A-Z]{2,5}\b[^.?!\n]{0,40}?\b(?:down|up|fall(?:s|ing)?|fell|drop(?:s|ped|ping)?|ris(?:e|es|ing)|rose|jump(?:s|ed|ing)?|slid(?:e|es|ing)?|plung(?:e|es|ed|ing)|surg(?:e|es|ed|ing)|mov(?:e|es|ed|ing)|rall(?:y|ies|ied|ying))\b/;
+
 /** Whether a question is about a market move, so its news lines carry the after-close tag. */
 export function isMarketQuestion(text: string): boolean {
-  return MARKET_QUESTION_RE.test(text);
+  return MARKET_QUESTION_RE.test(text) || TICKER_MOVE_RE.test(text);
 }
 
 function afterCloseTag(publishedMs: number | undefined, lastCloseMs: number | null): string {
@@ -641,14 +645,27 @@ function afterCloseTag(publishedMs: number | undefined, lastCloseMs: number | nu
   return publishedMs > lastCloseMs ? AFTER_CLOSE_TAG : '';
 }
 
-/** Friday 17:00 ET to Sunday 17:00 ET, when no futures or FX venue the seed reads is trading. */
-function futuresWeekendLabel(nowMs: number, priceAt: number | null): string | null {
+/** Minutes after midnight ET: Friday's close and Sunday's reopen. */
+interface WeekendWindow { fridayClose: number; sundayOpen: number }
+
+// CME (CL, NG, GC and the other =F quotes) closes Friday 17:00 ET and reopens
+// Sunday 18:00 ET; ICE Brent closes 18:00 ET and reopens 20:00 ET (01:00
+// London); spot FX trades from Sunday 17:00 ET (#12034 review).
+const CME_WEEKEND: WeekendWindow = { fridayClose: 17 * 60, sundayOpen: 18 * 60 };
+const WEEKEND_BY_SYMBOL = new Map<string, WeekendWindow>([['BZ=F', { fridayClose: 18 * 60, sundayOpen: 20 * 60 }]]);
+const FX_WEEKEND: WeekendWindow = { fridayClose: 17 * 60, sundayOpen: 17 * 60 };
+
+/** "Fri 4 Dec close; market closed" while the quote's venue is shut for the weekend. */
+function futuresWeekendLabel(rawSymbol: string, nowMs: number, priceAt: number | null, spotDate: string | null): string | null {
+  const window = WEEKEND_BY_SYMBOL.get(rawSymbol) ?? (rawSymbol.endsWith('=X') ? FX_WEEKEND : CME_WEEKEND);
   const { date, weekday, minutes } = etClock(nowMs);
-  const inWindow = (weekday === 'Fri' && minutes >= 17 * 60) || weekday === 'Sat' || (weekday === 'Sun' && minutes < 17 * 60);
+  const inWindow = (weekday === 'Fri' && minutes >= window.fridayClose)
+    || weekday === 'Sat'
+    || (weekday === 'Sun' && minutes < window.sundayOpen);
   if (!inWindow) return null;
   const friday = shiftIsoDate(date, weekday === 'Fri' ? 0 : weekday === 'Sat' ? -1 : -2);
-  const closeDay = priceAt !== null ? sessionDay(etClock(priceAt).date) : sessionDay(lastUsTradingDateOnOrBefore(friday));
-  return `, ${closeDay} close; market closed`;
+  const closeDate = spotDate ?? (priceAt !== null ? etClock(priceAt).date : lastUsTradingDateOnOrBefore(friday));
+  return `, ${sessionDay(closeDate)} close; market closed`;
 }
 
 function localWeekFor(rawSymbol: string): LocalWeek | undefined {
@@ -666,10 +683,11 @@ function isUsListing(rawSymbol: string): boolean {
 }
 
 /** The session note rendered after a quote's change, or '' when none can be proved. */
-function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | null = null): string {
+function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | null, spotDate: string | null): string {
   if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X')) {
-    const weekend = futuresWeekendLabel(nowMs, priceAt);
+    const weekend = futuresWeekendLabel(rawSymbol, nowMs, priceAt, spotDate);
     if (weekend) return weekend;
+    if (spotDate !== null) return `, daily spot for ${sessionDay(spotDate)}`;
     return priceAt !== null ? `, quoted ${sessionTime(priceAt)}` : '';
   }
   const local = localWeekFor(rawSymbol);
@@ -690,6 +708,11 @@ interface QuoteRow {
   change: number;
   /** Provider observation time, when the seed records one (commodity `priceAt`). */
   priceAt: number | null;
+  /**
+   * A daily spot observation's date (`priceBasis: 'spot'`). Alpha Vantage
+   * stores the date as UTC midnight, which in New York is the evening before.
+   */
+  spotDate: string | null;
   /** Symbol, label and aliases: what a question may call this instrument. */
   searchText: string;
 }
@@ -713,8 +736,10 @@ function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null)
     const payloadName = sanitizeForPromptLine(safeStr(quote.name));
     const label = configured ? sanitizeForPromptLine(configured) : (payloadName && payloadName !== symbol ? payloadName : '');
     const aliases = (INSTRUMENT_ALIASES.get(rawSymbol) ?? []).join(' ');
-    const priceAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
-    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, searchText: `${symbol} ${label} ${aliases}` });
+    const observedAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
+    const spotDate = observedAt !== null && quote.priceBasis === 'spot' ? new Date(observedAt).toISOString().slice(0, 10) : null;
+    const priceAt = spotDate === null ? observedAt : null;
+    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, spotDate, searchText: `${symbol} ${label} ${aliases}` });
   }
   return rows;
 }
@@ -730,7 +755,7 @@ function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number
 
 function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
   const name = row.label ? `${row.label} (${row.symbol})` : row.symbol;
-  const session = nowMs === undefined ? '' : quoteSessionLabel(row.rawSymbol, nowMs, row.priceAt);
+  const session = nowMs === undefined ? '' : quoteSessionLabel(row.rawSymbol, nowMs, row.priceAt, row.spotDate);
   return `${name} ${row.sign}${row.price.toFixed(2)} (${formatChange(row.change)}${session})`;
 }
 
@@ -1950,7 +1975,10 @@ export async function assembleAnalystContext(
   // One instant for the prompt's "as of", the quotes' session labels and the
   // news lines' ages and after-close tags.
   const nowMs = Date.now();
-  const lastCloseMs = userQuery && isMarketQuestion(userQuery) ? lastUsCloseMs(nowMs) : null;
+  // The current turn decides: after "Why is Brent down?", "Give me Japan's
+  // risk picture" is not a market question (#12034 review).
+  const turn = currentTurn ?? userQuery;
+  const lastCloseMs = turn && isMarketQuestion(turn) ? lastUsCloseMs(nowMs) : null;
   const [
     insightsResult,
     riskResult,

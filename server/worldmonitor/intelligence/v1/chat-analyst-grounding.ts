@@ -133,7 +133,8 @@ export function findUnsupportedPrices(answer: string, groundText: string): strin
 // The value matches, and pairing a table cell with an event title is beyond
 // what text matching can do reliably.
 
-interface ScoreRow { name: string; numbers: number[]; unscored: boolean }
+/** A listed country: its instability score, or null when it is marked "not scored". */
+interface ScoreRow { name: string; score: number | null }
 
 interface GroundFacts {
   /** ISO2 → the Top Risk Countries / Countries in the question row. */
@@ -142,9 +143,8 @@ interface GroundFacts {
   probabilities: number[];
 }
 
-const NUMBER_RE = /\d+(?:\.\d+)?/g;
 const PERCENT_RE = /(\d{1,3}(?:\.\d+)?)\s?%/g;
-const SCORE_ROW_RE = /^- (.+?): (not scored|\d+(?:\.\d+)?)(.*)$/;
+const SCORE_ROW_RE = /^- (.+?): (not scored|\d+(?:\.\d+)?)\b/;
 
 function singleCountry(text: string): string | null {
   const { countries } = resolveGeoScope(text);
@@ -168,9 +168,9 @@ function readGroundFacts(groundText: string): GroundFacts {
     if (!row) continue;
     const code = singleCountry(row[1]!);
     if (!code) continue;
-    const unscored = row[2] === 'not scored';
-    const numbers = unscored ? [] : [...`${row[2]}${row[3]}`.matchAll(NUMBER_RE)].map((m) => Number(m[0]));
-    scores.set(code, { name: row[1]!, numbers, unscored });
+    // Only the listed score: a driver ("security 15"), a movement ("-2") or
+    // "24h" on the same row is not the country's score (#12034 review).
+    scores.set(code, { name: row[1]!, score: row[2] === 'not scored' ? null : Number(row[2]) });
   }
   return { scores, probabilities };
 }
@@ -196,10 +196,14 @@ function sentencesOf(text: string): string[] {
 // filler and capitalised words (a country name) may stand, so "score drivers:
 // unrest 49" and "score rose 2.3 points" are not read as a score. Case
 // sensitive on purpose: with the i flag, [A-Z] would admit any word.
+// Each filler step takes one separator or one whole word, at most 40 steps:
+// a "+" run inside the repeated group let 25 spaces before a non-match take
+// 142ms, doubling per space (Strix, #12034 review).
 const SCORE_CLAIM_RE = new RegExp(
   String.raw`\b(?:[Ii]nstability|[Rr]isk|CII|[Rr]isk [Cc]ountries["”]?)\s+(?:[Ii]ndex\s+)?[Ss]cor(?:e|es|ed)\b`
-  + String.raw`((?:[\s:(=,—–"'“”-]+|(?:of|is|at|was|now|currently|stands|standing|sits|sitting|reads|reading|a|an|the|for|its|their|to|has|had|with|around|about|near|nearly|roughly|approximately|just|only)\b|[A-Z][\w'’.]*)*?)`
-  + String.raw`(\d{1,3}(?:\.\d+)?)(?![\d.]*\d|\s*%|\s*-?\s*(?:points?|pts)\b|[a-z])`,
+  + String.raw`((?:[\s:(=,—–"'“”-]|(?:of|is|at|was|now|currently|stands|standing|sits|sitting|reads|reading|a|an|the|for|its|their|to|has|had|with|around|about|near|nearly|roughly|approximately|just|only)\b|[A-Z][\w'’.]*(?![\w'’.])){0,40}?)`
+  // A signed figure is the score's movement: "instability score (-8)".
+  + String.raw`(?<![-+−])(\d{1,3}(?:\.\d+)?)(?![\d.]*\d|\s*%|\s*-?\s*(?:points?|pts)\b|[a-z])`,
   'g',
 );
 
@@ -217,7 +221,7 @@ function scoreClaimCountry(sentence: string, figureAt: number, figureEnd: number
 
 function checkScore(code: string, written: string, facts: GroundFacts): string | null {
   const row = facts.scores.get(code);
-  if (row && !row.unscored && row.numbers.some((n) => roundsTo(written, n))) return null;
+  if (row && row.score !== null && roundsTo(written, row.score)) return null;
   return `${row?.name ?? displayNameForIso2(code) ?? code} score ${written}`;
 }
 
@@ -259,9 +263,12 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
   }
   for (const table of tables) {
     const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver/i.test(h));
-    if (col <= 0) continue;
+    if (col < 0) continue;
     for (const row of table.rows) {
-      const code = singleCountry(row[0] ?? '');
+      // The country is the first other cell that names exactly one, wherever
+      // the columns stand ("Instability Score | Country").
+      let code: string | null = null;
+      for (let i = 0; i < row.length && !code; i += 1) if (i !== col) code = singleCountry(row[i] ?? '');
       const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)(?!\s*%)/.exec(row[col] ?? '')?.[1];
       const miss = code && written ? checkScore(code, written, facts) : null;
       if (miss && !out.includes(miss)) out.push(miss);
@@ -275,13 +282,16 @@ const PROBABILITY_WORD = '(?:probability|probabilities|chance|chances|odds|likel
 // 85%", "the forecast … stands at 60%", "priced at 85%". The figure must be
 // tied to the probability word, so "Brent fell 1.4% as ceasefire odds rose"
 // and "a 60% probability of a 10-15% spike" check only the 60.
+// A forecast of growth, inflation or a rate is a magnitude, not a
+// probability: see ECONOMIC_FORECAST_RE.
+const FORECAST_CLAIM_RE = /\bforecasts?\b[^.%\d\n]{0,90}?\b(?:at|of|is|to|:)\s+(\d{1,3}(?:\.\d+)?)\s?%/gi;
 const PROBABILITY_CLAIM_RES: readonly RegExp[] = [
   new RegExp(String.raw`(?<![\d.-])(\d{1,3}(?:\.\d+)?)\s?%\s+(?:(?:implied|forecast|market[- ]implied|estimated)\s+)?${PROBABILITY_WORD}\b`, 'gi'),
   new RegExp(String.raw`\b${PROBABILITY_WORD}\s+(?:(?:of|at|is|to|near|around|now|stands\s+at|sits\s+at)\s+|:\s*|[—–-]\s*)(\d{1,3}(?:\.\d+)?)\s?%`, 'gi'),
   // "the probability of a Hormuz closure is 45%": a copula, not "to" or "of",
   // so "a 70% chance of a cut to 3.5%" does not read the rate as a probability.
   new RegExp(String.raw`\b${PROBABILITY_WORD}\b[^.%\d\n]{0,80}?\b(?:is|was|stands\s+at|sits\s+at|now\s+at)\s+(?:about\s+|around\s+|roughly\s+|near\s+)?(\d{1,3}(?:\.\d+)?)\s?%`, 'gi'),
-  /\bforecasts?\b[^.%\d\n]{0,90}?\b(?:at|of|is|to|:)\s+(\d{1,3}(?:\.\d+)?)\s?%/gi,
+  FORECAST_CLAIM_RE,
   /\bpriced\s+(?:at|in)\s+(?:an?\s+)?(\d{1,3}(?:\.\d+)?)\s?%/gi,
 ];
 
@@ -289,16 +299,40 @@ const PROBABILITY_CLAIM_RES: readonly RegExp[] = [
 // state; a figure so labelled is the analyst's own and is not checked.
 const OWN_ESTIMATE_RE = /\b(?:analyst|my|our)\s+(?:estimate|judge?ment|assessment)\b|\b(?:I|we)\s+estimate\b/i;
 
-function findUnsupportedProbabilitiesIn(prose: string, facts: GroundFacts): string[] {
+// "The GDP growth forecast is 2%", "the IMF forecast is 3% growth": the
+// forecast pattern read these as probabilities (#12034 review).
+const ECONOMIC_FORECAST_RE = /\b(?:growth|GDP|inflation|CPI|PPI|unemployment|jobless|interest|rates?|yields?|deficit|surplus|output|earnings|revenue|EPS|margins?|demand|production|exports?|imports?|sales)\b/i;
+
+const PROBABILITY_HEADER_RE = /probab|chance|odds|likelihood/i;
+
+function checkProbability(written: string, facts: GroundFacts, out: string[]): void {
+  if (facts.probabilities.some((p) => roundsTo(written, p))) return;
+  const miss = `${written}% probability`;
+  if (!out.includes(miss)) out.push(miss);
+}
+
+function findUnsupportedProbabilitiesIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
-  for (const sentence of sentencesOf(prose)) {
-    if (OWN_ESTIMATE_RE.test(sentence)) continue;
+  const texts = [
+    ...sentencesOf(prose),
+    // A cell is checked like prose for probability wording ("45% chance").
+    ...tables.flatMap((t) => t.rows.flatMap((row) => row)),
+  ];
+  for (const text of texts) {
+    if (OWN_ESTIMATE_RE.test(text)) continue;
     for (const re of PROBABILITY_CLAIM_RES) {
-      for (const m of sentence.matchAll(re)) {
-        const written = m[1]!;
-        if (facts.probabilities.some((p) => roundsTo(written, p))) continue;
-        const miss = `${written}% probability`;
-        if (!out.includes(miss)) out.push(miss);
+      if (re === FORECAST_CLAIM_RE && ECONOMIC_FORECAST_RE.test(text)) continue;
+      for (const m of text.matchAll(re)) checkProbability(m[1]!, facts, out);
+    }
+  }
+  // A bare percentage in a Probability / Chance / Odds column is one too.
+  for (const table of tables) {
+    const cols = table.header.flatMap((h, i) => (PROBABILITY_HEADER_RE.test(h) ? [i] : []));
+    for (const row of table.rows) {
+      if (row.some((cell) => OWN_ESTIMATE_RE.test(cell))) continue;
+      for (const col of cols) {
+        const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)\s?%$/.exec((row[col] ?? '').trim())?.[1];
+        if (written) checkProbability(written, facts, out);
       }
     }
   }
@@ -324,7 +358,7 @@ export function findUnsupportedFigures(answer: string, groundText: string): Unsu
   return {
     prices,
     scores: findUnsupportedScoresIn(prose, tables, facts),
-    probabilities: findUnsupportedProbabilitiesIn(prose, facts),
+    probabilities: findUnsupportedProbabilitiesIn(prose, tables, facts),
   };
 }
 

@@ -3665,3 +3665,117 @@ describe('chat-analyst-grounding — one caveat for every kind of figure (#12023
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// #12034 review round: Greptile, CodeRabbit and Strix findings on the session
+// labels and the score and probability checks.
+// ---------------------------------------------------------------------------
+
+describe('chat-analyst-grounding — #12034 review round', () => {
+  it('a score is held to the listed score alone, not to a driver, a movement or "24h"', () => {
+    for (const written of ['15', '2', '24', '3']) {
+      assert.deepEqual(
+        findUnsupportedFigures(`Japan has a risk score of ${written}.`, SCORE_GROUND).scores,
+        [`Japan score ${written}`],
+        written,
+      );
+    }
+    assert.deepEqual(findUnsupportedFigures('Japan has a risk score of 23.', SCORE_GROUND).scores, []);
+    // Live answers, 2026-12-06: the movement in brackets is not a score.
+    assert.deepEqual(findUnsupportedFigures("The sharp drop in Saudi Arabia's instability score (-8) may indicate de-escalation.", SCORE_GROUND).scores, []);
+    assert.deepEqual(findUnsupportedFigures("Monitor Iran's falling instability score (+1) against conflict activity.", SCORE_GROUND).scores, []);
+  });
+
+  it('a score table is read by its country column wherever it stands', () => {
+    const answer = '| Instability Score | Country |\n|---|---|\n| 60.0 | Japan |\n| 73.0 | Iran |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).scores, ['Japan score 60.0']);
+  });
+
+  it('a probability in a table is checked, by its column or its wording', () => {
+    const byColumn = '| Event | Probability |\n|---|---|\n| Hormuz disruption | 70% |\n| Israel conflict | 93% |';
+    assert.deepEqual(findUnsupportedFigures(byColumn, SCORE_GROUND).probabilities, ['70% probability']);
+    const byWording = '| Event | Outlook |\n|---|---|\n| Hormuz | 45% chance of closure |';
+    assert.deepEqual(findUnsupportedFigures(byWording, SCORE_GROUND).probabilities, ['45% probability']);
+    const estimate = '| Event | Probability |\n|---|---|\n| Hormuz closure | 20% (analyst estimate) |';
+    assert.deepEqual(findUnsupportedFigures(estimate, SCORE_GROUND).probabilities, []);
+    const notProbability = '| Country | Inflation |\n|---|---|\n| Japan | 3% |';
+    assert.deepEqual(findUnsupportedFigures(notProbability, SCORE_GROUND).probabilities, []);
+  });
+
+  it('an economic forecast is not a probability', () => {
+    for (const answer of ['The GDP growth forecast is 2%.', 'The IMF forecast is 3% growth.', 'The inflation forecast stands at 4%.']) {
+      assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, [], answer);
+    }
+    assert.deepEqual(
+      findUnsupportedFigures('The forecast for a Hormuz closure stands at 45%.', SCORE_GROUND).probabilities,
+      ['45% probability'],
+    );
+  });
+
+  it('a long padding run after a score phrase finishes in linear time', () => {
+    // Before the fix 25 spaces took 142ms and each extra space doubled it; 28
+    // spaces fail this bound before the long runs below could hang the suite.
+    // The trailing "x 5%" makes the match fail late, which is what backtracks.
+    const timed = (pad: string) => {
+      const started = performance.now();
+      findUnsupportedFigures(`Japan risk score${pad}x 5%.`, SCORE_GROUND);
+      return performance.now() - started;
+    };
+    assert.ok(timed(' '.repeat(28)) < 100, '28 spaces');
+    for (const pad of [' '.repeat(50_000), 'A'.repeat(50_000), '- '.repeat(25_000), 'Ab '.repeat(15_000), ' :-'.repeat(15_000)]) {
+      const ms = timed(pad);
+      assert.ok(ms < 500, `took ${ms.toFixed(0)}ms on a ${pad.length}-char run`);
+    }
+  });
+});
+
+describe('quote sessions — #12034 review round', () => {
+  it('Brent trades an hour past the CME close on Friday and reopens at 20:00 ET on Sunday', () => {
+    const fridayEvening = marketAt('2026-12-04T22:30:00Z'); // 17:30 ET
+    assert.match(fridayEvening, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%, Fri 4 Dec close; market closed\)/, fridayEvening);
+    assert.match(fridayEvening, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, quoted Fri 4 Dec 21:59 UTC\)/, fridayEvening);
+    const sundayEvening = marketAt('2026-12-06T22:30:00Z'); // 17:30 ET
+    assert.match(sundayEvening, /EUR\/USD \(EURUSD=X\) 1\.11 \(-0\.05%\)/, 'FX reopens at 17:00 ET Sunday');
+    assert.match(sundayEvening, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%, Fri 4 Dec close; market closed\)/, 'CME reopens at 18:00 ET Sunday');
+    const sundayNight = marketAt('2026-12-07T00:30:00Z'); // 19:30 ET
+    assert.match(sundayNight, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%\)/, sundayNight);
+    assert.match(sundayNight, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, Fri 4 Dec close; market closed\)/, sundayNight);
+  });
+
+  it('a daily spot observation keeps its own date, not the evening before in New York', () => {
+    const spot = { quotes: [{ symbol: 'BZ=F', name: 'Brent Crude', display: 'BRENT', price: 91.1, change: -1.2, priceSource: 'Alpha Vantage', priceBasis: 'spot', priceAt: Date.parse('2026-12-04') }] };
+    const weekend = buildMarketData(null, spot, ['brent'], Date.parse('2026-12-06T16:45:00Z'));
+    assert.match(weekend, /Brent Crude \(BZ=F\) \$91\.10 \(-1\.20%, Fri 4 Dec close; market closed\)/, weekend);
+    const weekday = buildMarketData(null, spot, ['brent'], Date.parse('2026-12-08T15:00:00Z'));
+    assert.match(weekday, /Brent Crude \(BZ=F\) \$91\.10 \(-1\.20%, daily spot for Fri 4 Dec\)/, weekday);
+  });
+
+  it('a ticker question gets the after-close tag; the current turn, not the prior one, decides', () => {
+    assert.ok(isMarketQuestion('Why is NVDA down?'));
+    assert.ok(!isMarketQuestion('Give me Japan\'s risk picture.'));
+  });
+
+  it('a follow-up that leaves markets drops the tag', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-06T19:21:00Z') });
+    const harness = withStubbedRedis({
+      'news:insights:v1': { topStories: [{ primaryTitle: 'Saturday strike on Gaza', pubDate: Date.parse('2026-12-05T10:00:00Z') }] },
+    });
+    try {
+      const prior = 'Why is Brent down?';
+      const japan = 'Give me Japan\'s risk picture.';
+      const followUp = await assembleAnalystContext(undefined, 'all', `${prior}\n${japan}`, japan);
+      assert.match(followUp.worldBrief, /Saturday strike on Gaza \(33h ago\)$/m, followUp.worldBrief);
+      const market = await assembleAnalystContext(undefined, 'all', prior, prior);
+      assert.match(market.worldBrief, /Saturday strike on Gaza \(33h ago, after the last US close\)/, market.worldBrief);
+    } finally {
+      harness.restore();
+      mock.timers.reset();
+    }
+  });
+
+  it('the prompt treats a close dated today as today\'s finished session, and a user\'s own probability as theirs', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(prompt, /A close dated today is today's finished session/);
+    assert.match(prompt, /A probability the question states is the user's premise: attribute it to them/);
+  });
+});
