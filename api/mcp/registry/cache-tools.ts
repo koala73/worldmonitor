@@ -155,10 +155,10 @@ const FUEL_PRICE_SCHEMA = {
   type: ['object', 'null'],
   properties: {
     usdPrice: { type: 'number', description: 'US dollars per litre.' },
-    localPrice: { type: 'number', description: 'Local currency per litre.' },
+    localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
     grade: { type: 'string' },
     observedAt: { type: 'string' },
-    wowPct: { type: 'number', description: 'Week-over-week change in usdPrice, percent.' },
+    wowPct: { type: 'number', description: 'Percent change in usdPrice since the previous seeded snapshot, which is at least six days old.' },
   },
 };
 

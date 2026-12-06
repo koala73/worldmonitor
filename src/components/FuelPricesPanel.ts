@@ -103,7 +103,8 @@ export class FuelPricesPanel extends Panel {
 
     const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString() : '';
     const countLabel = data.countryCount ? ` (${data.countryCount} ${t('components.fuelPrices.countries')})` : '';
-    const unit = `<span class="gb-unit">${escapeHtml(t('components.fuelPrices.unit'))}</span>`;
+    // English first paint has only en.shell.json, so English needs defaultValue.
+    const unit = `<span class="gb-unit">${escapeHtml(t('components.fuelPrices.unit', { defaultValue: 'US$/L' }))}</span>`;
 
     const html = `
       <div class="gb-wrapper">
