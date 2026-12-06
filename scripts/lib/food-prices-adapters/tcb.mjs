@@ -150,9 +150,13 @@ export function parseTcbIndex(html) {
   });
 }
 
-// Each workbook carries today's low/high (columns C-D) and the low/high from one week earlier (E-F), each under a
-// dated header. Reading both from one workbook keeps the exact-week baseline even when TCB published the earlier
-// day only as a PDF (30-11 to 04-12-2026).
+const TODAY_COLUMN = 2;
+const WEEK_AGO_COLUMN = 4;
+const weekAgoDate = (rows, headers, date) => {
+  const dates = headers.map(i => starts(rows[i]?.[WEEK_AGO_COLUMN], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN], 'সর্বনিম্ন') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN + 1], 'সর্ব্বোচ্চ') ? cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) : '');
+  return dates[0] && dates[0] < date && dates.every(value => value === dates[0]) ? dates[0] : '';
+};
+
 export function parseTcb(sheets, onUnknown = () => {}) {
   const rows = sheets?.[0];
   if (!rows?.length) throw new Error('tcb workbook format changed: no worksheet');
@@ -166,10 +170,8 @@ export function parseTcb(sheets, onUnknown = () => {}) {
   }
   const date = memo || dates[0];
   if (!date || dates.some(value => value !== date)) throw new Error('tcb workbook format changed: report date mismatch');
-  // The week-ago columns are optional: without a consistent dated low/high pair, only today's prices are read.
-  const weekDates = headers.map(i => starts(rows[i]?.[4], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[4], 'সর্বনিম্ন') && starts(rows[i + 2]?.[5], 'সর্ব্বোচ্চ') ? cellDate(rows[i + 1]?.[4]) : '');
-  const weekAgo = weekDates[0] && weekDates[0] < date && weekDates.every(value => value === weekDates[0]) ? weekDates[0] : '';
-  const columns = [[date, 2], ...(weekAgo ? [[weekAgo, 4]] : [])];
+  const weekAgo = weekAgoDate(rows, headers, date);
+  const columns = [[date, TODAY_COLUMN], ...(weekAgo ? [[weekAgo, WEEK_AGO_COLUMN]] : [])];
   const result = [];
   for (let i = headers[0] + 3; i < end; i++) {
     const row = rows[i] ?? [];
@@ -204,6 +206,5 @@ export async function collect(ctx) {
   if (!observations.some(row => row.date === latest.date)) throw new Error('tcb report date mismatch');
   const priorDate = ctx.dated(new Date(`${latest.date}T00:00:00Z`), -7);
   if (!observations.some(row => row.date === priorDate)) ctx.warn(`no week-ago prices dated ${priorDate} in the ${latest.date} report`);
-  // Only the latest date is refreshed: week-ago rows overwrite matching series but keep that day's other stored rows.
   return { observations, contexts: [], refreshedReports: [{ date: latest.date }], reportUrl: latest.url };
 }
