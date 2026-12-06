@@ -24,6 +24,7 @@ import { logCacheReadError, readCachedEnvelopeJson } from '../../../_shared/redi
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import { displayNameForIso2 } from '../../../_shared/country-normalize';
+import { unM49RegionCountries } from '../../../_shared/un-m49-regions';
 import ISO2_TO_ISO3 from '../../../../shared/iso2-to-iso3.js';
 import { DASHBOARD_LAYER_LABELS, DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
 import { getEntityIndex } from '../../../../shared/entity-extraction-core.js';
@@ -704,6 +705,42 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
 
 // ── Focal points and converging signals ──────────────────────────────────────
 
+const m49 = (id: string): string[] => unM49RegionCountries(id) ?? [];
+const EASTERN_EUROPE = [...m49('eastern-europe'), 'EE', 'LT', 'LV'];
+
+/**
+ * Member countries of the sub-region theaters `seed-cross-source-signals.mjs`
+ * files signals under. The place parser reads these names as their parent
+ * ("Eastern Europe" as all of Europe, "North Africa" as all of Africa) or not
+ * at all ("Levant"), so they are listed. The seeder files the Baltic under
+ * Eastern Europe, every other European country under Western Europe, and
+ * Sudan under Sub-Saharan Africa.
+ */
+const THEATER_MEMBERS: Record<string, readonly string[]> = {
+  'eastern europe': EASTERN_EUROPE,
+  'western europe': m49('europe').filter((code) => !EASTERN_EUROPE.includes(code)),
+  'north africa': m49('northern-africa').filter((code) => code !== 'SD'),
+  'southeast asia': m49('south-eastern-asia'),
+  'north america': ['CA', 'MX', 'US'],
+  levant: ['IL', 'JO', 'LB', 'PS', 'SY'],
+  'persian gulf': ['AE', 'BH', 'IQ', 'IR', 'KW', 'OM', 'QA', 'SA'],
+  'red sea': ['DJ', 'EG', 'ER', 'SA', 'SD', 'SO', 'YE'],
+};
+
+/**
+ * ISO2 codes a signal's theater covers. Outside the listed sub-regions a
+ * theater is a region name or free text from the source ("Middle East",
+ * "Mexico", an earthquake's place line): a country it names counts, a region
+ * counts only when the whole name is that region.
+ */
+function theaterCodes(theater: string): Set<string> {
+  const listed = THEATER_MEMBERS[theater.toLowerCase()];
+  if (listed) return new Set(listed);
+  const scope = resolveGeoScope(theater);
+  const wholeName = scope.residualQuery.trim() === '';
+  return scopeCodes({ ...scope, regions: wholeName ? scope.regions : [] });
+}
+
 /** `insights` is the news story ranking; `signals` the cross-source escalation signals. Either may be missing. */
 export function buildFocalPoints(insights: unknown, signals: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(insights) && !isRow(signals)) return null;
@@ -736,9 +773,7 @@ export function buildFocalPoints(insights: unknown, signals: unknown, input: Dat
       + `${p.signalCount ? `; ${plural(p.signalCount, 'map signal')}${signalText ? ` (${signalText})` : ''}` : '; no map signal'}`
       + `${headline ? `; lead story: ${headline}` : ''}`);
   }
-  // A signal's theater is a region or country name ("Eastern Europe", "Mexico"):
-  // it concerns the question when it covers one of the places asked about.
-  const covers = (theater: unknown) => !codes || [...scopeCodes(resolveGeoScope(clean(theater, 40)))].some((code) => codes.has(code));
+  const covers = (theater: unknown) => !codes || [...theaterCodes(clean(theater, 40))].some((code) => codes.has(code));
   const composites = rows(isRow(signals) ? signals.signals : null)
     .filter((s) => s.type === 'CROSS_SOURCE_SIGNAL_TYPE_COMPOSITE_ESCALATION' && covers(s.theater))
     .sort((a, b) => (num(b.severityScore) ?? 0) - (num(a.severityScore) ?? 0));

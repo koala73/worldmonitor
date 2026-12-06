@@ -477,6 +477,40 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(build('Focal points in Israel'), /- Israel \(country\)[^\n]*\n- Iran \(country\)/);
     assert.match(build('Focal points in Japan'), /No focal point concerns Japan right now\./);
   });
+
+  it('focal points: a co-firing region reaches a country question only when the country is in that region', () => {
+    const composite = (theater: string) => ({ type: 'CROSS_SOURCE_SIGNAL_TYPE_COMPOSITE_ESCALATION', theater, severity: 'CROSS_SOURCE_SIGNAL_SEVERITY_HIGH', severityScore: 9, signalCount: 3, contributingTypes: ['gps jamming'] });
+    const lists = (theater: string, question: string) => buildFocalPoints(null, { evaluatedAt: snapshot.capturedAt, signals: [composite(theater)] }, input(question))!
+      .includes(`- ${theater}: high, 3 signals`);
+    // The fixture's own Eastern Europe row: the place parser reads the name as all of Europe.
+    const build = (question: string) => buildFocalPoints(snapshot.keys['news:insights:v1'], snapshot.keys['intelligence:cross-source-signals:v1'], input(question))!;
+    assert.doesNotMatch(build('Focal points in France'), /Eastern Europe/);
+    assert.match(build('Focal points in Ukraine'), /- Eastern Europe: critical, 4 signals/);
+    const cases: Array<[theater: string, inside: string, outside: string]> = [
+      ['Eastern Europe', 'Estonia', 'Germany'],
+      ['Western Europe', 'France', 'Ukraine'],
+      ['North Africa', 'Egypt', 'South Africa'],
+      ['Southeast Asia', 'Vietnam', 'Japan'],
+      ['Persian Gulf', 'Iran', 'Israel'],
+      ['Levant', 'Lebanon', 'Iran'],
+      ['Red Sea', 'Yemen', 'Iraq'],
+      ['North America', 'Canada', 'Brazil'],
+      ['Middle East', 'Israel', 'France'],
+      ['Mexico', 'Mexico', 'Canada'],
+      ['10 Km Ssw Of Bangkalan, Indonesia', 'Indonesia', 'Malaysia'],
+      // An unlisted name the parser only half reads stays out: "Central Asia" is not all of Asia.
+      ['Central Asia', '', 'Japan'],
+      ['Global', '', 'France'],
+    ];
+    for (const [theater, inside, outside] of cases) {
+      if (inside) assert.equal(lists(theater, `Focal points in ${inside}`), true, `${theater} should reach ${inside}`);
+      assert.equal(lists(theater, `Focal points in ${outside}`), false, `${theater} should not reach ${outside}`);
+      assert.equal(lists(theater, 'What are the current focal points?'), true, `${theater} should reach an unscoped question`);
+    }
+    assert.equal(lists('Eastern Europe', 'Focal points in Europe'), true);
+    assert.equal(lists('Persian Gulf', 'Focal points in the Middle East'), true);
+    assert.equal(lists('North Africa', 'Focal points in Sub-Saharan Africa'), false);
+  });
 });
 
 describe('analyst dataset blocks are sanitized', () => {
