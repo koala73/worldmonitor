@@ -771,7 +771,9 @@ export async function runDailyReadoutDispatch(
         const alertScope = outcome.spec.cadence.kind === "weekly" ? ev.period : dateStr;
         for (const trigger of ev.immediateAlerts) {
           const alertExpId = alertExperimentId(outcome.spec.id);
-          const alertPeriod = `${alertScope}/${trigger.eventKey}`;
+          const eventScoped = trigger.dedupeScope === "event";
+          const alertPeriod = eventScoped ? trigger.eventKey : `${alertScope}/${trigger.eventKey}`;
+          const alertIdempotencyKey = `alert/${outcome.spec.id}/${alertPeriod}`;
           const renderedAlert = renderImmediateAlertEmail({
             specTitle: outcome.spec.title,
             linkedIssue: outcome.spec.linkedIssue,
@@ -791,6 +793,9 @@ export async function runDailyReadoutDispatch(
               html: renderedAlert.html,
               text: renderedAlert.text,
             },
+            ...(eventScoped
+              ? { legacyEventKeySuffix: `/${trigger.eventKey}`, reclaimAbandoned: true }
+              : {}),
           })) as { outcome: string; payload?: StoredEmailPayload };
 
           if ((claim.outcome === "claimed" || claim.outcome === "reused") && claim.payload) {
@@ -813,7 +818,7 @@ export async function runDailyReadoutDispatch(
                 html: claim.payload.html,
                 text: claim.payload.text,
                 purpose: "transactional",
-                idempotencyKey: `alert/${outcome.spec.id}/${alertScope}/${trigger.eventKey}`,
+                idempotencyKey: alertIdempotencyKey,
               });
               if (res.sent) {
                 immediateAlertsSent++;

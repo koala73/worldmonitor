@@ -19,7 +19,7 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const PRECLASSIFIER_WINDOW = { start: "2026-11-30", days: 7 } as const;
+export const PRECLASSIFIER_WINDOW = { start: "2026-12-06", days: 7 } as const;
 /** Pinned to scripts/lib/alert-reference-capture.mjs DIGEST_ITEMS_PER_FEED. */
 export const CURRENT_FEED_CAP = 5;
 export const MAX_CAPTURE_GAP_MS = 60 * 60_000;
@@ -283,6 +283,7 @@ export function evaluateAlertPreclassifierLoss(
     const sentinel = row.failureSentinel!;
     immediateAlerts.push({
       eventKey: `audit_failed_${row.day}`,
+      dedupeScope: "event",
       label: "Pre-classifier audit failed",
       subjectDetail: `Alert loss audit ${row.day}: workflow crashed`,
       summary: `Pre-classifier audit failed for ${row.day}: ${sentinel.reason}${sentinel.runUrl ? ` (${sentinel.runUrl})` : ""}.`,
@@ -293,6 +294,7 @@ export function evaluateAlertPreclassifierLoss(
     const s = latestLost.summary!;
     immediateAlerts.push({
       eventKey: `lost_critical_${latestLost.day}`,
+      dedupeScope: "event",
       label: "Lost critical alerts before classifier",
       subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
       summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,

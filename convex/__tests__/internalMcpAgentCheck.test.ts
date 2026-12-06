@@ -51,6 +51,9 @@ describe("Proof #6: fresh agent using ONLY /api/internal/mcp matches delivered d
   test("agent answers 'is #11492 done?' and 'what did today's digest say?' via Streamable HTTP MCP matching delivered email byte-for-byte, with zero-PII audit rows", async () => {
     const t = convexTest(schema, modules);
     const days = windowDays();
+    const settledDate = new Date(Date.parse(`${days.at(-1)!}T00:00:00Z`) + 2 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
     const summariesJson = days.map((d) => JSON.stringify(makeCleanDay(d)));
     const nullSentinels = days.map(() => null);
 
@@ -61,9 +64,9 @@ describe("Proof #6: fresh agent using ONLY /api/internal/mcp matches delivered d
         runQuery: (ref, args) => t.query(ref as never, args as never),
         runMutation: (ref, args) => t.mutation(ref as never, args as never),
       },
-      { date: "2026-12-08" },
+      { date: settledDate },
       {
-        now: Date.parse("2026-12-08T14:35:00Z"),
+        now: Date.parse(`${settledDate}T14:35:00Z`),
         specs: [alertPreclassifierLossSpec],
         env: {
           RESEND_API_KEY: "re_test",
@@ -153,12 +156,12 @@ describe("Proof #6: fresh agent using ONLY /api/internal/mcp matches delivered d
     expect(readout.verdict).toBe("PASS");
     expect(readout.phase).toBe("final");
     expect(readout.nextAction).toContain("Close #11492");
-    expect(readout.finalDeliveredDate).toBe("2026-12-08");
+    expect(readout.finalDeliveredDate).toBe(settledDate);
 
     // 5. Question 2: "What did today's digest say?" -> get_digest -> matches delivered email VERBATIM
     const digestRes = await rpcCall("tools/call", {
       name: "get_digest",
-      arguments: { date: "2026-12-08", includeHtml: true },
+      arguments: { date: settledDate, includeHtml: true },
     });
     const mcpDigest = digestRes.result.structuredContent?.digest as {
       subject: string;

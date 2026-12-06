@@ -103,6 +103,8 @@ export class FuelPricesPanel extends Panel {
 
     const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString() : '';
     const countLabel = data.countryCount ? ` (${data.countryCount} ${t('components.fuelPrices.countries')})` : '';
+    // English first paint has only en.shell.json, so English needs defaultValue.
+    const unit = `<span class="gb-unit">${escapeHtml(t('components.fuelPrices.unit', { defaultValue: 'US$/L' }))}</span>`;
 
     const html = `
       <div class="gb-wrapper">
@@ -110,8 +112,8 @@ export class FuelPricesPanel extends Panel {
           <table class="wm-table gb-table">
             <thead><tr>
               <th scope="col" class="gb-item-col">${t('panels.fuelPricesCountry')}</th>
-              <th scope="col" class="gb-cell">${t('panels.fuelPricesGasoline')}</th>
-              <th scope="col" class="gb-cell">${t('panels.fuelPricesDiesel')}</th>
+              <th scope="col" class="gb-cell">${t('panels.fuelPricesGasoline')}${unit}</th>
+              <th scope="col" class="gb-cell">${t('panels.fuelPricesDiesel')}${unit}</th>
             </tr></thead>
             <tbody>${rows}</tbody>
           </table>
