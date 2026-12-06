@@ -308,6 +308,19 @@ describe('orbital image viewer', () => {
     expect(viewer()!.querySelector<HTMLElement>('.oiv-date[aria-pressed="true"]')!.dataset.key).toBe(expected.key);
   });
 
+  it('shows the history\'s point reading for the open scene when the lookup could not read it', async () => {
+    const selected = scene(1, 5, { condition: 'unknown' });
+    const expected = scene(40, 9);
+    open(selected, { searchHistory: history([{ ...selected, condition: 'cloud' }, expected]) });
+    await settle();
+    showChange();
+    await settle();
+    viewer()!.querySelector<HTMLButtonElement>('[data-mode="image"]')!.click();
+    const meta = Object.fromEntries([...viewer()!.querySelectorAll('.oiv-meta div')].map((cell) => [cell.querySelector('dt')!.textContent, cell.querySelector('dd')!.textContent]));
+    expect(meta['Cloud at point']).toBe('cloud at this spot');
+    expect(srcOf('.oiv-stage img.oiv-image')).toBe(selected.imageUrl);
+  });
+
   it('labels each compare date by the cloud at the point, and as scene cloud when the point was not read', async () => {
     const selected = scene(1, 5);
     const clearAtPoint = scene(17, 58);

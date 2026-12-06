@@ -164,7 +164,7 @@ function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerSce
     if (scene.collection !== collection || !scene.imageUrl || scene.grid !== 'north-up') continue;
     const index = merged.findIndex((seen) => seen.key === scene.key || (seen.name === scene.name && Math.abs(seen.timeMs - scene.timeMs) < 10 * 60_000));
     if (index < 0) merged.push(scene);
-    else if (merged[index]!.condition === 'unknown' && scene.condition !== 'unknown') merged[index] = { ...merged[index]!, condition: scene.condition };
+    else if (merged[index]!.condition === 'unknown' && scene.condition !== 'unknown') merged[index] = { ...merged[index]!, condition: scene.condition, conditionText: scene.conditionText };
   }
   return merged.sort((a, b) => b.timeMs - a.timeMs);
 }
@@ -243,7 +243,11 @@ export class OrbitalImageViewer {
   private readonly pendingUrls = new Set<string>();
   private readonly deps: Required<ViewerDependencies>;
 
-  constructor(private readonly subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+  private readonly subject: ImageViewerSubject;
+
+  constructor(subject: ImageViewerSubject, private readonly returnFocusTo: HTMLElement | null, deps: ViewerDependencies = {}) {
+    // A copy, since a point reading the history recovers replaces the selected scene.
+    this.subject = { ...subject };
     this.deps = {
       searchHistory: deps.searchHistory ?? searchSceneHistory,
       loadImage: deps.loadImage ?? loadLookupImage,
@@ -315,6 +319,9 @@ export class OrbitalImageViewer {
     } else {
       this.history = { kind: 'answered' };
       this.scenes = mergeScenes(this.subject.selected.collection, this.scenes, result.scenes.map(sceneFromAcquisition));
+      // The history may have read the point for the open scene when the lookup could not.
+      const selected = this.scenes.find((scene) => scene.key === this.subject.selected.key);
+      if (selected) this.subject.selected = selected;
     }
     this.render();
   }
