@@ -21,7 +21,7 @@ function useRealRetryDelay(t) {
 // `factor`. Constants and assertions stay in virtual ms, so the 15 s header,
 // 5 s idle and 30.5 s budget relationships are unchanged. Math.ceil keeps
 // delays integral: AbortSignal.timeout throws on fractional milliseconds.
-function compressTime(t, factor = 25) {
+function compressTime(t, factor = 10) {
   const realNow = performance.now.bind(performance);
   const origin = realNow();
   const { setTimeout: realSetTimeout, setInterval: realSetInterval } = globalThis;

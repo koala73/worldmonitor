@@ -1042,7 +1042,7 @@
   "tests/natural-events-request-diagnostics.test.mjs": 514,
   "tests/natural-events-resilience.test.mts": 3887,
   "tests/natural-events-source-recovery.test.mjs": 410,
-  "tests/natural-events-transport.test.mjs": 6050,
+  "tests/natural-events-transport.test.mjs": 10215,
   "tests/news-classifier-historical-downgrade.test.mts": 97,
   "tests/news-classifier-llm-historical-guard.test.mts": 54,
   "tests/news-classify-cache-hit-validation.test.mts": 135,
