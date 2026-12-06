@@ -22,15 +22,14 @@ vi.mock('@/services/bootstrap', () => ({
 
 vi.mock('@/services/generated-rpc-clients', () => {
   // Every client records each RPC it is asked to make and answers empty.
-  const recordingClient = class {
-    constructor() {
-      return new Proxy({}, {
-        get: (_target, method) => (typeof method === 'string'
-          ? async () => { rpcCalls.push(method); return {}; }
-          : undefined),
-      });
-    }
-  };
+  // A plain constructor function, since `new` returns the object it returns.
+  function recordingClient(): object {
+    return new Proxy({}, {
+      get: (_target, method) => (typeof method === 'string'
+        ? async () => { rpcCalls.push(method); return {}; }
+        : undefined),
+    });
+  }
   return { EconomicServiceClient: recordingClient, ClimateServiceClient: recordingClient, NewsServiceClient: recordingClient };
 });
 
