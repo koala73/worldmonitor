@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { orderMacroSections } from '../scripts/_macro-bundle-order.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from '../scripts/_bundle-turn.mjs';
-import { BUNDLE_PREFLIGHT_HEADROOM_MS, KILL_GRACE_MS } from '../scripts/_bundle-runner.mjs';
+import { BUNDLE_PREFLIGHT_HEADROOM_MS, KILL_GRACE_MS, readSectionFreshness } from '../scripts/_bundle-runner.mjs';
 import { extractBundleSections, resolveExpr } from './helpers/bundle-section-parser.mjs';
 
 const source = readFileSync(new URL('../scripts/seed-bundle-macro.mjs', import.meta.url), 'utf8');
@@ -53,6 +53,23 @@ test('the Treasury re-anchor leads every tick and still leaves Physical and each
   for (const lead of macro) {
     assert.ok(BUNDLE_PREFLIGHT_HEADROOM_MS + treasuryWorst + lead.timeoutMs + KILL_GRACE_MS <= 550_000, `${lead.label} keeps its 10:00 lead slot`);
   }
+});
+
+test('a daily Treasury re-anchor of the shared envelope does not make the monthly IMF pull look fresh', async () => {
+  const sectionKeys = (label) => {
+    const line = source.split('\n').find((l) => l.includes(`label: '${label}'`));
+    return Object.fromEntries([...line.matchAll(/(canonicalKey|freshnessMetaKey): '([^']+)'/g)].map((m) => [m[1], m[2]]));
+  };
+  const now = Date.now();
+  const imfAt = now - 31 * 24 * 3_600_000;
+  const store = {
+    'economic:national-debt:v1': { _seed: { fetchedAt: now }, data: {} },
+    'seed-meta:economic:national-debt': { fetchedAt: imfAt },
+    'seed-meta:economic:national-debt-treasury': { fetchedAt: now },
+  };
+  const read = async (key) => store[key] ?? null;
+  assert.deepEqual(await readSectionFreshness(sectionKeys('National-Debt'), read), { fetchedAt: imfAt });
+  assert.deepEqual(await readSectionFreshness(sectionKeys('National-Debt-Treasury'), read), { fetchedAt: now });
 });
 
 test('macro retries persist their turn and acknowledge completed failures through the runner hook', async () => {

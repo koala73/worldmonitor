@@ -14,8 +14,10 @@ const EDUCATION_SECTION = { label: 'Education-Attainment', script: 'seed-educati
 // US Treasury's Debt to the Penny publishes every business day and anchors the
 // US debt clock. This section re-anchors the monthly IMF payload and leads every
 // tick, so no earlier member can defer it: its 40s worst case still leaves
-// Physical-Premiums its full worst case inside the 550s budget.
-const NATIONAL_DEBT_TREASURY_SECTION = { label: 'National-Debt-Treasury', script: 'seed-national-debt-treasury.mjs', seedMetaKey: 'economic:national-debt-treasury', canonicalKey: 'economic:national-debt:v1', intervalMs: DAY, timeoutMs: NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS };
+// Physical-Premiums its full worst case inside the 550s budget. Both national
+// debt sections write the same canonical envelope, so each reads freshness from
+// its own seed-meta.
+const NATIONAL_DEBT_TREASURY_SECTION = { label: 'National-Debt-Treasury', script: 'seed-national-debt-treasury.mjs', seedMetaKey: 'economic:national-debt-treasury', canonicalKey: 'economic:national-debt:v1', freshnessMetaKey: 'seed-meta:economic:national-debt-treasury', intervalMs: DAY, timeoutMs: NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS };
 const PHYSICAL_PREMIUM_SECTION = { label: 'Physical-Premiums', script: 'seed-physical-premiums.mjs', seedMetaKey: 'market:physical-premium', canonicalKey: 'market:physical-premium:v1', completionMetaKey: 'seed-completion:market:physical-premium', intervalMs: DAY, timeoutMs: PHYSICAL_PREMIUM_SECTION_TIMEOUT_MS };
 
 const MACRO_SECTIONS = [
@@ -49,7 +51,7 @@ const MACRO_SECTIONS = [
   { label: 'Eurostat-GovDebtQ', script: 'seed-eurostat-gov-debt-q.mjs', seedMetaKey: 'economic:eurostat-gov-debt-q', canonicalKey: 'economic:eurostat:gov-debt-q:v1', intervalMs: 2 * DAY, timeoutMs: 300_000 },
   { label: 'Eurostat-IndProd', script: 'seed-eurostat-industrial-production.mjs', seedMetaKey: 'economic:eurostat-industrial-production', canonicalKey: 'economic:eurostat:industrial-production:v1', intervalMs: DAY, timeoutMs: 300_000 },
   { label: 'IMF-Macro', script: 'seed-imf-macro.mjs', seedMetaKey: 'economic:imf-macro', canonicalKey: 'economic:imf:macro:v2', intervalMs: 30 * DAY, timeoutMs: 300_000 },
-  { label: 'National-Debt', script: 'seed-national-debt.mjs', seedMetaKey: 'economic:national-debt', canonicalKey: 'economic:national-debt:v1', intervalMs: 30 * DAY, timeoutMs: 300_000 },
+  { label: 'National-Debt', script: 'seed-national-debt.mjs', seedMetaKey: 'economic:national-debt', canonicalKey: 'economic:national-debt:v1', freshnessMetaKey: 'seed-meta:economic:national-debt', intervalMs: 30 * DAY, timeoutMs: 300_000 },
   { label: 'FAO-FFPI', script: 'seed-fao-food-price-index.mjs', seedMetaKey: 'economic:fao-ffpi', canonicalKey: 'economic:fao-ffpi:v1', intervalMs: DAY, timeoutMs: 120_000 },
   // plan 2026-04-25-004 Phase 2: financialSystemExposure component seeders.
   // Bundle placement = Option A per Codex R1 #5 (less operational overhead
