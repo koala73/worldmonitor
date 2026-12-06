@@ -509,6 +509,21 @@ describe("repairTypoBillingEmail guards", () => {
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("a stale snapshot that brings the typo back after a repair is reconciled from Dodo", async () => {
+    // The earlier repair recorded the verified email; a delayed webhook then
+    // wrote the old typo into the snapshot. Dodo still holds the fix.
+    mockClerk(LOGIN);
+    mockDodo(LOGIN);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, { olderOverride: LOGIN });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: true });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+    expect(await billingState(t)).toMatchObject({ rawEmail: LOGIN, override: LOGIN });
+  });
+
   test("stops before the Dodo write when account deletion starts mid-repair", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);

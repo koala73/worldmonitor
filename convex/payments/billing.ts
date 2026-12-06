@@ -5539,8 +5539,10 @@ async function writeTypoBillingEmailRepair(
   const live = await client.customers.retrieve(target.customerId);
   const liveEmail = typeof live.email === "string" ? live.email.trim() : "";
   // What the user chose in Settings, still held at Dodo, is never replaced,
-  // even when a newer snapshot shows a different address locally.
-  if (args.chosenEmail && liveEmail.toLowerCase() === args.chosenEmail.trim().toLowerCase()) {
+  // even when a newer snapshot shows a different address locally. A recorded
+  // verified email is an earlier repair's own write, not such a choice.
+  const chosen = args.chosenEmail?.trim().toLowerCase();
+  if (chosen && chosen !== verified.toLowerCase() && liveEmail.toLowerCase() === chosen) {
     return { repaired: false, reason: "user_set" };
   }
   let held = verified;
