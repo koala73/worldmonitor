@@ -43,7 +43,8 @@ function server(routes) {
 }
 
 describe('Vietnam EVN system bulletin', () => {
-  it('discovers the newest bulletin and reads its summary, mix and dispatch', async () => {
+  it('discovers the newest bulletin and reads its summary, mix and dispatch', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
     const postUrl = 'https://evn.com.vn/d/vi-VN/news/Thong-tin-chung-ve-van-hanh-he-thong-dien-Quoc-gia-ngay-30102026-60-2015-510168';
     assert.equal(discoverEvnPost(fixture('evn-index.html')), postUrl);
     assert.throws(() => discoverEvnPost('<a href="https://evil.example/d/vi-VN/news/Thong-tin-chung-ve-van-hanh-he-thong-dien-Quoc-gia-ngay-30102026-60-2015-1">x</a>'), /Missing EVN/);
@@ -67,6 +68,7 @@ describe('Vietnam EVN system bulletin', () => {
     const data = await fetchRegionalEnergyFeed('evn', { fetchFn, nowMs: Date.parse('2026-10-31T12:00:00Z') });
     assert.equal(data.observedAt, '2026-10-30T00:00:00.000Z');
     assert.deepEqual(data.dataUrls.at(-1), postUrl);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), [[`[evn] Discovered bulletin: ${postUrl}`]]);
   });
 });
 
