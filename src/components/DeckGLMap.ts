@@ -310,6 +310,12 @@ function isRightButton(event: object): boolean {
   return 'rightButton' in event && event.rightButton === true;
 }
 
+// deck.gl offers a click to the picked layer before the overlay, so a layer that
+// consumes it would select its marker and steal the context menu's focus.
+function ignoringRightClick<T>(handler: (info: PickingInfo<T>) => boolean): (info: PickingInfo<T>, event: object) => boolean {
+  return (info, event) => !isRightButton(event) && handler(info);
+}
+
 function focusCodeFilter(codes: readonly string[]): maplibregl.FilterSpecification {
   return ['in', ['get', 'ISO3166-1-Alpha-2'], ['literal', [...codes]]] as maplibregl.FilterSpecification;
 }
@@ -2472,11 +2478,11 @@ export class DeckGLMap {
         getFillColor: [251, 191, 36], getLineColor: [17, 24, 39],
         getRadius: 7, radiusUnits: 'pixels', stroked: true, lineWidthMinPixels: 1,
         pickable: true,
-        onClick: info => {
+        onClick: ignoringRightClick(info => {
           if (!info.object) return false;
           this.container.dispatchEvent(new CustomEvent('aircraft-emergency-select', { detail: info.object.address }));
           return true;
-        },
+        }),
       }));
     }
 
@@ -2659,7 +2665,7 @@ export class DeckGLMap {
         pickable: true,
         // Consume the pick (return true) so MapLibreOverlay onClick → handleClick
         // does not double-fire. Cluster vs leaf is routed in handleWebcamLayerClick.
-        onClick: (info, event) => !isRightButton(event) && this.handleWebcamLayerClick(info),
+        onClick: ignoringRightClick(info => this.handleWebcamLayerClick(info)),
       }));
     }
 
@@ -2959,7 +2965,7 @@ export class DeckGLMap {
         getColor: highlightSignature,
         getWidth: highlightSignature,
       },
-      onClick: info => {
+      onClick: ignoringRightClick(info => {
         const obj = info?.object as EnergyPipeline | undefined;
         if (!obj?.id) return false;
         // Emit an event; PipelineStatusPanel listens and opens its drawer.
@@ -2973,7 +2979,7 @@ export class DeckGLMap {
           // Non-browser / tauri edge cases — silent no-op.
         }
         return true;
-      },
+      }),
     });
 
     // Intentionally NOT caching this layer: the underlying registries can
@@ -3085,7 +3091,7 @@ export class DeckGLMap {
       radiusMinPixels: 5,
       radiusMaxPixels: 28,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringRightClick(info => {
         const obj = info?.object as EnergyStorageDot | undefined;
         if (!obj?.id) return false;
         let claimed = false;
@@ -3116,7 +3122,7 @@ export class DeckGLMap {
           });
         }
         return true;
-      },
+      }),
     });
   }
 
@@ -3204,7 +3210,7 @@ export class DeckGLMap {
       radiusMinPixels: 7,
       radiusMaxPixels: 24,
       pickable: true,
-      onClick: info => {
+      onClick: ignoringRightClick(info => {
         const obj = info?.object as ShortagePin | undefined;
         if (!obj?.id) return false;
         try {
@@ -3215,7 +3221,7 @@ export class DeckGLMap {
           // Silent no-op on non-browser runtimes.
         }
         return true;
-      },
+      }),
     });
   }
 

@@ -343,7 +343,7 @@ describe('DeckGLMap right-click on a country', () => {
     const { map } = await mapWith(initialState({ layers: allOn }));
     map.setAircraftEmergencies([{ address: 'ae1234', squawk: '7700', lat: 46.5, lon: 2.5 }]);
     const selected: string[] = [];
-    document.body.addEventListener('aircraft-emergency-select', (e) => selected.push((e as CustomEvent<string>).detail));
+    (Reflect.get(map, 'container') as HTMLElement).addEventListener('aircraft-emergency-select', (e) => selected.push((e as CustomEvent<string>).detail));
     const built = [(map as unknown as { buildLayers(): unknown }).buildLayers()].flat(Infinity) as (ClickableLayer | null | false)[];
     return { map, selected, layers: built.filter((layer): layer is ClickableLayer => Boolean(layer)) };
   }
@@ -872,9 +872,9 @@ describe('DeckGLMap storage facility clicks', () => {
     const storage = layersOf(map).find((entry) => entry.id === 'storage-facilities-layer');
     const dots = storage?.props.data as { id: string }[] | undefined;
     const dot = dots?.find((entry) => entry.id === 'okoli');
-    const onClick = storage?.props.onClick as ((info: { object: unknown; x: number; y: number }) => boolean) | undefined;
+    const onClick = storage?.props.onClick as ((info: { object: unknown; x: number; y: number }, event: object) => boolean) | undefined;
     if (!dot || !onClick) throw new Error('Okoli storage dot is not clickable');
-    onClick({ object: dot, x: 120, y: 80 });
+    onClick({ object: dot, x: 120, y: 80 }, { type: 'click', leftButton: true, rightButton: false });
   }
 
   const storageOn = () => initialState({
