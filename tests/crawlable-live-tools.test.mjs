@@ -2248,6 +2248,54 @@ describe('crawlable live intelligence view models', () => {
     assert.doesNotMatch(stamp, /GMT/);
   });
 
+  it('relabels the lede score as the previous reading when a partial refresh drops the combined score', async () => {
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
+    const { document } = window;
+    document.body.innerHTML = `
+      <p class="lede" data-cii-answer>Egypt's Country Instability Index is <strong>27/100 · Low</strong>, down 2 points over approximately 24 hours, as of <time datetime="2026-08-30T12:00:00.000Z">Aug 30, 2026, 12:00 PM UTC</time>.</p>
+      <section class="live-tool" data-live-country-risk data-country-code="EG" data-country-name="Egypt" data-state="ready" data-published-pulse>
+        <span class="live-status" data-live-status>Published pulse</span>
+        <div class="grid" data-live-grid aria-busy="false">
+          <div class="metric"><strong><span data-live-score>27</span><small data-live-band>Low</small></strong></div>
+          <div class="metric"><strong data-live-trend>Falling -2</strong></div>
+          <div class="metric"><strong data-live-advisory>Level 2</strong></div>
+          <div class="metric"><strong data-live-sanctions>None in feed</strong></div>
+        </div>
+        <time data-live-updated datetime="2026-08-30T12:00:00.000Z">Published pulse Aug 30, 2026</time>
+      </section>
+    `;
+    const tool = document.querySelector('[data-live-country-risk]');
+    const lede = () => document.querySelector('[data-cii-answer]').textContent;
+    const computedAt = Date.now() - 60_000;
+    let combinedScore = 24;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes('get-country-risk')) return anonymousSessionResponse();
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          advisoryLevel: 'caution',
+          sanctionsCount: 0,
+          fetchedAt: computedAt,
+          cii: { combinedScore, dynamicScore: 1, trend: 'TREND_DIRECTION_RISING', computedAt, methodologyVersion: 'v8' },
+        }),
+      };
+    };
+    try {
+      await loadCountryRisk(tool);
+      assert.match(lede(), /^Egypt's Country Instability Index is 24\/100 · Low, up 1 point over approximately 24 hours, as of /);
+      const liveTime = document.querySelector('[data-cii-answer] time').getAttribute('datetime');
+      combinedScore = undefined;
+      await loadCountryRisk(tool);
+      assert.equal(tool.querySelector('[data-live-band]').textContent, 'No current score');
+      assert.match(lede(), /^Egypt's previous Country Instability Index reading was 24\/100 · Low, as of .+ UTC\. No current combined score is available\.$/);
+      assert.equal(document.querySelector('[data-cii-answer] time').getAttribute('datetime'), liveTime);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('labels a failed refresh after a live reading as the last live reading, not the published pulse', async () => {
     const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
     const { document } = window;
