@@ -259,7 +259,7 @@ const CII_COMPONENT_LABELS: ReadonlyArray<[string, string]> = [
   ['newsActivity', 'information'],
 ];
 
-/** The focus country's score drivers and travel advisory from its CII row (#12010). */
+/** The focus country's score drivers and live travel advisory from its CII row (#12010). */
 export function buildCountryFocus(data: unknown, iso2: string | null): string {
   if (!iso2) return '';
   const hit = readCiiRows(data).find((r) => r.code === iso2.toUpperCase());
@@ -274,7 +274,10 @@ export function buildCountryFocus(data: unknown, iso2: string | null): string {
     });
     if (drivers.length) parts.push(`Instability score drivers: ${drivers.join(', ')}.`);
   }
-  const advisory = sanitizeForPromptLine(safeStr(hit.row.advisoryLevel)).slice(0, 40);
+  // A `fallback` level is a hand-kept scoring input, not a current advisory.
+  const advisory = hit.row.advisoryProvenance === 'live'
+    ? sanitizeForPromptLine(safeStr(hit.row.advisoryLevel)).slice(0, 40)
+    : '';
   if (advisory) parts.push(`Travel advisory: ${advisory}.`);
   if (!parts.length) return '';
   return `Country Focus — ${sanitizeForPromptLine(hit.country)}:\n${parts.join(' ')}`;
@@ -1775,7 +1778,7 @@ export async function assembleAnalystContext(
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),
     worldBrief: buildWorldBrief(get(insightsResult)),
-    riskScores: buildRiskScores(get(riskResult), askedIso2),
+    riskScores: buildRiskScores(get(riskResult), iso2 ? [iso2, ...askedIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms),

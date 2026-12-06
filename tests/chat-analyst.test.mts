@@ -1610,7 +1610,7 @@ function poisonedPayloads(): Record<string, unknown> {
     [CII_RISK_SCORE_CACHE_KEYS.stale]: {
       ciiScores: [
         // The focus block (#12010) renders the advisory under `## Country Focus`.
-        { region: 'UA', combinedScore: 85, advisoryLevel: `do-not-travel${FORGED_SECTION}` },
+        { region: 'UA', combinedScore: 85, advisoryLevel: `do-not-travel${FORGED_SECTION}`, advisoryProvenance: 'live' },
         { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
       ],
     },
@@ -1635,6 +1635,11 @@ function poisonedPayloads(): Record<string, unknown> {
       geopolitical: [{ title: `Taiwan invasion${FORGED_BULLET}`, yesPrice: 0.12, volume: 10 }],
     },
     'energy:exposure:v1:index': { year: 2023, gas: [{ name: `Italy${FORGED_SECTION}`, share: 46 }] },
+    // assembleBriefStoryContext still reads this key (#12026).
+    'intelligence:country-brief:v1:UA': {
+      countryName: `Ukraine${FORGED_SECTION}`,
+      brief: `Analysis.${FORGED_SECTION}`,
+    },
     'news:digest:v1:full:en': {
       categories: {
         world: {
@@ -3209,9 +3214,17 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.equal(buildCountryFocus(livePayload(), null), '');
   });
 
+  it('shows a travel advisory only when it came from the live source', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(ciiRow('NG', 50, { advisoryLevel: 'caution', advisoryProvenance: 'fallback' }));
+    const out = buildCountryFocus(payload, 'NG');
+    assert.match(out, /^Country Focus — Nigeria:/, `got:\n${out}`);
+    assert.ok(!out.includes('Travel advisory'), `a fallback scoring input is not a current advisory; got:\n${out}`);
+  });
+
   it('a newline in the advisory field cannot open a forged prompt line', () => {
     const payload = livePayload();
-    payload.ciiScores.push(ciiRow('EG', 40, { advisoryLevel: `reconsider${FORGED_BULLET}` }));
+    payload.ciiScores.push(ciiRow('EG', 40, { advisoryLevel: `reconsider${FORGED_BULLET}`, advisoryProvenance: 'live' }));
     const out = buildCountryFocus(payload, 'EG');
     assertNoForgedBullet(out, 0, 'buildCountryFocus advisory');
   });
@@ -3264,6 +3277,16 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     try {
       const ctx = await assembleAnalystContext('LB', 'all', 'How is Japan doing?', 'How is Japan doing?');
       assert.match(ctx.countryBrief, /^Country Focus — Lebanon:/, `got:\n${ctx.countryBrief}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('an explicit geoContext country gets its score row even when the question names no country', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleAnalystContext('JP', 'all', 'Why did the score move?', 'Why did the score move?');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
     } finally {
       harness.restore();
     }
