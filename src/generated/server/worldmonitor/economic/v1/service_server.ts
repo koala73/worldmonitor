@@ -456,6 +456,7 @@ export interface NationalDebtEntry {
   perDayRate: number;
   baselineTs: string;
   source: string;
+  fiscalBalance: FiscalBalanceStatus;
 }
 
 export interface ListFuelPricesRequest {
@@ -1271,6 +1272,8 @@ export interface YieldCurvePoint {
   date: number;
   tenors: Record<string, number>;
 }
+
+export type FiscalBalanceStatus = "FISCAL_BALANCE_STATUS_UNSPECIFIED" | "FISCAL_BALANCE_STATUS_DEFICIT" | "FISCAL_BALANCE_STATUS_SURPLUS" | "FISCAL_BALANCE_STATUS_NO_DATA";
 
 export type No2ActivityUnavailableReason = "NO2_ACTIVITY_UNAVAILABLE_REASON_UNSPECIFIED" | "NO2_ACTIVITY_UNAVAILABLE_REASON_INVALID_REQUEST" | "NO2_ACTIVITY_UNAVAILABLE_REASON_NOT_COVERED" | "NO2_ACTIVITY_UNAVAILABLE_REASON_SEED_MISSING" | "NO2_ACTIVITY_UNAVAILABLE_REASON_INVALID_DATASET" | "NO2_ACTIVITY_UNAVAILABLE_REASON_CACHE_UNAVAILABLE";
 
