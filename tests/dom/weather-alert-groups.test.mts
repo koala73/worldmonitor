@@ -150,3 +150,61 @@ describe('SVG map weather markers', () => {
     expect(map.weatherAlertGroups.get(markers[1])).toEqual([lone]);
   });
 });
+
+describe('3D globe weather markers', () => {
+  // The globe drew one glyph per alert and a click showed a tooltip for the top
+  // one only, so the rest of a shared point was unreachable (#11871).
+  let container: HTMLElement;
+  let globe: {
+    popup: MapPopup;
+    setWeatherAlerts(alerts: WeatherAlert[]): void;
+    weatherMarkersInRange(cutoff: number | null): unknown[];
+    buildMarkerElement(marker: unknown): HTMLElement;
+  };
+  const lone = alert({ areaDesc: 'Oslo', centroid: [10.75, 59.91], countryCode: 'NO', severity: 'Severe' });
+
+  beforeEach(async () => {
+    const { GlobeMap } = await import('@/components/GlobeMap');
+    container = document.createElement('div');
+    document.body.append(container);
+    globe = Object.assign(Object.create(GlobeMap.prototype), { container, popup: new MapPopup(container), flushMarkers: vi.fn() });
+  });
+  afterEach(() => {
+    globe.popup.hide('replacement');
+    container.remove();
+  });
+
+  const openMarker = (marker: unknown) => {
+    const element = globe.buildMarkerElement(marker);
+    container.append(element);
+    element.click();
+  };
+
+  it('draws one marker per point and lists every alert at it, each opening with Back to the list', () => {
+    globe.setWeatherAlerts([...serbian, lone]);
+    const markers = globe.weatherMarkersInRange(null);
+    expect(markers).toHaveLength(2);
+    openMarker(markers[0]);
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.map-popup [data-weather-index]')];
+    expect(items.map((item) => item.textContent)).toEqual(REGIONS.map((region) => expect.stringContaining(region)));
+    items[6]!.click();
+    expect(document.querySelector('.popup-headline')?.textContent).toBe('Snow and Ice Western Serbia red');
+    document.querySelector<HTMLButtonElement>('.popup-back')!.click();
+    expect(document.querySelectorAll('[data-weather-index]')).toHaveLength(REGIONS.length);
+  });
+
+  it('opens a lone alert directly', () => {
+    globe.setWeatherAlerts([...serbian, lone]);
+    openMarker(globe.weatherMarkersInRange(null)[1]);
+    expect(document.querySelector('[data-weather-index]')).toBeNull();
+    expect(document.querySelector('.popup-headline')?.textContent).toBe('Snow and Ice Oslo red');
+  });
+
+  it('lists only the alerts at a point that are inside the time range', () => {
+    const old = alert({ areaDesc: 'Old', onset: new Date(Date.now() - 72 * 3_600_000) });
+    globe.setWeatherAlerts([...serbian, old]);
+    openMarker(globe.weatherMarkersInRange(Date.now() - 24 * 3_600_000)[0]);
+    expect(document.querySelectorAll('[data-weather-index]')).toHaveLength(REGIONS.length);
+    expect(document.querySelector('.map-popup')?.textContent).not.toContain('Old');
+  });
+});
