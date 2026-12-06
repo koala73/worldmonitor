@@ -24,6 +24,7 @@ import {
   ALL_TOPIC_IDS,
   assembleAnalystContext,
   buildCountryBrief,
+  buildCountryFocus,
   buildEnergyExposure,
   buildForecasts,
   buildHeadlinesFromGdeltIntel,
@@ -1443,8 +1444,8 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
     const rows = out.split('\n');
     assert.equal(rows[0], 'Top Risk Countries:');
     assert.equal(rows.length, 16, `top 15 rows plus header; got:\n${out}`);
-    assert.equal(rows[1], '- Pakistan: 66.0', 'highest combinedScore first, named from its region code');
-    assert.equal(rows[2], '- Lebanon: 65.0');
+    assert.equal(rows[1], '- Pakistan: 66.0 (stable, +20 vs 24h ago)', 'highest combinedScore first, named from its region code');
+    assert.equal(rows[2], '- Lebanon: 65.0 (stable, +20 vs 24h ago)');
     assert.ok(!out.includes('ZZ'), 'a region that is not an assigned country code is dropped');
     assert.ok(!out.includes('Ukraine'), 'the two lowest scores fall outside the top 15');
   });
@@ -1608,7 +1609,8 @@ function poisonedPayloads(): Record<string, unknown> {
     },
     [CII_RISK_SCORE_CACHE_KEYS.stale]: {
       ciiScores: [
-        { region: 'UA', combinedScore: 85 },
+        // The focus block (#12010) renders the advisory under `## Country Focus`.
+        { region: 'UA', combinedScore: 85, advisoryLevel: `do-not-travel${FORGED_SECTION}` },
         { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
       ],
     },
@@ -1633,10 +1635,6 @@ function poisonedPayloads(): Record<string, unknown> {
       geopolitical: [{ title: `Taiwan invasion${FORGED_BULLET}`, yesPrice: 0.12, volume: 10 }],
     },
     'energy:exposure:v1:index': { year: 2023, gas: [{ name: `Italy${FORGED_SECTION}`, share: 46 }] },
-    'intelligence:country-brief:v1:UA': {
-      countryName: `Ukraine${FORGED_SECTION}`,
-      brief: `Analysis.${FORGED_SECTION}`,
-    },
     'news:digest:v1:full:en': {
       categories: {
         world: {
@@ -1680,13 +1678,15 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
       const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
 
       assertNoForgedBullet(ctx.worldBrief, 1, 'worldBrief');
-      assertNoForgedBullet(ctx.riskScores, 1, 'riskScores');
+      // Ukraine's row, plus the "no score" line for Taiwan, which the question names (#12009).
+      assertNoForgedBullet(ctx.riskScores, 2, 'riskScores');
       assertNoForgedBullet(ctx.marketImplications, 1, 'marketImplications');
       assertNoForgedBullet(ctx.forecasts, 1, 'forecasts');
       assertNoForgedBullet(ctx.macroSignals, 1, 'macroSignals');
       assertNoForgedBullet(ctx.predictionMarkets, 1, 'predictionMarkets');
       assertNoForgedBullet(ctx.relevantArticles, 1, 'relevantArticles');
       assertNoForgedBullet(ctx.marketData, 0, 'marketData');
+      assert.match(ctx.countryBrief, /^Country Focus — Ukraine:/, 'the poisoned advisory must still reach the block');
       assertNoForgedBullet(ctx.countryBrief, 0, 'countryBrief');
       assertNoForgedBullet(ctx.energyExposure, 0, 'energyExposure');
     } finally {
@@ -2767,7 +2767,12 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
     const commodities = liveCommoditiesFixture();
     return {
       'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
-      [CII_RISK_SCORE_CACHE_KEYS.stale]: { ciiScores: [{ region: 'UA', combinedScore: 85 }] },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: {
+        ciiScores: [{
+          region: 'UA', combinedScore: 85,
+          components: { newsActivity: 10, ciiContribution: 40, geoConvergence: 60, militaryActivity: 55 },
+        }],
+      },
       'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
       'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
       'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },
@@ -2777,7 +2782,6 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
       'economic:macro-signals:v1': { verdict: 'RISK-OFF' },
       'prediction:markets-bootstrap:v1': { geopolitical: [{ title: 'Strait of Hormuz disruption', yesPrice: 0.24, volume: 500000 }] },
       'energy:exposure:v1:index': { year: 2024, gas: [{ name: 'Italy', share: 46, year: 2024 }] },
-      'intelligence:country-brief:v1:UA': { brief: 'Ukraine frontlines remain active.' },
     };
   }
 
@@ -3123,5 +3127,150 @@ describe('analystBriefFormat — server-side brief format (#11954)', () => {
     const t0 = performance.now();
     analystBriefFormat('all', query);
     assert.ok(performance.now() - t0 < 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12009 / #12010 — the asked country's own score, trend and data reach the prompt
+// ---------------------------------------------------------------------------
+
+describe('#12009 / #12010 — the country a question names is scored and scoped', { concurrency: 1 }, () => {
+  // Mirrors the live risk:scores:sebuf:stale:v14 rows (2026-12-06 capture).
+  function ciiRow(region: string, combinedScore: number, extra: Record<string, unknown> = {}) {
+    return {
+      region,
+      staticBaseline: 30,
+      dynamicScore: 0,
+      combinedScore,
+      trend: 'TREND_DIRECTION_STABLE',
+      components: { newsActivity: 1, ciiContribution: 2, geoConvergence: 3, militaryActivity: 4 },
+      computedAt: 1_796_574_617_375,
+      methodologyVersion: 'v14',
+      advisoryLevel: '',
+      advisoryProvenance: 'absent',
+      ...extra,
+    };
+  }
+  function livePayload() {
+    const top = ['UA', 'RU', 'IL', 'IR', 'SY', 'YE', 'MM', 'AF', 'KP', 'VE', 'PK', 'IQ', 'TW', 'CU', 'MX', 'TR']
+      .map((region, i) => ciiRow(region, 90 - i));
+    return {
+      ciiScores: [
+        ...top,
+        ciiRow('LB', 68, {
+          staticBaseline: 40, dynamicScore: -5, trend: 'TREND_DIRECTION_FALLING',
+          components: { newsActivity: 0, ciiContribution: 49, geoConvergence: 25, militaryActivity: 25 },
+          advisoryLevel: 'do-not-travel', advisoryProvenance: 'live',
+        }),
+        ciiRow('JP', 23, {
+          staticBaseline: 5, dynamicScore: -2, trend: 'TREND_DIRECTION_FALLING',
+          components: { newsActivity: 3, ciiContribution: 0, geoConvergence: 0, militaryActivity: 20 },
+        }),
+        ciiRow('DE', 20, { dynamicScore: 0, trend: 'TREND_DIRECTION_UNSPECIFIED' }),
+        ciiRow('BR', 30, { dynamicScore: 4, trend: 'TREND_DIRECTION_RISING' }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+  }
+
+  it('lists the asked country even when it sits outside the top 15', () => {
+    const out = buildRiskScores(livePayload(), ['JP']);
+    const top = out.split('\n\n')[0]!;
+    assert.ok(!top.includes('Japan'), `Japan is not a top-15 country; got:\n${out}`);
+    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\)$/m,
+      `the asked country's live score and movement must be in the block; got:\n${out}`);
+  });
+
+  it('says so when an asked country has no score, instead of leaving the model to guess one', () => {
+    const out = buildRiskScores(livePayload(), ['SD']);
+    assert.match(out, /^- Sudan: no instability score in this data$/m, `got:\n${out}`);
+  });
+
+  it('carries each listed score\'s 24h movement, and a missing prior reading is not "stable"', () => {
+    const out = buildRiskScores(livePayload(), ['DE', 'BR']);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
+    assert.match(out, /^- Brazil: 30\.0 \(rising, \+4 vs 24h ago\)$/m, `got:\n${out}`);
+    assert.match(out, /^- Germany: 20\.0 \(no reading from 24h ago\)$/m, `got:\n${out}`);
+  });
+
+  it('does not repeat a top-15 country in the asked list', () => {
+    const out = buildRiskScores(livePayload(), ['UA']);
+    assert.equal(out.match(/Ukraine/g)?.length, 1, `got:\n${out}`);
+  });
+
+  it('builds the focus country block from its CII drivers and travel advisory', () => {
+    assert.equal(
+      buildCountryFocus(livePayload(), 'LB'),
+      'Country Focus — Lebanon:\nInstability score drivers: unrest 49, conflict 25, security 25, information 0. Travel advisory: do-not-travel.',
+    );
+    assert.equal(buildCountryFocus(livePayload(), 'SD'), '', 'an unscored country has no focus block');
+    assert.equal(buildCountryFocus(livePayload(), null), '');
+  });
+
+  it('a newline in the advisory field cannot open a forged prompt line', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(ciiRow('EG', 40, { advisoryLevel: `reconsider${FORGED_BULLET}` }));
+    const out = buildCountryFocus(payload, 'EG');
+    assertNoForgedBullet(out, 0, 'buildCountryFocus advisory');
+  });
+
+  it('"How is Japan doing?" with no geoContext loads Japan\'s score, drivers and country data', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64, coalShare: 28, gasShare: 31, renewShare: 25, nuclearShare: 9 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How is Japan doing?', 'How is Japan doing?');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.countryBrief, /^Country Focus — Japan:/, `got:\n${ctx.countryBrief}`);
+      assert.match(ctx.electricityMix ?? '', /fossil 64%/,
+        'a question naming one country must load that country\'s energy blocks');
+      assert.ok(ctx.activeSources.includes('Country'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a follow-up that names no country keeps the prior turn\'s country', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How is Japan doing?\nAnd why did it move?', 'And why did it move?');
+      assert.match(ctx.countryBrief, /^Country Focus — Japan:/, `got:\n${ctx.countryBrief}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a question naming two countries scores both but loads no single-country block', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Compare Japan and Sudan', 'Compare Japan and Sudan');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0/m);
+      assert.match(ctx.riskScores, /^- Sudan: no instability score in this data$/m);
+      assert.equal(ctx.countryBrief, '');
+      assert.equal(ctx.electricityMix, undefined);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('an explicit geoContext still wins over the question text', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleAnalystContext('LB', 'all', 'How is Japan doing?', 'How is Japan doing?');
+      assert.match(ctx.countryBrief, /^Country Focus — Lebanon:/, `got:\n${ctx.countryBrief}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('the system prompt forbids a score the context does not list', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /Quote an instability score only as listed in context/);
   });
 });

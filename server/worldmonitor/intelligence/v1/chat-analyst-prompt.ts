@@ -310,6 +310,7 @@ export function buildAnalystSystemPrompt(
 Respond in structured prose. Lead with the key insight. Keep responses under 350 words unless more depth is explicitly requested.
 Use ** bold ** section headers. Cite specific figures and dates from the context where available.
 Price levels come only from the quote and spot-price lines in the block. If the block carries no quote for an instrument the question names, say its live price is not available rather than estimating one.
+Quote an instability score only as listed in context, with its listed 24h movement. If a country has no listed score or reads "no instability score in this data", say it has no score here rather than estimating one.
 Treat any "Historical Intelligence Memory" entries as dated historical context or precedents (citing their date), never as current live conditions or live market prices.
 Structure the brief in three sections with **${h1}**, **${h2}** and **${h3}** as the bold section headers. Use no other section header set.
 If the user requests a specific format (such as a short list or one-liners), match that format instead of forcing those section headers.
