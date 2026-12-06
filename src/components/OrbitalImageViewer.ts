@@ -170,24 +170,34 @@ function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerSce
 
 const sceneTimeZone = (scene: ViewerScene, displayTimeZone: string): string => (scene.calendarDay ? 'UTC' : displayTimeZone);
 
-function dateParts(ms: number, timeZone: string, options: Intl.DateTimeFormatOptions): Record<string, string> {
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function cachedFormatter(key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let fmt = formatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', options);
+    formatters.set(key, fmt);
+  }
+  return fmt;
+}
+
+function dateParts(ms: number, timeZone: string, kind: 'short' | 'chip', options: Intl.DateTimeFormatOptions): Record<string, string> {
   const parts: Record<string, string> = {};
-  for (const part of new Intl.DateTimeFormat('en-US', { ...options, timeZone }).formatToParts(ms)) {
+  for (const part of cachedFormatter(`${kind}:${timeZone}`, { ...options, timeZone }).formatToParts(ms)) {
     parts[part.type] = part.value.replace(/[.,]/g, '').toUpperCase();
   }
   return parts;
 }
 
 const shortDate = (ms: number, timeZone: string) => {
-  const p = dateParts(ms, timeZone, { weekday: 'short', day: 'numeric', month: 'short' });
+  const p = dateParts(ms, timeZone, 'short', { weekday: 'short', day: 'numeric', month: 'short' });
   return `${p.weekday} ${p.day} ${p.month}`;
 };
 const chipDate = (ms: number, timeZone: string) => {
-  const p = dateParts(ms, timeZone, { day: 'numeric', month: 'short', year: 'numeric' });
+  const p = dateParts(ms, timeZone, 'chip', { day: 'numeric', month: 'short', year: 'numeric' });
   return `${p.day} ${p.month} ${p.year}`;
 };
 const clockParts = (ms: number, timeZone: string): { hm: string; zone: string } => ({
-  hm: new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(ms),
+  hm: cachedFormatter(`clock:${timeZone}`, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(ms),
   zone: timeZone === 'UTC' ? 'UTC' : zoneAbbreviation(timeZone, ms),
 });
 const clock = (ms: number, timeZone: string) => {
@@ -195,14 +205,35 @@ const clock = (ms: number, timeZone: string) => {
   return `${hm} ${zone}`;
 };
 
-function compareDateLabel(scene: ViewerScene, siblings: readonly ViewerScene[], displayTimeZone: string): string {
-  const tz = sceneTimeZone(scene, displayTimeZone);
-  const day = chipDate(scene.timeMs, tz);
-  const sameDay = siblings.filter((other) => chipDate(other.timeMs, sceneTimeZone(other, displayTimeZone)) === day);
-  if (sameDay.length <= 1) return day;
-  const time = clock(scene.timeMs, tz);
-  const sameMinute = sameDay.filter((other) => clock(other.timeMs, sceneTimeZone(other, displayTimeZone)) === time);
-  return sameMinute.length > 1 ? `${day} · ${time} · ${scene.name}` : `${day} · ${time}`;
+function compareDateLabels(scenes: readonly ViewerScene[], displayTimeZone: string): Map<string, string> {
+  const entries = scenes.map((scene) => {
+    const tz = sceneTimeZone(scene, displayTimeZone);
+    return { scene, tz, day: chipDate(scene.timeMs, tz) };
+  });
+  const dayCounts = new Map<string, number>();
+  for (const { day } of entries) dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+  const timed = entries.map((entry) => ({
+    ...entry,
+    time: (dayCounts.get(entry.day) ?? 0) > 1 ? clock(entry.scene.timeMs, entry.tz) : null,
+  }));
+  const minuteCounts = new Map<string, number>();
+  for (const { day, time } of timed) {
+    if (time !== null) {
+      const k = `${day}\0${time}`;
+      minuteCounts.set(k, (minuteCounts.get(k) ?? 0) + 1);
+    }
+  }
+  const labels = new Map<string, string>();
+  for (const { scene, day, time } of timed) {
+    if (time === null) {
+      labels.set(scene.key, day);
+    } else if ((minuteCounts.get(`${day}\0${time}`) ?? 0) > 1) {
+      labels.set(scene.key, `${day} · ${time} · ${scene.name}`);
+    } else {
+      labels.set(scene.key, `${day} · ${time}`);
+    }
+  }
+  return labels;
 }
 
 function ago(ms: number, nowMs: number): string {
@@ -485,13 +516,14 @@ export class OrbitalImageViewer {
     }
     const beforeTz = sceneTimeZone(before, this.timeZone);
     const afterTz = sceneTimeZone(after, this.timeZone);
+    const labels = compareDateLabels(visibleScenes, this.timeZone);
     return h('div', { className: 'oiv-column oiv-compare' },
       h('div', { className: 'oiv-stage oiv-slider', style: `--oiv-divider: ${this.dividerPct}%` },
         sceneImage(before, 'oiv-image oiv-before', this.painted.get(pair[0]!)!, beforeTz),
         sceneImage(after, 'oiv-image oiv-after', this.painted.get(pair[1]!)!, afterTz),
         reticle(),
-        h('span', { className: 'oiv-chip oiv-chip-before' }, compareDateLabel(before, visibleScenes, this.timeZone)),
-        h('span', { className: 'oiv-chip oiv-chip-after' }, compareDateLabel(after, visibleScenes, this.timeZone))),
+        h('span', { className: 'oiv-chip oiv-chip-before' }, labels.get(before.key)!),
+        h('span', { className: 'oiv-chip oiv-chip-after' }, labels.get(after.key)!)),
       this.subject.eventMs === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.eventMark),
       h('input', { type: 'range', min: '0', max: '100', value: String(this.dividerPct), className: 'oiv-divider', 'aria-label': t('orbitalWatch.viewer.divider'), dataset: { action: 'divider' } }),
       h('p', { className: 'oiv-credit' }, before.credit === after.credit ? after.credit : `${before.credit} · ${after.credit}`));
@@ -551,6 +583,7 @@ export class OrbitalImageViewer {
   private renderDates(): DomChild[] {
     const others = this.compareCandidates;
     const visibleScenes = [this.subject.selected, ...others];
+    const labels = compareDateLabels(visibleScenes, this.timeZone);
     const pickedKey = this.compareKey;
     const hidden = this.hiddenCloudyCount;
     const { eventMs } = this.subject;
@@ -559,7 +592,7 @@ export class OrbitalImageViewer {
       className: 'oiv-date',
       'aria-pressed': String(scene.key === pickedKey),
       dataset: { action: 'compare-date', key: scene.key },
-    }, h('span', null, compareDateLabel(scene, visibleScenes, this.timeZone)), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
+    }, h('span', null, labels.get(scene.key)!), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
     if (eventMs !== undefined && others.length > 0) {
       // Dates run newest first; the event mark sits where the list crosses the event time.
       const at = others.findIndex((scene) => scene.timeMs < eventMs);
