@@ -263,6 +263,7 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       category: 'africa', feed: 'Sahel Crisis', source: 'Example News',
       offTopic: [
         'Bobby Wagner gives credit to a surprising source for selling him on Lions - Example News',
+        'Al-Sahel Standings 2026/27: Kuwaiti Premier League Position, Points & Next Match - Example News',
         'Spain election winner Feijoo pledges support to Ukraine in call with Zelenskiy - Example News',
       ],
       onTopic: [
@@ -302,6 +303,18 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Kremlin says Europe hindering Ukraine peace prospects - AP News',
       ],
     },
+    {
+      category: 'europe', feed: 'AP — Vatican City', source: 'AP News',
+      offTopic: [
+        'No. 1 Georgia beats No. 5 Texas 34-17 to close out SEC title game era with 3rd straight championship - AP News',
+        'Georgia joins Wake Forest and Utah as CFP auto qualifiers; Texas awaits word on bye or home game - AP News',
+        'Arch Manning hit hard by Georgia in SEC title game loss. ‘He battled,’ Sarkisian says - AP News',
+      ],
+      onTopic: [
+        'Georgia opposition rallies after Georgian Dream wins disputed vote - AP News',
+        'Jennifer Hudson wows Vatican at Christmas concert with songs popularized by Aretha Franklin - AP News',
+      ],
+    },
   ];
 
   for (const { category, feed, source, offTopic, onTopic } of cases) {
@@ -337,7 +350,7 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       for (const code of codes) {
         const { names, demonyms } = countryMentionTerms(code);
         for (const term of [...names, ...demonyms]) {
-          const headline = `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade`;
+          const headline = `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade${code === 'GE' ? ' in Batumi' : ''}`;
           assert.equal(isCategoryEligible(category, headline), true, `${category} ${code} (${term})`);
         }
       }

@@ -274,6 +274,10 @@ type RegionGateSpec = {
 const placeTerms = (terms: string) => new RegExp(`(?:^|[^a-z0-9])(?:${terms})(?=$|[^a-z0-9])`);
 const leaderTerms = (terms: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms})(?![\\p{L}\\p{N}])`, 'u');
 
+// Wire searches return US stories about Georgia even when the query names a
+// different country. For the Europe panel, require evidence of the country.
+const GEORGIA_COUNTRY_CONTEXT = countryMentionTerms('GE').coTerms?.map(term => placeTerms(escapeRegExp(term))) ?? [];
+
 const REGION_GATES: Readonly<Record<string, RegionGateSpec>> = {
   latam: {
     regions: ['latam'],
@@ -288,7 +292,8 @@ const REGION_GATES: Readonly<Record<string, RegionGateSpec>> = {
     regions: ['sub-saharan-africa'],
     // North Africa is filed under the Middle East and North Africa; the islands under no region.
     extraCountries: ['DZ', 'EG', 'LY', 'MA', 'TN', 'EH', 'RE', 'YT', 'SH'],
-    places: placeTerms('africa|africans?|(?<!new )guineans?|afrika|afirka|congo|congolese|rdc|ebola|bundibugyo|niger delta|springboks|africa cup|cup of nations|dangote|sandton|kony|sub saharan|sahel|sahara|saharan|horn of africa|great lakes region|darfur|kordofan|el fasher|tigray|amhara|oromia|kivu|goma|ituri|m23|rapid support forces|wagner group|africa corps|al shabaab|boko haram|iswap|jnim|ecowas|african union|sadc|lake chad|zanzibar|somaliland|puntland|lagos|abuja|kano|nairobi|mombasa|addis ababa|johannesburg|cape town|pretoria|durban|soweto|kinshasa|khartoum|port sudan|omdurman|juba|mogadishu|accra|dakar|bamako|timbuktu|ouagadougou|niamey|n ?djamena|luanda|harare|lusaka|kampala|kigali|bujumbura|dodoma|dar es salaam|maputo|lilongwe|windhoek|gaborone|antananarivo|freetown|monrovia|conakry|bissau|banjul|abidjan|yamoussoukro|lome|cotonou|porto novo|yaounde|douala|libreville|malabo|bangui|brazzaville|asmara|djibouti|nouakchott|anc'),
+    // "Al-Sahel" can refer to the Kuwaiti football club.
+    places: placeTerms('africa|africans?|(?<!new )guineans?|afrika|afirka|congo|congolese|rdc|ebola|bundibugyo|niger delta|springboks|africa cup|cup of nations|dangote|sandton|kony|sub saharan|(?<!al )sahel|sahara|saharan|horn of africa|great lakes region|darfur|kordofan|el fasher|tigray|amhara|oromia|kivu|goma|ituri|m23|rapid support forces|wagner group|africa corps|al shabaab|boko haram|iswap|jnim|ecowas|african union|sadc|lake chad|zanzibar|somaliland|puntland|lagos|abuja|kano|nairobi|mombasa|addis ababa|johannesburg|cape town|pretoria|durban|soweto|kinshasa|khartoum|port sudan|omdurman|juba|mogadishu|accra|dakar|bamako|timbuktu|ouagadougou|niamey|n ?djamena|luanda|harare|lusaka|kampala|kigali|bujumbura|dodoma|dar es salaam|maputo|lilongwe|windhoek|gaborone|antananarivo|freetown|monrovia|conakry|bissau|banjul|abidjan|yamoussoukro|lome|cotonou|porto novo|yaounde|douala|libreville|malabo|bangui|brazzaville|asmara|djibouti|nouakchott|anc'),
     leaders: leaderTerms('Ramaphosa|Zuma|Malema|Tinubu|Ruto|Odinga|Museveni|Bobi Wine|Kagame|Tshisekedi|Kabila|Abiy|Traore|Goita|Tiani|Burhan|Dagalo|Hemedti|Mnangagwa|Hichilema|Lourenco|Faye|Sonko|Ouattara|Mahama|Deby|Touadera|Biya|Hassan Sheikh|Afwerki|Suluhu|Samia|Daniel Chapo|Boko|Tebboune'),
   },
   middleeast: {
@@ -342,7 +347,9 @@ function namesRegion(spec: RegionGateSpec): (headline: string) => boolean {
     if (spec.leaders.test(headline.normalize('NFKD').replace(/\p{Diacritic}/gu, ''))) return true;
     compiled ??= compileRegion(spec);
     if (!compiled.names.test(normalized) && !compiled.demonyms.test(headline)) return false;
-    return compiled.terms.some(terms => mentionsCountry(headline, terms));
+    return compiled.terms.some(terms =>
+      (terms.code !== 'GE' || GEORGIA_COUNTRY_CONTEXT.some(pattern => pattern.test(normalized)))
+      && mentionsCountry(headline, terms));
   };
 }
 
@@ -419,6 +426,17 @@ const FEED_ELIGIBILITY_CATEGORIES: ReadonlyMap<string, readonly string[]> = (() 
   }
   return new Map([...byUrl].flatMap(([url, categories]) => (categories ? [[url, [...categories]] as const] : [])));
 })();
+
+// Bump this when regional rules change so cached rows are checked under the
+// new rules before they can be served or renewed with a 304.
+const REGIONAL_ELIGIBILITY_VERSION = 1;
+
+function regionalEligibilityVersion(feedUrl: string): number | undefined {
+  if (FEED_ELIGIBILITY_CATEGORIES.get(feedUrl)?.some(category => Object.prototype.hasOwnProperty.call(REGION_GATES, category))) {
+    return REGIONAL_ELIGIBILITY_VERSION;
+  }
+  return undefined;
+}
 
 const FEED_CAP_LEDGER_TOP = 20;
 
@@ -1251,6 +1269,7 @@ export interface ParseResult {
   // this, so the parse-time date gates still rerun at least hourly.
   parsedAt?: number;
   validators?: FeedValidators;
+  regionalEligibilityVersion?: number;
 }
 
 // Cache TTLs: a successful parse (parsedTotal > 0) caches for an hour to
@@ -1276,6 +1295,8 @@ const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
  */
 async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
+  const eligibilityVersion = regionalEligibilityVersion(feed.url);
+  if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
   // The desktop sidecar cache is an in-process map, so the split saves no
   // bandwidth there. Two keys would also let its LRU evict a pool while the
   // feed entry stays. Keep the country rows inline (readers accept both forms).
@@ -1326,7 +1347,7 @@ export async function fetchAndParseRss(
     // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
     // within 5 minutes hits cache instead of upstream.
     const cached = (await getCachedJson(cacheKey)) as ParseResult | null;
-    if (cached) {
+    if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
         // can also contain no entries; preserve that successful empty result
@@ -1503,9 +1524,11 @@ export async function refreshFeedCache(
   // body can still change which items pass, so reparse it at least hourly, as
   // the plain one-hour TTL used to.
   const lastFullParse = cached.parsedAt ?? cached.fetchedAt ?? 0;
-  const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000;
+  const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000
+    && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
   const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined);
   if (direct.notModified) {
+    if (!conditional) return 'failed';
     await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
     return 'not-modified';
   }
