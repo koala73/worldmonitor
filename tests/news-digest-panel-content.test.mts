@@ -372,6 +372,8 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       ['middleeast', 'Gulf Coast refinery fire halts output', false],
       ['middleeast', 'Gulf of Aden shipping attacked', true],
       ['middleeast', 'Tanker seized in the Persian Gulf', true],
+      ['middleeast', 'Oil spill threatens Persian Gulf coast', true],
+      ['middleeast', 'Storm batters Arabian Gulf coast', true],
     ];
     for (const [category, headline, kept] of cases) {
       assert.equal(isCategoryEligible(category, headline), kept, `${category}: ${headline}`);
