@@ -13,9 +13,9 @@ name: Weekly Search Console Snapshot
 # comparable week opens an issue, so a regression does not hide inside a PR
 # that merges itself.
 # It also records how many US Google searches cite worldmonitor.app in their
-# AI Overview (aio/<date>.json), from DataForSEO Labs, when DATAFORSEO_LOGIN
-# and DATAFORSEO_PASSWORD are set; the scorecard's Google AI Overview row points
-# at that count.
+# AI Overview (aio/<date>.json), from DataForSEO Labs through OpenSEO, when
+# OPENSEO_API_KEY is set; the scorecard's Google AI Overview row points at that
+# count.
 # Last, it regenerates the AI-visibility baseline and scorecard from whichever
 # snapshots this run wrote, so no export is supplied by hand.
 #
@@ -281,17 +281,17 @@ jobs:
       - name: Collect the Google AI Overview snapshot
         id: aio
         if: steps.collect.outcome == 'success'
-        # Optional and non-blocking, like Bing: one DataForSEO Labs request for
-        # the US searches whose AI Overview cites worldmonitor.app, compared
-        # with the newest earlier aio/ snapshot.
+        # Optional and non-blocking, like Bing: DataForSEO Labs rows for the US
+        # searches whose AI Overview cites worldmonitor.app, fetched through
+        # OpenSEO 100 at a time (one call per 100 cited searches, billed in
+        # OpenSEO credits), compared with the newest earlier aio/ snapshot.
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
-          DATAFORSEO_LOGIN: ${{ secrets.DATAFORSEO_LOGIN }}
-          DATAFORSEO_PASSWORD: ${{ secrets.DATAFORSEO_PASSWORD }}
+          OPENSEO_API_KEY: ${{ secrets.OPENSEO_API_KEY }}
         run: |
-          if [ -z "${DATAFORSEO_LOGIN:-}" ] || [ -z "${DATAFORSEO_PASSWORD:-}" ]; then
-            echo "::notice::Skipping Google AI Overview: DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are not both configured."
+          if [ -z "${OPENSEO_API_KEY:-}" ]; then
+            echo "::notice::Skipping Google AI Overview: OPENSEO_API_KEY is not configured."
             exit 0
           fi
           node scripts/seo-aio-collect.mjs --live
@@ -394,7 +394,7 @@ jobs:
             # count is a floor, and a comparison with one is not a measured change.
             aio_note=$(jq -r '"Google AI Overview: DataForSEO Labs reports " + (if .availability == "available" then "" else "at least " end) + "\(.totalCitations) US searches whose AI Overview cites worldmonitor.app, across \(.uniqueUrls) URLs" + (if .comparison == null then "" elif .comparison.complete then " (\(.comparison.previousCitations) on \(.comparison.previousDate))" else " (not compared with \(.comparison.previousDate): a snapshot is partial)" end) + ". See aio/\(.observedAt[0:10]).md."' "$aio_file")
           else
-            aio_note="No Google AI Overview snapshot this week: DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are not both configured."
+            aio_note="No Google AI Overview snapshot this week: OPENSEO_API_KEY is not configured."
           fi
           answerrank_file="docs/research/seo-ai-visibility/answerrank/${ANSWERRANK_DATE}.json"
           if [ "$ANSWERRANK_ADD_OUTCOME" = "success" ] && [ -f "$answerrank_file" ]; then

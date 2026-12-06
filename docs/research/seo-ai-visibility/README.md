@@ -31,8 +31,8 @@ missing source cannot silently become a zero or a site-wide vanity score.
   Overview cites worldmonitor.app according to DataForSEO Labs, grouped by
   URL, with the change since the newest earlier snapshot (newly cited and no
   longer cited searches, only when both snapshots are complete: a partial one
-  holds a subset of rows, so a missing row is not a lost citation). Written by the weekly run when `DATAFORSEO_LOGIN`
-  and `DATAFORSEO_PASSWORD` are configured. It is a modeled SERP index, not an
+  holds a subset of rows, so a missing row is not a lost citation). Written by the weekly run when `OPENSEO_API_KEY`
+  is configured (the DataForSEO rows come through OpenSEO's MCP endpoint). It is a modeled SERP index, not an
   observation of the reviewed queries, so the Google AI Overview surface stays
   unavailable and its reason quotes this count.
 - `answerrank/<date>.json` and `answerrank/<date>.md` — weekly AI-answer
