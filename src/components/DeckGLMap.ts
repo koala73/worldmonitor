@@ -72,6 +72,7 @@ import type { CanadaRoadRecord } from '@/services/canada-roads';
 import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { installLongPressContextMenu } from '@/utils/long-press';
 import { TIME_RANGE_MS, parseTimestamp, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
@@ -4012,7 +4013,7 @@ export class DeckGLMap {
   private createOutagesLayer(outages: InternetOutage[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'outages-layer',
-      data: outages,
+      data: outages.filter(o => hasPlottableCoords(o.lat, o.lon)),
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 20000,
       getFillColor: COLORS.outage,
@@ -4025,7 +4026,7 @@ export class DeckGLMap {
   private createTrafficAnomaliesLayer(anomalies: ProtoTrafficAnomaly[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'traffic-anomalies-layer',
-      data: anomalies.filter(a => a.latitude !== 0 || a.longitude !== 0),
+      data: anomalies.filter(a => hasPlottableCoords(a.latitude, a.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: 30000,
       getFillColor: COLORS.trafficAnomaly,
@@ -4038,7 +4039,7 @@ export class DeckGLMap {
   private createDdosLocationsLayer(hits: DdosLocationHit[]): ScatterplotLayer {
     return new ScatterplotLayer({
       id: 'ddos-locations-layer',
-      data: hits.filter(h => h.latitude !== 0 || h.longitude !== 0),
+      data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
       getFillColor: COLORS.ddosHit,
@@ -4051,8 +4052,8 @@ export class DeckGLMap {
   private createCyberThreatsLayer(threats: CyberThreat[]): ScatterplotLayer<CyberThreat> {
     return new ScatterplotLayer<CyberThreat>({
       id: 'cyber-threats-layer',
-      data: threats,
-      getPosition: (d) => [d.lon, d.lat],
+      data: threats.filter(t => hasPlottableCoords(t.lat, t.lon)),
+      getPosition: (d) => [d.lon!, d.lat!],
       getRadius: (d) => {
         switch (d.severity) {
           case 'critical': return 22000;

@@ -8,6 +8,7 @@ import { hasTemporalBaselineSnapshot } from '@/services/temporal-baseline';
 import { isBriefAviationDisruption } from '@/services/country-aviation-context';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { withTimeout } from '@/utils/with-timeout';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import type { AppContext, AppModule, CountryBriefSignals } from '@/app/app-context';
 import type { CountrySignalCounts } from '@/types';
 import { getSignalAggregator } from '@/app/lazy-services';
@@ -1523,7 +1524,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.cyberThreatsCache) {
       cyberThreats = this.ctx.cyberThreatsCache.filter((threat) => {
         if (threat.country && threat.country.length === 2) return threat.country.toUpperCase() === code;
-        return hasGeoShape && this.isInCountry(threat.lat, threat.lon, code);
+        return hasGeoShape && hasPlottableCoords(threat.lat, threat.lon) && this.isInCountry(threat.lat!, threat.lon!, code);
       }).length;
     }
 

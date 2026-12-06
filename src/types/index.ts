@@ -406,8 +406,8 @@ export interface CyberThreat {
   source: CyberThreatSource;
   indicator: string;
   indicatorType: CyberThreatIndicatorType;
-  lat: number;
-  lon: number;
+  lat?: number;
+  lon?: number;
   country?: string;
   severity: CyberThreatSeverity;
   malwareFamily?: string;
