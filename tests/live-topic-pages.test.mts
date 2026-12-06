@@ -409,6 +409,16 @@ describe('live topic sections', () => {
     const legacyBuilt = renderLiveTopicPage({ page: topic, record: legacyEnded, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
     assert.doesNotMatch(legacyBuilt, /<p class="eyebrow">Live data<\/p>/);
     assert.doesNotMatch(legacyBuilt, /Invalid Date|Live reading|right now/i);
+
+    const overlappingPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: NOW - 4 * DAY, endedAt: NOW - 3 * DAY, description: '', link: '' },
+        { id: 'b', country: 'Uruguay', severity: 'OUTAGE_SEVERITY_MAJOR', categories: ['Cloudflare Radar', 'CABLE CUT'], detectedAt: NOW - 6 * DAY, endedAt: NOW - DAY, description: '', link: '' },
+      ],
+    };
+    const overlappingSection = topic.renderSection(liveTopicReading(topic, overlappingPayload, NOW), { live: true });
+    assert.match(overlappingSection, /The latest confirmed disruption ended on Oct 17, 2026: a regional disruption in Uruguay \(cable cut\)/);
   });
 });
 

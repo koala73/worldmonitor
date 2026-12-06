@@ -69,17 +69,23 @@ export function internetOutagesRecord(payload, now = Date.now()) {
     })
     .filter(Boolean)
     .sort((a, b) => Date.parse(b.detectedAt) - Date.parse(a.detectedAt));
-  const latestEndedMs = outages.reduce((latest, outage) => {
+  let latestEnded = null;
+  let latestEndedMs = -Infinity;
+  for (const outage of outages) {
     const ms = outage.endedAt ? Date.parse(outage.endedAt) : NaN;
-    return Number.isFinite(ms) && ms > latest ? ms : latest;
-  }, -Infinity);
+    if (Number.isFinite(ms) && ms > latestEndedMs) {
+      latestEndedMs = ms;
+      latestEnded = outage;
+    }
+  }
   return {
     asOf,
     total: outages.length,
     ongoing: outages.filter((outage) => outage.ongoing).length,
     countries: new Set(outages.map((outage) => outage.country)).size,
     oldest: outages.at(-1)?.detectedAt ?? null,
-    latestEndedAt: Number.isFinite(latestEndedMs) ? new Date(latestEndedMs).toISOString() : null,
+    latestEndedAt: latestEnded?.endedAt ?? null,
+    latestEnded,
     outages: outages.slice(0, LISTED_OUTAGES),
   };
 }
@@ -92,10 +98,18 @@ export function internetOutagesAnswer(record) {
   const countries = record.countries === 1 ? '1 country' : `${record.countries} countries`;
   if (record.ongoing === 0) {
     const status = record.total === 1 ? 'now ended' : 'none ongoing';
-    const endedSentence = record.latestEndedAt
-      ? ` The latest confirmed disruption ended on ${formatStaticDate(record.latestEndedAt)}.`
-      : '';
-    return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}.${endedSentence} ${record.total === 1 ? 'It was' : 'The most recent was'} a ${latest.severity.toLowerCase()} disruption in ${latest.country}${latest.cause ? ` (${latest.cause.toLowerCase()})` : ''}, detected ${formatStaticDateTime(latest.detectedAt)}.`;
+    const endedOutage = record.latestEnded ?? latest;
+    const endedSummary = `a ${endedOutage.severity.toLowerCase()} disruption in ${endedOutage.country}${endedOutage.cause ? ` (${endedOutage.cause.toLowerCase()})` : ''}, detected ${formatStaticDateTime(endedOutage.detectedAt)}.`;
+    if (record.total === 1) {
+      const endedSentence = record.latestEndedAt
+        ? ` The latest confirmed disruption ended on ${formatStaticDate(record.latestEndedAt)}.`
+        : '';
+      return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}.${endedSentence} It was ${endedSummary}`;
+    }
+    if (record.latestEndedAt) {
+      return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. The latest confirmed disruption ended on ${formatStaticDate(record.latestEndedAt)}: ${endedSummary}`;
+    }
+    return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. The most recent was ${endedSummary}`;
   }
   const status = record.total === 1 ? 'still ongoing' : `${record.ongoing} of them ongoing`;
   return `As of ${formatStaticDateTime(record.asOf)}, World Monitor lists ${disruptions} in ${countries} reported by Cloudflare Radar since ${formatStaticDateTime(record.oldest)}, ${status}. ${record.total === 1 ? 'It was' : 'The most recent is'} a ${latest.severity.toLowerCase()} disruption in ${latest.country}${latest.cause ? ` (${latest.cause.toLowerCase()})` : ''}, detected ${formatStaticDateTime(latest.detectedAt)}.`;
