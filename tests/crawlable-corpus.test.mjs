@@ -126,7 +126,8 @@ import { buildMicrostateCoverageStoryContent } from '../scripts/microstate-cover
 import { buildSourceCatalog, sourceProviderDisplayName } from '../scripts/crawlable-sources-page.mjs';
 import { resolveSourceOrigin, sourceOriginLabel } from '../scripts/source-origin.mjs';
 import { USE_CASES_CONTENT_VERSION } from '../scripts/build-use-cases.mjs';
-import { COVERAGE_CONTENT_VERSION } from '../scripts/build-coverage-catalog.mjs';
+import { COVERAGE_CONTENT_VERSION, COVERAGE_PAGE_PATH, TOOL_ACCESS_LABEL } from '../scripts/build-coverage-catalog.mjs';
+import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 import { LIVE_TOPIC_PAGES_CONTENT_VERSION } from '../scripts/build-live-topic-pages.mjs';
 import { LIVE_TOPIC_PAGES } from '../scripts/live-pages/index.mjs';
 import { LIVE_PAGE_LINKS_PATH } from '../scripts/live-pages/related-links.mjs';
@@ -1372,7 +1373,7 @@ function assertMilitaryFlightsAnswer(outDir, snapshot) {
   assert.equal(dashboard.pathname, '/dashboard');
   assert.deepEqual(dashboard.searchParams.get('layers').split(','), ['military']);
   assert.match(where, /href="\/tools\/airspace-disruption-checker\/"/);
-  assert.match(where, /<code>get_global_air_activity<\/code>/);
+  assert.match(where, /<code>get_global_air_activity<\/code> \(Pro or API plan\)/);
   // adsb.lol data is ODbL: every rendering credits it with the licence and link.
   assert.match(page, /<a href="https:\/\/adsb\.lol\/">adsb\.lol<\/a>, made available under the <a href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/">Open Database License \(ODbL\) 1\.0<\/a>/);
   assert.match(page, /href="\/tools\/"/, 'the page links back to the tools hub');
@@ -2584,6 +2585,27 @@ describe('crawlable corpus generator', () => {
   // who stands behind the number. The byline lives in the shared page shell, not
   // in each body, so a `footerBody` override cannot drop it — assert it on the
   // families that do override, plus the whole corpus.
+  // A free reader must not follow a page to a Pro-only tool unwarned (#11892).
+  it('labels every MCP tool a page names with its registry access tier', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const coveragePage = `${COVERAGE_PAGE_PATH.replace(/^\/|\/$/g, '')}/index.html`;
+    const pages = readdirSync(outDir, { recursive: true })
+      .map(String)
+      .filter((path) => path.endsWith('.html') && path !== coveragePage);
+    const unlabeled = [];
+    for (const page of pages) {
+      const html = read(outDir, page);
+      for (const tool of TOOL_REGISTRY) {
+        const label = TOOL_ACCESS_LABEL[toolAccess(tool)];
+        for (const match of html.matchAll(new RegExp(`<code>${tool.name}</code>(.{0,${label.length + 3}})`, 'g'))) {
+          if (!match[1].startsWith(` (${label})`)) unlabeled.push(`${page}: ${tool.name}`);
+        }
+      }
+    }
+    assert.deepEqual(unlabeled, []);
+    assert.match(read(outDir, 'tools/live-military-flights/index.html'), /get_global_air_activity MCP tool \(Pro or API plan\)/);
+  });
+
   it('renders a maintainer byline on every generated page (#7980)', async () => {
     const { outDir } = await defaultCorpusBuild();
     const pages = readdirSync(outDir, { recursive: true })
@@ -4510,6 +4532,13 @@ describe('crawlable corpus generator', () => {
       const chokepointCatalog = chokepointsLd.find((entry) => entry['@type'] === 'DataCatalog');
       assert.ok(chokepointDataset && chokepointItemList && chokepointFaq && chokepointCatalog);
       assertDefaultSpeakable(chokepointCollection, 'chokepoints hub CollectionPage');
+      assert.doesNotMatch(chokepointsDocument.title, /\blive\b/i, 'built chokepoint hub title must not claim live status');
+      assert.ok(chokepointsDocument.title.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub title must state its capture date');
+      const chokepointLede = chokepointsDocument.querySelector('.lede')?.textContent ?? '';
+      assert.doesNotMatch(chokepointLede, /\blive\b/i, 'built chokepoint hub lede must not claim live status');
+      assert.ok(chokepointLede.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub lede must state its capture date');
+      assert.doesNotMatch(chokepointCollection.description, /\blive\b/i, 'built chokepoint hub CollectionPage description must not claim live status');
+      assert.ok(chokepointCollection.description.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub CollectionPage description must state its capture date');
       assert.deepEqual(chokepointCollection.mainEntity, {
         '@id': 'https://www.worldmonitor.app/chokepoints/#status-dataset',
       });
@@ -4527,6 +4556,15 @@ describe('crawlable corpus generator', () => {
         url: 'https://www.worldmonitor.app/',
       });
       assert.ok(chokepointDataset.license);
+      assert.doesNotMatch(
+        chokepointDataset.description,
+        /\blive\b/i,
+        'frozen weekly chokepoint snapshot dataset must not describe itself as live',
+      );
+      assert.ok(
+        chokepointDataset.description.includes(corpusData.livePulse.capturedAt),
+        'frozen weekly chokepoint snapshot dataset description must state its capture date',
+      );
       assert.equal(chokepointDataset.datePublished, corpusData.livePulse.capturedAt);
       const latestChokepointUpdate = Object.values(corpusData.livePulse.chokepoints)
         .map((pulse) => pulse.asOf)

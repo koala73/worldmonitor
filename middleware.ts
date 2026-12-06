@@ -41,10 +41,12 @@ import {
   CHOKEPOINT_HUB_LIVE_SLUG,
   CHOKEPOINT_HUB_SOURCE_SLUG,
   chokepointHubFaqs,
+  chokepointHubHead,
   chokepointHubLiveRows,
   chokepointHubStatics,
   renderChokepointHubLiveSection,
   renderChokepointHubSourceLine,
+  replaceChokepointHubHead,
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
 import { firstTouchSetCookie } from './shared/acquisition-source';
@@ -671,7 +673,10 @@ function liveChokepointHubPage(url: URL): Promise<Response> {
       registryPath: decodeAttribute(sourceMatch[2] ?? ''),
     }));
     if (next === null) return null;
-    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }));
+    const head = chokepointHubHead({ count: rows.length, live: true });
+    next = replaceChokepointHubHead(next, head);
+    if (next === null) return null;
+    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }), { description: head.description });
   });
 }
 

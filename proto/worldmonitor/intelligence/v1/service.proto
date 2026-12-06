@@ -240,7 +240,7 @@ service IntelligenceService {
     option (sebuf.http.config) = {path: "/compute-energy-shock", method: HTTP_METHOD_GET};
   }
 
-  // GetCountryPortActivity returns up to 25 IMF PortWatch ports for a country with 30-day tanker calls, trend versus the prior 30 days, and tanker DWT.
+  // GetCountryPortActivity returns up to 25 IMF PortWatch ports with 30-day tanker calls, trend, and cargo tonnes.
   rpc GetCountryPortActivity(GetCountryPortActivityRequest) returns (CountryPortActivityResponse) {
     option (sebuf.http.config) = {path: "/get-country-port-activity", method: HTTP_METHOD_GET};
   }

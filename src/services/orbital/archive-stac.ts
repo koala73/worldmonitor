@@ -39,17 +39,22 @@ export interface ArchiveItem {
 interface StacArchiveConfig {
   searchUrl: string;
   collections: Record<string, ImagingProfileId>;
+  /** Collections one search may span. */
+  backends: ReadonlyArray<readonly string[]>;
 }
 
+/** One search per backend: Planetary Computer answers a search across backends with HTTP 400. */
+const stacArchive = (searchUrl: string, backends: Array<Record<string, ImagingProfileId>>): StacArchiveConfig =>
+  ({ searchUrl, collections: Object.assign({}, ...backends), backends: backends.map((backend) => Object.keys(backend)) });
+
 export const STAC_ARCHIVES: Record<StacArchiveId, StacArchiveConfig> = {
-  'earth-search': {
-    searchUrl: 'https://earth-search.aws.element84.com/v1/search',
-    collections: { 'sentinel-2-l2a': 'sentinel-2', 'sentinel-1-grd': 'sentinel-1', 'landsat-c2-l2': 'landsat' },
-  },
-  'planetary-computer': {
-    searchUrl: 'https://planetarycomputer.microsoft.com/api/stac/v1/search',
-    collections: { 'sentinel-2-l2a': 'sentinel-2', 'sentinel-1-grd': 'sentinel-1', 'landsat-c2-l2': 'landsat' },
-  },
+  'earth-search': stacArchive('https://earth-search.aws.element84.com/v1/search', [
+    { 'sentinel-2-l2a': 'sentinel-2', 'sentinel-1-grd': 'sentinel-1', 'landsat-c2-l2': 'landsat' },
+  ]),
+  'planetary-computer': stacArchive('https://planetarycomputer.microsoft.com/api/stac/v1/search', [
+    { 'sentinel-2-l2a': 'sentinel-2' },
+    { 'sentinel-1-grd': 'sentinel-1', 'landsat-c2-l2': 'landsat' },
+  ]),
 };
 
 const PLANETARY_COMPUTER_STATISTICS_URL = 'https://planetarycomputer.microsoft.com/api/data/v1/item/statistics';
@@ -218,7 +223,7 @@ async function readSearchPage(response: Response): Promise<StacSearchPage> {
   return { features: page.features, links: page.links };
 }
 
-async function fetchStacSearch(archive: StacArchiveId, query: StacSearchQuery & { collections: readonly string[] }): Promise<ArchiveResult<ArchiveItem>> {
+async function searchBackend(archive: StacArchiveId, query: StacSearchQuery & { collections: readonly string[] }): Promise<ArchiveResult<ArchiveItem>> {
   const config = STAC_ARCHIVES[archive];
   const body = {
     collections: [...query.collections],
@@ -240,6 +245,20 @@ async function fetchStacSearch(archive: StacArchiveId, query: StacSearchQuery & 
     const item = feature && typeof feature === 'object' ? parseStacItem(archive, feature as StacFeature) : null;
     return item && item.endMs >= query.window.startMs && item.startMs <= query.window.endMs ? [item] : [];
   });
+  return { status: 'ok', archive, items };
+}
+
+/** A failed backend fails the whole search, so its missions read as unanswered rather than as having no scenes. */
+async function fetchStacSearch(archive: StacArchiveId, query: StacSearchQuery & { collections: readonly string[] }): Promise<ArchiveResult<ArchiveItem>> {
+  const groups = STAC_ARCHIVES[archive].backends
+    .map((backend) => backend.filter((collection) => query.collections.includes(collection)))
+    .filter((collections) => collections.length > 0);
+  const results = await Promise.all(groups.map((collections) => searchBackend(archive, { ...query, collections })));
+  const items: ArchiveItem[] = [];
+  for (const result of results) {
+    if (result.status !== 'ok') return result;
+    items.push(...result.items);
+  }
   return { status: 'ok', archive, items };
 }
 
@@ -278,7 +297,7 @@ const narrowed = (result: ArchiveResult<ArchiveItem>, collections: readonly stri
   };
 
 /**
- * One search per archive, sent straight from the browser to the archive. Answers
+ * One search per archive backend, sent straight from the browser to the archive. Answers
  * are shared in this tab's memory: a running or fresh search for the same point
  * with a window and collections that hold the request answers it, and a consumer
  * that aborts never cancels a search another consumer still waits on. Failures

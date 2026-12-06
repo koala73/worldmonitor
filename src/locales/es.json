@@ -5839,7 +5839,7 @@
       "change": "Cambiar ubicación",
       "showUtc": "UTC",
       "showLocal": "Hora local",
-      "alert": "Avisar antes de cada pasada abierta sobre el punto y con cada nueva imagen sin nubes.",
+      "alert": "Avisar sobre ventanas de captura y cambios confirmados.",
       "alertCta": "Establecer alerta · Pro",
       "height": {
         "collapsed": "Panel contraído. Expandir a altura media",

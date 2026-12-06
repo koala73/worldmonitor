@@ -36,7 +36,7 @@ const VARIANTS = Object.freeze([
 const VARIANT_IDS = VARIANTS.map((variant) => variant.id);
 const VARIANT_NAME = new Map(VARIANTS.map((variant) => [variant.id, variant.name]));
 
-const TOOL_ACCESS_LABEL = Object.freeze({
+export const TOOL_ACCESS_LABEL = Object.freeze({
   free: 'No account',
   'free-account': 'Free account',
   subscription: 'Pro or API plan',
@@ -291,6 +291,13 @@ export function assertCatalogComplete(catalog, { panelCount, toolCount }) {
     throw new Error(`coverage catalog lists ${catalog.tools.length} MCP tools but the registry has ${toolCount}`);
   }
   if (catalog.layers.length === 0) throw new Error('coverage catalog lists no map layers');
+}
+
+/** The access label for an MCP tool a public page names, so a page cannot promise a paid tool to a free reader. */
+export function mcpToolAccessLabel(catalog, name) {
+  const tool = catalog.tools.find((entry) => entry.name === name);
+  if (!tool) throw new Error(`MCP tool ${name} is not in the tool registry`);
+  return TOOL_ACCESS_LABEL[tool.access];
 }
 
 export function coverageCounts(catalog) {
