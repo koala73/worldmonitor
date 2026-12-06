@@ -16,10 +16,17 @@ function zIndexOf(css, selector) {
   return Number(z[1]);
 }
 
-describe('map context menu stacking', () => {
-  it('paints above the fullscreen map, which is a fixed body child', () => {
-    const menuZ = zIndexOf(read('src/styles/map-context-menu.css'), '.map-context-menu');
-    const fullscreenMapZ = zIndexOf(read('src/styles/main.css'), '.live-news-fullscreen');
-    assert.ok(menuZ > fullscreenMapZ, `menu z-index ${menuZ} must exceed fullscreen map z-index ${fullscreenMapZ}`);
-  });
+const OPENED_FROM_FULLSCREEN_MAP = [
+  ['src/styles/map-context-menu.css', '.map-context-menu'],
+  ['src/styles/orbital-watch.css', 'body.map-fullscreen-active .imagery-evidence-sheet'],
+];
+
+describe('overlays opened from the fullscreen map', () => {
+  const fullscreenMapZ = zIndexOf(read('src/styles/main.css'), '.live-news-fullscreen');
+  for (const [file, selector] of OPENED_FROM_FULLSCREEN_MAP) {
+    it(`${selector} paints above the fullscreen map`, () => {
+      const z = zIndexOf(read(file), selector);
+      assert.ok(z > fullscreenMapZ, `${selector} z-index ${z} must exceed fullscreen map z-index ${fullscreenMapZ}`);
+    });
+  }
 });
