@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { CountryIntelManager } from '@/app/country-intel';
+import type { AppContext } from '@/app/app-context';
 import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
 import type { CyberThreat, InternetOutage } from '@/types';
@@ -131,5 +133,25 @@ describe('GlobeMap never plots 0,0 or missing coordinates', () => {
       makeDdos('ZZ', 0, 0),
     ]);
     expect(globe.ddosMarkers.map(m => m.id)).toEqual(['ddos-PF']);
+  });
+});
+
+describe('CountryIntelManager outage attribution', () => {
+  it('does not count a labeled microstate outage in a neighboring country whose polygon contains its centroid', async () => {
+    const intel = new CountryIntelManager({
+      latestClusters: [],
+      intelligenceCache: {
+        outages: [
+          { ...makeOutage('ad-1', 42.54, 1.57), country: 'Andorra' },
+          { ...makeOutage('es-1', 40.42, -3.7), country: 'Spain' },
+        ],
+      },
+    } as unknown as AppContext);
+    Reflect.set(intel, 'isInCountry', vi.fn(() => true));
+
+    const spain = await intel.getCountrySignals('ES', 'Spain');
+    const andorra = await intel.getCountrySignals('AD', 'Andorra');
+    expect(spain.outages).toBe(1);
+    expect(andorra.outages).toBe(1);
   });
 });
