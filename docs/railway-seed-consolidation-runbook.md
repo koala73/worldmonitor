@@ -1789,7 +1789,8 @@ stored per (URL, subject) pair. The 60-batch cap means coverage builds over
 several ticks, and some headlines can stay unlabeled for good. Candidate
 selection, batch order, relabelling and retention live in `labelFraming` and
 `keptLabels` in `scripts/seed-media-framing.mjs`: candidates cover the last
-96 hours, and stored labels are kept for 120. To publish before the next tick, run the deployed image on Railway:
+96 hours, and a stored label lasts at most until its headline is 120 hours
+old. To publish before the next tick, run the deployed image on Railway:
 `npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-media-framing --yes`.
 Each successful publish sets `seed-activated:news:media-framing`, which moves the
 `mediaFraming` health check off the on-demand bridge. A failed marker write
