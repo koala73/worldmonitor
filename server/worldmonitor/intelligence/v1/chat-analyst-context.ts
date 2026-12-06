@@ -75,7 +75,6 @@ export interface AnalystContext {
   marketData: string;
   macroSignals: string;
   predictionMarkets: string;
-  countryBrief: string;
   liveHeadlines: string;
   relevantArticles: string;
   energyExposure: string;
@@ -191,24 +190,101 @@ export function buildWorldBrief(data: unknown): string {
 // CII_RISK_SCORE_CACHE_KEYS.stale: `ciiScores` rows keyed by an ISO2 `region`
 // and scored by `combinedScore` (#11973). The name comes from the region code,
 // so a row whose region is not an assigned country code is dropped.
-export function buildRiskScores(data: unknown): string {
-  if (!data || typeof data !== 'object') return '';
+interface CiiRow { code: string; country: string; score: number; row: Record<string, unknown> }
+
+function readCiiRows(data: unknown): CiiRow[] {
+  if (!data || typeof data !== 'object') return [];
   const rows = (data as Record<string, unknown>).ciiScores;
-  if (!Array.isArray(rows)) return '';
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row: unknown) => {
+    if (!row || typeof row !== 'object') return [];
+    const r = row as Record<string, unknown>;
+    const country = displayNameForIso2(r.region);
+    const score = Number(r.combinedScore);
+    return country && Number.isFinite(score)
+      ? [{ code: String(r.region).toUpperCase(), country, score, row: r }]
+      : [];
+  });
+}
 
-  const lines = rows
-    .flatMap((row: unknown) => {
-      if (!row || typeof row !== 'object') return [];
-      const r = row as Record<string, unknown>;
-      const country = displayNameForIso2(r.region);
-      const score = Number(r.combinedScore);
-      return country && Number.isFinite(score) ? [{ country, score }] : [];
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 15)
-    .map(({ country, score }) => `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}`);
+const CII_TREND_WORDS: Record<string, string> = {
+  TREND_DIRECTION_RISING: 'rising',
+  TREND_DIRECTION_FALLING: 'falling',
+  TREND_DIRECTION_STABLE: 'stable',
+};
 
-  return lines.length ? `Top Risk Countries:\n${lines.join('\n')}` : '';
+// get-risk-scores.ts writes `dynamicScore` as the move against the reading
+// ~24h earlier, and UNSPECIFIED when there was no such reading (#12009).
+function ciiMovement(row: Record<string, unknown>): string {
+  if (row.trend === 'TREND_DIRECTION_UNSPECIFIED') return ' (no reading from 24h ago)';
+  const word = CII_TREND_WORDS[safeStr(row.trend)];
+  const delta = Number(row.dynamicScore);
+  if (!word || !Number.isFinite(delta)) return '';
+  return ` (${word}, ${delta > 0 ? '+' : ''}${Math.round(delta * 10) / 10} vs 24h ago)`;
+}
+
+const CII_COMPONENT_LABELS: ReadonlyArray<[string, string]> = [
+  // get-risk-scores.ts keeps legacy wire names for the four CII components.
+  ['ciiContribution', 'unrest'],
+  ['geoConvergence', 'conflict'],
+  ['militaryActivity', 'security'],
+  ['newsActivity', 'information'],
+];
+
+/** `; drivers: unrest 49, …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
+function ciiDetail(row: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const components = row.components;
+  if (components && typeof components === 'object') {
+    const c = components as Record<string, unknown>;
+    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label]) => {
+      const v = Number(c[key]);
+      return Number.isFinite(v) ? [`${label} ${Math.round(v)}`] : [];
+    });
+    if (drivers.length) parts.push(`drivers: ${drivers.join(', ')}`);
+  }
+  // A `fallback` level is a hand-kept scoring input, not a current advisory.
+  const advisory = row.advisoryProvenance === 'live'
+    ? sanitizeForPromptLine(safeStr(row.advisoryLevel)).slice(0, 40)
+    : '';
+  if (advisory) parts.push(`travel advisory: ${advisory}`);
+  return parts.length ? `; ${parts.join('; ')}` : '';
+}
+
+function ciiLine({ country, score, row }: CiiRow, movement: boolean, detail: boolean): string {
+  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}${detail ? ciiDetail(row) : ''}`;
+}
+
+/**
+ * The top 15 scores, then the countries the question names: their own rows
+ * when they rank lower, and an explicit "not scored" line when the index does
+ * not score them, so the model is never left to estimate one (#12009). Each
+ * asked country's row, in the top 15 or not, carries its score drivers and
+ * live travel advisory. With no scores loaded there is nothing to list: a
+ * missing payload is not evidence that a country is unscored.
+ */
+export function buildRiskScores(
+  data: unknown,
+  askedIso2: readonly string[] = [],
+  /** false keeps the bare `- Country: 66.0` rows a length-capped caller needs. */
+  { detail = true }: { detail?: boolean } = {},
+): string {
+  const rows = readCiiRows(data).sort((a, b) => b.score - a.score);
+  if (!rows.length) return '';
+  const top = rows.slice(0, 15);
+  const topCodes = new Set(top.map((r) => r.code));
+  const askedCodes = new Set(askedIso2.map((c) => c.toUpperCase()));
+  const line = (r: CiiRow) => ciiLine(r, detail, detail && askedCodes.has(r.code));
+  const askedLines = [...askedCodes].filter((c) => !topCodes.has(c)).flatMap((code) => {
+    const row = rows.find((r) => r.code === code);
+    if (row) return [line(row)];
+    const country = displayNameForIso2(code);
+    return country ? [`- ${sanitizeForPromptLine(country)}: not scored`] : [];
+  });
+
+  const blocks = [`Top Risk Countries:\n${top.map(line).join('\n')}`];
+  if (askedLines.length) blocks.push(`Countries in the question:\n${askedLines.join('\n')}`);
+  return blocks.join('\n\n');
 }
 
 export function buildMarketImplications(data: unknown): string {
@@ -1542,7 +1618,6 @@ export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
   ['gasSpotTtf',    'GasTTF'],
   ['macroSignals', 'Macro'],
   ['predictionMarkets', 'Prediction'],
-  ['countryBrief', 'Country'],
   ['liveHeadlines', 'Live'],
   ['gasStorage', 'GasStorage'],
   ['electricityPrices', 'Electricity'],
@@ -1561,8 +1636,8 @@ export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
 /** Context fields included per domain. 'all' (or unknown) includes everything. */
 export const DOMAIN_SECTIONS: ReadonlyMap<string, ReadonlySet<AnalystContextSourceField>> = new Map([
   ['market',   new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'predictionMarkets', 'forecasts', 'liveHeadlines', 'intelHistory', 'activeInvestigations'])],
-  ['geo',      new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'predictionMarkets', 'countryBrief', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'energyIntelligence', 'productSupply', 'gasFlows', 'electricityMix', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
-  ['military', new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'countryBrief', 'liveHeadlines', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['geo',      new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'predictionMarkets', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'energyIntelligence', 'productSupply', 'gasFlows', 'electricityMix', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['military', new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'liveHeadlines', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
   ['economic', new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'riskScores', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'electricityPrices', 'energyIntelligence', 'sprLevel', 'refineryUtil', 'productSupply', 'gasFlows', 'oilStocksCover', 'electricityMix', 'intelHistory', 'activeInvestigations'])],
 ]);
 
@@ -1599,10 +1674,6 @@ export async function assembleAnalystContext(
     energyExposure: 'energy:exposure:v1:index',
   };
 
-  const countryKey = geoContext && /^[A-Z]{2}$/.test(geoContext.toUpperCase())
-    ? `intelligence:country-brief:v1:${geoContext.toUpperCase()}`
-    : null;
-
   const resolvedDomain = domainFocus ?? 'all';
   const keywords = userQuery ? extractKeywords(userQuery) : [];
   // Every term, not the retrieval cap: the instrument a long question names
@@ -1621,7 +1692,16 @@ export async function assembleAnalystContext(
   const needsSpr = new Set(['economic', 'all']).has(resolvedDomain);
   const needsRefinery = new Set(['economic', 'all']).has(resolvedDomain);
 
-  const iso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
+  // The focus country (#12010), in order: the one this turn names ("How is
+  // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
+  // the brief open in the panel; else one carried from the prior turn. With
+  // two or more named countries there is no single focus.
+  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
+  const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
+  const currentIso2 = currentTurn ? resolveQuestionScope(currentTurn).scope.countries.map((c) => c.code) : askedIso2;
+  const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
+  const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
+  const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
   const needsProductSupply = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
@@ -1638,7 +1718,6 @@ export async function assembleAnalystContext(
     macroResult,
     predResult,
     energyExposureResult,
-    countryResult,
     headlinesResult,
     relevantArticlesResult,
     gasStorageResult,
@@ -1663,7 +1742,6 @@ export async function assembleAnalystContext(
     getCachedJson(keys.macroSignals, true),
     getCachedJson(keys.predictions, true),
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-    countryKey ? getCachedJson(countryKey, true) : Promise.resolve(null),
     buildLiveHeadlines(resolvedDomain, keywords),
     userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(noRelevantArticles()),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
@@ -1699,7 +1777,6 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
-  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
   const relevantArticles = relevantArticlesResult.status === 'fulfilled'
     ? relevantArticlesResult.value as RelevantArticles
     : noRelevantArticles();
@@ -1707,7 +1784,7 @@ export async function assembleAnalystContext(
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),
     worldBrief: buildWorldBrief(get(insightsResult)),
-    riskScores: buildRiskScores(get(riskResult)),
+    riskScores: buildRiskScores(get(riskResult), geoIso2 ? [...askedIso2, geoIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms),
@@ -1716,7 +1793,6 @@ export async function assembleAnalystContext(
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
     gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
     predictionMarkets: buildPredictionMarkets(get(predResult), question),
-    countryBrief: buildCountryBrief(get(countryResult)),
     liveHeadlines: getStr(headlinesResult),
     relevantArticles: relevantArticles.text,
     articleCitations: relevantArticles.citations,

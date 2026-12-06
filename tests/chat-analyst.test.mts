@@ -75,7 +75,6 @@ function emptyCtx(): AnalystContext {
     marketData: '',
     macroSignals: '',
     predictionMarkets: '',
-    countryBrief: '',
     liveHeadlines: '',
     relevantArticles: '',
     energyExposure: '',
@@ -94,11 +93,10 @@ function fullCtx(): AnalystContext {
     marketData: 'Market Data:\nEquities: SPY $500.00 (+1.20%)',
     macroSignals: 'Macro Signals:\nRegime: RISK-OFF',
     predictionMarkets: 'Prediction Markets:\n- "Taiwan invasion" Yes: 12%',
-    countryBrief: 'Country Focus — UA:\nAnalysis of Ukraine situation.',
     liveHeadlines: 'Latest Headlines:\n- Missile strikes reported',
     relevantArticles: '',
     energyExposure: 'Energy Generation Mix — 2023 data:\nGas-dependent (% electricity from gas): Italy 46%, Netherlands 39%\nCoal-dependent: South Africa 88%, Poland 65%\n(Gas figures are total gas mix; LNG vs. pipeline split not in this dataset.)',
-    activeSources: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'Macro', 'Prediction', 'Country', 'Live'],
+    activeSources: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'Macro', 'Prediction', 'Live'],
     degraded: false,
   };
 }
@@ -116,7 +114,6 @@ describe('buildAnalystLiveContext — domain filtering', () => {
     assert.ok(prompt.includes('Market Data'), 'should include marketData');
     assert.ok(prompt.includes('Macro Signals'), 'should include macroSignals');
     assert.ok(prompt.includes('Prediction Markets'), 'should include predictionMarkets');
-    assert.ok(prompt.includes('Country Focus'), 'should include countryBrief');
     assert.ok(prompt.includes('Latest Headlines'), 'should include liveHeadlines');
     assert.ok(prompt.includes('Energy Exposure'), 'should include energyExposure');
   });
@@ -124,7 +121,6 @@ describe('buildAnalystLiveContext — domain filtering', () => {
   it('"market" domain excludes worldBrief and energyExposure but includes marketData and macroSignals', () => {
     const prompt = buildAnalystLiveContext(fullCtx(), 'market');
     assert.ok(!prompt.includes('Global tensions elevated'), 'should exclude worldBrief');
-    assert.ok(!prompt.includes('Country Focus'), 'should exclude countryBrief');
     assert.ok(!prompt.includes('Energy Exposure'), 'should exclude energyExposure');
     assert.ok(prompt.includes('Market Data'), 'should include marketData');
     assert.ok(prompt.includes('Macro Signals'), 'should include macroSignals');
@@ -136,7 +132,6 @@ describe('buildAnalystLiveContext — domain filtering', () => {
     const prompt = buildAnalystLiveContext(fullCtx(), 'geo');
     assert.ok(prompt.includes('Global tensions elevated'), 'should include worldBrief');
     assert.ok(prompt.includes('Top Risk Countries'), 'should include riskScores');
-    assert.ok(prompt.includes('Country Focus'), 'should include countryBrief');
     assert.ok(prompt.includes('Energy Exposure'), 'should include energyExposure');
     assert.ok(!prompt.includes('Market Data'), 'should exclude marketData');
     assert.ok(!prompt.includes('Macro Signals'), 'should exclude macroSignals');
@@ -250,7 +245,7 @@ describe('buildAnalystSystemPrompt — formatting instructions', () => {
 describe('F10 — feed-derived context is kept out of the system prompt', () => {
   const FEED_STRINGS = [
     'Global tensions elevated', 'Top Risk Countries', 'AI Market Signals', 'Market Data',
-    'Macro Signals', 'Prediction Markets', 'Country Focus', 'Latest Headlines', 'Energy Exposure',
+    'Macro Signals', 'Prediction Markets', 'Latest Headlines', 'Energy Exposure',
   ];
 
   it('the system prompt carries instructions only', () => {
@@ -1443,8 +1438,8 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
     const rows = out.split('\n');
     assert.equal(rows[0], 'Top Risk Countries:');
     assert.equal(rows.length, 16, `top 15 rows plus header; got:\n${out}`);
-    assert.equal(rows[1], '- Pakistan: 66.0', 'highest combinedScore first, named from its region code');
-    assert.equal(rows[2], '- Lebanon: 65.0');
+    assert.equal(rows[1], '- Pakistan: 66.0 (stable, +20 vs 24h ago)', 'highest combinedScore first, named from its region code');
+    assert.equal(rows[2], '- Lebanon: 65.0 (stable, +20 vs 24h ago)');
     assert.ok(!out.includes('ZZ'), 'a region that is not an assigned country code is dropped');
     assert.ok(!out.includes('Ukraine'), 'the two lowest scores fall outside the top 15');
   });
@@ -1608,7 +1603,8 @@ function poisonedPayloads(): Record<string, unknown> {
     },
     [CII_RISK_SCORE_CACHE_KEYS.stale]: {
       ciiScores: [
-        { region: 'UA', combinedScore: 85 },
+        // An asked country's row carries its live advisory (#12010).
+        { region: 'UA', combinedScore: 85, advisoryLevel: `do-not-travel${FORGED_SECTION}`, advisoryProvenance: 'live' },
         { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
       ],
     },
@@ -1633,6 +1629,7 @@ function poisonedPayloads(): Record<string, unknown> {
       geopolitical: [{ title: `Taiwan invasion${FORGED_BULLET}`, yesPrice: 0.12, volume: 10 }],
     },
     'energy:exposure:v1:index': { year: 2023, gas: [{ name: `Italy${FORGED_SECTION}`, share: 46 }] },
+    // assembleBriefStoryContext still reads this key (#12026).
     'intelligence:country-brief:v1:UA': {
       countryName: `Ukraine${FORGED_SECTION}`,
       brief: `Analysis.${FORGED_SECTION}`,
@@ -1680,14 +1677,14 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
       const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
 
       assertNoForgedBullet(ctx.worldBrief, 1, 'worldBrief');
-      assertNoForgedBullet(ctx.riskScores, 1, 'riskScores');
+      // Ukraine's row, plus the "no score" line for Taiwan, which the question names (#12009).
+      assertNoForgedBullet(ctx.riskScores, 2, 'riskScores');
       assertNoForgedBullet(ctx.marketImplications, 1, 'marketImplications');
       assertNoForgedBullet(ctx.forecasts, 1, 'forecasts');
       assertNoForgedBullet(ctx.macroSignals, 1, 'macroSignals');
       assertNoForgedBullet(ctx.predictionMarkets, 1, 'predictionMarkets');
       assertNoForgedBullet(ctx.relevantArticles, 1, 'relevantArticles');
       assertNoForgedBullet(ctx.marketData, 0, 'marketData');
-      assertNoForgedBullet(ctx.countryBrief, 0, 'countryBrief');
       assertNoForgedBullet(ctx.energyExposure, 0, 'energyExposure');
     } finally {
       harness.restore();
@@ -1697,7 +1694,8 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
   it('every single-line context field stays a single line', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
+      // A question that names no country, so geoContext UA is the focus (#12010).
+      const ctx = await assembleAnalystContext('UA', 'all', 'chip export controls');
       for (const field of SINGLE_LINE_CONTEXT_FIELDS) {
         const value = ctx[field];
         assert.ok(typeof value === 'string' && value.length > 0,
@@ -1763,7 +1761,8 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
     };
     const harness = withStubbedRedis(payloads);
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
+      // A question that names no country, so geoContext UA is the focus (#12010).
+      const ctx = await assembleAnalystContext('UA', 'all', 'chip export controls');
       assert.ok(ctx.productSupply && ctx.productSupply.includes('diesel'),
         `the fallback must actually render for this assertion to have teeth; got: ${ctx.productSupply}`);
       assert.ok(!/[\r\n]/.test(ctx.productSupply),
@@ -2767,7 +2766,12 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
     const commodities = liveCommoditiesFixture();
     return {
       'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
-      [CII_RISK_SCORE_CACHE_KEYS.stale]: { ciiScores: [{ region: 'UA', combinedScore: 85 }] },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: {
+        ciiScores: [{
+          region: 'UA', combinedScore: 85,
+          components: { newsActivity: 10, ciiContribution: 40, geoConvergence: 60, militaryActivity: 55 },
+        }],
+      },
       'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
       'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
       'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },
@@ -2777,7 +2781,6 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
       'economic:macro-signals:v1': { verdict: 'RISK-OFF' },
       'prediction:markets-bootstrap:v1': { geopolitical: [{ title: 'Strait of Hormuz disruption', yesPrice: 0.24, volume: 500000 }] },
       'energy:exposure:v1:index': { year: 2024, gas: [{ name: 'Italy', share: 46, year: 2024 }] },
-      'intelligence:country-brief:v1:UA': { brief: 'Ukraine frontlines remain active.' },
     };
   }
 
@@ -2792,29 +2795,28 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
     GasTTF: 'TTF gas:',
     Macro: 'Macro Signals:',
     Prediction: 'Prediction Markets:',
-    Country: 'Country Focus',
   };
 
   const EXPECTED_BY_DOMAIN: Record<string, { included: string[]; excluded: string[] }> = {
     all: {
-      included: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction', 'Country'],
+      included: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction'],
       excluded: [],
     },
     market: {
       included: ['Signals', 'Forecasts', 'Markets', 'Macro', 'Prediction'],
-      excluded: ['Brief', 'Risk', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Country'],
+      excluded: ['Brief', 'Risk', 'EnergyMix', 'CoalSpot', 'GasTTF'],
     },
     geo: {
-      included: ['Brief', 'Risk', 'Forecasts', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Prediction', 'Country'],
+      included: ['Brief', 'Risk', 'Forecasts', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Prediction'],
       excluded: ['Signals', 'Markets', 'Macro'],
     },
     military: {
-      included: ['Brief', 'Risk', 'Forecasts', 'Country'],
+      included: ['Brief', 'Risk', 'Forecasts'],
       excluded: ['Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction'],
     },
     economic: {
       included: ['Risk', 'Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro'],
-      excluded: ['Brief', 'Forecasts', 'Prediction', 'Country'],
+      excluded: ['Brief', 'Forecasts', 'Prediction'],
     },
   };
 
@@ -3123,5 +3125,224 @@ describe('analystBriefFormat — server-side brief format (#11954)', () => {
     const t0 = performance.now();
     analystBriefFormat('all', query);
     assert.ok(performance.now() - t0 < 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12009 / #12010 — the asked country's own score, trend and data reach the prompt
+// ---------------------------------------------------------------------------
+
+describe('#12009 / #12010 — the country a question names is scored and scoped', { concurrency: 1 }, () => {
+  // Mirrors the live risk:scores:sebuf:stale:v14 rows (2026-12-06 capture).
+  function ciiRow(region: string, combinedScore: number, extra: Record<string, unknown> = {}) {
+    return {
+      region,
+      staticBaseline: 30,
+      dynamicScore: 0,
+      combinedScore,
+      trend: 'TREND_DIRECTION_STABLE',
+      components: { newsActivity: 1, ciiContribution: 2, geoConvergence: 3, militaryActivity: 4 },
+      computedAt: 1_796_574_617_375,
+      methodologyVersion: 'v14',
+      advisoryLevel: '',
+      advisoryProvenance: 'absent',
+      ...extra,
+    };
+  }
+  function livePayload() {
+    const top = ['UA', 'RU', 'IL', 'IR', 'SY', 'YE', 'MM', 'AF', 'KP', 'VE', 'PK', 'IQ', 'TW', 'CU', 'MX', 'TR']
+      .map((region, i) => ciiRow(region, 90 - i));
+    return {
+      ciiScores: [
+        ...top,
+        ciiRow('LB', 68, {
+          staticBaseline: 40, dynamicScore: -5, trend: 'TREND_DIRECTION_FALLING',
+          components: { newsActivity: 0, ciiContribution: 49, geoConvergence: 25, militaryActivity: 25 },
+          advisoryLevel: 'do-not-travel', advisoryProvenance: 'live',
+        }),
+        ciiRow('JP', 23, {
+          staticBaseline: 5, dynamicScore: -2, trend: 'TREND_DIRECTION_FALLING',
+          components: { newsActivity: 3, ciiContribution: 0, geoConvergence: 0, militaryActivity: 20 },
+        }),
+        ciiRow('DE', 20, { dynamicScore: 0, trend: 'TREND_DIRECTION_UNSPECIFIED' }),
+        ciiRow('BR', 30, { dynamicScore: 4, trend: 'TREND_DIRECTION_RISING' }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+  }
+
+  it('lists the asked country even when it sits outside the top 15', () => {
+    const out = buildRiskScores(livePayload(), ['JP']);
+    const top = out.split('\n\n')[0]!;
+    assert.ok(!top.includes('Japan'), `Japan is not a top-15 country; got:\n${out}`);
+    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: unrest 0, conflict 0, security 20, information 3$/m,
+      `the asked country's live score, movement and drivers must be in the block; got:\n${out}`);
+  });
+
+  it('gives every asked country its drivers and live advisory, in the top 15 or not, and no other row', () => {
+    const payload = livePayload();
+    payload.ciiScores[1] = ciiRow('RU', 89, { advisoryLevel: 'do-not-travel', advisoryProvenance: 'live' });
+    const out = buildRiskScores(payload, ['RU', 'LB']);
+    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the question does not name keeps the short row');
+  });
+
+  it('lists no "not scored" line when the risk scores did not load', () => {
+    assert.equal(buildRiskScores(null, ['JP', 'SD']), '');
+    assert.equal(buildRiskScores({ ciiScores: [] }, ['JP']), '');
+  });
+
+  it('says so when an asked country has no score, instead of leaving the model to guess one', () => {
+    const out = buildRiskScores(livePayload(), ['SD']);
+    assert.match(out, /^- Sudan: not scored$/m, `got:\n${out}`);
+  });
+
+  it('carries each listed score\'s 24h movement, and a missing prior reading is not "stable"', () => {
+    const out = buildRiskScores(livePayload(), ['DE', 'BR']);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
+    assert.match(out, /^- Brazil: 30\.0 \(rising, \+4 vs 24h ago\); drivers: /m, `got:\n${out}`);
+    assert.match(out, /^- Germany: 20\.0 \(no reading from 24h ago\); drivers: /m, `got:\n${out}`);
+  });
+
+  it('does not repeat a top-15 country in the asked list', () => {
+    const out = buildRiskScores(livePayload(), ['UA']);
+    assert.equal(out.match(/Ukraine/g)?.length, 1, `got:\n${out}`);
+  });
+
+  it('shows a travel advisory only when it came from the live source', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(ciiRow('NG', 50, { advisoryLevel: 'caution', advisoryProvenance: 'fallback' }));
+    const out = buildRiskScores(payload, ['NG']);
+    assert.match(out, /^- Nigeria: 50\.0 .*; drivers: [^;]+$/m, `got:\n${out}`);
+    assert.ok(!out.includes('advisory'), `a fallback scoring input is not a current advisory; got:\n${out}`);
+  });
+
+  it('a newline in the advisory field cannot open a forged prompt line', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(ciiRow('EG', 40, { advisoryLevel: `reconsider${FORGED_BULLET}`, advisoryProvenance: 'live' }));
+    const out = buildRiskScores(payload, ['EG']);
+    assert.match(out, /^- Egypt: 40\.0 .*; travel advisory: reconsider/m, `the poisoned advisory must render; got:\n${out}`);
+    assertNoForgedBullet(out, 16, 'buildRiskScores advisory');
+  });
+
+  it('"How is Japan doing?" with no geoContext loads Japan\'s score, drivers and country data', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64, coalShare: 28, gasShare: 31, renewShare: 25, nuclearShare: 9 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How is Japan doing?', 'How is Japan doing?');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: /m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.electricityMix ?? '', /fossil 64%/,
+        'a question naming one country must load that country\'s energy blocks');
+      assert.ok(!('countryBrief' in ctx), 'the dead country block is gone (#12010)');
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a follow-up that names no country keeps the prior turn\'s country', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How is Japan doing?\nAnd why did it move?', 'And why did it move?');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 .*; drivers: /m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.electricityMix ?? '', /fossil 64%/, `got:\n${ctx.electricityMix}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // #12010: a carried-over country is the focus only when geoContext is absent.
+  it('an open brief wins over a country carried from the prior turn', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+      'energy:spine:v1:LB': { electricity: { fossilShare: 97 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext('LB', 'all', 'How is Japan doing?\nAnd why did it move?', 'And why did it move?');
+      assert.match(ctx.electricityMix ?? '', /fossil 97%/, `Lebanon's blocks load; got:\n${ctx.electricityMix}`);
+      assert.match(ctx.riskScores, /^- Lebanon: 68\.0 .*; drivers: /m);
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 .*; drivers: /m);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a question naming two countries scores both but loads no single-country block', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Compare Japan and Sudan', 'Compare Japan and Sudan');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0/m);
+      assert.match(ctx.riskScores, /^- Sudan: not scored$/m);
+      assert.equal(ctx.electricityMix, undefined);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // The panel sends the open country brief as geoContext, so a question about
+  // another country must not load the open brief's country data.
+  it('the country a question names wins over geoContext, which still gets its score row', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+      'energy:spine:v1:LB': { electricity: { fossilShare: 97 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext('LB', 'all', 'How is Japan doing?', 'How is Japan doing?');
+      assert.match(ctx.electricityMix ?? '', /fossil 64%/, `Japan's blocks load; got:\n${ctx.electricityMix}`);
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 .*; drivers: /m);
+      assert.match(ctx.riskScores, /^- Lebanon: 68\.0 .*; drivers: /m);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('an explicit geoContext country gets its score row even when the question names no country', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleAnalystContext('JP', 'all', 'Why did the score move?', 'Why did the score move?');
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: /m, `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // The brief why-matters prompt clips Risk Scores at 250 characters, so the
+  // movement suffix would cut its list from about twelve countries to five.
+  it('the brief story context keeps the compact score rows', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleBriefStoryContext({ iso2: null });
+      assert.match(ctx.riskScores, /^- Ukraine: 90\.0$/m, `got:\n${ctx.riskScores}`);
+      assert.ok(!ctx.riskScores.includes('vs 24h ago'), `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('the system prompt forbids a score the context does not list', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /Quote an instability score only as listed in context/);
+    assert.match(prompt, /Never estimate a score/);
+  });
+
+  // A market-focus question drops the score block, and a failed read leaves
+  // it empty: neither proves a country is unscored (review on #12025).
+  it('keeps a score left out of the context distinct from a country marked "not scored"', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /marked "not scored" has no instability score/);
+    assert.match(prompt, /no listed score at all[^.]*not in the current data/);
+    assert.ok(!/no listed score or is marked "not scored", say it has no instability score/.test(prompt));
   });
 });

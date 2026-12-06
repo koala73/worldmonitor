@@ -4637,6 +4637,12 @@ export class PanelLayoutManager implements AppModule {
       // here so it stays off the eager main entry, but do not make plain chat depend
       // on the optional dashboard-control chunk being available.
       const panel = new ChatAnalystPanel();
+      // The country brief open on the dashboard (a map click opens one) is the
+      // country the user is looking at (#12010).
+      panel.setGeoContextProvider(() => {
+        const brief = this.ctx.countryBriefPage;
+        return brief?.isVisible() ? brief.getCode() : null;
+      });
       void import('@/app/agent-bus-applier')
         .then(({ applyAnalystActionWithUndo }) => {
           panel.setDashboardActionHandler((action) => applyAnalystActionWithUndo(this.ctx, action, {

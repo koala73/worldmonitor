@@ -98,7 +98,9 @@ export async function assembleBriefStoryContext(
   return {
     worldBrief: buildWorldBrief(get(insightsResult)),
     countryBrief: buildCountryBrief(get(countryResult)),
-    riskScores: buildRiskScores(get(riskResult)),
+    // The why-matters prompt clips this section at 250 characters, so keep
+    // the bare rows: with the 24h movement it would hold five countries.
+    riskScores: buildRiskScores(get(riskResult), [], { detail: false }),
     forecasts: buildForecasts(get(forecastsResult)),
     marketData: buildMarketData(get(stocksResult), get(commoditiesResult)),
     macroSignals: buildMacroSignals(get(macroResult)),
