@@ -14,7 +14,7 @@ import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../..
 // feed-derived string here goes through sanitizeForPromptLine — sanitizing the
 // content is not enough when the delimiter is part of the content's alphabet.
 // The rule is uniform on purpose: this file has no free-prose sink (even the
-// worldBrief and countryBrief bodies render under structural headers), so a
+// worldBrief body renders under a structural header), so a
 // plain sanitizeForPrompt call site would be the bug, not an exception.
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import { displayNameForIso2 } from '../../../_shared/country-normalize';
@@ -925,20 +925,6 @@ async function buildElectricityMix(iso2: string): Promise<string | undefined> {
   } catch {
     return undefined;
   }
-}
-
-export function buildCountryBrief(data: unknown): string {
-  if (!data || typeof data !== 'object') return '';
-  const d = data as Record<string, unknown>;
-  // Line-collapsed like buildWorldBrief's paragraph, not left as free prose:
-  // this body renders under a `## Country Focus` header, so an embedded
-  // newline lets the payload open its own `## section` / `- bullet` in the
-  // system prompt. Nothing writes intelligence:country-brief:v1:* today, so
-  // there is no multi-paragraph producer whose formatting this would lose.
-  const brief = sanitizeForPromptLine(safeStr(d.brief || d.analysis || d.content || d.summary));
-  const country = sanitizeForPromptLine(safeStr(d.countryName || d.country || d.name));
-  if (!brief) return '';
-  return `Country Focus${country ? ` — ${country}` : ''}:\n${brief.slice(0, 500)}`;
 }
 
 // ── Keyword extraction (shared by GDELT + digest search) ─────────────────────

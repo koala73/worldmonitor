@@ -214,7 +214,7 @@ export const WHY_MATTERS_ANALYST_SYSTEM_V2 =
   '- No markdown, no bullet points, no section labels in the output — plain prose.\n' +
   '- Editorial, impersonal, serious. No calls to action, no questions, no quotes.\n\n' +
   'RELEVANCE RULE (critical, read carefully):\n' +
-  '- The context block may contain facts from world-brief, country-brief, risk scores, ' +
+  '- The context block may contain facts from world-brief, risk scores, ' +
   'forecasts, macro signals, and market data. These are optional BACKGROUND, not a ' +
   "mandatory narrative — most stories should not mention the global context. Only cite what is directly relevant to this story's category and country.\n" +
   '- If NO context fact clearly fits, ground instead in a named actor, place, date, ' +

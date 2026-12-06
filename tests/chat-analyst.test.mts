@@ -23,7 +23,6 @@ import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
 import {
   ALL_TOPIC_IDS,
   assembleAnalystContext,
-  buildCountryBrief,
   buildEnergyExposure,
   buildForecasts,
   buildHeadlinesFromGdeltIntel,
@@ -917,6 +916,7 @@ function withStubbedRedis(payloadByKey: Record<string, unknown>, opts: RedisHarn
   delete process.env.VERCEL_ENV;
 
   const gdeltCalls: string[] = [];
+  const requestedKeys: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const raw = input instanceof Request ? input.url : String(input);
     if (raw.includes('gdeltproject.org')) {
@@ -936,6 +936,7 @@ function withStubbedRedis(payloadByKey: Record<string, unknown>, opts: RedisHarn
       });
     }
     const key = decodeURIComponent(raw.split('/get/')[1] ?? '');
+    requestedKeys.push(key);
     if (opts.timeoutKeys?.includes(key)) {
       throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
     }
@@ -951,6 +952,7 @@ function withStubbedRedis(payloadByKey: Record<string, unknown>, opts: RedisHarn
 
   return {
     gdeltCalls,
+    requestedKeys,
     restore() {
       globalThis.fetch = originalFetch;
       if (originalEnv.url === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
@@ -1510,22 +1512,6 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
     }
   });
 
-  it('buildCountryBrief: the country label AND the brief body are both guarded', () => {
-    // The body renders under a `## Country Focus` header, so a newline there
-    // opens a section of the payload's choosing — it is not free prose.
-    const viaCountry = buildCountryBrief({ countryName: `Ukraine${FORGED_BULLET}`, brief: 'Analysis.' });
-    assertNoForgedBullet(viaCountry, 0, 'buildCountryBrief via countryName');
-    assert.match(viaCountry.split('\n')[0]!, /^Country Focus/,
-      `the header must stay one line; got:\n${viaCountry}`);
-
-    const viaBody = buildCountryBrief({ countryName: 'Ukraine', brief: `Analysis.${FORGED_SECTION}` });
-    assertNoForgedBullet(viaBody, 0, 'buildCountryBrief via brief body');
-    assert.equal(viaBody.split('\n').length, 2,
-      `the block is a header line plus a single body line; got:\n${viaBody}`);
-    assert.ok(!viaBody.split('\n').some((l) => l.startsWith('## ')),
-      `the body must not be able to open its own section; got:\n${viaBody}`);
-  });
-
   it('buildEnergyExposure: marks rows older than the header year with their own year', () => {
     const out = buildEnergyExposure({
       year: 2025,
@@ -1579,10 +1565,6 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
       }),
       'AI Market Signals:\n- GLD LONG: Gold bid on haven flows',
     );
-    assert.equal(
-      buildCountryBrief({ countryName: 'Ukraine', brief: 'Front lines static.' }),
-      'Country Focus — Ukraine:\nFront lines static.',
-    );
   });
 });
 
@@ -1629,11 +1611,6 @@ function poisonedPayloads(): Record<string, unknown> {
       geopolitical: [{ title: `Taiwan invasion${FORGED_BULLET}`, yesPrice: 0.12, volume: 10 }],
     },
     'energy:exposure:v1:index': { year: 2023, gas: [{ name: `Italy${FORGED_SECTION}`, share: 46 }] },
-    // assembleBriefStoryContext still reads this key (#12026).
-    'intelligence:country-brief:v1:UA': {
-      countryName: `Ukraine${FORGED_SECTION}`,
-      brief: `Analysis.${FORGED_SECTION}`,
-    },
     'news:digest:v1:full:en': {
       categories: {
         world: {
@@ -1790,13 +1767,12 @@ describe('#5857 — brief-story-context inherits the guard from the shared build
   it('reuses the hardened formatters rather than re-deriving them', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     try {
-      const ctx = await assembleBriefStoryContext({ iso2: 'UA' });
+      const ctx = await assembleBriefStoryContext();
       assertNoForgedBullet(ctx.worldBrief, 1, 'brief-story worldBrief');
       assertNoForgedBullet(ctx.riskScores, 1, 'brief-story riskScores');
       assertNoForgedBullet(ctx.forecasts, 1, 'brief-story forecasts');
       assertNoForgedBullet(ctx.macroSignals, 1, 'brief-story macroSignals');
       assertNoForgedBullet(ctx.marketData, 0, 'brief-story marketData');
-      assertNoForgedBullet(ctx.countryBrief, 0, 'brief-story countryBrief');
     } finally {
       harness.restore();
     }
@@ -3323,9 +3299,30 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   it('the brief story context keeps the compact score rows', async () => {
     const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
     try {
-      const ctx = await assembleBriefStoryContext({ iso2: null });
+      const ctx = await assembleBriefStoryContext();
       assert.match(ctx.riskScores, /^- Ukraine: 90\.0$/m, `got:\n${ctx.riskScores}`);
       assert.ok(!ctx.riskScores.includes('vs 24h ago'), `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Nothing writes intelligence:country-brief:v1:*, so the brief's country
+  // section was always empty (#12026). The read and the section are gone.
+  it('the brief story context reads only keys that a producer writes', async () => {
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    try {
+      const ctx = await assembleBriefStoryContext();
+      assert.deepEqual(Object.keys(ctx).sort(),
+        ['degraded', 'forecasts', 'macroSignals', 'marketData', 'riskScores', 'worldBrief']);
+      assert.deepEqual(harness.requestedKeys.sort(), [
+        CII_RISK_SCORE_CACHE_KEYS.stale,
+        'economic:macro-signals:v1',
+        'forecast:predictions:v2',
+        'market:commodities-bootstrap:v1',
+        'market:stocks-bootstrap:v1',
+        'news:insights:v1',
+      ].sort());
     } finally {
       harness.restore();
     }
