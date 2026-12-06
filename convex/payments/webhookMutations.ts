@@ -6,6 +6,8 @@ import {
 } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
 import { redactBillingPayload } from "../accountDeletion/registry";
 import {
   handleSubscriptionActive,
@@ -25,6 +27,7 @@ import {
   billingDeletionForUser,
   passCoverageForUser,
   passPlanForPayment,
+  resolveBillingRecipient,
 } from "./subscriptionHelpers";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 
@@ -515,6 +518,33 @@ async function dispatchWebhookEvent(
         console.warn(`[webhook] Unhandled event type: ${args.eventType}`);
       }
   }
+
+  if (subscriptionEvents.includes(args.eventType as typeof subscriptionEvents[number])) {
+    await scheduleTypoBillingEmailRepair(ctx, (data as { subscription_id: string }).subscription_id);
+  }
+}
+
+/**
+ * Queue a repair when the subscription's billing email looks like a typo of
+ * the account's sign-in email (`gmai.com` for `gmail.com`). Such an address
+ * often accepts mail, so nothing bounces and every receipt and payment
+ * notice is lost. This is only the cheap local check; the action re-checks
+ * the verified Clerk primary and Dodo's live address before changing it.
+ */
+async function scheduleTypoBillingEmailRepair(ctx: MutationCtx, dodoSubscriptionId: string): Promise<void> {
+  const sub = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", dodoSubscriptionId))
+    .unique();
+  if (!sub) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+    .first();
+  const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
+  if (!login) return;
+  if (!isLikelyBillingEmailTypo(await resolveBillingRecipient(ctx, sub), login)) return;
+  await ctx.scheduler.runAfter(0, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
 }
 
 /**

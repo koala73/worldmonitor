@@ -309,6 +309,7 @@
 *Could not find public function for 'payments/billing:applyOnHoldRecovery'*
 *Could not find public function for 'payments/billing:backfillMissingCustomers'*
 *Could not find public function for 'payments/billing:backfillSubscriptionDodoCustomerId'*
+*Could not find public function for 'payments/billing:backfillTypoBillingEmails'*
 *Could not find public function for 'payments/billing:claimBillingEmailUpdate'*
 *Could not find public function for 'payments/billing:claimProBusinessUpgrade'*
 *Could not find public function for 'payments/billing:claimRecentlyStaleSubscriptionForVerification'*
@@ -326,6 +327,7 @@
 *Could not find public function for 'payments/billing:getOnDemandRenewalFallbackState'*
 *Could not find public function for 'payments/billing:getOnDemandRenewalResolution'*
 *Could not find public function for 'payments/billing:getProBusinessUpgradeCandidate'*
+*Could not find public function for 'payments/billing:getTypoBillingEmailRepairTarget'*
 *Could not find public function for 'payments/billing:grantComplimentaryEntitlement'*
 *Could not find public function for 'payments/billing:inspectCustomerOwnership'*
 *Could not find public function for 'payments/billing:internalGetCustomerPortalUrl'*
@@ -335,12 +337,14 @@
 *Could not find public function for 'payments/billing:listLockedOnHoldForRecovery'*
 *Could not find public function for 'payments/billing:listStaleActiveSubscriptionsForRenewalReconciliation'*
 *Could not find public function for 'payments/billing:listStuckPendingPaymentCandidates'*
+*Could not find public function for 'payments/billing:listTypoBillingEmailCandidates'*
 *Could not find public function for 'payments/billing:markDodoReconcileAttempt'*
 *Could not find public function for 'payments/billing:reconcileLockedOnHoldSubscriptions'*
 *Could not find public function for 'payments/billing:reconcileMissedDodoRenewals'*
 *Could not find public function for 'payments/billing:reconcileStuckPendingPayments'*
 *Could not find public function for 'payments/billing:releaseProBusinessUpgrade'*
 *Could not find public function for 'payments/billing:repairCustomerFromSubscriptionPayload'*
+*Could not find public function for 'payments/billing:repairTypoBillingEmail'*
 *Could not find public function for 'payments/billing:reportPaymentReconciliationFailure'*
 *Could not find public function for 'payments/billing:revokeComplimentaryEntitlement'*
 *Could not find public function for 'payments/billing:verifyRecentlyStaleSubscriptionOnDemand'*

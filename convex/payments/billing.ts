@@ -46,6 +46,8 @@ import {
   type SubscriptionStatus,
 } from "./subscriptionHelpers";
 import { isDiscountRejection } from "./checkout";
+import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
+import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
 
 // ---------------------------------------------------------------------------
@@ -5201,6 +5203,138 @@ export const updateBillingEmail = action({
       throw new ConvexError({ kind: "DODO_CUSTOMER_UPDATE_ERROR" });
     }
     return { email: appliedEmail ?? email };
+  },
+});
+
+/**
+ * The subscription a typo repair would touch: its owner, its Dodo customer and
+ * the billing address on file. Null when there is nothing safe to repair: an
+ * account being deleted, no customer, or a customer another Clerk account is
+ * also linked to (the same exclusivity rule as the user-facing repair).
+ */
+export const getTypoBillingEmailRepairTarget = internalQuery({
+  args: { dodoSubscriptionId: v.string() },
+  handler: async (ctx, args) => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    if (!sub || (await isAccountDeleting(ctx, sub.userId))) return null;
+    const customerId = customerIdOfSubscription(sub);
+    if (!customerId) return null;
+    try {
+      await requireExclusivePortalCustomer(ctx, sub.userId, customerId);
+    } catch {
+      return null;
+    }
+    return { userId: sub.userId, customerId, billingEmail: await resolveBillingRecipient(ctx, sub) };
+  },
+});
+
+/**
+ * Replace a billing email that is a likely typo of the sign-in email (see
+ * `isLikelyBillingEmailTypo`) with the verified Clerk primary, at Dodo and in
+ * the local mirror. A typo on a domain that accepts mail never bounces, so
+ * neither the bounce fallback nor Dodo ever notices, and receipts and payment
+ * notices go to a stranger's server. Scheduled from the webhook dispatch; the
+ * decision is re-made here against the live Clerk primary and the address
+ * Dodo holds now, so a stale schedule or a user's own repair always wins.
+ */
+export const repairTypoBillingEmail = internalAction({
+  args: { dodoSubscriptionId: v.string() },
+  handler: async (ctx, args): Promise<{ repaired: boolean; reason?: string }> => {
+    const target = await ctx.runQuery(internal.payments.billing.getTypoBillingEmailRepairTarget, args);
+    if (!target) return { repaired: false, reason: "no_target" };
+    const verified = (await lookupVerifiedAccountEmail(target.userId, { allowMissingUser: true }))?.trim();
+    if (!verified) return { repaired: false, reason: "no_verified_login" };
+    if (!isLikelyBillingEmailTypo(target.billingEmail, verified)) {
+      return { repaired: false, reason: "not_typo" };
+    }
+
+    const client = getDodoClient();
+    const live = await client.customers.retrieve(target.customerId);
+    const liveEmail = typeof live.email === "string" ? live.email.trim() : "";
+    if (!isLikelyBillingEmailTypo(liveEmail, verified)) {
+      return { repaired: false, reason: "dodo_changed" };
+    }
+    await client.customers.update(target.customerId, { email: verified });
+    let held = verified;
+    try {
+      const after = await client.customers.retrieve(target.customerId);
+      if (typeof after.email === "string" && after.email.includes("@")) held = after.email.trim();
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // verified address Dodo just accepted is mirrored instead.
+      console.error(
+        `[billing/repairTypoBillingEmail] Dodo read-back failed for ${target.customerId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    await ctx.runMutation(internal.payments.billing.applyBillingEmailUpdate, {
+      userId: target.userId,
+      customerId: target.customerId,
+      email: held,
+      observedAt: Date.now(),
+      includeUnlinked: false,
+    });
+    console.log(
+      `[billing/repairTypoBillingEmail] ${args.dodoSubscriptionId}: replaced a likely-typo billing email with the verified sign-in email`,
+    );
+    return { repaired: true };
+  },
+});
+
+/**
+ * Subscriptions still billing (active, on hold) whose billing email looks like
+ * a typo of the account's sign-in email mirror. Feeds the one-off backfill;
+ * the repair itself re-checks against the verified Clerk primary.
+ */
+export const listTypoBillingEmailCandidates = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string[]> => {
+    const candidates: string[] = [];
+    for (const status of ["active", "on_hold"] as const) {
+      const subs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .collect();
+      for (const sub of subs) {
+        const user = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
+        if (!login) continue;
+        if (isLikelyBillingEmailTypo(await resolveBillingRecipient(ctx, sub), login)) {
+          candidates.push(sub.dodoSubscriptionId);
+        }
+      }
+    }
+    return candidates;
+  },
+});
+
+/**
+ * One-off sweep for subscriptions that predate the webhook-time repair.
+ * `dryRun` (the default) only lists them. Run with
+ * `npx convex run payments/billing:backfillTypoBillingEmails '{"dryRun":false}'`.
+ */
+export const backfillTypoBillingEmails = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { dryRun: true; candidates: string[] }
+    | { dryRun: false; results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> }
+  > => {
+    const candidates: string[] = await ctx.runQuery(internal.payments.billing.listTypoBillingEmailCandidates, {});
+    if (args.dryRun !== false) return { dryRun: true, candidates };
+    const results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> = [];
+    for (const dodoSubscriptionId of candidates) {
+      const result = await ctx.runAction(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
+      results.push({ dodoSubscriptionId, ...result });
+    }
+    return { dryRun: false, results };
   },
 });
 
