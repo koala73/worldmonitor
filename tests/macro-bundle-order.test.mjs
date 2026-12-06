@@ -80,7 +80,7 @@ test('the Treasury re-anchor keeps its fetch phase after the bundle clamps it fo
 test('a daily Treasury re-anchor of the shared envelope does not make the monthly IMF pull look fresh', async () => {
   const sectionKeys = (label) => {
     const line = source.split('\n').find((l) => l.includes(`label: '${label}'`));
-    return Object.fromEntries([...line.matchAll(/(canonicalKey|freshnessMetaKey): '([^']+)'/g)].map((m) => [m[1], m[2]]));
+    return Object.fromEntries([...line.matchAll(/(canonicalKey|freshnessMetaKey|completionMetaKey): '([^']+)'/g)].map((m) => [m[1], m[2]]));
   };
   const now = Date.now();
   const imfAt = now - 31 * 24 * 3_600_000;
