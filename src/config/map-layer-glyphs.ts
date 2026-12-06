@@ -155,10 +155,26 @@ export function markerPixelRadius(spec: MarkerRadiusSpec): number {
   return Math.min(spec.maxPx ?? Number.MAX_SAFE_INTEGER, Math.max(spec.minPx ?? 0, px));
 }
 
+/**
+ * Per-deck-layer glyph overrides when a picker layer owns multiple distinct
+ * object kinds (e.g. `military` owns both aircraft and naval vessels, while
+ * its menu icon is an airplane).
+ */
+export const DECK_POINT_LAYER_GLYPH_CATEGORY: Readonly<Record<string, keyof MapLayers>> = {
+  'military-vessels-layer': 'ais',
+  'military-vessel-clusters-layer': 'ais',
+};
+
 /** Map-layer key that owns a deck layer id, ignoring the `-ghost` pick twin. */
 export function categoryForDeckLayerId(layerId: string): keyof MapLayers | undefined {
   const id = layerId.endsWith('-ghost') ? layerId.slice(0, -'-ghost'.length) : layerId;
   return DECK_POINT_LAYER_CATEGORY[id];
+}
+
+/** Category whose glyph represents a deck layer id, falling back to its owning category. */
+export function glyphCategoryForDeckLayerId(layerId: string): keyof MapLayers | undefined {
+  const id = layerId.endsWith('-ghost') ? layerId.slice(0, -'-ghost'.length) : layerId;
+  return DECK_POINT_LAYER_GLYPH_CATEGORY[id] ?? DECK_POINT_LAYER_CATEGORY[id];
 }
 
 /** U+FE0F VARIATION SELECTOR-16: ask for emoji (colour) presentation. */

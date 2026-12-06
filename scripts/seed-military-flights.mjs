@@ -1094,6 +1094,66 @@ async function fetchOpenSkyGlobal({ source, fetchSources, seenIds, allStates }) 
   fetchSources.regions.push(regionSource);
 }
 
+const WINGBITS_MAX_POSITION_AGE_MS = 10 * 60 * 1000;
+
+function sanitizeCallsign(raw) {
+  const trimmed = String(raw || '').trim();
+  return /[A-Za-z0-9]/.test(trimmed) ? trimmed : '';
+}
+
+function parseWingbitsReportedAtMs(flight, nowMs) {
+  if (flight.ra != null && flight.ra !== '') {
+    return typeof flight.ra === 'number'
+      ? normalizeResponseNowMs(flight.ra, Number.NaN)
+      : Date.parse(String(flight.ra));
+  }
+  if (flight.ts != null && flight.ts !== '') {
+    return normalizeResponseNowMs(flight.ts, Number.NaN);
+  }
+  return nowMs;
+}
+
+function wingbitsAreasToStates(data, nowMs = Date.now()) {
+  if (!Array.isArray(data)) return [];
+  const byId = new Map();
+  for (const areaResult of data) {
+    const flightList = Array.isArray(areaResult?.data) ? areaResult.data
+      : Array.isArray(areaResult?.flights) ? areaResult.flights
+      : Array.isArray(areaResult) ? areaResult : [];
+    for (const f of flightList) {
+      const icao24 = f.h || f.icao24 || f.id;
+      if (!icao24) continue;
+      const raMs = parseWingbitsReportedAtMs(f, nowMs);
+      if (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS) continue;
+      const prev = byId.get(icao24);
+      if (prev && prev.raMs >= raMs) continue;
+      const callsign = sanitizeCallsign(f.f || f.callsign || f.flight);
+      byId.set(icao24, {
+        raMs,
+        row: [
+          icao24,
+          callsign,
+          f.co || f.originCountry || '',
+          null,
+          raMs / 1000,
+          f.lo ?? f.longitude ?? f.lon ?? f.lng,
+          f.la ?? f.latitude ?? f.lat,
+          (f.ab || f.altitude || f.alt || 0) * 0.3048,
+          f.og ?? f.gr ?? f.onGround ?? false,
+          (f.gs || f.groundSpeed || f.speed || 0) * 0.514444,
+          f.th || f.heading || f.track || 0,
+          (f.vr || f.verticalRate || 0) * 0.00508,
+          null,
+          null,
+          f.sq || f.squawk || null,
+          buildWingbitsSourceMeta(f),
+        ],
+      });
+    }
+  }
+  return Array.from(byId.values(), (entry) => entry.row);
+}
+
 async function fetchWingbits() {
   const apiKey = process.env.WINGBITS_API_KEY;
   if (!apiKey) {
@@ -1139,39 +1199,7 @@ async function fetchWingbits() {
     }
   }
 
-  const states = [];
-  const seenIds = new Set();
-  for (const areaResult of data) {
-    const flightList = Array.isArray(areaResult.data) ? areaResult.data
-      : Array.isArray(areaResult.flights) ? areaResult.flights
-      : Array.isArray(areaResult) ? areaResult : [];
-    for (const f of flightList) {
-      const icao24 = f.h || f.icao24 || f.id;
-      if (!icao24 || seenIds.has(icao24)) continue;
-      seenIds.add(icao24);
-      const callsign = (f.f || f.callsign || f.flight || '').trim();
-      const raMs = f.ra ? new Date(f.ra).getTime() : (f.ts || Date.now());
-      states.push([
-        icao24,
-        callsign,
-        f.co || f.originCountry || '',
-        null,
-        raMs / 1000,
-        f.lo || f.longitude || f.lon || f.lng,
-        f.la || f.latitude || f.lat,
-        (f.ab || f.altitude || f.alt || 0) * 0.3048,
-        f.og ?? f.gr ?? f.onGround ?? false,
-        (f.gs || f.groundSpeed || f.speed || 0) * 0.514444,
-        f.th || f.heading || f.track || 0,
-        (f.vr || f.verticalRate || 0) * 0.00508,
-        null,
-        null,
-        f.sq || f.squawk || null,
-        buildWingbitsSourceMeta(f),
-      ]);
-    }
-  }
-  return states;
+  return wingbitsAreasToStates(data, Date.now());
 }
 
 // ── ADSB.lol /v2/mil (primary, keyless, global) ──────────
@@ -1239,7 +1267,7 @@ function convertToStates(aircraft, sourceName, seenIds, allStates, responseNowMs
     if (lat == null || lon == null) continue;
     seenIds.add(icao24);
 
-    const callsign = (a.flight || '').trim();
+    const callsign = sanitizeCallsign(a.flight);
     const altBaro = a.alt_baro;
     const onGround = typeof altBaro === 'string' && altBaro === 'ground';
     const altMeters = typeof altBaro === 'number' ? altBaro * 0.3048 : null;
@@ -1701,7 +1729,7 @@ function getSourcePrefix(state) {
 
 function buildMilitaryFlightRecord(state, classified, sourceHints) {
   const icao24 = state[0];
-  const callsign = (state[1] || '').trim();
+  const callsign = sanitizeCallsign(state[1]);
   const lat = state[6];
   const lon = state[5];
   const baroAlt = state[7];
@@ -2130,6 +2158,8 @@ export {
   normalizeResponseNowMs,
   parseAircraftResponse,
   buildAdsbSourceMeta,
+  sanitizeCallsign,
+  wingbitsAreasToStates,
   convertToStates,
   fetchAdsbLol,
   fetchAirplanesLivePoint,

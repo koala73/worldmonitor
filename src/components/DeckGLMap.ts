@@ -51,7 +51,7 @@ import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import { fetchAircraftPositions } from '@/services/aviation';
 import { type IranEvent, getIranEventColor, getIranEventRadius } from '@/services/conflict';
 import { getMilitaryBaseColor } from '@/config/military-base-colors';
-import { DECK_POINT_LAYER_CATEGORY, categoryForDeckLayerId, categoryGlyphForLayer, categoryGlyphSizePx, markerPixelRadius } from '@/config/map-layer-glyphs';
+import { DECK_POINT_LAYER_CATEGORY, categoryForDeckLayerId, categoryGlyphForLayer, categoryGlyphSizePx, glyphCategoryForDeckLayerId, markerPixelRadius } from '@/config/map-layer-glyphs';
 import { getCategoryGlyphAtlas, type CategoryGlyphAtlas } from './map-category-glyph-atlas';
 import { getMineralColor } from '@/config/mineral-colors';
 import { getWindColor } from '@/config/wind-colors';
@@ -2717,12 +2717,13 @@ export class DeckGLMap {
     const gap = Math.round(size / 2) + 2;
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
+    const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
     return new IconLayer({
       id: `${base.id}-category-glyph`,
       ...(beforeId ? { beforeId } : {}),
       data,
       getPosition: getPosition as (d: unknown) => [number, number],
-      getIcon: () => category,
+      getIcon: () => glyphCategory,
       iconAtlas: canvasAtlas(atlas.image),
       iconMapping: atlas.mapping,
       getSize: size,
@@ -5520,7 +5521,8 @@ export class DeckGLMap {
     if (!tooltip || !category) return tooltip;
     // Name the layer as well as the object, so overlapping markers from
     // different layers stay identifiable (#10139).
-    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(category)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
+    const glyphCategory = glyphCategoryForDeckLayerId(info.layer?.id || '') ?? category;
+    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(glyphCategory)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
     // Replacer function: a `$` in a translated label must not act as a pattern.
     const html = tooltip.html.replace(/^\s*<div class="deckgl-tooltip[^"]*"[^>]*>/, (open) => `${open}${label}`);
     return { html: html === tooltip.html ? `${label}${tooltip.html}` : html };

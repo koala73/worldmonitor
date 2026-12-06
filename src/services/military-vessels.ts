@@ -497,9 +497,11 @@ function cleanup(): void {
 }
 
 /**
- * Cluster nearby vessels
+ * Cluster nearby vessels.
+ * Anchors each cluster to the member vessel closest to the group's centroid
+ * so the cluster disc always sits on a real vessel rather than empty water/land.
  */
-function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
+export function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
   const clusters: MilitaryVesselCluster[] = [];
   const processed = new Set<string>();
 
@@ -515,6 +517,18 @@ function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
 
       const avgLat = nearbyVessels.reduce((sum, v) => sum + v.lat, 0) / nearbyVessels.length;
       const avgLon = nearbyVessels.reduce((sum, v) => sum + v.lon, 0) / nearbyVessels.length;
+      const cosLat = Math.cos((avgLat * Math.PI) / 180);
+      let anchor = nearbyVessels[0]!;
+      let minDistSq = Infinity;
+      for (const v of nearbyVessels) {
+        const dLat = v.lat - avgLat;
+        const dLon = (v.lon - avgLon) * cosLat;
+        const distSq = dLat * dLat + dLon * dLon;
+        if (distSq < minDistSq) {
+          minDistSq = distSq;
+          anchor = v;
+        }
+      }
 
       // Determine activity type
       const hasCarrier = nearbyVessels.some((v) => v.vesselType === 'carrier');
@@ -530,8 +544,8 @@ function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
       clusters.push({
         id: `vessel-cluster-${hotspot.name.toLowerCase().replace(/\s+/g, '-')}`,
         name: `${hotspot.name} Naval Activity`,
-        lat: avgLat,
-        lon: avgLon,
+        lat: anchor.lat,
+        lon: anchor.lon,
         vesselCount: nearbyVessels.length,
         vessels: nearbyVessels,
         region: hotspot.name,

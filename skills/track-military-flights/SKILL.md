@@ -1,7 +1,7 @@
 ---
 name: track-military-flights
 version: 1
-description: Retrieve tracked military aircraft positions (OpenSky + Wingbits) with callsign, type, operator, altitude, and activity clusters, filterable by bounding box, operator, and aircraft type. Use when the user asks about military air activity in a region.
+description: Retrieve tracked military aircraft positions (adsb.lol + Wingbits) with callsign, type, operator, altitude, and activity clusters, filterable by bounding box, operator, and aircraft type. Use when the user asks about military air activity in a region.
 ---
 
 # track-military-flights
@@ -63,7 +63,7 @@ GET https://www.worldmonitor.app/api/military/v1/list-military-flights
 }
 ```
 
-Coverage reflects publicly visible ADS-B transponders (OpenSky + Wingbits) — absence of tracks is NOT evidence of absence of activity.
+Coverage reflects publicly visible ADS-B transponders (adsb.lol + Wingbits) — absence of tracks is NOT evidence of absence of activity.
 
 ## Worked example
 

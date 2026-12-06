@@ -477,6 +477,11 @@ export function chokepointEvidenceNarrative({
   return { passage, scoreDriver };
 }
 
+const UPPERCASE_TOKENS = new Set([
+  'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS',
+]);
+
 function humanizeToken(value, prefixes = []) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
@@ -484,9 +489,15 @@ function humanizeToken(value, prefixes = []) {
   }
   return token
     .replace(/[_-]+/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (UPPERCASE_TOKENS.has(upper)) return upper;
+      return upper[0] + upper.slice(1).toLowerCase();
+    })
+    .join(' ');
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {

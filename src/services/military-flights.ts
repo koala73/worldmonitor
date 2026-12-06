@@ -466,9 +466,11 @@ async function enrichFlightsWithWingbits(flights: MilitaryFlight[]): Promise<Mil
 }
 
 /**
- * Cluster nearby flights for map display
+ * Cluster nearby flights for map display.
+ * Anchors each cluster to the member aircraft closest to the group's centroid
+ * so the cluster disc always sits on a real flight rather than empty sky/sea.
  */
-function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
+export function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
   const clusters: MilitaryFlightCluster[] = [];
   const processed = new Set<string>();
 
@@ -484,9 +486,20 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       // Mark as processed
       nearbyFlights.forEach((f) => processed.add(f.id));
 
-      // Calculate cluster center
       const avgLat = nearbyFlights.reduce((sum, f) => sum + f.lat, 0) / nearbyFlights.length;
       const avgLon = nearbyFlights.reduce((sum, f) => sum + f.lon, 0) / nearbyFlights.length;
+      const cosLat = Math.cos((avgLat * Math.PI) / 180);
+      let anchor = nearbyFlights[0]!;
+      let minDistSq = Infinity;
+      for (const f of nearbyFlights) {
+        const dLat = f.lat - avgLat;
+        const dLon = (f.lon - avgLon) * cosLat;
+        const distSq = dLat * dLat + dLon * dLon;
+        if (distSq < minDistSq) {
+          minDistSq = distSq;
+          anchor = f;
+        }
+      }
 
       // Determine dominant operator
       const operatorCounts = new Map<MilitaryOperator, number>();
@@ -515,8 +528,8 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       clusters.push({
         id: `cluster-${hotspot.name.toLowerCase().replace(/\s+/g, '-')}`,
         name: hotspot.name,
-        lat: avgLat,
-        lon: avgLon,
+        lat: anchor.lat,
+        lon: anchor.lon,
         flightCount: nearbyFlights.length,
         flights: nearbyFlights,
         dominantOperator,
