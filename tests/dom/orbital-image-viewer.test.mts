@@ -552,7 +552,6 @@ describe('before and after anchored on a map event', () => {
     expect(viewer()!.querySelector('.oiv-date-event')).toBeNull();
   });
 });
-
 describe('display time-zone consistency with the lookup sheet', () => {
   afterEach(() => {
     setOrbitalDisplayZone('UTC', 'UTC');
@@ -648,5 +647,80 @@ describe('display time-zone consistency with the lookup sheet', () => {
     await settle();
     expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['4 DEC 2026', '6 DEC 2026']);
     expect(viewer()!.querySelector('.oiv-event')?.textContent).toContain('5 DEC 2026');
+  });
+});
+
+describe('same-day scenes in compare dates and chips', () => {
+  it('adds UTC time to same-day entries while keeping unique days concise', async () => {
+    const selected = scene(0, null, {
+      profileId: 'sentinel-1', platform: 'sentinel-1c', orbit: 44,
+      startMs: Date.UTC(2026, 11, 5, 16, 55), endMs: Date.UTC(2026, 11, 5, 16, 56),
+      key: 'sentinel-1c:44:1', imageUrl: crop('S1C_dec05_pm'),
+    });
+    const sameDayAsSelected = scene(0, null, {
+      profileId: 'sentinel-1', platform: 'sentinel-1d', orbit: 124,
+      startMs: Date.UTC(2026, 11, 5, 5, 3), endMs: Date.UTC(2026, 11, 5, 5, 4),
+      key: 'sentinel-1d:124:2', imageUrl: crop('S1D_dec05_am'),
+    });
+    const nov29Pm = scene(6, null, {
+      profileId: 'sentinel-1', platform: 'sentinel-1d', orbit: 44,
+      startMs: Date.UTC(2026, 10, 29, 16, 56), endMs: Date.UTC(2026, 10, 29, 16, 57),
+      key: 'sentinel-1d:44:3', imageUrl: crop('S1D_nov29_pm'),
+    });
+    const nov29Am = scene(6, null, {
+      profileId: 'sentinel-1', platform: 'sentinel-1c', orbit: 124,
+      startMs: Date.UTC(2026, 10, 29, 5, 3), endMs: Date.UTC(2026, 10, 29, 5, 4),
+      key: 'sentinel-1c:124:4', imageUrl: crop('S1C_nov29_am'),
+    });
+    const nov17Only = scene(18, null, {
+      profileId: 'sentinel-1', platform: 'sentinel-1c', orbit: 124,
+      startMs: Date.UTC(2026, 10, 17, 5, 3), endMs: Date.UTC(2026, 10, 17, 5, 4),
+      key: 'sentinel-1c:124:5', imageUrl: crop('S1C_nov17'),
+    });
+
+    open(selected, { searchHistory: history([selected, sameDayAsSelected, nov29Pm, nov29Am, nov17Only]) });
+    await settle();
+    showChange();
+    await settle();
+
+    const labels = [...viewer()!.querySelectorAll('.oiv-date')].map((button) => button.textContent);
+    expect(labels).toEqual([
+      '5 DEC 2026 · 05:03 UTC',
+      '29 NOV 2026 · 16:56 UTC',
+      '29 NOV 2026 · 05:03 UTC',
+      '17 NOV 2026',
+    ]);
+
+    viewer()!.querySelector<HTMLButtonElement>(`.oiv-date[data-key="${sameDayAsSelected.key}"]`)!.click();
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual([
+      '5 DEC 2026 · 05:03 UTC',
+      '5 DEC 2026 · 16:55 UTC',
+    ]);
+  });
+
+  it('adds platform name when two same-day scenes share the same UTC minute', async () => {
+    const selected = scene(1, 5);
+    const s2a = scene(10, 4, {
+      platform: 'sentinel-2a', orbit: 79,
+      startMs: Date.UTC(2026, 10, 3, 9, 54, 10), endMs: Date.UTC(2026, 10, 3, 9, 54, 20),
+      key: 'sentinel-2a:79:1', imageUrl: crop('S2A_nov03'),
+    });
+    const s2b = scene(10, 6, {
+      platform: 'sentinel-2b', orbit: 79,
+      startMs: Date.UTC(2026, 10, 3, 9, 54, 45), endMs: Date.UTC(2026, 10, 3, 9, 54, 55),
+      key: 'sentinel-2b:79:2', imageUrl: crop('S2B_nov03'),
+    });
+
+    open(selected, { searchHistory: history([selected, s2a, s2b]) });
+    await settle();
+    showChange();
+    await settle();
+
+    const labels = [...viewer()!.querySelectorAll('.oiv-date > span:first-child')].map((span) => span.textContent);
+    expect(labels).toEqual([
+      '3 NOV 2026 · 09:54 UTC · SENTINEL-2B',
+      '3 NOV 2026 · 09:54 UTC · SENTINEL-2A',
+    ]);
   });
 });

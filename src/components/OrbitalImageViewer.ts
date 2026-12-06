@@ -195,6 +195,16 @@ const clock = (ms: number, timeZone: string) => {
   return `${hm} ${zone}`;
 };
 
+function compareDateLabel(scene: ViewerScene, siblings: readonly ViewerScene[], displayTimeZone: string): string {
+  const tz = sceneTimeZone(scene, displayTimeZone);
+  const day = chipDate(scene.timeMs, tz);
+  const sameDay = siblings.filter((other) => chipDate(other.timeMs, sceneTimeZone(other, displayTimeZone)) === day);
+  if (sameDay.length <= 1) return day;
+  const time = clock(scene.timeMs, tz);
+  const sameMinute = sameDay.filter((other) => clock(other.timeMs, sceneTimeZone(other, displayTimeZone)) === time);
+  return sameMinute.length > 1 ? `${day} · ${time} · ${scene.name}` : `${day} · ${time}`;
+}
+
 function ago(ms: number, nowMs: number): string {
   const hours = Math.max(0, (nowMs - ms) / 3_600_000);
   if (hours < 1) return t('orbitalWatch.viewer.agoNow');
@@ -466,6 +476,7 @@ export class OrbitalImageViewer {
           failure ? this.retryHistoryButton() : null));
     }
     const [before, after] = other.timeMs < selected.timeMs ? [other, selected] : [selected, other];
+    const visibleScenes = [selected, ...others];
     const pair = [before.imageUrl!, after.imageUrl!];
     const loaded = this.ensureLoaded(pair);
     if (loaded < pair.length) {
@@ -479,8 +490,8 @@ export class OrbitalImageViewer {
         sceneImage(before, 'oiv-image oiv-before', this.painted.get(pair[0]!)!, beforeTz),
         sceneImage(after, 'oiv-image oiv-after', this.painted.get(pair[1]!)!, afterTz),
         reticle(),
-        h('span', { className: 'oiv-chip oiv-chip-before' }, chipDate(before.timeMs, beforeTz)),
-        h('span', { className: 'oiv-chip oiv-chip-after' }, chipDate(after.timeMs, afterTz))),
+        h('span', { className: 'oiv-chip oiv-chip-before' }, compareDateLabel(before, visibleScenes, this.timeZone)),
+        h('span', { className: 'oiv-chip oiv-chip-after' }, compareDateLabel(after, visibleScenes, this.timeZone))),
       this.subject.eventMs === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.eventMark),
       h('input', { type: 'range', min: '0', max: '100', value: String(this.dividerPct), className: 'oiv-divider', 'aria-label': t('orbitalWatch.viewer.divider'), dataset: { action: 'divider' } }),
       h('p', { className: 'oiv-credit' }, before.credit === after.credit ? after.credit : `${before.credit} · ${after.credit}`));
@@ -539,6 +550,7 @@ export class OrbitalImageViewer {
 
   private renderDates(): DomChild[] {
     const others = this.compareCandidates;
+    const visibleScenes = [this.subject.selected, ...others];
     const pickedKey = this.compareKey;
     const hidden = this.hiddenCloudyCount;
     const { eventMs } = this.subject;
@@ -547,7 +559,7 @@ export class OrbitalImageViewer {
       className: 'oiv-date',
       'aria-pressed': String(scene.key === pickedKey),
       dataset: { action: 'compare-date', key: scene.key },
-    }, h('span', null, chipDate(scene.timeMs, sceneTimeZone(scene, this.timeZone))), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
+    }, h('span', null, compareDateLabel(scene, visibleScenes, this.timeZone)), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
     if (eventMs !== undefined && others.length > 0) {
       // Dates run newest first; the event mark sits where the list crosses the event time.
       const at = others.findIndex((scene) => scene.timeMs < eventMs);
