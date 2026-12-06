@@ -12,7 +12,10 @@ const ABUSEIPDB_MIN_INTERVAL_MS = 2 * 60 * 60 * 1000; // 2h — keeps daily call
 
 const CANONICAL_KEY = 'cyber:threats:v2';
 const BOOTSTRAP_KEY = 'cyber:threats-bootstrap:v2';
-const CACHE_TTL = 10800; // 3h — survives 1 missed 2h cron cycle
+// 6h, three 2h cron cycles. It must outlive health's 240-minute budget: at 3h,
+// one run killed by a deploy let the layer expire at 3h while health still
+// called it fresh until 4h, so the map showed no threats for that hour.
+const CACHE_TTL = 21600;
 
 // Issue #4008: the bulk sources (AbuseIPDB blacklist, C2Intel plaintext) carry
 // no upstream first-seen, so `firstSeenAt` was 0 for the majority of records,
