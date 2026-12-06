@@ -3779,3 +3779,52 @@ describe('quote sessions — #12034 review round', () => {
     assert.match(prompt, /A probability the question states is the user's premise: attribute it to them/);
   });
 });
+
+describe('#12034 review round 2', () => {
+  const sunday = Date.parse('2026-12-06T19:21:00Z');
+
+  it('a top event dated by an ISO string keeps its age and after-close tag', () => {
+    const brief = buildWorldBrief({ topStories: [{ primaryTitle: 'Saturday strike', pubDate: '2026-12-05T10:00:00Z' }, { primaryTitle: 'Bad date', pubDate: 'not a date' }] }, sunday, lastUsCloseMs(sunday));
+    assert.match(brief, /- Saturday strike \(33h ago, after the last US close\)/, brief);
+    assert.match(brief, /- Bad date$/m, brief);
+  });
+
+  it('a headline dated only by the fetch time keeps its age but gets no after-close tag', () => {
+    const out = buildHeadlinesFromGdeltIntel({
+      fetchedAt: '2026-12-06T18:00:00Z',
+      topics: [{ id: 'military', fetchedAt: '2026-12-06T18:00:00Z', articles: [gdeltArticle('Undated wire story', 'reuters.com', 'garbage')] }],
+    }, 'military', [], sunday, lastUsCloseMs(sunday));
+    assert.match(out, /Undated wire story \(reuters\.com, military, 1h ago\)/, out);
+  });
+
+  it('a follow-up with no place of its own inherits the market question; one that names a place does not', async () => {
+    mock.timers.enable({ apis: ['Date'], now: sunday });
+    const harness = withStubbedRedis({
+      'news:insights:v1': { topStories: [{ primaryTitle: 'Saturday strike on Gaza', pubDate: Date.parse('2026-12-05T10:00:00Z') }] },
+    });
+    try {
+      const prior = 'Why is Brent down?';
+      const followUp = 'What drove that move?';
+      const ctx = await assembleAnalystContext(undefined, 'all', `${prior}\n${followUp}`, followUp);
+      assert.match(ctx.worldBrief, /Saturday strike on Gaza \(33h ago, after the last US close\)/, ctx.worldBrief);
+    } finally {
+      harness.restore();
+      mock.timers.reset();
+    }
+  });
+
+  it('a row labelled as an estimate is exempt in every table pass', () => {
+    const answer = '| Event | Probability | Basis |\n|---|---|---|\n| Hormuz closure | 20% chance | analyst estimate |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, []);
+  });
+
+  it('an event forecast stays checked even when it names a rate', () => {
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The interest rate forecast is 4%.', SCORE_GROUND).probabilities, []);
+  });
+
+  it('a probability-change column is not read as a probability', () => {
+    const answer = '| Event | Probability | Probability change |\n|---|---|---|\n| US x Iran ceasefire | 85% | -5% |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, []);
+  });
+});

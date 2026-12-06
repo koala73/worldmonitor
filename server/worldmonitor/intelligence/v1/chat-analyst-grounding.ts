@@ -302,8 +302,12 @@ const OWN_ESTIMATE_RE = /\b(?:analyst|my|our)\s+(?:estimate|judge?ment|assessmen
 // "The GDP growth forecast is 2%", "the IMF forecast is 3% growth": the
 // forecast pattern read these as probabilities (#12034 review).
 const ECONOMIC_FORECAST_RE = /\b(?:growth|GDP|inflation|CPI|PPI|unemployment|jobless|interest|rates?|yields?|deficit|surplus|output|earnings|revenue|EPS|margins?|demand|production|exports?|imports?|sales)\b/i;
+// "The forecast for a rate cut is 45%" is an event's probability, not a rate.
+const FORECAST_EVENT_RE = /\b(?:cuts?|hikes?|holds?|raises?|default|recession|downgrade|upgrade)\b/i;
 
 const PROBABILITY_HEADER_RE = /probab|chance|odds|likelihood/i;
+// "Probability change" holds a movement, not a probability.
+const MOVEMENT_HEADER_RE = /change|move|delta|shift|trend|\bvs\b|Δ/i;
 
 function checkProbability(written: string, facts: GroundFacts, out: string[]): void {
   if (facts.probabilities.some((p) => roundsTo(written, p))) return;
@@ -313,23 +317,24 @@ function checkProbability(written: string, facts: GroundFacts, out: string[]): v
 
 function findUnsupportedProbabilitiesIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
+  // A row labelled as an estimate in any cell is exempt in both table passes.
+  const checkedRows = tables.map((t) => ({ ...t, rows: t.rows.filter((row) => !row.some((cell) => OWN_ESTIMATE_RE.test(cell))) }));
   const texts = [
     ...sentencesOf(prose),
     // A cell is checked like prose for probability wording ("45% chance").
-    ...tables.flatMap((t) => t.rows.flatMap((row) => row)),
+    ...checkedRows.flatMap((t) => t.rows.flatMap((row) => row)),
   ];
   for (const text of texts) {
     if (OWN_ESTIMATE_RE.test(text)) continue;
     for (const re of PROBABILITY_CLAIM_RES) {
-      if (re === FORECAST_CLAIM_RE && ECONOMIC_FORECAST_RE.test(text)) continue;
+      if (re === FORECAST_CLAIM_RE && ECONOMIC_FORECAST_RE.test(text) && !FORECAST_EVENT_RE.test(text)) continue;
       for (const m of text.matchAll(re)) checkProbability(m[1]!, facts, out);
     }
   }
   // A bare percentage in a Probability / Chance / Odds column is one too.
-  for (const table of tables) {
-    const cols = table.header.flatMap((h, i) => (PROBABILITY_HEADER_RE.test(h) ? [i] : []));
+  for (const table of checkedRows) {
+    const cols = table.header.flatMap((h, i) => (PROBABILITY_HEADER_RE.test(h) && !MOVEMENT_HEADER_RE.test(h) ? [i] : []));
     for (const row of table.rows) {
-      if (row.some((cell) => OWN_ESTIMATE_RE.test(cell))) continue;
       for (const col of cols) {
         const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)\s?%$/.exec((row[col] ?? '').trim())?.[1];
         if (written) checkProbability(written, facts, out);

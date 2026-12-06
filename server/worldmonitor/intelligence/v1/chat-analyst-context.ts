@@ -186,7 +186,8 @@ export function buildWorldBrief(data: unknown, nowMs?: number, lastCloseMs: numb
     for (const s of stories.slice(0, 12)) {
       const story = s as Record<string, unknown>;
       const title = sanitizeForPromptLine(safeStr(story.primaryTitle || story.headline || story.title || s));
-      const published = Number(story.pubDate);
+      // The insights seed carries pubDate as epoch ms or as an ISO string.
+      const published = typeof story.pubDate === 'string' ? Date.parse(story.pubDate) : Number(story.pubDate);
       const meta = nowMs !== undefined && published > 0
         ? [formatHeadlineAge(published, nowMs), afterCloseTag(published, lastCloseMs)].filter(Boolean).join(', ')
         : '';
@@ -1328,7 +1329,8 @@ export function buildHeadlinesFromGdeltIntel(
   const snapshotFetchedAt = Date.parse(safeStr((payload as { fetchedAt?: unknown }).fetchedAt));
   const inScope = new Set<string>(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS);
 
-  const candidates: Array<{ title: string; source: string; topic: string; at: number; score: number }> = [];
+  // `dated`: `at` is the article's own seendate, not a fetch-time fallback.
+  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number }> = [];
   for (const rawTopic of rawTopics as SeededGdeltTopic[]) {
     if (!rawTopic || typeof rawTopic !== 'object') continue;
     const topicId = safeStr(rawTopic.id);
@@ -1357,6 +1359,7 @@ export function buildHeadlinesFromGdeltIntel(
         source: sanitizeForPromptLine(safeStr(rawArticle.source)).slice(0, 40),
         topic: topicId,
         at,
+        dated: Number.isFinite(seenAt),
         score: keywords.length > 0 ? scoreArticle(title, keywords) : 0,
       });
     }
@@ -1394,7 +1397,7 @@ export function buildHeadlinesFromGdeltIntel(
     .slice(0, MAX_LIVE_HEADLINES);
 
   const lines = selected.map((c) => {
-    const meta = [c.source, c.topic, formatHeadlineAge(c.at, nowMs), afterCloseTag(c.at, lastCloseMs)].filter(Boolean).join(', ');
+    const meta = [c.source, c.topic, formatHeadlineAge(c.at, nowMs), c.dated ? afterCloseTag(c.at, lastCloseMs) : ''].filter(Boolean).join(', ');
     return `- ${c.title}${meta ? ` (${meta})` : ''}`;
   });
 
@@ -1976,9 +1979,12 @@ export async function assembleAnalystContext(
   // news lines' ages and after-close tags.
   const nowMs = Date.now();
   // The current turn decides: after "Why is Brent down?", "Give me Japan's
-  // risk picture" is not a market question (#12034 review).
-  const turn = currentTurn ?? userQuery;
-  const lastCloseMs = turn && isMarketQuestion(turn) ? lastUsCloseMs(nowMs) : null;
+  // risk picture" is not a market question, but "What drove that move?",
+  // which names no place of its own, continues it (#12034 review).
+  const turn = currentTurn ?? userQuery ?? '';
+  const continuesMarketTurn = currentTurn !== undefined && userQuery !== undefined && userQuery !== currentTurn
+    && !hasGeoScope(resolveGeoScope(currentTurn)) && isMarketQuestion(userQuery);
+  const lastCloseMs = isMarketQuestion(turn) || continuesMarketTurn ? lastUsCloseMs(nowMs) : null;
   const [
     insightsResult,
     riskResult,
