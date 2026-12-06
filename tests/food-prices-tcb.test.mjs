@@ -121,3 +121,9 @@ test('TCB rejects a workbook dated after its index row even when its week-ago co
     warn: () => {},
   }), /tcb report date mismatch/);
 });
+
+test('TCB drops the week-ago columns when the low and high dates disagree', () => {
+  const sheets = structuredClone(fixture.reports['2026-11-01']);
+  for (const row of sheets[0]) if (String(row[5] ?? '').startsWith('2026-10-25')) row[5] = '2026-10-24T00:00:00.000Z';
+  assert.ok(parseTcb(sheets).every(row => row.date === '2026-11-01'));
+});

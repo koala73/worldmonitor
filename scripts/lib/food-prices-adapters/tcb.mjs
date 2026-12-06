@@ -153,7 +153,7 @@ export function parseTcbIndex(html) {
 const TODAY_COLUMN = 2;
 const WEEK_AGO_COLUMN = 4;
 const weekAgoDate = (rows, headers, date) => {
-  const dates = headers.map(i => starts(rows[i]?.[WEEK_AGO_COLUMN], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN], 'সর্বনিম্ন') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN + 1], 'সর্ব্বোচ্চ') ? cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) : '');
+  const dates = headers.map(i => starts(rows[i]?.[WEEK_AGO_COLUMN], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN], 'সর্বনিম্ন') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN + 1], 'সর্ব্বোচ্চ') && cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) === cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN + 1]) ? cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) : '');
   return dates[0] && dates[0] < date && dates.every(value => value === dates[0]) ? dates[0] : '';
 };
 
