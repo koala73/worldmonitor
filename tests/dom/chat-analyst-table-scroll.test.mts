@@ -98,6 +98,57 @@ describe('ChatAnalystPanel wide tables (#12024)', () => {
   });
 });
 
+describe('ChatAnalystPanel keeps a table\'s scroll position while the answer renders', () => {
+  it('restores each table\'s offset on the next streaming frame and on the final render', async () => {
+    const offsets = new WeakMap<Element, number>();
+    const scrollLeft = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft')!;
+    Object.defineProperty(Element.prototype, 'scrollLeft', {
+      configurable: true,
+      get(this: Element) { return offsets.get(this) ?? 0; },
+      set(this: Element, value: number) { offsets.set(this, value); },
+    });
+    const encoder = new TextEncoder();
+    let push: (delta: string | null) => void = () => {};
+    try {
+      vi.mocked(premiumFetch).mockImplementation(async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          push = (delta) => {
+            if (delta === null) {
+              controller.enqueue(encoder.encode('data: {"done":true}\n'));
+              controller.close();
+            } else {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta })}\n`));
+            }
+          };
+        },
+      })));
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+      const panel = new ChatAnalystPanel();
+      document.body.append(panel.getElement());
+      const sent = panel.send('Compare Iran and Venezuela in a table.');
+      const box = () => panel.getElement().querySelector<HTMLElement>('.chat-msg-assistant .chat-table-scroll');
+      await vi.waitFor(() => expect(push).not.toBe(undefined));
+      push(WIDE_TABLE);
+      await vi.waitFor(() => expect(box()).not.toBeNull());
+      const first = box()!;
+      first.scrollLeft = -40; // a right-to-left table scrolls to negative offsets
+
+      push('\n\nMore text.');
+      await vi.waitFor(() => expect(box()).not.toBe(first));
+      expect(box()!.scrollLeft).toBe(-40);
+
+      const second = box()!;
+      push(null);
+      await sent;
+      await vi.waitFor(() => expect(box()).not.toBe(second));
+      expect(box()!.scrollLeft).toBe(-40);
+      panel.destroy();
+    } finally {
+      Object.defineProperty(Element.prototype, 'scrollLeft', scrollLeft);
+    }
+  });
+});
+
 describe('markTableOverflow (#12024)', () => {
   it('marks nothing when the table fits', () => {
     const box = scrollBox();

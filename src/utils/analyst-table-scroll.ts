@@ -49,3 +49,22 @@ export function markTableOverflow(root: ParentNode): void {
     watchSize(box);
   }
 }
+
+/**
+ * Each table box's horizontal offset, in document order. A streaming answer
+ * replaces its tables on every frame, and the final render replaces them once
+ * more, so the panel reads the offsets before a render and puts them back
+ * after it: a reader scrolling a table mid-answer keeps their place. Offsets
+ * are kept as is, so a right-to-left table keeps its negative one.
+ */
+export function tableScrollOffsets(root: ParentNode): number[] {
+  return [...root.querySelectorAll<HTMLElement>('.chat-table-scroll')].map((box) => box.scrollLeft);
+}
+
+/** Put back offsets read by tableScrollOffsets; a table that is new stays at its start. */
+export function restoreTableScroll(root: ParentNode, offsets: readonly number[]): void {
+  root.querySelectorAll<HTMLElement>('.chat-table-scroll').forEach((box, i) => {
+    const left = offsets[i];
+    if (left) box.scrollLeft = left;
+  });
+}

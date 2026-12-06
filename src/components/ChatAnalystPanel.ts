@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown, textDirection } from '@/utils/analyst-markdown';
-import { markTableOverflow } from '@/utils/analyst-table-scroll';
+import { markTableOverflow, restoreTableScroll, tableScrollOffsets } from '@/utils/analyst-table-scroll';
 import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
 import { yieldToMain } from '@/utils/after-paint';
@@ -1122,9 +1122,12 @@ export class ChatAnalystPanel extends Panel {
   private renderStreamingMarkdown(bodyEl: HTMLElement, text: string): void {
     // An unfinished trailing marker ("[1") is held back until it closes, so
     // the frame never shows a half-written citation.
+    const offsets = tableScrollOffsets(bodyEl);
     setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
     bodyEl.dir = textDirection(bodyEl.textContent ?? '');
-    // Each frame replaces the table boxes, so each frame marks its own.
+    // Each frame replaces the table boxes, so each frame restores the reader's
+    // place in them and marks its own.
+    restoreTableScroll(bodyEl, offsets);
     markTableOverflow(bodyEl);
     linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
@@ -1138,8 +1141,10 @@ export class ChatAnalystPanel extends Panel {
   private renderMarkdownDeferred(el: HTMLElement, content: string): void {
     void yieldToMain().then(() => {
       if (!el.isConnected) return;
+      const offsets = tableScrollOffsets(el);
       setTrustedHtml(el, renderAnalystMarkdown(content));
       el.dir = textDirection(el.textContent ?? '');
+      restoreTableScroll(el, offsets);
       markTableOverflow(el);
       this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
