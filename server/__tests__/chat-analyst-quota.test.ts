@@ -39,6 +39,10 @@ const buildAnalystMessages = vi.fn(({ query }: { query: string }) => [
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-prompt", () => ({
   buildAnalystMessages: (...args: unknown[]) => buildAnalystMessages(...args),
   buildAnalystPriceGroundText: ({ query }: { query: string }) => query,
+  buildAnalystMetaEvent: (ctx: { activeSources: string[]; degraded: boolean }) => ({
+    sources: ctx.activeSources,
+    degraded: ctx.degraded,
+  }),
 }));
 
 const buildActionEvents = vi.fn(() => []);

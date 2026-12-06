@@ -5,7 +5,10 @@
  * Body: { history: {role,content}[], query: string, domainFocus?: string, geoContext?: string }
  *
  * Returns text/event-stream SSE:
- *   data: {"meta":{"sources":["Brief","Risk",...],"degraded":false}}  — always first event
+ *   data: {"meta":{"sources":["Brief","Risk",...],"degraded":false,"citations":[...]}}  — always first event
+ *        `citations` (optional, #11958): [{n,title,url,source?,publishedAt?}], the
+ *        matched articles numbered [n] in the prompt. The answer cites them with
+ *        [n] markers; the panel links a marker only to an entry of this list.
  *   data: {"action":{"type":"open_panel"|"set_view"|"...","label":"..."}}  — optional, schema-validated in-app actions
  *   data: {"delta":"..."}    — one per content token
  *   data: {"done":true}      — terminal event
@@ -27,7 +30,7 @@ import { runRedisPipeline } from '../server/_shared/redis';
 import { DIRECT_LLM_DAILY_QUOTA_LIMIT, reserveDirectLlmQuota } from '../server/_shared/direct-llm-quota';
 import { reportHighUsageIfCrossed } from '../server/_shared/high-usage-alarm';
 import { assembleAnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context';
-import { buildAnalystMessages, buildAnalystPriceGroundText } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
+import { buildAnalystMessages, buildAnalystMetaEvent, buildAnalystPriceGroundText } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
 import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
 import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
@@ -374,7 +377,7 @@ export default async function handler(req: Request): Promise<Response> {
     const stream = withPriceGrounding(
       prependSseEvents(
         [
-          { meta: { sources: context.activeSources, degraded: context.degraded } },
+          { meta: buildAnalystMetaEvent(context, domainFocus) },
           ...actions.map((a) => ({ action: a })),
         ],
         llmStream,

@@ -3,17 +3,25 @@ title: "WM 分析师"
 description: "WM Analyst 是 WorldMonitor 的对话式 AI 分析师，直接调用平台实时缓存的地缘政治、金融市场、军事部署、区域情报与预测数据，即时回答用户关于当前形势、事件影响、传导路径与情景推演的临时问题，支持自然语言追问、来源溯源与跨面板上下文串联。"
 ---
 
-**WM Analyst** 面板（内部 id `chat-analyst`）是仪表盘的对话式情报界面：一个聊天界面，你可以直接输入问题——"红海今天发生了什么？"、"哪些经济体对霍尔木兹海峡关闭最为脆弱？"——并获得基于实时 WorldMonitor 缓存的、具有来源感知的结构化回答。
+**WM Analyst** 面板（内部 id `chat-analyst`）是仪表盘的对话式情报界面：一个聊天界面，你可以直接输入问题——"本周是什么在推动台湾芯片出口？"、"哪些经济体最容易受到欧洲天然气价格飙升的冲击？"——并获得基于实时 WorldMonitor 缓存的结构化回答，回答会用编号引用标出所依据的新闻文章。
 
 ## 面板显示内容
 
 一个聊天记录界面，底部有输入框。消息通过 Markdown → HTML 管道渲染（`marked` + `DOMPurify` 消毒 + 后处理的分析师格式化）。历史记录限制为最近 20 轮对话（`src/components/ChatAnalystPanel.ts` 中的 `MAX_HISTORY = 20`）。
 
+每条回答包含：
+
+- **来源标签**，位于正文上方，列出本轮上下文中使用的实时数据源（`Articles`、`Markets`、`Live` 等）。
+- **编号引用。** 当回答依据与问题匹配的新闻文章时，会在相应句子后标注小号数字（如 ¹、²），每个数字链接到对应文章。
+- **来源列表（Sources）**，位于回答下方，仅列出被引用的文章：编号、标题（在新标签页打开文章）、发布方和日期。没有匹配文章或回答未引用任何文章时，不显示数字，也不显示来源列表。
+
+引用只来自服务器随回答发送的匹配文章列表。面板不会把回答正文里写出的链接或 URL 变成链接：列表中没有对应条目的数字会被丢弃，且只使用 `http` 和 `https` 文章链接。运营方从新闻摘要中撤回的文章永远不会被引用。
+
 面板级控件：
 
-- **快捷操作按钮** 位于面板顶部 — `Situation`（世界简报）、`Markets`、`Conflicts`、`Forecasts`、`Risk`。点击运行预构建查询。
-- **领域选择器** — `All` / `Geo` / `Market` / `Military`（及更多）。限定分析师提取的缓存范围。
-- **仪表盘控制** — 一个可选的 `Control dashboard` 开关，带 `Pause` 控制。启用时，经模式校验的分析师动作事件可聚焦已活跃的面板、移动地图视图或切换允许的地图图层。关闭或暂停时，回答仍会流式返回，但仪表盘动作会被跳过。
+- **推荐提问** 显示在空白对话中 — `Situation`、`Risks`、`Markets`、`Conflicts`、`Forecasts`。点击即发送预设问题。
+- **领域聚焦** 位于 `Options` 抽屉中 — `All` / `Geo` / `Market` / `Military` / `Economic`。限定分析师提取的缓存范围。
+- **仪表盘动作** — 当问题要求仪表盘执行操作时，回答可附带经模式校验的动作。只改变视图的操作（打开面板、移动地图、聚焦国家）立即生效，旁边附有 `Undo` 按钮。会改变工作区的操作（启用面板、开关地图图层、切换地图模式、固定调查）需要点击一次确认按钮。设置、账单和组件创建器只在你点击时打开。各级别定义见 `shared/agent-bus-actions.ts`（`ANALYST_ACTION_EXECUTION_TIER`）。
 - **输入框** — 自由文本输入；Enter 发送。
 
 面板 id 为 `chat-analyst`；规范组件为 `src/components/ChatAnalystPanel.ts`。标题 "WM Analyst" 见 `src/config/panels.ts:52`。
@@ -26,6 +34,8 @@ description: "WM Analyst 是 WorldMonitor 的对话式 AI 分析师，直接调�
 ## 数据来源
 
 面板通过 `premiumFetch()` 向 `/api/chat-analyst`（由 `api/chat-analyst.ts` 支持的边缘函数）发送 POST 请求，该函数注入调用者的凭据（桌面端使用 `WORLDMONITOR_API_KEY`，浏览器端使用 Clerk bearer + PRO）。边缘函数从情报、冲突、市场、预测和风险缓存（限定在所选领域范围内）组合上下文，流式返回 token，面板增量渲染。
+
+数据流采用 server-sent events。第一个事件是 `meta`：包含来源标签、`degraded` 标志，以及在有可引用的匹配文章时附带的 `citations` 列表，其条目为 `{ n, title, url, source, publishedAt }`，`n` 与回答正文中的 `[n]` 标记对应。
 
 没有独立的 `/chat-analyst/v1/*` RPC 接口 — 这是一个一等边缘端点，而非 proto 生成的 RPC。
 

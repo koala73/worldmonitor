@@ -1,0 +1,131 @@
+/**
+ * ChatAnalystPanel end to end for #11958: the SSE `meta` event carries the
+ * matched articles, the answer's [n] markers link to them, and a Sources list
+ * of the cited articles appears under the answer. A turn with no citations
+ * (none matched, or a server that predates the field) shows neither.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initTestI18n } from './helpers/i18n.mts';
+
+vi.mock('@/utils/after-paint', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/utils/after-paint')>(),
+  yieldToMain: () => Promise.resolve(),
+}));
+vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
+
+import { premiumFetch } from '@/services/premium-fetch';
+import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
+
+const CITATIONS = [
+  { n: 1, title: 'Taiwan chip exports climb as export controls tighten', url: 'https://www.reuters.com/world/asia/chips-1', source: 'Reuters', publishedAt: Date.UTC(2026, 11, 5, 12) },
+  { n: 2, title: 'Export controls reshape Taiwan supply chain', url: 'https://www.bloomberg.com/news/chips-2', source: 'Bloomberg', publishedAt: Date.UTC(2026, 11, 4, 12) },
+  { n: 3, title: 'Script entry', url: 'javascript:alert(1)', source: 'Evil' },
+];
+
+function streamOf(...events: unknown[]): Response {
+  const encoder = new TextEncoder();
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n`));
+      controller.close();
+    },
+  }));
+}
+
+function mountPanel(): ChatAnalystPanel {
+  const panel = new ChatAnalystPanel();
+  document.body.append(panel.getElement());
+  return panel;
+}
+
+function lastBubble(panel: ChatAnalystPanel): HTMLElement {
+  const bubbles = panel.getElement().querySelectorAll<HTMLElement>('.chat-msg-assistant');
+  return bubbles[bubbles.length - 1]!;
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+}
+
+beforeAll(initTestI18n);
+
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(premiumFetch).mockReset();
+  document.body.replaceChildren();
+});
+
+describe('ChatAnalystPanel citations (#11958)', () => {
+  it('links markers to the server list and lists only the cited articles under the answer', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      { meta: { sources: ['Articles', 'Markets'], degraded: false, citations: CITATIONS } },
+      { delta: 'Taiwan chip exports rose.[1] ' },
+      { delta: 'An invented claim [9] and an unsafe one [3]. ' },
+      { delta: 'Toolmakers face new rules [2', },
+      { delta: '].' },
+      { done: true },
+    ));
+    const panel = mountPanel();
+    await panel.send('How are Taiwan chip exports doing?');
+    await settle();
+
+    const bubble = lastBubble(panel);
+    const body = bubble.querySelector<HTMLElement>('.chat-msg-body')!;
+    const markers = Array.from(body.querySelectorAll<HTMLAnchorElement>('sup.chat-cite > a'));
+    expect(markers.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['1', 'https://www.reuters.com/world/asia/chips-1'],
+      ['2', 'https://www.bloomberg.com/news/chips-2'],
+    ]);
+    for (const a of markers) {
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+    expect(body.textContent).not.toMatch(/\[\d/);
+    expect(bubble.querySelectorAll('a[href^="javascript"]')).toHaveLength(0);
+
+    const list = bubble.querySelector<HTMLElement>('.chat-citations')!;
+    expect(list.previousElementSibling).toBe(body);
+    const rows = Array.from(list.querySelectorAll('li'));
+    expect(rows.map((li) => li.querySelector('a')?.textContent)).toEqual([
+      'Taiwan chip exports climb as export controls tighten',
+      'Export controls reshape Taiwan supply chain',
+    ]);
+    expect(rows[0]!.querySelector('.chat-citation-meta')?.textContent).toBe('Reuters · Dec 5');
+    panel.destroy();
+  });
+
+  it('shows no markers and no Sources list when the turn has no citations', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      // The meta shape a server before #11958 sends, and a turn with no match.
+      { meta: { sources: ['Markets'], degraded: false } },
+      { delta: 'Rates held steady.[1]' },
+      { done: true },
+    ));
+    const panel = mountPanel();
+    await panel.send('What did the central bank do?');
+    await settle();
+
+    const bubble = lastBubble(panel);
+    expect(bubble.querySelectorAll('a')).toHaveLength(0);
+    expect(bubble.querySelector('.chat-citations')).toBeNull();
+    expect(bubble.querySelector('.chat-msg-body')?.textContent?.trim()).toBe('Rates held steady.');
+    panel.destroy();
+  });
+
+  it('ignores a citations field that is not a list', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      { meta: { sources: [], degraded: false, citations: { 1: { url: 'https://evil.example' } } } },
+      { delta: 'Claim.[1]' },
+      { done: true },
+    ));
+    const panel = mountPanel();
+    await panel.send('Question');
+    await settle();
+    expect(lastBubble(panel).querySelectorAll('a')).toHaveLength(0);
+    panel.destroy();
+  });
+});

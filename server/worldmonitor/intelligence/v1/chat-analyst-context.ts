@@ -58,6 +58,7 @@ import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contr
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
 import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
 import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
+import { toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -92,6 +93,11 @@ export interface AnalystContext {
   watchedSiteImagery?: string;
   intelHistory?: string;
   activeInvestigations?: string;
+  /**
+   * The linkable articles numbered in `relevantArticles`, in prompt order.
+   * Empty or absent when no matched article carries a usable URL (#11958).
+   */
+  articleCitations?: AnalystCitation[];
 }
 
 function safeStr(v: unknown): string {
@@ -1123,7 +1129,16 @@ const TOPIC_ONLY_SLOTS = 2;
  * the digest has nothing on it instead of blaming the live context. A
  * question with no place ranks by keyword alone.
  */
-export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): string {
+export interface RelevantArticles {
+  /** The prompt block: numbered article lines, then any coverage-gap lines. */
+  text: string;
+  /** One entry per numbered line; `n` matches the line's `[n]`. */
+  citations: AnalystCitation[];
+}
+
+const NO_RELEVANT_ARTICLES: RelevantArticles = { text: '', citations: [] };
+
+export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
   // Places come from the current turn, so "What about Germany?" after a
   // question on Brazil pivots; a turn naming no place ("and oil prices?")
   // inherits the prior turn's. Topic words come from both, places removed.
@@ -1132,7 +1147,7 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const scope = currentScope && hasGeoScope(currentScope) ? currentScope : fullScope;
   const scoped = hasGeoScope(scope);
   const keywords = extractKeywords(scoped ? fullScope.residualQuery : query);
-  if (!scoped && keywords.length === 0) return '';
+  if (!scoped && keywords.length === 0) return NO_RELEVANT_ARTICLES;
 
   type Scored = { item: DigestItem; inScope: boolean; total: number };
   const coveredCountries = new Set<string>();
@@ -1173,13 +1188,30 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
     selected = [...placeTaken, ...topicOnly.slice(0, MAX_RELEVANT_ARTICLES - placeTaken.length)];
   }
 
-  const lines = selected.map(({ item }) => {
+  // #11958: an article whose digest link is a usable http(s) URL is numbered
+  // `[n]` so the answer can cite it and the panel can link it. One without a
+  // usable link stays an unnumbered bullet: the model may use it, but cannot
+  // cite it, so no marker can ever point at a missing link. Numbered lines
+  // come first, in rank order: with an unnumbered line between [2] and [3],
+  // the model cited the third line as [3] in a live run (2026-12-06).
+  const citations: AnalystCitation[] = [];
+  const numbered: string[] = [];
+  const unnumbered: string[] = [];
+  for (const { item } of selected) {
     const title = sanitizeForPromptLine(safeStr(item.title));
     const source = sanitizeForPromptLine(safeStr(item.source)).slice(0, 40);
     const ts = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
     const meta = [source, ts].filter(Boolean).join(', ');
-    return `- ${title}${meta ? ` (${meta})` : ''}`;
-  });
+    const line = `${title}${meta ? ` (${meta})` : ''}`;
+    const citation = toCitation(citations.length + 1, item);
+    if (citation) {
+      citations.push(citation);
+      numbered.push(`[${citation.n}] ${line}`);
+    } else {
+      unnumbered.push(`- ${line}`);
+    }
+  }
+  const lines = [...numbered, ...unnumbered];
 
   const missing = [
     ...scope.countries.filter((c) => !coveredCountries.has(c.code)).map((c) => c.label),
@@ -1189,10 +1221,10 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
     lines.push(`Coverage gap: no headline in the current news digest mentions ${place}.`);
   }
 
-  return lines.join('\n');
+  return { text: lines.join('\n'), citations };
 }
 
-async function searchDigest(query: string, currentTurn?: string): Promise<string> {
+async function searchDigest(query: string, currentTurn?: string): Promise<RelevantArticles> {
   let digest: unknown;
   let revoked: RevocationRead;
   try {
@@ -1201,17 +1233,19 @@ async function searchDigest(query: string, currentTurn?: string): Promise<string
       readRevokedUrlSet(),
     ]);
   } catch {
-    return '';
+    return NO_RELEVANT_ARTICLES;
   }
-  if (!digest) return '';
+  if (!digest) return NO_RELEVANT_ARTICLES;
   // #7084: the stored digest body is unfiltered by design, so this reader
   // applies the operator suppression set itself — otherwise a revoked headline
   // went straight into the analyst's prompt. Fail CLOSED when the set cannot
   // be read: no grounding is better than grounding we could not check.
-  if (!revoked.readable) return '';
+  if (!revoked.readable) return NO_RELEVANT_ARTICLES;
 
+  // Revoked links are dropped here, before numbering, so a revoked URL can
+  // reach neither the prompt nor the citation list sent to the panel.
   const items = filterRevokedUrls(flattenDigest(digest), revoked.urls).kept;
-  if (items.length === 0) return '';
+  if (items.length === 0) return NO_RELEVANT_ARTICLES;
   return selectRelevantArticles(items, query, currentTurn);
 }
 
@@ -1521,7 +1555,7 @@ export async function assembleAnalystContext(
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
     countryKey ? getCachedJson(countryKey, true) : Promise.resolve(null),
     buildLiveHeadlines(resolvedDomain, keywords),
-    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(''),
+    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(NO_RELEVANT_ARTICLES),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
     needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
     needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
@@ -1555,6 +1589,9 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
+  const relevantArticles = relevantArticlesResult.status === 'fulfilled'
+    ? relevantArticlesResult.value as RelevantArticles
+    : NO_RELEVANT_ARTICLES;
 
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),
@@ -1570,7 +1607,8 @@ export async function assembleAnalystContext(
     predictionMarkets: buildPredictionMarkets(get(predResult)),
     countryBrief: buildCountryBrief(get(countryResult)),
     liveHeadlines: getStr(headlinesResult),
-    relevantArticles: getStr(relevantArticlesResult),
+    relevantArticles: relevantArticles.text,
+    articleCitations: relevantArticles.citations,
     activeSources: [],
     degraded: failCount > 4,
     gasStorage: getOptStr(gasStorageResult),

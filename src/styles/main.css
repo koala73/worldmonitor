@@ -28034,6 +28034,77 @@ body.map-width-resizing {
   color: var(--yellow, #eab308);
   border-color: var(--yellow, #eab308);
 }
+.chat-cite {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 0;
+  margin-left: 1px;
+}
+.chat-cite-link {
+  color: var(--text-dim);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+  padding: 0 1px;
+}
+.chat-cite-link:hover,
+.chat-cite-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.chat-citations {
+  margin-top: 6px;
+  padding: 6px 9px 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-citations-label {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+.chat-citations-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chat-citation {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-bottom: 4px;
+  min-width: 0;
+}
+.chat-citation-num {
+  flex: 0 0 auto;
+  min-width: 12px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.chat-citation-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-citation-link {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+  /* Same face as the answer text above it (.chat-msg-body). */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  text-decoration: none;
+}
+.chat-citation-link:hover,
+.chat-citation-link:focus-visible {
+  text-decoration: underline;
+}
+.chat-citation-meta {
+  display: block;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+  margin-top: 1px;
+}
 .chat-action-chips {
   display: flex;
   flex-wrap: wrap;
