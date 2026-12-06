@@ -25,9 +25,11 @@ type RunProAnnualSwitchFlow = (options: {
   fallback: () => void;
 }) => Promise<void>;
 type RunProBusinessUpgradeFlow = (options: Parameters<RunProAnnualSwitchFlow>[0] & { planDisplayName: string }) => Promise<void>;
-const { runProAnnualSwitchFlow, runProBusinessUpgradeFlow } = (await import(/* @vite-ignore */ PRO_UPGRADE_MODULE)) as {
+type RunApiStarterSwitchFlow = (options: Omit<Parameters<RunProAnnualSwitchFlow>[0], 'fallback'>) => Promise<'shown' | 'not-switchable'>;
+const { runProAnnualSwitchFlow, runProBusinessUpgradeFlow, runApiStarterSwitchFlow } = (await import(/* @vite-ignore */ PRO_UPGRADE_MODULE)) as {
   runProAnnualSwitchFlow: RunProAnnualSwitchFlow;
   runProBusinessUpgradeFlow: RunProBusinessUpgradeFlow;
+  runApiStarterSwitchFlow: RunApiStarterSwitchFlow;
 };
 
 const QUOTE = {
@@ -68,6 +70,7 @@ function dialog() {
     open: root !== null,
     title: root?.querySelector('h2')?.textContent ?? '',
     body: root?.querySelector('p')?.textContent ?? '',
+    confirmLabel: document.getElementById('wm-pro-business-upgrade-dialog-confirm')?.textContent ?? '',
     confirm: () => (document.getElementById('wm-pro-business-upgrade-dialog-confirm') as HTMLButtonElement).click(),
   };
 }
@@ -321,6 +324,35 @@ describe('/pro Pro Yearly switch flow', () => {
       await vi.waitFor(() => expect(dialog().title).toBe('Account changed'));
       expect(bodies).toEqual([{ confirm: false }]);
     });
+  });
+
+  // Dodo declined the charge and the server kept the old plan (409
+  // PLAN_CHANGE_PAYMENT_FAILED): say so, send the user to fix the payment
+  // method, and report nothing.
+  describe('a declined payment', () => {
+    const DECLINED = { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } };
+    const BUSINESS_QUOTE = { ...QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', discounted: false, percentOff: null };
+    const API_QUOTE = { ...QUOTE, toPlanKey: 'api_starter', billingPeriod: 'monthly', discounted: false, percentOff: null };
+    const cases: Array<[string, Reply, (o: ReturnType<typeof options>) => Promise<unknown>]> = [
+      ['Pro Yearly switch', { status: 200, body: QUOTE }, (o) => runProAnnualSwitchFlow(o)],
+      ['Pro Business upgrade', { status: 200, body: BUSINESS_QUOTE }, (o) => runProBusinessUpgradeFlow({ ...o, planDisplayName: 'Pro Monthly' })],
+      ['API Starter switch', { status: 200, body: API_QUOTE }, (o) => runApiStarterSwitchFlow(o)],
+    ];
+    for (const [name, quote, run] of cases) {
+      it(`${name}: says the plan has not changed and opens the billing portal`, async () => {
+        let portal = 0;
+        replies = [quote, DECLINED];
+        await run({ ...options(), openPortal: () => { portal += 1; } });
+        dialog().confirm();
+        await vi.waitFor(() => expect(dialog().title).toBe('Payment declined'));
+        expect(dialog().body).toContain('plan has not changed');
+        expect(dialog().confirmLabel).toBe('Open billing portal');
+        expect(bodies).toHaveLength(2);
+        dialog().confirm();
+        expect(portal).toBe(1);
+        expect(captureMessage).not.toHaveBeenCalled();
+      });
+    }
   });
 
   it('asks a cancelling Pro Monthly to resume first', async () => {

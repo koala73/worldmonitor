@@ -21,6 +21,8 @@ import {
   type SwitchTranslate,
   UPGRADE_ACCOUNT_CHANGED_BODY,
   UPGRADE_CANCEL_SCHEDULED_BODY,
+  UPGRADE_DECLINED_BODY,
+  UPGRADE_DECLINED_TITLE,
   UPGRADE_FAILED_BODY,
   UPGRADE_SUCCESS_BODY,
   UPGRADE_SUCCESS_TITLE,
@@ -31,6 +33,8 @@ import {
 } from './pro-business-upgrade-copy';
 
 const DIALOG_ID = 'wm-pro-business-upgrade-dialog';
+/** Dodo declined the charge; the server kept the old plan. */
+const PAYMENT_DECLINED = 'PLAN_CHANGE_PAYMENT_FAILED';
 const RESULT_DIALOG_ID = 'wm-pro-business-upgrade-result-dialog';
 // The confirmed quote dialog keeps DIALOG_ID through its 200 ms fade-out, and
 // the factory skips an id that is still mounted, so a fresh quote that comes
@@ -114,6 +118,11 @@ export async function runProBusinessUpgradeFlow(options: ProBusinessUpgradeFlowO
           await options.requestUpgrade(true);
           showResult(UPGRADE_SUCCESS_TITLE, UPGRADE_SUCCESS_BODY, () => window.location.reload(), 'Reload');
         } catch (err) {
+          // Dodo declined the charge and the plan is unchanged: not a failure to report.
+          if (options.errorKind(err) === PAYMENT_DECLINED) {
+            showResult(UPGRADE_DECLINED_TITLE, UPGRADE_DECLINED_BODY, options.openPortal, 'Open billing portal');
+            return;
+          }
           options.reportError('applyProBusinessUpgrade', err);
           showResult('Upgrade not confirmed', UPGRADE_FAILED_BODY);
         }
@@ -271,6 +280,10 @@ export async function runProAnnualSwitchFlow(options: ProAnnualSwitchFlowOptions
               const fresh = await fetchQuote(() => showResult(copy.failedTitle, copy.failedBody));
               const lostOffer = discounted && fresh?.discounted !== true;
               if (fresh) showQuote(fresh, lostOffer ? copy.quoteChangedNotice : copy.chargeChangedNotice);
+              return;
+            }
+            if (kind === PAYMENT_DECLINED) {
+              showResult(copy.declinedTitle, copy.declinedBody, options.openPortal, copy.openPortalLabel);
               return;
             }
             options.reportError('applyProAnnualSwitch', err);

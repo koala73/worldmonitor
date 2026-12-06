@@ -6258,7 +6258,9 @@
         "failedBody": "Nie udało się potwierdzić przejścia. Zanim spróbujesz ponownie, sprawdź swój plan w portalu rozliczeń lub napisz na support@worldmonitor.app.",
         "accountChangedTitle": "Zmieniono konto",
         "accountChangedBody": "Konto zostało zmienione po otrzymaniu tej wyceny. Rozpocznij przejście od nowa z konta, które chcesz przenieść na Pro Yearly.",
-        "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app."
+        "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app.",
+        "declinedTitle": "Płatność odrzucona",
+        "declinedBody": "Twoja płatność została odrzucona i Twój plan się nie zmienił. Zaktualizuj metodę płatności w portalu rozliczeń, a następnie spróbuj ponownie."
       },
       "dataExport": {
         "heading": "Twoje dane",
