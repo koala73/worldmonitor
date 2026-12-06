@@ -143,6 +143,8 @@ describe('/pro mirrors the API Starter switch copy', () => {
     copy.API_SWITCH_ACCOUNT_CHANGED_BODY,
     copy.API_SWITCH_FAILED_TITLE,
     copy.API_SWITCH_FAILED_BODY,
+    copy.API_SWITCH_DECLINED_TITLE,
+    copy.API_SWITCH_DECLINED_BODY,
     copy.API_SWITCH_CHARGE_CHANGED_NOTICE,
     copy.API_SWITCH_UNAVAILABLE_BODY,
   ];

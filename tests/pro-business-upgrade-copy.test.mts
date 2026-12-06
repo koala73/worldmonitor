@@ -132,6 +132,8 @@ describe('cross-app copy parity (dashboard vs /pro)', () => {
     UPGRADE_CANCEL_SCHEDULED_BODY,
     UPGRADE_FAILED_BODY,
     UPGRADE_ACCOUNT_CHANGED_BODY,
+    copy.UPGRADE_DECLINED_TITLE,
+    copy.UPGRADE_DECLINED_BODY,
   ];
   for (const sentence of shared) {
     it(`/pro mirrors: ${sentence.slice(0, 48)}`, () => {
@@ -259,6 +261,8 @@ describe('Pro Monthly → Pro Yearly switch copy', () => {
       en.cancelScheduledBody,
       en.failedTitle,
       en.failedBody,
+      en.declinedTitle,
+      en.declinedBody,
       en.accountChangedBody,
       en.quoteChangedNotice,
       en.chargeChangedNotice,

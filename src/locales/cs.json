@@ -6258,7 +6258,9 @@
         "failedBody": "Přechod se nám nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte svůj plán na portálu fakturace, nebo napište na support@worldmonitor.app.",
         "accountChangedTitle": "Účet se změnil",
         "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
-        "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."
+        "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app.",
+        "declinedTitle": "Platba odmítnuta",
+        "declinedBody": "Vaše platba byla odmítnuta a váš plán se nezměnil. Aktualizujte svou platební metodu v portálu fakturace a zkuste to znovu."
       },
       "dataExport": {
         "heading": "Vaše data",
