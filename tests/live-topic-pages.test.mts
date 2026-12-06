@@ -353,7 +353,7 @@ describe('live topic sections', () => {
   });
 
   const pageTpl = {
-    escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
     absoluteUrl: (base: string, path: string) => new URL(path, base).href,
     breadcrumbLd: () => ({}),
     pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
@@ -371,8 +371,8 @@ describe('live topic sections', () => {
       const builtEmpty = renderLiveTopicPage({ page: topic, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
       assert.match(builtEmpty, /<p class="eyebrow">No current reading<\/p>/, topic.slug);
       assert.doesNotMatch(builtEmpty, /<p class="eyebrow">Live data<\/p>/, topic.slug);
-      assert.doesNotMatch(builtEmpty, /<p class="lede">[^<]*updated live/i, topic.slug);
-      assert.doesNotMatch(builtEmpty, /<p class="lede">[^<]*Live internet disruptions/i, topic.slug);
+      assert.doesNotMatch(builtEmpty, /<p class="lede">[^<]*latest published reading/i, topic.slug);
+      assert.ok(builtEmpty.includes(`<p class="lede">${pageTpl.escapeHtml(topic.description)}</p>`), topic.slug);
     }
   });
 
@@ -419,6 +419,20 @@ describe('live topic sections', () => {
     };
     const overlappingSection = topic.renderSection(liveTopicReading(topic, overlappingPayload, NOW), { live: true });
     assert.match(overlappingSection, /The latest confirmed disruption ended on Oct 17, 2026: a regional disruption in Uruguay \(cable cut\)/);
+
+    const snapshotAt = Date.UTC(2026, 11, 5, 23, 55);
+    const renderAfterMidnight = Date.UTC(2026, 11, 6, 0, 5);
+    const midnightPayload = {
+      fetchedAt: snapshotAt,
+      outages: [
+        { id: 'c', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: Date.UTC(2026, 11, 5, 20, 0), endedAt: Date.UTC(2026, 11, 6, 0, 2), description: '', link: '' },
+      ],
+    };
+    const midnightRecord = liveTopicReading(topic, midnightPayload, renderAfterMidnight) as { ongoing: number; latestEndedAt: string | null; outages: Array<{ endedAt: string | null; ongoing: boolean }> };
+    assert.equal(midnightRecord.ongoing, 1);
+    assert.equal(midnightRecord.latestEndedAt, null);
+    assert.equal(midnightRecord.outages[0]?.endedAt, null);
+    assert.equal(midnightRecord.outages[0]?.ongoing, true);
   });
 });
 

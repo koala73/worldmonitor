@@ -51,6 +51,7 @@ function causeOf(outage) {
 export function internetOutagesRecord(payload, now = Date.now()) {
   if (!Array.isArray(payload?.outages)) throw new UnpublishableReading('internet outages: no outage list');
   const asOf = requireFreshTimestamp(payload.fetchedAt, { now, maxAgeMs: MAX_AGE_MS, label: 'internet outages' });
+  const asOfMs = Date.parse(asOf);
   const outages = payload.outages
     .map((outage) => {
       const detectedAt = finiteNumber(outage.detectedAt);
@@ -61,8 +62,8 @@ export function internetOutagesRecord(payload, now = Date.now()) {
         severity: SEVERITY_LABELS[outage.severity] || 'Reported',
         cause: causeOf(outage),
         detectedAt: new Date(detectedAt).toISOString(),
-        endedAt: endedAt && endedAt <= now ? new Date(endedAt).toISOString() : null,
-        ongoing: !endedAt || endedAt > now,
+        endedAt: endedAt && endedAt <= asOfMs ? new Date(endedAt).toISOString() : null,
+        ongoing: !endedAt || endedAt > asOfMs,
         description: String(outage.description || '').trim(),
         link: /^https:\/\//.test(outage.link || '') ? outage.link : null,
       };
@@ -166,7 +167,7 @@ export const internetOutagesPage = Object.freeze({
     }
     return {
       eyebrow: defaultLiveEyebrow(record, { live }),
-      lede: live && record ? this.description : this.publishedDescription,
+      lede: !record || live ? this.description : this.publishedDescription,
     };
   },
   renderSection(record, { live }) {

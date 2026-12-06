@@ -37,7 +37,7 @@ export function renderLiveTopicHeader(page, record, { live }) {
     ? page.headerCopy(record, { live })
     : {
       eyebrow: defaultLiveEyebrow(record, { live }),
-      lede: live && record ? page.description : (page.publishedDescription ?? page.description),
+      lede: !record || live ? page.description : (page.publishedDescription ?? page.description),
     };
   const { start, end } = liveSectionMarkers(liveHeaderSlug(page.slug));
   return `${start}
