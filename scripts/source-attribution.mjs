@@ -1493,6 +1493,9 @@ const EXCLUDED_HOSTS = new Set([
   // DataForSEO Labs measures our own Google AI Overview citations for weekly
   // SEO reporting (scripts/seo-aio-collect.mjs); not an ingested product dataset.
   'api.dataforseo.com',
+  // OpenSEO's MCP endpoint, through which scripts/seo-aio-collect.mjs now
+  // reaches those DataForSEO Labs rows.
+  'app.openseo.so',
   // Search Console reports our own property back to us. The OAuth token
   // endpoint and the scope namespace are control surfaces on the way to it.
   // None of them is an ingested upstream dataset, so they belong with the
