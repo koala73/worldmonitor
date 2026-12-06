@@ -19,6 +19,7 @@ function zIndexOf(css, selector) {
 const OPENED_FROM_FULLSCREEN_MAP = [
   ['src/styles/map-context-menu.css', '.map-context-menu'],
   ['src/styles/orbital-watch.css', 'body.map-fullscreen-active .imagery-evidence-sheet'],
+  ['src/styles/country-deep-dive.css', 'body.map-fullscreen-active .country-deep-dive'],
 ];
 
 describe('overlays opened from the fullscreen map', () => {
