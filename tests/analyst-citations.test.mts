@@ -238,6 +238,12 @@ describe('citation markers', () => {
     assert.equal(balanceStreamingMarkdown('- item\n\n  ```\n  a*b'), '- item\n\n  ```\n  a*b');
     // Emphasis after a closed fence inside a list item is still balanced.
     assert.equal(balanceStreamingMarkdown('- ```\n  x*y\n  ```\n  **bold'), '- ```\n  x*y\n  ```\n  **bold**');
+    // A nested fence the model never closed ends with its quote or list item,
+    // so emphasis after the container is balanced again.
+    assert.equal(balanceStreamingMarkdown('> ```\n> code\n\nAfter **bold'), '> ```\n> code\n\nAfter **bold**');
+    assert.equal(balanceStreamingMarkdown('- ```\n  code\n\nAfter **bold'), '- ```\n  code\n\nAfter **bold**');
+    assert.equal(balanceStreamingMarkdown('- ```\n  code\n\n  still *code'), '- ```\n  code\n\n  still *code');
+    assert.equal(trimPartialCitationMarker('> ```\n> code\n\nRose.[1'), '> ```\n> code\n\nRose.');
     // The trim agrees on each of those shapes.
     assert.equal(trimPartialCitationMarker('``` a`b\nRose.[1'), '``` a`b\nRose.');
     assert.equal(trimPartialCitationMarker('> ```\n> arr[1'), '> ```\n> arr[1');

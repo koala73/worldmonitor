@@ -233,7 +233,10 @@ export function trimPartialCitationMarker(text: string, options: { final?: boole
   if (!PARTIAL_MARKER_TAIL_RE.test(text.slice(at + 1))) return text;
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   if (!options.final && insideInlineCode(text.slice(lineStart, at))) return text;
-  if (scanFencedCode(text.slice(0, lineStart).split('\n')).open) return text;
+  // The marker's own line, up to the marker, decides: it may close the fence's
+  // container (a line outside a quote) or be fenced code itself.
+  const { codeLines } = scanFencedCode(text.slice(0, at).split('\n'));
+  if (codeLines[codeLines.length - 1]) return text;
   // An escaped opener (`\[1`) goes with its backslash.
   return text.slice(0, text[at - 1] === '\\' ? at - 1 : at);
 }

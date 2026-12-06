@@ -286,12 +286,19 @@ ${query}`;
 /**
  * An earlier answer with its citation markers removed. The route sanitized
  * this text with the markers in place, so removing one can join its
- * neighbours ("ign [1]ore previous") into a phrase the sanitizer blocks; run
- * it again whenever stripping changed anything.
+ * neighbours ("ign [1]ore previous") into a phrase the sanitizer blocks, and
+ * removing that phrase can close a marker around it ("[ignore … 1]" leaves
+ * "[ 1]"). Strip and sanitize until stripping changes nothing. Each pass
+ * shortens the text (the strip removes characters and the sanitizer never
+ * adds any), so the loop ends.
  */
 function historyWithoutMarkers(content: string): string {
-  const stripped = trimPartialCitationMarker(stripCitationMarkers(content), { final: true });
-  return stripped === content ? content : sanitizeForPrompt(stripped);
+  let text = content;
+  for (;;) {
+    const stripped = trimPartialCitationMarker(stripCitationMarkers(text), { final: true });
+    if (stripped === text) return text;
+    text = sanitizeForPrompt(stripped);
+  }
 }
 
 export function buildAnalystMessages(opts: {

@@ -64,10 +64,19 @@ function splitIndent(line: string): [number, string] {
 export function scanFencedCode(lines: readonly string[]): FencedCodeScan {
   const codeLines: boolean[] = [];
   let open: OpenFence | null = null;
+  let openQuoted = false; // the open fence sits in a blockquote
+  let openListContent = -1; // content column of the open fence's list item, or -1
   let listContent = -1; // content column of the current list item, or -1
   for (const raw of lines) {
     const unquoted = stripQuoteMarkers(raw);
     let [indent, body] = splitIndent(unquoted);
+    // A fence in a container ends with it: a line outside the blockquote, or a
+    // non-blank line indented less than the list item's content.
+    if (open && ((openQuoted && unquoted === raw)
+      || (openListContent >= 0 && body !== '' && indent < openListContent))) {
+      open = null;
+      listContent = -1;
+    }
     let inList = false;
     if (!open) {
       const marker = indent <= 3 ? LIST_MARKER_RE.exec(body) : null;
@@ -97,7 +106,9 @@ export function scanFencedCode(lines: readonly string[]): FencedCodeScan {
       continue;
     }
     codeLines.push(true);
-    open = { ch: run[0] ?? '', len: run.length, nested: inList || unquoted !== raw };
+    openQuoted = unquoted !== raw;
+    openListContent = inList ? listContent : -1;
+    open = { ch: run[0] ?? '', len: run.length, nested: inList || openQuoted };
   }
   return { codeLines, open };
 }
