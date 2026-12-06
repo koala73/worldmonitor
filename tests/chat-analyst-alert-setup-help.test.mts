@@ -38,6 +38,9 @@ const ALERT_SETUP_QUESTIONS = [
   'Turn on alerts for Taiwan',
   'How to set up an alert for Iran?',
   'Help me figure out how to set up alerts for Taiwan',
+  'Can you notify me about Iran?',
+  'Please alert me when Sudan escalates',
+  'I want to set up alerts. Alert me about Iran',
 ];
 
 const NOT_ALERT_SETUP = [
@@ -61,6 +64,9 @@ const NOT_ALERT_SETUP = [
   'Turn on the Weather Alerts and Fires layers',
   'Enable the Weather Alerts, Fires and Earthquakes layers',
   'Can you add Weather Alerts to the map?',
+  'Enable the Weather Alerts, Fires, and Earthquakes layers',
+  'Did the embassy notify me about Iran?',
+  'Why did nobody alert me before the strike?',
 ];
 
 function summarize(query: string): string[] {
@@ -112,6 +118,7 @@ describe('#12019 — alert setup questions get product help and the Notification
       `set up an alert${' and x'.repeat(80)}`,
       `set up an alert${' or the x y'.repeat(44)}`,
       `Turn on the Weather Alerts${', x'.repeat(150)}`,
+      `set up an alert${', and x'.repeat(70)}`,
     ]) {
       const started = performance.now();
       isAlertSetupRequest(query.slice(0, 500));
@@ -134,6 +141,11 @@ describe('#12019 — alert setup questions get product help and the Notification
     assert.match(guide, /keyword[^.]*not available yet/i);
     assert.match(guide, /Slack/);
     assert.match(guide, /browser push/);
+  });
+
+  it('says watched-site and reservoir alerts arrive in real time at their own severity', () => {
+    const guide = buildProductHelpContext('settings');
+    assert.match(guide, /real time \(Critical events only[^)]*watched-site and reservoir alerts/i);
   });
 
   it('says confirmed imagery-change alerts are held, and keeps imaging-window alerts available', () => {
