@@ -54,6 +54,8 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 | 已发布的填充率 | 24 小时 | 若过时则回退到国家聚合数据 |
 | 国家聚合数据（回退） | 24 小时（天然气）/ 每周（石油 SPR） | 若超出 SLA 则显示 `stale` 指示器 |
 
+设施证据由人工整理。每周的种子任务原样重新发布登记表，不会更新证据日期。`REDUCED` 和 `OFFLINE` 需要最近 14 天内的证据，否则显示 `DISPUTED`；一旦超过 14 天的证据导致徽章降级（`REDUCED` 设施，或有运营商声明、制裁引用、或合同已到期或暂停的 `OFFLINE` 设施），`/api/health` 会对 `storageFacilities` 报告 `STALE_CONTENT`。
+
 ## 已知限制
 
 - 并非每个设施都发布填充率。我们明确标注"未披露"。

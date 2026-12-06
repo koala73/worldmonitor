@@ -19542,7 +19542,7 @@ paths:
             tags:
                 - IntelligenceService
             summary: GetCountryPortActivity
-            description: GetCountryPortActivity returns up to 25 IMF PortWatch ports for a country with 30-day tanker calls, trend versus the prior 30 days, and tanker DWT.
+            description: GetCountryPortActivity returns up to 25 IMF PortWatch ports with 30-day tanker calls, trend, and cargo tonnes.
             operationId: GetCountryPortActivity
             parameters:
                 - name: country_code
@@ -19567,13 +19567,14 @@ paths:
                         application/json:
                             example:
                                 "available": true
+                                "dataAsOf": "example"
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "ports":
                                     - "anomalySignal": true
                                       "exportTankerDwt": 1.5
+                                      "exportTankerTonnes": 1.5
                                       "importTankerDwt": 1.5
-                                      "lat": 40.7128
-                                      "lon": -74.006
+                                      "importTankerTonnes": 1.5
                                 "stale": true
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_intelligence_v1_CountryPortActivityResponse'
@@ -48415,6 +48416,7 @@ components:
                 usdPrice:
                     type: number
                     format: double
+                    description: USD/litre
                 localPrice:
                     type: number
                     format: double
@@ -55266,9 +55268,8 @@ components:
                     type: boolean
                 stale:
                     type: boolean
-                    description: |-
-                        True when IMF PortWatch has not refreshed this country for seven days or
-                         more. The ports are its last data, served for up to 30 days.
+                dataAsOf:
+                    type: string
         worldmonitor_intelligence_v1_PortActivityEntry:
             type: object
             properties:
@@ -55299,7 +55300,12 @@ components:
                 prevTankerCalls30d:
                     type: integer
                     format: int32
-                    description: Absent on older cached payloads. Zero means no calls in the prior window.
+                importTankerTonnes:
+                    type: number
+                    format: double
+                exportTankerTonnes:
+                    type: number
+                    format: double
         worldmonitor_intelligence_v1_GetChinaDecisionSignalsRequest:
             type: object
         worldmonitor_intelligence_v1_GetChinaDecisionSignalsResponse:

@@ -1042,7 +1042,7 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'fuel-prices': { name: 'Retail Fuel Prices', enabled: true, priority: 1 },
   renewable: { name: 'Renewable Energy', enabled: true, priority: 2 },
   // Markets relevant to energy
-  commodities: { name: 'Energy Commodities (WTI, Brent, NatGas)', enabled: true, priority: 1 },
+  commodities: { name: 'Metals & Materials', enabled: true, priority: 1 },
   energy: { name: 'Energy Markets News', enabled: true, priority: 1 },
   'macro-signals': { name: 'Market Regime', enabled: true, priority: 2 },
   // Supply-chain & chokepoint context

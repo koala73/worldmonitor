@@ -61,6 +61,9 @@ export interface FakeArchiveOptions {
   extraPlanetaryComputer?: Array<Record<string, any>>;
 }
 
+/** Planetary Computer serves Sentinel-2 from another backend than Sentinel-1 and Landsat, and refuses a search across them with HTTP 400 (observed 2026-12-06). */
+const PLANETARY_COMPUTER_BACKEND: Record<string, string> = { 'sentinel-2-l2a': 'sentinel-2', 'sentinel-1-grd': 'other', 'landsat-c2-l2': 'other' };
+
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const xml = (body: string) => new Response(body, { status: 200, headers: { 'Content-Type': 'text/xml' } });
 
@@ -77,8 +80,12 @@ export function fakeArchiveFetch(point: ArchiveFixturePoint, options: FakeArchiv
     }
     if (url.hostname === 'earth-search.aws.element84.com') return json(point['earth-search']);
     if (url.hostname === 'planetarycomputer.microsoft.com' && url.pathname.endsWith('/search')) {
+      const collections: string[] = JSON.parse(String(init.body)).collections;
+      const backends = new Set(collections.map((c) => PLANETARY_COMPUTER_BACKEND[c]));
+      if (backends.size > 1) return new Response(JSON.stringify({ error: 'Cross-collection searches require all collections to use the same backend.' }), { status: 400 });
       const answer = point['planetary-computer'];
-      return json({ ...answer, features: [...answer.features, ...(options.extraPlanetaryComputer ?? [])] });
+      const features = [...answer.features, ...(options.extraPlanetaryComputer ?? [])].filter((f) => collections.includes(f.collection));
+      return json({ ...answer, features });
     }
     if (url.hostname === 'planetarycomputer.microsoft.com' && url.pathname.endsWith('/item/statistics')) {
       const value = url.searchParams.get('assets') === 'SCL' ? options.scl ?? 4 : options.qaPixel ?? 21824;
