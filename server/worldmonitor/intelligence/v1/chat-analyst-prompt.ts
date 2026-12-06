@@ -1,4 +1,8 @@
-import type { AnalystContext } from './chat-analyst-context';
+import {
+  isDomainSectionIncluded,
+  type AnalystContext,
+  type AnalystContextSourceField,
+} from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
@@ -78,14 +82,6 @@ const DOMAIN_EMPHASIS: Record<string, string> = {
   economic: 'Emphasise macroeconomic signals, monetary policy, inflation, supply chains, and fiscal trends.',
 };
 
-/** Context fields included per domain. 'all' includes everything. */
-const DOMAIN_SECTIONS: Record<string, Set<string>> = {
-  market:   new Set(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'predictionMarkets', 'forecasts', 'liveHeadlines', 'intelHistory', 'activeInvestigations']),
-  geo:      new Set(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'predictionMarkets', 'countryBrief', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'energyIntelligence', 'productSupply', 'gasFlows', 'electricityMix', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations']),
-  military: new Set(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'countryBrief', 'liveHeadlines', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations']),
-  economic: new Set(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'riskScores', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'electricityPrices', 'energyIntelligence', 'sprLevel', 'refineryUtil', 'productSupply', 'gasFlows', 'oilStocksCover', 'electricityMix', 'intelHistory', 'activeInvestigations']),
-};
-
 export const LIVE_CONTEXT_OPEN = '--- LIVE CONTEXT ---';
 export const LIVE_CONTEXT_CLOSE = '--- END CONTEXT ---';
 export const QUESTION_MARKER = '--- QUESTION ---';
@@ -125,11 +121,7 @@ function domainEmphasis(domainFocus?: string): string {
  * follow-up, security audit F10).
  */
 export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: string): string {
-  const allowed = (domainFocus && domainFocus !== 'all' && DOMAIN_SECTIONS[domainFocus])
-    ? DOMAIN_SECTIONS[domainFocus]
-    : null; // null = include all
-
-  const include = (field: string) => allowed === null || allowed.has(field);
+  const include = (field: AnalystContextSourceField) => isDomainSectionIncluded(field, domainFocus);
 
   const contextSections: string[] = [];
 
@@ -213,8 +205,8 @@ Use SITUATION / ANALYSIS / WATCH format for geopolitical queries.
 For market queries use SIGNAL / THESIS / RISK.
 Never speculate beyond what the data supports. Acknowledge uncertainty explicitly.
 Do not cite data sources by name. Do not mention AI, models, or providers.
-${ctx.watchedSiteImagery ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
-${ctx.relevantArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response. Cite them before forecast probabilities or risk scores.\n' : ''}\
+${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
+${ctx.relevantArticles && isDomainSectionIncluded('relevantArticles', domainFocus) ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response. Cite them before forecast probabilities or risk scores.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need SITUATION/ANALYSIS/WATCH or SIGNAL/THESIS/RISK headers for product help). Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
 ${actionsBlock}

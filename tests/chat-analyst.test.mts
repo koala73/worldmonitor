@@ -2430,3 +2430,96 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
       'api/chat-analyst.ts must build price groundText without dated intelHistory records');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #11949 — activeSources source chips match domain-filtered prompt sections
+// ---------------------------------------------------------------------------
+
+describe('Issue #11949 — activeSources reflects domain-filtered prompt sections', { concurrency: 1 }, () => {
+  function allCoreFeedsFixture(): Record<string, unknown> {
+    const commodities = liveCommoditiesFixture();
+    return {
+      'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: 'Ukraine', score: 85 }] },
+      'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
+      'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
+      'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },
+      'market:commodities-bootstrap:v1': {
+        quotes: [...commodities.quotes, { symbol: 'MTF=F', name: 'Newcastle Coal', price: 104.75, change: 8.32 }],
+      },
+      'economic:macro-signals:v1': { verdict: 'RISK-OFF' },
+      'prediction:markets-bootstrap:v1': { geopolitical: [{ title: 'Strait of Hormuz disruption', yesPrice: 0.24, volume: 500000 }] },
+      'energy:exposure:v1:index': { year: 2024, gas: [{ name: 'Italy', share: 46, year: 2024 }] },
+      'intelligence:country-brief:v1:UA': { brief: 'Ukraine frontlines remain active.' },
+    };
+  }
+
+  const FEED_MARKER_BY_LABEL: Record<string, string> = {
+    Brief: 'Global tensions elevated across key chokepoints.',
+    Risk: 'Top Risk Countries:',
+    Signals: 'AI Market Signals:',
+    Forecasts: 'Active Forecasts:',
+    Markets: 'Market Data:',
+    EnergyMix: 'Energy Generation Mix',
+    CoalSpot: 'Newcastle coal:',
+    GasTTF: 'TTF gas:',
+    Macro: 'Macro Signals:',
+    Prediction: 'Prediction Markets:',
+    Country: 'Country Focus',
+  };
+
+  const EXPECTED_BY_DOMAIN: Record<string, { included: string[]; excluded: string[] }> = {
+    all: {
+      included: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction', 'Country'],
+      excluded: [],
+    },
+    market: {
+      included: ['Signals', 'Forecasts', 'Markets', 'Macro', 'Prediction'],
+      excluded: ['Brief', 'Risk', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Country'],
+    },
+    geo: {
+      included: ['Brief', 'Risk', 'Forecasts', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Prediction', 'Country'],
+      excluded: ['Signals', 'Markets', 'Macro'],
+    },
+    military: {
+      included: ['Brief', 'Risk', 'Forecasts', 'Country'],
+      excluded: ['Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction'],
+    },
+    economic: {
+      included: ['Risk', 'Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro'],
+      excluded: ['Brief', 'Forecasts', 'Prediction', 'Country'],
+    },
+  };
+
+  for (const [domain, expected] of Object.entries(EXPECTED_BY_DOMAIN)) {
+    it(`"${domain}" domain activeSources lists only feeds kept in the prompt`, async () => {
+      const harness = withStubbedRedis(allCoreFeedsFixture());
+      try {
+        const ctx = await assembleAnalystContext('UA', domain, 'What is moving oil and global risks today?');
+        const promptBlock = buildAnalystLiveContext(ctx, domain);
+        for (const label of expected.included) {
+          assert.ok(
+            ctx.activeSources.includes(label),
+            `"${domain}" activeSources should include "${label}", got ${JSON.stringify(ctx.activeSources)}`,
+          );
+          assert.ok(
+            promptBlock.includes(FEED_MARKER_BY_LABEL[label]!),
+            `"${domain}" prompt should include section for "${label}"`,
+          );
+        }
+        for (const label of expected.excluded) {
+          assert.ok(
+            !ctx.activeSources.includes(label),
+            `"${domain}" activeSources must exclude "${label}" (filtered from prompt), got ${JSON.stringify(ctx.activeSources)}`,
+          );
+          assert.ok(
+            !promptBlock.includes(FEED_MARKER_BY_LABEL[label]!),
+            `"${domain}" prompt should exclude section for "${label}"`,
+          );
+        }
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+});
