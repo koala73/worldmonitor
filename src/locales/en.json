@@ -5076,7 +5076,7 @@
       "change": "Change place",
       "showUtc": "UTC",
       "showLocal": "Local time",
-      "alert": "Alert before each open pass overhead, and on each new clear image.",
+      "alert": "Alert on imaging windows and confirmed changes.",
       "alertCta": "Set alert · Pro",
       "height": {
         "collapsed": "Sheet collapsed. Expand to half height",

@@ -940,10 +940,15 @@ export class OrbitalWatchPage {
       this.capabilitySection(lookup, passes, isPending),
       this.windowsSection(lookup, passes),
       this.slots.satellites,
-      h('div', { className: 'ies-alert', dataset: { section: 'alert' } },
-        h('span', null, t('orbitalWatch.sheet.alert')),
-        h('a', { className: 'ies-alert-cta', href: '/pro#pricing', target: '_blank', rel: 'noopener' }, t('orbitalWatch.sheet.alertCta'))),
+      this.alertSection(),
     ];
+  }
+
+  private alertSection(): DomChild {
+    if (this.watchedSite.kind === 'none') return null;
+    return h('div', { className: 'ies-alert', dataset: { section: 'alert' } },
+      h('span', null, t('orbitalWatch.sheet.alert')),
+      h('a', { className: 'ies-alert-cta', href: '/pro#pricing', target: '_blank', rel: 'noopener' }, t('orbitalWatch.sheet.alertCta')));
   }
 
   private staleBanner(lookup: PointPassLookup): DomChild {

@@ -5759,7 +5759,7 @@
       "change": "위치 변경",
       "showUtc": "UTC",
       "showLocal": "현지 시간",
-      "alert": "공개 데이터 위성이 상공을 통과하기 전과, 구름 없는 새 영상이 나올 때마다 알림",
+      "alert": "촬영 창과 확인된 변화에 대해 알림.",
       "alertCta": "알림 설정 · Pro",
       "height": {
         "collapsed": "시트 축소됨. 절반 높이로 확장",
