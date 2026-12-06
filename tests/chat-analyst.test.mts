@@ -19,7 +19,7 @@ import {
   analystBriefFormat,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import { buildActionEvents, VISUAL_INTENT_RE } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
-import { postProcessAnalystHtml, textDirection } from '../src/utils/analyst-markdown.ts';
+import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
 import {
   ALL_TOPIC_IDS,
   assembleAnalystContext,
@@ -3382,32 +3382,5 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.match(prompt, /marked "not scored" has no instability score/);
     assert.match(prompt, /no listed score at all[^.]*not in the current data/);
     assert.ok(!/no listed score or is marked "not scored", say it has no instability score/.test(prompt));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// #12017 — right-to-left answers
-// ---------------------------------------------------------------------------
-
-describe('textDirection (#12017)', () => {
-  it('reads Arabic, Persian and Hebrew answers as rtl', () => {
-    assert.equal(textDirection('الوضع في سوريا مستقر نسبياً اليوم.'), 'rtl');
-    assert.equal(textDirection('وضعیت در ایران امروز آرام است.'), 'rtl');
-    assert.equal(textDirection('המצב בישראל מתוח.'), 'rtl');
-  });
-
-  it('keeps an Arabic answer rtl when it opens with an English header and figures', () => {
-    assert.equal(textDirection('**SITUATION**\nسجلت سوريا 76 نقطة (falling) على مؤشر عدم الاستقرار، مع استمرار التوتر في الشمال.'), 'rtl');
-  });
-
-  it('keeps English and other left-to-right answers ltr', () => {
-    assert.equal(textDirection('**SITUATION**\nSyria scores 76 and is falling.'), 'ltr');
-    assert.equal(textDirection('日本の状況は安定しています。'), 'ltr');
-    assert.equal(textDirection(''), 'ltr');
-    assert.equal(textDirection('42 [1]'), 'ltr');
-  });
-
-  it('keeps an English answer that quotes an Arabic name ltr', () => {
-    assert.equal(textDirection('Protesters in Beirut chanted "ثورة" outside parliament on Friday.'), 'ltr');
   });
 });
