@@ -52,4 +52,16 @@ export function renderChokepointHubSourceLine(input: {
 
 export function chokepointHubStatics(html: string, idForName: (displayName: string) => string | undefined): ChokepointHubStatic[];
 
-export function replaceChokepointHubLd(html: string, rows: ChokepointHubRow[], faqs: ChokepointHubFaq[]): string | null;
+export function chokepointHubHead(input: { count: number; live?: boolean; capturedAt?: string }): {
+  title: string;
+  description: string;
+};
+
+export function replaceChokepointHubHead(html: string, head: { title: string; description: string }): string | null;
+
+export function replaceChokepointHubLd(
+  html: string,
+  rows: ChokepointHubRow[],
+  faqs: ChokepointHubFaq[],
+  options?: { description?: string },
+): string | null;

@@ -36,9 +36,12 @@ export interface StorageEvidenceInput {
   classifierConfidence?: number;
 }
 
-// Same 14-day staleness window as pipelines — registry fields refreshed
-// weekly by seed-storage-facilities.mjs, anything older means the cron is
-// broken rather than the asset's state has drifted.
+// Same 14-day staleness window as pipelines. Evidence is hand-curated in
+// scripts/data/storage-facilities.json; the weekly seed-storage-facilities.mjs
+// cron republishes it unchanged and never refreshes evidence dates. Rows past
+// this window need re-verification against a dated source. /api/health reports
+// the same window as STALE_CONTENT through scripts/_energy-evidence-age.mjs
+// (#11885).
 export const STORAGE_EVIDENCE_STALENESS_DAYS = 14;
 
 /**

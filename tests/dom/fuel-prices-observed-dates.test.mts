@@ -89,6 +89,14 @@ describe('FuelPricesPanel row-level observation dates', () => {
     expect(gas!.querySelector('.gb-observed-stale')).toBeNull();
   });
 
+  // #11877: "$2.616" read as per US gallon. The value is USD per litre.
+  it('labels both price columns as US dollars per litre', async () => {
+    const panel = await render();
+    const headers = [...panel.getElement().querySelectorAll('thead th.gb-cell')];
+    expect(headers).toHaveLength(2);
+    for (const th of headers) expect(th.querySelector('.gb-unit')?.textContent).toBe('US$/L');
+  });
+
   it('flags a monthly mean whose month ended more than a cycle ago, aged from month end', async () => {
     const [gas] = cells(await render(), 'Iceland');
     expect(gas!.textContent).toContain('Aug 2026 avg, 85 days old');

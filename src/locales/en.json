@@ -2690,6 +2690,7 @@
     "fuelPrices": {
       "infoTooltip": "<strong>Fuel Prices</strong> Retail pump prices for gasoline and diesel across 30+ countries, normalized to USD/liter for comparison. Prices are sourced from official government open-data programs and updated weekly. Cheapest and most expensive countries are highlighted. Week-over-week change shown when prior week data is available.",
       "countries": "countries",
+      "unit": "US$/L",
       "observedStale": "{{date}}, {{days}} days old",
       "monthlyMean": "{{month}} avg"
     },
@@ -5075,7 +5076,7 @@
       "change": "Change place",
       "showUtc": "UTC",
       "showLocal": "Local time",
-      "alert": "Alert before each open pass overhead, and on each new clear image.",
+      "alert": "Alert on imaging windows and confirmed changes.",
       "alertCta": "Set alert · Pro",
       "height": {
         "collapsed": "Sheet collapsed. Expand to half height",

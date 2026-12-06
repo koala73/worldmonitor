@@ -40,13 +40,14 @@ export interface PipelineEvidenceInput {
   lifecycleState?: string;              // ''|'cancelled'|'closed'
 }
 
-// Days after which evidence is considered stale and confidence decays.
-// Registry fields (geometry, operator, capacity) are refreshed weekly by
-// seed-pipelines-{gas,oil}.mjs; evidence fields inherit the same cadence
-// from the same curated JSON. So the decay window intentionally matches
-// the seed-health maxStaleMin (14d) — anything older means the cron is
-// broken, not that the asset's state has actually drifted.
-const EVIDENCE_STALENESS_DAYS = 14;
+// Days after which evidence is considered stale. Evidence is hand-curated in
+// scripts/data/pipelines-{gas,oil}.json. The weekly seed-pipelines-{gas,oil}.mjs
+// cron republishes that JSON unchanged and never refreshes evidence dates, so a
+// healthy cron says nothing about evidence age. Rows past this window need
+// re-verification against a dated source; until then the badge reads
+// "disputed". /api/health reports the same window as STALE_CONTENT through
+// scripts/_energy-evidence-age.mjs (#11885).
+export const PIPELINE_EVIDENCE_STALENESS_DAYS = 14;
 
 /**
  * Derive the public badge for a single pipeline from its evidence bundle.
@@ -68,7 +69,7 @@ const EVIDENCE_STALENESS_DAYS = 14;
  *   6. physical_state = "unknown" OR evidence missing
  *      → "disputed"
  *
- * Freshness guard: if lastEvidenceUpdate is older than EVIDENCE_STALENESS_DAYS,
+ * Freshness guard: if lastEvidenceUpdate is older than PIPELINE_EVIDENCE_STALENESS_DAYS,
  * a non-"flowing" badge drops to "disputed" (we don't claim a pipeline is
  * offline on 3-week-old evidence; we say we're unsure).
  */
@@ -127,7 +128,7 @@ function isStale(iso: string | undefined, nowMs: number): boolean {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return true;
   const ageDays = (nowMs - t) / (1000 * 60 * 60 * 24);
-  return ageDays > EVIDENCE_STALENESS_DAYS;
+  return ageDays > PIPELINE_EVIDENCE_STALENESS_DAYS;
 }
 
 /**

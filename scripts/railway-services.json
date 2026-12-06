@@ -904,6 +904,7 @@
       "scripts/_country-resolver.mjs",
       "scripts/_dosm-product-demand.mjs",
       "scripts/_energy-disruption-registry.mjs",
+      "scripts/_energy-evidence-age.mjs",
       "scripts/_epdk-crude-imports.mjs",
       "scripts/_env-file.mjs",
       "scripts/_fuel-shortage-registry.mjs",

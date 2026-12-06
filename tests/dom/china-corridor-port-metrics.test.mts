@@ -81,21 +81,36 @@ afterEach(() => {
 });
 
 describe('ChinaCorridorPanel port source rows', () => {
-  it('shows labelled tanker calls, 30-day trend, and tanker tonnage', () => {
+  it('shows labelled tanker calls, 30-day trend, and tanker cargo weight in tonnes', () => {
     vi.useFakeTimers();
     const row = renderPortRow({
       tankerCalls30d: 423,
       trendDelta: -13,
-      importTankerDwt30d: 4_250_000,
-      exportTankerDwt30d: 812_000,
+      importTankerTonnes30d: 4_250_000,
+      exportTankerTonnes30d: 812_000,
       anomalySignal: false,
     });
     const metrics = row.querySelector('.china-corridor-source__metrics');
     expect(metrics?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Tanker calls (30d) 423 Change vs prior 30d -13% Import tankers (30d) 4.3M DWT Export tankers (30d) 812K DWT',
+      'Tanker calls (30d) 423 Change vs prior 30d -13% Import tanker cargo (30d) 4.3M t Export tanker cargo (30d) 812K t',
     );
+    expect(row.textContent).not.toContain('DWT');
     expect(row.textContent).not.toContain('anomalySignal');
     expect(row.textContent).not.toContain('tankerCalls30d');
+  });
+
+  it('falls back to legacy DWT-named cargo fields from cached responses without labelling them DWT', () => {
+    vi.useFakeTimers();
+    const row = renderPortRow({
+      tankerCalls30d: 423,
+      importTankerDwt30d: 4_250_000,
+      exportTankerDwt30d: 812_000,
+    });
+    const metrics = row.querySelector('.china-corridor-source__metrics');
+    expect(metrics?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Tanker calls (30d) 423 Import tanker cargo (30d) 4.3M t Export tanker cargo (30d) 812K t',
+    );
+    expect(row.textContent).not.toContain('DWT');
   });
 
   it('signs growth and omits metrics the source did not supply', () => {
