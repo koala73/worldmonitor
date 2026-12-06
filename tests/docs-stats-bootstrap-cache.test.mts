@@ -432,7 +432,7 @@ describe('parseBootstrapKeyTiers', () => {
   });
 
   it('throws when every tier set parses empty', () => {
-    const empty = ['FAST_KEY_NAMES', 'SLOW_KEY_NAMES', 'ON_DEMAND_KEY_NAMES']
+    const empty = ['FAST_KEY_NAMES', 'SLOW_KEY_NAMES', 'ON_DEMAND_KEY_NAMES', 'SLOW_SIZED_ON_DEMAND_KEY_NAMES']
       .map((name) => `const ${name} = new Set([\n]);`).join('\n');
     assert.throws(() => parseBootstrapKeyTiers(empty), /yielded no key tier assignments/);
   });

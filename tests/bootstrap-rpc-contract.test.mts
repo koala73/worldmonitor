@@ -85,6 +85,22 @@ test('several fast/slow keys are served together; on-demand keys still go one at
   assert.equal((await request('?keys=torontoRoads')).status, 200);
 });
 
+test('keys that left the slow tier for on-demand still combine with tiered keys', async t => {
+  // Twenty-five panel-only keys moved off the slow tier to keep them out of
+  // every visitor download. A combined read costs no more than it did when they
+  // rode that tier, so API callers keep their multi-key requests.
+  const { request, reads, values } = await setup(t);
+  values.set(BOOTSTRAP_CACHE_KEYS.bisPolicy, { rates: [{ countryCode: 'US' }] });
+  const response = await request('?keys=bisPolicy&keys=bisExchange&keys=insights');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.data), ['bisPolicy']);
+  assert.deepEqual(body.missing.toSorted(), ['bisExchange', 'insights']);
+  assert.deepEqual(reads.toSorted(), [
+    BOOTSTRAP_CACHE_KEYS.bisPolicy, BOOTSTRAP_CACHE_KEYS.bisExchange, BOOTSTRAP_CACHE_KEYS.insights,
+  ].toSorted());
+});
+
 test('RPC, public bootstrap and publisher apply the same transforms and cutover fallback', async t => {
   const { request, values } = await setup(t);
   const fixtures = {

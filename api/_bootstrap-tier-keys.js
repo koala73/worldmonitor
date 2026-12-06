@@ -249,11 +249,16 @@ const ON_DEMAND_KEY_NAMES = new Set([
   // IDMC internal displacement events (#9014), about 2.5 MB, read by the
   // displacement panel and map layer only when they are open.
   'idmcIduDisplacement',
-  // Formerly slow tier. Every reader is a panel that ships disabled on the full
-  // variant, so a default full visitor rendered none of these yet downloaded
-  // about 580 KB decoded of them, close to half the slow tier. Each panel now
-  // fetches its key through the public per-key URL when it renders. None is
-  // read by the published CLI, which loads only the two tiers.
+]);
+
+// On-demand keys that rode the slow tier until they moved out of the payload
+// every visitor downloads. Every reader is a panel that ships disabled on the
+// full variant, so a default full visitor rendered none of these yet downloaded
+// about 580 KB decoded of them, close to half the slow tier. Each panel fetches
+// its key through the public per-key URL when it renders. None is read by the
+// published CLI, which loads only the two tiers. Being slow-tier sized, they
+// still combine with tiered keys in one multi-key read (isMultiKeyReadableKey).
+const SLOW_SIZED_ON_DEMAND_KEY_NAMES = new Set([
   'bisPolicy', 'bisExchange', 'bisCredit',
   'chinaMacro', 'chinaReleaseCalendar',
   'giving',
@@ -287,13 +292,24 @@ export const PUBLIC_WEATHER_BOOTSTRAP_KEY = 'weatherAlerts';
 function tierForKey(name) {
   if (FAST_KEY_NAMES.has(name)) return 'fast';
   if (SLOW_KEY_NAMES.has(name)) return 'slow';
-  if (ON_DEMAND_KEY_NAMES.has(name)) return 'on-demand';
+  if (ON_DEMAND_KEY_NAMES.has(name) || SLOW_SIZED_ON_DEMAND_KEY_NAMES.has(name)) return 'on-demand';
   throw new Error(`Bootstrap cache key "${name}" has no tier assignment`);
 }
 
 export const BOOTSTRAP_TIERS = Object.freeze(Object.fromEntries(
   Object.keys(BOOTSTRAP_CACHE_KEYS).map((name) => [name, tierForKey(name)]),
 ));
+
+/**
+ * Whether a key may share one multi-key read with others. A combined read must
+ * cost at most the fast and slow tiers together: tiered keys and the on-demand
+ * keys that moved out of the slow tier qualify; the other on-demand keys run to
+ * megabytes each and go alone.
+ */
+export function isMultiKeyReadableKey(name) {
+  const tier = BOOTSTRAP_TIERS[name];
+  return tier === 'fast' || tier === 'slow' || SLOW_SIZED_ON_DEMAND_KEY_NAMES.has(name);
+}
 
 /** Return registered logical names in canonical response insertion order. */
 export function bootstrapTierKeyNames(tier, { iranEventsEnabled = true } = {}) {

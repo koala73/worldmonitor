@@ -1203,12 +1203,22 @@ describe('bootstrap hydration reuse (#7048)', () => {
       ['src/services/pizzint.ts', /pizzintBreaker\.recordSuccess\(status\)/],
       ['src/services/thermal-escalation.ts', /breaker\.recordSuccess\(watch, cacheKey\)/],
       ['src/services/unrest/index.ts', /unrestBreaker\.recordSuccess\(hydrated,\s*'available-v1'\)/],
-      ['src/services/economic/index.ts', /bisPolicyBreaker\.recordSuccess\(hPolicy\)/],
-      ['src/services/consumer-prices/index.ts', /overviewBreaker\.recordSuccess\(hydrated,/],
     ];
     for (const [file, marker] of mustWarm) {
       const source = readFileSync(resolve(root, file), 'utf8');
       assert.match(source, marker, `${file} must warm its owner cache with accepted hydration`);
+    }
+
+    // On-demand keys read their published snapshot inside the breaker fetcher,
+    // so the breaker caches it like any fetch result and a fresh cache entry
+    // answers without a request.
+    const readsInsideBreaker: Array<[string, RegExp]> = [
+      ['src/services/economic/index.ts', /bisPolicyBreaker\.execute\(async \(\) => \{\s*const hydrated = \(await ensureHydrated\('bisPolicy'\)\)/],
+      ['src/services/consumer-prices/index.ts', /overviewBreaker\.execute\([\s\S]{0,250}?async \(\) => \{[\s\S]{0,150}?await ensureHydrated\('consumerPricesOverview'\)/],
+    ];
+    for (const [file, marker] of readsInsideBreaker) {
+      const source = readFileSync(resolve(root, file), 'utf8');
+      assert.match(source, marker, `${file} must read its on-demand snapshot inside the breaker fetcher`);
     }
 
     const thermalSource = readFileSync(resolve(root, 'src/services/thermal-escalation.ts'), 'utf8');
