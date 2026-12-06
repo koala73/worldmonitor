@@ -1445,6 +1445,8 @@ export interface AssembleAnalystContextOptions {
   routingDecisionPromise?: Promise<AiRoutingDecision>;
   /** Injectable test hook to bypass live OpenRouter/Convex/Redis calls. */
   intelHistoryFetcher?: IntelHistoryFetcher;
+  /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
+  priorUserTurns?: readonly string[];
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -1769,7 +1771,7 @@ export async function assembleAnalystContext(
     retrieveIntelHistory(iso2, resolvedDomain, userQuery, currentTurn, options),
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
     loadAnalystDatasetBlocks({
-      ids: resolveDatasetIntents(userQuery, currentTurn, resolvedDomain),
+      ids: resolveDatasetIntents(userQuery, currentTurn, resolvedDomain, options?.priorUserTurns),
       scope: question?.scope ?? null,
       question: currentTurn ?? userQuery ?? '',
     }),

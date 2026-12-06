@@ -170,6 +170,25 @@ describe('analyst dataset routing (#12011)', () => {
     assert.deepEqual(resolveDatasetIntents(`Any wildfires there? ${prior}`, 'Any wildfires there?'), ['wildfires']);
   });
 
+  it('a chain of place-only follow-ups keeps the dataset the chain started on', () => {
+    const first = 'Were there any significant earthquakes in Japan this week?';
+    // "What about Chile?" then "What about Peru?": neither names earthquakes,
+    // and the retrieval query carries only one prior turn.
+    assert.deepEqual(resolveDatasetIntents('What about Peru? What about Chile?', 'What about Peru?', 'all', [first, 'What about Chile?']), ['earthquakes']);
+    // A turn on another subject ends the chain.
+    assert.deepEqual(resolveDatasetIntents('What about Peru? And oil prices?', 'What about Peru?', 'all', [first, 'And oil prices?']), []);
+    // The newest dataset in the chain wins.
+    assert.deepEqual(resolveDatasetIntents('What about Peru? Any wildfires in Chile?', 'What about Peru?', 'all', [first, 'Any wildfires in Chile?']), ['wildfires']);
+    // A turn that names its own dataset ignores the chain.
+    assert.deepEqual(resolveDatasetIntents('Any sanctions on Peru? What about Chile?', 'Any sanctions on Peru?', 'all', [first, 'What about Chile?']), ['sanctions']);
+  });
+
+  it('the focus dataset keeps its slot when the question names four others', () => {
+    const question = 'Compare sanctions, refugees, earthquakes and wildfires';
+    assert.deepEqual(resolveDatasetIntents(question, question, 'military'), ['sanctions', 'displacement', 'earthquakes', 'militaryPosture']);
+    assert.deepEqual(resolveDatasetIntents(question, question, 'all'), ['sanctions', 'displacement', 'earthquakes', 'wildfires']);
+  });
+
   it('Military focus loads military posture whatever the question says', () => {
     assert.deepEqual(resolveDatasetIntents('What changed overnight?', 'What changed overnight?', 'military'), ['militaryPosture']);
     assert.deepEqual(resolveDatasetIntents('What changed overnight?', 'What changed overnight?', 'geo'), []);
@@ -338,6 +357,16 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(live, /- Iran: total nationwide outage, began 2026-12-06 18:03 UTC, ongoing/);
   });
 
+  it('internet outages: a named place gets its own share of DDoS attacks', () => {
+    const build = (question: string) => buildInternetOutages(
+      snapshot.keys['infra:outages:v1'], snapshot.keys['cf:radar:traffic-anomalies:v1'], snapshot.keys['cf:radar:ddos:v1'], input(question),
+    )!;
+    assert.match(build('DDoS attacks targeting India'), /DDoS attacks over the past 7 days, share aimed at India: India 8\.5% \(rank 3\)\./);
+    assert.match(build('DDoS attacks targeting France'), /DDoS attacks over the past 7 days: France is not among the 5 most-targeted countries\./);
+    // No place named: the worldwide ranking, as before.
+    assert.match(build('DDoS attacks this week'), /most-targeted countries: United States 45%, Hong Kong 35%, India 8%\./);
+  });
+
   it('sanctions: the 7-day window ends at the log snapshot and leads with the newest effective dates', () => {
     const text = buildSanctions(snapshot.keys['sanctions:changes:v1'], snapshot.keys['sanctions:pressure:v1'], input('new sanctions this week'))!;
     assert.match(text, /List changes detected in the 7 days to 2026-12-06 18:03 UTC: 27\./);
@@ -391,6 +420,27 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const [block] = await blocksFor('What are the current focal points where multiple signals converge?');
     assert.match(block!.text, /- Israel \(country\): score 100, critical; 6 news stories; 5 map signals/);
     assert.match(block!.text, /Regions where several signal types fire together:\n- Middle East: critical, 9 signals/);
+  });
+
+  it('focal points: several named countries or a region narrow the list before it is cut to six', () => {
+    const build = (question: string) => buildFocalPoints(snapshot.keys['news:insights:v1'], snapshot.keys['intelligence:cross-source-signals:v1'], input(question))!;
+    const pair = build('Compare focal points in Israel and Ukraine');
+    assert.match(pair, /- Israel \(country\): score 100/);
+    assert.match(pair, /- Ukraine \(country\): score 22/);
+    assert.doesNotMatch(pair, /- Qatar/);
+    const europe = build('Focal points in Europe');
+    assert.match(europe, /- Ukraine \(country\): score 22/);
+    assert.doesNotMatch(europe, /- Israel|- Qatar|- Egypt/);
+    assert.match(europe, /Regions where several signal types fire together:\n- Eastern Europe: critical, 4 signals/);
+    assert.doesNotMatch(europe, /- Middle East:|- Global:/);
+    // A region is its member countries: Iran's ties to Russia do not put Russia in the Middle East.
+    const middleEast = build('Focal points in the Middle East');
+    assert.match(middleEast, /- Israel \(country\): score 100/);
+    assert.match(middleEast, /- Qatar \(country\)/);
+    assert.doesNotMatch(middleEast, /- Russia|- Ukraine/);
+    // One named country keeps the entities the registry relates to it, as the MCP tool does.
+    assert.match(build('Focal points in Israel'), /- Israel \(country\)[^\n]*\n- Iran \(country\)/);
+    assert.match(build('Focal points in Japan'), /No focal point concerns Japan right now\./);
   });
 });
 
@@ -487,6 +537,27 @@ describe('a dataset that cannot be read says so instead of reading as "none"', (
     assert.deepEqual(blocks.map((b) => [b.id, b.loaded]), [['earthquakes', false], ['wildfires', true]]);
   });
 
+  it('a dataset that loads in part names the part that did not load', async () => {
+    const failing = (failed: string) => async (key: string): Promise<DatasetRead> => (key === failed
+      ? { status: 'error', data: null, fetchedAt: null }
+      : snapshotRead(key));
+    // The change log fails, the standing totals load: "new this week" is unknown, not none.
+    const [sanctions] = await blocksFor('What new sanctions were announced this week?', 'all', failing('sanctions:changes:v1'));
+    assert.equal(sanctions!.loaded, true);
+    assert.match(sanctions!.text, /^World Monitor Data: Sanctions\nNot loaded for this answer: the list-change log for the past 7 days\. That part is unknown, not zero/);
+    assert.match(sanctions!.text, /Standing designations tracked: 25,716/);
+    const [outages] = await blocksFor('Are there any major internet outages going on?', 'all', failing('cf:radar:ddos:v1'));
+    assert.match(outages!.text, /Not loaded for this answer: DDoS attack shares\./);
+    const [macro] = await blocksFor('What is US CPI inflation right now and what is the Fed funds rate?', 'all', failing(macroSeriesKey('CPIAUCSL')));
+    assert.match(macro!.text, /Not loaded for this answer: Consumer price index, all urban consumers\./);
+    // Nothing is said when every part loaded, and the notice survives the size cap.
+    assert.doesNotMatch((await blocksFor('What new sanctions were announced this week?'))[0]!.text, /Not loaded for this answer/);
+    for (const def of ANALYST_DATASETS) {
+      const keys = def.keys(snapshot.capturedAt);
+      if (keys.length > 1) assert.equal(def.parts?.length, keys.length, `${def.id} names each payload it reads`);
+    }
+  });
+
   it('fires read the compact dashboard key, and the full one only while it is missing', async () => {
     const requested: string[] = [];
     const recording = (overrides: Record<string, DatasetRead>) => async (key: string): Promise<DatasetRead> => {
@@ -557,6 +628,18 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
         assert.match(buildAnalystUserTurn(ctx, focus, question), /## World Monitor Data: Earthquakes\n/, focus);
         assert.ok(ctx.activeSources.includes('Quakes'), focus);
       }
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a third place-only turn still loads the dataset the conversation is about', async () => {
+    const harness = withStubbedRedis(snapshot.keys);
+    try {
+      const priorUserTurns = ['Were there any significant earthquakes in Japan this week?', 'What about Chile?'];
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What about Peru? What about Chile?', 'What about Peru?', { priorUserTurns });
+      assert.match(buildAnalystUserTurn(ctx, 'all', 'What about Peru?'), /## World Monitor Data: Earthquakes\n/);
+      assert.ok(ctx.activeSources.includes('Quakes'));
     } finally {
       harness.restore();
     }

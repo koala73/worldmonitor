@@ -496,6 +496,14 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
     if (vectors.length || targets.length) {
       lines.push(`DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}${targets.length ? `; most-targeted countries: ${targets.join(', ')}` : ''}.`);
     }
+  } else if (isRow(ddos) && input.scope) {
+    // The ranking is short: a named place either holds a rank in it or is outside it.
+    const ranked = rows(ddos.topTargetLocations);
+    const codes = scopeCodes(input.scope);
+    const mine = ranked.flatMap((r, i) => (codes.has(clean(r.countryCode, 2).toUpperCase()) && num(r.percentage) !== null
+      ? [`${clean(r.countryName, 40) || countryName(r.countryCode)} ${num(r.percentage)!.toFixed(1)}% (rank ${i + 1})`] : []));
+    if (mine.length) lines.push(`DDoS attacks over the past 7 days, share aimed at ${scopeLabel(input.scope)}: ${mine.join(', ')}.`);
+    else if (ranked.length) lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the ${ranked.length} most-targeted countries.`);
   }
   return lines.join('\n');
 }
@@ -678,13 +686,25 @@ export function buildFocalPoints(insights: unknown, signals: unknown, input: Dat
   const index = getEntityIndex();
   const mapping = crossSourceSignalsToSignalSummary(signals, index);
   let points = new FocalPointCore(index).analyze(insightsToFocalClusters(insights), mapping.summary).focalPoints;
-  const only = input.scope && input.scope.countries.length === 1 && input.scope.regions.length === 0 ? input.scope.countries[0]! : null;
-  if (only) points = filterFocalPointsByCountry(points, only.code, index);
+  // Narrowed before the list is cut, so a point below the global top six
+  // still reaches the answer. A named country keeps the entities the registry
+  // relates to it, as the MCP tool does; a named region keeps its member
+  // countries only, because relations across 20 to 50 members reach most of
+  // the world (Russia and Ukraine under "the Middle East").
+  const codes = input.scope ? scopeCodes(input.scope) : null;
+  if (input.scope) {
+    const members = new Set(input.scope.regions.flatMap((r) => r.members.map((m) => m.code)));
+    const concerned = new Set([
+      ...input.scope.countries.flatMap((c) => filterFocalPointsByCountry(points, c.code, index)),
+      ...points.filter((p) => members.has(p.entityId.toUpperCase())),
+    ]);
+    points = points.filter((p) => concerned.has(p));
+  }
 
   const lines = [
     `Focal points are the entities where news coverage and live map signals converge, scored 0 to 100. ${snapshotLine(isRow(signals) ? num(signals.evaluatedAt) : input.fetchedAt)}`.trim(),
   ];
-  if (points.length === 0) lines.push(only ? `No focal point concerns ${only.label} right now.` : 'No focal point is active right now.');
+  if (points.length === 0) lines.push(input.scope ? `No focal point concerns ${scopeLabel(input.scope)} right now.` : 'No focal point is active right now.');
   for (const p of points.slice(0, 6)) {
     const headline = clean(p.topHeadlines[0]?.title, 110);
     const signalText = p.signalDescriptions.map((s) => clean(s, 40)).filter(Boolean).slice(0, 4).join(', ');
@@ -692,10 +712,13 @@ export function buildFocalPoints(insights: unknown, signals: unknown, input: Dat
       + `${p.signalCount ? `; ${plural(p.signalCount, 'map signal')}${signalText ? ` (${signalText})` : ''}` : '; no map signal'}`
       + `${headline ? `; lead story: ${headline}` : ''}`);
   }
+  // A signal's theater is a region or country name ("Eastern Europe", "Mexico"):
+  // it concerns the question when it covers one of the places asked about.
+  const covers = (theater: unknown) => !codes || [...scopeCodes(resolveGeoScope(clean(theater, 40)))].some((code) => codes.has(code));
   const composites = rows(isRow(signals) ? signals.signals : null)
-    .filter((s) => s.type === 'CROSS_SOURCE_SIGNAL_TYPE_COMPOSITE_ESCALATION')
+    .filter((s) => s.type === 'CROSS_SOURCE_SIGNAL_TYPE_COMPOSITE_ESCALATION' && covers(s.theater))
     .sort((a, b) => (num(b.severityScore) ?? 0) - (num(a.severityScore) ?? 0));
-  if (composites.length && !only) {
+  if (composites.length) {
     lines.push('Regions where several signal types fire together:');
     for (const s of composites.slice(0, 4)) {
       const types = Array.isArray(s.contributingTypes) ? [...new Set(s.contributingTypes.map((t) => clean(t, 30)).filter(Boolean))].slice(0, 6).join(', ') : '';
@@ -822,6 +845,11 @@ interface DatasetDefinition {
    * second read only when the first key is missing.
    */
   keys: (nowMs: number) => ReadonlyArray<string | readonly string[]>;
+  /**
+   * What each payload carries, one name per `keys` entry, for a dataset read
+   * from several keys: when one fails and the rest load, the section names it.
+   */
+  parts?: readonly string[];
   build: (payloads: readonly unknown[], input: DatasetBuildInput) => string | null;
   /** Skip the block when the question's places make it beside the point. */
   applies?: (scope: GeoScope | null) => boolean;
@@ -886,6 +914,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       'warship', 'warships',
     ],
     keys: () => ['theater_posture:sebuf:stale:v1', 'military:forecast-inputs:stale:v1'],
+    parts: ['theater posture levels', 'worldwide flight totals, surges and aircraft types'],
     build: ([posture, activity], input) => buildMilitaryPosture(posture, activity, input),
   },
   {
@@ -900,6 +929,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       ...new Set(CHOKEPOINTS.flatMap((c) => [normalizePhrase(c.name), ...c.aliases])),
     ],
     keys: () => ['supply_chain:transit-summaries:v1', 'energy:chokepoint-flows:v1'],
+    parts: ['official transit counts', 'oil-flow estimates'],
     build: ([summaries, flows], input) => buildChokepoints(summaries, flows, input),
   },
   {
@@ -929,6 +959,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       'internet cuts', 'network outage', 'network outages', 'ddos',
     ],
     keys: () => ['infra:outages:v1', 'cf:radar:traffic-anomalies:v1', 'cf:radar:ddos:v1'],
+    parts: ['the outage list', 'traffic anomalies', 'DDoS attack shares'],
     build: ([outages, anomalies, ddos], input) => buildInternetOutages(outages, anomalies, ddos, input),
   },
   {
@@ -942,6 +973,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       'entity list', 'blacklist', 'blacklisted', 'embargo', 'embargoes',
     ],
     keys: () => ['sanctions:changes:v1', 'sanctions:pressure:v1'],
+    parts: [`the list-change log for the past ${SANCTIONS_WINDOW_DAYS} days`, 'standing designation totals'],
     build: ([changes, pressure], input) => buildSanctions(changes, pressure, input),
   },
   {
@@ -987,6 +1019,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       'signal convergence', 'multiple signals',
     ],
     keys: () => ['intelligence:cross-source-signals:v1', 'news:insights:v1'],
+    parts: ['live map signals', 'the news story ranking'],
     build: ([signals, insights], input) => buildFocalPoints(insights, signals, input),
   },
   {
@@ -1001,6 +1034,7 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
       'treasury yield', 'treasury yields', 'yield curve', 'us gdp',
     ],
     keys: () => MACRO_SERIES.map((s) => macroSeriesKey(s.id)),
+    parts: MACRO_SERIES.map((s) => s.name),
     build: (payloads, input) => buildMacroSeries(payloads, input),
     // United States series: a question about another country's inflation gets
     // no block rather than the wrong country's figures.
@@ -1069,15 +1103,36 @@ function isPlaceOnlyFollowUp(turn: string): boolean {
  * `resolveQuestionScope` lets a turn without a place keep the prior place. A
  * turn that names a place and another subject ("How is Japan's economy?")
  * does not.
+ *
+ * `priorUserTurns` is the conversation's earlier user turns, oldest first.
+ * With it a run of place-only turns ("What about Chile?", "What about
+ * Peru?") reaches back to the turn that named the dataset; without it only
+ * the one prior turn inside `query` is seen.
  */
-export function resolveDatasetIntents(query: string | undefined, currentTurn?: string, domainFocus?: string): AnalystDatasetId[] {
+export function resolveDatasetIntents(
+  query: string | undefined,
+  currentTurn?: string,
+  domainFocus?: string,
+  priorUserTurns?: readonly string[],
+): AnalystDatasetId[] {
   const current = currentTurn ?? query ?? '';
   let ids = intentsIn(current);
-  if (ids.length === 0 && currentTurn && query && query !== currentTurn && isPlaceOnlyFollowUp(currentTurn)) {
-    ids = intentsIn(query);
+  if (ids.length === 0 && currentTurn && isPlaceOnlyFollowUp(currentTurn)) {
+    if (priorUserTurns) {
+      for (let i = priorUserTurns.length - 1; i >= 0 && ids.length === 0; i -= 1) {
+        ids = intentsIn(priorUserTurns[i]!);
+        if (ids.length === 0 && !isPlaceOnlyFollowUp(priorUserTurns[i]!)) break;
+      }
+    } else if (query && query !== currentTurn) {
+      ids = intentsIn(query);
+    }
   }
+  // The focus dataset keeps its slot: a question naming four datasets under
+  // Military focus drops its fourth, not the posture the focus promises.
   const focus = (domainFocus && FOCUS_DATASETS[domainFocus]) || [];
-  return [...new Set([...ids, ...focus])].slice(0, MAX_DATASET_BLOCKS);
+  const named = [...new Set(ids)];
+  const kept = new Set([...named.filter((id) => !focus.includes(id)).slice(0, MAX_DATASET_BLOCKS - focus.length), ...focus]);
+  return [...named.filter((id) => kept.has(id)), ...focus.filter((id) => !named.includes(id))];
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -1136,6 +1191,12 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
       const reads = await Promise.all(def.keys(nowMs).map((entry) => readFirst(read, typeof entry === 'string' ? [entry] : entry)));
       const fetchedAt = reads.find((r) => r.status === 'hit' && r.fetchedAt)?.fetchedAt ?? null;
       body = def.build(reads.map((r) => (r.status === 'hit' ? r.data : null)), { scope, question, nowMs, fetchedAt });
+      // One payload of several failed and the rest built a section: without
+      // this line the missing part reads as "nothing to report".
+      const failed = reads.flatMap((r, i) => (r.status !== 'hit' && def.parts?.[i] ? [def.parts[i]!] : []));
+      if (body !== null && failed.length) {
+        body = `Not loaded for this answer: ${failed.join('; ')}. That part is unknown, not zero: do not report it as "none"; say it could not be loaded.\n${body}`;
+      }
     } catch (err) {
       // A builder that throws is a payload shape this module does not handle:
       // the user gets the "did not load" notice and the defect gets reported.

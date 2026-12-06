@@ -305,7 +305,8 @@ export default async function handler(req: Request): Promise<Response> {
     // extraction cap before prior-turn terms. This ensures pivot words like
     // "Germany" in "What about Germany?" are never crowded out by a long
     // previous question. Prior turn backfills remaining slots for topic continuity.
-    const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
+    const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
+    const prevUserTurn = priorUserTurns[priorUserTurns.length - 1] ?? '';
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
     // Canonical World Monitor product/plan/settings help is derived strictly
@@ -323,7 +324,7 @@ export default async function handler(req: Request): Promise<Response> {
     // adding its round trip before the first streamed token.
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
-      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise, priorUserTurns }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
         ? getEntitlements(premiumIdentity.userId).catch(() => null)
