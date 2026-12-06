@@ -469,6 +469,27 @@ test('logs the page key and failure reason without optional evidence capture', a
   ]);
 });
 
+test('logs a failed Kerala PDF fallback when HTML recovery keeps the page healthy', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const kerala = IMD_PRODUCTS.coastalBulletin.pages.find((page) => page.fallbackUrl);
+  const byUrl = new Map(ALL_PAGES.map(({ id, page }) => [page.url, pageFixture(id, page.key)]));
+  byUrl.set(kerala.url, fixture('coastalBulletin-kerala-missing-synoptic.html'));
+  const snapshot = await fetchImdCycloneMarine({
+    now: Date.parse('2026-10-22T02:00:00Z'),
+    delayMs: 0,
+    fetchFn: async (url) => url === kerala.fallbackUrl
+      ? htmlResponse('unavailable', 503)
+      : htmlResponse(byUrl.get(url)),
+  });
+  assert.equal(snapshot.coverageState, 'ok');
+  assert.equal(snapshot.products.coastalBulletin.pages[kerala.key].status, 'ok');
+  assert.equal(snapshot.coastalBulletins.filter((row) => row.page === kerala.key).length, 4);
+  assert.deepEqual(warn.mock.calls.map(({ arguments: [line] }) => JSON.parse(line)), [{
+    event: 'imd_bulletin_fallback_failed', productId: 'coastalBulletin', pageKey: kerala.key,
+    reason: 'HTTP 503', primaryFailure: 'BULLETIN_SYNOPTIC_MISSING',
+  }]);
+});
+
 test('the seeder fetch path reads every registered page in sequence with a User-Agent and pacing', async () => {
   const byUrl = new Map(ALL_PAGES.map(({ id, page }) => [page.url, pageFixture(id, page.key)]));
   const requests = [];

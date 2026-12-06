@@ -814,10 +814,15 @@ export async function fetchImdCycloneMarine({
     }
   }
   const snapshot = assembleImdSnapshot({ pageResults, previous, now });
-  for (const productId of snapshot.failedProducts) {
-    for (const [pageKey, { status, ...failure }] of Object.entries(snapshot.products[productId].pages)) {
+  for (const productId of IMD_BULLETIN_PRODUCT_IDS) {
+    for (const [pageKey, { status, ...details }] of Object.entries(snapshot.products[productId].pages)) {
       if (status === 'failed') {
-        console.warn(JSON.stringify({ event: 'imd_bulletin_page_failed', productId, pageKey, ...failure }));
+        console.warn(JSON.stringify({ event: 'imd_bulletin_page_failed', productId, pageKey, ...details }));
+      } else if (details.fallbackFailure) {
+        console.warn(JSON.stringify({
+          event: 'imd_bulletin_fallback_failed', productId, pageKey,
+          reason: details.fallbackFailure, primaryFailure: details.primaryFailure,
+        }));
       }
     }
   }
