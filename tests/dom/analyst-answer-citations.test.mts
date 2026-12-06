@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { ANALYST_PURIFY_CONFIG, buildCitationList, exportAnswerMarkdown, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { ANALYST_PURIFY_CONFIG, buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { exportAnswerMarkdown } from '@/utils/analyst-export';
 import { setTrustedHtml } from '@/utils/dom-utils';
 import { CITATION_MARKER_RE, parseCitations, stripCitationMarkers, trimPartialCitationMarker } from '../../shared/analyst-citations';
 

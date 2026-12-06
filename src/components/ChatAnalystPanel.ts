@@ -2,7 +2,8 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { buildCitationList, exportAnswerMarkdown, exportPlainText, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -1153,16 +1154,13 @@ export class ChatAnalystPanel extends Panel {
     const lines = [`# WM Analyst Session\n*Exported: ${new Date().toISOString()}*\n`];
     for (const msg of this.history) {
       if (msg.role === 'user') {
-        // The panel shows the question as plain text, so the file does too.
         lines.push(`\n**You**:\n${exportPlainText(msg.content)}`);
         continue;
       }
-      // Written from the panel's own render, so a link, image or HTML the
-      // model wrote stays text in a Markdown viewer (#11963), and the Sources
-      // are exactly the ones the answer showed.
-      const { markdown, cited: markers } = exportAnswerMarkdown(msg.content, msg.citations ?? []);
+      const { markdown, cited: citedNumbers } = exportAnswerMarkdown(msg.content, msg.citations ?? []);
       lines.push(`\n**Analyst**:\n${markdown}`);
-      const cited = (msg.citations ?? []).filter((c) => markers.includes(c.n));
+      const markers = new Set(citedNumbers);
+      const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
       if (cited.length > 0) {
         lines.push('\nSources:');
         for (const c of cited) lines.push(formatCitationSourceLine(c));
