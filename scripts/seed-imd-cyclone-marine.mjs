@@ -27,12 +27,20 @@ export const IMD_ACTIVATION_KEY = 'seed-activated:weather:imd-cyclone-marine:v2'
 
 const CACHE_TTL = 5400;
 
-async function markImdActivated(data) {
-  const result = imdAfterPublish(data);
-  if (!shouldActivateImdSnapshot(data)) return result;
+async function afterImdPublish(data) {
+  const creds = getOptionalUpstashCreds();
+  let previousMeta;
+  if (creds && data.coverageState === 'degraded') {
+    try {
+      const { result } = await upstashCommand(creds, ['GET', 'seed-meta:weather:imd-cyclone-marine']);
+      previousMeta = typeof result === 'string' ? JSON.parse(result) : result;
+    } catch {
+      console.warn('imd-cyclone-marine: previous seed metadata unavailable');
+    }
+  }
+  const result = imdAfterPublish(data, previousMeta);
+  if (!creds || !shouldActivateImdSnapshot(data)) return result;
   try {
-    const creds = getOptionalUpstashCreds();
-    if (!creds) return result;
     await upstashCommand(creds, ['SET', IMD_ACTIVATION_KEY, '1']);
   } catch (err) {
     console.warn(`  WARN: activation marker write failed: ${err?.message || err}`);
@@ -67,7 +75,7 @@ runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {
   maxStaleMin: 45,
   contentMeta: imdContentMeta,
   maxContentAgeMin: IMD_MAX_CONTENT_AGE_MIN,
-  afterPublish: markImdActivated,
+  afterPublish: afterImdPublish,
 }).catch((err) => {
   const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
   console.error('FATAL:', (err.message || err) + cause);

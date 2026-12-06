@@ -813,7 +813,15 @@ export async function fetchImdCycloneMarine({
       }
     }
   }
-  return assembleImdSnapshot({ pageResults, previous, now });
+  const snapshot = assembleImdSnapshot({ pageResults, previous, now });
+  for (const productId of snapshot.failedProducts) {
+    for (const [pageKey, { status, ...failure }] of Object.entries(snapshot.products[productId].pages)) {
+      if (status === 'failed') {
+        console.warn(JSON.stringify({ event: 'imd_bulletin_page_failed', productId, pageKey, ...failure }));
+      }
+    }
+  }
+  return snapshot;
 }
 
 const WARNING_FIELDS = Object.freeze([
@@ -919,12 +927,27 @@ export function imdContentMeta(data, nowMs = Date.now()) {
   return { newestItemAt: Math.max(...stamps), oldestItemAt: Math.min(...stamps) };
 }
 
-export function imdAfterPublish(data) {
+export function imdAfterPublish(data, previousMeta) {
   if (data?.coverageState === 'degraded' || data?.coverageState === 'unavailable') {
+    const partial = data.coverageState === 'degraded';
+    const errorCode = partial ? 'IMD_PRODUCT_PARTIAL' : 'IMD_PRODUCTS_UNAVAILABLE';
+    const failureStreak = {};
+    // A failed history read leaves the count unknown. A legacy partial result
+    // still proves one previous partial run even without a stored count.
+    if (partial && previousMeta !== undefined) {
+      let previousCount = 0;
+      if (previousMeta?.errorCode === errorCode) {
+        const count = previousMeta.consecutiveSourceFailures;
+        previousCount = Number.isSafeInteger(count) && count >= 1 ? count : 1;
+      }
+      failureStreak.lastSourceFailureCode = errorCode;
+      failureStreak.consecutiveSourceFailures = Math.min(previousCount + 1, 100);
+    }
     return {
       freshnessMetaPatch: {
         sourceState: 'degraded',
-        errorCode: data.coverageState === 'degraded' ? 'IMD_PRODUCT_PARTIAL' : 'IMD_PRODUCTS_UNAVAILABLE',
+        errorCode,
+        ...failureStreak,
         failedProducts: data.failedProducts,
         coverageState: data.coverageState,
       },

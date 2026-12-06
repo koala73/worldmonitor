@@ -1434,6 +1434,7 @@ const SEED_META = {
   imdCycloneMarine: {
     key: 'seed-meta:weather:imd-cyclone-marine',
     maxStaleMin: 45, // 3× the live */15 Railway cron
+    sourceFailure: { warnAfterConsecutive: 2, failureCodePattern: /^IMD_PRODUCT_PARTIAL$/ },
     activationKey: 'seed-activated:weather:imd-cyclone-marine:v2',
     cutover: {
       mode: 'activation-marker',
