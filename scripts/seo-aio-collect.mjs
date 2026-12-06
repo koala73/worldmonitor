@@ -199,11 +199,26 @@ export async function collectAioSnapshot({ transport, observedAt }) {
 }
 
 /**
- * Change since an earlier snapshot. Both are lower bounds when partial, so the
- * comparison says so instead of reporting the difference as a measured change.
+ * Change since an earlier snapshot. A partial snapshot holds only the rows
+ * DataForSEO returned, a subset of the cited searches, so a keyword missing
+ * from one week is not a lost citation and an extra one is not a gain. When
+ * either snapshot is partial the per-keyword differences and the count change
+ * are withheld (null) rather than reported as if they were measured.
  */
 export function compareAioSnapshots(previous, current) {
   invariant(previous && current, 'both snapshots are required to compare');
+  const comparison = {
+    previousDate: previous.observedAt.slice(0, 10),
+    previousCitations: previous.totalCitations,
+    previousUniqueUrls: previous.uniqueUrls,
+    complete: previous.availability === 'available' && current.availability === 'available',
+    citationsChange: null,
+    newlyCitedCount: null,
+    noLongerCitedCount: null,
+    newlyCited: [],
+    noLongerCited: [],
+  };
+  if (!comparison.complete) return comparison;
   const before = new Set(previous.keywords.map((row) => row.keyword));
   const after = new Set(current.keywords.map((row) => row.keyword));
   const byVolume = (rows) => rows
@@ -213,15 +228,12 @@ export function compareAioSnapshots(previous, current) {
   const newlyCited = current.keywords.filter((row) => !before.has(row.keyword));
   const noLongerCited = previous.keywords.filter((row) => !after.has(row.keyword));
   return {
-    previousDate: previous.observedAt.slice(0, 10),
-    previousCitations: previous.totalCitations,
+    ...comparison,
     citationsChange: current.totalCitations - previous.totalCitations,
-    previousUniqueUrls: previous.uniqueUrls,
-    lowerBound: previous.availability !== 'available' || current.availability !== 'available',
     newlyCitedCount: newlyCited.length,
     noLongerCitedCount: noLongerCited.length,
-    newlyCited: byVolume([...newlyCited]),
-    noLongerCited: byVolume([...noLongerCited]),
+    newlyCited: byVolume(newlyCited),
+    noLongerCited: byVolume(noLongerCited),
   };
 }
 
@@ -236,6 +248,14 @@ export function findPreviousAioSnapshot(directory, date) {
 
 function formatComparison(comparison) {
   if (!comparison) return ['## Change since the last snapshot', '', 'No earlier snapshot to compare with.', ''];
+  if (!comparison.complete) {
+    return [
+      `## Change since ${comparison.previousDate}`,
+      '',
+      `- ${comparison.previousDate} had ${comparison.previousCitations} returned cited searches. At least one of the two snapshots is partial (DataForSEO returned only part of the matching rows), so they are not compared keyword by keyword: a missing row is not a lost citation.`,
+      '',
+    ];
+  }
   const sign = comparison.citationsChange > 0 ? '+' : '';
   const keywordRows = (rows) => rows.map((row) => `| ${row.keyword} | ${row.searchVolume} | \`${row.relativeUrl}\` |`);
   return [
@@ -243,7 +263,6 @@ function formatComparison(comparison) {
     '',
     `- Cited searches: ${comparison.previousCitations} → ${comparison.previousCitations + comparison.citationsChange} (${sign}${comparison.citationsChange})`,
     `- Newly cited: ${comparison.newlyCitedCount}; no longer cited: ${comparison.noLongerCitedCount}`,
-    ...(comparison.lowerBound ? ['- At least one snapshot is partial, so these counts are lower bounds, not a measured change.'] : []),
     '',
     ...(comparison.newlyCited.length ? [
       `### Newly cited (top ${comparison.newlyCited.length} by US volume)`,

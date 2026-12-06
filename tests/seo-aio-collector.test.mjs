@@ -167,7 +167,7 @@ describe('Google AI Overview citation collector', () => {
           previousCitations: 3,
           citationsChange: 1,
           previousUniqueUrls: 2,
-          lowerBound: false,
+          complete: true,
           newlyCitedCount: 2,
           noLongerCitedCount: 1,
           newlyCited: ['is the strait of hormuz open', 'kerch strait'],
@@ -189,7 +189,7 @@ describe('Google AI Overview citation collector', () => {
     }
   });
 
-  it('flags a comparison as a lower bound when either snapshot is partial', () => {
+  it('withholds keyword-level changes when either snapshot is partial', () => {
     const snapshot = (availability, keywords) => ({
       observedAt: '2026-12-01T00:00:00.000Z',
       availability,
@@ -198,9 +198,24 @@ describe('Google AI Overview citation collector', () => {
       keywords: keywords.map((keyword) => ({ keyword, searchVolume: 10, relativeUrl: '/' })),
     });
     const comparison = compareAioSnapshots(snapshot('partial', ['a', 'b']), snapshot('available', ['b', 'c']));
-    assert.equal(comparison.lowerBound, true);
-    assert.equal(comparison.citationsChange, 0);
-    assert.deepEqual(comparison.newlyCited.map((row) => row.keyword), ['c']);
-    assert.deepEqual(comparison.noLongerCited.map((row) => row.keyword), ['a']);
+    // A partial snapshot is a subset of the cited searches, so a keyword missing
+    // from it is not a lost citation and an extra one is not a gain: the
+    // per-keyword differences are withheld, not reported as lower bounds.
+    assert.equal(comparison.complete, false);
+    assert.equal(comparison.citationsChange, null);
+    assert.equal(comparison.newlyCitedCount, null);
+    assert.equal(comparison.noLongerCitedCount, null);
+    assert.deepEqual(comparison.newlyCited, []);
+    assert.deepEqual(comparison.noLongerCited, []);
+    assert.equal(comparison.previousCitations, 2);
+    const markdown = formatAioMarkdown({
+      ...snapshot('available', ['b', 'c']),
+      byUrl: [],
+      source: 'test',
+      reason: null,
+      comparison,
+    });
+    assert.match(markdown, /not compared keyword by keyword/);
+    assert.doesNotMatch(markdown, /Newly cited/);
   });
 });
