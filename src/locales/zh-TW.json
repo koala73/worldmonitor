@@ -5841,7 +5841,7 @@
     "caption": {
       "clear": "該點無雲",
       "clearSceneCloud": "該點無雲 · 場景雲量 {{pct}}%",
-      "clouded": "該點有云 · {{pct}}%",
+      "clouded": "該點有雲 · {{pct}}%",
       "cloudShadow": "該點有陰影",
       "spotNotChecked": "該點雲量未知",
       "sceneCloud": "場景雲量 {{pct}}% · 點位未知",
