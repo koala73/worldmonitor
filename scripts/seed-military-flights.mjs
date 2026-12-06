@@ -1101,16 +1101,34 @@ function sanitizeCallsign(raw) {
   return /[A-Za-z0-9]/.test(trimmed) ? trimmed : '';
 }
 
-function parseWingbitsReportedAtMs(flight, nowMs) {
-  if (flight.ra != null && flight.ra !== '') {
-    return typeof flight.ra === 'number'
-      ? normalizeResponseNowMs(flight.ra, Number.NaN)
-      : Date.parse(String(flight.ra));
+function parseWingbitsTimestampMs(raw) {
+  if (raw == null) return null;
+  if (typeof raw === 'number') {
+    return normalizeResponseNowMs(raw, Number.NaN);
   }
-  if (flight.ts != null && flight.ts !== '') {
-    return normalizeResponseNowMs(flight.ts, Number.NaN);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const asNumber = Number(trimmed);
+    if (Number.isFinite(asNumber)) {
+      return normalizeResponseNowMs(asNumber, Number.NaN);
+    }
+    return Date.parse(trimmed);
   }
-  return nowMs;
+  return Number.NaN;
+}
+
+// Returns epoch ms when `ra`/`ts` is present, `NaN` when present but invalid,
+// or `null` when undated. Undated rows keep lowest precedence (`-Infinity`) so
+// they never evict a fresher dated report across overlapping regions.
+function parseWingbitsReportedAtMs(flight) {
+  if (flight.ra != null && String(flight.ra).trim() !== '') {
+    return parseWingbitsTimestampMs(flight.ra);
+  }
+  if (flight.ts != null && String(flight.ts).trim() !== '') {
+    return parseWingbitsTimestampMs(flight.ts);
+  }
+  return null;
 }
 
 function wingbitsAreasToStates(data, nowMs = Date.now()) {
@@ -1123,22 +1141,23 @@ function wingbitsAreasToStates(data, nowMs = Date.now()) {
     for (const f of flightList) {
       const icao24 = f.h || f.icao24 || f.id;
       if (!icao24) continue;
-      const raMs = parseWingbitsReportedAtMs(f, nowMs);
-      if (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS) continue;
+      const raMs = parseWingbitsReportedAtMs(f);
+      if (raMs !== null && (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS)) continue;
       const lon = f.lo ?? f.longitude ?? f.lon ?? f.lng;
       const lat = f.la ?? f.latitude ?? f.lat;
       if (lat == null || lon == null) continue;
+      const sortMs = raMs ?? -Infinity;
       const prev = byId.get(icao24);
-      if (prev && prev.raMs >= raMs) continue;
+      if (prev && prev.sortMs >= sortMs) continue;
       const callsign = sanitizeCallsign(f.f || f.callsign || f.flight);
       byId.set(icao24, {
-        raMs,
+        sortMs,
         row: [
           icao24,
           callsign,
           f.co || f.originCountry || '',
           null,
-          raMs / 1000,
+          raMs != null ? raMs / 1000 : null,
           lon,
           lat,
           (f.ab || f.altitude || f.alt || 0) * 0.3048,

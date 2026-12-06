@@ -1,6 +1,7 @@
 import { bindMapControlDisclosure } from './map-control-disclosure';
 import { MapDistanceControl } from './map-distance-control';
 import { createTimeoutSignal } from '@/services/timeout-signal';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 /**
  * DeckGLMap - WebGL-accelerated map visualization for desktop
  * Uses deck.gl for high-performance rendering of large datasets
@@ -1749,10 +1750,13 @@ export class DeckGLMap {
       .map((cluster) => {
         const flights = this.filterByTime(cluster.flights ?? [], (flight) => flight.lastSeen);
         if (flights.length === 0) return null;
+        const anchor = pickClusterAnchor(flights);
         return {
           ...cluster,
           flights,
           flightCount: flights.length,
+          lat: anchor.lat,
+          lon: anchor.lon,
         };
       })
       .filter((cluster): cluster is MilitaryFlightCluster => cluster !== null);
@@ -1763,10 +1767,13 @@ export class DeckGLMap {
       .map((cluster) => {
         const vessels = this.filterByTime(cluster.vessels ?? [], (vessel) => vessel.lastAisUpdate);
         if (vessels.length === 0) return null;
+        const anchor = pickClusterAnchor(vessels);
         return {
           ...cluster,
           vessels,
           vesselCount: vessels.length,
+          lat: anchor.lat,
+          lon: anchor.lon,
         };
       })
       .filter((cluster): cluster is MilitaryVesselCluster => cluster !== null);

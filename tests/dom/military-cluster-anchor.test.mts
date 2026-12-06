@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilitaryFlight, MilitaryVessel, USNIFleetReport } from '@/types';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 import { clusterFlights } from '@/services/military-flights';
 import { clusterVessels, limitVesselSnapshot } from '@/services/military-vessels';
 import { mergeUSNIWithAIS } from '@/services/usni-fleet';
+import { DeckGLMap } from '@/components/DeckGLMap';
 
 function makeFlight(id: string, lat: number, lon: number): MilitaryFlight {
   return {
@@ -139,5 +141,47 @@ describe('military cluster anchoring', () => {
     expect(merged.clusters).toHaveLength(1);
     const c = merged.clusters[0]!;
     expect(c.vessels.some((v) => v.lat === c.lat && v.lon === c.lon)).toBe(true);
+  });
+
+  it('re-anchors DeckGLMap flight and vessel clusters when time-range filtering drops the original anchor', () => {
+    const now = Date.now();
+    const hour = 3600 * 1000;
+    const oldAnchorFlight = { ...makeFlight('old', 24.0, 118.0), lastSeen: new Date(now - 72 * hour) };
+    const freshFlightA = { ...makeFlight('a', 24.5, 119.0), lastSeen: new Date(now - hour) };
+    const freshFlightB = { ...makeFlight('b', 25.0, 120.0), lastSeen: new Date(now - hour) };
+    const oldAnchorVessel = makeVessel('old', 26.0, 56.0, { lastAisUpdate: new Date(now - 72 * hour) });
+    const freshVesselA = makeVessel('a', 26.5, 56.5, { lastAisUpdate: new Date(now - hour) });
+    const freshVesselB = makeVessel('b', 27.0, 57.0, { lastAisUpdate: new Date(now - hour) });
+
+    const deck = Object.create(DeckGLMap.prototype) as {
+      state: { timeRange: string };
+      filterMilitaryFlightClustersByTime: (clusters: unknown[]) => Array<{ lat: number; lon: number; flightCount: number; flights: MilitaryFlight[] }>;
+      filterMilitaryVesselClustersByTime: (clusters: unknown[]) => Array<{ lat: number; lon: number; vesselCount: number; vessels: MilitaryVessel[] }>;
+    };
+    deck.state = { timeRange: '24h' };
+
+    const filteredFlights = deck.filterMilitaryFlightClustersByTime([
+      { id: 'fc', name: 'Test', lat: oldAnchorFlight.lat, lon: oldAnchorFlight.lon, flightCount: 3, flights: [oldAnchorFlight, freshFlightA, freshFlightB] },
+    ]);
+    expect(filteredFlights).toHaveLength(1);
+    expect(filteredFlights[0]!.flightCount).toBe(2);
+    expect([freshFlightA, freshFlightB].some((f) => f.lat === filteredFlights[0]!.lat && f.lon === filteredFlights[0]!.lon)).toBe(true);
+    expect(filteredFlights[0]!.lat).not.toBe(oldAnchorFlight.lat);
+
+    const filteredVessels = deck.filterMilitaryVesselClustersByTime([
+      { id: 'vc', name: 'Test', lat: oldAnchorVessel.lat, lon: oldAnchorVessel.lon, vesselCount: 3, vessels: [oldAnchorVessel, freshVesselA, freshVesselB] },
+    ]);
+    expect(filteredVessels).toHaveLength(1);
+    expect(filteredVessels[0]!.vesselCount).toBe(2);
+    expect([freshVesselA, freshVesselB].some((v) => v.lat === filteredVessels[0]!.lat && v.lon === filteredVessels[0]!.lon)).toBe(true);
+    expect(filteredVessels[0]!.lat).not.toBe(oldAnchorVessel.lat);
+  });
+
+  it('picks a Pacific member across the antimeridian using circular mean longitude', () => {
+    const a = { lat: 15, lon: 179 };
+    const b = { lat: 15, lon: -179 };
+    const c = { lat: 15, lon: 179.5 };
+    const anchor = pickClusterAnchor([a, b, c]);
+    expect(anchor).toBe(c);
   });
 });
