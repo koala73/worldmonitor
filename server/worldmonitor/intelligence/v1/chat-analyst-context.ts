@@ -1446,9 +1446,11 @@ async function retrieveIntelHistory(
   }
 }
 
-// ── Source labels ─────────────────────────────────────────────────────────────
+// ── Source labels & domain filtering ─────────────────────────────────────────
 
-export const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>, string]> = [
+export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>;
+
+export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
   ['relevantArticles', 'Articles'],
   ['worldBrief', 'Brief'],
   ['riskScores', 'Risk'],
@@ -1475,6 +1477,27 @@ export const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'deg
   ['intelHistory', 'History'],
   ['activeInvestigations', 'Investigations'],
 ];
+
+/** Context fields included per domain. 'all' (or unknown) includes everything. */
+export const DOMAIN_SECTIONS: ReadonlyMap<string, ReadonlySet<AnalystContextSourceField>> = new Map([
+  ['market',   new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'predictionMarkets', 'forecasts', 'liveHeadlines', 'intelHistory', 'activeInvestigations'])],
+  ['geo',      new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'predictionMarkets', 'countryBrief', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'energyIntelligence', 'productSupply', 'gasFlows', 'electricityMix', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['military', new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'countryBrief', 'liveHeadlines', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['economic', new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'riskScores', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'electricityPrices', 'energyIntelligence', 'sprLevel', 'refineryUtil', 'productSupply', 'gasFlows', 'oilStocksCover', 'electricityMix', 'intelHistory', 'activeInvestigations'])],
+]);
+
+export function isDomainSectionIncluded(field: AnalystContextSourceField, domainFocus?: string): boolean {
+  const allowed = (domainFocus && domainFocus !== 'all')
+    ? DOMAIN_SECTIONS.get(domainFocus)
+    : undefined;
+  return allowed === undefined || allowed.has(field);
+}
+
+export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): string[] {
+  return SOURCE_LABELS
+    .filter(([field]) => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus))
+    .map(([, label]) => label);
+}
 
 export async function assembleAnalystContext(
   geoContext?: string,
@@ -1632,9 +1655,7 @@ export async function assembleAnalystContext(
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
   };
 
-  ctx.activeSources = SOURCE_LABELS
-    .filter(([field]) => Boolean(ctx[field]))
-    .map(([, label]) => label);
+  ctx.activeSources = buildActiveSources(ctx, resolvedDomain);
 
   return ctx;
 }

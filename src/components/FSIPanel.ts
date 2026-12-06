@@ -4,7 +4,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { EconomicServiceClient, MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { CISS_STALE_THRESHOLD_MS } from '@/shared/ciss-staleness';
 import { semanticText } from '@/utils/theme-colors';
 
@@ -123,7 +123,7 @@ export class FSIPanel extends Panel {
       // Fetch EU CISS — check hydrated bootstrap first, then RPC fallback
       let euFsi: GetEuFsiResponse | null = null;
       try {
-        const hydratedEuFsi = getHydratedData('euFsi') as GetEuFsiResponse | undefined;
+        const hydratedEuFsi = (await ensureHydrated('euFsi')) as GetEuFsiResponse | undefined;
         if (hydratedEuFsi && !hydratedEuFsi.unavailable && Number.isFinite(hydratedEuFsi.latestValue)) {
           euFsi = hydratedEuFsi;
         } else {

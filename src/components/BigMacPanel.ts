@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 
 import type { ListBigMacPricesResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
@@ -16,14 +16,10 @@ export class BigMacPanel extends Panel {
 
   public async fetchData(): Promise<void> {
     try {
-      const hydrated = getHydratedData('bigmac') as ListBigMacPricesResponse | undefined;
+      const hydrated = (await ensureHydrated('bigmac')) as ListBigMacPricesResponse | undefined;
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderIndex(hydrated);
-        void getEconomicClient().listBigMacPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderIndex(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listBigMacPrices({});

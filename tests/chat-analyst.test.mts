@@ -6,6 +6,7 @@ import {
   LIVE_CONTEXT_CLOSE,
   LIVE_CONTEXT_OPEN,
   CONTEXT_REMINDER,
+  FOLLOWUP_REMINDER,
   NO_LIVE_CONTEXT,
   QUESTION_MARKER,
   analystCitations,
@@ -2698,5 +2699,159 @@ describe('#11958 — the prompt asks for [n] citations without contradicting its
     ];
     const messages = buildAnalystMessages({ context: citedCtx(), domainFocus: 'all', history, query: 'And Korea?' });
     assert.equal(messages[2]!.content, 'A stray ` mark and rose.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #11949 — activeSources source chips match domain-filtered prompt sections
+// ---------------------------------------------------------------------------
+
+describe('Issue #11949 — activeSources reflects domain-filtered prompt sections', { concurrency: 1 }, () => {
+  function allCoreFeedsFixture(): Record<string, unknown> {
+    const commodities = liveCommoditiesFixture();
+    return {
+      'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: 'Ukraine', score: 85 }] },
+      'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
+      'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
+      'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },
+      'market:commodities-bootstrap:v1': {
+        quotes: [...commodities.quotes, { symbol: 'MTF=F', name: 'Newcastle Coal', price: 104.75, change: 8.32 }],
+      },
+      'economic:macro-signals:v1': { verdict: 'RISK-OFF' },
+      'prediction:markets-bootstrap:v1': { geopolitical: [{ title: 'Strait of Hormuz disruption', yesPrice: 0.24, volume: 500000 }] },
+      'energy:exposure:v1:index': { year: 2024, gas: [{ name: 'Italy', share: 46, year: 2024 }] },
+      'intelligence:country-brief:v1:UA': { brief: 'Ukraine frontlines remain active.' },
+    };
+  }
+
+  const FEED_MARKER_BY_LABEL: Record<string, string> = {
+    Brief: 'Global tensions elevated across key chokepoints.',
+    Risk: 'Top Risk Countries:',
+    Signals: 'AI Market Signals:',
+    Forecasts: 'Active Forecasts:',
+    Markets: 'Market Data:',
+    EnergyMix: 'Energy Generation Mix',
+    CoalSpot: 'Newcastle coal:',
+    GasTTF: 'TTF gas:',
+    Macro: 'Macro Signals:',
+    Prediction: 'Prediction Markets:',
+    Country: 'Country Focus',
+  };
+
+  const EXPECTED_BY_DOMAIN: Record<string, { included: string[]; excluded: string[] }> = {
+    all: {
+      included: ['Brief', 'Risk', 'Signals', 'Forecasts', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction', 'Country'],
+      excluded: [],
+    },
+    market: {
+      included: ['Signals', 'Forecasts', 'Markets', 'Macro', 'Prediction'],
+      excluded: ['Brief', 'Risk', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Country'],
+    },
+    geo: {
+      included: ['Brief', 'Risk', 'Forecasts', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Prediction', 'Country'],
+      excluded: ['Signals', 'Markets', 'Macro'],
+    },
+    military: {
+      included: ['Brief', 'Risk', 'Forecasts', 'Country'],
+      excluded: ['Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro', 'Prediction'],
+    },
+    economic: {
+      included: ['Risk', 'Signals', 'Markets', 'EnergyMix', 'CoalSpot', 'GasTTF', 'Macro'],
+      excluded: ['Brief', 'Forecasts', 'Prediction', 'Country'],
+    },
+  };
+
+  for (const [domain, expected] of Object.entries(EXPECTED_BY_DOMAIN)) {
+    it(`"${domain}" domain activeSources lists only feeds kept in the prompt`, async () => {
+      const harness = withStubbedRedis(allCoreFeedsFixture());
+      try {
+        const ctx = await assembleAnalystContext('UA', domain, 'What is moving oil and global risks today?');
+        const promptBlock = buildAnalystLiveContext(ctx, domain);
+        for (const label of expected.included) {
+          assert.ok(
+            ctx.activeSources.includes(label),
+            `"${domain}" activeSources should include "${label}", got ${JSON.stringify(ctx.activeSources)}`,
+          );
+          assert.ok(
+            promptBlock.includes(FEED_MARKER_BY_LABEL[label]!),
+            `"${domain}" prompt should include section for "${label}"`,
+          );
+        }
+        for (const label of expected.excluded) {
+          assert.ok(
+            !ctx.activeSources.includes(label),
+            `"${domain}" activeSources must exclude "${label}" (filtered from prompt), got ${JSON.stringify(ctx.activeSources)}`,
+          );
+          assert.ok(
+            !promptBlock.includes(FEED_MARKER_BY_LABEL[label]!),
+            `"${domain}" prompt should exclude section for "${label}"`,
+          );
+        }
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Issue #11950 — follow-up turns answer only the new question without repeating
+// ---------------------------------------------------------------------------
+
+describe('Issue #11950 — follow-up turns instruct the model not to repeat the prior answer', () => {
+  it('adds follow-up anti-repetition instructions in both system prompt and user turn when history is present', () => {
+    const history = [
+      { role: 'user' as const, content: 'What is moving oil and equities right now?' },
+      { role: 'assistant' as const, content: '**SIGNAL:** Oil is up on Hormuz risk.\n\n**THESIS:** Tanker rates jumped.\n\n**RISK:** OPEC reversal.' },
+    ];
+    const messages = buildAnalystMessages({
+      context: fullCtx(),
+      domainFocus: 'market',
+      history,
+      query: 'Three things to watch next on this, one line each',
+    });
+
+    const system = messages[0]!.content;
+    const userTurn = messages[3]!.content;
+    const lines = userTurn.split('\n');
+    const close = lines.indexOf(LIVE_CONTEXT_CLOSE);
+
+    assert.match(system, /follow-up/i, 'system prompt must mark follow-up turns explicitly');
+    assert.match(system, /never repeat|do not repeat/i, 'system prompt must forbid repeating the previous answer');
+    assert.match(system, /omit\s+SITUATION\/ANALYSIS\/WATCH\s+or\s+SIGNAL\/THESIS\/RISK/i,
+      'system prompt must lift the mandatory 3-section brief headers on follow-ups');
+    assert.equal(lines[close + 1], CONTEXT_REMINDER, 'data-boundary reminder stays immediately after END CONTEXT');
+    assert.equal(lines[close + 2], FOLLOWUP_REMINDER, 'follow-up reminder sits right after CONTEXT_REMINDER before QUESTION');
+    assert.ok(close + 2 < lines.indexOf(QUESTION_MARKER), 'follow-up reminder precedes QUESTION_MARKER');
+    assert.match(FOLLOWUP_REMINDER, /context only/i);
+    assert.match(FOLLOWUP_REMINDER, /do not repeat/i);
+  });
+
+  it('does not add the follow-up reminder on the first turn of a thread', () => {
+    const messages = buildAnalystMessages({
+      context: fullCtx(),
+      domainFocus: 'market',
+      history: [],
+      query: 'What is moving oil and equities right now?',
+    });
+
+    assert.ok(!messages[1]!.content.includes(FOLLOWUP_REMINDER), 'first turn must not include FOLLOWUP_REMINDER');
+    assert.ok(!/This is a follow-up turn/i.test(messages[0]!.content), 'first turn system prompt must not say it is a follow-up');
+  });
+
+  it('tells the model to honor a user-requested output format instead of forcing section headers', () => {
+    const system = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(system, /specific format/i, 'system prompt should allow user-requested formats like one-line lists');
+  });
+
+  it('preserves a full ~2000-char prior assistant brief in history without chopping it mid-sentence', () => {
+    const apiSrc = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf-8');
+    const apiCap = /const MAX_MESSAGE_CHARS = (\d+);/.exec(apiSrc);
+    assert.ok(apiCap && Number(apiCap[1]) >= 2000, `api/chat-analyst.ts MAX_MESSAGE_CHARS should be >= 2000, got ${apiCap?.[1]}`);
+
+    const panelSrc = readFileSync(new URL('../src/components/ChatAnalystPanel.ts', import.meta.url), 'utf-8');
+    const panelCap = /const MAX_HISTORY_MESSAGE_CHARS = (\d+);/.exec(panelSrc);
+    assert.ok(panelCap && Number(panelCap[1]) >= 2000, `ChatAnalystPanel.ts MAX_HISTORY_MESSAGE_CHARS should be >= 2000, got ${panelCap?.[1]}`);
   });
 });

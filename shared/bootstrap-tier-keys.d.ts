@@ -13,6 +13,9 @@ export function bootstrapTierKeyNames(
   options?: { iranEventsEnabled?: boolean },
 ): string[];
 
+/** Whether a key may share one multi-key read: tiered, or on-demand but slow-tier sized. */
+export function isMultiKeyReadableKey(name: string): boolean;
+
 export function resolveBootstrapRegistry(options?: { iranEventsEnabled?: boolean }): {
   cacheKeys: Record<string, string>;
   tiers: Record<string, BootstrapTier>;

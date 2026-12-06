@@ -139,40 +139,27 @@ export const BOOTSTRAP_CACHE_KEYS = Object.freeze({
 });
 
 const SLOW_KEY_NAMES = new Set([
-  'bisPolicy', 'bisExchange', 'bisCredit', 'chinaMacro', 'chinaReleaseCalendar', 'chinaCorporateDisclosures', 'minerals', 'giving',
-  'sectors', 'etfFlows', 'wildfires', 'climateAnomalies', 'climateDisasters', 'co2Monitoring', 'oceanIce', 'climateNews',
+  'chinaCorporateDisclosures', 'minerals',
+  'sectors', 'etfFlows', 'wildfires', 'climateAnomalies', 'climateDisasters', 'co2Monitoring', 'oceanIce',
   'radiationWatch', 'thermalEscalation', 'crossSourceSignals',
   'crossStraitActivity',
-  'techReadiness', 'progressData', 'renewableEnergy',
   'naturalEvents',
   'cryptoQuotes', 'cryptoSectors', 'defiTokens', 'aiTokens', 'otherTokens',
   'gulfQuotes', 'stablecoinMarkets', 'unrestEvents', 'ucdpEvents',
   'techEvents',
   'securityAdvisories',
-  'customsRevenue',
   'sanctionsPressure',
-  'consumerPricesOverview', 'consumerPricesCategories', 'consumerPricesMovers', 'consumerPricesSpread',
-  'groceryBasket',
-  'bigmac',
-  'fuelPrices',
-  'faoFoodPriceIndex',
-  'nationalDebt',
   'euGasStorage',
-  'eurostatCountryData',
   'fearGreedIndex',
-  'hyperliquidFlow',
   'crudeInventories',
   'natGasStorage',
   'ecbFxRates',
-  'euFsi',
   'diseaseOutbreaks',
   'economicStress',
   'pizzint',
   'oilStocksAnalysis',
   'lngVulnerability',
   'fuelShortages',
-  'energyCrisisPolicies',
-  'aaiiSentiment',
   'breadthHistory',
 ]);
 
@@ -261,6 +248,29 @@ const ON_DEMAND_KEY_NAMES = new Set([
   'idmcIduDisplacement',
 ]);
 
+// On-demand keys that rode the slow tier until they moved out of the payload
+// every visitor downloads. Every reader is a panel that ships disabled on the
+// full variant, so a default full visitor rendered none of these yet downloaded
+// about 580 KB decoded of them, close to half the slow tier. Each panel fetches
+// its key through the public per-key URL when it renders. None is read by the
+// published CLI, which loads only the two tiers. Being slow-tier sized, they
+// still combine with tiered keys in one multi-key read (isMultiKeyReadableKey).
+const SLOW_SIZED_ON_DEMAND_KEY_NAMES = new Set([
+  'bisPolicy', 'bisExchange', 'bisCredit',
+  'chinaMacro', 'chinaReleaseCalendar',
+  'giving',
+  'climateNews',
+  'techReadiness', 'progressData', 'renewableEnergy',
+  'customsRevenue',
+  'consumerPricesOverview', 'consumerPricesCategories', 'consumerPricesMovers', 'consumerPricesSpread',
+  'groceryBasket', 'bigmac', 'fuelPrices', 'faoFoodPriceIndex',
+  'nationalDebt', 'eurostatCountryData',
+  'hyperliquidFlow',
+  'euFsi',
+  'energyCrisisPolicies',
+  'aaiiSentiment',
+]);
+
 /**
  * The one tiered key that ALSO has its own credential-less public URL,
  * `?keys=weatherAlerts&public=1` (#5386).
@@ -279,13 +289,24 @@ export const PUBLIC_WEATHER_BOOTSTRAP_KEY = 'weatherAlerts';
 function tierForKey(name) {
   if (FAST_KEY_NAMES.has(name)) return 'fast';
   if (SLOW_KEY_NAMES.has(name)) return 'slow';
-  if (ON_DEMAND_KEY_NAMES.has(name)) return 'on-demand';
+  if (ON_DEMAND_KEY_NAMES.has(name) || SLOW_SIZED_ON_DEMAND_KEY_NAMES.has(name)) return 'on-demand';
   throw new Error(`Bootstrap cache key "${name}" has no tier assignment`);
 }
 
 export const BOOTSTRAP_TIERS = Object.freeze(Object.fromEntries(
   Object.keys(BOOTSTRAP_CACHE_KEYS).map((name) => [name, tierForKey(name)]),
 ));
+
+/**
+ * Whether a key may share one multi-key read with others. A combined read must
+ * cost at most the fast and slow tiers together: tiered keys and the on-demand
+ * keys that moved out of the slow tier qualify; the other on-demand keys run to
+ * megabytes each and go alone.
+ */
+export function isMultiKeyReadableKey(name) {
+  const tier = BOOTSTRAP_TIERS[name];
+  return tier === 'fast' || tier === 'slow' || SLOW_SIZED_ON_DEMAND_KEY_NAMES.has(name);
+}
 
 /** Return registered logical names in canonical response insertion order. */
 export function bootstrapTierKeyNames(tier, { iranEventsEnabled = true } = {}) {

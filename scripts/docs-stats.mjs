@@ -533,6 +533,7 @@ function parseBootstrapKeyTiers(source = read('shared/bootstrap-tier-keys.js')) 
     ['fast', 'FAST_KEY_NAMES'],
     ['slow', 'SLOW_KEY_NAMES'],
     ['on-demand', 'ON_DEMAND_KEY_NAMES'],
+    ['on-demand', 'SLOW_SIZED_ON_DEMAND_KEY_NAMES'],
   ]) {
     const block = source.match(new RegExp(`const ${constName} = new Set\\(\\[([\\s\\S]*?)\\n\\]\\);`));
     if (!block) throw new Error(`docs-stats: could not parse ${constName} in shared/bootstrap-tier-keys.js`);
