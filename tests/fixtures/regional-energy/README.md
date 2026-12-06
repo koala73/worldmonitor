@@ -44,6 +44,13 @@ holds the text items of MEPSO's report for 23 November 2026, and
 values are read directly from these responses; MEPSO's totals were checked
 against the sum of their hourly figures and the report's energy balance.
 
+`ems-live-2026-11-24-consolidated.json` is EMS's unmodified `aload/get_results.php`
+response for 24 November, captured on 2026-12-06 with the WorldMonitor
+User-Agent. For a day it no longer treats as today, EMS answers with this wide
+shape (hourly values S01 to S24, then a signed row) instead of the
+`DATUMVREME` rows; its first row equals the realised row in
+`ems-realised-2026-11-24.json`.
+
 Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text

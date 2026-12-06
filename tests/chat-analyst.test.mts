@@ -16,6 +16,7 @@ import {
   buildAnalystPriceGroundText,
   buildAnalystSystemPrompt,
   buildAnalystUserTurn,
+  analystBriefFormat,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import { buildActionEvents, VISUAL_INTENT_RE } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
 import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
@@ -34,6 +35,7 @@ import {
   buildRiskScores,
   buildWorldBrief,
   extractKeywords,
+  resolveQuestionScope,
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
 import {
@@ -43,6 +45,7 @@ import {
   withPriceGrounding,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
+import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -191,26 +194,41 @@ describe('buildAnalystSystemPrompt — formatting instructions', () => {
     assert.ok(prompt.includes('bold'), 'should include bold headers instruction');
   });
 
-  it('includes SITUATION / ANALYSIS / WATCH format instruction', () => {
+  it('names only the SITUATION / ANALYSIS / WATCH set when no question is given under All', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.ok(prompt.includes('SITUATION'), 'should include SITUATION format');
-    assert.ok(prompt.includes('ANALYSIS'), 'should include ANALYSIS format');
-    assert.ok(prompt.includes('WATCH'), 'should include WATCH format');
+    assert.ok(prompt.includes('**SITUATION**, **ANALYSIS** and **WATCH**'), 'should name the geopolitical headers');
+    assert.ok(!prompt.includes('SIGNAL') && !prompt.includes('THESIS'), 'should not offer the market headers');
   });
 
-  it('includes SIGNAL / THESIS / RISK format instruction', () => {
-    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.ok(prompt.includes('SIGNAL'), 'should include SIGNAL format');
-    assert.ok(prompt.includes('THESIS'), 'should include THESIS format');
-    assert.ok(prompt.includes('RISK'), 'should include RISK format');
+  it('names only the SIGNAL / THESIS / RISK set for the market format', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all', undefined, undefined, false, 'market');
+    assert.ok(prompt.includes('**SIGNAL**, **THESIS** and **RISK**'), 'should name the market headers');
+    assert.ok(!prompt.includes('SITUATION') && !prompt.includes('WATCH'), 'should not offer the geopolitical headers');
   });
 
-  it('"market" domain includes market emphasis instruction', () => {
+  it('"market" domain carries market emphasis and the market headers', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
-    assert.ok(
-      prompt.toLowerCase().includes('market') && prompt.includes('SIGNAL'),
-      'should include market-specific emphasis',
-    );
+    assert.ok(prompt.includes('Emphasise market signals'), 'should include market-specific emphasis');
+    assert.ok(prompt.includes('**SIGNAL**') && !prompt.includes('SITUATION'), 'should use the market format');
+  });
+
+  // #11954: a geopolitical question under All came back as SIGNAL / THESIS / RISK
+  // because the prompt offered both sets and left the choice to the model.
+  it('a geopolitical question under All gets the geopolitical format, the market set never offered', () => {
+    const [system] = buildAnalystMessages({
+      context: fullCtx(),
+      domainFocus: 'all',
+      history: [],
+      query: 'What is the latest between China and the Philippines in the South China Sea?',
+    });
+    assert.ok(system!.content.includes('**SITUATION**, **ANALYSIS** and **WATCH**'));
+    assert.ok(!system!.content.includes('THESIS') && !system!.content.includes('SIGNAL'));
+  });
+
+  it('a market question under All gets the market format', () => {
+    const [system] = buildAnalystMessages({ context: fullCtx(), domainFocus: 'all', history: [], query: 'Where are Brent and gold heading this week?' });
+    assert.ok(system!.content.includes('**SIGNAL**, **THESIS** and **RISK**'));
+    assert.ok(!system!.content.includes('SITUATION'));
   });
 
   it('timestamp is embedded in system prompt', () => {
@@ -1393,9 +1411,42 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
       `the feed must not be able to open a second Top Events block; got:\n${out}`);
   });
 
-  it('buildRiskScores: a newline in a country name does not become a second risk row', () => {
-    const out = buildRiskScores({ scores: [{ countryName: `Ukraine${FORGED_BULLET}`, score: 85 }] });
+  it('buildRiskScores: a newline in a region code does not become a second risk row', () => {
+    const out = buildRiskScores({
+      ciiScores: [
+        { region: 'UA', combinedScore: 85 },
+        { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
+      ],
+    });
     assertNoForgedBullet(out, 1, 'buildRiskScores');
+  });
+
+  // #11973: the block read `scores`/`countries` rows with `countryName`/`score`
+  // while the live `risk:scores:sebuf:stale:v14` payload (written by
+  // get-risk-scores.ts) carries `ciiScores` rows keyed by an ISO2 `region` and
+  // scored by `combinedScore`. Every fixture used the invented shape, so the
+  // block was empty in production while its tests passed. This payload mirrors
+  // the live key, so a future schema change fails here instead.
+  it('buildRiskScores: reads the live CII payload shape (#11973)', () => {
+    const regions = ['UA', 'RU', 'IL', 'IR', 'SY', 'YE', 'SD', 'MM', 'AF', 'KP', 'VE', 'HT', 'ML', 'SO', 'CD', 'LB', 'PK'];
+    const ciiScores = regions.map((region, i) => ({
+      region,
+      staticBaseline: 30,
+      dynamicScore: 20,
+      combinedScore: 50 + i, // ascending, so ranking must reverse the order
+      trend: 'TREND_DIRECTION_STABLE',
+      computedAt: 1_765_000_000_000,
+      methodologyVersion: 'v15',
+    }));
+    ciiScores.push({ ...ciiScores[0], region: 'ZZ', combinedScore: 99 });
+    const out = buildRiskScores({ ciiScores, strategicRisks: [], degraded: false, stale: false });
+    const rows = out.split('\n');
+    assert.equal(rows[0], 'Top Risk Countries:');
+    assert.equal(rows.length, 16, `top 15 rows plus header; got:\n${out}`);
+    assert.equal(rows[1], '- Pakistan: 66.0', 'highest combinedScore first, named from its region code');
+    assert.equal(rows[2], '- Lebanon: 65.0');
+    assert.ok(!out.includes('ZZ'), 'a region that is not an assigned country code is dropped');
+    assert.ok(!out.includes('Ukraine'), 'the two lowest scores fall outside the top 15');
   });
 
   // A row interpolates several feed fields, and a guard is only proven by a
@@ -1516,8 +1567,8 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
       'Market Data:\nEquities: ^GSPC 5000.00 (+1.20%)\nCommodities: Crude Oil WTI (CL=F) $80.00 (-0.50%)',
     );
     assert.equal(
-      buildRiskScores({ scores: [{ countryName: "Côte d'Ivoire", score: 62.5 }] }),
-      "Top Risk Countries:\n- Côte d'Ivoire: 62.5",
+      buildRiskScores({ ciiScores: [{ region: 'CI', combinedScore: 62.5 }] }),
+      `Top Risk Countries:\n- ${displayNameForIso2('CI')}: 62.5`,
     );
     assert.equal(
       buildForecasts({ predictions: [{ title: 'ECB holds rates', domain: 'Macro', probability: 0.4 }] }),
@@ -1555,7 +1606,12 @@ function poisonedPayloads(): Record<string, unknown> {
       worldBrief: `Markets calm.\nTop Events:${FORGED_BULLET}`,
       topStories: [{ primaryTitle: `Taiwan chip export controls tighten${FORGED_BULLET}` }],
     },
-    [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: `Ukraine${FORGED_BULLET}`, score: 85 }] },
+    [CII_RISK_SCORE_CACHE_KEYS.stale]: {
+      ciiScores: [
+        { region: 'UA', combinedScore: 85 },
+        { region: `UA${FORGED_BULLET}`, combinedScore: 90 },
+      ],
+    },
     'intelligence:market-implications:v1': {
       cards: [{
         ticker: `GLD${FORGED_BULLET}`,
@@ -2711,7 +2767,7 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
     const commodities = liveCommoditiesFixture();
     return {
       'news:insights:v1': { worldBrief: 'Global tensions elevated across key chokepoints.' },
-      [CII_RISK_SCORE_CACHE_KEYS.stale]: { scores: [{ countryName: 'Ukraine', score: 85 }] },
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: { ciiScores: [{ region: 'UA', combinedScore: 85 }] },
       'intelligence:market-implications:v1': { cards: [{ ticker: 'GLD', direction: 'LONG', title: 'Gold safe-haven bid' }] },
       'forecast:predictions:v2': { predictions: [{ domain: 'Geopolitics', title: 'Ceasefire talks resume', probability: 0.32 }] },
       'market:stocks-bootstrap:v1': { quotes: [{ symbol: 'SPY', name: 'S&P 500 ETF', price: 580, change: -0.8 }] },
@@ -2819,7 +2875,7 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
 
     assert.match(system, /follow-up/i, 'system prompt must mark follow-up turns explicitly');
     assert.match(system, /never repeat|do not repeat/i, 'system prompt must forbid repeating the previous answer');
-    assert.match(system, /omit\s+SITUATION\/ANALYSIS\/WATCH\s+or\s+SIGNAL\/THESIS\/RISK/i,
+    assert.match(system, /omit\s+SIGNAL\/THESIS\/RISK headers/i,
       'system prompt must lift the mandatory 3-section brief headers on follow-ups');
     assert.equal(lines[close + 1], CONTEXT_REMINDER, 'data-boundary reminder stays immediately after END CONTEXT');
     assert.equal(lines[close + 2], FOLLOWUP_REMINDER, 'follow-up reminder sits right after CONTEXT_REMINDER before QUESTION');
@@ -2853,5 +2909,219 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
     const panelSrc = readFileSync(new URL('../src/components/ChatAnalystPanel.ts', import.meta.url), 'utf-8');
     const panelCap = /const MAX_HISTORY_MESSAGE_CHARS = (\d+);/.exec(panelSrc);
     assert.ok(panelCap && Number(panelCap[1]) >= 2000, `ChatAnalystPanel.ts MAX_HISTORY_MESSAGE_CHARS should be >= 2000, got ${panelCap?.[1]}`);
+  });
+});
+
+// #11952: forecast and prediction-market lines are global; a question about a
+// country far from the top story got the Gulf story anyway (5 of 9 first
+// answers on 2026-12-06). Fixture rows mirror the live payloads that day.
+describe('Issue #11952 — global forecasts and markets follow the question\'s places', () => {
+  const forecastsFixture = () => ({
+    predictions: [
+      { domain: 'conflict', region: 'Syria', title: 'Active armed conflict: Syria', probability: 0.856 },
+      { domain: 'market', region: 'Middle East', title: 'Oil price impact from Strait of Hormuz disruption', probability: 0.6 },
+      { domain: 'military', region: 'Israel/Gaza', title: 'Military posture escalation: Israel/Gaza', probability: 0.41 },
+      { domain: 'supply_chain', region: 'Strait of Hormuz', title: 'Supply chain disruption: Strait of Hormuz', probability: 0.525 },
+      { domain: 'political', region: 'Pakistan', title: 'Political instability: Pakistan', probability: 0.343 },
+      { domain: 'conflict', region: 'Israel', title: 'Active armed conflict: Israel', probability: 0.856 },
+      { domain: 'military', region: 'Middle East', title: 'Military posture escalation: Middle East', probability: 0.41 },
+      { domain: 'market', region: 'Global', title: 'Freight rates rise on Red Sea diversions', probability: 0.5 },
+      { domain: 'political', region: 'Venezuela', title: 'Political instability: Venezuela', probability: 0.3 },
+      { domain: 'conflict', region: 'South China Sea', title: 'Maritime confrontation: South China Sea', probability: 0.35 },
+    ],
+  });
+  const marketsFixture = () => ({
+    geopolitical: [
+      { title: 'Israel x Iran ceasefire continues through December 31?', yesPrice: 78.5, volume: 66_639_343, tags: ['iran', 'israel', 'israel-x-iran'], regions: ['mena'] },
+      { title: 'US x Iran Effective Ceasefire by December 31?', yesPrice: 77.3, volume: 5_141_136, tags: ['iran', 'trump-iran'], regions: ['america', 'mena'] },
+      { title: 'Strait of Hormuz reopened to tankers by December 31?', yesPrice: 40, volume: 4_000_000, tags: ['geopolitics', 'oil'], regions: [] },
+      { title: 'Will the US strike 8 countries in 2026?', yesPrice: 85.2, volume: 1_736_444, tags: ['strike', 'world'], regions: ['america'] },
+      { title: 'Israeli airspace closed by December 31, 2026?', yesPrice: 13.5, volume: 1_397_244, tags: ['iran', 'israel'], regions: [] },
+      { title: 'Maduro out as President of Venezuela by December 31?', yesPrice: 9, volume: 100_000, tags: ['venezuela', 'maduro'], regions: ['latam'] },
+    ],
+    finance: [
+      // Only a tag names the country; the seeder's title-derived regions are empty.
+      { title: 'BoJ raises rates in December?', yesPrice: 55, volume: 90_000, tags: ['boj', 'japan'], regions: [] },
+      { title: 'Will Nvidia market capitalization be less than $4.00T at the end of 2026?', yesPrice: 86.7, volume: 634_932, tags: ['nvidia', 'stocks'], regions: [] },
+      // Higher volume than the Venezuela and BoJ rows, which rank past the top-8 cut.
+      ...['Fed cuts in December?', 'S&P 500 above 7000 by year end?', 'Gold above $5000 by year end?', 'Bitcoin above $150k by year end?']
+        .map((title, i) => ({ title, yesPrice: 50, volume: 3_000_000 - i, tags: ['finance'], regions: [] })),
+    ],
+    tech: [],
+  });
+  const HORMUZ = /Hormuz|Middle East|Israel|Iran|Syria/;
+
+  it('a question that names no place renders exactly as before', () => {
+    const unscoped = resolveQuestionScope('What is moving markets today?');
+    assert.equal(buildForecasts(forecastsFixture(), unscoped), buildForecasts(forecastsFixture()));
+    assert.equal(buildPredictionMarkets(marketsFixture(), unscoped), buildPredictionMarkets(marketsFixture()));
+  });
+
+  for (const [question, kept] of [
+    ["What is Venezuela's energy mix?", /Political instability: Venezuela/],
+    ['How exposed is Japan to the market selloff?', /South China Sea/],
+    ['What is the outlook for the Philippines?', /South China Sea/],
+  ] as const) {
+    it(`a question about a far country drops the Gulf lines: ${question}`, () => {
+      const scope = resolveQuestionScope(question);
+      const forecasts = buildForecasts(forecastsFixture(), scope);
+      const markets = buildPredictionMarkets(marketsFixture(), scope);
+      assert.doesNotMatch(forecasts, HORMUZ, `forecasts:\n${forecasts}`);
+      assert.doesNotMatch(markets, HORMUZ, `markets:\n${markets}`);
+      assert.match(forecasts, kept, `the asked place's forecast stays:\n${forecasts}`);
+    });
+  }
+
+  it('keeps the lines that concern the asked country, including ones past the old top-8 cut', () => {
+    const scope = resolveQuestionScope("What is Venezuela's energy mix?");
+    assert.match(buildForecasts(forecastsFixture(), scope), /Political instability: Venezuela/);
+    assert.match(buildPredictionMarkets(marketsFixture(), scope), /Maduro out as President of Venezuela/);
+    const japan = resolveQuestionScope('How exposed is Japan to the market selloff?');
+    assert.match(buildForecasts(forecastsFixture(), japan), /South China Sea/, 'same macro region (East Asia) counts');
+    assert.match(buildPredictionMarkets(marketsFixture(), japan), /BoJ raises rates/);
+  });
+
+  it('a Gulf country or the Middle East keeps the Hormuz forecasts', () => {
+    for (const question of ['What is the risk to Iran this week?', 'Brief me on Saudi Arabia', 'What is happening in the Middle East?']) {
+      const forecasts = buildForecasts(forecastsFixture(), resolveQuestionScope(question));
+      assert.match(forecasts, /Supply chain disruption: Strait of Hormuz/, `${question}\n${forecasts}`);
+      assert.match(forecasts, /Oil price impact from Strait of Hormuz disruption/, `${question}\n${forecasts}`);
+    }
+    // The seeder's "Israel/Gaza" theater is MENA, so an Iran question keeps it and a Japan one does not.
+    assert.match(buildForecasts(forecastsFixture(), resolveQuestionScope('What is the risk to Iran this week?')), /Military posture escalation: Israel\/Gaza/);
+    assert.doesNotMatch(buildForecasts(forecastsFixture(), resolveQuestionScope('What are the political risks in Japan?')), /Israel\/Gaza/);
+    const iranMarkets = buildPredictionMarkets(marketsFixture(), resolveQuestionScope('What is the risk to Iran this week?'));
+    assert.match(iranMarkets, /Israel x Iran ceasefire/);
+    // Names neither Saudi Arabia nor a Gulf phrase; its seeder region tag is mena.
+    const saudiMarkets = buildPredictionMarkets(marketsFixture(), resolveQuestionScope('Brief me on Saudi Arabia'));
+    assert.match(saudiMarkets, /Israel x Iran ceasefire/, saudiMarkets);
+  });
+
+  it('a far-country question that asks about Hormuz keeps the Hormuz lines', () => {
+    const scope = resolveQuestionScope('How would a Hormuz closure affect Japan?');
+    assert.match(buildForecasts(forecastsFixture(), scope), /Supply chain disruption: Strait of Hormuz/);
+    assert.match(buildPredictionMarkets(marketsFixture(), scope), /Strait of Hormuz reopened/);
+  });
+
+  it('topic rows keep their slots when eight in-scope rows would fill the block', () => {
+    const japanRows = Array.from({ length: 9 }, (_, i) => ({
+      title: `Will Japan's Nikkei close above ${40_000 + i * 1000} in December?`, yesPrice: 40, volume: 100_000 - i, tags: ['japan'], regions: ['asia'],
+    }));
+    const markets = buildPredictionMarkets({
+      geopolitical: [{ title: 'Strait of Hormuz reopened to tankers by December 31?', yesPrice: 40, volume: 4_000_000, tags: ['oil'], regions: [] }],
+      finance: japanRows,
+      tech: [],
+    }, resolveQuestionScope('How would a Hormuz closure affect Japan?'));
+    assert.match(markets, /Strait of Hormuz reopened/, markets);
+    assert.equal(markets.split('\n').length - 1, 8, 'the block stays at eight rows');
+  });
+
+  it('the forecast domain label does not readmit a line through a topic word', () => {
+    // "market" is the Hormuz oil forecast's domain, not part of its title.
+    const forecasts = buildForecasts(forecastsFixture(), resolveQuestionScope('Japan market outlook'));
+    assert.doesNotMatch(forecasts, /Oil price impact/, forecasts);
+  });
+
+  it('a follow-up naming no place keeps the prior turn\'s places', () => {
+    // api/chat-analyst.ts passes `${query} ${prevUserTurn}` and the current turn.
+    const scope = resolveQuestionScope("And its electricity prices? What is Venezuela's energy mix?", 'And its electricity prices?');
+    const forecasts = buildForecasts(forecastsFixture(), scope);
+    assert.doesNotMatch(forecasts, HORMUZ);
+    assert.match(forecasts, /Political instability: Venezuela/);
+  });
+});
+
+describe('Issue #11952 — assembleAnalystContext scopes forecasts and markets to the question', { concurrency: 1 }, () => {
+  it('a Venezuela question gets no Gulf forecast or market, and an emptied block drops its source label', async () => {
+    const harness = withStubbedRedis({
+      'forecast:predictions:v2': { predictions: [
+        { domain: 'supply_chain', region: 'Strait of Hormuz', title: 'Supply chain disruption: Strait of Hormuz', probability: 0.525 },
+      ] },
+      'prediction:markets-bootstrap:v1': { geopolitical: [
+        { title: 'Israel x Iran ceasefire continues through December 31?', yesPrice: 78.5, volume: 66_639_343, tags: ['iran'] },
+      ], finance: [], tech: [] },
+    });
+    try {
+      const question = "What is Venezuela's energy mix?";
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question);
+      assert.equal(ctx.forecasts, '');
+      assert.equal(ctx.predictionMarkets, '');
+      assert.ok(!ctx.activeSources.includes('Forecasts'), ctx.activeSources.join(','));
+      assert.ok(!ctx.activeSources.includes('Prediction'), ctx.activeSources.join(','));
+      assert.doesNotMatch(buildAnalystUserTurn(ctx, 'all', question), /Hormuz|Iran/);
+
+      const unscoped = await assembleAnalystContext(undefined, 'all', 'What is moving markets today?', 'What is moving markets today?');
+      assert.match(unscoped.forecasts, /Strait of Hormuz/);
+      assert.match(unscoped.predictionMarkets, /Israel x Iran/);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
+describe('Issue #11952 — the 2026-12-06 production snapshot', () => {
+  // The frozen context scripts/eval-analyst-geo-scope.mts sends to the model.
+  const snapshot = JSON.parse(readFileSync(new URL('./fixtures/analyst-geo-scope-snapshot.json', import.meta.url), 'utf-8')) as {
+    forecasts: unknown;
+    predictionMarkets: unknown;
+  };
+
+  it('the unscoped blocks carried the Gulf story', () => {
+    assert.match(buildForecasts(snapshot.forecasts), /Hormuz/);
+    assert.match(buildPredictionMarkets(snapshot.predictionMarkets), /Iran/);
+  });
+
+  for (const question of ["What is Venezuela's energy mix?", 'What are the main risks for the Philippines?', 'What are the political risks in Japan?']) {
+    it(`no Gulf forecast or market reaches a far-country question: ${question}`, () => {
+      const scope = resolveQuestionScope(question, question);
+      assert.doesNotMatch(buildForecasts(snapshot.forecasts, scope), /Hormuz|Middle East|Israel|Iran|Syria/);
+      assert.doesNotMatch(buildPredictionMarkets(snapshot.predictionMarkets, scope), /Hormuz|Israel|Iran/);
+    });
+  }
+});
+
+describe('analystBriefFormat — server-side brief format (#11954)', () => {
+  const cases: Array<[string, string, 'geo' | 'market']> = [
+    // An explicit focus decides, whatever the question says.
+    ['geo', 'How will this hit oil prices?', 'geo'],
+    ['military', 'What does the conflict mean for defense stocks?', 'geo'],
+    ['market', 'What is happening in Taiwan?', 'market'],
+    ['economic', 'Which European economies are most exposed to a gas supply shock?', 'market'],
+    // All focus: the question decides, geopolitical unless it asks about markets.
+    ['all', 'What is the latest between China and the Philippines in the South China Sea?', 'geo'],
+    ['all', 'What is the overall risk picture right now?', 'geo'],
+    ['all', 'Summarise the latest headlines.', 'geo'],
+    ['all', 'Where are Brent and gold heading this week?', 'market'],
+    ['all', 'Would a wider Red Sea escalation push oil prices higher?', 'market'],
+    ['all', 'How exposed is the S&P 500 to a Taiwan blockade?', 'market'],
+    ['all', 'What do the new US tariffs on China mean for inflation?', 'market'],
+    ['all', 'Is bitcoin a hedge here?', 'market'],
+    ['all', 'Where are 10-year Treasury yields going?', 'market'],
+    ['all', 'How is the S&P500 doing today?', 'market'],
+    ['all', 'What does Federal Reserve monetary policy mean for the US economy?', 'market'],
+    // Sense traps: the word is there, the market sense is not.
+    ['all', 'Is the Federal government in Nigeria losing control of the north?', 'geo'],
+    ['all', 'Will Kyiv yield to pressure for a ceasefire?', 'geo'],
+    ['all', 'Which countries share a border with Sudan?', 'geo'],
+    ['all', 'Assess the risk of escalation on the Gold Coast of West Africa.', 'geo'],
+    ['all', 'How is the European Union responding?', 'geo'],
+    ['all', 'What are the casualty rates in Gaza?', 'geo'],
+    ['all', 'Is Russia stockpiling missiles for a winter campaign?', 'geo'],
+    ['all', 'Assess North Korea nuclear weapon yields.', 'geo'],
+    // No focus sent, or a key that is not a focus: same as All.
+    ['', 'What is happening in Sudan?', 'geo'],
+    ['constructor', 'What is happening in Sudan?', 'geo'],
+  ];
+  for (const [focus, query, expected] of cases) {
+    it(`${focus || '(none)'}: "${query}" -> ${expected}`, () => {
+      assert.equal(analystBriefFormat(focus || undefined, query), expected);
+    });
+  }
+
+  it('stays linear on a long question', () => {
+    const query = 'the price of '.repeat(20_000);
+    const t0 = performance.now();
+    analystBriefFormat('all', query);
+    assert.ok(performance.now() - t0 < 200);
   });
 });

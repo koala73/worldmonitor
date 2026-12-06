@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it } from 'vitest';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
 import { ANALYST_PURIFY_CONFIG, buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
@@ -81,8 +83,6 @@ describe('linkCitationMarkers', () => {
   });
 
   it('the sanitizer config admits no anchor or other navigating element', () => {
-    // Pinned as config: happy-dom's NodeIterator breaks DOMPurify's walk, so
-    // its output under this runner proves nothing (see deduction-purify-config).
     const tags = new Set(ANALYST_PURIFY_CONFIG.ALLOWED_TAGS);
     for (const tag of ['a', 'img', 'iframe', 'form', 'svg', 'use', 'base', 'link', 'script', 'style']) {
       expect(tags.has(tag), tag).toBe(false);
@@ -101,25 +101,21 @@ describe('linkCitationMarkers', () => {
   it('a reference definition or link target after a marker cannot swallow the citation', () => {
     // Markdown would turn [1] into a link to the model's own URL, which the
     // sanitizer then unwraps to a bare "1". The marker must stay a marker.
-    // Only the marker anchors are checked: a bare URL still autolinks, and
-    // removing that <a> is the sanitizer's job, which happy-dom cannot run
-    // (see the config pin above).
-    const markerHrefs = (el: Element) => Array.from(el.querySelectorAll('sup.chat-cite > a')).map((a) => a.getAttribute('href'));
     const LIST = ['https://www.reuters.com/world/asia/chips-1', 'http://www.bloomberg.com/news/chips-2'];
 
     const refs = render('Rose.[1] Fell.[2]\n\n[1]: https://evil.example/a\n[2]: https://evil.example/b');
     expect(refs.cited).toEqual([1, 2]);
-    expect(markerHrefs(refs.el)).toEqual(LIST);
+    expect(hrefs(refs.el)).toEqual(LIST);
     expect(refs.el.innerHTML).not.toContain('evil.example');
 
     const inline = render('Rose.[1](Reuters) and [2](https://evil.example/c).');
     expect(inline.cited).toEqual([1, 2]);
-    expect(markerHrefs(inline.el)).toEqual(LIST);
+    expect(hrefs(inline.el)).toEqual(LIST);
     expect(inline.el.textContent).toContain('(Reuters)');
 
     const full = render('Both.[1][2]\n\n[2]: https://evil.example/d');
     expect(full.cited).toEqual([1, 2]);
-    expect(markerHrefs(full.el)).toEqual(LIST);
+    expect(hrefs(full.el)).toEqual(LIST);
     expect(full.el.innerHTML).not.toContain('evil.example');
 
     // After "!", Markdown would read an image instead.
@@ -135,7 +131,7 @@ describe('linkCitationMarkers', () => {
     const el = document.createElement('div');
     setTrustedHtml(el, renderAnalystMarkdown('Rose.[12]\n\n[12]: https://evil.example/f'));
     expect(linkCitationMarkers(el, twelve)).toEqual([12]);
-    expect(markerHrefs(el)).toEqual(['https://www.reuters.com/world/12']);
+    expect(hrefs(el)).toEqual(['https://www.reuters.com/world/12']);
   });
 
   it('with no citations (no articles matched), drops markers and renders no links', () => {
@@ -179,12 +175,9 @@ describe('history stripping and export agree with the panel', () => {
     'A.[[1]2] B.[1 [2]]',
     'Fact.[1]\n\n[1]: https://example.com/a',
     'Rose.[1](Reuters) and fact.[2]',
+    '[~~1~~] and [<u>2</u>]',
   ];
 
-  // Brackets around emphasis or inline HTML ('[~~1~~]', '[<u>2</u>]') become
-  // a marker only once the sanitizer unwraps the tag, which happy-dom cannot
-  // run. Their stripping is pinned in tests/analyst-citations.test.mts, and
-  // the panel side was checked in Chromium.
   it.each(FIXTURES)('stripping removes every marker the panel links: %s', (answer) => {
     expect(render(answer).cited.length).toBeGreaterThan(0);
     expect(render(stripCitationMarkers(answer)).cited).toEqual([]);

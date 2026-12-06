@@ -273,6 +273,7 @@
     "fengari": "^0.1.5",
     "happy-dom": "^21.0.4",
     "js-yaml": "^4.3.2",
+    "jsdom": "^29.1.1",
     "markdownlint-cli2": "^0.21.0",
     "opencc-js": "^1.4.1",
     "pdfjs-dist": "6.2.108",

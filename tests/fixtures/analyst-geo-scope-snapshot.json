@@ -1,0 +1,3137 @@
+{
+ "capturedAt": "2026-12-06",
+ "rendered": {
+  "worldBrief": "Zelensky warned that Russia is preparing new attacks to cripple Ukraine's energy systems and cause blackouts [1][3]. The Israeli military killed the chief of Hamas' armed wing in a Gaza strike [2][7].\nTop Events:\n- Zelensky: Russia preparing new attacks to cripple Ukraine’s logistics, energy systems and cause blackout\n- Hamas military chief killed in overnight Gaza strike\n- Zelenskyy: Russia is preparing new strikes to plunge Ukraine into blackout\n- US Secretary of Defense delays delivery of Patriot missiles to Ukraine, even though allies paid for them - Наша Ніва\n- Israel's Eisenkot faces deadline in bid to end Netanyahu era - Reuters\n- Putin could turn to diplomacy if Russia's winter offensive fails, CIA director says\n- Israeli military kills chief of Hamas' armed wing in Gaza strike - Reuters\n- Aoun says no leniency over Hezbollah protests after clashes injure security personnel - L'Orient Today",
+  "riskScores": "",
+  "marketImplications": "AI Market Signals:\n- USO LONG: Hormuz mine strike threatens oil transit chokepoint\n- GLD LONG: Gold holds near record as geopolitical risk surges\n- XLE LONG: Energy sector resilient despite oil dip\n- XLU HEDGE: Ukraine blackout threat boosts utility hedge case",
+  "macroSignals": "Macro Signals:\nRegime: CASH"
+ },
+ "forecasts": {
+  "predictions": [
+   {
+    "domain": "conflict",
+    "region": "Syria",
+    "title": "Active armed conflict: Syria",
+    "probability": 0.856
+   },
+   {
+    "domain": "market",
+    "region": "Middle East",
+    "title": "Oil price impact from Strait of Hormuz disruption",
+    "probability": 0.6
+   },
+   {
+    "domain": "military",
+    "region": "Israel/Gaza",
+    "title": "Military posture escalation: Israel/Gaza",
+    "probability": 0.41
+   },
+   {
+    "domain": "supply_chain",
+    "region": "Strait of Hormuz",
+    "title": "Supply chain disruption: Strait of Hormuz",
+    "probability": 0.525
+   },
+   {
+    "domain": "political",
+    "region": "Pakistan",
+    "title": "Political instability: Pakistan",
+    "probability": 0.343
+   },
+   {
+    "domain": "conflict",
+    "region": "Israel",
+    "title": "Active armed conflict: Israel",
+    "probability": 0.856
+   },
+   {
+    "domain": "military",
+    "region": "Middle East",
+    "title": "Military posture escalation: Middle East",
+    "probability": 0.41
+   }
+  ]
+ },
+ "predictionMarkets": {
+  "geopolitical": [
+   {
+    "title": "Will Benjamin Netanyahu be the next leader out before 2027?",
+    "yesPrice": 89,
+    "volume": 4613687.741808,
+    "tags": [
+     "starmer",
+     "politics",
+     "geopolitics",
+     "uk-labour-leadership"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Pete Hegseth out as Secretary of Defense by December 31?",
+    "yesPrice": 11.5,
+    "volume": 3753596.033651,
+    "tags": [
+     "trump-cabinet",
+     "geopolitics",
+     "politics",
+     "trump",
+     "iran",
+     "hegseth",
+     "post-election",
+     "cabinet-shakeup",
+     "pete-hegseth"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Teddy Riner be on the ballot for the 2027 French presidential election?",
+    "yesPrice": 12.2,
+    "volume": 1002621.5392899999,
+    "tags": [
+     "politics",
+     "global-elections",
+     "elections",
+     "france",
+     "french-elections",
+     "french-election",
+     "international-election-props"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Israeli airspace closed by December 31, 2026?",
+    "yesPrice": 13.5,
+    "volume": 1398164.493646,
+    "tags": [
+     "iran",
+     "israel",
+     "politics",
+     "geopolitics",
+     "israel-x-iran",
+     "diplomacy-ceasefire"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Ukraine peace referendum scheduled by June 30, 2027?",
+    "yesPrice": 11,
+    "volume": 595334.15853,
+    "tags": [
+     "ukraine",
+     "geopolitics",
+     "trump",
+     "zelensky",
+     "putin",
+     "politics",
+     "russia",
+     "ukraine-peace-deal"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the US strike 8 countries in 2026?",
+    "yesPrice": 85.2,
+    "volume": 1736444.703641,
+    "tags": [
+     "strike",
+     "foreign-policy",
+     "world",
+     "geopolitics"
+    ],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Will Xi Jinping be the next General Secretary of the Chinese Communist Party?",
+    "yesPrice": 88.2,
+    "volume": 625841.5846920001,
+    "tags": [
+     "xi",
+     "china",
+     "world",
+     "purges",
+     "politics",
+     "geopolitics"
+    ],
+    "regions": [
+     "asia"
+    ]
+   },
+   {
+    "title": "Houthis capture Taiz city by December 31?",
+    "yesPrice": 11,
+    "volume": 393753.115956,
+    "tags": [
+     "iran",
+     "yemen",
+     "houthis",
+     "politics",
+     "geopolitics",
+     "middle-east",
+     "saudi-arabia"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the Houthis enter Saudi Arabia by December 31?",
+    "yesPrice": 13.5,
+    "volume": 818993.382884,
+    "tags": [
+     "iran",
+     "yemen",
+     "military",
+     "geopolitics",
+     "middle-east",
+     "saudi-arabia",
+     "yemeni-houthis"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Israel x Iran ceasefire continues through December 31?",
+    "yesPrice": 78.5,
+    "volume": 66641742.183997005,
+    "tags": [
+     "iran",
+     "israel",
+     "geopolitics",
+     "israel-x-iran",
+     "israel-election",
+     "diplomacy-ceasefire"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Will Alexandria Ocasio-Cortez be the 2028 Democratic Vice-Presidential nominee?",
+    "yesPrice": 10,
+    "volume": 217789.806113,
+    "tags": [
+     "politics",
+     "president",
+     "us-presidential-election",
+     "elections",
+     "united-states",
+     "primaries",
+     "vp",
+     "veep",
+     "main-election",
+     "2028-election"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Houthi x Saudi Arabia effective ceasefire by December 31?",
+    "yesPrice": 10,
+    "volume": 135399.697341,
+    "tags": [
+     "yemen",
+     "houthis",
+     "ceasefire",
+     "peace-deal",
+     "geopolitics",
+     "middle-east",
+     "saudi-arabia"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Will Moonshot AI be added to the Chinese Military Companies list by June 30, 2027?",
+    "yesPrice": 12.5,
+    "volume": 285687.286722,
+    "tags": [
+     "ai",
+     "us",
+     "usa",
+     "tech",
+     "china",
+     "big-tech",
+     "military",
+     "geopolitics",
+     "ai-regulation",
+     "united-states"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Iran target Saudi Arabia by December 31, 2026?",
+    "yesPrice": 10.5,
+    "volume": 141091.445511,
+    "tags": [
+     "iran",
+     "military",
+     "geopolitics",
+     "middle-east",
+     "saudi-arabia",
+     "military-action",
+     "military-strikes",
+     "yemen"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Will no next Israeli Minister of Justice be appointed by February 28, 2027?",
+    "yesPrice": 11.5,
+    "volume": 168329.024056,
+    "tags": [
+     "world",
+     "israel",
+     "politics",
+     "elections",
+     "geopolitics",
+     "middle-east",
+     "israel-election",
+     "global-elections"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the Iranian regime fall by June 30, 2027?",
+    "yesPrice": 12.5,
+    "volume": 215535.54962399998,
+    "tags": [
+     "iran",
+     "trump",
+     "world",
+     "israel",
+     "khamenei",
+     "politics",
+     "geopolitics",
+     "iranian-leadership-regime",
+     "middle-east",
+     "reza-pahlavi"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Joy O'Donnell win the 2026 Brantford—Brant South by-election?",
+    "yesPrice": 89.5,
+    "volume": 109663.305478,
+    "tags": [
+     "canada",
+     "politics",
+     "elections",
+     "by-election",
+     "main-election",
+     "global-elections"
+    ],
+    "regions": []
+   },
+   {
+    "title": "US x Iran Effective Ceasefire by December 31?",
+    "yesPrice": 77.3,
+    "volume": 5141136.8645210005,
+    "tags": [
+     "iran",
+     "politics",
+     "ceasefire",
+     "peace-deal",
+     "geopolitics",
+     "trump-iran",
+     "diplomacy-ceasefire"
+    ],
+    "regions": [
+     "america",
+     "mena"
+    ]
+   },
+   {
+    "title": "Reserve Bank of New Zealand increases interest rates by 25 bps at the December 2026 meeting?",
+    "yesPrice": 89.5,
+    "volume": 78466.729642,
+    "tags": [
+     "rbnz",
+     "world",
+     "economy",
+     "politics",
+     "new-zealand",
+     "Global-Rates",
+     "economic-policy",
+     "recurring"
+    ],
+    "regions": [
+     "oceania"
+    ]
+   },
+   {
+    "title": "Israel military action against Syria by December 31, 2026?",
+    "yesPrice": 86.5,
+    "volume": 206359.973382,
+    "tags": [
+     "syria",
+     "israel",
+     "military",
+     "geopolitics",
+     "middle-east",
+     "diplomacy-ceasefire",
+     "military-action",
+     "military-strikes"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Will Benjamin Netanyahu receive the second mandate to form a government after the 2026 Israeli election?",
+    "yesPrice": 11.8,
+    "volume": 113086.285349,
+    "tags": [
+     "world",
+     "israel",
+     "politics",
+     "elections",
+     "geopolitics",
+     "middle-east",
+     "main-election",
+     "israel-election",
+     "global-elections"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Iran target Qatar by December 31, 2026?",
+    "yesPrice": 13,
+    "volume": 154741.710284,
+    "tags": [
+     "iran",
+     "qatar",
+     "military",
+     "geopolitics",
+     "middle-east",
+     "military-action",
+     "military-strikes"
+    ],
+    "regions": [
+     "mena"
+    ]
+   },
+   {
+    "title": "Will Putin and Zelenskyy not meet by December 31, 2027?",
+    "yesPrice": 84.5,
+    "volume": 306239.087466,
+    "tags": [
+     "world",
+     "putin",
+     "russia",
+     "ukraine",
+     "politics",
+     "zelenskyy",
+     "geopolitics"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Jon Ossoff 2028 presidential odds leader on December 31?",
+    "yesPrice": 89.5,
+    "volume": 53547.797067,
+    "tags": [
+     "politics",
+     "elections",
+     "derivatives",
+     "us-presidential-election",
+     "2028-election",
+     "united-states"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Bola Tinubu win the 2027 Nigerian Presidential Election?",
+    "yesPrice": 85,
+    "volume": 199277.98764799998,
+    "tags": [
+     "africa",
+     "nigeria",
+     "politics",
+     "elections",
+     "global-elections",
+     "nigerian-election",
+     "main-election",
+     "world-elections"
+    ],
+    "regions": []
+   }
+  ],
+  "finance": [
+   {
+    "title": "Will Pete Hegseth leave the Trump administration before 2027?",
+    "yesPrice": 11,
+    "volume": 3203318.4957,
+    "tags": [
+     "politics",
+     "trump",
+     "cabinet-shakeup"
+    ],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Will the 5-year Treasury yield dip below 4.35% before 2027?",
+    "yesPrice": 11,
+    "volume": 544863.000368,
+    "tags": [
+     "economy",
+     "finance",
+     "fed-rates",
+     "treasuries"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Nvidia’s market capitalization be less than $4.00T at the end of 2026?",
+    "yesPrice": 86.7,
+    "volume": 634932.60474,
+    "tags": [
+     "nvda",
+     "nvidia",
+     "stocks",
+     "finance",
+     "big-tech",
+     "business",
+     "equities",
+     "market-cap",
+     "market-capitalization",
+     "recurring",
+     "ai-bubble",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the Swiss National Bank increase the SNB policy rate by 25 bps at the December meeting?",
+    "yesPrice": 10.2,
+    "volume": 180277.677081,
+    "tags": [
+     "snb",
+     "economy",
+     "recurring",
+     "switzerland",
+     "Global-Rates",
+     "economic-policy"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the 30-year Treasury yield dip below 5.15% before 2027?",
+    "yesPrice": 14,
+    "volume": 327022.04666999995,
+    "tags": [
+     "economy",
+     "finance",
+     "fed-rates",
+     "treasuries"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Elon Musk visit Mars in his lifetime?: Mars",
+    "yesPrice": 12,
+    "volume": 128487.74,
+    "tags": [],
+    "regions": []
+   },
+   {
+    "title": "When will Kyle Whittingham leave Michigan?: Before Jan 1, 2027",
+    "yesPrice": 89,
+    "volume": 58293.21,
+    "tags": [],
+    "regions": []
+   },
+   {
+    "title": "Will Eurozone annual GDP growth in 2026 be between 1.0% and 2.0%?",
+    "yesPrice": 86.5,
+    "volume": 123467.752294,
+    "tags": [
+     "macro-indicators",
+     "gdp",
+     "economy",
+     "europe",
+     "euro-area",
+     "recurring"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will EU emergency diesel stocks be at least 37M tonnes at end of December 2026?",
+    "yesPrice": 11.8,
+    "volume": 68977.178992,
+    "tags": [
+     "oil",
+     "iran",
+     "europe",
+     "france",
+     "diesel",
+     "economy",
+     "germany",
+     "petroleum",
+     "european-union"
+    ],
+    "regions": [
+     "eu"
+    ]
+   },
+   {
+    "title": "EU loses a member before 2030?: By 2030",
+    "yesPrice": 10,
+    "volume": 35782.03,
+    "tags": [],
+    "regions": [
+     "eu"
+    ]
+   },
+   {
+    "title": "China overtakes USA’s economy by 2030?: By 2030",
+    "yesPrice": 15,
+    "volume": 136298.99,
+    "tags": [],
+    "regions": [
+     "asia"
+    ]
+   },
+   {
+    "title": "Will world GDP growth be 3.1% in 2026?",
+    "yesPrice": 14.5,
+    "volume": 109457.29112899999,
+    "tags": [
+     "economy",
+     "gdp",
+     "macro-indicators",
+     "global-gdp",
+     "imf"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the median home value in Miami be between $809,000 and $830,000 on December 31?",
+    "yesPrice": 13,
+    "volume": 61441.090537000004,
+    "tags": [
+     "parcl",
+     "economy",
+     "housing",
+     "recurring",
+     "real-estate"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Alice Huang be federally charged by March 31, 2027?",
+    "yesPrice": 14.5,
+    "volume": 93618.629311,
+    "tags": [
+     "china",
+     "courts",
+     "nvidia",
+     "politics",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the median home value in San Francisco Metro be less than $1,062,000 on December 31?",
+    "yesPrice": 86.9,
+    "volume": 58064.691395,
+    "tags": [
+     "parcl",
+     "economy",
+     "housing",
+     "recurring",
+     "real-estate"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Bank of England increases interest rates by 25 bps after December 2026 meeting?",
+    "yesPrice": 81.5,
+    "volume": 256818.56596799995,
+    "tags": [
+     "boe",
+     "economy",
+     "england",
+     "recurring",
+     "Global-Rates",
+     "interest-rates",
+     "bank-of-england",
+     "macro-indicators"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Starship launches humans to Mars before 2030?: Before 2030",
+    "yesPrice": 14,
+    "volume": 55954.52,
+    "tags": [],
+    "regions": []
+   },
+   {
+    "title": "Will three people dissent the January Fed decision?",
+    "yesPrice": 12.6,
+    "volume": 34566.176732,
+    "tags": [
+     "fed",
+     "jpow",
+     "fed-rates",
+     "Global-Rates",
+     "united-states",
+     "federal-reserve",
+     "recurring",
+     "kevin-warsh"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Who will be the next President of the Federal Reserve Bank of Atlanta?: Marc Sumerlin",
+    "yesPrice": 12,
+    "volume": 23183.71,
+    "tags": [],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Will the median home value in Austin Metro be less than $397,000 on December 31?",
+    "yesPrice": 85,
+    "volume": 55681.507034,
+    "tags": [
+     "parcl",
+     "economy",
+     "housing",
+     "recurring",
+     "real-estate"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the Bank of Brazil make no change to the target for the Selic rate at the January meeting?",
+    "yesPrice": 85.5,
+    "volume": 45816.006547000005,
+    "tags": [
+     "brazil",
+     "economy",
+     "recurring",
+     "Global-Rates",
+     "macro-indicators"
+    ],
+    "regions": [
+     "america",
+     "latam"
+    ]
+   },
+   {
+    "title": "US real GDP growth in 2032?: 2.1% to 2.5%",
+    "yesPrice": 11,
+    "volume": 12507.1,
+    "tags": [],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Will the IEA ask France to release oil stocks by December 31?",
+    "yesPrice": 10.4,
+    "volume": 9978.57668,
+    "tags": [
+     "oil",
+     "iran",
+     "europe",
+     "france",
+     "diesel",
+     "politics",
+     "economics",
+     "gas-price"
+    ],
+    "regions": [
+     "eu"
+    ]
+   },
+   {
+    "title": "Will US GDP growth in Q4 2026 be between 3.0% and 3.5%?",
+    "yesPrice": 16,
+    "volume": 59395.609112,
+    "tags": [
+     "gdp",
+     "economy",
+     "recurring",
+     "economic-policy",
+     "macro-indicators",
+     "rewards-20-4pt5-50"
+    ],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Who will be Israeli defense minister after the election?: Avigdor Lieberman",
+    "yesPrice": 90,
+    "volume": 8188.04,
+    "tags": [],
+    "regions": []
+   }
+  ],
+  "tech": [
+   {
+    "title": "Will MegaETH perform an airdrop by December 31, 2026?",
+    "yesPrice": 10,
+    "volume": 2650507.775602997,
+    "tags": [
+     "airdrops",
+     "crypto",
+     "megaeth",
+     "pre-market"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Jensen Huang announced resignation or removal again by December 31, 2026?",
+    "yesPrice": 12.5,
+    "volume": 4089108.465661,
+    "tags": [
+     "ceo",
+     "tech",
+     "nvidia",
+     "resign",
+     "finance",
+     "big-tech",
+     "business",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Google have the best AI model at the end of December 2026?",
+    "yesPrice": 83.5,
+    "volume": 5718567.60843,
+    "tags": [
+     "tech",
+     "ai",
+     "grok",
+     "openai",
+     "anthropic",
+     "ai-rankings",
+     "recurring",
+     "opus",
+     "gpt-releases"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Ethereum dip to $1,000 by December 31, 2026?",
+    "yesPrice": 19.3,
+    "volume": 23259201.47927,
+    "tags": [
+     "ethereum",
+     "hit-price",
+     "crypto-prices",
+     "yearly",
+     "crypto",
+     "earn-4"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the US federal government take a stake in NVIDIA Corporation?",
+    "yesPrice": 10.2,
+    "volume": 479146.20965699997,
+    "tags": [
+     "politics",
+     "tech",
+     "economy",
+     "trump",
+     "big-tech"
+    ],
+    "regions": [
+     "america"
+    ]
+   },
+   {
+    "title": "Will there be at least 10000 measles cases in the U.S. in 2026?",
+    "yesPrice": 20.3,
+    "volume": 8565687.804444997,
+    "tags": [
+     "rewards-20-4pt5-50",
+     "climate-science",
+     "weather",
+     "pandemics",
+     "science",
+     "recurring",
+     "measles"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Solana dip to $40 by December 31, 2026?",
+    "yesPrice": 17.5,
+    "volume": 3274817.482174,
+    "tags": [
+     "yearly",
+     "solana",
+     "hit-price",
+     "crypto",
+     "crypto-prices",
+     "earn-4"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will 4 Jensen Huang affairs be reported by December 31?",
+    "yesPrice": 86,
+    "volume": 1023038.914328,
+    "tags": [
+     "ai",
+     "tech",
+     "nvidia",
+     "pop-culture",
+     "finance",
+     "celebrities",
+     "jensen-huang",
+     "nvidia-earnings"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will an open-source model be ranked #1 on Arena by June 30, 2027?",
+    "yesPrice": 11.5,
+    "volume": 366674.876833,
+    "tags": [
+     "ai",
+     "tech",
+     "ai-rankings"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Jensen Huang's resignation or removal be announced and Nvidia's market cap be above $4T at the end of 2026?",
+    "yesPrice": 12.5,
+    "volume": 408551.928399,
+    "tags": [
+     "ceo",
+     "tech",
+     "nvidia",
+     "resign",
+     "finance",
+     "big-tech",
+     "business",
+     "midterm-conditionals",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the average Ornn H100 rental price in December 2026 be above $3.10?",
+    "yesPrice": 18.5,
+    "volume": 2765462.659363,
+    "tags": [
+     "ai",
+     "h100",
+     "ornn",
+     "tech",
+     "nvidia",
+     "compute",
+     "finance",
+     "business",
+     "recurring",
+     "earn-4",
+     "gpu-prices"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will any AI model reach 1575 Math Arena Score by December 31, 2026?",
+    "yesPrice": 10,
+    "volume": 167545.07778299996,
+    "tags": [
+     "big-tech",
+     "ai",
+     "tech",
+     "ai-benchmarks",
+     "recurring"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Anthropic (ANT) Q4 revenue be above $20.5B?",
+    "yesPrice": 88.3,
+    "volume": 264956.793084,
+    "tags": [
+     "ai",
+     "kpis",
+     "tech",
+     "finance",
+     "anthropic"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Probable FDV above $50M one day after launch?",
+    "yesPrice": 10.5,
+    "volume": 173772.77379300003,
+    "tags": [
+     "fdv",
+     "crypto",
+     "pre-market",
+     "probable"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Hyperliquid HIP-3 open interest hit $5B in 2026?",
+    "yesPrice": 10.8,
+    "volume": 171023.895633,
+    "tags": [
+     "hyperliquid",
+     "crypto",
+     "hip3",
+     "open-interest"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the average Ornn H100 rental price in December 2027 be above $10.00?",
+    "yesPrice": 11.5,
+    "volume": 213599.338258,
+    "tags": [
+     "ai",
+     "h100",
+     "ornn",
+     "tech",
+     "nvidia",
+     "compute",
+     "finance",
+     "business",
+     "recurring",
+     "earn-4",
+     "gpu-prices"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the highest score achieved by a Moonshot Kimi model on Humanity’s Last Exam in 2026 be 50% or higher?",
+    "yesPrice": 10.4,
+    "volume": 143450.172786,
+    "tags": [
+     "ai",
+     "kimi",
+     "tech",
+     "moonshot",
+     "ai-benchmarks"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Discord not IPO by December 31, 2027?",
+    "yesPrice": 86.7,
+    "volume": 359640.08379099995,
+    "tags": [
+     "ipo",
+     "ipos",
+     "tech",
+     "finance",
+     "business",
+     "technology",
+     "recurring"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Hibachi launch a token by December 31, 2026?",
+    "yesPrice": 14,
+    "volume": 428695.847664,
+    "tags": [
+     "crypto",
+     "pre-market",
+     "token-launch",
+     "hibachi"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Kimberly Powell announced resignation or removal by December 31, 2026?",
+    "yesPrice": 15.5,
+    "volume": 689303.551093,
+    "tags": [
+     "tech",
+     "nvidia",
+     "resign",
+     "finance",
+     "big-tech",
+     "business",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will the average Ornn B300 rental price in December 2028 be above $1.00?",
+    "yesPrice": 87.5,
+    "volume": 237047.174581,
+    "tags": [
+     "ai",
+     "b300",
+     "ornn",
+     "tech",
+     "nvidia",
+     "compute",
+     "finance",
+     "business",
+     "recurring",
+     "earn-4",
+     "gpu-prices"
+    ],
+    "regions": []
+   },
+   {
+    "title": "SSI public model released by December 31, 2026?",
+    "yesPrice": 11,
+    "volume": 143944.84530800002,
+    "tags": [
+     "ai",
+     "asi",
+     "tech",
+     "ai-releases",
+     "safe-superintelligence"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will CMI declare the Riemann Hypothesis solved by December 31, 2027?",
+    "yesPrice": 13,
+    "volume": 248137.86342900005,
+    "tags": [
+     "pop-culture",
+     "science",
+     "riemann-hypothesis"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Another NVIDIA board member announced resignation or removal by December 31, 2026?",
+    "yesPrice": 15.5,
+    "volume": 553589.17846,
+    "tags": [
+     "tech",
+     "nvidia",
+     "resign",
+     "finance",
+     "big-tech",
+     "business",
+     "jensen-huang"
+    ],
+    "regions": []
+   },
+   {
+    "title": "Will Waymo operate in 12-15 cities on December 31 2026?",
+    "yesPrice": 86.6,
+    "volume": 255813.561186,
+    "tags": [
+     "ai",
+     "tech",
+     "google",
+     "self-driving",
+     "recurring"
+    ],
+    "regions": []
+   }
+  ]
+ },
+ "digestItems": [
+  {
+   "title": "CIA Chief Says Putin Unlikely To End Ukraine War This Winter, Sees Spring Opening For Talks - Radio Free Europe/Radio Liberty",
+   "category": "asia",
+   "importanceScore": 108,
+   "link": "https://news.google.com/rss/articles/CBMikAFBVV95cUxPdW40QUY4bmoxOWFGOVdCR0s2dkZMMXFaMDVmbWNlQThHTlgzdldKTkJOZ3ZfcFN5Q3lqUVpWb3BqRGRBR3dQZmNnZFhYczl4ZWZ4Tk9SSUxyRWJNS3hJUkZreXFwblJ6NkFDbHBoR3Q3TkZuWGs1c1Z0OThiWjJLcUVLN1BPUFVzTnVoU01kRS3SAZMBQVVfeXFMUDVUMHpURmdqaUJPS2dlZTNkSHRocTdvQUFqNmYzUEdYczRtQ0ItMnd4aWswV2hxaFdQZHhQekNLd2NtSGsxLVlrbVkwTFI5MUFuYV9VeHFCVWZCMGJNWEZoUXB0MmFmZmxUUFRScmVRT1pYU0ZJNHZVSFhCWEhhNGYzNVdnZVdTUzZSVjBocEJWUE1j?oc=5"
+  },
+  {
+   "title": "Iran ready for diplomacy if US agrees to Tehran's demands, Araqchi says - Business Recorder",
+   "category": "asia",
+   "importanceScore": 82,
+   "link": "https://news.google.com/rss/articles/CBMiUEFVX3lxTE9zSG8xcGtZc0F4V1B2Qk4zck9KN3gxOVBmeUhCMm92clgwRl9hRl95MDQyQk9NY1Q2OTUwcl9odzFHMU5HdVNmSDlYd0hHeXZZ0gFWQVVfeXFMT1NveFJGUnY2SUFRYjMwZDMtQVlyeV9QYld1c29xaERBM21VTnNVVUtkczhDNDhqbk10bnlleE5xU2Zrb3VXZ2pNbXAxSW9udHN0YmdOYVE?oc=5"
+  },
+  {
+   "title": "Former soldier named as Australian hostage killed by militants in Pakistan mine",
+   "category": "asia",
+   "importanceScore": 68,
+   "link": "https://www.theguardian.com/australia-news/2026/dec/06/one-australian-hostage-killed-by-militants-in-pakistan-barrick-reko-diq-mine-attack"
+  },
+  {
+   "title": "Myanmar Regime Airstrikes Kill 32 Children Since Genocide Verdict",
+   "category": "asia",
+   "importanceScore": 68,
+   "link": "https://www.irrawaddy.com/news/burma/myanmar-regime-airstrikes-kill-32-children-since-genocide-verdict.html"
+  },
+  {
+   "title": "Israeli military kills chief of Hamas' armed wing in Gaza strike",
+   "category": "asia",
+   "importanceScore": 64,
+   "link": "https://www.gmanetwork.com/news/topstories/world/1011837/israeli-military-kills-chief-of-hamas-armed-wing-in-gaza-strike/story/"
+  },
+  {
+   "title": "'Airstrikes every day': life inside Eastern Myanmar - Reuters",
+   "category": "asia",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMimAFBVV95cUxONGZfT2NvY2k2MEVNZldOY3M5YzVYRDl0V05lUTd1aUhQYWxkcFRXNWlZNXhDYUhtTGpDMXdfWTU0RHpaU25SbUtpUUhFMXZxc3RwTzI0RmZ3ZUtPUGJxdDdfd05Fb0haSU9MZlJ2cldZdm9nQlp5bnBYdmEybDVEbEJlOXAwa0p3VGY2UF83eHJLdS0wT0ZCRg?oc=5"
+  },
+  {
+   "title": "Live Updates: LIVE: Iran-US war - Business Recorder",
+   "category": "asia",
+   "importanceScore": 63,
+   "link": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE1aSHl0eU1BSjNISDdIZVRJOEJuaHlycEtBbzJPQlpPZnVTdV9lcDh3M2xfeHp6eWxmTWlBcEpPb0o5dG5oUmR2eHFtZFVRUGR6ZGhJMTR1RDZWZw?oc=5"
+  },
+  {
+   "title": "Huge car bomb was used in Pakistan gold mine attack, regional minister says - Reuters",
+   "category": "asia",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMixAFBVV95cUxPdFlrRlRZZ0lXNWVldzNSR3JuOFZESWpCcnp4OHBReGpnQjlXYW1HcmU5VTlfRDg5aDdXYzFjSG0ybktZN1gwaUdXRjRmOEdUUmVqUUxoTmliT3gybS1YVlc5ckpqLUxRRmtEQlV0LWdUc25uc25EY0xnV21JM25CV2ZHVERTVm1oczNOdWJrSGUyNGVFMmEwRHdLU0tqeEF4cl9yNlZidWZxWXRFRmNjSWVIUFBGeF9ISlFHenRibk1GUHpM?oc=5"
+  },
+  {
+   "title": "At least five killed in Pakistan mine attack, dozens still held hostage",
+   "category": "asia",
+   "importanceScore": 60,
+   "link": "https://www.france24.com/en/at-least-five-killed-in-pakistan-mine-attack-dozens-still-held-hostage"
+  },
+  {
+   "title": "Dozens taken hostage in Pakistan after gunmen attack Canadian gold mine",
+   "category": "asia",
+   "importanceScore": 59,
+   "link": "https://www.france24.com/en/dozens-taken-hostage-in-pakistan-after-gunmen-attack-canadian-gold-mine"
+  },
+  {
+   "title": "Eisenkot has until midnight to form a new Israeli government and unseat Netanyahu",
+   "category": "asia",
+   "importanceScore": 57,
+   "link": "https://www.stuff.co.nz/world-news/361067924/eisenkot-has-until-midnight-form-new-israeli-government"
+  },
+  {
+   "title": "2 die after a market building collapses in Indonesia’s East Java - AP News",
+   "category": "asia",
+   "importanceScore": 57,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxQMUZYN3ZuRENJTTEwQlpPV1VDcWpsdFk4SkEzZnhicks4M2VnMWRuSDlzaTZwRjNKVXMxZjU2bEZRU2lZalRsOEpmcWZkbFFZcXpPcVN1dDMxOUhWRXZKTHhGR192QjhWcGRnYmtTNXNlZmlKMFllUjJQNGpNNUJsTXhBME9jYU1sMW1TeXU5ZFNTSjg5SXdJ?oc=5"
+  },
+  {
+   "title": "Civil groups warn against security-heavy approach to Papua unrest",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://www.thejakartapost.com/indonesia/2026/12/06/civil-groups-warn-against-security-heavy-approach-to-papua-unrest"
+  },
+  {
+   "title": "Pakistan says all attackers are dead following a mining camp attack",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://www.france24.com/en/pakistan-says-all-attackers-are-dead-following-a-mining-camp-attack"
+  },
+  {
+   "title": "Israel’s Eisenkot faces deadline in bid to end Netanyahu era",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://www.japantimes.co.jp/news/2026/12/06/world/politics/israel-eisenkot-deadline-netanyahu-era/"
+  },
+  {
+   "title": "Israel says it killed a top Hamas militant in Gaza strike - Nikkei Asia",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://news.google.com/rss/articles/CBMirgFBVV95cUxQc2I1RmFORFpmd0k1VlpNZGVJdHY2YzE3eGdNWV8wMjlibGVlQ3pQQWZHbEdLdVJJa0FCX19xT1Ffa2NtZHlOQUxISi1rS053MHNndVNETVJJTl8yUjI5X0ktS1NoT0p6ZEIxTVRnNEZsQVRUR1dLSkpTa3ZBaGlJNFd1amlTZ1NQdHlzSEx4ZTJUODVtcEFDZ3hYTHhqdXhjTG9BSm5nbm56b3NxT3c?oc=5"
+  },
+  {
+   "title": "China's 'brazen' weapon test lifts veil on space warfare, US admiral says - Reuters",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://news.google.com/rss/articles/CBMiyAFBVV95cUxOa3dZQ3lIbTlGd2YyTTd4NFFXMUU0djUtMEp3WDdLcF9GeVRaM1Zja1pzTmV2VlVIVEFTbmd5YkltM3BqM2VSU0s4Ri1CcE10c0ZKUEYwSjd0eDBMT2Nod0NnTzVqbmJBeW8ySzB4ZVpzdFZvUTByTk9oU0VuOWNiRE5DbnMtSVEtTVp6YVBlUnl3ckN2QWJDOGt2UUg4SFBCVHBEeWw3NWJIdk1ETDV6ZU9Zc2JDanpTYkQ2VXJfb3BGRTBDbGNabw?oc=5"
+  },
+  {
+   "title": "Armed fighters take foreign hostages at Pakistan’s Barrick copper-gold mine - SunOnline International",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://news.google.com/rss/articles/CBMiQ0FVX3lxTFBVTHljazc4LXlxeVl6MnNZU01JYWJ4bjQ4cmF1VjhOTF9yMnpDeHY1V0hnQlpBX0N1Wl9yV0VtWHJldVk?oc=5"
+  },
+  {
+   "title": "US, ROK set up ‘cell’ to keep China and Russia out of a war with North Korea",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://www.nknews.org/2026/12/us-rok-set-up-cell-to-keep-china-and-russia-out-of-a-war-with-north-korea/"
+  },
+  {
+   "title": "Myanmar junta steps up Chin State bombing while seeking Indian mediation",
+   "category": "asia",
+   "importanceScore": 54,
+   "link": "https://myanmar-now.org/en/news/myanmar-junta-steps-up-chin-state-bombing-while-seeking-indian-mediation/"
+  },
+  {
+   "title": "Hamas military chief killed in overnight Gaza strike",
+   "category": "politics",
+   "importanceScore": 67,
+   "link": "https://www.bbc.co.uk/news/articles/cmkgk17zkgqeo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Hamas military leader in Gaza killed in overnight strike, says Israel",
+   "category": "politics",
+   "importanceScore": 66,
+   "link": "https://www.independent.co.uk/news/world/middle-east/hamas-nafiz-sabih-gaza-war-israel-b3097464.html"
+  },
+  {
+   "title": "Eisenkot has until midnight to form a new Israeli government and unseat Netanyahu - AP News",
+   "category": "politics",
+   "importanceScore": 62,
+   "link": "https://news.google.com/rss/articles/CBMitAFBVV95cUxQdENRT3pKN2RXUmxlRzFHaDN4WUU4SDRLekhZWkhpWUM0bGVMeXUyZnp3c0xGNGwyLXBxMUNLZWV1UzFlQnRCTmN5LTBUT1VMdUREbXFvdnJUdFNIY2pKVjNKbElMcHRZUWNaMXl6QW05bEN2NVd2N3NDVUl1YlN5Ym42dHRPMUlWdFRtRlFaRkx5b2xaMWdRZWY5LUtCU1dHYUZCX3pyRm94aUdvZzFtazlEakQ?oc=5"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "politics",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "Death toll from attacks in central Nigeria rises to 80, local official says - Reuters",
+   "category": "politics",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxPbU1Id3JPWC1uYkZIcE4yUjNCMkswN1BUUXRSX1VRckE1cUNmM25mSVM3c3MtOEkzWVR2S2tYbFBrejNpb3lEQlhNRFB4R3ZqOGkzTjVsT2NVRGFMN3hzSUNvc1M0ZUFWT2wwVkpuRS1Ka2I0Q1YxVl9scTRvS1BzT3JTelh2eUNJOEZROG1ocDdfMFFFZE5Ral9GODNyakFldi0yNmlMTWZqUG5pUE5vRDVwUnhLU0piRW5mby02QlhQQQ?oc=5"
+  },
+  {
+   "title": "Heavy fighting erupts in Somalia's Baidoa - Reuters",
+   "category": "politics",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMijwFBVV95cUxNYWV6UEUxUy1hOU9YazFvcTFBeTNCcGNDVjhrQTlSb1czbE8wM3I5SldlQzV5OHBaODZfWWdxZzhBSHZMLTFSTHh1RGtRdmdmY1JuTHRwXzg1QTBhVFJTTkxCam9sT19DQl9sQjJseGdCdExyUktpeGVnM0txVTZmc1pXYl92OGRvMFZZdXVUdw?oc=5"
+  },
+  {
+   "title": "Fighting for control of Somalia’s Baidoa city flares again and wounds 8 people - AP News",
+   "category": "politics",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMioAFBVV95cUxQZFAyUkFBX2FKOWhwRy1WbUlCb2R1TXBnWFFaeUlMbXJTaUYweWpVUks5VmxvdWp4YWFISEc0eW9MMFQzbF9NbG4zOWJTbHFlN3loR0J1eHByZ0doMUZjSFAtSHI1d2JvenFxOHhQN2pKXzNuY0ZfSWZSbF9VRGRnTDBTTTRwUFNyblNMdmhIZURMVjEyMXk4enQtMUV5RGJw?oc=5"
+  },
+  {
+   "title": "Haitians dare to dream of new life as forces sharpen attacks on gangs - AP News",
+   "category": "politics",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMirwFBVV95cUxOVjZTWWlnWTUyLXNtMkZwQVJ5QVNVSmdreVVPMkZyRGw0VTJMQVd4dkQwN1VWMXpWa0dSV0JRTDMyZDJ5U2tiZ3pCOU8zYU5kbVdxS2pGRjFKQ0Q4YU16UXp1RDVPVEpNMXNZaVV2YVAxem51UE5rM2EtRzV5UXpuVDhWc0ZRWkhRUVl6dzdlM2NmclR6Z1NNWnFFSG9aVkNYZkttRmhCbFVrLWtFcG5V?oc=5"
+  },
+  {
+   "title": "Pakistani official says 5 killed in Balochistan mine camp attack and many held hostage",
+   "category": "politics",
+   "importanceScore": 59,
+   "link": "https://www.npr.org/2026/12/05/g-s1-157664/pakistani-official-says-5-killed-in-balochistan-mine-camp-attack-and-many-held-hostage"
+  },
+  {
+   "title": "Republicans weigh a final act in power: Restricting Iran war funding",
+   "category": "politics",
+   "importanceScore": 54,
+   "link": "https://www.cnn.com/2026/12/06/politics/republicans-iran-war-funding-deal"
+  },
+  {
+   "title": "Fire breaks out in Chinese traffic tunnel, killing 26",
+   "category": "politics",
+   "importanceScore": 54,
+   "link": "https://www.npr.org/2026/12/06/g-s1-157722/fire-breaks-out-in-chinese-traffic-tunnel-killing-26"
+  },
+  {
+   "title": "Chuck Schumer to step aside in 2028 after bid to oust him as Senate Democratic leader",
+   "category": "politics",
+   "importanceScore": 53,
+   "link": "https://www.theguardian.com/us-news/2026/dec/06/chuck-schumer-to-step-aside-in-2028-after-bid-to-oust-him-senate-democratic-leader"
+  },
+  {
+   "title": "Hezbollah leader vows more protests after Beirut clashes erupt over group’s arms",
+   "category": "politics",
+   "importanceScore": 49,
+   "link": "https://www.washingtonpost.com/world/2026/12/05/hezbollah-leader-vows-more-protests-after-clashes-erupt-across-beirut-over-groups-arms/"
+  },
+  {
+   "title": "Thousands gather on Bondi Beach to mark anniversary of Hanukkah shooting",
+   "category": "politics",
+   "importanceScore": 39,
+   "link": "https://www.independent.co.uk/news/world/australasia/australia-bondi-beach-anniversary-hanukkah-shooting-b3097501.html"
+  },
+  {
+   "title": "Crowds gather on Bondi Beach to mark anniversary of mass shooting",
+   "category": "politics",
+   "importanceScore": 39,
+   "link": "https://www.bbc.co.uk/news/articles/cmy0e526n42jo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Roughly 100 protesters block Manchester United bus, delaying match",
+   "category": "politics",
+   "importanceScore": 35,
+   "link": "https://www.washingtonpost.com/world/2026/12/05/roughly-100-protesters-block-manchester-united-bus-delaying-match/"
+  },
+  {
+   "title": "One year on from Bondi Beach shooting, Australia remembers",
+   "category": "politics",
+   "importanceScore": 34,
+   "link": "https://www.bbc.co.uk/news/videos/c893rw3wkpwxo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Georgia Tech tries to get through rough patch in test vs. Murray State - Reuters",
+   "category": "politics",
+   "importanceScore": 33,
+   "link": "https://news.google.com/rss/articles/CBMivwFBVV95cUxOVDdfc2RQb0ZKQkZUeEpXZUgyTW5NdHJMQlpOUVl4WXpVOTZvNE9jOGp2ZXB0alEzemFEXzlQVmMxbldObGtfckQzNGMwcEFsZHVLd0ZoZUE0WHVpajdVa3hfRDI3U3BKZkZPT2QyM2I2bXZJaC0zQzlGMmxMQkZpaTllNWdpWlQ1X2t5VW9CMW01S1FoMVk2YkRFOHRUWHJVTnh0VjFxOGtWV0xTNnprdmgxM2hFMXRUenV3Y1hmOA?oc=5"
+  },
+  {
+   "title": "Cross country-Klaebo sets record with 115th World Cup race - Reuters",
+   "category": "politics",
+   "importanceScore": 33,
+   "link": "https://news.google.com/rss/articles/CBMiowFBVV95cUxNM1FhUy1lMmhRMWM0Z0M4S25hRDI1cE1EZFl0alZWQ1VETnMwUUFFTUJ0S2RWQU5GdGV6dkJ0M0RKWXluUDAyWmVZZ1JDSkVqNGdzMC1mc2oyN1BlcW5YMVUyWmd6OTdkQVJQdFB4OEY2ckhKcW8tQVRDVnFlSUJ4TndaRkt0WkUyT2hKeW13ZGwzU1Iya2J6OC1ZamNYekJZbmpV?oc=5"
+  },
+  {
+   "title": "At least 72 people killed by gunmen in simultaneous attacks in north-central Nigeria - AP News",
+   "category": "politics",
+   "importanceScore": 32,
+   "link": "https://news.google.com/rss/articles/CBMiqAFBVV95cUxOQWpIT09Pcno2OWdzMmJ6Q2Y1bEJsZmVDYUF1QXNpdzNoc0VSRnRsSjQzc091UFdic0FoampabjhOS19lclNkVGZGZC1oQ2RWZ1d0bGZmS25NNnh2bjRRTlZJOFliZnBiNVU1MzJKVTRjeVZfUGFZR1pDNUVUbzcwbHVkWlFxdGdUXy1pVEFrTGlONDJvYmRpNHAtdy13QU5Fc25LVV9STmE?oc=5"
+  },
+  {
+   "title": "Fort Hood Shooter Executed by Military Firing Squad",
+   "category": "us",
+   "importanceScore": 66,
+   "link": "https://www.wsj.com/us-news/fort-hood-shooter-executed-by-military-firing-squad-f761fc2a?mod=rss_usnews"
+  },
+  {
+   "title": "U.S. army executes Fort Hood shooter by firing squad at same base where he killed 13",
+   "category": "us",
+   "importanceScore": 65,
+   "link": "https://www.cbc.ca/news/world/fort-hood-shooter-execution-9.7449612?cmp=rss"
+  },
+  {
+   "title": "U.S. military executes Fort Hood shooter by firing squad",
+   "category": "us",
+   "importanceScore": 61,
+   "link": "https://www.axios.com/2026/12/05/fort-hood-nidal-hasan-execution-firing-squad"
+  },
+  {
+   "title": "Death toll from attacks in central Nigeria rises to 80, local official says - Reuters",
+   "category": "us",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxPbU1Id3JPWC1uYkZIcE4yUjNCMkswN1BUUXRSX1VRckE1cUNmM25mSVM3c3MtOEkzWVR2S2tYbFBrejNpb3lEQlhNRFB4R3ZqOGkzTjVsT2NVRGFMN3hzSUNvc1M0ZUFWT2wwVkpuRS1Ka2I0Q1YxVl9scTRvS1BzT3JTelh2eUNJOEZROG1ocDdfMFFFZE5Ral9GODNyakFldi0yNmlMTWZqUG5pUE5vRDVwUnhLU0piRW5mby02QlhQQQ?oc=5"
+  },
+  {
+   "title": "Israel's Eisenkot faces deadline in bid to end Netanyahu era - Reuters",
+   "category": "us",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxNXy14TkYtVU50S1pnS3FGd2dXNHFSVWo3UkVjdkpaamdRdWtZaUlKTUJpODR0T1pFTXdUWS15RE5UU2RyakNTNk5jc01oMmNSek15bk5WbjdBUU5OVWtZLTgtWUZIaDhKWXdIRUtNZnhwQkNaVjZBWkR6UFd4Yi0yZmhyTXQwcjFiRlJDWXk0QU5rb29OVXZxdUxuZ05fLWJlOHdGTm9KeFVKSEE?oc=5"
+  },
+  {
+   "title": "PODCAST: US pilot rescued, Gambia votes, heat storms create monster fires - Reuters",
+   "category": "us",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxPMjhsSF94UGQzMjNOT3JtZXRGbHlwYU5GZzEwTFNzN1VVdFdSTVNVMWNwVkUzcjRibTQtT1poQ2Q4a1kyOHpJUldFc05tdUlHU2V6WDJvblZxQ0RNMHYxUnpHcmg4RS1oU3VNSTM1N21BQWFXWGl2Sk94emtZLU1PcUpENTl4MndLbGxabTNwOVNkMzM5aDlKR1YwZEN0dXhYenY2VTYyZm1hYkk?oc=5"
+  },
+  {
+   "title": "Chuck Schumer will not seek re-election in 2028 after bid to oust him as Senate Democratic leader",
+   "category": "us",
+   "importanceScore": 59,
+   "link": "https://www.cbc.ca/news/world/chuck-schumer-retiring-2028-senate-democrats-9.7449986?cmp=rss"
+  },
+  {
+   "title": "Why set pieces could be the deciding factors in Whitecaps vs. Earthquakes",
+   "category": "us",
+   "importanceScore": 59,
+   "link": "https://theprovince.com/sports/soccer/mls/vancouver-whitecaps/why-set-pieces-could-be-the-deciding-factors-in-whitecaps-vs-earthquakes"
+  },
+  {
+   "title": "U.S. Investigating Whether Friendly Fire Brought Down F-16 Near Iran",
+   "category": "us",
+   "importanceScore": 55,
+   "link": "https://www.wsj.com/politics/national-security/u-s-investigating-whether-friendly-fire-brought-down-f-16-near-iran-f2223c94?mod=rss_usnews"
+  },
+  {
+   "title": "Chuck Schumer will not run for reelection in 2028",
+   "category": "us",
+   "importanceScore": 54,
+   "link": "https://www.cbsnews.com/news/chuck-schumer-retiring-2028-senate-democrats/"
+  },
+  {
+   "title": "Sen. Chuck Schumer won't stand for reelection in 2028, his office says",
+   "category": "us",
+   "importanceScore": 54,
+   "link": "https://abcnews.com/Politics/sen-chuck-schumer-stand-reelection-2028-office/story?id=138700307"
+  },
+  {
+   "title": "U.S. Senate Democratic leader Chuck Schumer won’t run in 2028",
+   "category": "us",
+   "importanceScore": 54,
+   "link": "https://www.ctvnews.ca/world/article/us-senate-democratic-leader-chuck-schumer-wont-run-in-2028/"
+  },
+  {
+   "title": "U.S. Senate Democratic leader Chuck Schumer won’t run in 2028",
+   "category": "us",
+   "importanceScore": 54,
+   "link": "https://www.cp24.com/news/world/2026/12/06/us-senate-democratic-leader-chuck-schumer-wont-run-in-2028/"
+  },
+  {
+   "title": "Senate Democratic leader Chuck Schumer says he will not seek reelection in 2028",
+   "category": "us",
+   "importanceScore": 53,
+   "link": "https://www.npr.org/2026/12/06/g-s1-157724/senate-democratic-leader-chuck-schumer-says-he-will-not-seek-reelection-in-2028"
+  },
+  {
+   "title": "Chuck Schumer won't seek reelection in 2028",
+   "category": "us",
+   "importanceScore": 53,
+   "link": "https://www.axios.com/2026/12/06/chuck-schumer-retire-2028"
+  },
+  {
+   "title": "Months after the wildfires, victims in northern Ontario face a winter without power — or phone service",
+   "category": "us",
+   "importanceScore": 46,
+   "link": "https://www.thestar.com/news/ontario/months-after-the-wildfires-victims-in-northern-ontario-face-a-winter-without-power-or-phone-service/article_ab69b2e6-ad80-4bcf-bbbf-71b934cfb00d.html"
+  },
+  {
+   "title": "Thousands gather on Sydney's Bondi Beach for anniversary of deadly attack - Reuters",
+   "category": "us",
+   "importanceScore": 44,
+   "link": "https://news.google.com/rss/articles/CBMixgFBVV95cUxQNUI0bGs1czhVRjRNMm5fRXBKczFjV1QzN05ENC1XTkRIM1g2NktHZk1GRDdFbDYtaVEyZkFRSWUzQ0tlU1cxbUhIZ05Md3AtMXJZbzFtQnIyOE5qZWF3OGMyRGtWYU5WRk1FYlZzRFhxYUk2VkFtaXY0aWtKQ1dXbkt4RjFWTEcxOUg5NnBlVk5iYWxzSUFnNnR3NExFZDc5aHlxOS0xX3Rha0ZIU3lSTTFRbHkybU9nTEZLb0tjcXFsZk5tYkE?oc=5"
+  },
+  {
+   "title": "Israeli military kills chief of Hamas's armed wing in Gaza strike",
+   "category": "us",
+   "importanceScore": 42,
+   "link": "https://www.cbc.ca/news/world/hamas-leader-killed-gaza-strike-israeli-military-9.7449984?cmp=rss"
+  },
+  {
+   "title": "Protested by scientists, Bill C-39 passes in House. What is it — and why is it so controversial?",
+   "category": "us",
+   "importanceScore": 41,
+   "link": "https://thenarwhal.ca/canada-bill-c-39-explainer/?utm_source=rss"
+  },
+  {
+   "title": "Sen. Chuck Schumer says he will not seek re-election in 2028",
+   "category": "us",
+   "importanceScore": 39,
+   "link": "https://www.nbcnews.com/politics/politics-news/chuck-schumer-not-seek-re-election-2028-rcna613058"
+  },
+  {
+   "title": "Ukraine and European allies urge Russia to enter peace talks, U.S. omitted from joint statement",
+   "category": "europe",
+   "importanceScore": 103,
+   "link": "https://hromadske.ua/en/war/275553-ukraine-and-european-allies-urge-russia-to-enter-peace-talks-us-omitted-from-joint-statement"
+  },
+  {
+   "title": "Kremlin Says It Wants Europeans to Clarify Position on Ukraine Talks",
+   "category": "europe",
+   "importanceScore": 103,
+   "link": "https://www.themoscowtimes.com/2026/12/05/kremlin-says-it-wants-europeans-to-clarify-position-on-ukraine-talks-a812460"
+  },
+  {
+   "title": "Putin could turn to diplomacy if Russia's winter offensive fails, CIA director says",
+   "category": "europe",
+   "importanceScore": 90,
+   "link": "https://kyivindependent.com/putin-could-turn-to-diplomacy-if-russias-winter-offensive-fails-cia-director-says/"
+  },
+  {
+   "title": "Zelensky: Russia preparing new attacks to cripple Ukraine’s logistics, energy systems and cause blackout",
+   "category": "europe",
+   "importanceScore": 74,
+   "link": "https://www.ukrinform.net/rubric-ato/4192260-zelensky-russia-preparing-new-attacks-to-cripple-ukraines-logistics-energy-systems-and-cause-blackout.html"
+  },
+  {
+   "title": "Zelenskyy: Russia is preparing new strikes to plunge Ukraine into blackout",
+   "category": "europe",
+   "importanceScore": 69,
+   "link": "https://www.pravda.com.ua/eng/news/2026/12/06/8066292/"
+  },
+  {
+   "title": "Drones hit Russian plant producing cruise missile fuel components in Tver Oblast",
+   "category": "europe",
+   "importanceScore": 68,
+   "link": "https://english.nv.ua/russian-war/drone-attack-hits-redkino-plant-in-russia-s-tver-oblast-fire-and-blasts-reported-50665566.html"
+  },
+  {
+   "title": "Hamas military chief killed in overnight Gaza strike",
+   "category": "europe",
+   "importanceScore": 67,
+   "link": "https://www.bbc.co.uk/news/articles/cmkgk17zkgqeo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "EBU condemns Russian bombing of Kyiv and stands with Suspilne - Корпоративний Сайт Суспільного",
+   "category": "europe",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMipwFBVV95cUxPcmtzTEZTQVhwd3AwRnlwREhNOS14TkR1VUVoX2RSSWk3UnU4UEdFLVA4bWxhYUlkTTRaWXNSWWU1eFVLMlNzQkVYcDRaRUsxZmVkN0hLWllHVzhuSUN1MDgyZmhlYW8ybUl3ZVo0OUp0SVRJRldsdHBaYnBVaEtPNjR4UDZaRDNZYmxPVk9PTW55NnpOY2d0TGR2RzJTS2M3aHBwcGl3NA?oc=5"
+  },
+  {
+   "title": "Rubio warns of Russia-Ukraine war spillover with 'unimaginable' dangers - Reuters",
+   "category": "europe",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMiZ0FVX3lxTE4xOTU5dkRXeF80cVM4S0I4VGY5MFRMM0l6ZWlNeElqZHYwVjNUOHBycE9FdkhQRXo3b1MtMkRpcU42aGU1UEZCSDBwSjR4S1F4SEExeHJXUGhXVjdtVEFvbnlITEhLTVk?oc=5"
+  },
+  {
+   "title": "US Secretary of Defense delays delivery of Patriot missiles to Ukraine, even though allies paid for them - Наша Ніва",
+   "category": "europe",
+   "importanceScore": 63,
+   "link": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE4xLWxjTEQ5cG5YR1RxNDZycnlQdWRKVFl5MGhNb1NmTURadDF3UUJxSV9xNTBnNkFZcUNmdUdsVmtPSWcwS1ZNb1MzdlhWVHViMUE?oc=5"
+  },
+  {
+   "title": "Hegseth holding up delivery of NATO-funded Patriot missiles to Ukraine - NBC News",
+   "category": "europe",
+   "importanceScore": 60,
+   "link": "https://hromadske.ua/en/war/275562-hegseth-holding-up-delivery-of-nato-funded-patriot-missiles-to-ukraine-nbc-news"
+  },
+  {
+   "title": "Ukrainian drones strike factory in Russia's Tver region - Reuters",
+   "category": "europe",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMimAFBVV95cUxPLWljd2E1QzB2b3ljSTdfZGlXUkczd3RzTmQ3Qm12ak5zc3RKWUpYQjE1TWl6V2FjVkd3cWdIaVo1M2x1bl9iX3kzd2w4cGplWkpLd3I4alB0QUQxNnh4R2t0RlJnQXNNaGRzcWZ1Q0o1VjZtUk5TNjdCcEdobGRmNzkxTXBPOU1teFVUdVBLRzRmR2Vnd3FlTA?oc=5"
+  },
+  {
+   "title": "Russian drone kills municipal worker heading to repair war damage in Sloviansk",
+   "category": "europe",
+   "importanceScore": 59,
+   "link": "https://hromadske.ua/en/rehiony/275525-russian-drone-kills-municipal-worker-heading-to-repair-war-damage-in-sloviansk"
+  },
+  {
+   "title": "CIA chief says Russia won't end Ukraine war this winter, touts Trump’s ‘strategic patience’ on Iran - AP News",
+   "category": "europe",
+   "importanceScore": 56,
+   "link": "https://news.google.com/rss/articles/CBMiqAFBVV95cUxOazNFdFh6ZUFYQzR2X2ZFbDE1V1FrTlpXRjBPQUFzcXo3WUtJVldRSmh0YnB4WTc3SlRBZEdETXRtQ0JraWlwZjFoS1l5NV9RVjFtRWx4dFM0M01oa2ZwOUlDUlZWaW16SzNZR2tTT2pIemd4WnNtQ3pVSGVaMVE2TElHUnJNazZ2WGdxVHF1Z3dUSUs3STBhUWJrZmY4NFRVWEtheThtdk8?oc=5"
+  },
+  {
+   "title": "Russia unlikely to weigh deal to end Ukraine war until spring, CIA chief says - Reuters",
+   "category": "europe",
+   "importanceScore": 56,
+   "link": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxPa3hkbkpLRXlkUUxIb09NTnlUQlYzbllNOVVMMmZUaWh6TDBJb3ZKTkZaOTlNb0VpMF9vcjJEMGY1N0tPMlNQYnRBbmFGTUNsd0Naa1ZNZzZLdlU0RHl1bU9LMDlOQy01R2dRU1FYaEU2cERIb1pUYXpHWmR2ZkVuUWNFTWxRZExRLWFLdS1UbW1LNnhMWnJfSEtDQVRTbEVCMFNMS055aXRZVGVYX3NKWHBFN09kLXBBaC1B?oc=5"
+  },
+  {
+   "title": "The Kremlin's African foothold: How Russia is using Libya in its war against Ukraine",
+   "category": "europe",
+   "importanceScore": 55,
+   "link": "https://www.pravda.com.ua/eng/news/2026/12/06/8066290/"
+  },
+  {
+   "title": "US Senate Democratic leader Chuck Schumer to retire in 2028, he tells NYT",
+   "category": "europe",
+   "importanceScore": 54,
+   "link": "https://www.independent.ie/world-news/us-senate-democratic-leader-chuck-schumer-to-retire-in-2028-he-tells-nyt/a/165616946.html"
+  },
+  {
+   "title": "Support for Russia and its war against Ukraine declines in Belarus, survey finds - euroradio.fm",
+   "category": "europe",
+   "importanceScore": 54,
+   "link": "https://news.google.com/rss/articles/CBMiogFBVV95cUxPWUVGX19fdlZ0S01qQlhiZ3haRFdkS2pNUTVqMHRoUVFxMGRLSjhPMVZSTFVKQzd5eDFyS1pxaFlKcDROMmNNR09EZEVzZ2dINC1yYXhhOXlXeFRkbTVyaTZKMTJQSFdHazZwVVlTWFpYNG5KRDl2a2JDMkNQZk9QZ1l1U3Jsazk5ZEhoNTA1ejlvREdFajRYeUhwNWFaU1hZVWc?oc=5"
+  },
+  {
+   "title": "Earthquake of 3.8 on Richter scale shakes Bulgaria’s Smolyan",
+   "category": "europe",
+   "importanceScore": 54,
+   "link": "https://sofiaglobe.com/2026/12/03/earthquake-of-3-8-on-richter-scale-shakes-bulgarias-smolyan/"
+  },
+  {
+   "title": "Democratic Senator Chuck Schumer will not seek re-election in 2028",
+   "category": "europe",
+   "importanceScore": 53,
+   "link": "https://www.bbc.co.uk/news/articles/c804w3w6el56o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Israel kills fifth Hamas commander, highlighting Gaza’s ‘ceasefire trap’",
+   "category": "middleeast",
+   "importanceScore": 73,
+   "link": "https://www.aljazeera.com/news/2026/12/6/israel-kills-fifth-hamas-chief-highlighting-gazas-ceasefire-trap-zone?traffic_source=rss"
+  },
+  {
+   "title": "Israeli military kills chief of Hamas' armed wing in Gaza strike - Reuters",
+   "category": "middleeast",
+   "importanceScore": 69,
+   "link": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxQQ2g1LVZBTkxrY1ItYlVhXzhDSEZmMVpoRnZXVFpGekk1WWNXekhhandGWG9YbVR3UVpEek5ESE9uNldjUHFfNVZHV3JYa2FGQXVZcF9OWTJQWi0yMjZUZjRZYTJWNVdmWmRWRkozczBSMkJIRDFjSlI1ckVpWE1GU0p3WWNtRmx0YkZoZHVjX01VMWoyOEs5TzlqMGdwYi03VkpiNUZxTV8wbnplaTExTDB6eDFuaDA0?oc=5"
+  },
+  {
+   "title": "Hamas military chief killed in overnight Gaza strike",
+   "category": "middleeast",
+   "importanceScore": 67,
+   "link": "https://www.bbc.co.uk/news/articles/cmkgk17zkgqeo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Israel kills Hamas military chief in Gaza",
+   "category": "middleeast",
+   "importanceScore": 67,
+   "link": "https://timesofmalta.com/article/israel-kills-hamas-military-chief-gaza.1138209"
+  },
+  {
+   "title": "How an Omani smugglers' cove became front line in Iran's war on shipping - Reuters",
+   "category": "middleeast",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxNcUw1cHVNQVRLTlRtUGtuelFvYXd1ZnNsT0FkeExXWTFCVllDUmdSa0VwY3RhRkZOejNvZUtQeUZqLXd0dkVrYi1ISVlHSF8zQ1E4RXNkM3NyLVgwZXBmWXJ0MTFJcV9zSWR0WS1IQ3c3bkJIQlQwTnVkQUV2VDU1WVhZQmp1UFhacFZ5REFmRFR6ekdiaHFkOUVZeEhfNXZHU1k3TGxRNXZtTkxCMGZpOVNjSlRFc185d3c?oc=5"
+  },
+  {
+   "title": "COMMENTARY: Gulf energy giants head overseas to hedge Iran war risks - Reuters",
+   "category": "middleeast",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMivwFBVV95cUxQODdURi1GMU9mbmZlMURjQlJCbm1VNUVmV2lsZkVHYVIyUHdNSEdUVHNoUmRPTDJ2dDc2TVpnVDM3NWlxbU05elRjbVNjVmo5WTdqNkpEUV9wX2gtb0dONmdwbmgwY1RlMTZESk9UWWdROGswbWVlV1VuRGxodGhDWlgxc3l5QU1pVGJPSUxtTXNBN1kwQUVEdHlyQkhzWklZQ1JiU0ZpYkhUbmEzeWpKc1U3Vk0zSVRScV9JamIxcw?oc=5"
+  },
+  {
+   "title": "Canadian company suspends operations at Pakistan mining project after militants kill 8 hostages - Arab Times Kuwait News",
+   "category": "middleeast",
+   "importanceScore": 63,
+   "link": "https://news.google.com/rss/articles/CBMizgFBVV95cUxNS3kzYnlUZ29kUk5XVmIzNVRBcl9LTXlPcWZDWXM4MFZTNDFFQkxqWS1SQnA3N1pTS1BtNW9PSlJYX0t1MXNRWXNDeU13dVJfWnhwOWtwRGNsUXp4ZUVVQTAyZjEtcmhWalU0YmJDSXZtZjBDbVQtR2M3TTFRTEhZbF92ckI5Y3JxbXRzLWo0VzU4MmRSSnF1MlQ0VG8tNVNjSXEtRVhYX081N0h2MjBOanJEQzFBNjhPaTZYcFpRcDV1Nk94bzRTeFNwUFJ4UQ?oc=5"
+  },
+  {
+   "title": "US Approves $432 Million Missile Package for Qatar Amid Iran War - Arab Times Kuwait News",
+   "category": "middleeast",
+   "importanceScore": 62,
+   "link": "https://news.google.com/rss/articles/CBMiowFBVV95cUxPREZlM0R5MGpWRGM1RkZ1OU9xVXRRdG5kNWtPeGk3T2V2cVN3T1ZwN1NVdDZVNVQzVDdhQ0ozT3JMbFphb0RNOURpcl90Q3hQVGpVVmprZ0ZLVURNMWlTZUk5N2MtRnJwMGxhMy1ObGRWUy1NYkFEZ1NTRVZGTzcxdGRsTnRJdHJWTy1qVE9EeFhWaEVoSHp5eVFEY1ZlcFFVRE9v?oc=5"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "middleeast",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "middleeast",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "middleeast",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "middleeast",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "RSF advance on Damazin prompts military troop surge, worsening seasonal diseases hit Darfur and Kordofan, Burhan tries to steady rocky economic ship, UAE’s quad exit sign of escalation in war? - مدى مصر",
+   "category": "middleeast",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMi1AJBVV95cUxNbFhwN201dmdrVHdPSTdoMXlfLTJzSVNqTDNZVWQ4NHo1MDNTYjZGTVR2NzVSMmFZa2Mzd1h6eW9jX3ZNcDJZSFV1ZnpPVG9ndzYzdDRRQjl3X0xSUHlaa29iMWR1LTkweGZnNmM5WWNVbFptLTFPWHpZaWVxOURMQmRRR0VVbVY2d3hrVExsbThkaERTRmdPdTlhclFLLUFNbzFNYkRXUG5VUzUxemZmYXE1N2h1eHdtY3RZREpISlhVaHppdHE4MUIxWDU3Nlhsc0I1R0ZiVU92Ni1nWENnWEpFS1JQRVpkSTRkSVZ4TG5DRFZQVEVrTWNJbmQ0ZXp1Tm54ZUlTMkVmVWNLeDYtRS1XZjdnY0J0RUpYTnZUSjJQbUs0ZXliRGRqR1RNZjdPNk9vUmxKeDhDSzBsZVVCenpLUzd0ZzduaDh0YXdiSXRkQ3pT?oc=5"
+  },
+  {
+   "title": "Italy’s ambassador: Rebuilding Syria means more than lifting sanctions",
+   "category": "middleeast",
+   "importanceScore": 59,
+   "link": "https://syriadirect.org/italy-syria-relations-stefano-ravagnan-interview/"
+  },
+  {
+   "title": "‘Existential’ protests continue in Beirut over Hezbollah explosives case",
+   "category": "middleeast",
+   "importanceScore": 55,
+   "link": "https://www.aljazeera.com/features/2026/12/6/existential-protests-continue-in-beirut-over-hezbollah-explosives-case?traffic_source=rss"
+  },
+  {
+   "title": "Tanker struck off UAE's Khor Fakkan: UKMTO - Middle East Eye",
+   "category": "middleeast",
+   "importanceScore": 55,
+   "link": "https://news.google.com/rss/articles/CBMimAFBVV95cUxNSVBvb0plZXVEY05QalhOSVhXRGVuS1MtYjNtd0w2MVhCZEhqNDVYeTlYdmRNNmpMSXRnQkFoTlhfU05aeWx0WURlV1JmM0RJYVZxUzBKa0tKMHBqcXNlYURqUnNheUhfS3dBMHIzTi1CZXk5d1ZsV2N3aURjYm42a0JKVEVCVzRfUjFSckZXQnowYVpGZ0hVRg?oc=5"
+  },
+  {
+   "title": "Protests grip multiple cities over high cost of living, social vulnerability - وكالة الأنباء الجزائرية",
+   "category": "middleeast",
+   "importanceScore": 50,
+   "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxNX1FrNTJQQTliU2t0MUc5UnZLVzR4ZXFjcm96eC1UVzN3N0pjQ21IbE5sd0V4YWF4OGFkMGJzT3p2TFBuUXZOdkVfUG5aZHROUjBrR2RYQVF6YV9VLU5XLVdkSFRWSXJUdnBjWFdRWUwxa3hMN3R5SmxmRzlzb2N6amRHekp0a0JieDlTdXhjU1VyeERoMlp2RGZPWUFHY0wyZlpZYmRzZG9WdjI0M0s3T3JrX0VpcUdEblE?oc=5"
+  },
+  {
+   "title": "Shafaq News..Oil tanker strikes mine east of Hormuz, Iran says - شفق نيوز",
+   "category": "middleeast",
+   "importanceScore": 50,
+   "link": "https://news.google.com/rss/articles/CBMiigFBVV95cUxQR05pMGRJY1hRNl9SbzlBMWxURGF6TTEzeWlhbFdKMFY5bHpDMjNrMU9KWHdaeGVWTVhocS1PSHlBZkVQY08zTjE5d3dHellMblVuYjh4bC1BdlpTMGpqUGRsX3dKSUtWTEFqZW1GTllCbVpacEhnNm9oYXk5ZmRMMV9VNW5WQWNuVlE?oc=5"
+  },
+  {
+   "title": "Iran’s missile, air defense production lines at ‘strategic level’: IRGC deputy chief",
+   "category": "middleeast",
+   "importanceScore": 49,
+   "link": "https://en.irna.ir/news/86342218/Iran-s-missile-air-defense-production-lines-at-strategic-level"
+  },
+  {
+   "title": "Shafaq News..Dollar restrictions affect 41% of Iraq’s banks, watchdog says - شفق نيوز",
+   "category": "middleeast",
+   "importanceScore": 48,
+   "link": "https://news.google.com/rss/articles/CBMikwFBVV95cUxPSEMxT3liU0JBNlJkNm4yOS03WUZGRlBtWUp5TVBfX2Y3Tzd3VHJuSDRBeWhVTlJWTkVpOV9qZWxmaHVJdW9vRzBNbHgyemlFM09fVUc5VmxOaGpWU2ROQzBkS1JKcTJLbHpTcklBNGNOUjZ4V1VqUDZDQzk1REpNWjhMYlRMbjNiSnJxTWNwUmZSOVE?oc=5"
+  },
+  {
+   "title": "Tidal Is Building a Safe Haven From AI Music Slop",
+   "category": "tech",
+   "importanceScore": 27,
+   "link": "https://www.wired.com/story/tidal-is-building-a-safe-haven-from-ai-music-slop/"
+  },
+  {
+   "title": "8 Best Space Heaters (2026): Tested, Measured, and Mistreated",
+   "category": "tech",
+   "importanceScore": 27,
+   "link": "https://www.wired.com/gallery/the-best-space-heaters/"
+  },
+  {
+   "title": "Akai MPC Sample Review: I Made a Beat in 5 Minutes",
+   "category": "tech",
+   "importanceScore": 27,
+   "link": "https://www.wired.com/review/akai-mpc-sample/"
+  },
+  {
+   "title": "A New Map Reveals That Empty Space Is far More Complex Than It Once Seemed",
+   "category": "tech",
+   "importanceScore": 27,
+   "link": "https://www.wired.com/story/a-new-map-reveals-that-empty-space-is-far-more-complex-than-it-once-seemed/"
+  },
+  {
+   "title": "A Few Questions for the Guy Who Went Snorkeling in a Home Depot Retention Pond",
+   "category": "tech",
+   "importanceScore": 27,
+   "link": "https://www.wired.com/story/a-few-questions-for-the-guy-who-went-snorkeling-in-a-home-depot-retention-pond/"
+  },
+  {
+   "title": "There are too many yearly app recaps",
+   "category": "tech",
+   "importanceScore": 18,
+   "link": "https://www.theverge.com/column/1050556/year-recaps-spotify-apple-dunkin-too-many"
+  },
+  {
+   "title": "Delete the Paper, Beat the Authors: Introducing FrontierCS 2 (Benchmark)",
+   "category": "tech",
+   "importanceScore": 16,
+   "link": "https://bair.berkeley.edu/blog/2026/12/03/fcs2/"
+  },
+  {
+   "title": "Intel confirms Hyper-Threading flaw in several CPUs",
+   "category": "tech",
+   "importanceScore": 16,
+   "link": "https://tldrdailynews.com/news/technology/technology/intel-confirms-unfixable-hyper-threading-flaw-in-alder-raptor-and-meteor-lake-cpus-blwieqih1m"
+  },
+  {
+   "title": "Minisign 2 Is Here",
+   "category": "tech",
+   "importanceScore": 15,
+   "link": "https://00f.net/2026/12/04/minisign2/"
+  },
+  {
+   "title": "WordPress Plugin WP Rocket CVE-2026-125812: Exploits in the Wild, Dissected",
+   "category": "tech",
+   "importanceScore": 15,
+   "link": "https://noc.org/articles/wp-rocket-vulnerability-exploit-cve-2026-125812"
+  },
+  {
+   "title": "OpenSSH adds support for composite ML-DSA 87 / ECDSA p384",
+   "category": "tech",
+   "importanceScore": 15,
+   "link": "https://github.com/openssh/openssh-portable/commit/fc6f265302adcbf88c5b4273e9cc9f4e5f81ab94"
+  },
+  {
+   "title": "The Download: Air-breathing satellites and AI’s drug industry takeover",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/04/1150892/the-download-air-breathing-satellites-ai-drug-industry/"
+  },
+  {
+   "title": "Here’s how AI is hijacking the drug industry from the inside",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/04/1150713/heres-how-ai-is-hijacking-the-drug-industry-from-the-inside/"
+  },
+  {
+   "title": "Air-breathing engines are in a race for the lowest Earth orbits",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/04/1150807/air-breathing-electric-propulsion-race-for-very-low-earth-orbit/"
+  },
+  {
+   "title": "NSA advises immediate transition to quantum-safe crypto. What you should know.",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://arstechnica.com/security/2026/12/nsa-advises-immediate-transition-to-quantum-safe-crypto-what-you-should-know/"
+  },
+  {
+   "title": "Rethinking governance for AI at scale",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/03/1148873/rethinking-governance-for-ai-at-scale/"
+  },
+  {
+   "title": "Building for two complementary modes of AI work",
+   "category": "tech",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/03/1148908/building-for-two-complementary-modes-of-ai-work/"
+  },
+  {
+   "title": "Brooklyn art space faces backlash after hosting Palantir holiday party",
+   "category": "tech",
+   "importanceScore": 12,
+   "link": "https://www.theverge.com/ai-artificial-intelligence/1050956/brooklyn-art-space-faces-backlash-after-hosting-palantir-holiday-party"
+  },
+  {
+   "title": "Yo, one of the most pointless apps ever, is back",
+   "category": "tech",
+   "importanceScore": 11,
+   "link": "https://www.theverge.com/tech/1050940/yo-social-app-back"
+  },
+  {
+   "title": "Fortnite launches its ‘next era’ with a new way to play",
+   "category": "tech",
+   "importanceScore": 11,
+   "link": "https://www.theverge.com/games/1050746/fortnite-infinite-battle-royale-first-person"
+  },
+  {
+   "title": "Google lets exact- and phrase-match ads into AI answers for commercial searches - Superpower Daily",
+   "category": "ai",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMisgFBVV95cUxQckZMTjl5Z2pqRUhrbGRFa2w2d2w2QVhzVnlEbFFvMENlekxaMEktZGU0ZWVqRHVnNEppN2c1UFhWQmRYZlEzUWUyTzBFSjJYQ20wc3ZRUVNoUG9CUGhLVks4UExRVjVKTEJnZzZURWJqS1VHZ1ZHSDN1ZE1uODZlN0RON1FGZFVlVURXR0RYTHE3RkQ3XzRpdUE3TzRmcFFBZENycVQyZ25MdzRJcm1xZGx3?oc=5"
+  },
+  {
+   "title": "Gemini 4 Live Translate cuts the awkward lag from translated Google Meet calls - Yahoo Tech",
+   "category": "ai",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMijgFBVV95cUxORWRXdGFULUJvTmVjYTZQbFNVc2RpbmduTkUxSDluTDFaLUNsVVg4TmFBXzdUUnBscG9yUXNLZ1BWWm5ZRS16WGtMV1pCOHFBbnpmWmhvQklSMnhXYXhYQjlhYXl5QkhaT0d5cEJHeVdhekFJNDVWcUJkWExkRXJlV29RdVhRSk9SV25LNV9B?oc=5"
+  },
+  {
+   "title": "Anthropic was incorporating 2,500 software changes a day in May. Then it hit 30,401 in one day. - Business Insider",
+   "category": "ai",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMiggFBVV95cUxNaWU5cUwzbWpXX2ltOEpCSy1sOXQ5aUt3VVhMdzAxeDVWQ0VWeHVXYzMwZEQ3d3FxV3U1MFhuQXhHanltMW81elNJRF9YOGdyZ3BSVUhXQXRkNk9TNHBqLVlXQ3pmUE1iVFBUTFVBR0gyYzQ3Yl85MERCRzhDdlVuM25R?oc=5"
+  },
+  {
+   "title": "Google Drive AI File Organization: How Gemini Works - NeoTeo",
+   "category": "ai",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMiggFBVV95cUxQRFJDUm9Mb1BHM3lUaXhiUXVwRU16QVhpb1FZNEUzYVVaT3BqampaMHg4bkxHOU4tc0dXOGxFQ0ZkVk1Sd3NyZlJVMjV1aTF5R3R3UFh1allSbXhLRnltaGhtR0tUUzJzZzVWYWpXV1NpQ2U0S3d3ZUI1VXNnYnktNktB?oc=5"
+  },
+  {
+   "title": "Google unveils Gemini 4 Live and Live Translate with faster AI and support for 70+ languages - EdexLive",
+   "category": "ai",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMirgFBVV95cUxNWXZpVml4TlBKUnlSSk1wc0gyN0xCakNVT09YQlRTcFRBQ2UyOU41WnI2ZnNrTTdaZmVGNk1XQkYwWThwZnllUUF0Zk5mUjNXNDFrOFJKcDBJQ01kazZ6cm9hSDRPdU1waHZQckJ1NGllUE5YNWNxUktlRktEMlgzVFZVdXZzako5dkt6UjdLeUJVX3ZtNU9GTkdJc3U0TndhYUtpM09YRTY4bS1SU2fSAbsBQVVfeXFMT05uTVN6aVpPTFVaa3BMMlMxY1VHY3hLeXEtNm4tT3hBYUlLdDBDbEVJUFI4dEVWWjFmdUc3SVU1b25wSC1ER3licm1LUjNZZnhoSVpPT0NGbGF4SzhXaDNveDd6T3pXMkZ5Wjdya1E3WnNSWmFoNElaaFp3bWFlVVp6RTRYdE5UOWdGZnRSRmg1ZzVrdmU0QTc1OUo5MUV5M3dETWRHRnZUZGhGdDB0c19ERFo2ZlJTZFcxaw?oc=5"
+  },
+  {
+   "title": "Rethinking governance for AI at scale",
+   "category": "ai",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/03/1148873/rethinking-governance-for-ai-at-scale/"
+  },
+  {
+   "title": "Building for two complementary modes of AI work",
+   "category": "ai",
+   "importanceScore": 13,
+   "link": "https://www.technologyreview.com/2026/12/03/1148908/building-for-two-complementary-modes-of-ai-work/"
+  },
+  {
+   "title": "Brooklyn art space faces backlash after hosting Palantir holiday party",
+   "category": "ai",
+   "importanceScore": 12,
+   "link": "https://www.theverge.com/ai-artificial-intelligence/1050956/brooklyn-art-space-faces-backlash-after-hosting-palantir-holiday-party"
+  },
+  {
+   "title": "OpenAI and Anthropic found ‘weaknesses’ in internet cryptography",
+   "category": "ai",
+   "importanceScore": 11,
+   "link": "https://www.theverge.com/ai-artificial-intelligence/1050928/openai-anthropic-weaknesses-internet-cryptography"
+  },
+  {
+   "title": "How to train your robot, with Odyssey CEO Oliver Cameron",
+   "category": "ai",
+   "importanceScore": 9,
+   "link": "https://www.theverge.com/podcast/1049436/odyssey-ceo-oliver-cameron-ai-world-models-robotics-self-driving-cars-automation"
+  },
+  {
+   "title": "Trump is flip-flopping on Jensen Huang — or is he?",
+   "category": "ai",
+   "importanceScore": 8,
+   "link": "https://www.theverge.com/policy/1050553/trump-jensen-huang-testimony-babe-ruth"
+  },
+  {
+   "title": "DoorDash systems were hacked using ‘automated AI tools’",
+   "category": "ai",
+   "importanceScore": 8,
+   "link": "https://www.theverge.com/tech/1050304/doordash-november-cyberattack-ai-tools-data-breach"
+  },
+  {
+   "title": "Former Army Maj. Nidal Hasan executed by firing squad at Fort Hood, where he killed 13 people",
+   "category": "finance",
+   "importanceScore": 61,
+   "link": "https://www.cnbc.com/2026/12/05/nidal-hasan-executed-firing-squad-fort-hood.html"
+  },
+  {
+   "title": "Saudi-Houthi hostilities weigh on most Gulf markets - Reuters",
+   "category": "finance",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPUXpEd2hwQ1BXenNYTm54V0VtTGEyRl9tTU5kN1RJdUJIM09vYlYtZlY4Z1pQNHNUZnR5ZlhqcXpVdl9KQW9mVHRVYUdUVUlLWU1jVmtSNmN6dXZsV2ZLOHFjd1dQVE1xVEQ0aDJTZnBPVEw2aEpGU3cwRWNpc1hwdWRiQzFsU3VvOE5yUkh6UWx0NVhQQ1FWSUJBbFk3WXJ1T0tGdw?oc=5"
+  },
+  {
+   "title": "Death toll from attacks in central Nigeria rises to 80, local official says - Reuters",
+   "category": "finance",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxPbU1Id3JPWC1uYkZIcE4yUjNCMkswN1BUUXRSX1VRckE1cUNmM25mSVM3c3MtOEkzWVR2S2tYbFBrejNpb3lEQlhNRFB4R3ZqOGkzTjVsT2NVRGFMN3hzSUNvc1M0ZUFWT2wwVkpuRS1Ka2I0Q1YxVl9scTRvS1BzT3JTelh2eUNJOEZROG1ocDdfMFFFZE5Ral9GODNyakFldi0yNmlMTWZqUG5pUE5vRDVwUnhLU0piRW5mby02QlhQQQ?oc=5"
+  },
+  {
+   "title": "Israel's Eisenkot faces deadline in bid to end Netanyahu era - Reuters",
+   "category": "finance",
+   "importanceScore": 60,
+   "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxNXy14TkYtVU50S1pnS3FGd2dXNHFSVWo3UkVjdkpaamdRdWtZaUlKTUJpODR0T1pFTXdUWS15RE5UU2RyakNTNk5jc01oMmNSek15bk5WbjdBUU5OVWtZLTgtWUZIaDhKWXdIRUtNZnhwQkNaVjZBWkR6UFd4Yi0yZmhyTXQwcjFiRlJDWXk0QU5rb29OVXZxdUxuZ05fLWJlOHdGTm9KeFVKSEE?oc=5"
+  },
+  {
+   "title": "U.S. dollar rally faces a major test as the Fed and a key inflation report loom",
+   "category": "finance",
+   "importanceScore": 55,
+   "link": "https://www.marketwatch.com/story/u-s-dollar-rally-faces-a-major-test-as-the-fed-and-a-key-inflation-report-loom-ee34db5d?mod=mw_rss_topstories"
+  },
+  {
+   "title": "Trump is running out of time in Iran as Democrats vow to defund his war",
+   "category": "finance",
+   "importanceScore": 55,
+   "link": "https://www.ft.com/content/8fae43a8-84d9-4ec0-a460-ed6953e1e6c6?syn-25a6b1a6=1"
+  },
+  {
+   "title": "Senate Democratic leader Schumer to step down in 2028",
+   "category": "finance",
+   "importanceScore": 54,
+   "link": "https://www.ft.com/content/4ec5a740-74aa-4836-88b4-941e39672ed7?syn-25a6b1a6=1"
+  },
+  {
+   "title": "From drugmakers to IVF clinics, cyberattacks put sensitive patient data at risk",
+   "category": "finance",
+   "importanceScore": 52,
+   "link": "https://www.cnbc.com/2026/12/06/cyber-attacks-health-pharma-patients.html"
+  },
+  {
+   "title": "CIA director pressed on Nvidia CEO Jensen Huang's security clearance, China concerns",
+   "category": "finance",
+   "importanceScore": 52,
+   "link": "https://www.foxbusiness.com/politics/cia-director-pressed-nvidia-ceo-jensen-huangs-security-clearance-china-concerns"
+  },
+  {
+   "title": "Nvidia's 10-Q delay adds to investor anxiety over Huang testimony",
+   "category": "finance",
+   "importanceScore": 49,
+   "link": "https://www.cnbc.com/2026/12/05/nvidia-10-q-delay-investors.html"
+  },
+  {
+   "title": "Thousands gather on Sydney's Bondi Beach for anniversary of deadly attack - Reuters",
+   "category": "finance",
+   "importanceScore": 44,
+   "link": "https://news.google.com/rss/articles/CBMixgFBVV95cUxQNUI0bGs1czhVRjRNMm5fRXBKczFjV1QzN05ENC1XTkRIM1g2NktHZk1GRDdFbDYtaVEyZkFRSWUzQ0tlU1cxbUhIZ05Md3AtMXJZbzFtQnIyOE5qZWF3OGMyRGtWYU5WRk1FYlZzRFhxYUk2VkFtaXY0aWtKQ1dXbkt4RjFWTEcxOUg5NnBlVk5iYWxzSUFnNnR3NExFZDc5aHlxOS0xX3Rha0ZIU3lSTTFRbHkybU9nTEZLb0tjcXFsZk5tYkE?oc=5"
+  },
+  {
+   "title": "OpenAI and Anthropic say they are speeding up efforts to prevent cryptography attacks",
+   "category": "finance",
+   "importanceScore": 43,
+   "link": "https://www.cnbc.com/2026/12/06/openai-anthropic-accelerating-efforts-to-prevent-cryptography-attacks.html"
+  },
+  {
+   "title": "The execution of Nidal Hasan: a Reuters eyewitness account - Reuters",
+   "category": "finance",
+   "importanceScore": 32,
+   "link": "https://news.google.com/rss/articles/CBMimAFBVV95cUxOZElYeEhOYnNJQjdYT29GQS02SjlVWV9FTXd2V0VYbDh3Z0JaSldZVmZMZm9hRlpPeEZ6Zkt0ekdyQTVReFF3bWp4NjJnWGRhQVdsUzNmaXZMSXo5enJ3d1UtNnJKU25ZcGthQ3RsdnFMTDhCQmpudjN3UlFtaS0yX3J5bmhjUVByYnJ4MlZIalIxX2F3c09pbA?oc=5"
+  },
+  {
+   "title": "Anthropic's AI coding boom pushed it to replace Git",
+   "category": "finance",
+   "importanceScore": 28,
+   "link": "https://www.businessinsider.com/anthropic-claude-ai-coding-git-scion-2026-12"
+  },
+  {
+   "title": "My best friend and I take our 8 kids abroad for 2 months each year. We leave our husbands at home.",
+   "category": "finance",
+   "importanceScore": 28,
+   "link": "https://www.businessinsider.com/best-friends-take-long-trip-with-kids-leave-husbands-home-2026-12"
+  },
+  {
+   "title": "Jensen Huang’s Senate performance was revealing — but not because of his answers",
+   "category": "finance",
+   "importanceScore": 28,
+   "link": "https://www.marketwatch.com/story/jensen-huangs-senate-performance-was-revealing-but-not-because-of-his-answers-f7c74bd3?mod=mw_rss_topstories"
+  },
+  {
+   "title": "I have 3 young adult sons. I'm learning that being a good mother now means doing less, not more.",
+   "category": "finance",
+   "importanceScore": 27,
+   "link": "https://www.businessinsider.com/good-mother-young-adult-sons-means-doing-less-2026-12"
+  },
+  {
+   "title": "I was raised by a doomsday prepper. Now, my survival bag includes some useful items from my childhood.",
+   "category": "finance",
+   "importanceScore": 27,
+   "link": "https://www.businessinsider.com/what-i-pack-in-doomsday-emergency-survival-bag-2026-12"
+  },
+  {
+   "title": "CEO SUNDAY: L.L.Bean boss shares the parenting lesson behind his leadership style",
+   "category": "finance",
+   "importanceScore": 27,
+   "link": "https://www.foxbusiness.com/business-leaders/ceo-sunday-l-l-bean-boss-shares-parenting-lesson-behind-his-leadership-style"
+  },
+  {
+   "title": "Analysts see record S&P 500 earnings next year. But history shows they tend to overestimate growth.",
+   "category": "finance",
+   "importanceScore": 27,
+   "link": "https://www.marketwatch.com/story/analysts-see-record-s-p-500-earnings-next-year-but-history-shows-they-tend-to-overestimate-growth-c9c6e263?mod=mw_rss_topstories"
+  },
+  {
+   "title": "CIA chief warns Iran of oil revenue collapse, says Putin may delay Ukraine peace talks until spring - Anadolu Ajansı",
+   "category": "commodities",
+   "importanceScore": 102,
+   "link": "https://news.google.com/rss/articles/CBMi1wFBVV95cUxNYVB2WlZucDd0b1BDYVd0M1laaDZOZHllSHhUem9idk9naXlKQUNDNGE4aXBrdXU3YzJqVVc3Qllkb1V2SE02SExGQldzbU5Pb1BTVGtKRzdta0pYc3lIOWNlUDdJQmpkQ2RFMjRfUDNwSWk2emc5azVpZWVtdnpjMVZzcHNadmJyZTJ4MVRwZTE5X050OTJnMm1iSlRKT1lEQVRaTGJBN1M3d3ZhRXYtMDRteGFqTnRuZ3hBbFdCM1JOVmlEZG5uSFIzVDFUOXNSMXE0RVpUcw?oc=5"
+  },
+  {
+   "title": "Silver Price Analysis: XAG/USD Faces $50 Breakout Test as Traders Prepare for 2027 - Brave New Coin",
+   "category": "commodities",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMitAFBVV95cUxQTXNpQW5EU1IzT2MtN3dJUjF2NlV0QzBIZU1fMjBONnF4WUdyUVVSRmdFc2p4UVd1cVM0UzJ3eHhvSXc2R3FqVTV4c1ZqRU96TEw4ZVdnNURjTmFyejQ2enNwdXdQYkNlV0ExZVJidTQ2VnhpbkhsODY1Y1lHdkQ5QXVoa0x2WkdRSFFtc2lqcVFuMzZySjBaNlRJYThFNHJycFBxejliSFZoSFhabl96Z3VUcmc?oc=5"
+  },
+  {
+   "title": "Sugarcane farmers issue ultimatum for immediate price fixing, warn of protests - myRepublica",
+   "category": "commodities",
+   "importanceScore": 42,
+   "link": "https://news.google.com/rss/articles/CBMiygFBVV95cUxOMTVwbkxzQkNPVHROcHVHckdjY2tNVldSUG9pdzBnWWI4VUluRG1aNjZHdmlrVlhicUptdHg3N2QwOEhqdG1rYklxZV90TnhMU3dsMVBWUkl4WnZaUl9tRjVzbGpHZGxQckh0YUhMV3hHa1dNQ0RRaDVEWGpLOUVOWk4ySHB2UTBtNXNWTlBfeXFXOVpUODhTZDJpbzlrejk3bllaV3RFd3E5M1dFNm5zZlJhQnFidDEzYmxtSkRJVjBoeVdHU2IwaWVR?oc=5"
+  },
+  {
+   "title": "Oil price swings, El Niño may stall disinflation - BusinessWorld",
+   "category": "commodities",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMipgFBVV95cUxNcEVMWEdOTUNXOFZPZnF5STIxSG5DdGs1VDlfTHYzMlVfdGdEcm5ZMVFIcl9fOUFHZ1ptTlpoOWl6dUozMXY0X1hSYnVkdzE5RFZkNmNCQTlFeUh6MVAzUTVYaFZXRUdkYU54WHkydkNWR0E4cFZBUEhwaWhBTkdkTWhMdFBqQV9ucXVaalFNcFc3SlhZT0U4WWNXUkdjeV80S2VfMHh3?oc=5"
+  },
+  {
+   "title": "Commerce minister rules out another soybean oil price increase before Ramadan - bdnews24.com",
+   "category": "commodities",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMiUkFVX3lxTFB5YzBuUFlWR0tXanhNSDZpdXhIbFBVTk8wLUdGc2JHbkpKNkI0dm5xa1J5TWFVam42TW82SEZDOFkxekFsY1h0WllvZEw0ZkxpSUE?oc=5"
+  },
+  {
+   "title": "Gold price crash: No reason to worry about gold loans, says Sitharaman; borrowers should get time to reclaim jewellery - Livemint",
+   "category": "commodities",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMikwJBVV95cUxNV1ZHTy1Oa2F2T3ZNZjJWMHU1QWthRl9VVGVzMGJGT1dPeU03Q3ZmU2Vrd3pla1pKcjJITkE0RWo4VVd4dG9rYTYyd2dLNmt4UmplZlpERUFQTnNwc1pnY3RaNGd2clIwSHNDeFo2OVFxYlpPYkVJZzBKajFsRnZJcG5wNE1xT21yU05HdzA4WWc4dUF4RkU0MWZsRUpZWmZOa3dHbHM0MXRfdWRtaGZWT0lvOU5VM1gtUUtkM2hfU3dPQTFfX3g4cERpRkliVWVrU3B1aldaQUVGNE1sYnc3X3N3M2xSbk9kMVpGUG1HTlcyV3R0eUdYcXFfYTQxd3pLRVBUYjJrdVh3V2c5dnhGSTU0VdIBmAJBVV95cUxOSWUxU2VZMEdmVGxaR3BaVzZ4LVFYSTkxanBoMVBPUWdjbXJfQ1ZFN24wV3A3NzM5SDJqZWxMN2RUczlNSS1KeEQ4TU5fd3Q4T0VJZTNEdXNOS0VoNTF5aW15MTlZbEtZczBtZ3ZhV2VKa3Roa3RzUWZLcS1Hd181R1BidGY2bjdZQ0E0ZmR5M1NyWDRCc3VFbU5LTmVrYWZEVnkybGYxYWxldHZ5eXRFMTJIMWRMQm96b0IwNWpDTW9rQk9DT19aal9BWVdGc3Q0ZUhDSWFqZS0xUmpmOUNmaEtGZjVyYUFvOEpoTDByeWMtZWYxWkpLR25KLWl3VGZUTjYtd3dRUVlMSmxzSG9QSldjcVRsU0Uw?oc=5"
+  },
+  {
+   "title": "Judge rules against Trump administration on Utah’s Kalshi crackdown - The Salt Lake Tribune",
+   "category": "commodities",
+   "importanceScore": 27,
+   "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxOaDhpR2g5clhGSVFzYm5RREpnZTdyZXlpSWk3eTZiSXFkZ3RiZ3lGbXNiX0dMbzNZU0c4b1k3MEFnOE9lNzM3SURDTXZBSFB1NTh1Wk5vdkJIU0tXLXc5SXQyOE5ycWFBLWFIRUJfNXB3MF9JaGhEcmk1QloyVGVMSERucThxYndOY2lNeDhIMHF2YnZIX2NJSFVFbXdhWnMtWFpLU3pOejljcHhkRlE0SnkzMVhZTzdvVlE?oc=5"
+  },
+  {
+   "title": "Update on gasoline and oil prices on December 6th: Simultaneous decrease - Laodong.vn",
+   "category": "commodities",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxOZHE4SmpPczRNRkF5eHN6d3o3UkdyZlF1MTlFMnlaRGxBQlBRM3JVMnJfWUtVQmdEVDk4cDhVWU8zVjdHQ256WjkwU2NBTDd2VHVFTHRiOEdCWlViZGJTZGV4SHdLcmQtd1FkdnJ5NWhGVGoxVDJFc2RXZlFTMEV0LUhoRWE3RlZBNDNGbWJfMmQzYUJtU2Nj?oc=5"
+  },
+  {
+   "title": "No reason for soybean oil price hike during Ramadan: Commerce minister - The Business Standard",
+   "category": "commodities",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMirAFBVV95cUxQN095c19pa3ViVFVsTG9CaGxXaWRsOHN0NkV2bGVsTHdxRDF0c1BsakozSTZSWkpEbkhWQUNNM29IUmJ1UEx5Y0I1VXZQRFUyQ09uU0ZSMnlobWZOa0RiV0ZyOWVieTdOT0NfU05jNW00VmMwNUVnTktpeGpuVUozc3dYVDhVM3RaYXJJd2dvcUYzQnlVZ2RJMXhmbnpLUmd0WXdMaU00S1hIRXdH?oc=5"
+  },
+  {
+   "title": "Latest News, Breaking News Today - Entertainment, Cricket, Business, Politics - India Today",
+   "category": "commodities",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMiigFBVV95cUxONEZERDAtOEQwclhpTGtoOG5sMnBadjJCb2lvWno2VkI4bXJKRDk0QU5DX1VxQXMwamMxMWdmWm5pTEVPOGtxenVjdElhSDBJeXFBYmtyZHJlWDJKbzRsTzAzUGxKZWlIWTVKODdDclFrSWxFZ3R4NTRKNXJKQzlDTDgzUklJTW1CWmc?oc=5"
+  },
+  {
+   "title": "Latest News, Breaking News Today - Entertainment, Cricket, Business, Politics - India Today",
+   "category": "commodities",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMijAFBVV95cUxOZTJoX3RDc2ljUEF2Qjg4SGpzbU1jUFVLQUlCRWhpR0IyRmd0VHNvcXozcVI4bDRsZFV6TDRtSTNycjFwNHItRzhpTElGdnVZUDI5b0lTN0lFY2R1WTQ5MmVXa29IWGs1S2VmYUJHVF9iVU9uUDBPVnEzeVRDWW55akF2cXZkdzF0X1lQdQ?oc=5"
+  },
+  {
+   "title": "Latest News, Breaking News Today - Entertainment, Cricket, Business, Politics - India Today",
+   "category": "commodities",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMijAFBVV95cUxPdDNwRnBMTXlHbEp3R1R5eVFWQThhWGNSXzFmMWtiNUs3NWs0SkExNGQxTUxqT0tHZmFTakxGU3dwbzBPNVRtZmpZRUMyYy1keUlYUnhveXZnWWJWX1NuaVJ2X0lSVElXZFZxdlNmdE4tbDROTGxiYWdEaktva0drYnN0YkRvb2phSXJDbw?oc=5"
+  },
+  {
+   "title": "Maize, sugar price slump drives second straight monthly decline in food costs - The Eastleigh Voice",
+   "category": "commodities",
+   "importanceScore": 16,
+   "link": "https://news.google.com/rss/articles/CBMivgFBVV95cUxNWGhsc050WEZuWGZsR0RpZE1mVFpGcEJWRWk0dlRKRDEwaFM5c3ZSblNUZ3FqeDU5cElVbm5SZUo2S3ZJZURySEhJVGI4WVdTanh1STdSa3NHQ3hBREdHNW5QSngtaXowQ21DbHhub0dFM0RvUlRVemEyek5hTVpYWldPUVNETFZwbzRpZHZWdkpnT2pwLVZnMmhETldfaVgxYi00VWtSdjZhM0c3T3RIeElKcUgzLVFVQzVjRldn?oc=5"
+  },
+  {
+   "title": "Soybeans Price China, 6 Dec 2026: EUR 0.82/kg FOB - CMB News",
+   "category": "commodities",
+   "importanceScore": 16,
+   "link": "https://news.google.com/rss/articles/CBMihAFBVV95cUxQcS0wUkJVOVN0MXFRQllqNUJwRGlTRklhZlZFUDRMRjJFdHhJTkd6VU5FRGFnWWFJbi1sblBGUno2Tld5R3IyZUZwSjNJbXJJNVFJdmZoNTFTdkZYUC1zQVV1dlNMZElmZTBPckJnRzZPNExrdUZqZk5wUWZZWVRnYV9ZTXk?oc=5"
+  },
+  {
+   "title": "Luckin Coffee (OTCPK:LKNC.Y) Draws GARP Attention, Is It Cheap Relative To Fair Value? - Yahoo Finance Singapore",
+   "category": "commodities",
+   "importanceScore": 15,
+   "link": "https://news.google.com/rss/articles/CBMigAFBVV95cUxQUXJDX2VqMlNGZThIYnJuY3ZEcTNLWjVTZXhNOUVwUDZ0a01UWGk0VGFrTWtWNjVWWkdBZUZ6U25yVzJIMHJCS3Nlbjg5SU1WTUlnTW9lYUNhdDBCY1M1MmdhQUw4Y1dpeEFib2ZBZWJPX05BVWtnWHVoZmpoeENMQg?oc=5"
+  },
+  {
+   "title": "CFTC Rule Separates NFL Game Statistics From Coaching Departures - www.tokenpost.com",
+   "category": "commodities",
+   "importanceScore": 15,
+   "link": "https://news.google.com/rss/articles/CBMiW0FVX3lxTE9nOHYxNURCWnJPQ09zSVQ0bDZKWHZQQ1ZPX0tNVGREMHcxYVFGU2g3bGdmdlBJbkRXNWRIWEFYY3l6UEtoWmN1ZHR1SVkzUmpkMmkzTG1oQW5xbVE?oc=5"
+  },
+  {
+   "title": "Today's agricultural product prices (December 6): Gia Lai coffee prices fall for the second consecutive session, pepper prices remain unchanged. - Vietnam.vn",
+   "category": "commodities",
+   "importanceScore": 14,
+   "link": "https://news.google.com/rss/articles/CBMiqgFBVV95cUxQd1Rvc0IzUDBZR1BxOVE1NGtKUF9QY24xZ3ZLd2JJZWpDUERtWHRKbEpkQWZSbXhIbXRsdkR5LVRaclZWT0ZEaEdjdkpoTWpnZjNsZHA2N3hnYlFfQk9lUUhaYldRYlNtV0RQYnE1Mkk4dUY1eDNOdHNYUkFQLTNWM0FTS0VqNmpxYldLUVVTZ0JocS1HNGpDUy0tMDMzWXQ4ZHV5YXlmN2N0QQ?oc=5"
+  },
+  {
+   "title": "Judge rules against Trump administration on Utah’s Kalshi crackdown - cedarnews.net",
+   "category": "commodities",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMimgFBVV95cUxNTktIQlVvTHdxSEdNcjJIM3R6b1VIVEVrM19DY216am5BbUI4bC1SV0czai0yb0wwd0Z5YTVjbHcyenFMM2wtS2Z3QzJXaldxcUdqSjUyQkExZzZBRXVfZWM1NlAtd2VNeUZ6MnpCdTIwNW5Gb1IzSzg1M1g1QnUzWUhnejJEa0ZVa1FtMU5tUmNXUEJNcHdaR0Rn?oc=5"
+  },
+  {
+   "title": "A Premeditated Bear Raid Greets the Job Report - SilverSeek",
+   "category": "commodities",
+   "importanceScore": 11,
+   "link": "https://news.google.com/rss/articles/CBMie0FVX3lxTE1BRDEwWWtsSkhRVXdQdjU3cTdpME9GOWc2alZTT0VVR0dvWVZUNVhQN2JxdWFfdXlYU1dqYW1vcXMwQ2pyRmFza1liLWVpYUp4TTBUR1k3Z09xaWJuV2NFN1VJY05oWG1jVnJaZXlYNUlJcFRrRmdqTjRTTQ?oc=5"
+  },
+  {
+   "title": "Attorney General Sunday joins bipartisan coalition urging CFTC to keep state-regulated gambling separate from derivatives products - Susquehanna County Independent",
+   "category": "commodities",
+   "importanceScore": 10,
+   "link": "https://news.google.com/rss/articles/CBMisAJBVV95cUxOcUh3eTdYT2xlQTNobFN2b29iYWVwUkhtbnp6LUpkb0VSU3pmRlFNVk14VVBJN1Y1N0s3ejFqZkk5ZWNoUVhxMEFNNng0TUl4MnBPUGRPSV8yS1BFa2tvYTVYSnRUdXRzSzBzampPamtoT3U0TVNxY2RoNUlKYW9QY3MwTkczRVB5RUwzWEhWTGVBSE04bXBIcEF2TWNiOEFpaEJzNnMxV1pKODRfMExRa3MzQ0FjWHBvOEllbS1RWG91NTlxZTJHRk5jSkl1aV9SWHpCQVRrNW1NUlZVWEJaWXhJWThZVnhOYmdack5JUm8ybE1yTkJmSEVDd3FlcGFaUE13QVFndjQ0bTdTNUh2VkM1Zmw1Mm9vbVdFREZ1LUQyQk1iQ2VPQnI5dGVVdkl5?oc=5"
+  },
+  {
+   "title": "DHS, DOJ, and Homeland Security Task Force Partners Indict Florida Man for Providing Material Support to a Foreign Terrorist Organization - Homeland Security (.gov)",
+   "category": "gov",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMitAFBVV95cUxNNS1FMVF2UXVuSDU5LXdmSHMtZWZCaWtvWkRLSDJGQmNvRElWVzZuY3lKQk5Oc0U0NU1nVUpnZFQ0RDJ1YWdMcWxLRnlMbEl3ak42WVVpN051VElYUHo5LVA1aVpXelBHaGhfMkRZV0JkUHIzckdnTjFLUFBhay15b1MzTjNBOURaYTFlMF9IMk83a3dTaDg1VGtsWHVrQWR5cHczNmJHNTFOWnRmZU5wNTA2MnY?oc=5"
+  },
+  {
+   "title": "American Farmers, Manufacturers, and Producers Praise the Trump Administration’s Proposed Tariff Action to Chart a More Sustainable Course for the World Economy",
+   "category": "gov",
+   "importanceScore": 51,
+   "link": "https://ustr.gov/about/policy-offices/press-office/press-releases/2026/december/american-farmers-manufacturers-and-producers-praise-trump-administrations-proposed-tariff-action"
+  },
+  {
+   "title": "Nationwide Surveillance and Control Measures during Large Measles Outbreak, Bangladesh, 2026 - Centers for Disease Control and Prevention | CDC (.gov)",
+   "category": "gov",
+   "importanceScore": 48,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE5vX0tGWG1mQjhQa1hOTk5fZS1fNWVhWUFHU3dWdmNsbkRWamtJMG1yRkNLWHRwSFdQTk8zUGd3dTFNa1NXU1hhd04wY2xmV1E5dUFRcU9vQXFhbHdMOURN?oc=5"
+  },
+  {
+   "title": "At Defense Forum, Hegseth Outlines War Department Initiatives",
+   "category": "gov",
+   "importanceScore": 42,
+   "link": "https://www.war.gov/News/News-Stories/Article/Article/4669580/at-defense-forum-hegseth-outlines-war-department-initiatives/"
+  },
+  {
+   "title": "Joint Statement from the International Contact Group for the Great Lakes Region - U.S. Department of State (.gov)",
+   "category": "gov",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMi2gFBVV95cUxONWVSam1sSDJRUVZ0Tk9RQ0FTZ1JCN0d1WkdKTVc1RTE4YlM5MmJ1VlFfa28tSW1Bakltd0J2bHhIZEV3MUFRVzZDbE03cWhwb3lWSjBlekQ1cFZZSmdmMnhNZXhFVHl2ZURSNklQNmtvZzlaQVMxWG5FUDFWdGp0RHFJbHFLMUUxZ3BOODRZajd0WC0xM1ZPYktqTGZNWUhrWjRYUWV2dDdrVk1sR09sUjhkQXFMQ2R4M2RPME1KbTZwY2U1akx6WXRhM0pFZ2JJdFlhazM1LTZCZw?oc=5"
+  },
+  {
+   "title": "‘Paralysed’ Security Council stalls UN chief election",
+   "category": "gov",
+   "importanceScore": 37,
+   "link": "https://news.un.org/feed/view/en/story/2026/12/1168937"
+  },
+  {
+   "title": "Humanitarian Response and Aid Archives - Page 5 of 5 - U.S. Department of State (.gov)",
+   "category": "gov",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMifkFVX3lxTE5XekM2Ul9qVlc1S3E0STFsYlBEQ1Jmc3d6SGE4UUczQTN4LURzZjF3bXNyMDZKeENRNlg5VHFpU2cxS1dkVkxqYzZYVHd4emNVeFRhamhfbXBPYno3VDZ0TFI4YkdzOVVPdEZqZ0dGMVVTaXJxRG80cGw0aXNRUQ?oc=5"
+  },
+  {
+   "title": "Finland National Day - U.S. Department of State (.gov)",
+   "category": "gov",
+   "importanceScore": 30,
+   "link": "https://news.google.com/rss/articles/CBMijwFBVV95cUxPY3dmZWZXbzNFM0RaUFRVdGQyZFNYNmxTLXlaQmt4OEVoRGNxdmlCWjdHSUM2cjVsbWFYX1lKbHowaXFINjRJR2dQX0tONEFPQkQ0bkh5NTB4XzZUaVNSNkpYc2ZoOHhyMUgxMkw3dDhqUHBnYzF2elJFSGZSOWZjVXI0WVFUYjRlNkVUWl9xSQ?oc=5"
+  },
+  {
+   "title": "ATLAS Directory - U.S. Department of State (.gov)",
+   "category": "gov",
+   "importanceScore": 29,
+   "link": "https://news.google.com/rss/articles/CBMiQkFVX3lxTFA0UDhGSk9CeW9PX3JKUU1xbTFudC1OWTFxZDlxZk5zMHhLQTNZWWs1V3BsOWUzNm1KVkhoSzFxZVVOdw?oc=5"
+  },
+  {
+   "title": "Public Schedule – December 6, 2026 - U.S. Department of State (.gov)",
+   "category": "gov",
+   "importanceScore": 28,
+   "link": "https://news.google.com/rss/articles/CBMimwFBVV95cUxPaDdTcE9ONjNQVUZ5TzNSdk9WOWlqMVBQc1lMb01GaHU0UVBxNTNfakEtdktKZkxkeDJrX3NOTmdPMVpXQVAyUXZYYUhCOWotYXhwdWw3LUk4dnlMS0M4N1F6dGJaM21nc203al9uQ0pMUlJ2clo4TVVvMlZwTjR0N0NXTEFQeDJncVJXZFJiMFZkVkQ3dnFEUDQ5Zw?oc=5"
+  },
+  {
+   "title": "2 - Department of Justice - Department of Justice (.gov)",
+   "category": "gov",
+   "importanceScore": 27,
+   "link": "https://news.google.com/rss/articles/CBMifEFVX3lxTE5EZXVpQmxtT2IwS0lELXMydk0xN25xX0VZSGhXZ3NnOFZUcExTOGtkX0dxTmdmbW9DX2VxUjFaNHVjTENkNnNZWEl3Y1ZMVTFWOXZoTjFwZ24yaUNCX1BRbjlmLVEyTklwQ3VxLXZuMmJyVDJUQllMMEZTdmU?oc=5"
+  },
+  {
+   "title": "Data Set 9 - Department of Justice - Department of Justice (.gov)",
+   "category": "gov",
+   "importanceScore": 27,
+   "link": "https://news.google.com/rss/articles/CBMie0FVX3lxTE5xckZiM2dzOW5jMXVhQVE5NXI0SzBjMkJiT3Z6TVcxVHZzZTVFcmdpeHlLdGxqc3FlWDFPMnZCT29JNU1OenJTSzM1OTM5aFBGb1JsTVZLaGFfSHU2aXNNRGhmU2VuekZMakNKaENkSVBNRHM2WkVQWkpuaw?oc=5"
+  },
+  {
+   "title": "file - Department of Justice - Department of Justice (.gov)",
+   "category": "gov",
+   "importanceScore": 26,
+   "link": "https://news.google.com/rss/articles/CBMifEFVX3lxTE9YV0xpbHhjLWR2QUZyVWlrWXI1aTdjbDRtNUFQTkZ6RTlhUVphQ21qTUgwUm1LM0VxN0ZCNk1Dd19QTmdiNFlXdmE1bkxmYW85a1NXMTFiRVVwZGpmYnNZNndBUnNJOEd2TnUzeXdoN3VtZm9MNVpkWEJZNU8?oc=5"
+  },
+  {
+   "title": "Designated Areas: Disaster 4957 - FEMA (.gov)",
+   "category": "gov",
+   "importanceScore": 26,
+   "link": "https://news.google.com/rss/articles/CBMiYEFVX3lxTFBDakxFYUxvcmVsZVBFT2lDZmNXS0NJQWJwdXl4RzlaRU80YjdzX2p3Z1QzTVdueDZOdjQ4RFpqYm1wY0ZtU21uWEJWcXVnZlNhMWVfMFdLek0tS1luOFhCaQ?oc=5"
+  },
+  {
+   "title": "Data Set 8 Files de los Archivos Epstein - Department of Justice - Department of Justice (.gov)",
+   "category": "gov",
+   "importanceScore": 26,
+   "link": "https://news.google.com/rss/articles/CBMie0FVX3lxTFB3SnVFTkVyQUJzaVhCR3c2UWNaNlNteHdMZEttSmd6Sml1NWhEY0NrT0d5UXkzSW1IMV9LN3BmZC1MaUVOT1l2ZlcyVzM0c2M2cFh6Mm0tZFNCeU1KMndOb2lSQXFibkI2czdaWVNEOFRPRWp2ZG9rMjRTdw?oc=5"
+  },
+  {
+   "title": "USSS Headquarters Tour (027) - Homeland Security (.gov)",
+   "category": "gov",
+   "importanceScore": 25,
+   "link": "https://news.google.com/rss/articles/CBMiYEFVX3lxTFByMTJHSV9uc3hqRjRRT2JxTlhMM1BEamxYMUNRZmJBb2dhVVpmR0ZiY0EwUldBS2szRW5BUDczdFZ5M3NTeGpNaHFySW4wSnN5dnNnWm9mdEZYSEM3YWIzcQ?oc=5"
+  },
+  {
+   "title": "A Review of Methods for Identifying Scrap Metals - Centers for Disease Control and Prevention | CDC (.gov)",
+   "category": "gov",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiT0FVX3lxTE40TlB2Sk1vTThBbmViZ0FrSnluUmhTWS1GUnFBTnZUSi1hTXlUVW9oT29QU3NNM3lzbWpGUGFQbTZpQUoxeE1qRlVDMzY0M28?oc=5"
+  },
+  {
+   "title": "Figure 2 - Emergence of Plasmodium malariae and Co-endemicity of 3 Plasmodium Species Parasites, Khanh Hoa Province, Vietnam, 2023–2025 - Volume 32, Number 10—October 2026 - Emerging Infectious Diseases journal - Centers for Disease Control and Prevention | CDC (.gov)",
+   "category": "gov",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE00STA0eGU0bEttVkladUUxaWRPa092NHl6NlJPV0NQd1pVU2lBREFyaUNVRjdwWWV1R3BQb05qQVVEbUQ4dlNQSWFwaXptVVZIMGhiMFU5S3JCNHFaRWFN?oc=5"
+  },
+  {
+   "title": "2 - Department of Justice - Department of Justice (.gov)",
+   "category": "gov",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMie0FVX3lxTFBUdlZVWFpTWG4zbG5WVGp1QVNURVRNQ1JPcjJpYW53ODV2OHRsNTZYM3RyeE9hSkctak1rbXlLNzBrMjhKQzlreEdOZUNmYTlxY2N1YlVVQ3hjQmt6aXp2NTJIQ1BTZlFURHY3MHl6S0Z4NUpaVlNEXzhHaw?oc=5"
+  },
+  {
+   "title": "Indonesia: HIV treatment coverage jumps by nearly 50%",
+   "category": "gov",
+   "importanceScore": 23,
+   "link": "https://news.un.org/feed/view/en/story/2026/12/1168940"
+  },
+  {
+   "title": "Boxing president survives coup - Mmegi Online",
+   "category": "africa",
+   "importanceScore": 69,
+   "link": "https://news.google.com/rss/articles/CBMiT0FVX3lxTE5seURSdVdibTZRcVc1QS1BRDYwajVSMTBZZW5JVFFPaUIzZmtLZ3VmVHJSM054LXJjVlhyRXdUWDZ0RWJBck81QWtHckxQUTTSAU9BVV95cUxObHlEUnVXYm02UXFXNUEtQUQ2MGo1UjEwWWVuSVRRT2lCM2ZrS2d1ZlRyUjNOeC1yY1ZYckV3VFg2dEViQXJPNUFrR3JMUFE0?oc=5"
+  },
+  {
+   "title": "Dowladda Soomaaliya oo War ka soo Saartay Dagaalka Baydhabo, Sheegtay in la Jabiyay Weerar ay soo Qaadeen Al-Shabaab - Goobjoog",
+   "category": "africa",
+   "importanceScore": 61,
+   "link": "https://news.google.com/rss/articles/CBMi4AFBVV95cUxPcWNveDhqbEl5SlhSUkx6ZXUtQm91TUc3R3ZGdFdsS1RqZmc1a3hfQ0swaGIyaTdvQ2dXZ01SaVhTbkZZTUduOUt3ZzdWLXNzcVlCUVAzWGJFdmhmbEVQOWMwTUFjSDI2STV3dFhqcm90cnR1Ym5nU1RjazJwMDZ3TExpcV9aODNFUjhhQ2tJRzZybG9KWkc1aXRDZnpUZkw5dklGZnVzZGFIN1YyYmhia09ZcDVZYlZuaHUzbmd6UzN1ZHM5OUgzVEVNZEk1dzF1Q1ByajFfWC1HdnFzTDMwUQ?oc=5"
+  },
+  {
+   "title": "Sudan welcomes UAE exit from group seeking to end country's civil war",
+   "category": "africa",
+   "importanceScore": 59,
+   "link": "https://www.rfi.fr/en/africa/20261203-sudan-welcomes-uae-exit-from-group-seeking-to-end-country-s-civil-war"
+  },
+  {
+   "title": "Machar says airstrikes disrupted evacuation of Nasir survivors",
+   "category": "africa",
+   "importanceScore": 55,
+   "link": "https://www.radiotamazuj.org/en/news/article/machar-says-airstrikes-disrupted-evacuation-of-nasir-survivors"
+  },
+  {
+   "title": "Drone strikes kill seven displaced civilians in Blue Nile and damage UN aid workers’ guest house in South Darfur",
+   "category": "africa",
+   "importanceScore": 54,
+   "link": "https://www.dabangasudan.org/en/all-news/article/drone-strikes-kill-seven-displaced-civilians-in-blue-nile-and-damage-un-aid-workers-guest-house-in-south-darfur"
+  },
+  {
+   "title": "Tchad : la Police nationale envisage des sanctions contre les agents  qui refusent leur affectation",
+   "category": "africa",
+   "importanceScore": 54,
+   "link": "https://www.lepaystchad.com/tchad-la-police-nationale-envisage-des-sanctions-contre-les-agents-qui-refusent-leur-affectation/"
+  },
+  {
+   "title": "Federal Claims That the Tigray War Is Over May Yet Again Prove Premature",
+   "category": "africa",
+   "importanceScore": 54,
+   "link": "https://www.ethiopia-insight.com/2026/12/03/federal-claims-that-the-tigray-war-is-over-may-yet-again-prove-premature/?utm_source=rss&utm_medium=rss&utm_campaign=federal-claims-that-the-tigray-war-is-over-may-yet-again-prove-premature"
+  },
+  {
+   "title": "Gov’t borrowing must stay below 45% of GDP – Atta Issah",
+   "category": "africa",
+   "importanceScore": 50,
+   "link": "https://www.citinewsroom.com/2026/12/govt-borrowing-must-stay-below-45-of-gdp-atta-issah/"
+  },
+  {
+   "title": "Somalia’s election dispute risks producing competing authorities",
+   "category": "africa",
+   "importanceScore": 49,
+   "link": "https://www.hiiraan.com/op4/2026/Dec/206935/somalias_election_dispute_risks_producing_competing_authorities.aspx"
+  },
+  {
+   "title": "Iran claims five tankers hit in Hormuz - Garowe Online",
+   "category": "africa",
+   "importanceScore": 47,
+   "link": "https://news.google.com/rss/articles/CBMigAFBVV95cUxPU21Vem9vSzdfWFg5WjRDR2I5U045TVV5Rng1cTFNMDR1cDk0aWItak9BY3lKd1dfSkNVNXZDU3JaSHRwMmwzSnM0LXg1RFFsbEljSDJPTlJrYTNZWGRKZVpPTkluY2VfTzB2QmFLLW0xRHFMcVYtOC1TMkRnaXR3dg?oc=5"
+  },
+  {
+   "title": "Gambia’s Barrow seeks third term as voters weigh blackouts and high prices",
+   "category": "africa",
+   "importanceScore": 46,
+   "link": "https://www.rfi.fr/en/africa/20261204-gambia-barrow-seeks-a-third-term-as-voters-weigh-blackouts-and-high-prices"
+  },
+  {
+   "title": "Police arrest two over ballot papers snatched during C’River mock election",
+   "category": "africa",
+   "importanceScore": 42,
+   "link": "https://www.vanguardngr.com/2026/12/police-arrest-two-over-ballot-papers-snatched-during-criver-mock-election/"
+  },
+  {
+   "title": "TANESCO announces power outage in parts of Dar es Salaam",
+   "category": "africa",
+   "importanceScore": 41,
+   "link": "https://dailynews.co.tz/tanesco-announces-power-outage-in-parts-of-dar-es-salaam/"
+  },
+  {
+   "title": "Prosecution witness accuses security forces of killing protesters and facilitating looting",
+   "category": "africa",
+   "importanceScore": 41,
+   "link": "https://www.zitamar.com/prosecution-witness-accuses-security-forces-of-killing-protesters-and-facilitating-looting/"
+  },
+  {
+   "title": "Defence challenges link between Mondlane’s speeches and border unrest",
+   "category": "africa",
+   "importanceScore": 41,
+   "link": "https://www.zitamar.com/defence-challenges-link-between-mondlanes-speeches-and-border-unrest/"
+  },
+  {
+   "title": "Voters in Gambia hope for unity and growth as polls open - Reuters",
+   "category": "africa",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMiekFVX3lxTE9YTTFrNmVfUmpsWS00RW0zYmVWU3hkazE2R0lqVmNXTXljUEUxY3B4TmJ4T3FtQk9NTmlaSzlBbjdtWnc1eG9YTm5VUGtaR0N4VHk0TkdYNWh6Y1ZldHdXZE5FZml0TklPMFREU1lfSFBWeEVqU2xhV21R?oc=5"
+  },
+  {
+   "title": "Voters in Gambia hope for unity and growth as polls open - Reuters",
+   "category": "africa",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMiekFVX3lxTE9YTTFrNmVfUmpsWS00RW0zYmVWU3hkazE2R0lqVmNXTXljUEUxY3B4TmJ4T3FtQk9NTmlaSzlBbjdtWnc1eG9YTm5VUGtaR0N4VHk0TkdYNWh6Y1ZldHdXZE5FZml0TklPMFREU1lfSFBWeEVqU2xhV21R?oc=5"
+  },
+  {
+   "title": "Voters in Gambia hope for unity and growth as polls open - Reuters",
+   "category": "africa",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMiekFVX3lxTE9YTTFrNmVfUmpsWS00RW0zYmVWU3hkazE2R0lqVmNXTXljUEUxY3B4TmJ4T3FtQk9NTmlaSzlBbjdtWnc1eG9YTm5VUGtaR0N4VHk0TkdYNWh6Y1ZldHdXZE5FZml0TklPMFREU1lfSFBWeEVqU2xhV21R?oc=5"
+  },
+  {
+   "title": "Voters in Gambia hope for unity and growth as polls open - Reuters",
+   "category": "africa",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxQVFNud3hjbDRIcl9LZEJUTC1tZXh0RWhsOFVnRk10aFFGd2RsOFdnRUFLVUhybERlazJxTUxvcmZnVEpfWXhJMnp6X2dhYlN3bFdnRVNoTDRHeG5ueXJral83VXBYZGl2NU1PY2lrV2JDVlZISUNqSXl5T1plcXJnZ3lFemJZeFlyYjNMS25XUU80SmpQTWRV?oc=5"
+  },
+  {
+   "title": "Fort Hood shooter Nidal Hasan executed by firing squad - Garowe Online",
+   "category": "africa",
+   "importanceScore": 37,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxOV1FwWGd0dVhyeVRfT3lPVnFvaVk4dkVIeS1WY1oxejRZWUIxREFSZWRZLXg2Q1BZeHNkRW9keWxRUlFCR09BRHpDWHlVRDJRekNORlpLMU92Z0tTX3M4MmxMSHZ6bXZVckRweGpzNzFVQzlzT3hzb1JIZExSelF5UFVxVlhVZU5uc0R2ekNZbHhfbGdDQnZR?oc=5"
+  },
+  {
+   "title": "A video of a drone bombing offers a glimpse into modern criminal warfare in Mexico - AP News",
+   "category": "latam",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMiqAFBVV95cUxPRXVQNEJwOXZITDE0V0FZdlFENjdnd3BrY0YyNkdOeGtvbVl2VjIxMzNyTFNBY1JjVjF0bDN4U1pvb1ZMYlF1SUZrd0RaeFdBTDBwZXcwYlkxTTRvM3RiZm5TNm45OXVKZjhsSjdNU2dyZEVGUjlyLVVueXBFYUxDUV93TG1JR0pPVDRuc0dVQ285TTVxam5CcmVxdkJwVC1tOEtvcGdlNEE?oc=5"
+  },
+  {
+   "title": "A video of a drone bombing offers a glimpse into modern criminal warfare in Mexico - AP News",
+   "category": "latam",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMi1wFBVV95cUxNbEpheFFlZHAzbHJjV0JUY2RqY2JhYlZ0cThmSDZpNDNCWllZLTVxd0ttal9XU2RtZFFROXh3WTVnWTlDazJLd3B2NjREX25Mc1gxMHViNGNJaWowdW5oZndIa2d4LUluZXhkSm1feVVoN2lsaTdIUXlnTXNLTHhkVGFLcUlEdUcyOEpxZzh4WFhnV25ES2Y1dXVya0FUci1lZzNFVmw1XzNGcHBUd0FOVlNXSkNrSC1TeVZlazdFWkZXMnAtTFRmcEJoaG1ST1N1S0NqcVM4QQ?oc=5"
+  },
+  {
+   "title": "El Salvador’s economy takes off after Bukele’s war on gangs. But many are left behind - AP News",
+   "category": "latam",
+   "importanceScore": 64,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxQTXNIODctYlIwTDk2VTBfTnZPS3ZWcTI0dnluM2VOZ0J2ZkgzZXpGVzRYLVZYR2FxMDZ6ZjlMM2ZrcXVnVWZMRU11UHk3WUpvcGdqU1NVak1lN2YwZWNCOFQ1REx3X3ZVNmVGSVlNaVB0VHNkY1ZLM0Y1bWJVcEZrZ0dIS1RSeWZaaTdWdENEcnZCSWtZOVFV?oc=5"
+  },
+  {
+   "title": "Israel diz ter matado chefe militar do Hamas em Gaza",
+   "category": "latam",
+   "importanceScore": 60,
+   "link": "https://g1.globo.com/mundo/noticia/2026/12/06/israel-diz-ter-matado-chefe-militar-hamas-gaza.ghtml"
+  },
+  {
+   "title": "Haitians dare to dream of new life as forces sharpen attacks on gangs - AP News",
+   "category": "latam",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMirwFBVV95cUxOVjZTWWlnWTUyLXNtMkZwQVJ5QVNVSmdreVVPMkZyRGw0VTJMQVd4dkQwN1VWMXpWa0dSV0JRTDMyZDJ5U2tiZ3pCOU8zYU5kbVdxS2pGRjFKQ0Q4YU16UXp1RDVPVEpNMXNZaVV2YVAxem51UE5rM2EtRzV5UXpuVDhWc0ZRWkhRUVl6dzdlM2NmclR6Z1NNWnFFSG9aVkNYZkttRmhCbFVrLWtFcG5V?oc=5"
+  },
+  {
+   "title": "Israel diz ter matado chefe militar do Hamas em ataque na Faixa de Gaza",
+   "category": "latam",
+   "importanceScore": 59,
+   "link": "https://www1.folha.uol.com.br/mundo/2026/12/israel-diz-ter-matado-chefe-militar-do-hamas-em-ataque-na-faixa-de-gaza.shtml"
+  },
+  {
+   "title": "Israel afirma ter matado chefe militar do Hamas em ataque na Faixa de Gaza",
+   "category": "latam",
+   "importanceScore": 59,
+   "link": "https://www.estadao.com.br/internacional/israel-afirma-ter-matado-chefe-militar-do-hamas-em-ataque-na-faixa-de-gaza-npr/"
+  },
+  {
+   "title": "Violent protest - Attack and vandalism targeting the UEH rectorate",
+   "category": "latam",
+   "importanceScore": 55,
+   "link": ""
+  },
+  {
+   "title": "Israel anuncia morte de chefe militar do Hamas em ataque contra edifício residencial em Gaza",
+   "category": "latam",
+   "importanceScore": 54,
+   "link": "https://www.rfi.fr/br/mundo/20261206-israel-anuncia-morte-de-chefe-militar-do-hamas-em-ataque-contra-edif%C3%ADcio-residencial-em-gaza"
+  },
+  {
+   "title": "Cuba condemns airspace violation after plane flies over Havana, pamphlets scattered - Reuters",
+   "category": "latam",
+   "importanceScore": 51,
+   "link": "https://news.google.com/rss/articles/CBMinwFBVV95cUxPYmRpYk1UMG9tLTBzZDU1M29jTGR5SGdrVTJWQmN4SkhEVTZ6Vm43RlJESERPQS1xZTdjYlhFX2lxOWRBR3YwdUtWRUVId1pMazFYRE5JNXpBYWZ1Y2pDX0pfOHdOM1p5cmwwUmRwSzJ3ODI0ZEVIZlViZFFNUGhKNGNHVjdKZzlENkJHNXdnN0h2cUlOUUhRXzlwdzEwZDQ?oc=5"
+  },
+  {
+   "title": "Venezuela: Yellow fever prompts CDC travel alert - Outbreak News Today",
+   "category": "latam",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMigAFBVV95cUxQeE9hR3dwVUVaQjF1clBTdjhEek5WYXpGQVE5b1JQWDBQdTNqWmlnd0x1RnJtZTRGb2QzUmc3OUR0U1gwVWZWQjd1WWRuNTV2NXBfaG1NUDhLdVE3SXc4SnFkeWl6Z0NkczZXR0RZNWFaZU9tZkJiMlByZUJ2a1kxaw?oc=5"
+  },
+  {
+   "title": "COMMENTARY: Tracking mosquito borne outbreaks early across Dominica and the Eastern Caribbean - Dominica News Online",
+   "category": "latam",
+   "importanceScore": 43,
+   "link": "https://news.google.com/rss/articles/CBMizAFBVV95cUxNTXdVdE1kRVg3aGtJOE82ZV8tTVM5QTI5alJGcnNCdl9rcmdFSHlTSFZuTF92dlVaa1gtWWM0VTVYaWcxaXd4S2pLVHN5RlRUTFpjemVaclVVMjlrNWZuUUc1VHExOHNEbHV1VnhQNHRtMW9RYTVlT1ZjSG1mOEdnWklIakRwWjNydFJNZ0FpMVVxWlpRUGc4MmVCVV90emljUWNjS3p4eGhoclNPOXdtWnlBUmkzRUIwTzY5S1JMSTVEc3ZGYnYzakJnWWc?oc=5"
+  },
+  {
+   "title": "Formation of a special unit within the Armed Forces of Haiti",
+   "category": "latam",
+   "importanceScore": 41,
+   "link": "https://www.haitilibre.com/en/news-49051-formation-of-a-special-unit-within-the-armed-forces-of-haiti.html"
+  },
+  {
+   "title": "Inflation Cools, But Bahamians Feel The Heat At The Pumps - Eye Witness News – Bahamas Latest News",
+   "category": "latam",
+   "importanceScore": 41,
+   "link": "https://news.google.com/rss/articles/CBMiggFBVV95cUxNdzJEVzF2RjYyLTNCbmljTF84SWVZNmVKekhQV3NnaXRpTU1qXzR6c2xxRGppN0RFX0lYR3JsQ0c0aUVhdGtzN2JYcEQ2MEtkcjRKaFZGLVIxWE1GVGtRSVJXTXNlX1RUS05kQ2dWOUR4QUdoTUt6LVc3OVpHVDJxZU93?oc=5"
+  },
+  {
+   "title": "San Pedro Taxi Operators Threaten Monthly Protests Over Golf Cart Rental Enforcement",
+   "category": "latam",
+   "importanceScore": 41,
+   "link": "https://www.sanpedrosun.com/community-and-society/2026/12/04/san-pedro-taxi-operators-threaten-monthly-protests-over-golf-cart-rental-enforcement/"
+  },
+  {
+   "title": "Cuba turtle-poaching spikes as fuel shortage grounds patrol boats - Reuters",
+   "category": "latam",
+   "importanceScore": 40,
+   "link": "https://news.google.com/rss/articles/CBMiZ0FVX3lxTFB3SXYybWdyZzBDcl82YjdfdVQyRXJFVEVFZEtmQzdVZGd1WnF4b043b2FnekJGNDhNWjM3b3Z4UkJUd085RjF1R1dhanpMRWNxa0h3MXBHbnhuNlhZaE5aLUFIa2Nyb2s?oc=5"
+  },
+  {
+   "title": "Venezuela oil contracts will be reviewed and could be changed if opposition wins election, adviser says - Reuters",
+   "category": "latam",
+   "importanceScore": 37,
+   "link": "https://news.google.com/rss/articles/CBMixwFBVV95cUxPVmRkSHVMcjVvcVc3aVhQVk5FRzBVanN3V0s4MWEwZ2dqX21rSjk4ZkdFajlfZW5RN2JMTWFVREFRbUdCcGI2cVU0dFVzdnVWYm5vbFFEX2VmVHJOSVgwYlBxRHBDMHB1RlA4bWdaYlhpYWFTM2RIb3Q3YVM2MEkxTEVPQzlHZ0NCc3YySGEyVlg2Z2EyeFQ1THktQW9RbmVpNGlEaHo4QndudXQ3T3E0ajBzWGJwbXhNMHZYSTlMZmppelQxYk9V?oc=5"
+  },
+  {
+   "title": "Cuba condemns plane dropping leaflets over 'violation' of its airspace",
+   "category": "latam",
+   "importanceScore": 36,
+   "link": "https://www.bbc.co.uk/news/articles/cm894q94xy08o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Talks under way to restart Point Lisas plants - Trinidad Express Newspapers",
+   "category": "latam",
+   "importanceScore": 34,
+   "link": "https://news.google.com/rss/articles/CBMi1AFBVV95cUxOYkpiVlZvZUFETmNjdGI3RVIteVBfb3VwcUtsRFRYSGdjLXhxLVp2OS1wRVJQT2hpV2xyUFRsaXdLZ2JPaFpKcC16b21oU1NqYlJDYmdoMjVsTXRqMF93V3JqWUdVMWtVR01TTmF6elVTelpJVFU4T3RXblFWNk5MaHRwcVBacU1fUU14dkluZEprOVpHQ1ZKMFlOOHFnSUc1dkJpaTJuMG9Zb25Kdmt2YmlValY1RlMtU1BYbHRYZTFEUWRVTnpNZjBvcnFuTnp2bkluWdIB2gFBVV95cUxNU2R5UGpDUzRDMWV6SjJURWJsdWhzNVJsdFlNckFUQzduaGQycHBLYjNLZXotbUJURzdJRWdmTzBmN3daU3VENkVfeExWLWhkUk5xY1VIWVpTY2dKU3VVMWlEV2w0c1hGNE05RXlpcFFuYjNIa1NtVXhtMl9DcjlWc0tycnJMb3JYdmlCZ0lCQVpLRDZleUl1al9OMXh5bTZqWHp3M2pKSWlnakZfVnh5V0hKQ0NDV2xWNkZZNlIyRDlqUFJDR243Sk55X0hNaHZZcG4xVlZ3YVBpZw?oc=5"
+  },
+  {
+   "title": "US Army firing squad executes Fort Hood shooter Nidal Hasan",
+   "category": "latam",
+   "importanceScore": 34,
+   "link": "https://www.france24.com/en/video/20261205-us-army-firing-squad-executes-fort-hood-shooter-nidal-hasan"
+  },
+  {
+   "title": "CIA chief warns Iran of oil revenue collapse, says Putin may delay Ukraine peace talks until spring - Anadolu Ajansı",
+   "category": "energy",
+   "importanceScore": 102,
+   "link": "https://news.google.com/rss/articles/CBMi1wFBVV95cUxNYVB2WlZucDd0b1BDYVd0M1laaDZOZHllSHhUem9idk9naXlKQUNDNGE4aXBrdXU3YzJqVVc3Qllkb1V2SE02SExGQldzbU5Pb1BTVGtKRzdta0pYc3lIOWNlUDdJQmpkQ2RFMjRfUDNwSWk2emc5azVpZWVtdnpjMVZzcHNadmJyZTJ4MVRwZTE5X050OTJnMm1iSlRKT1lEQVRaTGJBN1M3d3ZhRXYtMDRteGFqTnRuZ3hBbFdCM1JOVmlEZG5uSFIzVDFUOXNSMXE0RVpUcw?oc=5"
+  },
+  {
+   "title": "IAEA: Russia and Ukraine agree to local ceasefire around Zaporizhzhia nuclear power plant - VOV World",
+   "category": "energy",
+   "importanceScore": 75,
+   "link": "https://news.google.com/rss/articles/CBMixAFBVV95cUxOeWoyQzR1LUxfTlNtZGpEc2tPZ2QwU3hrQ1N2RzQxaTJCTjgwT0FaSC1XdERQVG53eU42bmtRQzNReXlwa19wWUtDQTdHNXNoamVTUzZSLWV3S3JUdzUxanhOTDN2T25JdUtBUXNOZ1dhc0FzZE84RUtOcmFRMkxwYjZURWpITGZmSUVvV0xJVXc5OS1qMTV0QmVCaVUzWXBoN2NtTFh5VTNwMWJwdS0ydENNRDc2dXhKbG1LTnpsTTJWdFh1?oc=5"
+  },
+  {
+   "title": "Eight killed in attack on Canadian-operated mining project in Pakistan - The Globe and Mail",
+   "category": "energy",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxNVFBvNldvdkUzY1BVUWdUY2k5TjlVUDBzVFctRnhPOVZvWTJXRXoxWUNncTBDenZpUGZmZjFiOWw3WGFKU2JBTUM3ZzUxWEVuYzd5ZF8tWXdVdG82cy1vSmNaNVBpM3ZGcWFMYm40Uk5fSDNXb1hNeFZiRDNVbzNTX2N3TFBxS2Zmbms2cy1JTmU5TnVYMWl6aF9maVdTNkZZek8ySHBDS1E5NUNYRWpvSFk2ZllaSVZ3?oc=5"
+  },
+  {
+   "title": "Lithium Price Analysis as GFEX Futures Rally Towards a Critical 93,620 Yuan Test - Brave New Coin",
+   "category": "energy",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMiswFBVV95cUxQV2RmdE4xbl9tdWpiV0ZJNjRSU2RuQkVTLUlUS0VkVGJNZFZYU2c5RjdHdk9VTTdXMklHOGxWSUtRMnhIRzM5emhvc3VLaWtfX0k0Q01tRERnMkMwYlJINnMxaF9nbjFkbi1COGVpUEJJdmN1NERBQ2tPSmNZZjhlRlQ4TjRrTWNtVmNnN1gtcHFveEZibHpsd0NKeko3ODhWZG4yeVVZUHRVNDA4bFowWHkzWQ?oc=5"
+  },
+  {
+   "title": "Huge car bomb was used in Pakistan gold mine attack, regional minister says - Reuters",
+   "category": "energy",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMixAFBVV95cUxPdFlrRlRZZ0lXNWVldzNSR3JuOFZESWpCcnp4OHBReGpnQjlXYW1HcmU5VTlfRDg5aDdXYzFjSG0ybktZN1gwaUdXRjRmOEdUUmVqUUxoTmliT3gybS1YVlc5ckpqLUxRRmtEQlV0LWdUc25uc25EY0xnV21JM25CV2ZHVERTVm1oczNOdWJrSGUyNGVFMmEwRHdLU0tqeEF4cl9yNlZidWZxWXRFRmNjSWVIUFBGeF9ISlFHenRibk1GUHpM?oc=5"
+  },
+  {
+   "title": "Zaporizhzhya nuclear power plant reconnects to Ukraine’s power grid - The New Voice of Ukraine",
+   "category": "energy",
+   "importanceScore": 44,
+   "link": "https://news.google.com/rss/articles/CBMirgFBVV95cUxQbHJOT2IzdlJaRVpELU5kM21LMGVpNVJyeXdwdVRKSV9tQkRSdGxzRi1FbkxuNWNVVWNXY2VfYWg4cVprU3ZCZkdiRjhUMU9rX3JBa29GOVltZjZEaExOOEJiME9Ib2NTOXpYSUpHQ3hXeElmb21Lc1FTalluRDBrUWkxUlFuSWNidGVUeDVWNEFKV1lUY3pQdzduMzB0VFBVS3FEZjlsY3pDU3J2X2fSAaMBQVVfeXFMUFlLaC1rU1B6eG9LQm9xMW82SExHLW9PZzRfeXNTMHllNG1PMmVpU2IzeGpnTEhfU2tlc3UxRng4OVlmcTJleFo0MzFEc24xWVZvd19RSERTbU5oYmI3eVNGRXpIWXNpOHZHc3BrNlYta01xbVo0WjhNSm1jTWVtZkQ0NWo5YkZFMEZyS2tDLXFZOXZsRUN2SUNVS2lRV3Fia0prMA?oc=5"
+  },
+  {
+   "title": "Zaporizhzhia Nuclear Power Plant Restores External Power From Ukraine’s Grid After 10-Day Outage - Kyiv Post",
+   "category": "energy",
+   "importanceScore": 44,
+   "link": "https://news.google.com/rss/articles/CBMiS0FVX3lxTE00RXIzVG4zYm1xTjV0T244Z0Y2TmEtVUo3YVFZcG9FRW9XanZULXJCV1NkRVJYX3dGUmdfYnNNTmo5THVZX1VkTW9GSQ?oc=5"
+  },
+  {
+   "title": "Hormuz disruption to delay Qatar's North Field expansion, minister says - Reuters",
+   "category": "energy",
+   "importanceScore": 39,
+   "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxOaG85SGlyZW9WZWpPSDJPb0pYc3VYV1g5LXhVMm5RaHRCdmxEcDkxY3FobW1zdW4yRGV4N1gwbVNScWctNFRPQ1M4eThuQ1ZhSGFjQUV5MjRmMVlUSEViUW9Sa2FybXVBM3dFa20tbjZ4T2VaX3RqTTBnOGVGd1NZcy1EaHdtN2VhajNOa2xLeVRBZldUdTN3R1Z2S1ZqZV9lblk3TmFSYnk3cktkOUtYemROaXU4QVdMQmc?oc=5"
+  },
+  {
+   "title": "Australian, South African nationals among eight killed in Pakistan's Barrick's gold mine attack - Reuters",
+   "category": "energy",
+   "importanceScore": 36,
+   "link": "https://news.google.com/rss/articles/CBMivAFBVV95cUxOVWhiWXlnV1RSUGppTkFRSDEteUdMeGJhWkhSaHlqWUwwSE5pdGtFeUdlM3E5X0tnVkE4alpGMTBCWG1qZEFfRW9sMGxHUlZqU2E2Ty1pdW1NdFNVbnc3elc3NE53cTNoQzdDM29sdndfMy1OcEV3QnZJUXJXeVVRWDl6Mlk3YVplM1BXbkFVWkFHZVRvZEJwdEtQWlNSRWlyYjBXS25IRHl0dW1WVmdoWHZ6SUZJbW5Vd3I2WQ?oc=5"
+  },
+  {
+   "title": "Quercus urges rejection of plans to mine lithium in Covas do Barroso - Portugal Resident",
+   "category": "energy",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxNRk9PcTF4MC1mLXZ3dXJid1I2dlJremQ3eC1RbnRIUHBPQUF4V1JWMzVyVmF2dmt6ZzVCa0FsYlpVRW5CRUxERlZFUVBvSTVjTWRzSEVhcGZWYlhKU2M5R0Fwd1EwVXV0bFZYNG9vT29pbUNPeXRsVDZwMVRRMEFsZEtCTW1xdDZOT3pHYzM1V0tFcF9kQ2I0TDFUT1V6ZHVJalc4cw?oc=5"
+  },
+  {
+   "title": "Oil price swings, El Niño may stall disinflation - BusinessWorld",
+   "category": "energy",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMipgFBVV95cUxNcEVMWEdOTUNXOFZPZnF5STIxSG5DdGs1VDlfTHYzMlVfdGdEcm5ZMVFIcl9fOUFHZ1ptTlpoOWl6dUozMXY0X1hSYnVkdzE5RFZkNmNCQTlFeUh6MVAzUTVYaFZXRUdkYU54WHkydkNWR0E4cFZBUEhwaWhBTkdkTWhMdFBqQV9ucXVaalFNcFc3SlhZT0U4WWNXUkdjeV80S2VfMHh3?oc=5"
+  },
+  {
+   "title": "Somalia and Algeria Discuss Cooperation in Petroleum, Energy, Mining and Productive Sectors - Dawan Africa",
+   "category": "energy",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxQOWl2VldRcTNsREZTUDVvd3pVd0t2YkVVN0VVU0RyS2NJZXRyRXRxd3FLWnMzaTNZUDdLUHFvRUpnY1Q4NGpjOVE3TDJhRktqVThUak01amtSRXlUZTc1WEZ3TVFzX2l2dksxNkd2TUctaXZseFNXenZtRVBMclkzalZfU3hfdjdBRGxxYXFvVnQzeENPZWdYSnl2alVjN2pGaHBiZW9xZjhZZ3JpUk5KQXp5QTdZdmtSQjhz?oc=5"
+  },
+  {
+   "title": "Commerce minister rules out another soybean oil price increase before Ramadan - bdnews24.com",
+   "category": "energy",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMiUkFVX3lxTFB5YzBuUFlWR0tXanhNSDZpdXhIbFBVTk8wLUdGc2JHbkpKNkI0dm5xa1J5TWFVam42TW82SEZDOFkxekFsY1h0WllvZEw0ZkxpSUE?oc=5"
+  },
+  {
+   "title": "Landowner backs £20m skills centre near former nuclear power station - Nation.Cymru",
+   "category": "energy",
+   "importanceScore": 31,
+   "link": "https://news.google.com/rss/articles/CBMimgFBVV95cUxOSFk1TWVWUm1zbEJkcDU2OXdfNVpfb3BZNFFNcV92THB5UHZQVGdXZ0lZOFU5eW1rT3lEUlNTZndLYlN4Njc3WTF3X0lFX21POWFvZkdrOGVqMEszMFlyNjZFcUVhNzZtakF6aU9ZMzduRi1yRFloQmZTRXpwZXYtNThCZFJTUE83dVFRdDVPd2swdWNpdVRZY3Zn?oc=5"
+  },
+  {
+   "title": "Habeck admits nuclear plants could have lowered electricity prices in Germany — Der Spiegel - UA.NEWS",
+   "category": "energy",
+   "importanceScore": 29,
+   "link": "https://news.google.com/rss/articles/CBMitwFBVV95cUxNeWZWaGxXSVZlRTBLZWFMZmpmZnNOUWlYUEtRUzItck1ZM1FqU2JpNmRoQUx5eU9IaS1OY0ZFTTRmYzZvRVZzaEhEOFRFcGc4UDVnN3JMODNVU2R1NGNkaldZYzFnTFcwMHFydHhGa2NjUWFndnZHY2owYWFycTBEMVQzbXR4Q0hQaTJQWnJGZFlmTGtxaThQT09oVUduZGpTRXVUYmZSTWNBejROZUJNc0pubTBEMG8?oc=5"
+  },
+  {
+   "title": "Ireland makes new proposals on car CO2 emissions, 'Made in Europe' - Reuters",
+   "category": "energy",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxNckI0NVNLSmk2MGMtbUxzV05HZFYzZ1g2TEVJdThORjFYY0l4Z2xZcDM0UThXUC1oaHhzOUZtMTBhdU9sdDh3MGlhdFdxNVgyTW85eDRkUkpKbW9RdmplVnBUaDNPRG5RYTB4Vm9JT29UeHlCRGN1SjBDa1Y0NmtCVHAxWFhZM2p2REdDVVc4RU1EcDE0UEVtZzVMck0wZ1M1NE82aXlEVWZCTTVkSGZpYU1iRF9WaDVjUUhaRUFwY0Q?oc=5"
+  },
+  {
+   "title": "Update on gasoline and oil prices on December 6th: Simultaneous decrease - Laodong.vn",
+   "category": "energy",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMilwFBVV95cUxOZHE4SmpPczRNRkF5eHN6d3o3UkdyZlF1MTlFMnlaRGxBQlBRM3JVMnJfWUtVQmdEVDk4cDhVWU8zVjdHQ256WjkwU2NBTDd2VHVFTHRiOEdCWlViZGJTZGV4SHdLcmQtd1FkdnJ5NWhGVGoxVDJFc2RXZlFTMEV0LUhoRWE3RlZBNDNGbWJfMmQzYUJtU2Nj?oc=5"
+  },
+  {
+   "title": "Physics-Informed Neural Network Predicts Mining-Induced Stress in Buried Gas Pipelines - Bioengineer.org",
+   "category": "energy",
+   "importanceScore": 18,
+   "link": "https://news.google.com/rss/articles/CBMisAFBVV95cUxObU1Mdko0X3g3SXRmcnkwWnF5bjc1aEV2eFpkd05UN09SMGxCOFo3Y0pNZmotSE9KdzNuU3NMek42RF84MXhPSHBLUTJNdkYtR0wzOWIwSUUxUFlUNm10UHNIbXFwMUdhRGc5dGFXb1hiNUR5UHQyeU04UFdIdW5VYkh1cDZWVUVxUUFleU1hMGhhSGpYWlBSRE9yZ0sxQUV3U20wNjZCSHJaRU9Pdk00RA?oc=5"
+  },
+  {
+   "title": "No reason for soybean oil price hike during Ramadan: Commerce minister - The Business Standard",
+   "category": "energy",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMirAFBVV95cUxQN095c19pa3ViVFVsTG9CaGxXaWRsOHN0NkV2bGVsTHdxRDF0c1BsakozSTZSWkpEbkhWQUNNM29IUmJ1UEx5Y0I1VXZQRFUyQ09uU0ZSMnlobWZOa0RiV0ZyOWVieTdOT0NfU05jNW00VmMwNUVnTktpeGpuVUozc3dYVDhVM3RaYXJJd2dvcUYzQnlVZ2RJMXhmbnpLUmd0WXdMaU00S1hIRXdH?oc=5"
+  },
+  {
+   "title": "India's IOC approves $1.8 billion green ammonia, petrochemical projects - Reuters",
+   "category": "energy",
+   "importanceScore": 8,
+   "link": "https://news.google.com/rss/articles/CBMitgFBVV95cUxPU3YzQ3hmUUgwWTdXZFlzcUNCbXg2UXU1LUFxeTlJcHlaX0ZxZTBNMnUwdTRmSmJQTjRwdkhvOWV3dVIxMFZydnJEUTNxRkRYaVJxcTNCT2pFeHA0OTU5NGhoanVNNmpESVluS0hPbXlEYWM1MFZjNmFvSl9IcFpKQkIwRDFCWTNXQjdVN2RXYnZaSTVJZkdhM3R2QnhWLTRYYng2djhKWV9TVWpBckxFQ1JWRFRQZw?oc=5"
+  },
+  {
+   "title": "What Are the Real Risks of a Dirty Bomb Attack?",
+   "category": "thinktanks",
+   "importanceScore": 73,
+   "link": "https://warontherocks.com/what-are-the-real-risks-of-a-dirty-bomb-attack/"
+  },
+  {
+   "title": "Russian Offensive Campaign Assessment, December 4, 2026 - Institute for the Study of War",
+   "category": "thinktanks",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxOT201X29zWnJxQ2pNX1FmTG1iajAtRWt0VEtqUEpvUUhhc1FqSmFVZEpkaEFfTmpxczI3UU9kMGZYRWJKc0FjU1JFLW5DdzZnRWVEWGJBSFdYNm4wbkdQanBjUWRxMlNOX3ViR1ZUR2kzVWN0YjRPd21XVUhOZE5WRTNuRDI2VGZrQzY5U2tZQ1Y5cTNIN0p1MlhGOWdBTXRPaXVfbG1sc1ZPQWc?oc=5"
+  },
+  {
+   "title": "Iran Update, December 4, 2026 - Institute for the Study of War",
+   "category": "thinktanks",
+   "importanceScore": 59,
+   "link": "https://news.google.com/rss/articles/CBMihAFBVV95cUxQc1ROdmV1Ymt0WHZjSXdhR2VLUlNoNGdraWVmWFZEUUhxeXFiV0pMdUk5TzNBSUExV1FxdXBlYzZub29vMW9NbGh2aU9VZ0lPMGV2TUk0dFpVR0RtcGZyWFFubm9WVTFPeGNsa2FpRUFLTEE1Zm1ZSDYxXzBvTTd1QWdvaGU?oc=5"
+  },
+  {
+   "title": "The Missing Evidence Behind Hegseth’s War College Reforms",
+   "category": "thinktanks",
+   "importanceScore": 59,
+   "link": "https://warontherocks.com/the-missing-evidence-behind-hegseths-war-college-reforms/"
+  },
+  {
+   "title": "Most of You Are Wrong: Bureaucracy Will Win Us the Next Drone War. Seriously.",
+   "category": "thinktanks",
+   "importanceScore": 59,
+   "link": "https://warontherocks.com/cogs-of-war/most-of-you-are-wrong-bureaucracy-will-win-us-the-next-drone-war-seriously/"
+  },
+  {
+   "title": "Russia’s war has transformed Ukraine into Europe’s newest middle power",
+   "category": "thinktanks",
+   "importanceScore": 54,
+   "link": "https://www.atlanticcouncil.org/blogs/ukrainealert/russias-war-has-transformed-ukraine-into-europes-newest-middle-power/"
+  },
+  {
+   "title": "De Kruijf interviewed on Politico’s Brussels Playbook Podcast on US sanctions against International Criminal Court",
+   "category": "thinktanks",
+   "importanceScore": 54,
+   "link": "https://www.atlanticcouncil.org/insight-impact/in-the-news/de-kruijf-interviewed-on-politicos-brussels-playbook-podcast-on-us-sanctions-against-international-criminal-court/"
+  },
+  {
+   "title": "Russian Offensive Campaign Assessment, December 5, 2026 - Institute for the Study of War",
+   "category": "thinktanks",
+   "importanceScore": 52,
+   "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxQOVVjY0dvX0pyVXA0M2tIVnY4c2hNU1pnbFR2RGZnendZODc2NmZaTmVpSVYwaF9qcVByelF2T1VCWTFRc3JxeXFlYmphOHRxYVhTQW9WTEpLXzBOd25GckNRUXJReXEwQTVVbm1IcmZxWlh1N3dHNTRoclM1U1owSW13dnFIMllzRjlUdEh4bko3Z2VrVXl0YlZNZ1NoN2o4aWt0SVRoM2c3aE0?oc=5"
+  },
+  {
+   "title": "Assessed Control of Terrain in the Russo-Ukrainian War, December 5, 2026 at 1:30 PM ET - Institute for the Study of War",
+   "category": "thinktanks",
+   "importanceScore": 49,
+   "link": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxQTU9LNUhpYmxzSHYwaXpNdktKRjZvdmpzek9oNmhHOWVYSGtIZnFhb2hacERUQndubW85UnkweFBQVXRjUlBIajVsTTQteHZUUU1MY20wSTRNUTBrU2J1VEpPZVNZZnJ2QUt5bngxOTAzRTA4LTQzcVZfcUJfQ1hHTkhsN196b2w3QUpsVHZQVWxSS3AybEs1NWxaaFVMdHBERktRSjNwYUNtbC1yOW82bklHS2ZPbTdG?oc=5"
+  },
+  {
+   "title": "Iran Update, December 5, 2026 - Institute for the Study of War",
+   "category": "thinktanks",
+   "importanceScore": 49,
+   "link": "https://news.google.com/rss/articles/CBMihAFBVV95cUxOdjE5OFFvT2MyWWZSQndUWUpyOC1sOFB1V1JJVkZhRjV3TUpIMVhpTzF5d2hjOVBScWUzUEExV0pwbjNNUnFrSnkyZXZPQTVkeVo1M3p2MW1WSUdrWEJsVTRzVVMyUUFEZHhud2JQSXdVMWpNcG43SDhrVm9sOENFTG40cHA?oc=5"
+  },
+  {
+   "title": "Russia Cites Fake Phone Call to Nix European Role in Peace Talks",
+   "category": "thinktanks",
+   "importanceScore": 45,
+   "link": "https://foreignpolicy.com/2026/12/04/burnham-macron-fake-phone-call-ukraine-russia-peace-talks/"
+  },
+  {
+   "title": "Downed F-16 adds to more than 80 US aircraft damaged, destroyed",
+   "category": "thinktanks",
+   "importanceScore": 41,
+   "link": "https://responsiblestatecraft.org/f-16-us-aircraft-desroyed-iran/"
+  },
+  {
+   "title": "Bridges, Blockades, and (Political) Banishment",
+   "category": "thinktanks",
+   "importanceScore": 18,
+   "link": "https://warontherocks.com/bridges-blockades-and-political-banishment/"
+  },
+  {
+   "title": "Money, Machines, and Malice: The AI Race Against Ourselves",
+   "category": "thinktanks",
+   "importanceScore": 18,
+   "link": "https://warontherocks.com/money-machines-and-malice-the-ai-race-against-ourselves/"
+  },
+  {
+   "title": "Beyond Tinned Food: Britain’s Security Needs More than a Checklist",
+   "category": "thinktanks",
+   "importanceScore": 18,
+   "link": "https://www.rusi.org/explore-our-research/publications/commentary/beyond-tinned-food-britains-security-needs-more-checklist"
+  },
+  {
+   "title": "Could the Baltic States Close Their Borders With Russia Entirely? - Carnegie Endowment for International Peace",
+   "category": "thinktanks",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMingFBVV95cUxOTkNzQnd0eFB6QjV6Q3JaWnZGMGlZNHdEM0oxR0tjNmJKSHBvd1RSZlo0MXd6bGVxYklENzJGZFdvdktRZlEyMHdaTTllR19PeU5raGVUUUxxbWI3TkIxY2ZLc0JYRnRZMTJxYXFoQW8zUnZORzduemdnUk9QWWF1QnFwRVE3Y0hyZnV5SjhzMk02TGN2VmJXZ0dMMkY1Zw?oc=5"
+  },
+  {
+   "title": "Register to watch 'Head cases: America’s politics of intellect and indignation' - Brookings",
+   "category": "thinktanks",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMiqAFBVV95cUxQR2hERDNISG9UX0JlQ0FCd203WEhQeXRNWUh4TG83VVh1elcyU1E4WjEtMkV4My12cTNYZERNYUVOUDRzSE41eHljSVowckdQdVFONl9LVmI3RzNJYTdndWtEbnEtM25zOHp0V21ieHBRc0NwTXplM1BpWE5TSW9BTmVQR212OTdEYVNLTFNETXZWSVJsVDJVdmhCV2QyMklCLTZJZVczSjM?oc=5"
+  },
+  {
+   "title": "How do Americans see China? A survey of US attitudes - Brookings",
+   "category": "thinktanks",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMikAFBVV95cUxOYU5uU2hDOXpjVExSZmI2aGM3eU9IV3BxUVlSam4tWEc4RWNfVWUzanlSWEdjMmhjOW9odzJTZXRESUd3a254VWxPVG14VkZxUjJ0ZjZlWnozczIzRlY4c01NMHhDbVJWT2FlYldPc2RPNXJiNWhPUDFYdzd4Q0hnZTFOejFPWDdzanlGQmt6VlY?oc=5"
+  },
+  {
+   "title": "NATO shouldn’t wait for consensus to counter Russian attacks",
+   "category": "thinktanks",
+   "importanceScore": 13,
+   "link": "https://www.atlanticcouncil.org/dispatches/nato-shouldnt-wait-for-consensus-to-counter-russian-attacks/"
+  },
+  {
+   "title": "United Front Middleman Links Seoul to Zhejiang",
+   "category": "thinktanks",
+   "importanceScore": 13,
+   "link": "https://jamestown.org/united-front-middleman-links-seoul-to-zhejiang/"
+  },
+  {
+   "title": "Document - Afghan Returns | Weekly Update 29 November – 05 December 2026 - UNHCR - The UN Refugee Agency",
+   "category": "crisis",
+   "importanceScore": 45,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE5YLWI1R3QzdEtMNkZUdXBBSjVtOUZ5UjhEYTZhNWtfWWpoeHM3RXlfdDJwRHJma0hIR25UcmVnZGFJX0Z1UnBiblR2aE1xZXB1UjRXMm10NXZOT1hrcVNJ?oc=5"
+  },
+  {
+   "title": "Update 378 – IAEA Director General Statement on Situation in Ukraine",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "http://www.iaea.org/newscenter/pressreleases/update-378-iaea-director-general-statement-on-situation-in-ukraine"
+  },
+  {
+   "title": "Advisory Board of Organizations Led by Forcibly Displaced and Stateless Persons - UNHCR - The UN Refugee Agency",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMimwFBVV95cUxOWWNUT3NmWGoweTdUMEFjcHhTc2p0MDBGN05ORzg5WUs5MnItcmhCa2V4RmFPeER0cEJWZXBsOWwyNVlDcDlXSk85bjVIME8tZmVWOW9ranp4VlU4aHRaNzdYZ05jOUljMWdyWXdTaEhpaHBFbTBPbndzLVVrU0NKbDFMWjRJU2tXbmVFY3ZRaWtwQzZDMFY0LUl0QQ?oc=5"
+  },
+  {
+   "title": "Document - UNHCR TCHAD| Réponse humanitaire - UNHCR - The UN Refugee Agency",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE5BN0NEYlpkaHI4R1JqVEdmXzJtU2pxdEU4UnB0NmRaS3dSWnlaZDUxUVRqdExBdm5VM25WSmRuN3VpMzkxVmFSazEtcWhfdDhFaXF6eFMxVl9TN21sSkYw?oc=5"
+  },
+  {
+   "title": "UNHCR CHAD| Mapping of Displaced and Migrant Populations in Chad by Province (Nov. 2026) - UNHCR - The UN Refugee Agency",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE05RlFlYW9EYU1IX2xuUTFvM2plTXRHSVc1Zm51VDhkRlBDdXhVcmQzRUpqeTFpVExtR2U2UzNHREVtYzk5NFE2ZnhYVjRhOS1WQUlwMzJWSTNlXzVJR3I0?oc=5"
+  },
+  {
+   "title": "Principales réalisations en matière de santé, nutrition, santé mentale (janvier – Nov. 2026) - UNHCR - The UN Refugee Agency",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE44NTliZ1BNQXozbGZlaW0zaU1lRjBlRWVEcUpOX0hhaWYtZ2NJU3ltTU5WMUtVN1E4ajhDa3U0bFRPZTRNQ3N5eEZSaXBZa2lYY3dsajJtYmxveTdYLTdV?oc=5"
+  },
+  {
+   "title": "IAEA Completes International Physical Protection Advisory Service Mission in Thailand",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "http://www.iaea.org/newscenter/pressreleases/iaea-completes-international-physical-protection-advisory-service-mission-in-thailand"
+  },
+  {
+   "title": "IAEA Mission says Italy is Committed to Improving Regulatory Framework for Nuclear and Radiation Safety",
+   "category": "crisis",
+   "importanceScore": 23,
+   "link": "http://www.iaea.org/newscenter/pressreleases/iaea-mission-says-italy-is-committed-to-improving-regulatory-framework-for-nuclear-and-radiation-safety"
+  },
+  {
+   "title": "Brevard schools face layoffs after Rendell's costly exit - Miramar News",
+   "category": "layoffs",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5OQXpoaUdxWkh3ME9XLVNMNE1PZk0tY1ZsUngtaW9pMHI3U2ptLTZJbDJuNHI2NzBvZ0hHQXNxYnI4dk5XNmctWVRZVmZGOU1QZHA3dVdJZDB6UjZVR3lfQU4xOUVfbjQ?oc=5"
+  },
+  {
+   "title": "Goldman Sachs AI layoffs versus data center jobs - Startup Fortune",
+   "category": "layoffs",
+   "importanceScore": 17,
+   "link": "https://news.google.com/rss/articles/CBMihwFBVV95cUxOY0dLTTR0X05kYUdCYy1SVEhPc1BqaTJRQk05VldTMGxoX3d5dEJuZnAwbmFHTkVCeW5NSHpxeXhFSXdvaDRDQnBMbXMwcTBaMlFMTGNlWGxmYU5IUzBVenNKTGpEWDh4ckZKRTlSUnI4Z2Raejk3WmNKNjJmOG5OczlNZ1QyUTg?oc=5"
+  },
+  {
+   "title": "Archer Aviation Layoffs: 20% Cut Days After Buying Boeing’s Wisk - MiGFlug",
+   "category": "layoffs",
+   "importanceScore": 16,
+   "link": "https://news.google.com/rss/articles/CBMingFBVV95cUxPQXpVeXFydUZaeC1aUGVzVEExLThGd1J2UUNyZ3VremhiakpYVkhCWTJYMzB3UWV2RWszZmlTandrUVFBWUtHX1BQenNtczRGR2JweXF1dE9tQmZ6TzhxYmdiaXdfX1JTcThzVFdqZHliaUVYN1ZXcGpPelJiSi1hLTI3MmQ0TzBLUmlPUG9wR1JEaDRlTGhDT0R0UDUwdw?oc=5"
+  },
+  {
+   "title": "Masters’ Union founder Pratham Mittal on layoffs, AI disruption and India's changing job market - Storyboard18",
+   "category": "layoffs",
+   "importanceScore": 15,
+   "link": "https://news.google.com/rss/articles/CBMi5AFBVV95cUxNUGNHcFlWZjVWcTBRUXJqamlNTVV4aEtiRFVtY3dSTnNNNTB0QWZHVzFqNlZ6QUE2MlY3TjVOb2ZzbWRQMEh0U19mVUt1dTNhZlJXMmJpME8xYUxBUW9Fd0o0YlRDUlczX0FRM2tKQU9xTERRRjZkTkZDTkhiTWMzU0hnS2p2SXdMVlZsSHBWaGVVZ2Jvc3RIbnZYTkh5NzliRFVNR1pLZU9iaFgwR042RXQ0X0daZkFBcXdrY2t4VFY0YzVFYWVBR240akM0RXFHR1l0Z2F1WU5zNFNkZjhGQTJYMVfSAeoBQVVfeXFMTlRuaTRJN1QybXdENEJyVnkybmVETUR4VkJTZmR1MU1QbWd6SU1FTHkzYzl4VTJ0cmdpUlNPVkZUNnEtclJHczRXa3ZhU0VnUWE2dWF1X1ktdXRTT3FDNHJtbnpzd21zTno3MWNTbGdEMlhPamtfZEZUMkRUcWVYaExkRVFJa1EyV1JXR1N3OWwyNVVnd28ycXVCSlFGd0ZMYkpBM01RTlMxN3g4T0pESHJEM0szMDFILUVIQXVySzlZVFdsendYZmpHZ0RtMkczUFZacHU5Zms2Uzg5S0llZzl3QjJIbmJZbU9n?oc=5"
+  },
+  {
+   "title": "Tech layoffs tracker 2026: All the job losses across Amazon, Intel, Disney, Microsoft, Apple, Meta and others - Yahoo Tech",
+   "category": "layoffs",
+   "importanceScore": 14,
+   "link": "https://news.google.com/rss/articles/CBMigAJBVV95cUxQeU4xcEplMjZzQkJNZ2tsb0Q0TFpJU0lfOXExZDZWV2l0TUI4c0Y3akc3Wkh6djdEcWU5QVhJUl9ERy1SYllsaDlsY1h0QTJtbWdJbnVIN0Z6WlhKalZZYS1TNHFvLWh3Z0pGUXJNT1k1dExyTXlEeGxZSlZUdWg0Q3pIRjkwRE1rMGFVUmF2UkNVZVk5OGo3VUxxS29JNk81RUNRanFYVUVxbFJWSENtbmc5X2JDLUNIUGZ6S3otNEdUYUxYRFJDZ0pyUlJ6ZGN2R3dKSjNPZnB6Z0NUcU1FdkFwTkEybkdpNUZCUXRsb2RFeFk0Q2kxTXhXMHZNc3kx?oc=5"
+  },
+  {
+   "title": "Goldman counts 208,000 AI-attributed layoffs—but no clear net jobs balance - Superpower Daily",
+   "category": "layoffs",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMirAFBVV95cUxOdkZFbWNmWFhPNHcycm41TS1YcDFjX3Z2WE1WVTh5WmtpX05GZU9MZmF6M0QtZENlVVJqaDF3REVudWVVdVg5STNIb3RRblNHaDh6ZXVkVzBVdzdnZUFmQlU5b3ZuU0NrNVpRQUNDMmY0QzlIejh5QnZjR2FfQ2NxQ2hjRlhCcUNhNVZvRmJrNUk1c3ZVY1diZmZGVnp5ZGpJdk5pdlhxWDBfRTFY?oc=5"
+  },
+  {
+   "title": "He's been laid off 6 times, including twice by Microsoft. Now he's struggling to find work and running out of savings. - Business Insider",
+   "category": "layoffs",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMisAFBVV95cUxNbU5FdmFENXBNZFUzVDF1WlZTUjNLMXUtZWhBSjBhcGxXYlY3c3VEbzkzRHpNUDVnQU1ucE9HNE5zUFkyb1BxZzhjRTdQbU9zN0pQWG5JU1l4UkY1RHBiZERrckZwcFJZYzZrRGJRWGJscE5UVzNEcEJkdlI5UEwxOGZod2ZkMWVtaC1uVnNFcU0yV0FyR1JZU25odFZuNGJkUXRrejF6eHNrUHktMHZ2WA?oc=5"
+  },
+  {
+   "title": "AI Job Cuts November 2026: 20,992 Cited, 28% of All - explainx.ai",
+   "category": "layoffs",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxPXzB0UElSb043Z0V2Y3dPSkxlQUw2NXpRcXUwWEJTbmwtMUduV2tCTzQyWUFyX2M3eDlibzhDcHh2bXE1SjhGaDdva0swZ19pNnFLNmNrTG9yMTVwZEF4NmxvUms0a2pYSl9kZk1IS1QtU2doUFdDdnV0Y2tXX1oweFpRcnY2UUNlakQyaHEwWFhVUmhDdHpsNEpWOXltWWNMRlZscWh6b1BJTndVd3JmNmVucGJ3dmJJT2lB?oc=5"
+  },
+  {
+   "title": "Amazon cuts hundreds more jobs, hits popular reading platform - TheStreet",
+   "category": "layoffs",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMipgFBVV95cUxOOXVDRndOeHpXc0FUclZsd3N0bzBwQTE0M3RhNmhsU0pqV1c5YzNpRHRtTU5rTEhZeEZTTUo1ZWE2aDJLdnFjV0N6Y0NGeWd3Tzd5cVFVREN0dWhlWVMwYlVLWE9LdTFITFNOck9MaHVDSklUbWF6RGlWSmc1aDJfcU5hQlpUa1RRdmcxbGo3V180WmE5b01Fakl1eVoxQ09FLVA4NmFn?oc=5"
+  },
+  {
+   "title": "Goldman Sachs: 208,000 layoffs blamed on AI, 319,000 data-center construction jobs - Fortune",
+   "category": "layoffs",
+   "importanceScore": 13,
+   "link": "https://news.google.com/rss/articles/CBMipgFBVV95cUxQWnh4NGl0a3N3RWNqcVpmVHhCUm0xWmo5T2ZubFd6d2U4MzVGN2U1MnMzNXB3LTA5dUJtcVNFNVFYS2x1YUJ2Qmh4T3B5NEw4ZzllYXVqUVhDNC0zSDNpRmxBV0pXa21MWU5HT2w5R1FOWmNkbEFtZks4eFdVend1WV9KTGt0UlllYlNDcjhtZENsNU15ejExampHRHZobVdUbUxib1RB?oc=5"
+  },
+  {
+   "title": "No, Amazon didn’t lay off Goodreads’ entire engineering team (just some of them)",
+   "category": "layoffs",
+   "importanceScore": 8,
+   "link": "https://techcrunch.com/2026/12/04/no-amazon-didnt-lay-off-goodreads-entire-engineering-team-just-some-of-them/"
+  },
+  {
+   "title": "Flock to lay off 28% of its staff",
+   "category": "layoffs",
+   "importanceScore": 8,
+   "link": "https://techcrunch.com/2026/12/02/flock-to-lay-off-28-percent-of-its-staff/"
+  },
+  {
+   "title": "Five celestial events to look out for this winter",
+   "category": "science",
+   "importanceScore": 26,
+   "link": "https://www.bbc.co.uk/weather/articles/cr15e70gwe20o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Meet the goats soft-launching Scottish-grown cashmere",
+   "category": "science",
+   "importanceScore": 26,
+   "link": "https://www.bbc.co.uk/news/articles/cr4g1gx9d477o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Rare butterfly's future 'can't be taken for granted'",
+   "category": "science",
+   "importanceScore": 25,
+   "link": "https://www.bbc.co.uk/news/articles/cvkg5lpgwnwxo?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "Zoo 'delighted' to announce birth of cheetah cubs",
+   "category": "science",
+   "importanceScore": 25,
+   "link": "https://www.bbc.co.uk/news/videos/cmgred8qwng4o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "'An extraordinary year' for UK weather",
+   "category": "science",
+   "importanceScore": 25,
+   "link": "https://www.bbc.co.uk/news/videos/cq1md7drlrz3o?at_medium=RSS&at_campaign=rss"
+  },
+  {
+   "title": "One in five cancers may share the same hidden weakness",
+   "category": "science",
+   "importanceScore": 23,
+   "link": "https://www.sciencedaily.com/releases/2026/11/261130075014.htm"
+  },
+  {
+   "title": "Scientists break the code of a bird eggshell's biomechanics - Reuters",
+   "category": "science",
+   "importanceScore": 23,
+   "link": "https://news.google.com/rss/articles/CBMimAFBVV95cUxPMDg2LUh2VWZQNk9BMGl1c1l3dGdEdWpLblVaYkJraEtzRXp2cU1uSm85cnNzaEpMSmw5ei03M2VVT044NG1Ba1BfaVhOVXd5Y0NlN25Fd3ZrTk5aMVJkdkJvWF91Y252bk91ek9weTh6SUJjOHM3SUJEYjctd3J2dEtvSGQ4UkdjTGxlWE5mSWdhWnlMdUp0Vw?oc=5"
+  },
+  {
+   "title": "The same physics that holds matter together could be driving the universe apart",
+   "category": "science",
+   "importanceScore": 21,
+   "link": "https://www.sciencedaily.com/releases/2026/12/261201005902.htm"
+  },
+  {
+   "title": "Two quantum clues could crack the mystery of high-temperature superconductivity",
+   "category": "science",
+   "importanceScore": 20,
+   "link": "https://www.sciencedaily.com/releases/2026/11/261130075038.htm"
+  },
+  {
+   "title": "Just 20 minutes of exercise may match a key brain benefit of sleep",
+   "category": "science",
+   "importanceScore": 19,
+   "link": "https://www.sciencedaily.com/releases/2026/11/261129061059.htm"
+  },
+  {
+   "title": "Germany returns ‘lost’ stone age artefacts stolen from Greece by Nazi official",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.theguardian.com/science/2026/dec/05/germany-returns-lost-prehistoric-artefacts-to-greece"
+  },
+  {
+   "title": "OpenAI claims another maths breakthrough as Poincaré conjecture falls to AI",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.nature.com/articles/d41586-026-03994-0"
+  },
+  {
+   "title": "26.2 miles, 250 miles above Earth: Nasa astronaut to run marathon in space",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.theguardian.com/science/2026/dec/04/nasa-astronaut-marathon-space"
+  },
+  {
+   "title": "Why are we shy, and can we change? - video",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.theguardian.com/science/video/2026/dec/04/why-are-we-shy-and-can-we-change-video"
+  },
+  {
+   "title": "Author Correction: Delayed electron–hole recombination in a pseudo-direct semiconductor",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.nature.com/articles/s41586-026-11503-6"
+  },
+  {
+   "title": "What’s going on with AI and Internet encryption?",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.nature.com/articles/d41586-026-03989-x"
+  },
+  {
+   "title": "A rare runaway pulsar hurtles away from home",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.nature.com/articles/d41586-026-03915-1"
+  },
+  {
+   "title": "‘Exciting times’: stem-cell treatments for heart failure show promise",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.nature.com/articles/d41586-026-03930-2"
+  },
+  {
+   "title": "Nasa contractor admits to listing stolen $40,000 lunar rover wheel on Facebook",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.theguardian.com/us-news/2026/dec/03/nasa-contractor-stolen-lunar-wheel"
+  },
+  {
+   "title": "The best science, tech and nature books of 2026",
+   "category": "science",
+   "importanceScore": 18,
+   "link": "https://www.theguardian.com/books/2026/dec/03/the-best-science-tech-and-nature-books-of-2026"
+  },
+  {
+   "title": "Nidal Hasan executed by firing squad at Fort Hood",
+   "category": "intel",
+   "importanceScore": 64,
+   "link": "https://www.militarytimes.com/video/2026/12/05/nidal-hasan-executed-by-firing-squad-at-fort-hood-2/"
+  },
+  {
+   "title": "Nidal Hasan executed by firing squad at Fort Hood",
+   "category": "intel",
+   "importanceScore": 60,
+   "link": "https://www.militarytimes.com/news/2026/12/05/nidal-hasan-executed-by-firing-squad-at-fort-hood/"
+  },
+  {
+   "title": "Nidal Hasan executed by firing squad at Fort Hood",
+   "category": "intel",
+   "importanceScore": 59,
+   "link": "https://www.defensenews.com/video/2026/12/05/nidal-hasan-executed-by-firing-squad-at-fort-hood-2/"
+  },
+  {
+   "title": "New Details On China’s Orbital Missile Interceptor Test From America’s Top  Commander In The Pacific",
+   "category": "intel",
+   "importanceScore": 57,
+   "link": "https://www.twz.com/space/new-details-on-chinas-orbital-missile-interceptor-test-from-americas-top-pacific-general"
+  },
+  {
+   "title": "This Chinese Satellite Just Fired A Space-Based Anti-Missile Interceptor: Report",
+   "category": "intel",
+   "importanceScore": 54,
+   "link": "https://www.twz.com/space/this-chinese-satellite-just-fired-a-space-based-anti-missile-interceptor-report"
+  },
+  {
+   "title": "Russia’s war has transformed Ukraine into Europe’s newest middle power",
+   "category": "intel",
+   "importanceScore": 54,
+   "link": "https://www.atlanticcouncil.org/blogs/ukrainealert/russias-war-has-transformed-ukraine-into-europes-newest-middle-power/"
+  },
+  {
+   "title": "De Kruijf interviewed on Politico’s Brussels Playbook Podcast on US sanctions against International Criminal Court",
+   "category": "intel",
+   "importanceScore": 54,
+   "link": "https://www.atlanticcouncil.org/insight-impact/in-the-news/de-kruijf-interviewed-on-politicos-brussels-playbook-podcast-on-us-sanctions-against-international-criminal-court/"
+  },
+  {
+   "title": "Amid the Iran war and a changing region, Iraq is renegotiating its political order - Chatham House",
+   "category": "intel",
+   "importanceScore": 54,
+   "link": "https://news.google.com/rss/articles/CBMirgFBVV95cUxNekw1WnJRWWQzUXJRT1RzeEFIREVZYmpicTRCWWV1T0JYZTVhbE94NG0yY3BUOEpUNXVyT24tQkxzaWRuTk4xb2ZYcjFNLTFHd2JEbFZ2S3R2Sy0tWkZvUW5mN2NEWktoR25tY2ZMR2k5dHhYeDhhNGoxNXNUWl9uSC1NNUIwbnp4Mi1rcHZxeVFzQzMxQVZEWlV4U1FnYUdnVGQ4WmtoQmlheU1hN3c?oc=5"
+  },
+  {
+   "title": "Hormuz Disruption To Delay Qatar’s North Field Expansion",
+   "category": "intel",
+   "importanceScore": 47,
+   "link": "https://gcaptain.com/hormuz-disruption-to-delay-qatars-north-field-expansion/"
+  },
+  {
+   "title": "GOP will have to take ‘piecemeal’ approach on scaling $1.5T budget mountain: Calvert",
+   "category": "intel",
+   "importanceScore": 46,
+   "link": "https://breakingdefense.com/2026/12/gop-will-have-to-take-piecemeal-approach-on-scaling-1-5t-budget-mountain-calvert/"
+  },
+  {
+   "title": "China’s Mysterious Trimaran Is An Ultra-Modular Uncrewed Arsenal Ship",
+   "category": "intel",
+   "importanceScore": 45,
+   "link": "https://www.twz.com/sea/mystery-chinese-trimaran-is-a-stealthy-drone-arsenal-ship-built-around-containerized-weapons"
+  },
+  {
+   "title": "F-16 Pilot Rescued By Drone Boat After Jet Crashes In Strait Of Hormuz (Updated)",
+   "category": "intel",
+   "importanceScore": 45,
+   "link": "https://www.twz.com/air/f-16-pilot-rescued-by-drone-boat-after-jet-crashes-in-strait-of-hormuz"
+  },
+  {
+   "title": "Russia Cites Fake Phone Call to Nix European Role in Peace Talks",
+   "category": "intel",
+   "importanceScore": 45,
+   "link": "https://foreignpolicy.com/2026/12/04/burnham-macron-fake-phone-call-ukraine-russia-peace-talks/"
+  },
+  {
+   "title": "Tanker Struck By Unidentified Projectile Off UAE",
+   "category": "intel",
+   "importanceScore": 42,
+   "link": "https://gcaptain.com/tanker-struck-by-unidentified-projectile-off-uae/"
+  },
+  {
+   "title": "China Fires Water Cannon At Philippine Vessel In South China Sea",
+   "category": "intel",
+   "importanceScore": 42,
+   "link": "https://gcaptain.com/china-fires-water-cannon-at-philippine-vessel-in-south-china-sea/"
+  },
+  {
+   "title": "Regulation: Regulatory Article (RA) 2000 series: flying regulations (FLY)",
+   "category": "intel",
+   "importanceScore": 37,
+   "link": "https://www.gov.uk/government/publications/regulatory-article-ra-2000-series-flying-regulations-fly"
+  },
+  {
+   "title": "Regulation: Regulatory Article (RA) 2101: aircrew qualifications",
+   "category": "intel",
+   "importanceScore": 37,
+   "link": "https://www.gov.uk/government/publications/regulatory-article-ra-2101-aircrew-qualifications"
+  },
+  {
+   "title": "The Saudi Nuclear Deal Makes Solving the Iranian Nuclear Challenge Much Harder - Arms Control Association",
+   "category": "intel",
+   "importanceScore": 36,
+   "link": "https://news.google.com/rss/articles/CBMitAFBVV95cUxNSkJfd21pNWdVZXVGM0ZhZEtLWkJNME1tTzZ6Vy1lRkt0WEpSZnR4bTRqX0JFeVItUnNnZGtHNnhvb1RNUlBQYS03TXVwWHEtVFFlVGtmV0hfU2hSMFZ6cFQta3pmaXNtR1J1eXo4TldxdG9jWFQ1NUt5VGZxd3kwODhha3JQdUJSZXVOWW9qYlg3LWtBREUyTjBEc3NMY29KeEZ0V2tSMldNU3lvdWh5ZXcwanM?oc=5"
+  },
+  {
+   "title": "Press Briefing: Previewing the G20 Leaders' Summit - CSIS | Center for Strategic and International Studies",
+   "category": "intel",
+   "importanceScore": 33,
+   "link": "https://news.google.com/rss/articles/CBMifEFVX3lxTE93d2RiVXJBa0JOam1PeHRBdlpncVRRX3lKOTJVQ0doSEVkNEhLTmV5cGVmdU91MjE1eVE3OHF5SlZ1c2tiV2VuNThiUVdRUFJybTFjRGZHUFFEb1pCak9WdUs4T2t6THVXQnBMZjNMNzl6RkVabDZyemdFZEE?oc=5"
+  },
+  {
+   "title": "Shenzhen summit Archives - Bulletin of the Atomic Scientists",
+   "category": "intel",
+   "importanceScore": 32,
+   "link": "https://news.google.com/rss/articles/CBMiV0FVX3lxTE1tWTNrYTZnOTd6NkF0WXNJNUp1LUpKOW5DOUdUaUtPeEM2RGZnVVd6eUNRUVdPYkJTa2sxNTRCWEphSDVYZWtXcEN2dXZtbElmdjVGWDlQWQ?oc=5"
+  }
+ ]
+}

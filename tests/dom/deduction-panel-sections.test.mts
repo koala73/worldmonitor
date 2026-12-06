@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
@@ -7,10 +9,6 @@ vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/generated-rpc-clients')>(),
   IntelligenceServiceClient: class { deductSituation = deductSituation; },
 }));
-
-// happy-dom breaks DOMPurify's tree walk (see deduction-purify-config.test.mts),
-// so sanitizing here would reshape the markup before the panel formats it.
-vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 
 import { DeductionPanel } from '@/components/DeductionPanel';
 

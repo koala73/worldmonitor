@@ -1071,15 +1071,10 @@
       "host": "api.dataforseo.com",
       "provider": "api.dataforseo.com",
       "kind": "structured",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: first-party, control-plane, UI, or rendering transport",
       "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "scripts/seo-aio-collect.mjs"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "api.datos.gob.mx",
@@ -2046,6 +2041,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "app.openseo.so",
+      "provider": "app.openseo.so",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/seo-aio-collect.mjs"
         }
       ]
     },
