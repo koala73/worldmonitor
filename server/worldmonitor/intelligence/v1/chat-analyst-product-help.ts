@@ -136,7 +136,7 @@ const SETTINGS_TOPIC_RE =
 // "get notified") is a request only after a request lead, since "Would I get
 // an alert before a strike?" asks about the event.
 const ACTIVE_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|subscribe\s+to)`;
-const RECEIVE_VERB = String.raw`(?:get|receive)`;
+const RECEIVE_VERB = '(?:get|receive)';
 // A map layer, overlay or panel named after the alert word, possibly after a
 // list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
 // ("add Weather Alerts to the map"). A list word is never "and", "or" or
