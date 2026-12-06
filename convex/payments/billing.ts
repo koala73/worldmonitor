@@ -5108,41 +5108,46 @@ export const applyBillingEmailUpdate = internalMutation({
     observedAt: v.number(),
     includeUnlinked: v.boolean(),
   },
-  handler: async (ctx, args) => {
-    await assertAccountWritable(ctx, args.userId);
-    const customers = await ctx.db
-      .query("customers")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
-      .take(10);
-    for (const customer of customers) {
-      if (customer.dodoCustomerId !== args.customerId || customer.updatedAt >= args.observedAt) continue;
-      await ctx.db.patch(customer._id, {
-        email: args.email,
-        normalizedEmail: args.email.toLowerCase(),
-        updatedAt: args.observedAt,
-      });
-    }
-    const subs = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
-      .take(50);
-    for (const sub of subs) {
-      const linkedId = customerIdOfSubscription(sub);
-      const linked = linkedId === args.customerId || (linkedId === null && args.includeUnlinked);
-      if (!linked || (sub.billingEmailOverride?.observedAt ?? 0) >= args.observedAt) continue;
-      const payload = sub.rawPayload;
-      const customer = (payload as { customer?: unknown } | null)?.customer;
-      const priorCustomer = customer && typeof customer === "object" ? customer : {};
-      const patchablePayload = payload && typeof payload === "object" && !Array.isArray(payload);
-      await ctx.db.patch(sub._id, {
-        ...(patchablePayload
-          ? { rawPayload: { ...payload, customer: { ...priorCustomer, email: args.email } } }
-          : {}),
-        billingEmailOverride: { email: args.email, observedAt: args.observedAt },
-      });
-    }
-  },
+  handler: async (ctx, args) => mirrorBillingEmail(ctx, args),
 });
+
+async function mirrorBillingEmail(
+  ctx: MutationCtx,
+  args: { userId: string; customerId: string; email: string; observedAt: number; includeUnlinked: boolean },
+): Promise<void> {
+  await assertAccountWritable(ctx, args.userId);
+  const customers = await ctx.db
+    .query("customers")
+    .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+    .take(10);
+  for (const customer of customers) {
+    if (customer.dodoCustomerId !== args.customerId || customer.updatedAt >= args.observedAt) continue;
+    await ctx.db.patch(customer._id, {
+      email: args.email,
+      normalizedEmail: args.email.toLowerCase(),
+      updatedAt: args.observedAt,
+    });
+  }
+  const subs = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+    .take(50);
+  for (const sub of subs) {
+    const linkedId = customerIdOfSubscription(sub);
+    const linked = linkedId === args.customerId || (linkedId === null && args.includeUnlinked);
+    if (!linked || (sub.billingEmailOverride?.observedAt ?? 0) >= args.observedAt) continue;
+    const payload = sub.rawPayload;
+    const customer = (payload as { customer?: unknown } | null)?.customer;
+    const priorCustomer = customer && typeof customer === "object" ? customer : {};
+    const patchablePayload = payload && typeof payload === "object" && !Array.isArray(payload);
+    await ctx.db.patch(sub._id, {
+      ...(patchablePayload
+        ? { rawPayload: { ...payload, customer: { ...priorCustomer, email: args.email } } }
+        : {}),
+      billingEmailOverride: { email: args.email, observedAt: args.observedAt },
+    });
+  }
+}
 
 /**
  * Change the signed-in user's billing email at Dodo and locally. Dodo first:
@@ -5218,6 +5223,7 @@ export async function typoBillingEmailRepairBlocker(
   ctx: QueryCtx | MutationCtx,
   sub: Doc<"subscriptions">,
   loginEmail: string,
+  ownClaimAt?: number,
 ): Promise<"not_typo" | "user_set" | "user_editing" | null> {
   const billing = await resolveBillingRecipient(ctx, sub);
   if (!isLikelyBillingEmailTypo(billing, loginEmail)) return "not_typo";
@@ -5226,7 +5232,13 @@ export async function typoBillingEmailRepairBlocker(
     .query("billingEmailUpdateAttempts")
     .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
     .first();
-  if (attempt && Date.now() - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) return "user_editing";
+  if (
+    attempt &&
+    attempt.attemptedAt !== ownClaimAt &&
+    Date.now() - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS
+  ) {
+    return "user_editing";
+  }
   return null;
 }
 
@@ -5241,7 +5253,7 @@ export async function typoBillingEmailRepairBlocker(
  * save is in flight.
  */
 export const claimTypoBillingEmailRepair = internalMutation({
-  args: { dodoSubscriptionId: v.string(), loginEmail: v.string() },
+  args: { dodoSubscriptionId: v.string(), loginEmail: v.string(), ownClaimAt: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const sub = await ctx.db
       .query("subscriptions")
@@ -5255,16 +5267,61 @@ export const claimTypoBillingEmailRepair = internalMutation({
     } catch {
       return null;
     }
-    const blocker = await typoBillingEmailRepairBlocker(ctx, sub, args.loginEmail);
-    if (blocker) return { customerId, blocker };
-    const attempt = await ctx.db
-      .query("billingEmailUpdateAttempts")
-      .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
-      .first();
-    const now = Date.now();
-    if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now });
-    else await ctx.db.insert("billingEmailUpdateAttempts", { userId: sub.userId, attemptedAt: now });
-    return { customerId, blocker: null };
+    const blocker = await typoBillingEmailRepairBlocker(ctx, sub, args.loginEmail, args.ownClaimAt);
+    if (blocker) return { customerId, blocker, claimedAt: null };
+    return { customerId, blocker: null, claimedAt: await stampBillingEmailUpdateAttempt(ctx, sub.userId) };
+  },
+});
+
+async function stampBillingEmailUpdateAttempt(ctx: MutationCtx, userId: string): Promise<number> {
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  // Strictly later than the previous stamp, so a renewed claim never matches
+  // the one it replaced.
+  const now = Math.max(Date.now(), (attempt?.attemptedAt ?? 0) + 1);
+  if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now });
+  else await ctx.db.insert("billingEmailUpdateAttempts", { userId, attemptedAt: now });
+  return now;
+}
+
+async function holdsTypoRepairClaim(ctx: MutationCtx, userId: string, claimedAt: number): Promise<boolean> {
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  return attempt?.attemptedAt === claimedAt;
+}
+
+/**
+ * Restart the claim's cooldown just before the Dodo write, so the write gets
+ * the whole window. Null when a Settings save has taken the claim since.
+ */
+export const renewTypoBillingEmailRepairClaim = internalMutation({
+  args: { userId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args): Promise<number | null> => {
+    if (!(await holdsTypoRepairClaim(ctx, args.userId, args.claimedAt))) return null;
+    return await stampBillingEmailUpdateAttempt(ctx, args.userId);
+  },
+});
+
+/**
+ * Mirror the repaired address locally, unless a Settings save took the claim
+ * after it lapsed: that save's address is the user's choice and wins.
+ */
+export const finishTypoBillingEmailRepair = internalMutation({
+  args: { userId: v.string(), customerId: v.string(), email: v.string(), observedAt: v.number(), claimedAt: v.number() },
+  handler: async (ctx, args): Promise<boolean> => {
+    if (!(await holdsTypoRepairClaim(ctx, args.userId, args.claimedAt))) return false;
+    await mirrorBillingEmail(ctx, {
+      userId: args.userId,
+      customerId: args.customerId,
+      email: args.email,
+      observedAt: args.observedAt,
+      includeUnlinked: false,
+    });
+    return true;
   },
 });
 
@@ -5281,7 +5338,22 @@ export const getTypoBillingEmailRepairOwner = internalQuery({
 
 type TypoRepairResult = { repaired: boolean; reason?: string };
 
-async function repairTypoBillingEmailFor(ctx: ActionCtx, dodoSubscriptionId: string): Promise<TypoRepairResult> {
+/**
+ * Every Dodo call a repair makes is bounded well inside
+ * `BILLING_EMAIL_UPDATE_COOLDOWN_MS`, so the claim cannot lapse while a
+ * write is in flight and let a Settings save race it at Dodo.
+ */
+const TYPO_REPAIR_DODO_TIMEOUT_MS = 4_000;
+
+/**
+ * `claims` carries the claim stamps a backfill run took, by user, so a user
+ * with several subscriptions is not blocked by the run's own earlier claim.
+ */
+async function repairTypoBillingEmailFor(
+  ctx: ActionCtx,
+  dodoSubscriptionId: string,
+  claims?: Map<string, number>,
+): Promise<TypoRepairResult> {
   const userId = await ctx.runQuery(internal.payments.billing.getTypoBillingEmailRepairOwner, { dodoSubscriptionId });
   if (!userId) return { repaired: false, reason: "no_target" };
   const verified = (await lookupVerifiedAccountEmail(userId, { allowMissingUser: true }))?.trim();
@@ -5289,33 +5361,52 @@ async function repairTypoBillingEmailFor(ctx: ActionCtx, dodoSubscriptionId: str
   const target = await ctx.runMutation(internal.payments.billing.claimTypoBillingEmailRepair, {
     dodoSubscriptionId,
     loginEmail: verified,
+    ...(claims?.has(userId) ? { ownClaimAt: claims.get(userId) } : {}),
   });
   if (!target) return { repaired: false, reason: "no_target" };
-  if (target.blocker) return { repaired: false, reason: target.blocker };
+  if (target.blocker || target.claimedAt === null) return { repaired: false, reason: target.blocker ?? "no_target" };
+  let claimedAt = target.claimedAt;
+  claims?.set(userId, claimedAt);
 
-  const client = getDodoClient();
+  const client = getDodoClient({ timeout: TYPO_REPAIR_DODO_TIMEOUT_MS, maxRetries: 0 });
   const live = await client.customers.retrieve(target.customerId);
   const liveEmail = typeof live.email === "string" ? live.email.trim() : "";
-  if (!isLikelyBillingEmailTypo(liveEmail, verified)) return { repaired: false, reason: "dodo_changed" };
-  await client.customers.update(target.customerId, { email: verified });
   let held = verified;
-  try {
-    const after = await client.customers.retrieve(target.customerId);
-    if (typeof after.email === "string" && after.email.includes("@")) held = after.email.trim();
-  } catch (err) {
-    // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
-    // verified address Dodo just accepted is mirrored instead.
-    console.error(
-      `[billing/repairTypoBillingEmail] Dodo read-back failed for ${target.customerId}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  let observedAt = Date.now();
+  if (liveEmail.toLowerCase() !== verified.toLowerCase()) {
+    // An exact match means an earlier repair reached Dodo but never mirrored:
+    // skip the write and reconcile locally.
+    if (!isLikelyBillingEmailTypo(liveEmail, verified)) return { repaired: false, reason: "dodo_changed" };
+    const renewed = await ctx.runMutation(internal.payments.billing.renewTypoBillingEmailRepairClaim, {
+      userId,
+      claimedAt,
+    });
+    if (renewed === null) return { repaired: false, reason: "superseded" };
+    claimedAt = renewed;
+    claims?.set(userId, claimedAt);
+    observedAt = Date.now();
+    await client.customers.update(target.customerId, { email: verified });
+    try {
+      const after = await client.customers.retrieve(target.customerId);
+      if (typeof after.email === "string" && after.email.includes("@")) held = after.email.trim();
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // verified address Dodo just accepted is mirrored instead.
+      console.error(
+        `[billing/repairTypoBillingEmail] Dodo read-back failed for ${target.customerId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  } else {
+    held = liveEmail;
   }
-  await ctx.runMutation(internal.payments.billing.applyBillingEmailUpdate, {
+  const mirrored = await ctx.runMutation(internal.payments.billing.finishTypoBillingEmailRepair, {
     userId,
     customerId: target.customerId,
     email: held,
-    observedAt: Date.now(),
-    includeUnlinked: false,
+    observedAt,
+    claimedAt,
   });
+  if (!mirrored) return { repaired: false, reason: "superseded" };
   console.log(
     `[billing/repairTypoBillingEmail] ${dodoSubscriptionId}: replaced a likely-typo billing email with the verified sign-in email`,
   );
@@ -5382,9 +5473,10 @@ export const backfillTypoBillingEmails = internalAction({
     const candidates: string[] = await ctx.runQuery(internal.payments.billing.listTypoBillingEmailCandidates, {});
     if (args.dryRun !== false) return { dryRun: true, candidates };
     const results: Array<{ dodoSubscriptionId: string } & TypoRepairResult> = [];
+    const claims = new Map<string, number>();
     for (const dodoSubscriptionId of candidates) {
       try {
-        results.push({ dodoSubscriptionId, ...(await repairTypoBillingEmailFor(ctx, dodoSubscriptionId)) });
+        results.push({ dodoSubscriptionId, ...(await repairTypoBillingEmailFor(ctx, dodoSubscriptionId, claims)) });
       } catch (err) {
         // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
         // failure is also returned so the operator sees which ones to rerun.

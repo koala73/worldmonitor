@@ -5,13 +5,17 @@ import { api, internal } from "../_generated/api";
 import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 
-const { dodoCustomerUpdateMock, dodoCustomerRetrieveMock } = vi.hoisted(() => ({
+const { dodoCustomerUpdateMock, dodoCustomerRetrieveMock, dodoClientOptions } = vi.hoisted(() => ({
   dodoCustomerUpdateMock: vi.fn(),
   dodoCustomerRetrieveMock: vi.fn(),
+  dodoClientOptions: [] as Array<{ timeout?: number; maxRetries?: number }>,
 }));
 vi.mock("dodopayments", () => ({
   DodoPayments: class {
     customers = { update: dodoCustomerUpdateMock, retrieve: dodoCustomerRetrieveMock };
+    constructor(options: { timeout?: number; maxRetries?: number }) {
+      dodoClientOptions.push(options);
+    }
   },
 }));
 
@@ -27,6 +31,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 afterEach(() => {
   dodoCustomerUpdateMock.mockReset();
   dodoCustomerRetrieveMock.mockReset();
+  dodoClientOptions.length = 0;
   delete process.env.DODO_API_KEY;
   delete process.env.CLERK_SECRET_KEY;
   vi.restoreAllMocks();
@@ -313,6 +318,68 @@ describe("repairTypoBillingEmail guards", () => {
     expect(await billingState(t)).toMatchObject({ customerEmail: LOGIN });
   });
 
+  test("reconciles the local mirror when Dodo already holds the verified email", async () => {
+    // An earlier repair's Dodo write succeeded but its mirror step never ran.
+    mockClerk(LOGIN);
+    mockDodo(LOGIN);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: true });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+    expect(await billingState(t)).toEqual({ rawEmail: LOGIN, override: LOGIN, customerEmail: LOGIN });
+  });
+
+  test("every Dodo call fits inside the Settings claim: short timeout, no retries", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+
+    await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(dodoClientOptions.length).toBeGreaterThan(0);
+    for (const options of dodoClientOptions) {
+      expect(options.maxRetries).toBe(0);
+      expect(options.timeout).toBeGreaterThan(0);
+      expect(options.timeout!).toBeLessThanOrEqual(5_000);
+    }
+  });
+
+  test("a Settings save that lands once the claim has lapsed is not overwritten in the mirror", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    // Simulates a slow Dodo write: the claim lapses and a Settings save takes
+    // a new claim and records its own address before the repair finishes.
+    const write = dodoCustomerUpdateMock.getMockImplementation()!;
+    dodoCustomerUpdateMock.mockImplementation(async (customerId: string, body: { email: string }) => {
+      const response = await write(customerId, body);
+      await t.run(async (ctx) => {
+        const later = Date.now() + 60_000;
+        const attempt = await ctx.db
+          .query("billingEmailUpdateAttempts")
+          .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+          .first();
+        await ctx.db.patch(attempt!._id, { attemptedAt: later });
+        const sub = await ctx.db
+          .query("subscriptions")
+          .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", SUB_ID))
+          .unique();
+        await ctx.db.patch(sub!._id, { billingEmailOverride: { email: "finance@acme.io", observedAt: later } });
+      });
+      return response;
+    });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "superseded" });
+    expect(await billingState(t)).toMatchObject({ override: "finance@acme.io" });
+  });
+
   test("leaves an account that is being deleted alone", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);
@@ -449,6 +516,34 @@ describe("backfillTypoBillingEmails", () => {
     expect(results).toHaveLength(2);
     expect(results).toContainEqual({ dodoSubscriptionId: "sub_typo_002", repaired: false, reason: "error" });
     expect(results).toContainEqual({ dodoSubscriptionId: SUB_ID, repaired: true });
+  });
+
+  test("repairs every subscription of one user, not only the first", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002" });
+
+    const result = await t.action(internal.payments.billing.backfillTypoBillingEmails, { dryRun: false });
+
+    const results = (result as { results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> }).results;
+    expect(results).toHaveLength(2);
+    expect(results).toContainEqual({ dodoSubscriptionId: SUB_ID, repaired: true });
+    expect(results).toContainEqual({ dodoSubscriptionId: "sub_typo_002", repaired: true });
+  });
+
+  test("still waits for a Settings save in flight before the run started", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await t.run((ctx) => ctx.db.insert("billingEmailUpdateAttempts", { userId: USER_ID, attemptedAt: Date.now() }));
+
+    const result = await t.action(internal.payments.billing.backfillTypoBillingEmails, { dryRun: false });
+
+    expect(result).toEqual({ dryRun: false, results: [] });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
   test("a real run repairs each candidate", async () => {
