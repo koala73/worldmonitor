@@ -178,8 +178,8 @@ describe('Organization JSON-LD NAP alignment', () => {
   });
 
   it('names the product review listings on every SoftwareApplication node', () => {
-    // G2, Capterra, GetApp, Software Advice, AlternativeTo and Product Hunt
-    // list the product, so the #software node claims them on each page that
+    // G2, Capterra, GetApp, Software Advice, AlternativeTo, Product Hunt,
+    // SourceForge and Slashdot list the product, so the #software node claims them on each page that
     // declares it, and the brand page lists the same URLs. Trustpilot reviews
     // the company and stays on the Organization node only.
     const listings = [
@@ -189,6 +189,8 @@ describe('Organization JSON-LD NAP alignment', () => {
       'https://www.softwareadvice.com/product/811884-World-Monitor/',
       'https://alternativeto.net/software/worldmonitor/about/',
       'https://www.producthunt.com/products/world-monitor',
+      'https://sourceforge.net/software/product/World-Monitor/',
+      'https://slashdot.org/software/p/World-Monitor/',
     ];
     const brand = read('public/world-monitor.md');
     for (const file of ['index.html', 'pro-test/index.html', 'pro-test/welcome.html']) {

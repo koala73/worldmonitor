@@ -19,7 +19,7 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const PRECLASSIFIER_WINDOW = { start: "2026-11-30", days: 7 } as const;
+export const PRECLASSIFIER_WINDOW = { start: "2026-12-06", days: 7 } as const;
 /** Pinned to scripts/lib/alert-reference-capture.mjs DIGEST_ITEMS_PER_FEED. */
 export const CURRENT_FEED_CAP = 5;
 export const MAX_CAPTURE_GAP_MS = 60 * 60_000;

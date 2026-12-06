@@ -1201,6 +1201,9 @@ export function finalisePortsForCountry(portAccumMap, refMap) {
       tankerCalls30d: a.last30_calls,
       prevTankerCalls30d: a.prev30_calls,
       trendDelta,
+      importTankerTonnes30d: a.last30_import,
+      exportTankerTonnes30d: a.last30_export,
+      // Backwards-compat aliases for readers deployed before this rename.
       importTankerDwt30d: a.last30_import,
       exportTankerDwt30d: a.last30_export,
       // Preserve field for downstream consumers but always false now.

@@ -296,14 +296,23 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": null,
+        "operatorStatement": {
+          "text": "Citing Kpler ship-tracking data, OilPrice reported on 4 December 2026 that Arctic LNG 2 shipped about 1.54 million tonnes of LNG to Asia in June-November 2026, far below its 19.8 Mtpa design capacity.",
+          "url": "https://oilprice.com/Latest-Energy-News/World-News/Russia-Ramps-Up-Arctic-LNG-Shipments-to-Asia-Ahead-of-EU-Ban.html",
+          "date": "2026-12-04"
+        },
         "commercialState": "suspended",
         "sanctionRefs": [
-          { "authority": "US", "listId": "OFAC SDN (Arctic LNG 2 LLC, Nov 2023)", "date": "2023-11-02", "url": "https://home.treasury.gov/news/press-releases/jy1871" }
+          {
+            "authority": "US",
+            "listId": "OFAC SDN (Arctic LNG 2 LLC, Nov 2023)",
+            "date": "2023-11-02",
+            "url": "https://home.treasury.gov/news/press-releases/jy1871"
+          }
         ],
         "fillDisclosed": false,
         "fillSource": null,
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-04T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -648,13 +657,20 @@
       "facilityType": "ugs", "country": "GB", "location": { "lat": 53.83, "lon": 0.90 },
       "capacityTwh": 9, "workingCapacityUnit": "TWh", "inService": 1985,
       "evidence": {
-        "physicalState": "reduced", "physicalStateSource": "operator",
+        "physicalState": "reduced",
+        "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Closed 2017 due to well integrity; partial reopening 2022 under temporary license at reduced capacity (~20% of historical). Full restoration under evaluation.",
-          "url": "https://www.centricastorage.co.uk/", "date": "2022-10-17"
+          "text": "Bloomberg (via Energy Connects) reported on 27 November 2026 that the Rough store is empty and that Centrica will not seek to extend its storage licence, which expires in April 2027, without government support.",
+          "url": "https://www.energyconnects.com/news/gas-lng/2026/november/centrica-issues-jobs-warning-as-uk-rejects-gas-storage-deal/",
+          "date": "2026-11-27"
         },
-        "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE AGSI+",
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88
+        "commercialState": "unknown",
+        "sanctionRefs": [],
+        "fillDisclosed": true,
+        "fillSource": "GIE AGSI+",
+        "lastEvidenceUpdate": "2026-11-27T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.88
       }
     },
     "hornsea": {
@@ -865,7 +881,22 @@
       "id": "darwin-lng", "name": "Darwin LNG", "operator": "Santos / INPEX",
       "facilityType": "lng_export", "country": "AU", "location": { "lat": -12.42, "lon": 130.87 },
       "capacityMtpa": 3.7, "workingCapacityUnit": "Mtpa", "inService": 2006,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "Santos CEO Kevin Gallagher said in July 2026 that Darwin LNG was producing at 97% of planned rates on Barossa feed, loading an LNG cargo about every eight days.",
+          "url": "https://www.offshore-technology.com/newsletters/santos-first-barossa-condensate-cargo",
+          "date": "2026-07-27"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-07-27T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.82
+      }
     },
     "mlng-bintulu": {
       "id": "mlng-bintulu", "name": "Petronas LNG Complex (Bintulu)", "operator": "Malaysia LNG (Petronas)",
@@ -1333,7 +1364,22 @@
       "id": "nlng-bonny", "name": "Nigeria LNG (Bonny Island)", "operator": "Nigeria LNG Ltd (Shell/NNPC/Total/Eni)",
       "facilityType": "lng_export", "country": "NG", "location": { "lat": 4.42, "lon": 7.15 },
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1999,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Feedgas constrained by upstream disruptions; Train 7 expansion underway (operator IR).", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
+      "evidence": {
+        "physicalState": "reduced",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "ThisDay reported on 22 November 2026 that Nigeria LNG runs six trains while Train 7 is 95% complete, and that feedgas constraints still need sustained attention.",
+          "url": "https://www.thisdaylive.com/2026/11/22/nmdpra-backs-nlngs-30m-tonne-capacity-expansion/",
+          "date": "2026-11-22"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-11-22T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.8
+      }
     },
     "arzew-lng": {
       "id": "arzew-lng", "name": "Arzew LNG Complex (GL1Z/GL2Z/GL3Z)", "operator": "Sonatrach",
@@ -1549,7 +1595,22 @@
       "id": "kirkuk-iq", "name": "Kirkuk Field Crude Storage (North Oil Company)", "operator": "North Oil Company (Iraq)",
       "facilityType": "crude_tank_farm", "country": "IQ", "location": { "lat": 35.47, "lon": 44.40 },
       "capacityMb": 12, "workingCapacityUnit": "Mb", "inService": 1934,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Kirkuk-Ceyhan pipeline halted March 2023 after ICC arbitration ruling; Kurdistan crude route suspended.", "commercialState": "suspended", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "regulator",
+        "operatorStatement": {
+          "text": "Iraq's oil ministry spokesperson said on 19 November 2026 that about 300,000 bpd of Kirkuk and Basra crude was being exported to Ceyhan, after the Kirkuk-Ceyhan line restarted on 17 November.",
+          "url": "https://rudaw.net/english/categories/iraq/1080224",
+          "date": "2026-11-19"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-11-19T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.72
+      }
     },
     "basra-gulf": {
       "id": "basra-gulf", "name": "Basra Oil Terminal (BOT) & Khor al-Amaya", "operator": "Basra Oil Company / SOMO",

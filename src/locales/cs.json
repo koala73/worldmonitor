@@ -2819,6 +2819,7 @@
       "infoTooltip": "<strong>Sektorová heatmapa</strong> Výkonnost sektoru S&P 500 na první pohled. Intenzita barvy odráží velikost denní změny. Zelená = zisky, Červená = ztráty."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Maloobchodní ceny benzínu a nafty na čerpacích stanicích v 30+ zemích, normalizované na USD/litr pro srovnání. Ceny pocházejí z oficiálních vládních programů otevřených dat a jsou aktualizovány týdně. Nejlevnější a nejdražší země jsou zvýrazněny. Změna týden na týden je zobrazena, pokud jsou dostupná data z předchozího týdne.",
       "countries": "zemí",
       "observedStale": "{{date}}, staré {{days}} dní",
@@ -5878,7 +5879,7 @@
       "change": "Změnit polohu",
       "showUtc": "UTC",
       "showLocal": "Místní čas",
-      "alert": "Upozornění před každým otevřeným průletem nad bodem a u každého nového bezoblačného snímku.",
+      "alert": "Upozornění na snímkovací okna a potvrzené změny.",
       "alertCta": "Nastavit upozornění · Pro",
       "height": {
         "collapsed": "Panel sbalený. Rozbalte na polovinu výšky",
