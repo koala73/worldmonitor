@@ -239,6 +239,24 @@ describe('runApiStarterSwitchFlow', () => {
     assert.equal(wrongPlan.succeeded(), false);
   });
 
+  it('says a declined payment left the plan unchanged and opens the billing portal', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('PLAN_CHANGE_PAYMENT_FAILED');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.calls.length, 2, 'a declined payment is not re-quoted');
+    assert.equal(h.dialogs[1]?.title, 'Payment declined');
+    assert.match(h.dialogs[1]!.body, /plan has not changed/);
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(h.portal(), 1);
+    assert.deepEqual(h.reported, []);
+    assert.equal(h.succeeded(), false);
+  });
+
   it('refuses to confirm from another account than the one that saw the quote', async () => {
     let user = 'user_a';
     const h = harness(async () => QUOTE, { currentUserId: () => user });

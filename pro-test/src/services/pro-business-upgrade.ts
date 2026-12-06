@@ -110,6 +110,14 @@ function buildSwitchPreviewBody(preview: SwitchPreview): string {
   );
 }
 
+// Dodo declined the charge and the server kept the old plan
+// (PLAN_CHANGE_PAYMENT_FAILED). Every plan change shows this, and it is not
+// reported: the user can see and fix it.
+const PAYMENT_DECLINED = 'PLAN_CHANGE_PAYMENT_FAILED';
+const DECLINED_TITLE = 'Payment declined';
+const DECLINED_BODY =
+  'Your payment was declined and your plan has not changed. Update your payment method in the billing portal, then try again.';
+
 const SWITCH_TITLE = 'Switch to Pro Yearly';
 const SWITCH_CONFIRM_LABEL = 'Switch now';
 const SWITCH_DISMISS_LABEL = 'Not now';
@@ -285,6 +293,16 @@ function showDialog(options: {
  * Previews the prorated charge, confirms, and applies the upgrade. Runs
  * `fallback` (the guided cancel-then-rebuy dialog) when no preview comes back.
  */
+function showDeclined(openPortal: () => void): void {
+  showDialog({
+    title: DECLINED_TITLE,
+    body: DECLINED_BODY,
+    confirmLabel: 'Open billing portal',
+    dismissLabel: 'Close',
+    onConfirm: openPortal,
+  });
+}
+
 export async function runProBusinessUpgradeFlow(options: {
   apiBase: string;
   planDisplayName: string;
@@ -372,6 +390,10 @@ export async function runProBusinessUpgradeFlow(options: {
             dismissLabel: 'Close',
             onConfirm: () => { window.location.assign('https://www.worldmonitor.app/dashboard'); },
           });
+          return;
+        }
+        if (applied.error === PAYMENT_DECLINED) {
+          showDeclined(options.openPortal);
           return;
         }
         Sentry.captureMessage('Pro Business upgrade failed', {
@@ -519,6 +541,10 @@ export async function runProAnnualSwitchFlow(options: {
             const fresh = await fetchQuote(() => closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY));
             const lostOffer = quote.discounted && fresh?.discounted !== true;
             if (fresh) showQuote(fresh, lostOffer ? SWITCH_QUOTE_CHANGED_NOTICE : SWITCH_CHARGE_CHANGED_NOTICE);
+            return;
+          }
+          if (applied.error === PAYMENT_DECLINED) {
+            showDeclined(options.openPortal);
             return;
           }
           Sentry.captureMessage('Pro Yearly switch failed', {
@@ -725,6 +751,10 @@ export async function runApiStarterSwitchFlow(options: {
             const fresh = await fetchQuote();
             if (fresh === null) closeOnly(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
             else if (fresh !== 'shown') showQuote(fresh, API_SWITCH_CHARGE_CHANGED_NOTICE);
+            return;
+          }
+          if (applied.error === PAYMENT_DECLINED) {
+            showDeclined(options.openPortal);
             return;
           }
           Sentry.captureMessage('API Starter switch failed', {

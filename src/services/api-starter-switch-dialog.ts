@@ -21,6 +21,8 @@ import {
   API_SWITCH_CANCEL_SCHEDULED_TITLE,
   API_SWITCH_CHARGE_CHANGED_NOTICE,
   API_SWITCH_CONFIRM_LABEL,
+  API_SWITCH_DECLINED_BODY,
+  API_SWITCH_DECLINED_TITLE,
   API_SWITCH_DISMISS_LABEL,
   API_SWITCH_FAILED_BODY,
   API_SWITCH_FAILED_TITLE,
@@ -168,6 +170,11 @@ export async function runApiStarterSwitchFlow(options: ApiStarterSwitchFlowOptio
               const fresh = await fetchQuote();
               if (fresh === null) showResult(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
               else if (fresh !== 'shown') showQuote(fresh, API_SWITCH_CHARGE_CHANGED_NOTICE);
+              return;
+            }
+            // Dodo declined the charge and the plan is unchanged: not a failure to report.
+            if (options.errorKind(err) === 'PLAN_CHANGE_PAYMENT_FAILED') {
+              showResult(API_SWITCH_DECLINED_TITLE, API_SWITCH_DECLINED_BODY, options.openPortal, 'Open billing portal');
               return;
             }
             options.reportError('applyApiStarterSwitch', err);

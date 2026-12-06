@@ -6126,7 +6126,9 @@
         "failedBody": "我们无法确认此次切换。重试前请先在计费门户中查看您的套餐，或发送邮件至 support@worldmonitor.app。",
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
-        "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+        "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。",
+        "declinedTitle": "支付被拒绝",
+        "declinedBody": "您的支付被拒绝，套餐未发生变更。请在计费门户中更新您的支付方式，然后重试。"
       },
       "dataExport": {
         "heading": "您的数据",
