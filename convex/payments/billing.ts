@@ -5263,7 +5263,7 @@ export async function typoBillingEmailRepairBlocker(
   if (!isLikelyBillingEmailTypo(billing, loginEmail)) return "not_typo";
   const chose = (s: Doc<"subscriptions">) => s.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase();
   if (chose(sub)) return "user_set";
-  // A Settings choice on another subscription of the same Dodo customer
+  // Any address recorded on another subscription of the same Dodo customer
   // would be overwritten too, since the repair rewrites the shared customer.
   const customerId = customerIdOfSubscription(sub);
   if (customerId) {
@@ -5271,7 +5271,9 @@ export async function typoBillingEmailRepairBlocker(
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
       .take(50);
-    if (siblings.some((s) => customerIdOfSubscription(s) === customerId && chose(s))) return "user_set";
+    const recorded = (s: Doc<"subscriptions">) =>
+      s._id !== sub._id && customerIdOfSubscription(s) === customerId && s.billingEmailOverride !== undefined;
+    if (siblings.some(recorded)) return "user_set";
   }
   const attempt = await ctx.db
     .query("billingEmailUpdateAttempts")

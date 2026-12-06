@@ -393,6 +393,19 @@ describe("repairTypoBillingEmail guards", () => {
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("never overwrites any Settings choice on another subscription of the same customer", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002", billing: "finance@acme.io", userSetInSettings: true });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_set" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
   test("waits for a Settings save still in flight after the cooldown has passed", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);
