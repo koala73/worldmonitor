@@ -132,7 +132,11 @@ const SETTINGS_TOPIC_RE =
 // Congress be notified?", "I think Japan will get an alert" and "Can we
 // confirm whether Israel did get an alert?" stay analysis. "Turn on the
 // Weather Alerts and Fires layers" names map layers, not an alert rule.
-const ALERT_SETUP_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|get|receive|subscribe\s+to)`;
+// Creating a rule is a request whoever asks it; receiving one ("get alerts",
+// "get notified") is a request only after a request lead, since "Would I get
+// an alert before a strike?" asks about the event.
+const ACTIVE_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|subscribe\s+to)`;
+const RECEIVE_VERB = String.raw`(?:get|receive)`;
 // A map layer, overlay or panel named after the alert word, possibly after a
 // list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
 // ("add Weather Alerts to the map"). A list word is never "and", "or" or
@@ -140,24 +144,31 @@ const ALERT_SETUP_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|
 // text across items in many ways: it runs in linear time (ReDoS).
 const LIST_WORD = String.raw`(?!(?:and|or|the)\b)[\w-]+`;
 const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,\s*(?:and|or)\b|,|\band\b|\bor\b|&)\s*(?:the\s+)?${LIST_WORD}(?:\s+${LIST_WORD}){0,2}?){0,8}\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
-const ALERT_SETUP_OBJECT = String.raw`(?:${ALERT_SETUP_VERB}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
+const alertObject = (verb: string): string =>
+  String.raw`${verb}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}`;
+const ACTIVE_OBJECT = `(?:${alertObject(ACTIVE_VERB)})`;
+const ANY_OBJECT = String.raw`(?:${alertObject(`(?:${ACTIVE_VERB}|${RECEIVE_VERB})`)}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
 const FIRST_PERSON = '(?:i|we)';
-const USER_SETUP_LEAD = [
-  // "how do I", "can we", "should I"
-  String.raw`\b(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
-  // "I want to", "we need to", "I'd like to", "I am trying to"
+/** Leads after which getting or creating alerts is a request: "how do I", "can I", "I want to", "help me". */
+const REQUEST_LEAD = [
+  String.raw`\b(?:how|where)\s+(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
+  String.raw`\b(?:can|could)\s+${FIRST_PERSON}`,
   String.raw`\b${FIRST_PERSON}(?:\s+(?:want|need|wish|(?:would|['’]d)\s+(?:like|love)|(?:am|are)\s+trying)|['’](?:d\s+(?:like|love)|m\s+trying|re\s+trying))\s+to`,
-  // "I wanna", "we can", "I'll"
-  String.raw`\b${FIRST_PERSON}(?:\s+(?:wanna|can|could|should|will|must)|['’]ll)`,
-  // "can you", "could you please", "help me", "help us"
-  String.raw`\b(?:can|could|would|will)\s+you`,
+  String.raw`\b${FIRST_PERSON}\s+wanna`,
   String.raw`\bhelp\s+(?:me|us)(?:\s+to)?`,
+].join('|');
+/** Leads after which only creating a rule is a request: "should I enable alerts", "can you set up". */
+const CREATE_LEAD = [
+  String.raw`\b(?:do|should|would|may)\s+${FIRST_PERSON}`,
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:can|could|should|will|must)|['’]ll)`,
+  String.raw`\b(?:can|could|would|will)\s+you`,
 ].join('|');
 const ALERT_SETUP_RE = new RegExp([
   // "Alert me about Iran" is a request; "Did the embassy notify me?" is not.
-  String.raw`(?:^\s*|[.?!]\s+|(?:${USER_SETUP_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+me\b`,
-  String.raw`(?:${USER_SETUP_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ALERT_SETUP_OBJECT}`,
-  String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ALERT_SETUP_OBJECT}`,
+  String.raw`(?:^\s*|[.?!]\s+|(?:${REQUEST_LEAD}|${CREATE_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+(?:me|us)\b`,
+  String.raw`(?:${REQUEST_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ANY_OBJECT}`,
+  String.raw`(?:${CREATE_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ACTIVE_OBJECT}`,
+  String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ANY_OBJECT}`,
 ].join('|'), 'i');
 
 export function isAlertSetupRequest(query: string): boolean {
@@ -273,7 +284,7 @@ const ALERT_GUIDE_LINES: readonly string[] = [
   `- Country scope: pick up to ${PAID_ALERT_MAX_COUNTRIES} countries (Pro), and local events there (severe weather, airport disruption, sirens, conflict) reach you in real time. With no country picked, Pro real-time alerts still cover global critical events such as a market crash, a shipping shock or a national airspace shutdown.`,
   '- Opt-in alert types: watchlist story alerts (high-importance stories about companies on your market watchlist), chokepoint disruption alerts (chosen shipping chokepoints, or all of them), satellite imaging windows at your watched sites, intelligence findings, and Strategic Water Levels for reservoirs you follow. Confirmed imagery-change alerts at watched sites are held while change detection is under review: say they are not sent yet.',
   `- Chokepoints an alert can follow: ${CHOKEPOINT_REGISTRY.map((chokepoint) => chokepoint.displayName).join(', ')}.`,
-  `- Delivery: real time (Critical events only, except watched-site and reservoir alerts, which arrive in real time at their own severity) or a daily, twice-daily or weekly digest (High & critical, or All events), with quiet hours. Channels: ${channelList(ALL_ALERT_CHANNELS)}.`,
+  `- Delivery: real time (Critical events only, except watched-site and reservoir alerts, and the notice that a country's air traffic recovered after a collapse, which arrive in real time at their own severity, still subject to quiet hours) or a daily, twice-daily or weekly digest (High & critical, or All events), with quiet hours. Channels: ${channelList(ALL_ALERT_CHANNELS)}.`,
   `- Free plan: Critical alerts for up to ${FREE_ALERT_MAX_COUNTRIES} countries over ${channelList(FREE_ALERT_CHANNELS)}. Pro adds the other channels, all sensitivities, digests and worldwide scope.`,
   '- Alerts on a keyword or free-text topic (such as "anything mentioning a company or a person") are not available yet. Scope an alert by country, chokepoint, watchlist company, watched site or reservoir instead. For an alert about a country ("anything about Taiwan"), lead with its country scope and what that covers.',
 ];

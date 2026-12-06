@@ -41,6 +41,9 @@ const ALERT_SETUP_QUESTIONS = [
   'Can you notify me about Iran?',
   'Please alert me when Sudan escalates',
   'I want to set up alerts. Alert me about Iran',
+  'Can you notify us when the Strait of Hormuz closes?',
+  'Can I get alerts for Taiwan?',
+  'Should I enable notifications for Lebanon?',
 ];
 
 const NOT_ALERT_SETUP = [
@@ -67,6 +70,8 @@ const NOT_ALERT_SETUP = [
   'Enable the Weather Alerts, Fires, and Earthquakes layers',
   'Did the embassy notify me about Iran?',
   'Why did nobody alert me before the strike?',
+  'Would I get an alert before a missile strike in Tel Aviv?',
+  'Do we get alerts before rocket fire in Haifa?',
 ];
 
 function summarize(query: string): string[] {
@@ -146,6 +151,7 @@ describe('#12019 — alert setup questions get product help and the Notification
   it('says watched-site and reservoir alerts arrive in real time at their own severity', () => {
     const guide = buildProductHelpContext('settings');
     assert.match(guide, /real time \(Critical events only[^)]*watched-site and reservoir alerts/i);
+    assert.match(guide, /real time \(Critical events only[^)]*air traffic recover/i);
   });
 
   it('says confirmed imagery-change alerts are held, and keeps imaging-window alerts available', () => {
