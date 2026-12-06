@@ -173,6 +173,7 @@ export interface CountryEnergyProfileData {
   crudeImportsKbd: number;
   jodiGasAvailable: boolean;
   jodiGasDataMonth: string;
+  jodiGasObservedMeasurements?: string[];
   gasTotalDemandTj: number;
   gasLngImportsTj: number;
   gasPipeImportsTj: number;

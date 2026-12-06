@@ -1756,10 +1756,13 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       // x12 would fabricate a season-free yearly figure from one data point.
       // Some countries (e.g. China) report JODI gas imports without TOTDEMO,
       // which arrives as 0; show "n/a" rather than a misleading "0 BCM/mo".
+      const gasObserved = new Set(data.jodiGasObservedMeasurements ?? []);
       const rawBcmMonth = data.gasTotalDemandTj / 36000;
       const gasDemandText = data.gasTotalDemandTj > 0
         ? `${rawBcmMonth >= 1 ? Math.round(rawBcmMonth) : rawBcmMonth.toFixed(1)} BCM/mo`
-        : 'n/a';
+        : gasObserved.has('totalDemandTj')
+          ? '0 BCM/mo'
+          : 'n/a';
       const lngShare = data.gasLngShare;
       const pipeShare = Math.max(0, 100 - lngShare);
       const lngColor = lngShare > 80 ? '#ef4444' : lngShare >= 40 ? '#f59e0b' : '#22c55e';

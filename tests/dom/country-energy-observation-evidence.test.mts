@@ -160,6 +160,16 @@ it('labels the OWID donut as Electricity Mix and shows n/a when JODI gas demand 
   expect(body.textContent).not.toContain('Primary');
   expect(body.textContent).toContain('Gas demand (2026-08): n/a');
   expect(body.textContent).not.toContain('0 BCM/mo');
+
+  panel.updateEnergyProfile(energyProfile({
+    jodiGasAvailable: true,
+    jodiGasDataMonth: '2026-08',
+    jodiGasObservedMeasurements: ['totalDemandTj'],
+    gasTotalDemandTj: 0,
+    gasLngShare: 55,
+  }));
+  expect(body.textContent).toContain('Gas demand (2026-08): 0 BCM/mo');
+  expect(body.textContent).not.toContain('Gas demand (2026-08): n/a');
 });
 it('does not render unavailable metrics even when periods and observation paths remain supplied', () => {
   const { panel, body } = fixture();
