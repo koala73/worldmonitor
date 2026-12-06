@@ -29,7 +29,7 @@ function feeds() {
     weatherAlerts: pair((id, at) => ({ id, onset: at, centroid: id === 'fresh' ? [0, 0] : [1, 1] })),
     naturalEvents: pair((id, at) => ({ id, date: at })),
     radiationObservations: pair((id, at) => ({ id, observedAt: at })),
-    outages: pair((id, at) => ({ id, pubDate: at })),
+    outages: pair((id, at) => ({ id, pubDate: at, lat: 48.85, lon: 2.35 })),
     cableAdvisories: pair((id, at) => ({ id, reported: at })),
     flightDelays: pair((id, at) => ({ id, updatedAt: at })),
     militaryFlights: pair((id, at) => ({ id, lastSeen: at })),
@@ -117,6 +117,9 @@ it('times a fire by its detection instant, as DeckGLMap and the globe do', async
 
 it('keeps records without a parseable date, matching DeckGLMap', async () => {
   const map = await mapWith('1h');
-  map.outages = [{ id: 'undated', pubDate: undefined }, { id: 'invalid', pubDate: new Date('nope') }];
+  map.outages = [
+    { id: 'undated', pubDate: undefined, lat: 48.85, lon: 2.35 },
+    { id: 'invalid', pubDate: new Date('nope'), lat: 48.85, lon: 2.35 },
+  ];
   expect(ids(map.overlayFeedSlices().outages)).toEqual(['undated', 'invalid']);
 });
