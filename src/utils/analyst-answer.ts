@@ -69,15 +69,18 @@ function externalLink(url: string, className: string, label: string): HTMLElemen
 
 /**
  * A stretch of an answer's text, in document order. Markers are linked in
- * text nodes only. Inline code and a line break hold no marker to link, but
- * they are part of the sentence around them: "The `DF-17` is deployed.[1]"
- * names its subject in code, and a `<br>` ends the line above it.
+ * text nodes only; the other pieces give a marker's sentence the text the
+ * server audit reads in the raw Markdown (`citationClaim`): inline code names
+ * things ("The `DF-17` is deployed.[1]"), a `<br>` ends its line hard, and
+ * bold is marked, because a line that is all bold labels what follows.
  */
 interface Piece {
   node: Node;
   text: string;
   linkable: boolean;
 }
+
+const BOLD_TAGS = new Set(['STRONG', 'B']);
 
 function collectPieces(node: Node, out: Piece[]): void {
   for (const child of Array.from(node.childNodes)) {
@@ -87,8 +90,13 @@ function collectPieces(node: Node, out: Piece[]): void {
     }
     if (child.nodeType !== 1) continue;
     const tag = (child as Element).tagName;
-    if (tag === 'BR') out.push({ node: child, text: '\n', linkable: false });
+    if (tag === 'BR') out.push({ node: child, text: '\n\n', linkable: false });
     else if (tag === 'CODE') out.push({ node: child, text: child.textContent ?? '', linkable: false });
+    else if (BOLD_TAGS.has(tag)) {
+      out.push({ node: child, text: '**', linkable: false });
+      collectPieces(child, out);
+      out.push({ node: child, text: '**', linkable: false });
+    }
     // A code block is not prose: nothing in it is linked or read.
     else if (tag !== 'PRE') collectPieces(child, out);
   }

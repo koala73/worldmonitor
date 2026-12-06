@@ -74,23 +74,27 @@ export function headlineStems(text: string, skip?: ReadonlySet<string>): Set<str
 const MAX_INFLECTION = 3;
 const MIN_PREFIX_STEM = 4;
 
-/** How many of `a`'s stems `b` also has, allowing a short inflection. */
+/**
+ * How many of `a`'s stems `b` also has, allowing a short inflection. A stem of
+ * `b` answers for one stem of `a`: "Russia" in a sentence does not count for
+ * both "Russia" and "Russian" in a title.
+ */
 export function sharedStems(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
-  let shared = 0;
+  const used = new Set<string>();
+  const inflected: string[] = [];
   for (const word of a) {
-    if (b.has(word)) {
-      shared += 1;
-      continue;
-    }
-    if (word.length < MIN_PREFIX_STEM) continue;
+    if (b.has(word)) used.add(word);
+    else if (word.length >= MIN_PREFIX_STEM) inflected.push(word);
+  }
+  for (const word of inflected) {
     for (const other of b) {
-      if (other.length < MIN_PREFIX_STEM) continue;
+      if (used.has(other) || other.length < MIN_PREFIX_STEM) continue;
       const [short, long] = word.length <= other.length ? [word, other] : [other, word];
       if (long.length - short.length <= MAX_INFLECTION && long.startsWith(short)) {
-        shared += 1;
+        used.add(other);
         break;
       }
     }
   }
-  return shared;
+  return used.size;
 }

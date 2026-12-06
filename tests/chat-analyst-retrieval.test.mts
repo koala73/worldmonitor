@@ -45,6 +45,15 @@ describe('#12012 — a generic question word never qualifies an article', () => 
     assert.deepEqual(resolveQuestionScope('What is Brent trading at and why did it move today?').keywords, ['brent', 'trading', 'move']);
   });
 
+  it('drops the framing words before it caps the list, so a long question keeps its topic', () => {
+    const question = 'Summarize the significant situation today, with overview, timeline, briefing, key developments, main events, and earthquakes';
+    assert.deepEqual(resolveQuestionScope(question).keywords, ['earthquakes']);
+    const quake = 'Earthquake of 3.8 on Richter scale shakes Bulgaria’s Smolyan';
+    assert.deepEqual(titlesOf(selectRelevantArticles([...GENERIC_JUNK, item(quake, 54)], question)), [quake]);
+    // The cap still holds for a question with many topic words.
+    assert.equal(resolveQuestionScope('chips tariffs sanctions exports shipping drones missiles tankers pipelines refineries').keywords.length, 8);
+  });
+
   it('"What is the situation in Lebanon today?" cites the Beirut story, not "today" and "situation" headlines', () => {
     const result = selectRelevantArticles([...GENERIC_JUNK, item(BEIRUT, 48, 'middleeast')], 'What is the situation in Lebanon today?');
     assert.deepEqual(titlesOf(result), [BEIRUT]);
@@ -133,6 +142,42 @@ describe('#12012 — wire copies of one story take one slot', () => {
     ), true);
   });
 
+  it('reads two spellings of one city, and a city beside an extra place, as one story', () => {
+    assert.equal(sameStory('Russian missile strike hits Zaporizhzhia', 'Russian missile strike hits Zaporizhzhya'), true);
+    // Hokkaido is the northern Japan of the other copy; Taiwan is only an extra.
+    assert.equal(sameStory(
+      'Strong earthquake strikes northern Japan, tsunami warning issued for Taiwan',
+      'Strong earthquake strikes Hokkaido, tsunami warning issued',
+    ), true);
+    // A country does not stand for another city when its headline names its own.
+    assert.equal(sameStory('Russian missile strike kills five in Kharkiv', "Russian missile strike kills five in Ukraine's Odesa"), false);
+    assert.equal(sameStory('Russian missile strike kills five in Kharkiv', 'Russian missile strike kills five in Ukraine'), true);
+  });
+
+  it('drops both place-specific copies when a copy that names both places takes the slot', () => {
+    const japan = 'Strong earthquake strikes Japan';
+    const taiwan = 'Strong earthquake strikes Taiwan';
+    const both = 'Strong earthquake strikes Japan and Taiwan';
+    const question = 'Were there strong earthquakes in Japan and Taiwan?';
+    assert.deepEqual(titlesOf(selectRelevantArticles([item(japan, 95), item(taiwan, 90), item(both, 1)], question)), [both]);
+    assert.deepEqual(titlesOf(selectRelevantArticles([item(japan, 95), item(taiwan, 90)], question)), [japan, taiwan]);
+  });
+
+  it('keeps two reports apart when one says up and the other says down', () => {
+    assert.equal(sameStory('Oil prices rise after OPEC meeting', 'Oil prices fall after OPEC meeting'), false);
+    assert.equal(sameStory('Wall Street stocks surge as Treasury yields ease', 'Wall Street stocks tumble as Treasury yields ease'), false);
+    // Two words for the same direction are one report.
+    assert.equal(sameStory('Oil prices fall after OPEC meeting', 'Oil prices drop after OPEC meeting'), true);
+    assert.equal(sameStory('Oil prices rise sharply after OPEC meeting', 'Oil prices jump sharply after OPEC meeting'), true);
+    // Both copies say oil is down and the dollar up, each in its own words.
+    assert.equal(sameStory('Oil prices fall as dollar gains after Fed rate decision', 'Oil prices drop as dollar rises after Fed rate decision'), true);
+    const titles = titlesOf(selectRelevantArticles(
+      [item('Oil prices rise after OPEC meeting', 60), item('Oil prices fall after OPEC meeting', 58)],
+      'What did oil prices do after the OPEC meeting?',
+    ));
+    assert.deepEqual(titles, ['Oil prices rise after OPEC meeting', 'Oil prices fall after OPEC meeting']);
+  });
+
   it('keeps the copy that names the asked country when an unplaced copy ranks first', () => {
     const unplaced = 'Strong offshore earthquake triggers tsunami warning, thousands evacuated';
     const placed = 'Strong offshore earthquake triggers tsunami warning in Taiwan, thousands evacuated';
@@ -152,6 +197,18 @@ describe('#12012 — a headline that names a city covers its country', () => {
     const middleEast = resolveGeoScope('Middle East risk this week');
     assert.equal(matchPlaces(middleEast, 'Drone strikes Riyadh’s landmark Faisaliah tower', undefined).score, 1);
     assert.equal(matchPlaces(lebanon, 'Drone strikes Riyadh’s landmark Faisaliah tower', undefined).score, 0);
+  });
+
+  it('does not read a place out of the outlet name a feed appended', () => {
+    const beirut = 'Beirut clashes intensify - The New York Times';
+    const result = selectRelevantArticles(
+      [item(beirut, 70), item('Storm shuts Chicago airports overnight', 50)],
+      'What is happening in the United States?',
+    );
+    assert.deepEqual(titlesOf(result), ['Storm shuts Chicago airports overnight']);
+    assert.deepEqual(titlesOf(selectRelevantArticles([item('Gold slips as dollar firms - The Japan Times', 60)], 'What is happening in Japan?')), []);
+    // The story's own place still counts when the outlet is named after one.
+    assert.deepEqual(titlesOf(selectRelevantArticles([item('Quake rattles Osaka - The Japan Times', 60)], 'What is happening in Japan?')), ['Quake rattles Osaka - The Japan Times']);
   });
 
   it('needs the place written as a name: "tours" in a sentence is not Tours, France', () => {
@@ -179,6 +236,35 @@ describe('#12012 — a question that is not in English still names its country',
     assert.deepEqual(codesOf('ما هو الوضع في سوريا اليوم؟'), ['SY']);
     assert.deepEqual(codesOf('Tình hình ở Mỹ thế nào?'), ['US']);
     assert.deepEqual(codesOf('¿Qué pasa entre Estados Unidos y Corea del Norte?'), ['US', 'KP']);
+  });
+
+  it('reads a Korean particle after a country name, and not the name of a language', () => {
+    assert.deepEqual(codesOf('프랑스의 상황은 어떻습니까?'), ['FR']);
+    assert.deepEqual(codesOf('프랑스에서 무슨 일이 일어나고 있나요?'), ['FR']);
+    assert.deepEqual(codesOf('한국과 일본의 관계'), ['KR', 'JP']);
+    // "in French" names a language: the question is about Lebanon only.
+    assert.deepEqual(codesOf('레바논 상황을 프랑스어로 요약해줘'), ['LB']);
+    assert.deepEqual(codesOf('프랑스어 뉴스'), []);
+    // "Israeli forces'" and "Russian forces" still name the country.
+    assert.deepEqual(codesOf('이스라엘군의 공습'), ['IL']);
+    assert.deepEqual(codesOf('러시아군 동향'), ['RU']);
+  });
+
+  it('keeps a localized name past the country cap as a topic word', () => {
+    const scope = resolveQuestionScope('Iran Iraq Syria Jordan Türkiye export restrictions');
+    assert.deepEqual(scope.scope.countries.map((c) => c.code), ['IR', 'IQ', 'SY', 'JO']);
+    assert.ok(scope.keywords.includes('turkiye'), scope.keywords.join(','));
+    const titles = titlesOf(selectRelevantArticles(
+      [item('Turkiye announces export restrictions on scrap metal', 60)],
+      'Iran Iraq Syria Jordan Türkiye export restrictions',
+    ));
+    assert.deepEqual(titles, ['Turkiye announces export restrictions on scrap metal']);
+    // The keyword is the name a headline uses, whatever language the question wrote it in.
+    for (const name of ['Liban', 'لبنان']) {
+      const overCap = resolveQuestionScope(`France Germany Italy Spain ${name} export restrictions`);
+      assert.deepEqual(overCap.scope.countries.map((c) => c.code), ['FR', 'DE', 'IT', 'ES'], name);
+      assert.ok(overCap.keywords.includes('lebanon'), `${name}: ${overCap.keywords.join(',')}`);
+    }
   });
 
   it('cites the country\'s headlines for the French, Arabic and Spanish questions that returned none', () => {

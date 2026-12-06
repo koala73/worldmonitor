@@ -319,6 +319,32 @@ describe('linkCitationMarkers drops a marker whose sentence the article does not
     expect(cited).toEqual([1]);
   });
 
+  // Second review of #12041: the server audit read one source line and the
+  // panel one rendered block, so the two could disagree on the same answer.
+  it('gives the verdict the server audit gives, across lines, bold and code', () => {
+    const filler = 'The picture is mixed and the risks are rising across the region.';
+    const cia = 'The CIA chief warned Iran of an oil revenue collapse';
+    const cases: Array<[string, number[]]> = [
+      // A marker on the line under its sentence, and a sentence wrapped over two lines.
+      [`${cia}.\n[4] ${filler}`, [4]],
+      [`The CIA chief warned Iran of oil revenue collapse\non Sunday.[4] ${filler}`, [4]],
+      // Bold closes the first sentence; the marker belongs to the second.
+      [`**${cia}.** The port reopened on Sunday.[4] ${filler}`, []],
+      [`**${cia}.**[4] ${filler}`, [4]],
+      // A bold label line above the sentence is not part of it.
+      [`**CIA and Iran oil revenue**\nThe port reopened on Sunday.[4] ${filler}`, []],
+      // A literal <br> breaks; the same letters in code are text.
+      [`${cia}<br>The port reopened on Sunday.[4] ${filler}`, []],
+      [`The CIA chief warned Iran about \`<br>\` and an oil revenue collapse.[4] ${filler}`, [4]],
+      // A list item starts over.
+      [`- ${cia}\n- The port reopened on Sunday [4]\n\n${filler}`, []],
+    ];
+    for (const [markdown, expected] of cases) {
+      expect(renderWith(markdown).cited, markdown).toEqual(expected);
+      expect(auditCitationMarkers(markdown, DOGFOOD), markdown).toEqual({ markers: 1, unsupported: 1 - expected.length, unlisted: 0 });
+    }
+  });
+
   it('judges a list item and a paragraph separately', () => {
     const { el } = renderWith([
       "Israeli forces killed the chief of Hamas' armed wing in Gaza.",

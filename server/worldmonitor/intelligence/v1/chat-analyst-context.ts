@@ -103,6 +103,12 @@ export interface AnalystContext {
   articleCitations?: AnalystCitation[];
   /** The World Brief Top Events numbered in `worldBrief`, after the articles (#12013). */
   briefCitations?: AnalystCitation[];
+  /**
+   * `worldBrief` was built with its Top Events numbered: every `[n]` in it is
+   * a citation number, its own or a matched article's. True with no
+   * `briefCitations` when each linked Top Event reuses an article's number.
+   */
+  briefNumbered?: boolean;
   /** The headlines numbered in `liveHeadlines`, after the articles and the brief (#12013). */
   headlineCitations?: AnalystCitation[];
 }
@@ -1202,7 +1208,7 @@ function composeLiveHeadlines(
   domainFocus: string,
   keywords: string[],
   nowMs: number,
-  numbering?: { numbered: readonly AnalystCitation[]; revokedUrls: ReadonlySet<string> },
+  numbering?: LiveHeadlineNumbering,
 ): LiveHeadlines {
   const none: LiveHeadlines = { text: '', citations: [] };
   if (!payload || typeof payload !== 'object') return none;
@@ -1287,27 +1293,39 @@ function composeLiveHeadlines(
   const citations: AnalystCitation[] = [];
   const lines = selected.map((c) => {
     const meta = [c.source, c.topic, formatHeadlineAge(c.at, nowMs)].filter(Boolean).join(', ');
-    const n = numbering ? numberLiveHeadline(c, numbering.numbered, numbering.revokedUrls, citations) : null;
+    const n = numbering ? numberLiveHeadline(c, numbering, citations) : null;
     return `${n === null ? '-' : `[${n}]`} ${c.title}${meta ? ` (${meta})` : ''}`;
   });
 
   return { text: lines.length ? `Latest Headlines:\n${lines.join('\n')}` : '', citations };
 }
 
+interface LiveHeadlineNumbering {
+  /** The citations the matched articles and the World Brief hold: headline numbers continue after them. */
+  numbered: readonly AnalystCitation[];
+  /**
+   * Those of `numbered` this turn's prompt shows. A headline with the link of
+   * one keeps a plain line; one whose link is numbered only in a section the
+   * domain focus leaves out has no other line to cite, and gets a number.
+   * Defaults to `numbered`.
+   */
+  shown?: readonly AnalystCitation[];
+  revokedUrls: ReadonlySet<string>;
+}
+
 /** The number a live headline's line carries, or null: no usable link, one already cited, or a full list. */
 function numberLiveHeadline(
   headline: { at: number; raw: SeededGdeltArticle },
-  numbered: readonly AnalystCitation[],
-  revokedUrls: ReadonlySet<string>,
+  numbering: LiveHeadlineNumbering,
   citations: AnalystCitation[],
 ): number | null {
   const citation = nextCitation(
     { title: headline.raw.title, link: headline.raw.url, source: headline.raw.source, publishedAt: headline.at },
-    numbered.length + citations.length + 1,
-    revokedUrls,
+    numbering.numbered.length + citations.length + 1,
+    numbering.revokedUrls,
   );
   if (!citation || citation.n > MAX_ANALYST_CITATIONS) return null;
-  if (numbered.some((c) => c.url === citation.url)) return null;
+  if ((numbering.shown ?? numbering.numbered).some((c) => c.url === citation.url)) return null;
   citations.push(citation);
   return citation.n;
 }
@@ -1343,7 +1361,7 @@ function buildLiveHeadlines(
   payload: unknown,
   domainFocus: string,
   keywords: string[],
-  numbering?: { numbered: readonly AnalystCitation[]; revokedUrls: ReadonlySet<string> },
+  numbering?: LiveHeadlineNumbering,
 ): LiveHeadlines {
   try {
     return composeLiveHeadlines(payload, domainFocus, keywords, Date.now(), numbering);
@@ -1460,7 +1478,10 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   // Words that only frame the question ("today", "situation") select nothing
   // (#12012). Filtered here, not in extractKeywords, which also names the
   // instruments a question asks about.
-  return { scope, scoped, keywords: dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query)) };
+  // Before the cap: eight framing words would otherwise use every slot and
+  // cut the topic off a long question.
+  const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
+  return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS) };
 }
 
 export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
@@ -1474,13 +1495,13 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
     .map((item): Scored | null => {
       const title = safeStr(item.title);
       if (!title) return null;
-      // Topic words are scored without the outlet suffix; places are matched
-      // on the full title below.
+      // Without the outlet suffix: "- AP News" is no topic word, and "- The
+      // New York Times" does not put a Beirut story in the United States.
       const scoringTitle = stripSourceSuffix(title);
       const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true) : 0;
       let placeScore = 0;
       if (scoped) {
-        const places = matchPlaces(scope, title, safeStr(item.category) || undefined);
+        const places = matchPlaces(scope, scoringTitle, safeStr(item.category) || undefined);
         for (const code of places.countries) coveredCountries.add(code);
         for (const label of places.regions) coveredRegions.add(label);
         placeScore = places.score;
@@ -1496,13 +1517,18 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   // reworded by each outlet (#12012: six wordings of one story took six of
   // eight slots). One copy stays, in the slot of the best-ranked: the copy
   // that covers most of the asked places, so a place counted as covered above
-  // keeps a headline that names it.
+  // keeps a headline that names it. A copy that names two places ("… strikes
+  // Japan and Taiwan") stands for the copy of each.
   const scored: (Scored & { story: Story })[] = [];
   for (const candidate of ranked) {
     const story = toStory(stripSourceSuffix(safeStr(candidate.item.title)));
-    const twin = scored.findIndex((kept) => isSameStory(story, kept.story));
-    if (twin === -1) scored.push({ ...candidate, story });
-    else if (candidate.placeScore > scored[twin]!.placeScore) scored[twin] = { ...candidate, story };
+    const twins = scored.filter((kept) => isSameStory(story, kept.story));
+    if (twins.length === 0) {
+      scored.push({ ...candidate, story });
+    } else if (twins.every((twin) => candidate.placeScore > twin.placeScore)) {
+      scored[scored.indexOf(twins[0]!)] = { ...candidate, story };
+      for (const twin of twins.slice(1)) scored.splice(scored.indexOf(twin), 1);
+    }
   }
 
   const inScope = scored.filter((s) => s.placeScore > 0);
@@ -1953,12 +1979,20 @@ export async function assembleAnalystContext(
   const worldBrief = revoked?.readable
     ? buildCitableWorldBrief(get(insightsResult), relevantArticles.citations, revoked.urls)
     : { text: buildWorldBrief(get(insightsResult)), citations: [] };
+  // As `analystCitations` decides it: the brief is citable where its section
+  // is shown beside the articles whose numbers it may reuse.
+  const articlesShown = isDomainSectionIncluded('relevantArticles', resolvedDomain);
+  const briefShown = isDomainSectionIncluded('worldBrief', resolvedDomain) && (articlesShown || relevantArticles.citations.length === 0);
   const liveHeadlines = buildLiveHeadlines(
     get(headlinesResult),
     resolvedDomain,
     keywords,
     revoked?.readable
-      ? { numbered: [...relevantArticles.citations, ...worldBrief.citations], revokedUrls: revoked.urls }
+      ? {
+          numbered: [...relevantArticles.citations, ...worldBrief.citations],
+          shown: [...(articlesShown ? relevantArticles.citations : []), ...(briefShown ? worldBrief.citations : [])],
+          revokedUrls: revoked.urls,
+        }
       : undefined,
   );
 
@@ -1978,6 +2012,7 @@ export async function assembleAnalystContext(
     relevantArticles: relevantArticles.text,
     articleCitations: relevantArticles.citations,
     briefCitations: worldBrief.citations,
+    briefNumbered: Boolean(revoked?.readable),
     headlineCitations: liveHeadlines.citations,
     activeSources: [],
     degraded: failCount > 4,

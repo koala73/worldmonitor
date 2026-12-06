@@ -356,22 +356,43 @@ const SENTENCE_ABBREVIATIONS = new Set([
 const CONTINUATION_OPENERS = new Set(['this', 'these', 'that', 'those', 'it', 'they', 'such', 'both']);
 
 // The end of a sentence that another follows: a terminator, any closing
-// quote or bracket, any citation markers, then whitespace.
-const SENTENCE_END_RE = /[.!?]["'’”)]*(?:[ \t]*\[\d{1,2}\])*\s+/g;
+// quote, bracket or emphasis mark ("**Talks stalled.** Then …"), any citation
+// markers, then whitespace.
+const SENTENCE_END_RE = /[.!?]["'’”)*_~]*(?:[ \t]*\[\d{1,2}\])*\s+/g;
 const TRAILING_MARKERS_RE = /(?:[\s.!?,;:]|\[\d{1,2}\])+$/;
 
+const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+
 /**
- * The sentence a marker closes, given the text of its line or block up to
- * the marker: "Talks stalled. A strike hit the port." for the marker in
- * "Talks stalled. A strike hit the port.[2]" yields "A strike hit the port".
- * A sentence that points back ("This was widely reported [1][2]") comes with
- * the sentence it points to.
+ * Whether a line only labels the text under it: one bold run ("**WATCH**",
+ * "- **Situation in Ukraine**") or a line that ends with a colon. A model
+ * writes such a line above a paragraph without a blank line between, so the
+ * two are one block in the panel.
+ */
+function isLabelLine(line: string): boolean {
+  const text = line.trim().replace(LIST_MARKER_RE, '');
+  if (text.endsWith(':')) return true;
+  for (const mark of ['**', '__']) {
+    if (text.length > 4 && text.startsWith(mark) && text.endsWith(mark) && !text.slice(2, -2).includes(mark)) return true;
+  }
+  return false;
+}
+
+/**
+ * The sentence a marker closes, given the text of its block up to the marker
+ * with bold written as Markdown writes it: "Talks stalled. A strike hit the
+ * port." for the marker in "Talks stalled. A strike hit the port.[2]" yields
+ * "A strike hit the port". A sentence that points back ("This was widely
+ * reported [1][2]") comes with the sentence it points to.
+ *
+ * A sentence may wrap over lines. It does not reach past a blank line (a hard
+ * break) or a line that only labels what follows.
  */
 export function citationClaim(textBeforeMarker: string): string {
-  const upToMarker = textBeforeMarker.replace(TRAILING_MARKERS_RE, '');
-  // A line break ends a sentence too: a heading above a paragraph ("**WATCH**"
-  // and the text under it are one block in the panel) is not part of it.
-  const text = upToMarker.slice(upToMarker.lastIndexOf('\n') + 1);
+  const lines = textBeforeMarker.replace(TRAILING_MARKERS_RE, '').split('\n');
+  let first = lines.length - 1;
+  while (first > 0 && lines[first - 1]!.trim() !== '' && !isLabelLine(lines[first - 1]!)) first -= 1;
+  const text = lines.slice(first).map((line) => line.trim()).join(' ');
   const starts = [0];
   for (const match of text.matchAll(SENTENCE_END_RE)) {
     // "U.S. forces" and "Dec. 5" do not end a sentence.
@@ -404,8 +425,6 @@ export function citationSupported(textBeforeMarker: string, title: string, table
   return sharedStems(titleStems, headlineStems(claim, WEAK_EVIDENCE_WORDS)) >= needed;
 }
 
-const BR_TAG_RE = /<br\s*\/?>/gi;
-
 export interface CitationAudit {
   /** Every `[n]` marker in the answer, outside code. */
   markers: number;
@@ -413,6 +432,35 @@ export interface CitationAudit {
   unsupported: number;
   /** Markers whose number is not in the list. */
   unlisted: number;
+}
+
+/** The hard line break `citationClaim` reads: a blank line. */
+const HARD_BREAK = '\n\n';
+const BR_TAG_RE = /<br\s*\/?>/gi;
+/** A line that starts a block of its own: a list item, heading, quote, table row or code fence. */
+const BLOCK_START_RE = /^\s*(?:[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|>|\||`{3}|~{3})/;
+/** A line the next one cannot continue: a heading, a table row, a rule or a setext underline. */
+const BLOCK_END_RE = /^\s*(?:#{1,6}(?:[ \t]|$)|\||(?:[-*_=][ \t]*){3,}$)/;
+
+/** A line with each literal `<br>` outside inline code turned into a hard break, as the panel renders it. */
+function withHardBreaks(line: string): string {
+  return line.split('`').map((part, i) => (i % 2 === 0 ? part.replace(BR_TAG_RE, HARD_BREAK) : part)).join('`');
+}
+
+/**
+ * The lines of line `i`'s paragraph or list item above it, as the panel's
+ * block holds them: a paragraph runs until a blank line or the start of
+ * another block, and two trailing spaces or a backslash end a line hard.
+ */
+function blockTextAbove(lines: readonly string[], i: number, codeLines: readonly boolean[]): string {
+  let text = '';
+  for (let j = i; j > 0 && !BLOCK_START_RE.test(lines[j]!); j -= 1) {
+    const above = lines[j - 1]!;
+    if (above.trim() === '' || codeLines[j - 1] || BLOCK_END_RE.test(above)) break;
+    const hard = above.endsWith('  ') || above.endsWith('\\');
+    text = `${withHardBreaks(above)}${hard ? HARD_BREAK : '\n'}${text}`;
+  }
+  return text;
 }
 
 /**
@@ -429,14 +477,20 @@ export function auditCitationMarkers(answer: string, citations: readonly Pick<An
   lines.forEach((line, i) => {
     if (codeLines[i]) return;
     const tableRow = line.trimStart().startsWith('|');
+    let above: string | undefined;
     for (const match of line.matchAll(CITATION_MARKER_RE)) {
       const before = line.slice(0, match.index);
       if (insideInlineCode(before)) continue;
       audit.markers += 1;
       const title = titles.get(Number(match[1]));
-      if (title === undefined) audit.unlisted += 1;
-      // A literal <br> renders as a line break, which ends a sentence in the panel.
-      else if (english && !citationSupported(before.replace(BR_TAG_RE, '\n'), title, tableRow)) audit.unsupported += 1;
+      if (title === undefined) {
+        audit.unlisted += 1;
+        continue;
+      }
+      if (!english) continue;
+      // A table row is judged on its own cells.
+      above ??= tableRow ? '' : blockTextAbove(lines, i, codeLines);
+      if (!citationSupported(above + withHardBreaks(before), title, tableRow)) audit.unsupported += 1;
     }
   });
   return audit;

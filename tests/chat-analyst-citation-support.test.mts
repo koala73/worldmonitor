@@ -85,11 +85,39 @@ describe('#12013 — a sentence supports a citation only when it reports the tit
     );
   });
 
-  it('reads a line break as the end of a sentence, so a heading above the text is not part of it', () => {
+  it('ends the sentence at a line that only labels what follows', () => {
     // One paragraph in the panel: the heading and the text under it.
     const before = '**SITUATION**\nUkraine struck a Russian oil depot overnight';
     assert.equal(citationClaim(before), 'Ukraine struck a Russian oil depot overnight');
     assert.equal(citationSupported(before, IAEA), false);
+    assert.equal(citationSupported('**Ukraine: IAEA statement**\nKyiv struck a Russian oil depot overnight', IAEA), false);
+    assert.equal(citationSupported('- **IAEA statement on Ukraine**\n  Kyiv struck a Russian oil depot overnight', IAEA), false);
+    assert.equal(citationSupported('IAEA statement on Ukraine:\nKyiv struck a Russian oil depot overnight', IAEA), false);
+    // A hard break (a blank line here) ends it whatever the line above says.
+    assert.equal(citationSupported('The IAEA issued a statement on Ukraine\n\nKyiv struck a Russian oil depot overnight', IAEA), false);
+  });
+
+  it('reads a sentence wrapped over two lines as one sentence', () => {
+    const wrapped = 'The CIA chief warned Iran of oil revenue collapse\non Sunday';
+    assert.equal(citationClaim(wrapped), 'The CIA chief warned Iran of oil revenue collapse on Sunday');
+    assert.equal(citationSupported(wrapped, CIA), true);
+    // The line above still ends where its own sentence ends.
+    assert.equal(citationSupported('Brent closed at $91.\nThe CIA chief warned Iran of oil revenue\ncollapse on Sunday', GOLD_RATE), false);
+    assert.equal(citationClaim('Brent closed at $91.\nThe port reopened\non Sunday'), 'The port reopened on Sunday');
+  });
+
+  it('ends a sentence that bold or italic markers close', () => {
+    const before = '**The CIA chief warned Iran of oil revenue collapse.** The port reopened on Sunday';
+    assert.equal(citationClaim(before), 'The port reopened on Sunday');
+    assert.equal(citationSupported(before, CIA), false);
+    assert.equal(citationSupported('*Gold fell.* The CIA chief warned Iran of an oil revenue collapse', CIA), true);
+  });
+
+  it('counts one word of the sentence once, however many title words it resembles', () => {
+    const title = 'Russia says Russian troops advance';
+    assert.equal(citationSupported('The risks in Russia are rising', title), false);
+    assert.equal(citationSupported('Russia said its troops advanced in the east', title), true);
+    assert.equal(citationSupported('Russia said Russian losses were light', title), true);
   });
 
   it("gives no weight to the answer's own section headings", () => {
@@ -158,6 +186,47 @@ describe('#12013 — the unlinked-marker count the server reports', () => {
       auditCitationMarkers("Une frappe de drone a touché la tour Faisaliah à Riyad, sans faire de blessés.[1]", CITATIONS),
       { markers: 1, unsupported: 0, unlisted: 0 },
     );
+  });
+
+  it('judges a marker on the sentence the panel reads, across lines and formatting', () => {
+    const cia: AnalystCitation[] = [{ n: 1, title: CIA, url: 'https://www.aa.com.tr/cia-iran' }];
+    const none = { markers: 1, unsupported: 0, unlisted: 0 };
+    const one = { markers: 1, unsupported: 1, unlisted: 0 };
+    const filler = 'The picture is mixed and the risks are rising across the region.';
+    // A marker on the line under its sentence, and a sentence wrapped over two lines.
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of an oil revenue collapse.\n[1] ${filler}`, cia), none);
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of oil revenue collapse\non Sunday.[1] ${filler}`, cia), none);
+    // Bold closes the first sentence; the marker belongs to the second.
+    assert.deepEqual(auditCitationMarkers(`**The CIA chief warned Iran of oil revenue collapse.** The port reopened on Sunday.[1] ${filler}`, cia), one);
+    // A paragraph, a list item and a heading each start over.
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of oil revenue collapse.\n\nThe port reopened on Sunday.[1] ${filler}`, cia), one);
+    assert.deepEqual(auditCitationMarkers(`- The CIA chief warned Iran of oil revenue collapse\n- The port reopened on Sunday [1]\n\n${filler}`, cia), one);
+    assert.deepEqual(auditCitationMarkers(`## CIA chief warns Iran of oil revenue collapse\nThe port reopened on Sunday.[1] ${filler}`, cia), one);
+    // A literal <br> is a break; the same letters inside code are text.
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of oil revenue collapse<br>The port reopened on Sunday.[1] ${filler}`, cia), one);
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran about \`<br>\` and an oil revenue collapse.[1] ${filler}`, cia), none);
+    // A hard break written as two spaces or a backslash.
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of oil revenue collapse  \nThe port reopened on Sunday.[1] ${filler}`, cia), one);
+    assert.deepEqual(auditCitationMarkers(`The CIA chief warned Iran of oil revenue collapse\\\nThe port reopened on Sunday.[1] ${filler}`, cia), one);
+  });
+
+  it('withPriceGrounding reports the answer the panel shows, price caveat included', async () => {
+    const enc = new TextEncoder();
+    const events = [{ delta: 'Brent at $80.[1]' }, { done: true }];
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) controller.enqueue(enc.encode(`data: ${JSON.stringify(event)}\n\n`));
+        controller.close();
+      },
+    });
+    const answers: string[] = [];
+    const out = await new Response(withPriceGrounding(source, 'no prices here', undefined, (answer) => answers.push(answer))).text();
+    const shown = out.split('\n\n').filter(Boolean)
+      .map((line) => JSON.parse(line.slice(6)) as { delta?: string })
+      .map((event) => event.delta ?? '').join('');
+    assert.equal(answers.length, 1);
+    assert.notEqual(shown, 'Brent at $80.[1]', 'the caveat was appended');
+    assert.equal(answers[0], shown);
   });
 
   it('withPriceGrounding hands the finished answer to its reporter once, and passes the stream through', async () => {
@@ -448,6 +517,28 @@ describe('#12013 — the prompt and the panel list agree on what is citable', ()
     assert.match(block, /^\[3\] Drone strike hits Riyadh tower, no injuries$/m);
     assert.match(block, /Port reopens \(3\)/);
     assert.deepEqual(block.match(/\[\d+\]/g), ['[1]', '[2]', '[3]']);
+  });
+
+  it('keeps the numbers of a brief whose Top Events all reuse an article\'s number', () => {
+    const reused = buildCitableWorldBrief(
+      insights([{ title: 'Hezbollah fires rockets at northern Israel after Beirut strike', link: 'https://www.reuters.com/beirut' }], 'Rockets hit the north [1].'),
+      ARTICLES,
+      NONE_REVOKED,
+    );
+    assert.deepEqual(reused.citations, []);
+    const ctx = ctxWith({
+      relevantArticles: '[1] Hezbollah fires rockets at northern Israel after Beirut strike (Reuters)\n[2] Lebanon army deploys south of the Litani (Al Jazeera)',
+      articleCitations: ARTICLES,
+      worldBrief: reused.text,
+      briefCitations: reused.citations,
+      briefNumbered: true,
+    });
+    const block = buildAnalystLiveContext(ctx, 'all');
+    assert.match(block, /^\[1\] Hezbollah fires rockets at northern Israel after Beirut strike$/m, 'the Top Event keeps its number');
+    assert.match(block, /Rockets hit the north\[1\]\./);
+    // A brief that was not numbered when built is still neutralized.
+    const raw = buildAnalystLiveContext({ ...ctx, worldBrief: 'Top Events:\n- Strike hit depot [2]', briefNumbered: false }, 'all');
+    assert.match(raw, /Strike hit depot \(2\)/);
   });
 
   it('makes the brief citable on its own when no article matched', () => {

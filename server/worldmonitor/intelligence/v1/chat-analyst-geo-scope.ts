@@ -213,7 +213,8 @@ function resolveCountryPhrase(raw: string[], lower: string): string | null {
 export function resolveGeoScope(query: string): GeoScope {
   // Names in another language come out first; what is left is read as English.
   const localized = extractLocalizedCountries(query);
-  const tokens = localized.text.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const wordsOf = (text: string) => text.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const tokens = wordsOf(localized.text);
   const countries: GeoCountry[] = [];
   const regions: GeoRegion[] = [];
   const residual: string[] = [];
@@ -263,9 +264,11 @@ export function resolveGeoScope(query: string): GeoScope {
 
   for (const code of localized.codes) {
     const label = countryDisplayName(code);
-    if (label && countries.length < MAX_SCOPE_COUNTRIES && !countries.some((c) => c.code === code)) {
-      countries.push({ code, label, terms: termsFor(code) });
-    }
+    if (!label || countries.some((c) => c.code === code)) continue;
+    if (countries.length < MAX_SCOPE_COUNTRIES) countries.push({ code, label, terms: termsFor(code) });
+    // Past the cap the country is a plain keyword, as above: its English
+    // name, the one a digest headline uses.
+    else residual.push(...wordsOf(label));
   }
 
   return { countries, regions, residualQuery: residual.join(' ') };
@@ -357,11 +360,45 @@ function placesMissingFrom(places: HeadlinePlace[], other: string, otherPlaces: 
     : !otherPlaces.some((p) => p.name === place.name)));
 }
 
+/** A name without its vowels and marks: what two transliterations of one name share. */
+function consonants(name: string): string {
+  return name.replace(/[^a-z]|[aeiouy]/g, '');
+}
+
+/** Whether two names differ by one letter added, dropped or changed. */
+function oneLetterApart(a: string, b: string): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long.length - short.length > 1) return false;
+  let at = 0;
+  while (at < short.length && short[at] === long[at]) at += 1;
+  return short.slice(short.length === long.length ? at + 1 : at) === long.slice(at + 1);
+}
+
+/** Whether a country is the only place its headline gives there: "Ukraine", not "Ukraine's Odesa". */
+function standsAlone(country: HeadlinePlace, itsHeadline: readonly HeadlinePlace[]): boolean {
+  return !itsHeadline.some((p) => !p.country && p.code === country.code);
+}
+
+/**
+ * Whether two names from two headlines are one place: a city and its country
+ * where the other headline names no city of its own ("Hokkaido", "northern
+ * Japan"), or two spellings of one city that differ by a vowel or a mark
+ * ("Zaporizhzhia", "Zaporizhzhya"; "Kharkiv", "Kharkov"). Jaipur and Raipur
+ * differ by a consonant and are two cities, and so are Kharkiv and "Ukraine's
+ * Odesa".
+ */
+function samePlace(a: HeadlinePlace, placesA: readonly HeadlinePlace[], b: HeadlinePlace, placesB: readonly HeadlinePlace[]): boolean {
+  if (a.code !== b.code) return false;
+  if (a.country) return b.country || standsAlone(a, placesA);
+  if (b.country) return standsAlone(b, placesB);
+  return oneLetterApart(a.name, b.name) && consonants(a.name) === consonants(b.name);
+}
+
 /**
  * The place names each of two headlines has and the other lacks, when they
- * are different places: "Japan" and "Taiwan", or "Kharkiv" and "Odesa". Null
- * when only one headline has such a name, or when the names are a city and
- * its own country ("Hokkaido", "northern Japan").
+ * name different places: "Japan" and "Taiwan", or "Kharkiv" and "Odesa". Null
+ * when, once the names for one place are paired off, only one headline has a
+ * place left over.
  */
 export function differingPlaces(a: string, b: string): { onlyA: string[]; onlyB: string[] } | null {
   const placesA = headlinePlaces(a);
@@ -370,8 +407,9 @@ export function differingPlaces(a: string, b: string): { onlyA: string[]; onlyB:
   const onlyA = placesMissingFrom(placesA, b, placesB);
   if (onlyA.length === 0) return null;
   const onlyB = placesMissingFrom(placesB, a, placesA);
-  const differ = onlyA.some((p) => onlyB.some((q) => p.code !== q.code || (!p.country && !q.country)));
-  return differ ? { onlyA: onlyA.map((p) => p.name), onlyB: onlyB.map((p) => p.name) } : null;
+  const unpairedA = onlyA.some((p) => !onlyB.some((q) => samePlace(p, placesA, q, placesB)));
+  const unpairedB = onlyB.some((q) => !onlyA.some((p) => samePlace(p, placesA, q, placesB)));
+  return unpairedA && unpairedB ? { onlyA: onlyA.map((p) => p.name), onlyB: onlyB.map((p) => p.name) } : null;
 }
 
 export interface PlaceMatch {

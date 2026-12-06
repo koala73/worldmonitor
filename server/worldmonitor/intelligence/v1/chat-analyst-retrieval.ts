@@ -115,9 +115,40 @@ function differOnlyInPlace(a: Story, b: Story): boolean {
   return lacksOnlyPlaceWords(a, b, places.onlyA) || lacksOnlyPlaceWords(b, a, places.onlyB);
 }
 
+/**
+ * Words that say which way a price, an index or a count moved. A closed list:
+ * these are the words a market headline swaps when the move reverses.
+ */
+const UP_WORDS = headlineStems('rise rises rose rising risen climb climbs climbed gain gains gained jump jumps jumped surge surges surged soar soars soared rally rallies rallied rebound rebounds rebounded advance advances advanced increase increases increased up higher');
+const DOWN_WORDS = headlineStems('fall falls fell falling fallen drop drops dropped slip slips slipped slide slides slid sink sinks sank tumble tumbles tumbled plunge plunges plunged slump slumps slumped decline declines declined dip dips dipped retreat retreats retreated decrease decreases decreased down lower');
+
+/** Which way the words only `story` has point: up, down, or neither when it has none or both. */
+function ownDirection(story: Story, other: Story): 'up' | 'down' | null {
+  let up = false;
+  let down = false;
+  for (const token of story.tokens) {
+    if (other.tokens.has(token)) continue;
+    up ||= UP_WORDS.has(token);
+    down ||= DOWN_WORDS.has(token);
+  }
+  if (up === down) return null;
+  return up ? 'up' : 'down';
+}
+
+/**
+ * Whether one headline says up where the other says down: "Oil prices rise
+ * after OPEC meeting" and "Oil prices fall after OPEC meeting" share four
+ * words of five and are two reports. "Fall" and "drop" are one direction, and
+ * "oil falls as dollar gains" and "oil drops as dollar rises" are one report.
+ */
+function differInDirection(a: Story, b: Story): boolean {
+  const ofA = ownDirection(a, b);
+  return ofA !== null && ownDirection(b, a) !== null && ofA !== ownDirection(b, a);
+}
+
 /** Whether two prepared headlines report one story. */
 export function isSameStory(a: Story, b: Story): boolean {
-  return sameStoryTokens(a.tokens, b.tokens) && !differOnlyInPlace(a, b);
+  return sameStoryTokens(a.tokens, b.tokens) && !differOnlyInPlace(a, b) && !differInDirection(a, b);
 }
 
 /** Whether two headlines, source suffix already removed, report one story. */

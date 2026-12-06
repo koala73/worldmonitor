@@ -49,8 +49,28 @@ const HANGUL_RE = /\p{Script=Hangul}/u;
 const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 /** One-letter Arabic prefixes that attach to a name: and, in, to, so, like. */
 const ARABIC_PREFIXES = new Set(['و', 'ب', 'ل', 'ف', 'ك']);
-/** A Korean particle is one or two syllables ("의", "에서"). */
-const MAX_HANGUL_PARTICLE = 2;
+/**
+ * The Korean particles that attach to a country name: topic, subject, object,
+ * possessive, place, direction, "and", "also", "only".
+ */
+const HANGUL_PARTICLES = [
+  '은', '는', '이', '가', '을', '를', '의', '에', '와', '과', '도', '로', '만',
+  '에서', '으로', '에게', '까지', '부터', '에는', '에도', '과의', '와의', '이나', '보다', '처럼',
+];
+/** Nouns built on a country name that still mean the country: its forces, its side, its people, its goods. */
+const HANGUL_COUNTRY_NOUNS = ['군', '측', '인', '산'];
+/** An ending above is one or two syllables. */
+const MAX_HANGUL_ENDING = 2;
+/**
+ * What may follow a Korean country name. A closed list, because other endings
+ * make another word: "프랑스어" is the French language and "프랑스어로" is "in
+ * French", not France.
+ */
+const HANGUL_ENDINGS = new Set([
+  ...HANGUL_PARTICLES,
+  ...HANGUL_COUNTRY_NOUNS,
+  ...HANGUL_COUNTRY_NOUNS.flatMap((noun) => HANGUL_PARTICLES.filter((p) => p.length === 1).map((p) => noun + p)),
+]);
 
 function nameKey(name: string): string {
   return (name.normalize('NFC').toLowerCase().match(WORD_RE) ?? []).join(' ');
@@ -123,7 +143,8 @@ function resolveArabicPhrase(phrase: string, singleWord: boolean): string | null
 }
 
 function resolveHangulWord(word: string, index: NameIndex): string | null {
-  for (let cut = 1; cut <= MAX_HANGUL_PARTICLE && word.length - cut >= 2; cut += 1) {
+  for (let cut = 1; cut <= MAX_HANGUL_ENDING && word.length - cut >= 2; cut += 1) {
+    if (!HANGUL_ENDINGS.has(word.slice(-cut))) continue;
     const code = index.spaced.get(word.slice(0, -cut));
     if (code) return code;
   }

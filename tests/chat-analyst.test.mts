@@ -2728,6 +2728,37 @@ describe('#11958 — revoked articles never reach the prompt or the citation lis
       __resetRevocationMemoForTest();
     }
   });
+
+  it('numbers a live headline whose link is a Top Event when the focus leaves the brief out', async () => {
+    // The Top Event and the sanctions headline are one ft.com link.
+    const insights = {
+      ...INSIGHTS,
+      topStories: [{ primaryTitle: 'Export controls hit Taiwan chip toolmakers', primarySource: 'FT', primaryLink: 'https://ft.com/story', pubDate: '2026-07-30T10:00:00Z' }],
+    };
+    const assemble = async (focus: string) => {
+      __resetRevocationMemoForTest();
+      const harness = withStubbedRedis(
+        { 'news:digest:v1:full:en': { categories: { world: { items: CHIP_ITEMS } } }, 'news:insights:v1': insights, 'intelligence:gdelt-intel:v1': gdeltIntelFixture() },
+        { revokedUrls: [] },
+      );
+      try {
+        return await assembleAnalystContext(undefined, focus, 'taiwan chip export controls');
+      } finally {
+        harness.restore();
+        __resetRevocationMemoForTest();
+      }
+    };
+    // With the brief in the prompt the Top Event's line holds the number.
+    const all = await assemble('all');
+    assert.deepEqual(all.briefCitations?.map((c) => [c.n, c.url]), [[3, 'https://ft.com/story']]);
+    assert.match(all.liveHeadlines, /^- New export controls target Taiwan chip toolmakers \(/m);
+    // The market focus has no Current Situation section: the headline is the only line with that link.
+    const market = await assemble('market');
+    assert.match(market.liveHeadlines, /^\[4\] New export controls target Taiwan chip toolmakers \(/m);
+    const cited = buildAnalystMetaEvent(market, 'market').citations ?? [];
+    assert.deepEqual(cited.filter((c) => c.url === 'https://ft.com/story').map((c) => c.n), [4]);
+    assert.match(buildAnalystLiveContext(market, 'market'), /^\[4\] New export controls target Taiwan chip toolmakers/m);
+  });
 });
 
 function citedCtx(): AnalystContext {

@@ -158,12 +158,15 @@ export function withPriceGrounding(
       if (event && typeof event.delta === 'string') {
         answer += event.delta;
       } else if (event && event.done === true) {
-        onAnswer?.(answer);
         const unsupported = findUnsupportedPrices(answer, groundText);
         if (unsupported.length > 0) {
           onUnsupported?.(unsupported, answer);
-          controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: formatPriceCaveat(unsupported) })}\n\n`));
+          const caveat = formatPriceCaveat(unsupported);
+          controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: caveat })}\n\n`));
+          answer += caveat;
         }
+        // After the caveat: the reporter reads the answer the panel shows.
+        onAnswer?.(answer);
       }
     }
     controller.enqueue(enc.encode(terminated ? `${line}\n` : line));

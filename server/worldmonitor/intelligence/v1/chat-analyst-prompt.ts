@@ -178,14 +178,26 @@ export interface AnalystLlmMessage {
  * panel never receives a list for articles the prompt left out.
  */
 export function analystCitations(ctx: AnalystContext, domainFocus?: string): AnalystCitation[] {
-  const shown = (field: 'relevantArticles' | 'worldBrief' | 'liveHeadlines') => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus);
-  const articles = shown('relevantArticles') ? ctx.articleCitations ?? [] : [];
-  // A Top Event may carry the number of the article with the same link
-  // (#12013), so it is citable only when the article section is shown too.
-  const brief = shown('worldBrief') && articles.length === (ctx.articleCitations ?? []).length ? ctx.briefCitations ?? [] : [];
+  const articles = sectionShown(ctx, 'relevantArticles', domainFocus) ? ctx.articleCitations ?? [] : [];
+  const brief = briefNumbersCite(ctx, domainFocus) ? ctx.briefCitations ?? [] : [];
   // A live headline's number is its own, whichever sections come before it.
-  const headlines = shown('liveHeadlines') ? ctx.headlineCitations ?? [] : [];
+  const headlines = sectionShown(ctx, 'liveHeadlines', domainFocus) ? ctx.headlineCitations ?? [] : [];
   return [...articles, ...brief, ...headlines];
+}
+
+function sectionShown(ctx: AnalystContext, field: 'relevantArticles' | 'worldBrief' | 'liveHeadlines', domainFocus?: string): boolean {
+  return Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus);
+}
+
+/**
+ * Whether a number on a World Brief line cites an article in this prompt. A
+ * Top Event may carry the number of the matched article with the same link
+ * (#12013), so the brief's numbers hold only when the article section is
+ * shown too, or no article was numbered.
+ */
+function briefNumbersCite(ctx: AnalystContext, domainFocus?: string): boolean {
+  return sectionShown(ctx, 'worldBrief', domainFocus)
+    && (sectionShown(ctx, 'relevantArticles', domainFocus) || (ctx.articleCitations ?? []).length === 0);
 }
 
 export interface AnalystMetaEvent {
@@ -236,7 +248,11 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
   }
   if (ctx.worldBrief && include('worldBrief')) {
-    if (cites(ctx.briefCitations)) numberedSections.add(contextSections.length);
+    // Numbered too when every linked Top Event reuses an article's number:
+    // the brief then has no citation of its own, and its lines still cite.
+    if (cites(ctx.briefCitations) || (ctx.briefNumbered === true && briefNumbersCite(ctx, domainFocus))) {
+      numberedSections.add(contextSections.length);
+    }
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
   }
   if (ctx.riskScores && include('riskScores'))
