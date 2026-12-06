@@ -248,8 +248,8 @@ interface ScopeRow {
   macroRegions: ForecastMacroRegionId[];
 }
 
-function scopeRows<T>(rows: T[], question: QuestionScope | undefined, describe: (row: T) => ScopeRow): T[] {
-  if (!question?.scoped) return rows;
+function scopeRows<T>(rows: T[], question: QuestionScope | undefined, describe: (row: T) => ScopeRow, limit: number): T[] {
+  if (!question?.scoped) return rows.slice(0, limit);
   const macroRegions = scopeMacroRegions(question.scope);
   const inScope: T[] = [];
   const topicOnly: T[] = [];
@@ -262,7 +262,11 @@ function scopeRows<T>(rows: T[], question: QuestionScope | undefined, describe: 
       topicOnly.push(row);
     }
   }
-  return [...inScope, ...topicOnly.slice(0, TOPIC_ONLY_SLOTS)];
+  // The topic rows' slots are reserved inside the limit, so eight in-scope
+  // rows cannot crowd out the Hormuz row of "How would a Hormuz closure
+  // affect Japan?".
+  const topicTaken = topicOnly.slice(0, Math.min(TOPIC_ONLY_SLOTS, limit));
+  return [...inScope.slice(0, limit - topicTaken.length), ...topicTaken];
 }
 
 function describeForecast(row: unknown): ScopeRow {
@@ -301,7 +305,7 @@ export function buildForecasts(data: unknown, question?: QuestionScope): string 
   const predictions = Array.isArray(d.predictions) ? d.predictions : [];
   if (!predictions.length) return '';
 
-  const lines = scopeRows(predictions as unknown[], question, describeForecast).slice(0, 8).map((p: unknown) => {
+  const lines = scopeRows(predictions as unknown[], question, describeForecast, 8).map((p: unknown) => {
     const pred = p as Record<string, unknown>;
     const title = sanitizeForPromptLine(safeStr(pred.title || pred.event));
     const domain = sanitizeForPromptLine(safeStr(pred.domain || pred.category));
@@ -471,7 +475,7 @@ export function buildPredictionMarkets(data: unknown, question?: QuestionScope):
   ].sort((a: unknown, b: unknown) => {
     return safeNum((b as Record<string, unknown>)?.volume) - safeNum((a as Record<string, unknown>)?.volume);
   });
-  const all = scopeRows(byVolume as unknown[], question, describeMarket).slice(0, 8);
+  const all = scopeRows(byVolume as unknown[], question, describeMarket, 8);
 
   const lines = all.map((m: unknown) => {
     const market = m as Record<string, unknown>;

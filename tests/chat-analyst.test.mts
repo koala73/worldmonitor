@@ -2945,6 +2945,19 @@ describe('Issue #11952 — global forecasts and markets follow the question\'s p
     assert.match(buildPredictionMarkets(marketsFixture(), scope), /Strait of Hormuz reopened/);
   });
 
+  it('topic rows keep their slots when eight in-scope rows would fill the block', () => {
+    const japanRows = Array.from({ length: 9 }, (_, i) => ({
+      title: `Will Japan's Nikkei close above ${40_000 + i * 1000} in December?`, yesPrice: 40, volume: 100_000 - i, tags: ['japan'], regions: ['asia'],
+    }));
+    const markets = buildPredictionMarkets({
+      geopolitical: [{ title: 'Strait of Hormuz reopened to tankers by December 31?', yesPrice: 40, volume: 4_000_000, tags: ['oil'], regions: [] }],
+      finance: japanRows,
+      tech: [],
+    }, resolveQuestionScope('How would a Hormuz closure affect Japan?'));
+    assert.match(markets, /Strait of Hormuz reopened/, markets);
+    assert.equal(markets.split('\n').length - 1, 8, 'the block stays at eight rows');
+  });
+
   it('the forecast domain label does not readmit a line through a topic word', () => {
     // "market" is the Hormuz oil forecast's domain, not part of its title.
     const forecasts = buildForecasts(forecastsFixture(), resolveQuestionScope('Japan market outlook'));
