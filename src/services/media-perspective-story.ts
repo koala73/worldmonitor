@@ -60,6 +60,8 @@ export const MIN_STORY_PUBLISHERS = 3;
 const MAX_DIVERGENT_TERMS = 4;
 const MIN_SHARED_WORDS = 5;
 const MIN_SHARED_CONTENT_WORDS = 3;
+/** Comparing headlines is pairwise; the cap keeps a story with hundreds of items off the main thread's budget. */
+const MAX_SHARED_HEADLINES = 40;
 const WIRES: ReadonlySet<string> = new Set(WIRE_FAMILIES);
 
 const STOPWORDS = new Set([
@@ -214,6 +216,7 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
     const lower = words.map((word) => word.toLowerCase());
     const key = `${family}\u0000${lower.join(' ')}`;
     if (lower.length < MIN_SHARED_WORDS || seen.has(key)) continue;
+    if (headlines.length === MAX_SHARED_HEADLINES) break;
     seen.add(key);
     headlines.push({ family, outlet: outletNameOf(item), words, lower, wire: WIRES.has(family) || creditsWire(item.title) });
   }

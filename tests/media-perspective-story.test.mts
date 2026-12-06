@@ -232,5 +232,15 @@ describe('media perspective story view', () => {
         item('Le Monde', 'Earthquake shakes central Japan, no tsunami warning issued', { lang: 'fr' }),
       ]), []);
     });
+
+    it('compares only the first 40 headlines of a story, so a large story stays cheap', () => {
+      const filler = Array.from({ length: 40 }, (_, i) => item(`Desk ${i}`, `Local report ${i} on regional ${i} events`));
+      const shared = [
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast'),
+      ];
+      assert.equal(wordingOf([...shared, ...filler]).length, 1, 'within the first 40');
+      assert.deepEqual(wordingOf([...filler, ...shared]), [], 'after the first 40');
+    });
   });
 });
