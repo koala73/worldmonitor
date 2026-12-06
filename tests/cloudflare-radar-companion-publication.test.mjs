@@ -134,7 +134,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     },
     protocol: { success: true, result: { summary_0: { TCP: '70', UDP: '30' }, meta: { dateRange: [{ startTime: 'S', endTime: 'E' }] } } },
     vector: { success: true, result: { summary_0: { SYN: '100' }, meta: { dateRange: [] } } },
-    target: { success: true, result: { top_0: [{ clientCountryAlpha2: 'US', clientCountryName: 'United States', value: '55' }] } },
+    target: { success: true, result: { top_0: [{ targetCountryAlpha2: 'US', targetCountryName: 'United States', value: '55' }] } },
     traffic: {
       success: true,
       result: {
@@ -150,7 +150,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     },
   };
 
-  const bodyFor = (leg) => (plan.payload === 'full' ? FULL[leg] : EMPTY[leg]);
+  const bodyFor = (leg) => plan.bodies?.[leg] ?? (plan.payload === 'full' ? FULL[leg] : EMPTY[leg]);
 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
@@ -688,4 +688,105 @@ test('healthy to empty to source error to recovery never resurrects an old event
 
   const served = await readThroughRpcs(recovered.store);
   assert.deepEqual(served.traffic.anomalies, []);
+});
+
+test('places territories like PF at their centroid and records unmapped drops in seed-meta', () => {
+  const run = runSeeder({
+    plan: {
+      payload: 'full',
+      bodies: {
+        annotations: {
+          success: true,
+          result: {
+            annotations: [
+              {
+                id: 'ann-pf',
+                locations: ['PF'],
+                locationsDetails: [{ name: 'French Polynesia' }],
+                scope: 'Regional',
+                startDate: '2026-12-06T03:00:00Z',
+                outage: { outageType: 'REGIONAL', outageCause: 'CABLE_CUT' },
+              },
+              {
+                id: 'ann-zz',
+                locations: ['ZZ'],
+                locationsDetails: [{ name: 'Unknownland' }],
+                scope: 'Nationwide',
+                startDate: '2026-12-06T03:00:00Z',
+                outage: { outageType: 'NATIONWIDE', outageCause: 'POWER_OUTAGE' },
+              },
+              {
+                id: 'ann-empty',
+                locations: [],
+                startDate: '2026-12-06T03:00:00Z',
+                outage: { outageType: 'PARTIAL', outageCause: 'UNKNOWN' },
+              },
+            ],
+          },
+        },
+        target: {
+          success: true,
+          result: {
+            top_0: [
+              { targetCountryAlpha2: 'PF', targetCountryName: 'French Polynesia', value: '12.5' },
+              { targetCountryAlpha2: 'ZZ', targetCountryName: 'Unknownland', value: '4.2' },
+              { targetCountryAlpha2: 404, targetCountryName: 'Malformed', value: '0.5' },
+            ],
+          },
+        },
+        traffic: {
+          success: true,
+          result: {
+            trafficAnomalies: [
+              {
+                uuid: 'anom-pf',
+                type: 'LOCATION',
+                status: 'ONGOING',
+                startDate: '2026-12-06T03:17:17Z',
+                locationDetails: { code: 'PF', name: 'French Polynesia' },
+              },
+              {
+                uuid: 'anom-zz',
+                type: 'LOCATION',
+                status: 'ONGOING',
+                startDate: '2026-12-06T03:17:17Z',
+                locationDetails: { code: 'ZZ', name: 'Unknownland' },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(run.exitCode, 0, run.output);
+
+  const outagesEnvelope = JSON.parse(run.store.get(OUTAGES_KEY));
+  const outages = outagesEnvelope.data?.outages ?? outagesEnvelope.outages;
+  assert.equal(outages.length, 1);
+  assert.equal(outages[0].id, 'cf-ann-pf');
+  assert.deepEqual(outages[0].location, { latitude: -17.66, longitude: -149.42 });
+
+  const outagesMeta = JSON.parse(run.store.get(OUTAGES_META_KEY));
+  assert.equal(outagesMeta.droppedUnmappedCount, 1);
+  assert.deepEqual(outagesMeta.droppedUnmappedCodes, ['ZZ']);
+  assert.equal(outagesMeta.droppedNoLocationCount, 1);
+
+  const ddos = JSON.parse(run.store.get(DDOS_KEY));
+  assert.equal(ddos.topTargetLocations.length, 1);
+  assert.equal(ddos.topTargetLocations[0].countryCode, 'PF');
+  assert.deepEqual(
+    [ddos.topTargetLocations[0].latitude, ddos.topTargetLocations[0].longitude],
+    [-17.66, -149.42],
+  );
+  const ddosMeta = JSON.parse(run.store.get(DDOS_META_KEY));
+  assert.equal(ddosMeta.droppedUnmappedTargetLocationsCount, 2);
+  assert.deepEqual(ddosMeta.droppedUnmappedTargetLocationCodes, ['ZZ']);
+
+  const traffic = JSON.parse(run.store.get(TRAFFIC_KEY));
+  const pfAnom = traffic.anomalies.find((a) => a.uuid === 'anom-pf');
+  assert.deepEqual([pfAnom.latitude, pfAnom.longitude], [-17.66, -149.42]);
+  const trafficMeta = JSON.parse(run.store.get(TRAFFIC_META_KEY));
+  assert.equal(trafficMeta.unmappedAnomaliesCount, 1);
+  assert.deepEqual(trafficMeta.unmappedAnomalyCodes, ['ZZ']);
 });

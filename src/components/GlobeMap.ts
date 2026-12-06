@@ -45,6 +45,7 @@ import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel, statusLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
@@ -4166,7 +4167,7 @@ export class GlobeMap {
   }
 
   public setOutages(outages: InternetOutage[]): void {
-    this.outageMarkers = (outages ?? []).filter(o => o.lat != null && o.lon != null).map(o => ({
+    this.outageMarkers = (outages ?? []).filter(o => hasPlottableCoords(o.lat, o.lon)).map(o => ({
       _kind: 'outage' as const,
       _lat: o.lat,
       _lng: o.lon,
@@ -4181,7 +4182,7 @@ export class GlobeMap {
 
   public setTrafficAnomalies(anomalies: ProtoTrafficAnomaly[]): void {
     this.trafficAnomalyMarkers = (anomalies ?? [])
-      .filter(a => a.latitude !== 0 || a.longitude !== 0)
+      .filter(a => hasPlottableCoords(a.latitude, a.longitude))
       .map(a => ({
         _kind: 'trafficAnomaly' as const,
         _lat: a.latitude,
@@ -4196,7 +4197,7 @@ export class GlobeMap {
 
   public setDdosLocations(hits: DdosLocationHit[]): void {
     this.ddosMarkers = (hits ?? [])
-      .filter(h => h.latitude !== 0 || h.longitude !== 0)
+      .filter(h => hasPlottableCoords(h.latitude, h.longitude))
       .map(h => ({
         _kind: 'ddosHit' as const,
         _lat: h.latitude,
@@ -4363,10 +4364,10 @@ export class GlobeMap {
   public setSpeciesRecoveryZones(_zones: any[]): void {}
   public setRenewableInstallations(_installations: any[]): void {}
   public setCyberThreats(threats: CyberThreat[]): void {
-    this.cyberMarkers = (threats ?? []).filter(t => t.lat != null && t.lon != null).map(t => ({
+    this.cyberMarkers = (threats ?? []).filter(t => hasPlottableCoords(t.lat, t.lon)).map(t => ({
       _kind: 'cyber' as const,
-      _lat: t.lat,
-      _lng: t.lon,
+      _lat: t.lat!,
+      _lng: t.lon!,
       _time: parseTimestamp(t.lastSeen ?? t.firstSeen),
       id: t.id,
       indicator: t.indicator ?? '',

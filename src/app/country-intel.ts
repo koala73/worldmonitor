@@ -8,6 +8,7 @@ import { hasTemporalBaselineSnapshot } from '@/services/temporal-baseline';
 import { isBriefAviationDisruption } from '@/services/country-aviation-context';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { withTimeout } from '@/utils/with-timeout';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import type { AppContext, AppModule, CountryBriefSignals } from '@/app/app-context';
 import type { CountrySignalCounts } from '@/types';
 import { getSignalAggregator } from '@/app/lazy-services';
@@ -24,6 +25,7 @@ import { reverseGeocode } from '@/utils/reverse-geocode';
 import { yieldToMain } from '@/utils/after-paint';
 import { effectivePubDateMs } from '@/services/feed-date';
 import type { CountryCoverageEvent } from '@/services/country-coverage';
+import { resolveCountryCode } from '../../shared/country-code-resolve';
 import { reconcileCountryTimelineIncidents } from '../../shared/country-timeline-events';
 import { loadHostCountryMilitaryActivity } from '@/services/country-military-activity';
 import type { QualifiedCountrySignals } from '../../shared/country-signal-observations';
@@ -1486,9 +1488,15 @@ export class CountryIntelManager implements AppModule {
 
     let outages = 0;
     if (this.ctx.intelligenceCache.outages) {
-      outages = this.ctx.intelligenceCache.outages.filter((o) =>
-        o.country?.toLowerCase() === countryLower || (hasGeoShape && this.isInCountry(o.lat, o.lon, code))
-      ).length;
+      outages = this.ctx.intelligenceCache.outages.filter((o) => {
+        const outageCountry = o.country?.trim();
+        if (outageCountry) {
+          if (outageCountry.toLowerCase() === countryLower) return true;
+          const outageCode = resolveCountryCode(outageCountry);
+          if (outageCode) return outageCode === code;
+        }
+        return hasGeoShape && hasPlottableCoords(o.lat, o.lon) && this.isInCountry(o.lat, o.lon, code);
+      }).length;
     }
 
     let earthquakes = 0;
@@ -1530,7 +1538,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.cyberThreatsCache) {
       cyberThreats = this.ctx.cyberThreatsCache.filter((threat) => {
         if (threat.country && threat.country.length === 2) return threat.country.toUpperCase() === code;
-        return hasGeoShape && this.isInCountry(threat.lat, threat.lon, code);
+        return hasGeoShape && hasPlottableCoords(threat.lat, threat.lon) && this.isInCountry(threat.lat!, threat.lon!, code);
       }).length;
     }
 
