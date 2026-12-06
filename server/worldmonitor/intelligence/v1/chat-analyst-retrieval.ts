@@ -122,33 +122,75 @@ function differOnlyInPlace(a: Story, b: Story): boolean {
 const UP_WORDS = headlineStems('rise rises rose rising risen climb climbs climbed gain gains gained jump jumps jumped surge surges surged soar soars soared rally rallies rallied rebound rebounds rebounded advance advances advanced increase increases increased up higher');
 const DOWN_WORDS = headlineStems('fall falls fell falling fallen drop drops dropped slip slips slipped slide slides slid sink sinks sank tumble tumbles tumbled plunge plunges plunged slump slumps slumped decline declines declined dip dips dipped retreat retreats retreated decrease decreases decreased down lower');
 
-/** Which way the words only `story` has point: up, down, or neither when it has none or both. */
-function ownDirection(story: Story, other: Story): 'up' | 'down' | null {
-  let up = false;
-  let down = false;
+/**
+ * Opposite outcomes a headline swaps when the news reverses, besides up and
+ * down (#12041 review): "Hamas accepts / rejects ceasefire proposal" share
+ * three words of four and are two reports. A closed list, each side in the
+ * forms a headline uses.
+ */
+const OPPOSITE_OUTCOMES: ReadonlyArray<readonly [ReadonlySet<string>, ReadonlySet<string>]> = [
+  [UP_WORDS, DOWN_WORDS],
+  [
+    headlineStems('accept accepts accepted accepting agree agrees agreed agreeing approve approves approved approving endorse endorses endorsed'),
+    headlineStems('reject rejects rejected rejecting refuse refuses refused refusing decline declines declined declining veto vetoes vetoed'),
+  ],
+  [
+    headlineStems('confirm confirms confirmed confirming admit admits admitted acknowledge acknowledges acknowledged'),
+    headlineStems('deny denies denied denying dismiss dismisses dismissed'),
+  ],
+  [
+    headlineStems('raise raises raised raising hike hikes hiked hiking'),
+    headlineStems('cut cuts cutting lower lowers lowered lowering'),
+  ],
+  [
+    headlineStems('pass passes passed passing adopt adopts adopted'),
+    headlineStems('block blocks blocked blocking fail fails failed failing defeat defeats defeated'),
+  ],
+  [
+    headlineStems('win wins won winning'),
+    headlineStems('lose loses lost losing'),
+  ],
+  [
+    headlineStems('lift lifts lifted lifting ease eases eased easing'),
+    headlineStems('impose imposes imposed imposing tighten tightens tightened tightening'),
+  ],
+  [
+    headlineStems('open opens opened opening reopen reopens reopened'),
+    headlineStems('close closes closed closing shut shuts'),
+  ],
+];
+
+/** Which side of `pair` the words only `story` has take: 0, 1, or null when none or both. */
+function ownSide(story: Story, other: Story, pair: readonly [ReadonlySet<string>, ReadonlySet<string>]): 0 | 1 | null {
+  let first = false;
+  let second = false;
   for (const token of story.tokens) {
     if (other.tokens.has(token)) continue;
-    up ||= UP_WORDS.has(token);
-    down ||= DOWN_WORDS.has(token);
+    first ||= pair[0].has(token);
+    second ||= pair[1].has(token);
   }
-  if (up === down) return null;
-  return up ? 'up' : 'down';
+  if (first === second) return null;
+  return first ? 0 : 1;
 }
 
 /**
- * Whether one headline says up where the other says down: "Oil prices rise
- * after OPEC meeting" and "Oil prices fall after OPEC meeting" share four
- * words of five and are two reports. "Fall" and "drop" are one direction, and
- * "oil falls as dollar gains" and "oil drops as dollar rises" are one report.
+ * Whether one headline reports the opposite outcome of the other: "Oil prices
+ * rise after OPEC meeting" and "Oil prices fall after OPEC meeting" share
+ * four words of five and are two reports. "Fall" and "drop" are one
+ * direction, and "oil falls as dollar gains" and "oil drops as dollar rises"
+ * are one report.
  */
-function differInDirection(a: Story, b: Story): boolean {
-  const ofA = ownDirection(a, b);
-  return ofA !== null && ownDirection(b, a) !== null && ofA !== ownDirection(b, a);
+function differInOutcome(a: Story, b: Story): boolean {
+  return OPPOSITE_OUTCOMES.some((pair) => {
+    const ofA = ownSide(a, b, pair);
+    const ofB = ownSide(b, a, pair);
+    return ofA !== null && ofB !== null && ofA !== ofB;
+  });
 }
 
 /** Whether two prepared headlines report one story. */
 export function isSameStory(a: Story, b: Story): boolean {
-  return sameStoryTokens(a.tokens, b.tokens) && !differOnlyInPlace(a, b) && !differInDirection(a, b);
+  return sameStoryTokens(a.tokens, b.tokens) && !differOnlyInPlace(a, b) && !differInOutcome(a, b);
 }
 
 /** Whether two headlines, source suffix already removed, report one story. */

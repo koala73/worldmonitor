@@ -300,3 +300,75 @@ describe('#12012 — a question that is not in English still names its country',
     assert.deepEqual(resolveQuestionScope('Sanctions contre le Liban').keywords, ['sanctions', 'contre']);
   });
 });
+
+describe('#12041 review — a country name inside a longer word is not the country', () => {
+  it('reads the country only where the name stands as a word', () => {
+    // タイ (Thailand) inside タイムライン ("timeline") and タイミング ("timing").
+    assert.deepEqual(codesOf('南シナ海のタイムライン'), []);
+    assert.deepEqual(codesOf('中東情勢のタイミング'), []);
+    // マリ / 马里 (Mali) inside Mariupol, which is in Ukraine.
+    assert.deepEqual(codesOf('マリウポリの状況は？'), ['UA']);
+    assert.deepEqual(codesOf('马里乌波尔的局势如何？'), ['UA']);
+    // インド (India) inside "Indo-Pacific"; 约旦 / ヨルダン (Jordan) inside "West Bank".
+    assert.deepEqual(codesOf('インド太平洋の安全保障'), []);
+    assert.deepEqual(codesOf('印度太平洋战略'), []);
+    assert.deepEqual(codesOf('约旦河西岸局势'), ['PS']);
+    assert.deepEqual(codesOf('ヨルダン川西岸の状況'), ['PS']);
+    // المالي is "financial", not Mali.
+    assert.deepEqual(codesOf('ما هو الوضع المالي في لبنان؟'), ['LB']);
+    assert.deepEqual(codesOf('الأزمة المالية في مصر'), ['EG']);
+  });
+
+  it('still reads names that a particle, a separator or another name follows', () => {
+    assert.deepEqual(codesOf('タイの政治情勢'), ['TH']);
+    assert.deepEqual(codesOf('タイ・ミャンマー国境'), ['TH', 'MM']);
+    // A CLDR qualifier the question leaves out: "ミャンマー (ビルマ)", "Myanmar (Birmanie)".
+    assert.deepEqual(codesOf('Quelle est la situation au Myanmar ?'), ['MM']);
+    // A name two countries share once the qualifier goes resolves to neither.
+    assert.deepEqual(codesOf('Ситуация в Конго'), []);
+    assert.deepEqual(codesOf('ロシアウクライナ戦争'), ['RU', 'UA']);
+    assert.deepEqual(codesOf('伊朗局势如何？'), ['IR']);
+    assert.deepEqual(codesOf('ما هو الوضع في مالي؟'), ['ML']);
+  });
+});
+
+describe('#12041 review — headlines that report opposite outcomes are two stories', () => {
+  it('keeps accept/reject, confirm/deny, raise/cut, pass/block and win/lose apart', () => {
+    for (const [a, b] of [
+      ['Hamas accepts ceasefire proposal', 'Hamas rejects ceasefire proposal'],
+      ['Iran confirms strike on air base', 'Iran denies strike on air base'],
+      ['Fed raises rates by quarter point', 'Fed cuts rates by quarter point'],
+      ['Senate passes Ukraine aid bill', 'Senate blocks Ukraine aid bill'],
+      ['Russia wins vote at UN Security Council', 'Russia loses vote at UN Security Council'],
+    ]) {
+      assert.equal(sameStory(a!, b!), false, `${a} / ${b}`);
+    }
+    // Two words for one outcome are still one story.
+    assert.equal(sameStory('Hamas rejects ceasefire proposal', 'Hamas refuses ceasefire proposal'), true);
+  });
+
+  it('cites both reports when a question matches both', () => {
+    const titles = titlesOf(selectRelevantArticles(
+      [item('Hamas rejects ceasefire proposal', 62), item('Hamas accepts ceasefire proposal', 58)],
+      'What is Hamas saying about the ceasefire?',
+    ));
+    assert.deepEqual(titles, ['Hamas rejects ceasefire proposal', 'Hamas accepts ceasefire proposal']);
+  });
+});
+
+describe('#12041 review — a name is not read as a plural', () => {
+  it('does not match "Hamas" to the Syrian city of Hama', () => {
+    const titles = titlesOf(selectRelevantArticles(
+      [item('Hamas rejects ceasefire proposal', 60), item('Syrian government forces shell Hama countryside', 60)],
+      'What is Hamas saying about the ceasefire?',
+    ));
+    assert.deepEqual(titles, ['Hamas rejects ceasefire proposal']);
+  });
+
+  it('still matches a plural topic word to its singular, capitalized or not at the start', () => {
+    for (const question of ['Earthquakes near Bulgaria today?', 'any earthquakes today?']) {
+      const titles = titlesOf(selectRelevantArticles([item('Earthquake of magnitude 5.1 shakes Bulgaria', 60)], question));
+      assert.deepEqual(titles, ['Earthquake of magnitude 5.1 shakes Bulgaria'], question);
+    }
+  });
+});

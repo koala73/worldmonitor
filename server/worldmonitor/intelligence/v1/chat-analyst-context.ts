@@ -1414,13 +1414,14 @@ export function flattenDigest(digest: unknown): DigestItem[] {
   return [];
 }
 
-function scoreArticle(title: string, keywords: string[], matchSingular = false): number {
+function scoreArticle(title: string, keywords: string[], matchSingular = false, names: ReadonlySet<string> = new Set()): number {
   const tokens = tokenizeForMatch(title);
   // For article retrieval a plural question word also matches its singular in
   // the headline (#12012). Forecast and market rows keep the exact word: with
   // it, "electricity prices" would pull in "Oil price impact from … Hormuz".
+  // A name is not a plural: "Hamas" is not "Hama", "Texas" not "Texan".
   const hits = keywords.filter((keyword) => {
-    const singular = matchSingular ? singularKeyword(keyword) : null;
+    const singular = matchSingular && !names.has(keyword) ? singularKeyword(keyword) : null;
     return findMatchingKeywords(tokens, singular ? [keyword, singular] : [keyword]).length > 0;
   }).length;
   if (hits === 0) return 0;
@@ -1465,6 +1466,19 @@ export interface QuestionScope {
   scope: GeoScope;
   scoped: boolean;
   keywords: string[];
+  /** Words the question writes as names: capitalized, not at a sentence start. Lowercased. */
+  names: Set<string>;
+}
+
+/** The words a question capitalizes where a sentence does not begin. */
+function capitalizedNames(query: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of query.matchAll(/\p{Lu}[\p{L}\p{M}'’-]*/gu)) {
+    const before = query.slice(0, match.index).trimEnd();
+    if (before === '' || /[.?!:;\n]$/.test(before)) continue;
+    names.add(match[0].toLowerCase());
+  }
+  return names;
 }
 
 export function resolveQuestionScope(query: string, currentTurn?: string): QuestionScope {
@@ -1481,11 +1495,11 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   // Before the cap: eight framing words would otherwise use every slot and
   // cut the topic off a long question.
   const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
-  return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS) };
+  return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
 export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
-  const { scope, scoped, keywords } = resolveQuestionScope(query, currentTurn);
+  const { scope, scoped, keywords, names } = resolveQuestionScope(query, currentTurn);
   if (!scoped && keywords.length === 0) return noRelevantArticles();
 
   type Scored = { item: DigestItem; placeScore: number; total: number };
@@ -1498,7 +1512,7 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
       // Without the outlet suffix: "- AP News" is no topic word, and "- The
       // New York Times" does not put a Beirut story in the United States.
       const scoringTitle = stripSourceSuffix(title);
-      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true) : 0;
+      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true, names) : 0;
       let placeScore = 0;
       if (scoped) {
         const places = matchPlaces(scope, scoringTitle, safeStr(item.category) || undefined);

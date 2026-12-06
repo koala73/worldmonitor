@@ -47,6 +47,25 @@ const ARABIC_RE = /\p{Script=Arabic}/u;
 const HANGUL_RE = /\p{Script=Hangul}/u;
 /** Scripts written without spaces between words. */
 const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** Katakana, with the long-vowel mark that katakana words use. */
+const KATAKANA_CHAR_RE = /[\p{Script=Katakana}\u30FC]/u;
+/**
+ * Longer words that contain a country's name and mean another place, or no
+ * country (#12041 review). The scan takes the longest name at each position,
+ * so these are checked first: 马里乌波尔 is Mariupol, not Mali, and
+ * インド太平洋 is the Indo-Pacific, not India.
+ */
+const UNSPACED_COMPOUNDS = new Map<string, string | null>([
+  ['马里乌波尔', 'UA'], ['マリウポリ', 'UA'],
+  ['约旦河西岸', 'PS'], ['ヨルダン川西岸', 'PS'],
+  ['印度太平洋', null], ['インド太平洋', null],
+]);
+const MAX_COMPOUND_LENGTH = Math.max(...[...UNSPACED_COMPOUNDS.keys()].map((key) => key.length));
+/**
+ * Arabic words spelled like a country's name: المالي and المالية are
+ * "financial", not Mali. The bare مالي stays Mali.
+ */
+const ARABIC_NOT_NAMES = new Set(['المالي', 'المالية', 'مالية']);
 /** One-letter Arabic prefixes that attach to a name: and, in, to, so, like. */
 const ARABIC_PREFIXES = new Set(['و', 'ب', 'ل', 'ف', 'ك']);
 /**
@@ -115,7 +134,15 @@ function buildIndex(): NameIndex {
     if (locale === 'en') continue;
     for (const [code, aliases] of Object.entries(names)) {
       if (!/^[A-Z]{2}$/.test(code)) continue;
-      for (const alias of aliases) {
+      // CLDR adds a qualifier some names are rarely written with: "ミャンマー
+      // (ビルマ)", "Myanmar (Birmanie)". The name before it is indexed too; a
+      // qualifier that told two countries apart ("Конго (Киншаса)") leaves a
+      // shared name, which resolves to neither.
+      const forms = aliases.flatMap((alias) => {
+        const bare = alias.replace(/\s*[(（][^)）]*[)）]\s*$/u, '');
+        return bare && bare !== alias ? [alias, bare] : [alias];
+      });
+      for (const alias of forms) {
         const key = nameKey(alias);
         if (!key) continue;
         if (UNSPACED_RE.test(key)) {
@@ -137,9 +164,38 @@ function buildIndex(): NameIndex {
 }
 
 function resolveArabicPhrase(phrase: string, singleWord: boolean): string | null {
+  if (singleWord && (ARABIC_NOT_NAMES.has(phrase) || (ARABIC_PREFIXES.has(phrase[0]!) && ARABIC_NOT_NAMES.has(phrase.slice(1))))) {
+    return null;
+  }
   const direct = resolveArabicCountryName(phrase);
   if (direct || !singleWord || phrase.length < 4 || !ARABIC_PREFIXES.has(phrase[0]!)) return direct;
   return resolveArabicCountryName(phrase.slice(1));
+}
+
+/** Whether `text` is one or more country names written together, as in ロシアウクライナ. */
+function tilesIntoNames(text: string, index: NameIndex): boolean {
+  const reachable = new Array<boolean>(text.length + 1).fill(false);
+  reachable[0] = true;
+  for (let from = 0; from < text.length; from += 1) {
+    if (!reachable[from]) continue;
+    for (let to = from + 2; to <= Math.min(text.length, from + index.maxUnspacedLength); to += 1) {
+      if (index.unspaced.has(text.slice(from, to))) reachable[to] = true;
+    }
+  }
+  return reachable[text.length]!;
+}
+
+/**
+ * The end of the katakana run starting at `at` when that run is a longer
+ * word than a name, or null. Japanese writes a foreign word in one katakana
+ * run, so タイ inside タイムライン ("timeline") is not Thailand.
+ */
+function foreignKatakanaWordEnd(word: string, at: number, index: NameIndex): number | null {
+  if (at > 0 && KATAKANA_CHAR_RE.test(word[at - 1]!)) return null;
+  let end = at;
+  while (end < word.length && KATAKANA_CHAR_RE.test(word[end]!)) end += 1;
+  if (end === at) return null;
+  return tilesIntoNames(word.slice(at, end), index) ? null : end;
 }
 
 function resolveHangulWord(word: string, index: NameIndex): string | null {
@@ -198,6 +254,19 @@ export function extractLocalizedCountries(query: string): LocalizedCountries {
       if (UNSPACED_RE.test(word)) {
         // No spaces to split on: take the longest name at each position.
         for (let at = 0; at < word.length;) {
+          let compound = Math.min(MAX_COMPOUND_LENGTH, word.length - at);
+          while (compound >= 2 && !UNSPACED_COMPOUNDS.has(word.slice(at, at + compound))) compound -= 1;
+          if (compound >= 2) {
+            const code = UNSPACED_COMPOUNDS.get(word.slice(at, at + compound));
+            if (code) found(code, start + at, start + at + compound);
+            at += compound;
+            continue;
+          }
+          const foreignEnd = foreignKatakanaWordEnd(word, at, index);
+          if (foreignEnd !== null) {
+            at = foreignEnd;
+            continue;
+          }
           let length = Math.min(index.maxUnspacedLength, word.length - at);
           while (length >= 2 && !index.unspaced.has(word.slice(at, at + length))) length -= 1;
           if (length >= 2) {
