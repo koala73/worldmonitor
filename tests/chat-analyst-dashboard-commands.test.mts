@@ -365,6 +365,8 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Open the intel panel', ['open_panel:intel']],
       ['Open Polymarket', ['open_panel:polymarket']],
       ['Add the crypto prices to my dashboard', ['enable_panel:crypto']],
+      ['Open Oil & Gas Complex', ['open_panel:energy-complex']],
+      ['Open the oil and gas complex panel', ['open_panel:energy-complex']],
     ]), []);
   });
 

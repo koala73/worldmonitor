@@ -43,6 +43,7 @@ export const CURATED_PANEL_ALIASES: Readonly<Record<string, readonly string[]>> 
   crypto: ['crypto prices'],
   intel: ['intel panel'],
   'market-implications': ['market implications'],
+  'energy-complex': ['oil and gas complex'],
 };
 
 export interface PanelIntent {
