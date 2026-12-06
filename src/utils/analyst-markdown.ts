@@ -30,7 +30,7 @@ export function postProcessAnalystHtml(html: string): string {
     .replace(LEADING_HEADER_RE, '<div class="chat-section-header">$1</div><p>')
     // A wide table scrolls inside its own box instead of being clipped by the
     // bubble (#12024). The sanitizer has already run: these are its own tags.
-    .replace(/<table>/g, '<div class="chat-table-scroll"><table>')
+    .replace(/<table\b[^>]*>/g, '<div class="chat-table-scroll">$&')
     .replace(/<\/table>/g, '</table></div>');
 }
 

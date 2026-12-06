@@ -50,6 +50,14 @@ function declarations(selector: string): string {
 }
 
 describe('wide analyst tables (#12024)', () => {
+  it('wrap every table once, attributes kept, so the wrapper stays balanced', () => {
+    assert.equal(
+      postProcessAnalystHtml('<table class="x"><tr><td>a</td></tr></table><p>after</p><table><tr><td>b</td></tr></table>'),
+      '<div class="chat-table-scroll"><table class="x"><tr><td>a</td></tr></table></div><p>after</p>'
+        + '<div class="chat-table-scroll"><table><tr><td>b</td></tr></table></div>',
+    );
+  });
+
   it('scroll inside their box', () => {
     assert.match(declarations('.chat-table-scroll'), /overflow-x\s*:\s*auto/);
   });
