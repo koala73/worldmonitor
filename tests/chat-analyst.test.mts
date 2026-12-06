@@ -2889,6 +2889,8 @@ describe('analystBriefFormat — server-side brief format (#11954)', () => {
     ['all', 'What do the new US tariffs on China mean for inflation?', 'market'],
     ['all', 'Is bitcoin a hedge here?', 'market'],
     ['all', 'Where are 10-year Treasury yields going?', 'market'],
+    ['all', 'How is the S&P500 doing today?', 'market'],
+    ['all', 'What does Federal Reserve monetary policy mean for the US economy?', 'market'],
     // Sense traps: the word is there, the market sense is not.
     ['all', 'Is the Federal government in Nigeria losing control of the north?', 'geo'],
     ['all', 'Will Kyiv yield to pressure for a ceasefire?', 'geo'],
@@ -2897,6 +2899,7 @@ describe('analystBriefFormat — server-side brief format (#11954)', () => {
     ['all', 'How is the European Union responding?', 'geo'],
     ['all', 'What are the casualty rates in Gaza?', 'geo'],
     ['all', 'Is Russia stockpiling missiles for a winter campaign?', 'geo'],
+    ['all', 'Assess North Korea nuclear weapon yields.', 'geo'],
     // No focus sent, or a key that is not a focus: same as All.
     ['', 'What is happening in Sudan?', 'geo'],
     ['constructor', 'What is happening in Sudan?', 'geo'],

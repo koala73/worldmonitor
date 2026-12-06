@@ -93,18 +93,18 @@ const FOCUS_FORMATS: Readonly<Record<string, AnalystBriefFormat>> = Object.assig
 );
 
 // Whole phrases on normalizePhrase output ("S&P" reads "s and p"). A closed
-// list: bare words with a common non-market sense (yield, shares, rates, bond,
-// gas) appear only inside a market phrase.
+// list: bare words with a common non-market sense (yield, yields, shares, rates,
+// bond, gas) appear only inside a market phrase.
 const MARKET_PHRASES: readonly string[] = [
   'market', 'markets', 'stock', 'stocks', 'equity', 'equities', 'share price', 'share prices',
-  'bonds', 'bond market', 'bond yield', 'bond yields', 'yields', 'treasuries', 'treasury yield', 'treasury yields',
+  'bonds', 'bond market', 'bond yield', 'bond yields', 'treasuries', 'treasury yield', 'treasury yields',
   'price', 'prices', 'priced', 'pricing', 'inflation', 'deflation', 'recession', 'gdp',
-  'interest rate', 'interest rates', 'rate cut', 'rate cuts', 'rate hike', 'rate hikes', 'central bank', 'fed', 'fomc', 'ecb',
+  'interest rate', 'interest rates', 'rate cut', 'rate cuts', 'rate hike', 'rate hikes', 'central bank', 'fed', 'federal reserve', 'monetary policy', 'fomc', 'ecb',
   'currency', 'currencies', 'dollar', 'dollars', 'euro', 'yen', 'yuan', 'renminbi', 'rupee', 'forex', 'fx',
   'crypto', 'cryptocurrency', 'bitcoin', 'ethereum', 'gold', 'silver', 'copper', 'brent', 'wti', 'crude',
   'commodity', 'commodities', 'invest', 'investor', 'investors', 'investment', 'investments', 'investing',
   'portfolio', 'hedge', 'hedging', 'earnings', 'dividend', 'dividends', 'etf', 'etfs', 'futures',
-  'nasdaq', 'dow jones', 's and p', 'sp500', 'ftse', 'nikkei', 'dax', 'vix', 'volatility',
+  'nasdaq', 'dow jones', 's and p', 's and p500', 'sp500', 'ftse', 'nikkei', 'dax', 'vix', 'volatility',
   'tariff', 'tariffs', 'trade war', 'selloff', 'sell off', 'bullish', 'bearish', 'bear market', 'bull market',
 ];
 
