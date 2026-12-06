@@ -73,7 +73,11 @@ the badge becomes `DISPUTED`.
 The same badge rule applies to the Atlas, map layer, API, and MCP tools.
 When new evidence confirms or changes a facility's state, update the
 curated record and its evidence date. Republishing the registry preserves
-the original evidence date.
+the original evidence date: the weekly seed does not refresh evidence.
+`/api/health` reports `STALE_CONTENT` for `storageFacilities` once evidence
+older than 14 days has demoted a badge: a `REDUCED` facility, or an `OFFLINE`
+facility backed by an operator statement, a sanction reference, or an expired
+or suspended contract.
 
 ## Freshness SLA
 

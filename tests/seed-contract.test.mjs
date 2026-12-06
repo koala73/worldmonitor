@@ -286,6 +286,50 @@ function descriptorFieldsPresent(callSrc) {
   return { ok: missing.length === 0, missing };
 }
 
+/**
+ * The opts source a runSeed call carries. Most seeders pass an object literal;
+ * some export the opts as a named constant so tests can pin the exact wiring
+ * (`runSeed(..., GAS_RUN_SEED_OPTS)`). For a bare identifier, resolve its
+ * `const <name> = { ... }` declaration in the same file so the descriptor
+ * check reads the real fields instead of reporting all of them missing.
+ */
+function resolveRunSeedOpts(src, callSrc) {
+  const strippedCall = stripCommentsAndStrings(callSrc);
+  const ident = strippedCall.match(/,\s*([A-Za-z_$][\w$]*)\s*,?\s*$/)?.[1];
+  if (!ident) return callSrc;
+  const stripped = stripCommentsAndStrings(src);
+  const decl = stripped.match(new RegExp(`\\bconst\\s+${ident}\\s*=\\s*\\{`));
+  if (!decl) return callSrc;
+  const open = decl.index + decl[0].length - 1;
+  let depth = 1;
+  let i = open + 1;
+  while (i < stripped.length && depth > 0) {
+    if (stripped[i] === '{') depth++;
+    else if (stripped[i] === '}') depth--;
+    i++;
+  }
+  return depth === 0 ? src.slice(open, i) : callSrc;
+}
+
+test('resolveRunSeedOpts: follows an opts constant declared in the same file', () => {
+  const src = `
+    export const RUN_OPTS = {
+      validateFn, declareRecords, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30,
+    };
+    runSeed('d', 'r', 'd:r:v1', fetchFn, RUN_OPTS).catch(() => {});
+  `;
+  const call = extractRunSeedCall(src);
+  assert.equal(descriptorFieldsPresent(call).ok, false);
+  assert.ok(descriptorFieldsPresent(resolveRunSeedOpts(src, call)).ok);
+});
+
+test('resolveRunSeedOpts: an inline object literal is checked as written', () => {
+  const src = `runSeed('d', 'r', 'k', fetchFn, { validateFn });`;
+  const call = extractRunSeedCall(src);
+  assert.equal(resolveRunSeedOpts(src, call), call);
+});
+
 // ─── Call-site extraction edge cases ────────────────────────────────────
 // The helpers below must never mistake a commented-out `runSeed(...)` mention
 // for the real call. Regression: seed-bis-data.mjs:209 has a comment that
@@ -367,7 +411,7 @@ test('conformance: every scripts/seed-*.mjs that calls runSeed() satisfies the d
     if (callSrc == null) {
       missing.push('unparseable runSeed(...) call');
     } else {
-      const result = descriptorFieldsPresent(callSrc);
+      const result = descriptorFieldsPresent(resolveRunSeedOpts(src, callSrc));
       if (!result.ok) missing.push(...result.missing.map((f) => `opt:${f}`));
     }
 

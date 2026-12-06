@@ -1647,7 +1647,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       const norm = total > 0 ? total : 1;
 
       const wrap = this.el('div', 'cdp-energy-donut-wrap');
-      wrap.append(this.buildDonutSvg(segments, norm, 'Primary\nEnergy'));
+      wrap.append(this.buildDonutSvg(segments, norm, 'Electricity\nMix'));
       const legend = this.el('div', 'cdp-energy-legend');
       for (const seg of segments) {
         const pct = (seg.value / norm) * 100;
@@ -1715,7 +1715,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
       const tbody = this.el('tbody', '');
       const observed = new Set(data.jodiOilObservedMeasurements ?? []);
-      const fmtKbd = (value: number, path: string) => value > 0 || (value === 0 && observed.has(path)) ? `${value} kbd` : '\u2014';
+      const formatKbdValue = (value: number): string =>
+        value === 0 ? '0 kbd' : `${Number(value.toFixed(1)).toLocaleString('en-US')} kbd`;
+      const fmtKbd = (value: number, path: string) => value > 0 || (value === 0 && observed.has(path)) ? formatKbdValue(value) : '\u2014';
       const rows: Array<{ label: string; key: string; demand: number; imports: number }> = [
         { label: 'Gasoline', key: 'gasoline', demand: data.gasolineDemandKbd, imports: data.gasolineImportsKbd },
         { label: 'Diesel', key: 'diesel', demand: data.dieselDemandKbd, imports: data.dieselImportsKbd },
@@ -1734,7 +1736,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       }
       if (data.crudeImportsKbd > 0 || (data.crudeImportsKbd === 0 && observed.has('crude.importsKbd'))) {
         const tr = this.el('tr', '');
-        for (const val of ['Crude', '\u2014', `${data.crudeImportsKbd} kbd`]) {
+        for (const val of ['Crude', '\u2014', formatKbdValue(data.crudeImportsKbd)]) {
           const td = this.el('td', '');
           td.textContent = val;
           td.style.cssText = 'padding:2px 4px';
@@ -1752,7 +1754,15 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       // seed-jodi-gas publishes ONE month of TOTDEMO (dataMonth = YYYY-MM), so
       // TJ/36000 is bcm for that single month. Label it BCM/mo — annualizing
       // x12 would fabricate a season-free yearly figure from one data point.
-      const totalBcmMonth = Math.round(data.gasTotalDemandTj / 36000);
+      // Some countries (e.g. China) report JODI gas imports without TOTDEMO,
+      // which arrives as 0; show "n/a" rather than a misleading "0 BCM/mo".
+      const gasObserved = new Set(data.jodiGasObservedMeasurements ?? []);
+      const rawBcmMonth = data.gasTotalDemandTj / 36000;
+      const gasDemandText = data.gasTotalDemandTj > 0
+        ? `${rawBcmMonth >= 1 ? Math.round(rawBcmMonth) : rawBcmMonth.toFixed(1)} BCM/mo`
+        : gasObserved.has('totalDemandTj')
+          ? '0 BCM/mo'
+          : 'n/a';
       const lngShare = data.gasLngShare;
       const pipeShare = Math.max(0, 100 - lngShare);
       const lngColor = lngShare > 80 ? '#ef4444' : lngShare >= 40 ? '#f59e0b' : '#22c55e';
@@ -1763,7 +1773,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:calc(12px * var(--wm-panel-effective-scale, 1))';
 
       const gasMonth = data.jodiGasDataMonth ? ` (${data.jodiGasDataMonth})` : '';
-      const gasLabel = this.el('span', '', `Gas demand${gasMonth}: ${totalBcmMonth} BCM/mo`);
+      const gasLabel = this.el('span', '', `Gas demand${gasMonth}: ${gasDemandText}`);
       const lngBadge = this.el('span', '');
       lngBadge.style.cssText = `background:${lngColor};color:#fff;padding:1px 5px;border-radius:3px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))`;
       lngBadge.textContent = `Liquefied natural gas ${lngShare.toFixed(0)}%`;
@@ -2736,7 +2746,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     const table = this.el('table', 'cdp-maritime-table');
     const thead = this.el('thead');
     const headerRow = this.el('tr');
-    for (const col of ['Port', 'Tanker Calls (30d)', 'Trend', 'Import vessel capacity (tonnes)', 'Export vessel capacity (tonnes)']) {
+    for (const col of ['Port', 'Tanker Calls (30d)', 'Trend', 'Import cargo (tonnes)', 'Export cargo (tonnes)']) {
       const th = this.el('th', '', col);
       headerRow.append(th);
     }
@@ -2749,11 +2759,6 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
       const nameCell = this.el('td', 'cdp-maritime-port');
       nameCell.textContent = port.portName;
-      if (port.anomalySignal) {
-        const badge = this.el('span', 'cdp-maritime-anomaly', '\u26A0');
-        badge.title = 'Traffic anomaly detected';
-        nameCell.append(badge);
-      }
       tr.append(nameCell);
 
       const callsCell = this.el('td', '', String(port.tankerCalls30d));
@@ -2771,11 +2776,13 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       }
       tr.append(trendCell);
 
-      const fmtDwt = (v: number): string =>
+      const fmtTonnes = (v: number): string =>
         v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${(v / 1_000).toFixed(0)}K` : String(Math.round(v));
 
-      tr.append(this.el('td', '', fmtDwt(port.importTankerDwt)));
-      tr.append(this.el('td', '', fmtDwt(port.exportTankerDwt)));
+      const importTonnes = port.importTankerTonnes ?? port.importTankerDwt;
+      const exportTonnes = port.exportTankerTonnes ?? port.exportTankerDwt;
+      tr.append(this.el('td', '', fmtTonnes(importTonnes)));
+      tr.append(this.el('td', '', fmtTonnes(exportTonnes)));
 
       tbody.append(tr);
     }
@@ -2784,11 +2791,22 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     scrollWrap.append(table);
     this.maritimeBody.append(scrollWrap);
 
-    if (data.fetchedAt) {
-      const dateStr = data.fetchedAt.split('T')[0] ?? data.fetchedAt;
-      const footer = this.el('div', 'cdp-section-source', `Source: IMF PortWatch \u00B7 as of ${dateStr}`);
-      this.maritimeBody.append(footer);
+    const formatIsoDateShort = (iso: string): string => {
+      const datePart = iso.split('T')[0] ?? iso;
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+      if (!match) return datePart;
+      const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+      if (Number.isNaN(parsed.getTime())) return datePart;
+      return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    };
+    const footerParts = ['Source: IMF PortWatch'];
+    if (data.dataAsOf) {
+      footerParts.push(`30 days to ${formatIsoDateShort(data.dataAsOf)}`);
     }
+    if (data.fetchedAt) {
+      footerParts.push(`fetched ${formatIsoDateShort(data.fetchedAt)}`);
+    }
+    this.maritimeBody.append(this.el('div', 'cdp-section-source', footerParts.join(' \u00B7 ')));
   }
 
   public updateTradeExposure(data: GetCountryChokepointIndexResponse | null, sectors?: SectorExposureSummary[]): void {
@@ -3943,7 +3961,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     );
     this.mountFiveFactorScorecard(code, fiveFactorScorecardBody);
 
-    const [maritimeCard, maritimeBody] = this.sectionCard('maritime', 'Maritime Activity', 'Port-level tanker call volume and import/export cargo weight over 30 days. ⚠ badge = port running below 50% of its 30-day baseline. Source: IMF PortWatch.');
+    const [maritimeCard, maritimeBody] = this.sectionCard('maritime', 'Maritime Activity', 'Port-level tanker call volume and estimated import/export cargo weight over 30 days. Source: IMF PortWatch.');
     this.maritimeBody = maritimeBody;
     maritimeBody.append(this.makeLoading('Loading port activity\u2026'));
 
