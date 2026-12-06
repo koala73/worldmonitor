@@ -253,16 +253,16 @@ async function fetchDdosData(token) {
   let droppedUnmappedCount = 0;
   const droppedUnmappedCodes = new Set();
   for (const item of targetSlice.items) {
-    const code = item.clientCountryAlpha2 || '';
+    const code = item.targetCountryAlpha2 ?? item.clientCountryAlpha2 ?? '';
     const coords = resolveCountryCoords(code);
     if (!coords) {
       droppedUnmappedCount += 1;
-      if (code.trim()) droppedUnmappedCodes.add(code.trim().toUpperCase());
+      if (typeof code === 'string' && code.trim()) droppedUnmappedCodes.add(code.trim().toUpperCase());
       continue;
     }
     topTargetLocations.push({
       countryCode: code,
-      countryName: item.clientCountryName || code,
+      countryName: item.targetCountryName ?? item.clientCountryName ?? code,
       percentage: parseFloat(item.value) || 0,
       latitude: coords[0],
       longitude: coords[1],

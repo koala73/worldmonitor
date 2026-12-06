@@ -2223,7 +2223,10 @@ export class MapComponent {
       radiationObservations: layers.radiationWatch
         ? this.filterByTime(this.radiationObservations, (observation) => observation.observedAt)
         : [],
-      outages: layers.outages ? this.filterByTime(this.outages, (outage) => outage.pubDate) : [],
+      outages: layers.outages
+        ? this.filterByTime(this.outages, (outage) => outage.pubDate)
+          .filter((outage) => hasPlottableCoords(outage.lat, outage.lon))
+        : [],
       cableAdvisories: layers.cables ? this.filterByTime(this.cableAdvisories, (advisory) => advisory.reported) : [],
       flightDelays: layers.flights ? this.filterByTime(this.flightDelays, (delay) => delay.updatedAt) : [],
       militaryFlights: layers.military ? this.filterByTime(this.militaryFlights, (flight) => flight.lastSeen) : [],
@@ -3092,7 +3095,6 @@ export class MapComponent {
     // Internet Outages (severity colors)
     if (this.state.layers.outages) {
       slices.outages.forEach((outage) => {
-        if (!hasPlottableCoords(outage.lat, outage.lon)) return;
         if (this.isOverlayMarkerCut(outage)) return;
         const pos = projection([outage.lon, outage.lat]);
         if (!pos) return;

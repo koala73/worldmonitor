@@ -134,7 +134,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     },
     protocol: { success: true, result: { summary_0: { TCP: '70', UDP: '30' }, meta: { dateRange: [{ startTime: 'S', endTime: 'E' }] } } },
     vector: { success: true, result: { summary_0: { SYN: '100' }, meta: { dateRange: [] } } },
-    target: { success: true, result: { top_0: [{ clientCountryAlpha2: 'US', clientCountryName: 'United States', value: '55' }] } },
+    target: { success: true, result: { top_0: [{ targetCountryAlpha2: 'US', targetCountryName: 'United States', value: '55' }] } },
     traffic: {
       success: true,
       result: {
@@ -728,8 +728,9 @@ test('places territories like PF at their centroid and records unmapped drops in
           success: true,
           result: {
             top_0: [
-              { clientCountryAlpha2: 'PF', clientCountryName: 'French Polynesia', value: '12.5' },
-              { clientCountryAlpha2: 'ZZ', clientCountryName: 'Unknownland', value: '4.2' },
+              { targetCountryAlpha2: 'PF', targetCountryName: 'French Polynesia', value: '12.5' },
+              { targetCountryAlpha2: 'ZZ', targetCountryName: 'Unknownland', value: '4.2' },
+              { targetCountryAlpha2: 404, targetCountryName: 'Malformed', value: '0.5' },
             ],
           },
         },
@@ -779,7 +780,7 @@ test('places territories like PF at their centroid and records unmapped drops in
     [-17.66, -149.42],
   );
   const ddosMeta = JSON.parse(run.store.get(DDOS_META_KEY));
-  assert.equal(ddosMeta.droppedUnmappedTargetLocationsCount, 1);
+  assert.equal(ddosMeta.droppedUnmappedTargetLocationsCount, 2);
   assert.deepEqual(ddosMeta.droppedUnmappedTargetLocationCodes, ['ZZ']);
 
   const traffic = JSON.parse(run.store.get(TRAFFIC_KEY));
