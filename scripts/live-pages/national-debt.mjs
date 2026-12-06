@@ -108,7 +108,7 @@ ${metric('US government debt', formatUsdCompact(record.us.debtUsd), `${formatUsd
 ${metric('US debt to GDP', record.us.debtToGdp !== null ? `${record.us.debtToGdp.toFixed(1)}%` : '—')}
 ${metric(`Government debt, ${record.countryCount} countries`, formatUsdCompact(record.worldDebtUsd))}
         </div>
-        <p class="tool-note">US debt is Treasury's federal total public debt outstanding. US debt to GDP is the IMF's general government ratio, a different measure, so it is not the dollar figure divided by GDP.</p>
+${record.us.source.includes('Treasury') ? `        <p class="tool-note">US debt is Treasury's federal total public debt outstanding. US debt to GDP is the IMF's general government ratio, a different measure, so it is not the dollar figure divided by GDP.</p>` : ''}
         <div class="table-scroll">
           <table>
             <caption>Largest government debts, estimated at the time above</caption>
