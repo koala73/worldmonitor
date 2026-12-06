@@ -259,6 +259,9 @@ function adaptPortwatch(
           ['trendDelta', numberValue(port.prevTankerCalls30d) === 0 ? null : numberValue(port.trendDelta)],
           ['importTankerTonnes30d', numberValue(port.importTankerTonnes30d ?? port.importTankerDwt30d)],
           ['exportTankerTonnes30d', numberValue(port.exportTankerTonnes30d ?? port.exportTankerDwt30d)],
+          // Backwards-compat aliases for already-open tabs reading old metric keys.
+          ['importTankerDwt30d', numberValue(port.importTankerTonnes30d ?? port.importTankerDwt30d)],
+          ['exportTankerDwt30d', numberValue(port.exportTankerTonnes30d ?? port.exportTankerDwt30d)],
           ['anomalySignal', booleanValue(port.anomalySignal)],
         ]),
       }));
