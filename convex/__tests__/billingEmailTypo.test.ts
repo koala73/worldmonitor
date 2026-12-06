@@ -630,6 +630,28 @@ describe("repairTypoBillingEmail guards", () => {
     expect(await readMark()).toBeNull();
   });
 
+  test("a Dodo write that fails or times out keeps the in-flight mark until it expires", async () => {
+    // A timed-out request can still land at Dodo, so Settings stays refused.
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    dodoCustomerUpdateMock.mockRejectedValueOnce(new Error("Request timed out."));
+
+    await expect(
+      t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID }),
+    ).rejects.toThrow("Request timed out.");
+
+    const mark = await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("billingEmailUpdateAttempts")
+        .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+        .first();
+      return row?.typoRepairUntil ?? null;
+    });
+    expect(mark).toBeGreaterThan(Date.now());
+  });
+
   test("a Settings save is refused while a repair is writing, even one that changes nothing", async () => {
     mockDodo(TYPO);
     const t = convexTest(schema, modules);

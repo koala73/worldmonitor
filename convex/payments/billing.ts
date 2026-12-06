@@ -5496,7 +5496,7 @@ async function repairTypoBillingEmailFor(
   });
   if (!target) return { repaired: false, reason: "no_target" };
   if (target.blocker || target.claimedAt === null) return { repaired: false, reason: target.blocker ?? "no_target" };
-  const claim = { at: target.claimedAt };
+  const claim = { at: target.claimedAt, writeUnsettled: false };
   claims?.set(userId, claim.at);
   try {
     return await writeTypoBillingEmailRepair(ctx, {
@@ -5509,8 +5509,12 @@ async function repairTypoBillingEmailFor(
       claims,
     });
   } finally {
+    // A Dodo write that failed or timed out may still land, so its mark is
+    // left to expire and Settings stays refused until then.
     try {
-      await ctx.runMutation(internal.payments.billing.releaseTypoBillingEmailRepair, { userId, claimedAt: claim.at });
+      if (!claim.writeUnsettled) {
+        await ctx.runMutation(internal.payments.billing.releaseTypoBillingEmailRepair, { userId, claimedAt: claim.at });
+      }
     } catch (err) {
       // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
       // in-flight mark expires on its own.
@@ -5529,7 +5533,7 @@ async function writeTypoBillingEmailRepair(
     customerId: string;
     chosenEmail: string | null;
     verified: string;
-    claim: { at: number };
+    claim: { at: number; writeUnsettled: boolean };
     claims?: Map<string, number>;
   },
 ): Promise<TypoRepairResult> {
@@ -5560,7 +5564,12 @@ async function writeTypoBillingEmailRepair(
     claim.at = renewed;
     claims?.set(userId, claim.at);
     observedAt = Date.now();
+    // The write must start well inside the mark it just renewed; an action
+    // stalled since renewal gives up instead of writing late.
+    if (observedAt - renewed > TYPO_REPAIR_DODO_TIMEOUT_MS) return { repaired: false, reason: "superseded" };
+    claim.writeUnsettled = true;
     await client.customers.update(target.customerId, { email: verified });
+    claim.writeUnsettled = false;
     try {
       const after = await client.customers.retrieve(target.customerId);
       if (typeof after.email === "string" && after.email.includes("@")) held = after.email.trim();
