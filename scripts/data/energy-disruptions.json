@@ -246,15 +246,16 @@
     },
     "btc-kurdistan-shutdown-2023": {
       "id": "btc-kurdistan-shutdown-2023", "assetId": "kirkuk-ceyhan", "assetType": "pipeline",
-      "eventType": "sanction", "startAt": "2023-03-25T00:00:00Z", "endAt": null,
+      "eventType": "sanction", "startAt": "2023-03-25T00:00:00Z", "endAt": "2025-09-27T00:00:00Z",
       "capacityOfflineBcmYr": 0, "capacityOfflineMbd": 0.45,
       "causeChain": ["sanction", "policy"],
-      "shortDescription": "ICC arbitration ruling against Turkey halted Iraq-Turkey oil pipeline exports from Kurdistan. Pipeline remains shut.",
+      "shortDescription": "ICC arbitration ruling against Turkey halted Iraq-Turkey oil pipeline exports from Kurdistan. Exports resumed on 27 September 2025 under an interim Baghdad-Erbil deal.",
       "sources": [
         { "authority": "Iraq Ministry of Oil", "title": "Kurdistan export suspension", "url": "https://oil.gov.iq/", "date": "2023-03-25", "sourceType": "regulator" },
-        { "authority": "Reuters", "title": "Iraq-Turkey ICC ruling", "url": "https://www.reuters.com/business/energy/", "date": "2023-03-25", "sourceType": "press" }
+        { "authority": "Reuters", "title": "Iraq-Turkey ICC ruling", "url": "https://www.reuters.com/business/energy/", "date": "2023-03-25", "sourceType": "press" },
+        { "authority": "Rudaw", "title": "Kurdistan Region's oil exports resume", "url": "https://www.rudaw.net/english/kurdistan/27092025", "date": "2025-09-27", "sourceType": "press" }
       ],
-      "classifierVersion": "v1", "classifierConfidence": 0.95, "lastEvidenceUpdate": "2026-04-22T00:00:00Z"
+      "classifierVersion": "v1", "classifierConfidence": 0.95, "lastEvidenceUpdate": "2026-12-06T00:00:00Z"
     },
     "russia-price-cap-implementation-2022": {
       "id": "russia-price-cap-implementation-2022", "assetId": "primorsk-crude-terminal", "assetType": "storage",

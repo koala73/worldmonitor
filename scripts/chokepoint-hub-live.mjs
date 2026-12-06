@@ -21,6 +21,58 @@ import { chokepointStatusViewModel } from './crawlable-live-tools.mjs';
 export const CHOKEPOINT_HUB_LIVE_SLUG = 'chokepoint-hub';
 export const CHOKEPOINT_HUB_SOURCE_SLUG = 'chokepoint-hub-source';
 
+const HUB_HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceExactlyOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Page title and description/lede for `/chokepoints/`. The built fallback
+ * labels itself as a dated weekly snapshot; live wording applies only after
+ * the request-time middleware swap succeeds.
+ */
+export function chokepointHubHead({ count, live = false, capturedAt = '' }) {
+  if (live) {
+    return {
+      title: 'Maritime Chokepoints: Live Shipping Status | World Monitor',
+      description: `Live status of the ${count} maritime chokepoints, from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores, AIS congestion and last-update times.`,
+    };
+  }
+  return {
+    title: `Maritime Chokepoints (${capturedAt}) | World Monitor`,
+    description: `Weekly snapshot of the ${count} maritime chokepoints (${capturedAt}), from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores and AIS congestion.`,
+  };
+}
+
+/**
+ * Rewrites the `<title>`, meta/OG/Twitter tags, and `<p class="lede">` of the
+ * built `/chokepoints/` page. All or nothing: returns null if any tag is
+ * missing or repeated.
+ */
+export function replaceChokepointHubHead(html, { title, description }) {
+  let next = replaceExactlyOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`);
+  for (const [attribute, key, field] of HUB_HEAD_META_TAGS) {
+    if (next === null) return null;
+    const value = field === 'title' ? title : description;
+    next = replaceExactlyOnce(
+      next,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  if (next === null) return null;
+  return replaceExactlyOnce(next, /<p class="lede">[^<]*<\/p>/, `<p class="lede">${escapeHtml(description)}</p>`);
+}
+
 // The four terms of the published disruption score, in formula order, named
 // once so no surface has to restate them. Every label must say enough for a
 // reader to map it onto a metric we publish: an anomaly bonus named without its
@@ -222,15 +274,17 @@ export function chokepointHubStatics(html, idForName) {
 }
 
 /**
- * Rewrites the FAQPage answers and the status ItemList properties to `rows`,
- * and unlinks the Dataset from the list. The Dataset describes the frozen
- * weekly download (status.json), so it keeps its snapshot name and dates but no
- * longer claims a list that now holds the live reading. All or nothing:
- * returns null unless exactly one of each node is found and every ItemList
- * entry matches a row.
+ * Rewrites the CollectionPage, FAQPage and status ItemList JSON-LD to `rows`,
+ * and unlinks the weekly Dataset from the live list. CollectionPage.mainEntity
+ * moves to `#status-list` with the live `dateModified` so the page no longer
+ * advertises the frozen weekly snapshot (`status.json`) as its main entity.
+ * All or nothing: returns null unless exactly one of each node is found and
+ * every ItemList entry matches a row.
  */
-export function replaceChokepointHubLd(html, rows, faqs) {
+export function replaceChokepointHubLd(html, rows, faqs, { description } = {}) {
   const bySlug = new Map(rows.map((row) => [row.chokepoint.slug, row]));
+  const updatedAt = latestAsOf(rows);
+  let collectionPages = 0;
   let faqPages = 0;
   let itemLists = 0;
   let datasets = 0;
@@ -243,7 +297,15 @@ export function replaceChokepointHubLd(html, rows, faqs) {
       return whole;
     }
     let updated = null;
-    if (node?.['@type'] === 'FAQPage') {
+    if (node?.['@type'] === 'CollectionPage' && String(node['@id'] ?? '').endsWith('#webpage')) {
+      collectionPages += 1;
+      updated = {
+        ...node,
+        ...(description ? { description } : {}),
+        dateModified: updatedAt,
+        mainEntity: { '@id': String(node['@id']).replace(/#webpage$/, '#status-list') },
+      };
+    } else if (node?.['@type'] === 'FAQPage') {
       faqPages += 1;
       updated = {
         ...node,
@@ -263,6 +325,7 @@ export function replaceChokepointHubLd(html, rows, faqs) {
       if (elements.length !== rows.length) failed = true;
       updated = {
         ...node,
+        name: 'Live maritime chokepoint status',
         itemListElement: elements.map((element) => {
           const slug = String(element?.url ?? '').match(/\/chokepoints\/([a-z0-9-]+)\/$/)?.[1];
           const row = slug ? bySlug.get(slug) : undefined;
@@ -277,5 +340,5 @@ export function replaceChokepointHubLd(html, rows, faqs) {
     if (updated === null) return whole;
     return `<script type="application/ld+json">${JSON.stringify(updated).replace(/</g, '\\u003c')}</script>`;
   });
-  return failed || faqPages !== 1 || itemLists !== 1 || datasets !== 1 ? null : next;
+  return failed || collectionPages !== 1 || faqPages !== 1 || itemLists !== 1 || datasets !== 1 ? null : next;
 }

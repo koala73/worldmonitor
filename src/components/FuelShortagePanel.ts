@@ -93,6 +93,13 @@ const SOURCE_TYPE_TONE: Record<string, string> = {
   operator:  'positive',
 };
 
+function formatAsOfDate(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
 function severityChip(severity: string): string {
   const tone = SEVERITY_TONE[severity] ?? 'neutral';
   const label = severity.charAt(0).toUpperCase() + severity.slice(1);
@@ -191,9 +198,9 @@ export class FuelShortagePanel extends Panel {
       title: 'Global Fuel Shortage Registry',
       infoTooltip:
         'Global fuel-shortage alert registry (petrol, diesel, jet, heating oil). Severity ' +
-        '(confirmed / watch) is a classifier output, not a client derivation. Every row ' +
-        'carries the full evidence source list — see /docs/methodology/shortages for the ' +
-        'threshold spec + classifier version.',
+        '(confirmed / watch) is hand-curated against a documented evidence contract, with ' +
+        '7-day demotion and 14-day expiry applied by the daily seeder — see ' +
+        '/docs/methodology/shortages for the methodology.',
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });
     if (typeof window !== 'undefined') {
@@ -360,22 +367,25 @@ export class FuelShortagePanel extends Panel {
       + (stale ? ` · ${stale} not reconfirmed in ${SHORTAGE_RECONFIRM_DAYS} days` : '');
 
     const attribution = attributionFooterHtml({
-      sourceType: 'classifier',
-      method: 'evidence-threshold + LLM double-check',
+      sourceType: 'curated',
+      method: 'not checked by code',
       sampleSize: this.data.shortages.length,
       sampleLabel: 'shortages',
       updatedAt: this.data.fetchedAt,
-      classifierVersion: this.data.classifierVersion,
       creditName: 'Regulator advisories + IEA + major wire',
       creditUrl: '/docs/methodology/shortages',
     });
 
-    const drawer = this.selectedId ? this.renderDrawer() : '';
+    const asOfDate = formatAsOfDate(this.data.fetchedAt);
+    const emptyMessage = asOfDate
+      ? `No confirmed shortages as of ${asOfDate}`
+      : 'No confirmed shortages';
 
-    const html = unsafeRawHtml(`
-      <div class="fs-wrap">
-        <div class="fs-summary">${escapeHtml(summary)}</div>
-        ${view.emptyByFocus ? focusedEmptyHtml(t('focus.filter.emptyFuelShortages')) : `<div class="table-scroll" role="group" tabindex="${this.selectedId ? '-1' : '0'}" aria-labelledby="${this.panelId}Title">
+    const body = view.emptyByFocus
+      ? focusedEmptyHtml(t('focus.filter.emptyFuelShortages'))
+      : this.data.shortages.length === 0
+        ? `<div class="panel-empty fs-empty" role="status">${escapeHtml(emptyMessage)}</div>`
+        : `<div class="table-scroll" role="group" tabindex="${this.selectedId ? '-1' : '0'}" aria-labelledby="${this.panelId}Title">
           <table class="wm-table fs-table" role="table">
             <thead role="rowgroup">
               <tr role="row">
@@ -387,7 +397,14 @@ export class FuelShortagePanel extends Panel {
             </thead>
             <tbody role="rowgroup">${rows}</tbody>
           </table>
-        </div>`}
+        </div>`;
+
+    const drawer = this.selectedId ? this.renderDrawer() : '';
+
+    const html = unsafeRawHtml(`
+      <div class="fs-wrap">
+        <div class="fs-summary">${escapeHtml(summary)}</div>
+        ${body}
         ${attribution}
         ${drawer}
       </div>

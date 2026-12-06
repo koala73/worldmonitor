@@ -19,6 +19,9 @@ interface SeederPort {
   tankerCalls30d?: number | null;
   prevTankerCalls30d?: number | null;
   trendDelta?: number | null;
+  importTankerTonnes30d?: number | null;
+  exportTankerTonnes30d?: number | null;
+  // Backwards-compat fields from older cached Redis payloads.
   importTankerDwt30d?: number | null;
   exportTankerDwt30d?: number | null;
   anomalySignal?: boolean | null;
@@ -28,6 +31,7 @@ interface SeederPayload {
   iso2?: string | null;
   ports?: SeederPort[] | null;
   fetchedAt?: string | null;
+  asof?: string | null;
   cacheWrittenAt?: number | null;
 }
 
@@ -36,6 +40,7 @@ const EMPTY: CountryPortActivityResponse = {
   ports: [],
   fetchedAt: '',
   stale: false,
+  dataAsOf: '',
 };
 
 // The seeder's seven-day boundary (PORTWATCH_MAX_CACHE_AGE_MS): a payload
@@ -102,6 +107,12 @@ export async function getCountryPortActivity(
 
   const ports: PortActivityEntry[] = topPorts.map((p) => {
     const calls30d = typeof p.tankerCalls30d === 'number' ? Math.round(p.tankerCalls30d) : 0;
+    const importTonnes = typeof p.importTankerTonnes30d === 'number'
+      ? p.importTankerTonnes30d
+      : (typeof p.importTankerDwt30d === 'number' ? p.importTankerDwt30d : 0);
+    const exportTonnes = typeof p.exportTankerTonnes30d === 'number'
+      ? p.exportTankerTonnes30d
+      : (typeof p.exportTankerDwt30d === 'number' ? p.exportTankerDwt30d : 0);
 
     return {
       portId: p.portId ?? '',
@@ -112,16 +123,23 @@ export async function getCountryPortActivity(
       prevTankerCalls30d: typeof p.prevTankerCalls30d === 'number' && Number.isFinite(p.prevTankerCalls30d)
         && p.prevTankerCalls30d >= 0 ? Math.round(p.prevTankerCalls30d) : undefined,
       trendDeltaPct: typeof p.trendDelta === 'number' ? p.trendDelta : 0,
-      importTankerDwt: typeof p.importTankerDwt30d === 'number' ? p.importTankerDwt30d : 0,
-      exportTankerDwt: typeof p.exportTankerDwt30d === 'number' ? p.exportTankerDwt30d : 0,
-      anomalySignal: p.anomalySignal === true,
+      importTankerDwt: importTonnes,
+      exportTankerDwt: exportTonnes,
+      importTankerTonnes: importTonnes,
+      exportTankerTonnes: exportTonnes,
+      anomalySignal: false,
     };
   });
+
+  const dataAsOf = typeof payload.asof === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.asof)
+    ? payload.asof
+    : '';
 
   return {
     available: true,
     ports,
     fetchedAt: typeof payload.fetchedAt === 'string' ? payload.fetchedAt : '',
     stale,
+    dataAsOf,
   };
 }

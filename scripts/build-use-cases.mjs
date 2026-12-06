@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { USE_CASE_WORKFLOWS } from './data/use-case-workflows.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const USE_CASES_CONTENT_VERSION = '2026-12-05';
+export const USE_CASES_CONTENT_VERSION = '2026-12-06';
 
 export const USE_CASE_PAGES = [
   {
@@ -212,7 +212,7 @@ ${cards}
   });
 }
 
-function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
+function renderCountryRiskUseCase({ tpl, baseUrl, lastmod, toolAccessLabel }) {
   const { escapeHtml, absoluteUrl, breadcrumbLd, pageDocument } = tpl;
   const path = '/use-cases/monitor-country-risk/';
   const description =
@@ -277,7 +277,7 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
         <li>Country brief dossier with component breakdown, government travel advisories (US State Department, UK FCDO, Australian Smartraveller, CDC), and infrastructure context.</li>
         <li>Hotspot trends, keyword monitors, and convergence cues for daily watch.</li>
         <li>Optional Pro and Pro Business notification channels (configured per variant for either country-filtered real-time alerts or a scheduled daily, twice-daily, or weekly digest filtered by sensitivity, not country, to email, Slack, Teams, Discord, Telegram, or signed webhooks) and Pro Business Travel Risk Assessment drafts for up to 6 countries.</li>
-        <li>Optional API and MCP <code>get_country_risk</code> / country-brief tools for programmable checks.</li>
+        <li>Optional API and MCP <code>get_country_risk</code> (${escapeHtml(toolAccessLabel('get_country_risk'))}) / country-brief tools for programmable checks.</li>
       </ul>
 
       <h2>Worked example: five-country supplier footprint</h2>
@@ -833,7 +833,7 @@ ${related}
   });
 }
 
-export function writeUseCasesSection({ outDir, baseUrl, tpl, lastmod = USE_CASES_CONTENT_VERSION }) {
+export function writeUseCasesSection({ outDir, baseUrl, tpl, toolAccessLabel, lastmod = USE_CASES_CONTENT_VERSION }) {
   mkdirSync(join(outDir, 'use-cases'), { recursive: true });
   writeFileSync(
     join(outDir, 'use-cases', 'index.html'),
@@ -848,7 +848,7 @@ export function writeUseCasesSection({ outDir, baseUrl, tpl, lastmod = USE_CASES
     mkdirSync(join(outDir, 'use-cases', page.slug), { recursive: true });
     writeFileSync(
       join(outDir, 'use-cases', page.slug, 'index.html'),
-      render ? render({ tpl, baseUrl, lastmod }) : renderMonitoringWorkflow({ page: workflow, tpl, baseUrl, lastmod }),
+      render ? render({ tpl, baseUrl, lastmod, toolAccessLabel }) : renderMonitoringWorkflow({ page: workflow, tpl, baseUrl, lastmod }),
     );
   }
 }
