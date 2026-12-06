@@ -32,12 +32,14 @@ const MAX_SOURCE_LENGTH = 80;
  */
 export const CITATION_MARKER_RE = /\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g;
 
+/** Longest tail after `[` that can still become a marker (`[1, 2, … 20`). */
+const MAX_PARTIAL_MARKER_TAIL = 96;
 /**
- * An unfinished marker at the very end of a streaming answer: `[`, `[1`, `[1,`.
- * One bounded character class: nested quantifiers here backtracked
- * exponentially on a run of ", " and froze the streaming frame.
+ * The tail of an unfinished marker: digits, commas, spaces. One character
+ * class, no nesting: nested quantifiers backtracked exponentially on a run
+ * of ", " and froze the streaming frame.
  */
-const PARTIAL_CITATION_MARKER_RE = /\[[\d,\s]{0,16}$/;
+const PARTIAL_MARKER_TAIL_RE = /^[\d, \t]*$/;
 
 /** The http(s) URL to link to, re-serialised, or null when it must not become an href. */
 export function safeCitationUrl(value: unknown): string | null {
@@ -52,6 +54,9 @@ export function safeCitationUrl(value: unknown): string | null {
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
   if (!parsed.hostname || parsed.username || parsed.password) return null;
+  // The limit applies to what is sent and linked: percent-encoding can grow a
+  // URL, and the client re-checks the serialized form with this same function.
+  if (parsed.href.length > MAX_URL_LENGTH) return null;
   return parsed.href;
 }
 
@@ -98,29 +103,46 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
   return parseCitations([{ n, title: item.title, url: item.link, source: item.source, publishedAt: item.publishedAt }])[0] ?? null;
 }
 
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+// A fence line, optionally inside blockquotes (`> `) and list items (`- `,
+// `1. `, or their continuation indent). Group 1 is the container prefix,
+// group 2 the fence. Each quantifier is bounded or separated by a literal.
+const FENCE_RE = /^((?:[ \t]{0,8}>)*[ \t]{0,8}(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})?)(`{3,}|~{3,})/;
+
+/** The open fence after `line`, given the fence open before it (null when none). */
+function nextFence(line: string, fence: string | null): string | null {
+  const m = FENCE_RE.exec(line);
+  if (!fence) return m ? m[2]! : null;
+  const closes = m !== null && m[2]![0] === fence[0] && m[2]!.length >= fence.length
+    && line.slice(m[0].length).trim() === '';
+  return closes ? null : fence;
+}
 
 /**
- * Apply `fn` to the prose of a Markdown answer only. Fenced code blocks and
- * inline code spans pass through untouched, matching the rendered answer,
- * where markers inside code are never linked.
+ * Apply `fn` to the prose of a Markdown answer only. Fenced code blocks
+ * (also inside blockquotes and list items) and inline code spans pass through
+ * untouched, matching the rendered answer, where markers in code are never
+ * linked.
  */
 function mapProse(text: string, fn: (prose: string) => string): string {
   let fence: string | null = null;
   return text.split('\n').map((line) => {
-    const opener = FENCE_RE.exec(line);
-    if (fence) {
-      const closes = opener !== null && opener[1]![0] === fence[0]
-        && opener[1]!.length >= fence.length && line.trim() === opener[1];
-      if (closes) fence = null;
-      return line;
-    }
-    if (opener) {
-      fence = opener[1]!;
-      return line;
-    }
+    const inCode = fence !== null || FENCE_RE.test(line);
+    fence = nextFence(line, fence);
+    if (inCode) return line;
     return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 === 1 ? part : fn(part))).join('');
   }).join('\n');
+}
+
+/** True when offset `at` of `text` sits inside an open fence or inline code span. */
+function insideCode(text: string, at: number): boolean {
+  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+  let fence: string | null = null;
+  if (lineStart > 0) for (const line of text.slice(0, lineStart - 1).split('\n')) fence = nextFence(line, fence);
+  const line = text.slice(lineStart, at);
+  if (fence !== null || FENCE_RE.test(text.slice(lineStart))) return true;
+  let ticks = 0;
+  for (const ch of line) if (ch === '`') ticks += 1;
+  return ticks % 2 === 1;
 }
 
 /**
@@ -144,9 +166,18 @@ export function citedNumbers(text: string): Set<number> {
   return out;
 }
 
-/** Drop an unfinished marker from the end of a partial answer (display copy only). */
+/**
+ * Drop an unfinished marker (`[`, `[1`, `[1, 2,`) from the end of an answer:
+ * a streaming frame, or an answer cut off at the token limit. Text inside
+ * code is never cut. A linear scan from the last `[`.
+ */
 export function trimPartialCitationMarker(text: string): string {
-  return text.replace(PARTIAL_CITATION_MARKER_RE, '');
+  const at = text.lastIndexOf('[');
+  if (at < 0) return text;
+  const tail = text.slice(at + 1);
+  if (tail.length > MAX_PARTIAL_MARKER_TAIL || !PARTIAL_MARKER_TAIL_RE.test(tail)) return text;
+  if (insideCode(text, at)) return text;
+  return text.slice(0, at);
 }
 
 /** Short date for a source line, e.g. "Dec 5". */

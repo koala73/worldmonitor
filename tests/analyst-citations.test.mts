@@ -19,6 +19,16 @@ describe('safeCitationUrl', () => {
     assert.equal(safeCitationUrl('https://example.org/"><script>'), 'https://example.org/%22%3E%3Cscript%3E');
   });
 
+  it('applies the length limit to the serialized URL, the same on server and client', () => {
+    // 700 spaces serialize to 2100 characters of %20: under the limit raw, over it serialized.
+    const raw = `https://example.org/${' '.repeat(700)}x`;
+    assert.ok(raw.length < 2048);
+    assert.equal(safeCitationUrl(raw), null);
+    const ok = safeCitationUrl(`https://example.org/${'a'.repeat(2000)}`);
+    assert.ok(ok);
+    assert.equal(safeCitationUrl(ok), ok, 'a URL the server sends passes the client check unchanged');
+  });
+
   it('rejects every other scheme, credentials, junk and oversize input', () => {
     for (const bad of [
       'javascript:alert(1)',
@@ -83,6 +93,14 @@ describe('citation markers', () => {
     assert.deepEqual([...citedNumbers('No markers [a] or [100] here.')], []);
   });
 
+  it('treats fences inside blockquotes and list items as code', () => {
+    const quoted = 'Rose.[2]\n\n> ```\n> arr[1]\n> ```\n\nEnd.[3]';
+    assert.deepEqual([...citedNumbers(quoted)], [2, 3]);
+    assert.equal(stripCitationMarkers(quoted), 'Rose.\n\n> ```\n> arr[1]\n> ```\n\nEnd.');
+    const listed = '- Point.[2]\n  ```\n  arr[1]\n  ```\n- Next.[4]';
+    assert.deepEqual([...citedNumbers(listed)], [2, 4]);
+  });
+
   it('citedNumbers and stripCitationMarkers leave code alone, as the rendered answer does', () => {
     const text = 'Rose.[2] Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd [5].';
     assert.deepEqual([...citedNumbers(text)], [2, 5]);
@@ -100,6 +118,26 @@ describe('citation markers', () => {
     assert.equal(trimPartialCitationMarker('Exports rose.[1, '), 'Exports rose.');
     assert.equal(trimPartialCitationMarker('Exports rose.[1]'), 'Exports rose.[1]');
     assert.equal(trimPartialCitationMarker('Exports rose [1] and'), 'Exports rose [1] and');
+  });
+
+  it('trimPartialCitationMarker holds back a long grouped marker', () => {
+    assert.equal(trimPartialCitationMarker('Summary.[1, 2, 3, 4, 5, 6, 7'), 'Summary.');
+    assert.equal(trimPartialCitationMarker('Summary.[12, 13, 14, 15, 16, 17, 18, '), 'Summary.');
+  });
+
+  it('trimPartialCitationMarker never cuts code', () => {
+    assert.equal(trimPartialCitationMarker('See:\n\n```\nvalues[1'), 'See:\n\n```\nvalues[1');
+    assert.equal(trimPartialCitationMarker('Inline `arr[1'), 'Inline `arr[1');
+    assert.equal(trimPartialCitationMarker('Done `x` then.[1'), 'Done `x` then.');
+    assert.equal(trimPartialCitationMarker('```\ncode\n```\nRose.[2'), '```\ncode\n```\nRose.');
+  });
+
+  it('the CITATION_MARKER_RE scan stays linear on hostile text', () => {
+    const hostile = `[1${' , 1'.repeat(400)}x`.repeat(20);
+    const started = performance.now();
+    citedNumbers(hostile);
+    stripCitationMarkers(hostile);
+    assert.ok(performance.now() - started < 100);
   });
 
   it('trimPartialCitationMarker stays linear on hostile text (it runs on every streaming frame)', () => {

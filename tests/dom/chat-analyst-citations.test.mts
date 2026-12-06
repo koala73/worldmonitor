@@ -49,11 +49,18 @@ async function settle(): Promise<void> {
 
 beforeAll(initTestI18n);
 
+// Source dates are formatted in the viewer's zone; pin one so the date
+// assertion does not depend on the machine running the suite.
+const ORIGINAL_TZ = process.env.TZ;
+
 beforeEach(() => {
+  process.env.TZ = 'UTC';
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
 });
 
 afterEach(() => {
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
   vi.unstubAllGlobals();
   vi.mocked(premiumFetch).mockReset();
   document.body.replaceChildren();
