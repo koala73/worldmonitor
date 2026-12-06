@@ -802,6 +802,7 @@ export class OrbitalWatchPage {
     this.sheet.remove();
     stopWatchingNearView();
     lookupImages.reset();
+    setOrbitalDisplayZone('UTC', 'UTC');
     this.state = null;
     this.selectedKey = null;
     this.callbacks.onClose();

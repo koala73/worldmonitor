@@ -26,7 +26,8 @@ import { declareOverlay } from '@/utils/open-modal';
 import { isAllowedPreviewUrl } from '@/utils/imagery-preview';
 import { h, replaceChildren, type DomChild } from '@/utils/dom-utils';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
-import { ARCHIVE_NAME, archiveHost, loadLookupImage } from './OrbitalWatchPage';
+import { zoneAbbreviation } from '@/utils/place-time-zone';
+import { ARCHIVE_NAME, archiveHost, getOrbitalDisplayZone, loadLookupImage } from './OrbitalWatchPage';
 import { closeButton, formatPoint, reticle, trapTab } from './orbital-dialog';
 import '../styles/orbital-image-viewer.css';
 
@@ -42,6 +43,8 @@ export interface ViewerScene extends DatedScene {
   /** Ground size of one pixel, when the archive states it. */
   resolutionM: number | null;
   sunElevationDeg: number | null;
+  /** Daily archive mosaics represent a UTC calendar day rather than a clock instant. */
+  calendarDay?: boolean;
 }
 
 export interface ImageViewerSubject {
@@ -54,6 +57,8 @@ export interface ImageViewerSubject {
   historyProfile: ImagingProfileId | null;
   /** The place name, or null to show the rounded point. */
   place?: string | null;
+  /** IANA zone for timed scenes; defaults to the active orbital display zone. */
+  timeZone?: string;
   /** Where the compare history window ends; `nowMs` when absent. Set when the window is anchored on an event. */
   historyEndMs?: number;
   /** The time of the map event the before/after is anchored on. */
@@ -69,8 +74,6 @@ export interface ViewerDependencies {
 /** Crops this lookup builds span 6 km, so a 2 km bar is a third of the frame. */
 const CROP_WIDTH_KM = 2 * DEFAULT_CROP_HALF_SIZE_KM;
 const SCALE_BAR_KM = 2;
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 const formatUtc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 
@@ -113,6 +116,7 @@ export function scenesFromMosaic(mosaic: DailyMosaicRow): ViewerScene[] {
       grid: url ? imageGrid(url) : 'unreferenced',
       resolutionM: null,
       sunElevationDeg: null,
+      calendarDay: true,
     };
   });
 }
@@ -164,18 +168,31 @@ function mergeScenes(collection: string, ...sources: ViewerScene[][]): ViewerSce
 }
 
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-const shortDate = (ms: number) => {
-  const date = new Date(ms);
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+const sceneTimeZone = (scene: ViewerScene, displayTimeZone: string): string => (scene.calendarDay ? 'UTC' : displayTimeZone);
+
+function dateParts(ms: number, timeZone: string, options: Intl.DateTimeFormatOptions): Record<string, string> {
+  const parts: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat('en-US', { ...options, timeZone }).formatToParts(ms)) {
+    parts[part.type] = part.value.replace(/[.,]/g, '').toUpperCase();
+  }
+  return parts;
+}
+
+const shortDate = (ms: number, timeZone: string) => {
+  const p = dateParts(ms, timeZone, { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${p.weekday} ${p.day} ${p.month}`;
 };
-const chipDate = (ms: number) => {
-  const date = new Date(ms);
-  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+const chipDate = (ms: number, timeZone: string) => {
+  const p = dateParts(ms, timeZone, { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${p.day} ${p.month} ${p.year}`;
 };
-const clock = (ms: number) => {
-  const date = new Date(ms);
-  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+const clockParts = (ms: number, timeZone: string): { hm: string; zone: string } => ({
+  hm: new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(ms),
+  zone: timeZone === 'UTC' ? 'UTC' : zoneAbbreviation(timeZone, ms),
+});
+const clock = (ms: number, timeZone: string) => {
+  const { hm, zone } = clockParts(ms, timeZone);
+  return `${hm} ${zone}`;
 };
 
 function ago(ms: number, nowMs: number): string {
@@ -192,8 +209,9 @@ function cloudWord(scene: ViewerScene): string | null {
 }
 
 /** Paints from the loaded copy: an archive image URL carries the point, and DebugBear reports the largest painted image's URL. */
-function sceneImage(scene: ViewerScene, className: string, paint: LoadedArchiveImage): DomChild {
-  return h('img', { className, src: paint.objectUrl, alt: t('orbitalWatch.viewer.imageAlt', { name: scene.name, time: scene.dateLabel }), decoding: 'async', referrerpolicy: 'no-referrer', draggable: 'false' });
+function sceneImage(scene: ViewerScene, className: string, paint: LoadedArchiveImage, timeZone: string): DomChild {
+  const time = scene.calendarDay ? scene.dateLabel : `${chipDate(scene.timeMs, timeZone)} ${clock(scene.timeMs, timeZone)}`;
+  return h('img', { className, src: paint.objectUrl, alt: t('orbitalWatch.viewer.imageAlt', { name: scene.name, time }), decoding: 'async', referrerpolicy: 'no-referrer', draggable: 'false' });
 }
 
 function metaCell(label: string, value: string, unit: string | null = null): HTMLElement {
@@ -249,6 +267,10 @@ export class OrbitalImageViewer {
 
   private get place(): string {
     return this.subject.place ?? formatPoint(this.subject.point);
+  }
+
+  private get timeZone(): string {
+    return this.subject.timeZone ?? getOrbitalDisplayZone().timeZone;
   }
 
   open(): void {
@@ -395,6 +417,7 @@ export class OrbitalImageViewer {
 
   private renderImageStage(): HTMLElement {
     const scene = this.subject.selected;
+    const tz = sceneTimeZone(scene, this.timeZone);
     const second = [
       scene.resolutionM !== null ? `${Math.round(scene.resolutionM)} M` : null,
       ago(scene.timeMs, this.subject.nowMs),
@@ -403,7 +426,7 @@ export class OrbitalImageViewer {
     return h('figure', { className: 'oiv-column oiv-figure' },
       this.imageStage(scene),
       h('figcaption', { className: 'oiv-caption' },
-        h('span', null, `${scene.name} · ${shortDate(scene.timeMs)} · ${clock(scene.timeMs)}`),
+        h('span', null, `${scene.name} · ${shortDate(scene.timeMs, tz)} · ${clock(scene.timeMs, tz)}`),
         h('span', null, second)),
       scene.grid === 'north-up' ? null : h('p', { className: 'oiv-note' }, t('orbitalWatch.viewer.unreferenced')),
       h('p', { className: 'oiv-credit' }, scene.credit));
@@ -414,7 +437,7 @@ export class OrbitalImageViewer {
     if (!url) return h('div', { className: 'oiv-stage oiv-stage-empty' }, h('span', { className: 'oiv-label' }, t('orbitalWatch.tile.noPreview')));
     this.ensureLoaded([url]);
     const paint = this.painted.get(url);
-    if (paint) return h('div', { className: 'oiv-stage' }, sceneImage(scene, 'oiv-image', paint), ...this.overlays(scene));
+    if (paint) return h('div', { className: 'oiv-stage' }, sceneImage(scene, 'oiv-image', paint, sceneTimeZone(scene, this.timeZone)), ...this.overlays(scene));
     if (this.failedUrls.has(url)) {
       const processing = isSceneStillProcessing(this.failedUrls.get(url), { profileId: scene.collection, acquiredMs: scene.timeMs }, Date.now());
       return h('div', { className: 'oiv-stage oiv-stage-empty', role: processing ? 'status' : 'alert', dataset: processing ? { state: 'processing' } : undefined },
@@ -449,13 +472,15 @@ export class OrbitalImageViewer {
       return h('div', { className: 'oiv-column oiv-compare' },
         h('div', { className: 'oiv-stage oiv-skeleton', role: 'status' }, h('span', { className: 'oiv-label' }, t('orbitalWatch.viewer.loading', { loaded, total: pair.length }))));
     }
+    const beforeTz = sceneTimeZone(before, this.timeZone);
+    const afterTz = sceneTimeZone(after, this.timeZone);
     return h('div', { className: 'oiv-column oiv-compare' },
       h('div', { className: 'oiv-stage oiv-slider', style: `--oiv-divider: ${this.dividerPct}%` },
-        sceneImage(before, 'oiv-image oiv-before', this.painted.get(pair[0]!)!),
-        sceneImage(after, 'oiv-image oiv-after', this.painted.get(pair[1]!)!),
+        sceneImage(before, 'oiv-image oiv-before', this.painted.get(pair[0]!)!, beforeTz),
+        sceneImage(after, 'oiv-image oiv-after', this.painted.get(pair[1]!)!, afterTz),
         reticle(),
-        h('span', { className: 'oiv-chip oiv-chip-before' }, chipDate(before.timeMs)),
-        h('span', { className: 'oiv-chip oiv-chip-after' }, chipDate(after.timeMs))),
+        h('span', { className: 'oiv-chip oiv-chip-before' }, chipDate(before.timeMs, beforeTz)),
+        h('span', { className: 'oiv-chip oiv-chip-after' }, chipDate(after.timeMs, afterTz))),
       this.subject.eventMs === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.eventMark),
       h('input', { type: 'range', min: '0', max: '100', value: String(this.dividerPct), className: 'oiv-divider', 'aria-label': t('orbitalWatch.viewer.divider'), dataset: { action: 'divider' } }),
       h('p', { className: 'oiv-credit' }, before.credit === after.credit ? after.credit : `${before.credit} · ${after.credit}`));
@@ -497,9 +522,11 @@ export class OrbitalImageViewer {
   }
 
   private renderMeta(scene: ViewerScene): HTMLElement {
+    const tz = sceneTimeZone(scene, this.timeZone);
+    const { hm, zone } = clockParts(scene.timeMs, tz);
     return h('dl', { className: 'oiv-meta' },
-      metaCell(t('orbitalWatch.viewer.metaAcquired'), clock(scene.timeMs)),
-      metaCell(t('orbitalWatch.viewer.metaDate'), shortDate(scene.timeMs)),
+      metaCell(t('orbitalWatch.viewer.metaAcquired'), `${hm} `, zone),
+      metaCell(t('orbitalWatch.viewer.metaDate'), shortDate(scene.timeMs, tz)),
       scene.resolutionM !== null ? metaCell(t('orbitalWatch.viewer.metaPixel'), String(Math.round(scene.resolutionM)), 'M') : null,
       scene.cloudApplies ? metaCell(t('orbitalWatch.viewer.metaSpot'), scene.conditionText ?? '—') : null,
       scene.cloudApplies && scene.cloudCoverPct !== null ? metaCell(t('orbitalWatch.viewer.metaScene'), String(Math.round(scene.cloudCoverPct)), '%') : null,
@@ -507,7 +534,7 @@ export class OrbitalImageViewer {
   }
 
   private get eventMark(): string {
-    return t('orbitalWatch.viewer.eventMark', { date: chipDate(this.subject.eventMs!) });
+    return t('orbitalWatch.viewer.eventMark', { date: chipDate(this.subject.eventMs!, this.timeZone) });
   }
 
   private renderDates(): DomChild[] {
@@ -520,7 +547,7 @@ export class OrbitalImageViewer {
       className: 'oiv-date',
       'aria-pressed': String(scene.key === pickedKey),
       dataset: { action: 'compare-date', key: scene.key },
-    }, h('span', null, chipDate(scene.timeMs)), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
+    }, h('span', null, chipDate(scene.timeMs, sceneTimeZone(scene, this.timeZone))), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
     if (eventMs !== undefined && others.length > 0) {
       // Dates run newest first; the event mark sits where the list crosses the event time.
       const at = others.findIndex((scene) => scene.timeMs < eventMs);
