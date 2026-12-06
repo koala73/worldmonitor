@@ -86,7 +86,16 @@ describe('linkCitationMarkers', () => {
     for (const tag of ['a', 'img', 'iframe', 'form', 'svg', 'use', 'base', 'link', 'script', 'style']) {
       expect(tags.has(tag), tag).toBe(false);
     }
-    expect(ANALYST_PURIFY_CONFIG.ALLOWED_ATTR).toEqual(['class']);
+    // `start` is a list number: it loads nothing and browsers ignore a non-numeric value.
+    expect(ANALYST_PURIFY_CONFIG.ALLOWED_ATTR).toEqual(['class', 'start']);
+  });
+
+  it('continues a numbered list that a paragraph interrupts (#11992)', () => {
+    const el = document.createElement('div');
+    setTrustedHtml(el, renderAnalystMarkdown('1. First\n2. Second\n\nA note between items.\n\n3. Third\n4. Fourth'));
+    const lists = [...el.querySelectorAll('ol')];
+    expect(lists.map((ol) => ol.start)).toEqual([1, 3]);
+    expect(lists[1]?.textContent).toContain('Third');
   });
 
   it('leaves markers inside code alone', () => {

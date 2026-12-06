@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import DOMPurify from 'dompurify';
+import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 
 import { DEDUCTION_PURIFY_CONFIG } from '../../src/components/DeductionPanel';
@@ -33,8 +34,18 @@ describe('DEDUCTION_PURIFY_CONFIG', () => {
     }
   });
 
-  it('allows only the class attribute, no data- and no aria- attributes', () => {
-    expect(DEDUCTION_PURIFY_CONFIG.ALLOWED_ATTR).toEqual(['class']);
+  it('continues a numbered list that a paragraph interrupts (#11992)', async () => {
+    const el = document.createElement('div');
+    el.innerHTML = DOMPurify.sanitize(
+      await marked.parse('1. First\n2. Second\n\nA note between items.\n\n3. Third\n4. Fourth'),
+      DEDUCTION_PURIFY_CONFIG,
+    );
+    expect([...el.querySelectorAll('ol')].map((ol) => ol.start)).toEqual([1, 3]);
+  });
+
+  it('allows only class and the list start number, no data- and no aria- attributes', () => {
+    // `start` is a list number: it loads nothing and browsers ignore a non-numeric value.
+    expect(DEDUCTION_PURIFY_CONFIG.ALLOWED_ATTR).toEqual(['class', 'start']);
     expect(DEDUCTION_PURIFY_CONFIG.ALLOW_DATA_ATTR).toBe(false);
     expect(DEDUCTION_PURIFY_CONFIG.ALLOW_ARIA_ATTR).toBe(false);
   });
