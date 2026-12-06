@@ -6124,6 +6124,8 @@
         "openPortal": "開啟計費門戶",
         "failedTitle": "未能確認切換",
         "failedBody": "我們無法確認此次切換。重試前請先在計費門戶中檢視您的套餐，或傳送郵件至 support@worldmonitor.app。",
+        "paymentFailedTitle": "銀行卡被拒絕",
+        "paymentFailedBody": "您的銀行卡被拒絕，因此您的套餐沒有變化。請在計費門戶中更新支付方式後再重試。",
         "accountChangedTitle": "帳戶已更改",
         "accountChangedBody": "您在獲取此報價後切換了帳戶。請在要切換到 Pro 年度版的帳戶中重新開始切換。",
         "unavailable": "我們目前無法計算此次切換的價格。請幾分鐘後重試，或傳送郵件至 support@worldmonitor.app。"

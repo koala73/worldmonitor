@@ -16,6 +16,9 @@ import {
   fetchWithProFailover,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../../../shared/plan-change-refusals';
+
+const PLAN_CHANGE_REFUSAL_KIND_SET: ReadonlySet<string> = new Set<string>(PLAN_CHANGE_REFUSAL_KINDS);
 
 export const IN_PLACE_UPGRADE_SOURCE_PLANS: ReadonlySet<string> = new Set(['pro_monthly', 'pro_monthly_mcp', 'pro_annual']);
 
@@ -71,6 +74,9 @@ const UPGRADE_CANCEL_SCHEDULED_BODY =
   'Your Pro subscription is set to cancel at the end of this period. Resume it in the billing portal first, then upgrade to Pro Business.';
 const UPGRADE_FAILED_BODY =
   'We could not confirm the upgrade. Check your plan in the billing portal before you try again, or email support@worldmonitor.app.';
+const PLAN_CHANGE_PAYMENT_FAILED_TITLE = 'Card declined';
+const PLAN_CHANGE_PAYMENT_FAILED_BODY =
+  'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.';
 const UPGRADE_ACCOUNT_CHANGED_BODY =
   'You switched accounts after this quote. Start the upgrade again from the account you want to upgrade.';
 
@@ -281,6 +287,16 @@ function showDialog(options: {
   confirmBtn?.focus();
 }
 
+function showPaymentFailedDialog(openPortal: () => void): void {
+  showDialog({
+    title: PLAN_CHANGE_PAYMENT_FAILED_TITLE,
+    body: PLAN_CHANGE_PAYMENT_FAILED_BODY,
+    confirmLabel: 'Open billing portal',
+    dismissLabel: 'Close',
+    onConfirm: openPortal,
+  });
+}
+
 /**
  * Previews the prorated charge, confirms, and applies the upgrade. Runs
  * `fallback` (the guided cancel-then-rebuy dialog) when no preview comes back.
@@ -312,7 +328,7 @@ export async function runProBusinessUpgradeFlow(options: {
       });
       return;
     }
-    if (preview.error !== 'UPGRADE_IN_PROGRESS') {
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(preview.error)) {
       Sentry.captureMessage('Pro Business upgrade preview unavailable', {
         level: 'warning',
         tags: { surface: 'pro-marketing', code: preview.error },
@@ -374,10 +390,16 @@ export async function runProBusinessUpgradeFlow(options: {
           });
           return;
         }
-        Sentry.captureMessage('Pro Business upgrade failed', {
-          level: 'warning',
-          tags: { surface: 'pro-marketing', code: applied.error },
-        });
+        if (applied.error === 'PLAN_CHANGE_PAYMENT_FAILED') {
+          showPaymentFailedDialog(options.openPortal);
+          return;
+        }
+        if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+          Sentry.captureMessage('Pro Business upgrade failed', {
+            level: 'warning',
+            tags: { surface: 'pro-marketing', code: applied.error },
+          });
+        }
         showDialog({
           title: 'Upgrade not confirmed',
           body: UPGRADE_FAILED_BODY,
@@ -453,7 +475,7 @@ export async function runProAnnualSwitchFlow(options: {
       });
       return null;
     }
-    if (result.error !== 'UPGRADE_IN_PROGRESS') {
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
       Sentry.captureMessage('Pro Yearly switch preview unavailable', {
         level: 'warning',
         tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
@@ -521,10 +543,16 @@ export async function runProAnnualSwitchFlow(options: {
             if (fresh) showQuote(fresh, lostOffer ? SWITCH_QUOTE_CHANGED_NOTICE : SWITCH_CHARGE_CHANGED_NOTICE);
             return;
           }
-          Sentry.captureMessage('Pro Yearly switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (applied.error === 'PLAN_CHANGE_PAYMENT_FAILED') {
+            showPaymentFailedDialog(options.openPortal);
+            return;
+          }
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('Pro Yearly switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY);
         })();
       },
@@ -669,10 +697,12 @@ export async function runApiStarterSwitchFlow(options: {
       return 'shown';
     }
     if (API_SWITCH_HOLDER_ERRORS.has(result.error)) {
-      Sentry.captureMessage('API Starter switch preview unavailable', {
-        level: 'warning',
-        tags: { surface: 'pro-marketing', code: result.error },
-      });
+      if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
+        Sentry.captureMessage('API Starter switch preview unavailable', {
+          level: 'warning',
+          tags: { surface: 'pro-marketing', code: result.error },
+        });
+      }
       closeOnly(API_SWITCH_TITLE, API_SWITCH_UNAVAILABLE_BODY);
       return 'shown';
     }
@@ -727,10 +757,16 @@ export async function runApiStarterSwitchFlow(options: {
             else if (fresh !== 'shown') showQuote(fresh, API_SWITCH_CHARGE_CHANGED_NOTICE);
             return;
           }
-          Sentry.captureMessage('API Starter switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (applied.error === 'PLAN_CHANGE_PAYMENT_FAILED') {
+            showPaymentFailedDialog(options.openPortal);
+            return;
+          }
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('API Starter switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
         })();
       },

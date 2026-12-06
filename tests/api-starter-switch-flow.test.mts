@@ -177,8 +177,32 @@ describe('runApiStarterSwitchFlow', () => {
       assert.equal(await runApiStarterSwitchFlow(h.options), 'shown');
       assert.equal(h.dialogs[0]?.title, 'Switch to API Starter');
       assert.match(h.dialogs[0]!.body, /^We could not price the switch right now\./);
+      if (kind === 'DODO_PLAN_CHANGE_ERROR') {
+        assert.deepEqual(h.reported, ['previewApiStarterSwitch']);
+      } else {
+        assert.deepEqual(h.reported, []);
+      }
     });
   }
+
+  it('tells the user their card was declined and offers the billing portal without reporting to Sentry', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('PLAN_CHANGE_PAYMENT_FAILED');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Card declined');
+    assert.equal(
+      h.dialogs[1]?.body,
+      'Your card was declined, so your plan has not changed. Update your payment method in the billing portal, then try again.',
+    );
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(h.portal(), 1);
+    assert.deepEqual(h.reported, []);
+  });
 
   it('re-quotes once after CHARGE_CHANGED and confirms only the new charge', async () => {
     const h = harness(async (_call, index) => {
@@ -217,6 +241,19 @@ describe('runApiStarterSwitchFlow', () => {
     await settle();
     assert.equal(h.calls.length, 4);
     assert.equal(h.dialogs[2]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, []);
+  });
+
+  it('reports DODO_PLAN_CHANGE_ERROR on confirm to Sentry', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, ['applyApiStarterSwitch']);
   });
 
   it('ends with the failed dialog when the confirm fails or the reply is not an API Starter switch', async () => {

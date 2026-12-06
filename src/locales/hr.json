@@ -6222,6 +6222,8 @@
         "openPortal": "Otvorite portal za naplatu",
         "failedTitle": "Prijelaz nije potvrđen",
         "failedBody": "Nismo mogli potvrditi prijelaz. Prije ponovnog pokušaja provjerite svoj plan u portalu za naplatu ili pošaljite e-poštu na support@worldmonitor.app.",
+        "paymentFailedTitle": "Kartica je odbijena",
+        "paymentFailedBody": "Vaša je kartica odbijena, pa se vaš plan nije promijenio. Ažurirajte način plaćanja u portalu za naplatu, a zatim pokušajte ponovno.",
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
         "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."

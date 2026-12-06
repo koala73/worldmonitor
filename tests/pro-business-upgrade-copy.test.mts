@@ -14,6 +14,8 @@ import {
   UPGRADE_ACCOUNT_CHANGED_BODY,
   UPGRADE_CANCEL_SCHEDULED_BODY,
   UPGRADE_FAILED_BODY,
+  UPGRADE_PAYMENT_FAILED_BODY,
+  UPGRADE_PAYMENT_FAILED_TITLE,
   UPGRADE_SUCCESS_BODY,
   buildUpgradePreviewBody,
   formatMinorAmount,
@@ -131,6 +133,8 @@ describe('cross-app copy parity (dashboard vs /pro)', () => {
     UPGRADE_SUCCESS_BODY,
     UPGRADE_CANCEL_SCHEDULED_BODY,
     UPGRADE_FAILED_BODY,
+    UPGRADE_PAYMENT_FAILED_TITLE,
+    UPGRADE_PAYMENT_FAILED_BODY,
     UPGRADE_ACCOUNT_CHANGED_BODY,
   ];
   for (const sentence of shared) {
@@ -259,6 +263,8 @@ describe('Pro Monthly → Pro Yearly switch copy', () => {
       en.cancelScheduledBody,
       en.failedTitle,
       en.failedBody,
+      en.paymentFailedTitle,
+      en.paymentFailedBody,
       en.accountChangedBody,
       en.quoteChangedNotice,
       en.chargeChangedNotice,

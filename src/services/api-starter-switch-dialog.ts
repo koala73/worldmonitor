@@ -14,6 +14,9 @@
 
 import type { ProBusinessUpgradeResponse } from './billing';
 import type { CheckoutConfirmDialogOptions } from './checkout-dialog-factory';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../../shared/plan-change-refusals';
+
+const PLAN_CHANGE_REFUSAL_KIND_SET: ReadonlySet<string> = new Set<string>(PLAN_CHANGE_REFUSAL_KINDS);
 import {
   API_STARTER_SWITCH_TARGET_PLANS,
   API_SWITCH_ACCOUNT_CHANGED_BODY,
@@ -24,6 +27,8 @@ import {
   API_SWITCH_DISMISS_LABEL,
   API_SWITCH_FAILED_BODY,
   API_SWITCH_FAILED_TITLE,
+  API_SWITCH_PAYMENT_FAILED_BODY,
+  API_SWITCH_PAYMENT_FAILED_TITLE,
   API_SWITCH_SUCCESS_BODY,
   API_SWITCH_SUCCESS_TITLE,
   API_SWITCH_TITLE,
@@ -126,7 +131,9 @@ export async function runApiStarterSwitchFlow(options: ApiStarterSwitchFlowOptio
         return 'shown';
       }
       if (kind && HOLDER_ERRORS.has(kind)) {
-        options.reportError('previewApiStarterSwitch', err);
+        if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+          options.reportError('previewApiStarterSwitch', err);
+        }
         showResult(API_SWITCH_TITLE, API_SWITCH_UNAVAILABLE_BODY);
         return 'shown';
       }
@@ -163,14 +170,21 @@ export async function runApiStarterSwitchFlow(options: ApiStarterSwitchFlowOptio
             }
             showResult(API_SWITCH_SUCCESS_TITLE, API_SWITCH_SUCCESS_BODY, options.afterSuccess, 'Done');
           } catch (err) {
+            const kind = options.errorKind(err);
             // The charge grew past the one accepted; the server sent nothing.
-            if (!requoted && options.errorKind(err) === 'CHARGE_CHANGED') {
+            if (!requoted && kind === 'CHARGE_CHANGED') {
               const fresh = await fetchQuote();
               if (fresh === null) showResult(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
               else if (fresh !== 'shown') showQuote(fresh, API_SWITCH_CHARGE_CHANGED_NOTICE);
               return;
             }
-            options.reportError('applyApiStarterSwitch', err);
+            if (kind === 'PLAN_CHANGE_PAYMENT_FAILED') {
+              showResult(API_SWITCH_PAYMENT_FAILED_TITLE, API_SWITCH_PAYMENT_FAILED_BODY, options.openPortal, 'Open billing portal');
+              return;
+            }
+            if (!kind || !PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+              options.reportError('applyApiStarterSwitch', err);
+            }
             showResult(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
           }
         })();

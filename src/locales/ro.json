@@ -6212,6 +6212,8 @@
         "openPortal": "Deschide portalul de facturare",
         "failedTitle": "Schimbare neconfirmată",
         "failedBody": "Nu am putut confirma schimbarea. Verificați planul dvs. în portalul de facturare înainte de a încerca din nou sau trimiteți un email la support@worldmonitor.app.",
+        "paymentFailedTitle": "Card respins",
+        "paymentFailedBody": "Cardul dvs. a fost respins, astfel că planul dvs. nu s-a schimbat. Actualizați metoda de plată în portalul de facturare, apoi încercați din nou.",
         "accountChangedTitle": "Cont schimbat",
         "accountChangedBody": "Ați schimbat contul după această estimare. Porniți din nou schimbarea din contul pe care doriți să-l treceți la Pro Yearly.",
         "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app."
