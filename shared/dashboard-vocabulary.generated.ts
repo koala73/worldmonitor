@@ -27,7 +27,7 @@ export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> 
   "climate": ["Climate Anomalies","Climate & Weather Impact"],
   "climate-news": ["Climate News"],
   "cloud": ["Cloud & Infrastructure"],
-  "commodities": ["Metals & Materials","Live Metals & Materials","Energy Commodities (WTI, Brent, NatGas)"],
+  "commodities": ["Metals & Materials","Live Metals & Materials"],
   "commodities-news": ["Commodities News"],
   "commodity-news": ["Commodity News"],
   "commodity-regulation": ["Regulation & Policy"],

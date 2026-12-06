@@ -10,6 +10,7 @@ import {
   countFreePanelCapUsage,
   enforceFreePanelLimit,
   getEffectivePanelConfig,
+  getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
   restoreFreeMapPanelAccess,
   resolvePanelDisplayName,
@@ -39,6 +40,14 @@ describe('variant panel config resolution', () => {
     const translate = (key: string): string => key.split('.').reduce((node, part) => node?.[part], en) ?? key;
     const configured = getEffectivePanelConfig('energy-complex', 'energy').name;
     assert.equal(configured, resolvePanelDisplayName('energy-complex', 'energy', translate, configured));
+  });
+
+  it('names the energy commodities panel the way its header renders, with WTI, Brent and NatGas in the energy complex', () => {
+    const en = JSON.parse(src('src/locales/en.json')) as { panels: Record<string, string> };
+    const energy = getInitialPanelSettingsForVariant('energy');
+
+    assert.equal(energy.commodities?.name, en.panels.commodities);
+    assert.equal(energy['energy-complex']?.enabled, true);
   });
 
   it('preserves commodity and energy labels for shared supply-chain panels', () => {
