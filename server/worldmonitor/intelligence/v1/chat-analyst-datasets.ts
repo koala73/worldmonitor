@@ -335,9 +335,12 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
   for (const t of theaters) {
     const id = clean(t.theater, 40);
     const flights = num(t.activeFlights) ?? 0;
-    // The type mix comes from a second payload on its own clock: with no
-    // flight counted, a leftover "1 transport" contradicts the line it sits on.
-    const types = flights > 0 ? breakdown.get(id) : undefined;
+    // The type mix comes from a second payload on its own clock. It describes
+    // this line's flights only when it counted the same number: a leftover
+    // "1 transport" beside "0 flights", or three typed aircraft beside two
+    // flights, contradicts the line it sits on.
+    const mix = flights > 0 ? breakdown.get(id) : undefined;
+    const types = mix && num(mix.totalFlights) === flights ? mix : undefined;
     const typed = types
       ? AIRCRAFT_TYPES.flatMap(([key, label]) => ((num(types[key]) ?? 0) > 0 ? [`${num(types[key])} ${label}`] : []))
       : [];
@@ -592,11 +595,15 @@ export function buildSanctions(changes: unknown, pressure: unknown, input: Datas
 
 // ── Displacement ─────────────────────────────────────────────────────────────
 
+const ISO3_CODES = new Set(Object.values(ISO2_TO_ISO3));
+
 function displacementLine(c: Row): string {
   const part = (label: string, v: unknown) => ((num(v) ?? 0) > 0 ? [`${int(num(v)!)} ${label}`] : []);
-  const from = [...part('internally displaced', c.idps), ...part('refugees abroad', c.refugees), ...part('asylum seekers abroad', c.asylumSeekers)];
+  // The published total counts stateless people too: the label and the parts say so.
+  const stateless = part('stateless', c.stateless);
+  const from = [...part('internally displaced', c.idps), ...part('refugees abroad', c.refugees), ...part('asylum seekers abroad', c.asylumSeekers), ...stateless];
   const hosted = num(c.hostTotal) ?? 0;
-  return `- ${clean(c.name, 50)}: ${int(num(c.totalDisplaced) ?? 0)} displaced from the country${from.length ? ` (${from.join(', ')})` : ''}`
+  return `- ${clean(c.name, 50)}: ${int(num(c.totalDisplaced) ?? 0)} displaced${stateless.length ? ' or stateless' : ''} from the country${from.length ? ` (${from.join(', ')})` : ''}`
     + `${hosted > 0 ? `; it hosts ${int(hosted)} refugees and asylum seekers from elsewhere` : ''}`;
 }
 
@@ -607,9 +614,11 @@ export function buildDisplacement(data: unknown, input: DatasetBuildInput): stri
   const year = num(summary.year);
   const totals = isRow(summary.globalTotals) ? summary.globalTotals : {};
 
+  const stateless = num(totals.stateless) ?? 0;
   const lines = [
-    `UN refugee-agency figures${year ? ` for ${year}` : ''}, the latest published. Worldwide: ${int(num(totals.total) ?? 0)} displaced `
-    + `(${int(num(totals.idps) ?? 0)} internally displaced, ${int(num(totals.refugees) ?? 0)} refugees, ${int(num(totals.asylumSeekers) ?? 0)} asylum seekers).`,
+    `UN refugee-agency figures${year ? ` for ${year}` : ''}, the latest published. Worldwide: ${int(num(totals.total) ?? 0)} displaced${stateless > 0 ? ' or stateless' : ''} `
+    + `(${int(num(totals.idps) ?? 0)} internally displaced, ${int(num(totals.refugees) ?? 0)} refugees, ${int(num(totals.asylumSeekers) ?? 0)} asylum seekers`
+    + `${stateless > 0 ? `, ${int(stateless)} stateless` : ''}).`,
   ];
   const asked = input.scope?.countries ?? [];
   if (asked.length) {
@@ -628,7 +637,8 @@ export function buildDisplacement(data: unknown, input: DatasetBuildInput): stri
     }
   } else {
     const codes = input.scope ? new Set([...scopeCodes(input.scope)].map((c) => ISO2_TO_ISO3[c])) : null;
-    const top = countries.filter((c) => !codes || codes.has(String(c.code)))
+    // The dataset files stateless people under a "Stateless" origin, which is not a country.
+    const top = countries.filter((c) => (codes ? codes.has(String(c.code)) : ISO3_CODES.has(String(c.code))))
       .sort((a, b) => (num(b.totalDisplaced) ?? 0) - (num(a.totalDisplaced) ?? 0)).slice(0, 6);
     lines.push(`Largest displaced populations by country of origin${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}:`, ...top.map(displacementLine));
   }
@@ -645,22 +655,28 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
   const severity = (a: Row) => enumWord(a.severity, 'FLIGHT_DELAY_SEVERITY_');
   // "unknown" means no source covers the airport: not a disruption.
   const disrupted = all.filter((a) => (DELAY_SEVERITY_RANK[severity(a)] ?? 0) > 0);
-  const listed = (input.scope
-    ? disrupted.filter((a) => textInScope(input.scope!, `${clean(a.country, 40)} ${clean(a.city, 40)}`))
-    : disrupted
-  ).sort((a, b) => DELAY_SEVERITY_RANK[severity(b)]! - DELAY_SEVERITY_RANK[severity(a)]!
+  const inScope = (a: Row) => !input.scope || textInScope(input.scope, `${clean(a.country, 40)} ${clean(a.city, 40)}`);
+  const monitored = all.filter(inScope);
+  const uncovered = monitored.filter((a) => severity(a) === 'unknown');
+  const listed = disrupted.filter(inScope).sort((a, b) => DELAY_SEVERITY_RANK[severity(b)]! - DELAY_SEVERITY_RANK[severity(a)]!
     || (num(b.delayedFlightsPct) ?? 0) - (num(a.delayedFlightsPct) ?? 0)
     || (num(b.avgDelayMinutes) ?? 0) - (num(a.avgDelayMinutes) ?? 0));
   const updatedAt = Math.max(0, ...all.map((a) => num(a.updatedAt) ?? 0)) || input.fetchedAt;
 
   const lines = [
     `Airports monitored: ${all.length}; disrupted now: ${disrupted.length}`
-    + `${disrupted.length ? ` (${countBy(disrupted, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}. Updated ${utcMinute(updatedAt)}.`,
+    + `${disrupted.length ? ` (${countBy(disrupted, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`
+    + `${!input.scope && uncovered.length ? `; delay coverage unavailable for ${uncovered.length}` : ''}. Updated ${utcMinute(updatedAt)}.`,
   ];
   if (input.scope) {
-    lines.push(listed.length
-      ? `Disrupted in ${scopeLabel(input.scope)}: ${listed.length}.`
-      : `No monitored airport in ${scopeLabel(input.scope)} is disrupted.`);
+    const where = scopeLabel(input.scope);
+    const codes = uncovered.map((a) => clean(a.iata, 4)).filter(Boolean).slice(0, 8).join(', ');
+    // An airport no source covers is unknown: "not disrupted" would be a claim nobody measured.
+    if (listed.length) lines.push(`Disrupted in ${where}: ${listed.length}.${uncovered.length ? ` Delay coverage is unavailable for ${uncovered.length} more (${codes}).` : ''}`);
+    else if (monitored.length === 0) lines.push(`No airport in ${where} is monitored.`);
+    else if (uncovered.length === monitored.length) lines.push(`Delay coverage is unavailable for the ${plural(monitored.length, 'monitored airport')} in ${where} (${codes}): ${monitored.length === 1 ? 'its' : 'their'} status is unknown, not normal.`);
+    else if (uncovered.length) lines.push(`No covered airport in ${where} is disrupted. Delay coverage is unavailable for ${uncovered.length} of the ${monitored.length} monitored there (${codes}).`);
+    else lines.push(`No monitored airport in ${where} is disrupted.`);
   } else if (listed.length) {
     lines.push('Worst first:');
   }

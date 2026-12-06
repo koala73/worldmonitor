@@ -305,7 +305,7 @@ describe('analyst dataset blocks from a production snapshot', () => {
   it('military posture: an elevated theater is counted and shows its aircraft mix', () => {
     const text = buildMilitaryPosture(
       { theaters: [{ theater: 'taiwan-theater', postureLevel: 'elevated', activeFlights: 14, trackedVessels: 3, activeOperations: ['strike_capable'], assessedAt: snapshot.capturedAt }] },
-      { theaterActivity: [{ theaterId: 'taiwan-theater', fighters: 9, tankers: 2, awacs: 1, transport: 2 }], surges: [], stats: { totalFlights: 120 } },
+      { theaterActivity: [{ theaterId: 'taiwan-theater', totalFlights: 14, fighters: 9, tankers: 2, awacs: 1, transport: 2 }], surges: [], stats: { totalFlights: 120 } },
       input('x'),
     )!;
     assert.match(text, /1 of 1 theaters are above normal posture/);
@@ -317,6 +317,15 @@ describe('analyst dataset blocks from a production snapshot', () => {
       input('x'),
     )!;
     assert.match(stale, /- Baltic theater: normal; 0 military flights, 1 tracked vessel$/m);
+  });
+
+  it('military posture: the aircraft mix is attached only when both payloads count the same flights', () => {
+    // The two payloads are published on their own clocks: three typed aircraft
+    // from one observation do not describe the two flights of another.
+    const posture = { theaters: [{ theater: 'taiwan-theater', postureLevel: 'normal', activeFlights: 2, trackedVessels: 0, assessedAt: snapshot.capturedAt }] };
+    const mix = (totalFlights: number) => ({ theaterActivity: [{ theaterId: 'taiwan-theater', totalFlights, fighters: totalFlights }], surges: [], stats: {} });
+    assert.match(buildMilitaryPosture(posture, mix(3), input('x'))!, /- Taiwan Strait: normal; 2 military flights, 0 tracked vessels$/m);
+    assert.match(buildMilitaryPosture(posture, mix(2), input('x'))!, /- Taiwan Strait: normal; 2 military flights \(2 fighters\), 0 tracked vessels$/m);
   });
 
   it('chokepoints: the named ones lead with transit counts against baseline and oil flow', () => {
@@ -391,11 +400,38 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(buildDisplacement(snapshot.keys['displacement:summary:v1:2026'], input('how many refugees worldwide'))!, /Largest displaced populations by country of origin:\n- /);
   });
 
+  it('displacement: a total that includes stateless people says so and shows the count', () => {
+    const world = buildDisplacement(snapshot.keys['displacement:summary:v1:2026'], input('how many refugees worldwide'))!;
+    assert.match(world, /Worldwide: 106,757,820 displaced or stateless \(64,937,492 internally displaced, 28,505,014 refugees, 8,577,140 asylum seekers, 4,738,174 stateless\)\./);
+    const data = { summary: { year: 2026, globalTotals: { total: 10, idps: 10 }, topFlows: [], countries: [
+      { code: 'XXA', name: 'Stateless', totalDisplaced: 99, refugees: 9, stateless: 90 },
+      { code: 'MMR', name: 'Myanmar', totalDisplaced: 30, idps: 10, stateless: 20 },
+      { code: 'SDN', name: 'Sudan', totalDisplaced: 10, idps: 10, stateless: 0 },
+    ] } };
+    const ranked = buildDisplacement(data, input('how many refugees worldwide'))!;
+    assert.match(ranked, /Worldwide: 10 displaced \(10 internally displaced, 0 refugees, 0 asylum seekers\)\./);
+    // The "Stateless" origin is not a country: it stays out of the ranking by country.
+    assert.doesNotMatch(ranked, /- Stateless/);
+    assert.match(ranked, /- Myanmar: 30 displaced or stateless from the country \(10 internally displaced, 20 stateless\)/);
+    assert.match(ranked, /- Sudan: 10 displaced from the country \(10 internally displaced\)/);
+  });
+
   it('airport delays: ranks disrupted airports and leaves "unknown" coverage out of the count', () => {
     const text = buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('worst flight delays'))!;
     assert.match(text, /disrupted now: 33 \(3 severe, 6 major, 16 moderate, 8 minor\)/);
     assert.match(text, /Worst first:\n- TLV Ben Gurion Airport \(Israel\): severe, ground delay, 72% of flights delayed, average delay 65 min/);
     assert.match(buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('airport delays in France'))!, /Disrupted in France: \d+\.\n- CDG Paris Charles de Gaulle/);
+  });
+
+  it('airport delays: an airport no source covers is unknown, not undisrupted', () => {
+    const build = (question: string) => buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input(question))!;
+    const libya = build('Any airport delays in Libya?');
+    assert.match(libya, /Delay coverage is unavailable for the 2 monitored airports in Libya \(MJI, BEN\): their status is unknown, not normal\./);
+    assert.doesNotMatch(libya, /No monitored airport in Libya is disrupted/);
+    // A covered airport reporting normal operations keeps the plain negative.
+    assert.match(build('Any airport delays in Peru?'), /No monitored airport in Peru is disrupted\./);
+    assert.match(build('Any airport delays in Japan?'), /No airport in Japan is monitored\./);
+    assert.match(build('worst flight delays'), /disrupted now: 33 \([^)]+\); delay coverage unavailable for 4\. Updated/);
   });
 
   it('US macro series: latest and previous observation of each series', () => {
