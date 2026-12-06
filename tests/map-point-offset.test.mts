@@ -36,6 +36,14 @@ describe('globeCenterForOffset', () => {
     });
   }
 
+  for (const lat of [89.5, -89.5]) {
+    it(`holds the centre inside the camera's latitude limit for a point at ${lat}°`, () => {
+      const centre = globeCenterForOffset(lat, 139.8, altitude, fov, height, { x: -300, y: 0 });
+      assert.equal(Math.abs(centre.lat), 89);
+      assert.ok(Number.isFinite(centre.lon), `lon ${centre.lon}`);
+    });
+  }
+
   it('moves the centre north when the point is drawn below it', () => {
     const centre = globeCenterForOffset(10, 20, altitude, fov, height, { x: 0, y: 100 });
     assert.ok(Math.abs(centre.lat - (10 + (100 * radPerPx) / rad)) < 1e-9);

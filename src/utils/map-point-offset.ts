@@ -57,7 +57,8 @@ export function globeCenterForOffset(
     }
     distance = reached;
   }
-  return centreAt(distance);
+  const centre = centreAt(distance);
+  return { lat: Math.max(-MAX_GLOBE_POV_LAT, Math.min(MAX_GLOBE_POV_LAT, centre.lat)), lon: centre.lon };
 }
 
 /** Whether (lat, lon) faces a camera above (povLat, povLon) at `altitude` globe radii. */
