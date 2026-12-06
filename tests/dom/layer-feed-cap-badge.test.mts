@@ -2,8 +2,9 @@
  * #11883: the Fires feed sends only the strongest 500 of all detections, so the
  * Fires layer row must say the map is a capped subset rather than every fire.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MapComponent } from '@/components/Map';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 
 const FIRES_CAP: LayerFeedCap = { sent: 500, total: 1782, items: 'fire detections', ranking: 'strongest first' };
@@ -44,5 +45,57 @@ describe('renderLayerTruncationBadges feed caps', () => {
     renderLayerTruncationBadges(root, {}, 'pan', {});
 
     expect(badge('fires')).toBeNull();
+  });
+});
+
+type SvgMap = {
+  container: HTMLElement;
+  controlDisclosureCleanups: (() => void)[];
+  canToggleLayer: () => boolean;
+  layerZoomOverrides: Record<string, boolean>;
+  scheduleRender: () => void;
+  state: { layers: Record<string, boolean>; zoom: number };
+  overlayMarkerTruncation: Record<string, unknown>;
+  overlayUndisclosedTruncation: string[];
+  layerFeedCaps: Record<string, LayerFeedCap>;
+  lastTruncationLabelKey: string;
+  createLayerToggles: () => HTMLElement;
+  updateLayerTruncationLabels: () => void;
+};
+
+describe('SVG map feed-cap disclosure', () => {
+  let map: SvgMap;
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    map = Object.create(MapComponent.prototype) as unknown as SvgMap;
+    Object.assign(map, {
+      container: document.createElement('div'),
+      controlDisclosureCleanups: [],
+      canToggleLayer: () => true,
+      layerZoomOverrides: {},
+      scheduleRender: vi.fn(),
+      state: { layers: { fires: true }, zoom: 4 },
+      overlayMarkerTruncation: {},
+      overlayUndisclosedTruncation: [],
+      layerFeedCaps: { fires: FIRES_CAP },
+      lastTruncationLabelKey: '',
+    });
+    map.container.appendChild(map.createLayerToggles());
+    document.body.append(map.container);
+  });
+
+  afterEach(() => {
+    map.controlDisclosureCleanups.forEach((cleanup) => cleanup());
+    map.container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the capped Fires count on the full dashboard picker', () => {
+    map.updateLayerTruncationLabels();
+
+    const firesBadge = map.container.querySelector<HTMLElement>('.layer-toggle-row[data-layer="fires"] .layer-truncation-count');
+    expect(firesBadge?.textContent).toBe('500/1782');
+    expect(map.overlayUndisclosedTruncation).toEqual([]);
   });
 });
