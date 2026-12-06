@@ -199,10 +199,10 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
   
     declareRecords,
     schemaVersion: 1,
-    // Matches api/health.js SEED_META.nationalDebt (48h = 2× daily interval).
+    // Matches api/health.js SEED_META.nationalDebt (72h for a daily interval).
     // runSeed only validates the field is present; health.js is the actual
     // alarm source, but keeping these in sync prevents future drift.
-    maxStaleMin: 2880,
+    maxStaleMin: 4320,
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + _cause);
