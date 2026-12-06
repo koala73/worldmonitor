@@ -1718,46 +1718,35 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     expect(day4.immediateAlertsSent).toBe(0);
 
     // Abandoned recovery: if credentials were missing until retries abandoned the row,
-    // same-day re-runs still respect retry_window_expired, but a later day's dispatch
-    // (> READOUT_RETRY_MAX_AGE_MS later) reclaims the unsent row and delivers once.
+    // a dispatch within READOUT_RETRY_MAX_AGE_MS still returns retry_window_expired,
+    // while a later day's dispatch (> READOUT_RETRY_MAX_AGE_MS later) reclaims and delivers once.
     activeEventKey = "lost_critical_2026-12-05";
     await t.run(async (ctx) => {
       await ctx.db.insert("readoutRuns", {
         experimentId: "__alert__/event-scoped-daily",
         period: "lost_critical_2026-12-05",
         kind: "alert",
-        evaluatedAt: Date.parse("2026-12-08T02:00:00Z"),
-        claimedAt: Date.parse("2026-12-08T02:00:00Z"),
+        evaluatedAt: Date.parse("2026-12-09T02:00:00Z"),
+        claimedAt: Date.parse("2026-12-09T02:00:00Z"),
         status: "abandoned",
         retryCount: 4,
       });
     });
+    // Use fresh digest date 2026-12-09 so dispatch evaluates specs and reaches claimSendPayload
     const sameDay = await runDailyReadoutDispatch(
-      makeTestCtx(t),
-      { date: "2026-12-08" },
-      {
-        now: Date.parse("2026-12-08T14:00:00Z"),
-        specs: [dailyWindowSpec],
-        env: { RESEND_API_KEY: "re_test" },
-        sendEmail,
-      },
-    );
-    expect(sameDay.immediateAlertsSent).toBe(0);
-
-    const nextDay = await runDailyReadoutDispatch(
       makeTestCtx(t),
       { date: "2026-12-09" },
       {
-        now: Date.parse("2026-12-09T02:00:00Z"),
+        now: Date.parse("2026-12-09T14:00:00Z"),
         specs: [dailyWindowSpec],
         env: { RESEND_API_KEY: "re_test" },
         sendEmail,
       },
     );
-    expect(nextDay.immediateAlertsSent).toBe(1);
-    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-05");
+    expect(sameDay.sent).toBe(true);
+    expect(sameDay.immediateAlertsSent).toBe(0);
 
-    const afterRecovery = await runDailyReadoutDispatch(
+    const nextDay = await runDailyReadoutDispatch(
       makeTestCtx(t),
       { date: "2026-12-10" },
       {
@@ -1767,6 +1756,21 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
         sendEmail,
       },
     );
+    expect(nextDay.sent).toBe(true);
+    expect(nextDay.immediateAlertsSent).toBe(1);
+    expect(sentKeys).toContain("alert/event-scoped-daily/lost_critical_2026-12-05");
+
+    const afterRecovery = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-11" },
+      {
+        now: Date.parse("2026-12-11T02:00:00Z"),
+        specs: [dailyWindowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail,
+      },
+    );
+    expect(afterRecovery.sent).toBe(true);
     expect(afterRecovery.immediateAlertsSent).toBe(0);
   });
 });
