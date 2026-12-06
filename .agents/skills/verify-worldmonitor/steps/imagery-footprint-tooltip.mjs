@@ -24,7 +24,7 @@ export default async function ({ page, base, shot, log }) {
     };
   });
   await seedProfile(page, { localStorage: { 'worldmonitor-map-mode': '"flat"' } });
-  await page.goto(`${base}/dashboard?lat=${LAT}&lon=${LON}&zoom=6&layers=satellites`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/dashboard?lat=${LAT}&lon=${LON}&zoom=6&layers=satellites&timeRange=all`, { waitUntil: 'domcontentloaded' });
   await waitForBoot(page, { data: true });
   const renderer = await waitForMap(page);
   log('renderer', renderer);
