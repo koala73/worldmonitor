@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync as originalReadFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
@@ -143,32 +143,40 @@ function probePlaywrightWebMcpEnvironment(overrides = {}) {
   for (const key of WEBMCP_PLAYWRIGHT_ENV_KEYS) delete env[key];
   Object.assign(env, overrides);
 
-  const probe = spawnSync(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(
+      process.execPath,
       [
-        "const { default: config } = await import('./playwright.config.ts');",
-        "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
-        'console.log(JSON.stringify({',
-        '  baseURL: config.use?.baseURL ?? null,',
-        '  hasWebServer: Boolean(config.webServer),',
-        '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
-        '  testMatch: config.testMatch ?? null,',
-        '}));',
-      ].join('\n'),
-    ],
-    {
-      cwd: resolve(__dirname, '..'),
-      encoding: 'utf8',
-      env,
-    },
-  );
-  assert.ifError(probe.error);
-  return probe;
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        [
+          "const { default: config } = await import('./playwright.config.ts');",
+          "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
+          'console.log(JSON.stringify({',
+          '  baseURL: config.use?.baseURL ?? null,',
+          '  hasWebServer: Boolean(config.webServer),',
+          '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
+          '  testMatch: config.testMatch ?? null,',
+          '}));',
+        ].join('\n'),
+      ],
+      {
+        cwd: resolve(__dirname, '..'),
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolvePromise({ status: status ?? 1, stdout, stderr });
+    });
+  });
 }
 
 const HTML_ENTRY_BROWSER_CACHE = 'public, max-age=0, must-revalidate';
@@ -2634,7 +2642,7 @@ describe('security header guardrails', () => {
     );
   });
 
-  it('keeps local suites local unless the complete production-smoke environment is present', () => {
+  it('keeps local suites local unless the complete production-smoke environment is present', async () => {
     const deployedSha = 'a'.repeat(40);
     const matrix = [
       {
@@ -2687,8 +2695,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.equal(
         probe.status,
         0,
@@ -2706,7 +2717,7 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('rejects every incomplete or inconsistent WebMCP evidence environment', () => {
+  it('rejects every incomplete or inconsistent WebMCP evidence environment', async () => {
     const deployedSha = 'b'.repeat(40);
     const matrix = [
       {
@@ -2800,8 +2811,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.notEqual(probe.status, 0, `${entry.name} must fail closed`);
       assert.match(`${probe.stdout}\n${probe.stderr}`, entry.error, entry.name);
     }

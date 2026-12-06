@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -34,7 +34,27 @@ const GATE_STAMP = `[gate-contract:${
   createHash('sha256').update(`${REQUIRED_LITERAL}\n${GATE_RULES}`).digest('hex').slice(0, 12)}]`;
 const stamped = (description) => `${description} ${GATE_STAMP}`;
 
-function runPhases(options, tempDir) {
+function spawnAsync(cmd, args, { cwd, env, timeout = 30_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, timeout);
+    killTimer.unref();
+    child.on('error', (err) => {
+      clearTimeout(killTimer);
+      reject(err);
+    });
+    child.on('close', (status) => {
+      clearTimeout(killTimer);
+      resolve({ status: status ?? 1, stdout, stderr });
+    });
+  });
+}
+
+async function runPhases(options, tempDir) {
   const outputPath = join(tempDir, 'outputs');
   const resultsDir = join(tempDir, 'invalidations');
   rmSync(resultsDir, { recursive: true, force: true });
@@ -42,9 +62,9 @@ function runPhases(options, tempDir) {
   let status = 0;
   let stdout = '';
   let stderr = '';
-  const execute = (phase, env = {}) => {
+  const execute = async (phase, env = {}) => {
     writeFileSync(outputPath, '');
-    const result = spawnSync('bash', ['-e', gateScriptPath, phase], {
+    const result = await spawnAsync('bash', ['-e', gateScriptPath, phase], {
       ...options,
       env: { ...options.env, GITHUB_OUTPUT: outputPath, ...env },
     });
@@ -55,14 +75,14 @@ function runPhases(options, tempDir) {
       .filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
     return { result, outputs };
   };
-  const discovered = execute('discover');
+  const discovered = await execute('discover');
   if (discovered.result.status !== 0) return { status, stdout, stderr };
   for (const { sha } of JSON.parse(discovered.outputs.matrix).include) {
     const directory = join(resultsDir, `deploy-gate-invalidate-1-${sha}`);
     mkdirSync(directory);
-    execute('invalidate', { SHA: sha, RESULT_PATH: join(directory, 'result.json') });
+    await execute('invalidate', { SHA: sha, RESULT_PATH: join(directory, 'result.json') });
   }
-  const recovered = execute('recover', {
+  const recovered = await execute('recover', {
     DISCOVERY: discovered.outputs.discovery,
     RESULTS_DIR: resultsDir,
     RUN_ATTEMPT: '1',
@@ -70,7 +90,7 @@ function runPhases(options, tempDir) {
   if (recovered.result.status !== 0) return { status, stdout, stderr };
   if (recovered.outputs.invalidation_failed !== 'false' || recovered.outputs.protocol_failed !== 'false') status = 1;
   for (const { sha, check_attempts: attempts } of JSON.parse(recovered.outputs.matrix).include) {
-    execute('evaluate', { SHA: sha, CHECK_ATTEMPTS: String(attempts) });
+    await execute('evaluate', { SHA: sha, CHECK_ATTEMPTS: String(attempts) });
   }
   return { status, stdout, stderr };
 }
@@ -159,7 +179,7 @@ describe('deploy gate phase results', () => {
  * older completed suite so the harness also proves that a newer pending rerun
  * cannot be masked by its predecessor.
  */
-function runGate(conclusions, {
+async function runGate(conclusions, {
   now = '2026-08-12T12:30:00Z',
   failedRunCreatedAt = '2026-08-12T12:15:00Z',
   failedRunSha = SHA,
@@ -657,7 +677,7 @@ function runGate(conclusions, {
     let result;
     const exitCodes = [];
     for (let repetition = 0; repetition < repetitions; repetition++) {
-      result = runPhases({
+      result = await runPhases({
         cwd: repoRoot,
         encoding: 'utf8',
         timeout: 30_000,
@@ -748,18 +768,18 @@ function runGate(conclusions, {
 
 const conclusionsFor = (value) => Object.fromEntries(REQUIRED.map((name) => [name, value]));
 
-describe('deploy gate commit-status description', () => {
-  it('publishes one status across repeated unchanged evaluations', () => {
+describe('deploy gate commit-status description', { concurrency: 6 }, () => {
+  it('publishes one status across repeated unchanged evaluations', async () => {
     for (const conclusion of ['success', 'pending', 'failure']) {
-      const result = runGate(conclusionsFor(conclusion), { repetitions: 2 });
+      const result = await runGate(conclusionsFor(conclusion), { repetitions: 2 });
       assert.deepEqual(result.exitCodes, [0, 0], result.stderr);
       assert.equal(result.posted.length, 1, conclusion);
       assert.equal(result.statusReads, 2);
     }
   });
 
-  it('replaces a previous green when a newer check is pending', () => {
-    const result = runGate({ ...conclusionsFor('success'), unit: 'pending' }, {
+  it('replaces a previous green when a newer check is pending', async () => {
+    const result = await runGate({ ...conclusionsFor('success'), unit: 'pending' }, {
       previousConclusions: conclusionsFor('success'),
       previousStatus: { state: 'success', description: stamped('All required PR gates passed') },
     });
@@ -767,9 +787,9 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.posted[0].state, 'pending');
   });
 
-  it('keeps an exhausted pending head blocked without failing independent recovery', () => {
+  it('keeps an exhausted pending head blocked without failing independent recovery', async () => {
     const secondSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       exhaustedSha: SHA,
       sweepStatuses: [SHA, secondSha].map((sha) => ({
         sha, status: { state: 'PENDING', description: stamped('Waiting for checks') },
@@ -783,9 +803,9 @@ describe('deploy gate commit-status description', () => {
     assert.doesNotMatch(result.stdout + result.stderr, /::error::/);
   });
 
-  it('stops polling the unchanged exhausted PR from run 34041600634', () => {
+  it('stops polling the unchanged exhausted PR from run 34041600634', async () => {
     const exhausted = '6a6648de9e94cc739866b1c2523aca15ab9e1932';
-    const result = runGate({}, {
+    const result = await runGate({}, {
       now: '2026-09-06T15:12:57Z',
       exhaustedSha: exhausted,
       repetitions: 2,
@@ -808,10 +828,10 @@ describe('deploy gate commit-status description', () => {
   });
 
   for (const state of ['PENDING', 'FAILURE', 'ERROR']) {
-    it(`recovers only ${state} statuses newer than the 24-hour cutoff`, () => {
+    it(`recovers only ${state} statuses newer than the 24-hour cutoff`, async () => {
       const shas = ['a', 'b', 'c'].map((letter) => letter.repeat(40));
       const publications = ['2026-08-11T12:29:59Z', '2026-08-11T12:30:00Z', '2026-08-11T12:30:01Z'];
-      const result = runGate(conclusionsFor('success'), {
+      const result = await runGate(conclusionsFor('success'), {
         sweepStatuses: shas.map((sha, index) => ({
           sha,
           status: {
@@ -829,16 +849,16 @@ describe('deploy gate commit-status description', () => {
     });
   }
 
-  it('recovers a recent failed gate after the successful rerun event saw stale checks', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('recovers a recent failed gate after the successful rerun event saw stale checks', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       sweepStatus: { state: 'FAILURE', description: stamped('Required PR gates did not pass (1): unit') },
     });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.posted, [{ state: 'success', description: stamped('All required PR gates passed') }]);
   });
 
-  it('keeps an unchanged failed gate blocked without repeated status writes', () => {
-    const result = runGate({ ...conclusionsFor('success'), unit: 'failure' }, {
+  it('keeps an unchanged failed gate blocked without repeated status writes', async () => {
+    const result = await runGate({ ...conclusionsFor('success'), unit: 'failure' }, {
       sweepStatus: { state: 'FAILURE', description: stamped('Required PR gates did not pass (1): unit') },
       repetitions: 2,
     });
@@ -848,8 +868,8 @@ describe('deploy gate commit-status description', () => {
   });
 
   for (const conclusion of ['success', 'pending', 'failure']) {
-    it(`rechecks a stale failed result before publishing ${conclusion}`, () => {
-      const result = runGate({ ...conclusionsFor('success'), unit: conclusion }, {
+    it(`rechecks a stale failed result before publishing ${conclusion}`, async () => {
+      const result = await runGate({ ...conclusionsFor('success'), unit: conclusion }, {
         firstConclusions: { ...conclusionsFor('success'), unit: 'failure' },
       });
       assert.equal(result.status, 0, result.stderr);
@@ -859,8 +879,8 @@ describe('deploy gate commit-status description', () => {
     });
   }
 
-  it('allows an exact-SHA evaluation after scheduled recovery expires', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('allows an exact-SHA evaluation after scheduled recovery expires', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       previousStatus: {
         state: 'pending',
         createdAt: '2026-06-02T19:27:26Z',
@@ -871,8 +891,8 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.posted.at(-1).state, 'success');
   });
 
-  it('does not reopen expired failed gates when the required contract changes', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('does not reopen expired failed gates when the required contract changes', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       sweepStatuses: ['FAILURE', 'ERROR'].map((state, index) => ({
         sha: String(index + 1).repeat(40),
         status: { state, createdAt: '2026-08-10T12:30:00Z', description: 'Blocked under an older contract' },
@@ -883,16 +903,16 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.posted, []);
   });
 
-  it('still fails on exhaustion when the previous gate cannot be verified as blocked', () => {
+  it('still fails on exhaustion when the previous gate cannot be verified as blocked', async () => {
     for (const statusReadFailures of [0, 10]) {
-      const result = runGate(conclusionsFor('success'), { exhaustedSha: SHA, statusReadFailures });
+      const result = await runGate(conclusionsFor('success'), { exhaustedSha: SHA, statusReadFailures });
       assert.notEqual(result.status, 0);
       assert.match(result.stdout + result.stderr, /::error::Gate status capacity exhausted/);
     }
   });
 
-  it('accepts an exhausted gate already blocked by another writer after discovery', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('accepts an exhausted gate already blocked by another writer after discovery', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       exhaustedSha: SHA,
       sweepStatus: { state: 'SUCCESS', description: 'Old contract' },
       previousStatus: { state: 'pending', description: stamped('Waiting for checks') },
@@ -903,9 +923,9 @@ describe('deploy gate commit-status description', () => {
     assert.match(result.summary, /remains blocked/);
   });
 
-  it('keeps evaluating other heads when a stale green cannot be invalidated', () => {
+  it('keeps evaluating other heads when a stale green cannot be invalidated', async () => {
     const secondSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       exhaustedSha: SHA,
       sweepStatuses: [
         { sha: SHA, status: { state: 'SUCCESS', createdAt: '2026-06-02T19:27:26Z', description: 'Old contract' } },
@@ -917,8 +937,8 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.calls.filter((call) => call.startsWith('status:')).length, 2);
   });
 
-  it('fails closed when the previous status is unavailable', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('fails closed when the previous status is unavailable', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       statusReadFailures: 10,
       previousStatus: { state: 'success', description: stamped('All required PR gates passed') },
     });
@@ -926,8 +946,8 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.posted.map(({ state }) => state), ['pending']);
   });
 
-  it('retries pending when the status read and first fallback write fail', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('retries pending when the status read and first fallback write fail', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       statusReadFailures: 10,
       statusFailures: 1,
       previousStatus: { state: 'success', description: stamped('All required PR gates passed') },
@@ -940,15 +960,15 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('fails closed on an incomplete status response', () => {
-    const result = runGate(conclusionsFor('success'), { malformedStatusResponse: true });
+  it('fails closed on an incomplete status response', async () => {
+    const result = await runGate(conclusionsFor('success'), { malformedStatusResponse: true });
     assert.notEqual(result.status, 0);
     assert.deepEqual(result.posted.map(({ state }) => state), ['pending']);
   });
 
-  it('continues the sweep after the first SHA cannot read its check results', () => {
+  it('continues the sweep after the first SHA cannot read its check results', async () => {
     const secondSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       graphQlFailures: 1,
       restFailures: 1,
       sweepStatuses: [SHA, secondSha].map((sha) => ({
@@ -960,13 +980,13 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.posted.map(({ state }) => state), ['pending', 'success']);
   });
 
-  it('recovers on replay after both publication attempts fail', () => {
-    const result = runGate(conclusionsFor('success'), { statusFailures: 2, repetitions: 3 });
+  it('recovers on replay after both publication attempts fail', async () => {
+    const result = await runGate(conclusionsFor('success'), { statusFailures: 2, repetitions: 3 });
     assert.deepEqual(result.exitCodes, [1, 0, 0], result.stderr);
     assert.deepEqual(result.posted, [{ state: 'success', description: stamped('All required PR gates passed') }]);
   });
 
-  it('gates on enough checks for the cap to be reachable', () => {
+  it('gates on enough checks for the cap to be reachable', async () => {
     // Anti-vacuity: with three required names the untruncated description fits
     // and every assertion below would pass against the broken step too.
     assert.ok(REQUIRED.length >= 10, `expected the full required list, found ${REQUIRED.length}`);
@@ -976,10 +996,10 @@ describe('deploy gate commit-status description', () => {
     );
   });
 
-  it('posts a pending status when every required check is pending', () => {
+  it('posts a pending status when every required check is pending', async () => {
     // #6389 reproduced: 20 pending names is ~300 characters, and the step used
     // to die on the 422 instead of posting anything.
-    const result = runGate({});
+    const result = await runGate({});
 
     assert.deepEqual(result.rejected, [], `the API rejected a description: ${result.stderr}`);
     assert.equal(result.status, 0, result.stderr);
@@ -1006,9 +1026,9 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.statusReads, 1);
   });
 
-  it('publishes pending without the wait while a gated workflow is still running', () => {
+  it('publishes pending without the wait while a gated workflow is still running', async () => {
     for (const status of ['queued', 'in_progress', 'waiting']) {
-      const result = runGate({}, { gatedRuns: [{ name: 'Lint Code', status: 'completed' }, { name: 'Test', status }] });
+      const result = await runGate({}, { gatedRuns: [{ name: 'Lint Code', status: 'completed' }, { name: 'Test', status }] });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(
         result.calls,
@@ -1019,7 +1039,7 @@ describe('deploy gate commit-status description', () => {
     }
   });
 
-  it('keeps the stale-read wait when no gated workflow is left to fire', () => {
+  it('keeps the stale-read wait when no gated workflow is left to fire', async () => {
     const waited = (reads) => [
       'graphql-check-page', 'graphql-check-page', 'head-runs-page', ...reads,
       'sleep:60', 'graphql-check-page', 'graphql-check-page', 'status:pending',
@@ -1034,18 +1054,18 @@ describe('deploy gate commit-status description', () => {
       // On the head's last event, the listing can lag this event's own run.
       ['only the triggering run reads as running', { gatedRuns: [{ name: 'Test', status: 'in_progress' }], triggerRunId: '100' }, []],
     ]) {
-      const result = runGate({}, options);
+      const result = await runGate({}, options);
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(result.calls, waited(reads), `${label}: this may be the head's last event, so it must re-poll once (#5479)`);
     }
   });
 
-  it('recognises an unfinished PR Test run by its workflow, not its run-name', () => {
+  it('recognises an unfinished PR Test run by its workflow, not its run-name', async () => {
     // test.yml sets `run-name: PR #N into BASE: TITLE` (#10926), and the runs
     // API reports that as the run's `name`. Matching on name alone missed every
     // PR Test run, so on 2026-11-23 98 of 171 burst evaluations slept 60s on a
     // runner while Test was still running.
-    const result = runGate({}, {
+    const result = await runGate({}, {
       gatedRuns: [
         { name: 'Lint Code', status: 'completed' },
         { name: 'Test', runName: 'PR #11204 into main: fix(reload): stop reloading open tabs', status: 'in_progress' },
@@ -1059,8 +1079,8 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.posted[0].state, 'pending');
   });
 
-  it('keeps the stale-read wait when the workflow listing cannot be read', () => {
-    const result = runGate({}, { gatedRuns: [{ name: 'Test', status: 'in_progress' }], workflowsReadFails: true });
+  it('keeps the stale-read wait when the workflow listing cannot be read', async () => {
+    const result = await runGate({}, { gatedRuns: [{ name: 'Test', status: 'in_progress' }], workflowsReadFails: true });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.calls, [
       'graphql-check-page', 'graphql-check-page', 'head-runs-page', 'workflows-page',
@@ -1068,8 +1088,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('skips the wait for another unfinished run beside the triggering one', () => {
-    const result = runGate({}, {
+  it('skips the wait for another unfinished run beside the triggering one', async () => {
+    const result = await runGate({}, {
       gatedRuns: [{ name: 'Lint Code', status: 'in_progress' }, { name: 'Test', status: 'in_progress' }],
       triggerRunId: '100',
     });
@@ -1077,10 +1097,10 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.calls, ['graphql-check-page', 'graphql-check-page', 'head-runs-page', 'workflows-page', 'run-read:101', 'status:pending']);
   });
 
-  it('skips the wait on one confirmed unfinished run even when another read failed', () => {
+  it('skips the wait on one confirmed unfinished run even when another read failed', async () => {
     // The confirmed run's own completion event evaluates again, so the failed
     // read cannot strand the head.
-    const result = runGate({}, {
+    const result = await runGate({}, {
       gatedRuns: [{ name: 'Lint Code', status: 'in_progress', fresh: 'error' }, { name: 'Test', status: 'in_progress' }],
     });
     assert.equal(result.status, 0, result.stderr);
@@ -1090,27 +1110,27 @@ describe('deploy gate commit-status description', () => {
     );
   });
 
-  it('keeps the wait for a failed check even while a gated workflow is running', () => {
+  it('keeps the wait for a failed check even while a gated workflow is running', async () => {
     // A successful rerun can still read as failed, and the in-flight run
     // says nothing about that check.
-    const result = runGate({ ...conclusionsFor('success'), unit: 'failure' }, { gatedRuns: [{ name: 'Test', status: 'in_progress' }] });
+    const result = await runGate({ ...conclusionsFor('success'), unit: 'failure' }, { gatedRuns: [{ name: 'Test', status: 'in_progress' }] });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.calls.includes('head-runs-page'), false);
     assert.equal(result.calls.filter((call) => call === 'sleep:60').length, 1);
   });
 
-  it('blocks a failed Zapier check and accepts an unrelated skipped Zapier check', () => {
+  it('blocks a failed Zapier check and accepts an unrelated skipped Zapier check', async () => {
     for (const [conclusion, state] of [['failure', 'failure'], ['skipped', 'success']]) {
-      const result = runGate({ ...conclusionsFor('success'), zapier: conclusion });
+      const result = await runGate({ ...conclusionsFor('success'), zapier: conclusion });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted[0].state, state);
     }
   });
 
-  it('posts a failure status when every required check failed', () => {
+  it('posts a failure status when every required check failed', async () => {
     // The arm that matters most: crashing here left NO gate status, and every
     // consumer reads a missing status as undecided rather than failed.
-    const result = runGate(conclusionsFor('failure'));
+    const result = await runGate(conclusionsFor('failure'));
 
     assert.deepEqual(result.rejected, [], `the API rejected a description: ${result.stderr}`);
     assert.equal(result.status, 0, result.stderr);
@@ -1124,7 +1144,7 @@ describe('deploy gate commit-status description', () => {
     );
   });
 
-  describe('a main commit whose Test run a newer main push cancelled', () => {
+  describe('a main commit whose Test run a newer main push cancelled', { concurrency: 6 }, () => {
     const NEWER = MAIN_TIP;
     // A cancelled run fails its always() aggregates too, so `unit` reads failure.
     const cancelledTest = () => ({ ...conclusionsFor('success'), sidecar: 'cancelled', 'dom-tests': 'cancelled', unit: 'failure' });
@@ -1139,8 +1159,8 @@ describe('deploy gate commit-status description', () => {
       ...overrides,
     });
 
-    it('publishes pending naming the superseding commit instead of failure', () => {
-      const result = runGate(cancelledTest(), { superseded: superseded() });
+    it('publishes pending naming the superseding commit instead of failure', async () => {
+      const result = await runGate(cancelledTest(), { superseded: superseded() });
 
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(result.rejected, [], `the API rejected a description: ${result.stderr}`);
@@ -1162,8 +1182,8 @@ describe('deploy gate commit-status description', () => {
       'a pull request run with no main push': [cancelledTest(), superseded({ pushRuns: [] })],
     };
     for (const [label, [conclusions, scenario]] of Object.entries(stillFails)) {
-      it(`still publishes failure for ${label}`, () => {
-        const result = runGate(conclusions, { superseded: scenario });
+      it(`still publishes failure for ${label}`, async () => {
+        const result = await runGate(conclusions, { superseded: scenario });
 
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.posted.length, 1);
@@ -1173,11 +1193,11 @@ describe('deploy gate commit-status description', () => {
     }
   });
 
-  it('keeps the whole list when it fits', () => {
+  it('keeps the whole list when it fits', async () => {
     const conclusions = conclusionsFor('success');
     delete conclusions.unit;
     delete conclusions.biome;
-    const result = runGate(conclusions);
+    const result = await runGate(conclusions);
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.posted[0].state, 'pending');
@@ -1185,7 +1205,7 @@ describe('deploy gate commit-status description', () => {
     assert.doesNotMatch(result.posted[0].description, /\.\.\. /, 'a description that fits must not be cut');
   });
 
-  describe('Lint Code and Typecheck job layout (#11215)', () => {
+  describe('Lint Code and Typecheck job layout (#11215)', { concurrency: 6 }, () => {
     // #11215 folds six Lint Code and Typecheck jobs into `docs-lint` (and into
     // the existing `biome` and `typecheck`). Deploy Gate runs main's copy of
     // this script, so for the switch the gate accepts either layout per
@@ -1198,46 +1218,46 @@ describe('deploy gate commit-status description', () => {
       return conclusions;
     };
 
-    it('passes a commit on the new layout without the six old jobs', () => {
-      const result = runGate(newLayout('success'));
+    it('passes a commit on the new layout without the six old jobs', async () => {
+      const result = await runGate(newLayout('success'));
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(result.posted, [{ state: 'success', description: stamped('All required PR gates passed') }]);
     });
 
-    it('fails a commit whose docs-lint failed', () => {
-      const result = runGate(newLayout('failure'));
+    it('fails a commit whose docs-lint failed', async () => {
+      const result = await runGate(newLayout('failure'));
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted.at(-1).state, 'failure');
       assert.match(result.posted.at(-1).description, /did not pass \(1\): docs-lint /);
     });
 
-    it('waits for a docs-lint run that has not finished', () => {
-      const result = runGate(newLayout('pending'));
+    it('waits for a docs-lint run that has not finished', async () => {
+      const result = await runGate(newLayout('pending'));
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted.at(-1).description, stamped('Waiting for required PR gates (1): docs-lint'));
     });
 
-    it('still requires every old job on a commit without docs-lint', () => {
+    it('still requires every old job on a commit without docs-lint', async () => {
       const conclusions = conclusionsFor('success');
       delete conclusions.markdown;
-      const result = runGate(conclusions);
+      const result = await runGate(conclusions);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted.at(-1).description, stamped('Waiting for required PR gates (1): markdown'));
     });
 
-    it('does not let a docs-lint run excuse a failed job outside the six', () => {
+    it('does not let a docs-lint run excuse a failed job outside the six', async () => {
       const conclusions = newLayout('success');
       conclusions.biome = 'failure';
-      const result = runGate(conclusions);
+      const result = await runGate(conclusions);
       assert.equal(result.posted.at(-1).state, 'failure');
       assert.match(result.posted.at(-1).description, /: biome /);
     });
   });
 
-  it('still posts success when everything passed or skipped', () => {
+  it('still posts success when everything passed or skipped', async () => {
     const conclusions = conclusionsFor('success');
     conclusions['desktop-rust'] = 'skipped';
-    const result = runGate(conclusions);
+    const result = await runGate(conclusions);
 
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.posted, [
@@ -1248,18 +1268,18 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('does not let an older completed run mask a newer pending rerun', () => {
+  it('does not let an older completed run mask a newer pending rerun', async () => {
     const current = conclusionsFor('success');
     current.unit = 'pending';
-    const result = runGate(current, { previousConclusions: conclusionsFor('success') });
+    const result = await runGate(current, { previousConclusions: conclusionsFor('success') });
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.posted.at(-1).state, 'pending');
     assert.match(result.posted.at(-1).description, /unit/);
   });
 
-  it('falls back to REST check-runs when GraphQL is unavailable', () => {
-    const result = runGate(conclusionsFor('success'), { graphQlFailures: 1 });
+  it('falls back to REST check-runs when GraphQL is unavailable', async () => {
+    const result = await runGate(conclusionsFor('success'), { graphQlFailures: 1 });
 
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.posted, [
@@ -1276,15 +1296,15 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('leaves a named pending gate when GraphQL and REST check reads both crash, then self-heals on the next evaluation', () => {
-    const crashed = runGate(conclusionsFor('success'), { graphQlFailures: 1, restFailures: 1 });
+  it('leaves a named pending gate when GraphQL and REST check reads both crash, then self-heals on the next evaluation', async () => {
+    const crashed = await runGate(conclusionsFor('success'), { graphQlFailures: 1, restFailures: 1 });
 
     assert.notEqual(crashed.status, 0, 'the forced API failure must actually crash the evaluation');
     assert.deepEqual(crashed.posted, [
       { state: 'pending', description: stamped('Deploy Gate could not evaluate; retry scheduled') },
     ]);
 
-    const healed = runGate(conclusionsFor('success'), {
+    const healed = await runGate(conclusionsFor('success'), {
       sweepStatus: {
         state: 'PENDING',
         description: stamped('Deploy Gate could not evaluate; retry scheduled'),
@@ -1302,11 +1322,11 @@ describe('deploy gate commit-status description', () => {
     );
   });
 
-  it('invalidates and evaluates stale contracts before current pending gates', () => {
+  it('invalidates and evaluates stale contracts before current pending gates', async () => {
     const staleSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     const pendingSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     const oldStamp = '[gate-contract:001122334455]';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       // Put pending first in the API response and duplicate the stale SHA. The
       // workflow must still invalidate/evaluate stale first, exactly once.
       sweepStatuses: [
@@ -1365,10 +1385,10 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.postTargets, [staleSha, staleSha, pendingSha]);
   });
 
-  it('does not sleep or retry a stale contract after invalidating it', () => {
+  it('does not sleep or retry a stale contract after invalidating it', async () => {
     const conclusions = conclusionsFor('success');
     conclusions.unit = 'pending';
-    const result = runGate(conclusions, {
+    const result = await runGate(conclusions, {
       sweepStatus: {
         state: 'SUCCESS',
         description: 'All required PR gates passed [gate-contract:001122334455]',
@@ -1396,10 +1416,10 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('invalidates stale contracts before missing-status recovery reads', () => {
+  it('invalidates stale contracts before missing-status recovery reads', async () => {
     const staleSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     const missingSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       failedRunSha: missingSha,
       sweepStatuses: [
         {
@@ -1421,10 +1441,10 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.postTargets.slice(0, 3), [staleSha, staleSha, missingSha]);
   });
 
-  it('retries every stale contract whose first invalidation write fails', () => {
+  it('retries every stale contract whose first invalidation write fails', async () => {
     const firstStaleSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     const secondStaleSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       statusFailuresPerSha: 1,
       sweepStatuses: [
         {
@@ -1471,8 +1491,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('backs off to the installation reset and retries a rate-limited read once', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('backs off to the installation reset and retries a rate-limited read once', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       graphQlFailures: 1,
       graphQlFailureKind: 'rate_limit',
     });
@@ -1492,8 +1512,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('falls back to REST after a persistent GraphQL rate limit', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('falls back to REST after a persistent GraphQL rate limit', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       graphQlFailures: 2,
       graphQlFailureKind: 'rate_limit',
     });
@@ -1506,8 +1526,8 @@ describe('deploy gate commit-status description', () => {
     assert.ok(result.calls.includes('status:success'));
   });
 
-  it('posts pending when GraphQL reset is unavailable and REST also fails', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('posts pending when GraphQL reset is unavailable and REST also fails', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       graphQlFailures: 1,
       graphQlFailureKind: 'rate_limit',
       resetAvailable: false,
@@ -1526,8 +1546,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('posts pending when GraphQL reset is unavailable unless REST answers', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('posts pending when GraphQL reset is unavailable unless REST answers', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       graphQlFailures: 1,
       graphQlFailureKind: 'rate_limit',
       resetAvailable: false,
@@ -1549,8 +1569,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('falls back to pending when the verdict status write fails', () => {
-    const result = runGate(conclusionsFor('success'), { statusFailures: 1 });
+  it('falls back to pending when the verdict status write fails', async () => {
+    const result = await runGate(conclusionsFor('success'), { statusFailures: 1 });
 
     assert.notEqual(result.status, 0, 'the forced status failure must fail the evaluation');
     assert.deepEqual(result.calls, [
@@ -1568,8 +1588,8 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('retries a rate-limited verdict status write', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('retries a rate-limited verdict status write', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       statusFailures: 1,
       statusFailureKind: 'rate_limit',
     });
@@ -1592,14 +1612,14 @@ describe('deploy gate commit-status description', () => {
     ]);
   });
 
-  it('heals a recent missing gate after both status writes fail', () => {
-    const stranded = runGate(conclusionsFor('success'), { statusFailures: 2 });
+  it('heals a recent missing gate after both status writes fail', async () => {
+    const stranded = await runGate(conclusionsFor('success'), { statusFailures: 2 });
 
     assert.notEqual(stranded.status, 0, 'both status writes must fail the first evaluation');
     assert.deepEqual(stranded.posted, []);
     assert.deepEqual(stranded.calls.slice(-2), ['status:success', 'status:pending']);
 
-    const healed = runGate(conclusionsFor('success'), { sweepStatus: null });
+    const healed = await runGate(conclusionsFor('success'), { sweepStatus: null });
     assert.equal(healed.status, 0, healed.stderr);
     assert.deepEqual(healed.calls.slice(0, 2), ['graphql-sweep-page', 'graphql-sweep-page']);
     assert.equal(healed.calls[2], 'rest-failed-runs-page');
@@ -1609,8 +1629,8 @@ describe('deploy gate commit-status description', () => {
     });
   });
 
-  it('does not recover a missing gate without a matching recent failed run', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('does not recover a missing gate without a matching recent failed run', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       failedRunSha: '0123456789abcdef0123456789abcdef01234567',
       sweepStatus: null,
     });
@@ -1627,8 +1647,8 @@ describe('deploy gate commit-status description', () => {
   // GitHub does not fire workflow_run for a run whose actor is the Actions
   // token, so a PR a scheduled workflow opens with github.token never gets an
   // event-driven gate (#10007). The sweep is its only writer.
-  it('evaluates a missing gate on a PR opened with the Actions token', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('evaluates a missing gate on a PR opened with the Actions token', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       failedRunSha: '0123456789abcdef0123456789abcdef01234567',
       sweepStatuses: [{ sha: SHA, status: null, author: 'github-actions' }],
     });
@@ -1643,8 +1663,8 @@ describe('deploy gate commit-status description', () => {
     });
   });
 
-  it('posts pending for an Actions-token PR whose checks are still running', () => {
-    const result = runGate({}, {
+  it('posts pending for an Actions-token PR whose checks are still running', async () => {
+    const result = await runGate({}, {
       failedRunSha: '0123456789abcdef0123456789abcdef01234567',
       sweepStatuses: [{ sha: SHA, status: null, author: 'github-actions' }],
     });
@@ -1653,8 +1673,8 @@ describe('deploy gate commit-status description', () => {
     assert.equal(result.posted.at(-1)?.state, 'pending');
   });
 
-  it('still skips a missing gate on a PR with no author', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('still skips a missing gate on a PR with no author', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       failedRunSha: '0123456789abcdef0123456789abcdef01234567',
       sweepStatuses: [{ sha: SHA, status: null, author: null }],
     });
@@ -1663,8 +1683,8 @@ describe('deploy gate commit-status description', () => {
     assert.deepEqual(result.posted, []);
   });
 
-  it('does not recover a missing gate from a stale failed run', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('does not recover a missing gate from a stale failed run', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       failedRunCreatedAt: '2026-08-10T12:15:00Z',
       sweepStatus: null,
     });
@@ -1683,37 +1703,37 @@ describe('deploy gate commit-status description', () => {
 // collided on. Both PRs were green; `main` was not. The gate is the only
 // required check that re-evaluates after a branch goes green, so the staleness
 // predicate belongs here rather than in a one-shot PR job.
-describe('deploy gate stale-base drift', () => {
+describe('deploy gate stale-base drift', { concurrency: 6 }, () => {
   const diverged = (extra) => ({ mergeBase: OLD_BASE, ...extra });
   const mergedPull = { state: 'closed', merged_at: '2026-08-12T12:00:00Z', head: { sha: SHA } };
   const overlap = diverged({ headFiles: ['api/widget-agent.ts'], mainFiles: ['api/widget-agent.ts'] });
 
   const openPull = (base) => ({ state: 'open', merged_at: null, head: { sha: SHA, repo: { full_name: 'koala73/worldmonitor' } }, base: { ref: base, repo: { full_name: 'koala73/worldmonitor' } } });
 
-  it('compares an integration PR against its target instead of main', () => {
-    const result = runGate(conclusionsFor('success'), { associatedPulls: [[openPull('cii-v15')]] });
+  it('compares an integration PR against its target instead of main', async () => {
+    const result = await runGate(conclusionsFor('success'), { associatedPulls: [[openPull('cii-v15')]] });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.posted.at(-1).state, 'success');
     assert.match(result.fetches[0], /\+refs\/heads\/cii-v15:/);
     assert.ok(!result.fetches[0].includes('+refs/heads/main:'));
   });
 
-  it('still blocks overlapping changes on the integration target', () => {
-    const result = runGate(conclusionsFor('success'), { drift: overlap, associatedPulls: [[openPull('cii-v15')]] });
+  it('still blocks overlapping changes on the integration target', async () => {
+    const result = await runGate(conclusionsFor('success'), { drift: overlap, associatedPulls: [[openPull('cii-v15')]] });
     assert.equal(result.posted.at(-1).state, 'failure');
     assert.match(result.posted.at(-1).description, /^Stale base: cii-v15 changed/);
   });
 
-  it('checks every open target for a shared exact head, including main', () => {
-    const result = runGate(conclusionsFor('success'), { associatedPulls: [[openPull('cii-v15')], [openPull('main')]] });
+  it('checks every open target for a shared exact head, including main', async () => {
+    const result = await runGate(conclusionsFor('success'), { associatedPulls: [[openPull('cii-v15')], [openPull('main')]] });
     assert.equal(result.posted.at(-1).state, 'success');
     assert.equal(result.fetches.length, 2);
     assert.match(result.fetches[0], /\+refs\/heads\/cii-v15:/);
     assert.match(result.fetches[1], /\+refs\/heads\/main:/);
   });
 
-  it('blocks drift on a later target after the first target passes', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('blocks drift on a later target after the first target passes', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       associatedPulls: [[openPull('cii-v15')], [openPull('main')]],
       drift: { ...overlap, targetFiles: [] },
     });
@@ -1723,8 +1743,8 @@ describe('deploy gate stale-base drift', () => {
     assert.match(result.posted.at(-1).description, /^Stale base: main changed 1 file/);
   });
 
-  it('checks an open integration target even when commit associations report only a merged PR', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('checks an open integration target even when commit associations report only a merged PR', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       openPulls: [[], [openPull('cii-v15')]],
       associatedPulls: [[mergedPull]],
       drift: overlap,
@@ -1734,9 +1754,9 @@ describe('deploy gate stale-base drift', () => {
     assert.ok(!result.calls.includes('associated-pulls'));
   });
 
-  it('ignores a foreign head that tries to add a target to the same commit', () => {
+  it('ignores a foreign head that tries to add a target to the same commit', async () => {
     const foreign = { ...openPull('main'), head: { sha: SHA, repo: { full_name: 'attacker/fork' } } };
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       openPulls: [[openPull('cii-v15'), foreign]],
       drift: { ...overlap, targetFiles: [] },
     });
@@ -1745,9 +1765,9 @@ describe('deploy gate stale-base drift', () => {
     assert.match(result.fetches[0], /\+refs\/heads\/cii-v15:/);
   });
 
-  it('retains main drift for fork-only heads', () => {
+  it('retains main drift for fork-only heads', async () => {
     const foreign = { ...openPull('cii-v15'), head: { sha: SHA, repo: { full_name: 'attacker/fork' } } };
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       openPulls: [[foreign]],
       drift: { ...overlap, targetFiles: [] },
     });
@@ -1756,33 +1776,33 @@ describe('deploy gate stale-base drift', () => {
     assert.match(result.fetches[0], /\+refs\/heads\/main:/);
   });
 
-  it('leaves missing head ownership metadata pending', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('leaves missing head ownership metadata pending', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       openPulls: [[{ ...openPull('cii-v15'), head: { sha: SHA } }]],
     });
     assert.equal(result.posted.at(-1).state, 'pending');
     assert.equal(result.fetches.length, 0);
   });
 
-  it('leaves unreadable or incomplete open PR inventories pending', () => {
+  it('leaves unreadable or incomplete open PR inventories pending', async () => {
     for (const openPulls of ['unavailable', [], [{ message: 'incomplete' }], [[{ state: 'open' }]]]) {
-      const result = runGate(conclusionsFor('success'), { openPulls });
+      const result = await runGate(conclusionsFor('success'), { openPulls });
       assert.equal(result.posted.at(-1).state, 'pending');
       assert.match(result.posted.at(-1).description, /could not read open PR targets/);
       assert.equal(result.fetches.length, 0);
     }
   });
 
-  it('does not approve a head with missing or foreign target metadata', () => {
+  it('does not approve a head with missing or foreign target metadata', async () => {
     for (const base of [undefined, { ref: '' }, { ref: 'main', repo: { full_name: 'other/repo' } }]) {
-      const result = runGate(conclusionsFor('success'), { associatedPulls: [[{ ...openPull('main'), base }]] });
+      const result = await runGate(conclusionsFor('success'), { associatedPulls: [[{ ...openPull('main'), base }]] });
       assert.equal(result.posted.at(-1).state, 'pending');
       assert.equal(result.fetches.length, 0);
     }
   });
 
-  it('passes a squash-merged exact head when a queued evaluation sees overlapping main changes', () => {
-    const result = runGate(conclusionsFor('success'), {
+  it('passes a squash-merged exact head when a queued evaluation sees overlapping main changes', async () => {
+    const result = await runGate(conclusionsFor('success'), {
       drift: overlap,
       associatedPulls: [[], [mergedPull]],
     });
@@ -1792,32 +1812,32 @@ describe('deploy gate stale-base drift', () => {
     }]);
   });
 
-  it('keeps drift blocking for open exact heads, unmerged closures and unrelated merged heads', () => {
+  it('keeps drift blocking for open exact heads, unmerged closures and unrelated merged heads', async () => {
     for (const associatedPulls of [
       [[mergedPull], [openPull('main')]],
       [[{ ...mergedPull, merged_at: null }]],
       [[{ ...mergedPull, head: { sha: HEAD_TIP } }]],
       [[]],
     ]) {
-      const result = runGate(conclusionsFor('success'), { drift: overlap, associatedPulls });
+      const result = await runGate(conclusionsFor('success'), { drift: overlap, associatedPulls });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted[0].state, 'failure');
       assert.match(result.posted[0].description, /^Stale base:/);
     }
   });
 
-  it('leaves overlapping drift pending if the PR lifecycle cannot be verified', () => {
+  it('leaves overlapping drift pending if the PR lifecycle cannot be verified', async () => {
     for (const associatedPulls of ['unavailable', [{ message: 'incomplete' }], [[{ head: { sha: SHA } }]]]) {
-      const result = runGate(conclusionsFor('success'), { drift: overlap, associatedPulls });
+      const result = await runGate(conclusionsFor('success'), { drift: overlap, associatedPulls });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.posted[0].state, 'pending');
       assert.match(result.posted[0].description, /could not read associated PRs/);
     }
   });
 
-  it('never lets a merged PR hide failed or pending required checks', () => {
+  it('never lets a merged PR hide failed or pending required checks', async () => {
     for (const unit of ['failure', 'pending']) {
-      const result = runGate({ ...conclusionsFor('success'), unit }, {
+      const result = await runGate({ ...conclusionsFor('success'), unit }, {
         drift: overlap, associatedPulls: [[mergedPull]],
       });
       assert.equal(result.status, 0, result.stderr);
@@ -1826,10 +1846,10 @@ describe('deploy gate stale-base drift', () => {
     }
   });
 
-  it('blocks a head whose files main changed since its merge base', () => {
+  it('blocks a head whose files main changed since its merge base', async () => {
     // Two overlaps and a non-overlap on each side: the verdict must name the
     // intersection, separated, and neither side's exclusive files.
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       drift: diverged({
         headFiles: ['api/widget-agent.ts', 'docs/head-only.md', 'tests/widget-agent-auth.test.mts'],
         mainFiles: ['api/widget-agent.ts', 'server/gateway.ts', 'tests/widget-agent-auth.test.mts'],
@@ -1844,8 +1864,8 @@ describe('deploy gate stale-base drift', () => {
     }]);
   });
 
-  it("passes a diverged head that shares no file with main's drift", () => {
-    const result = runGate(conclusionsFor('success'), {
+  it("passes a diverged head that shares no file with main's drift", async () => {
+    const result = await runGate(conclusionsFor('success'), {
       drift: diverged({
         headFiles: ['src/services/oref-alerts.ts'],
         mainFiles: ['api/widget-agent.ts', 'server/gateway.ts'],
@@ -1857,11 +1877,11 @@ describe('deploy gate stale-base drift', () => {
     }]);
   });
 
-  it('never diffs a head that is already up to date or contained in main', () => {
+  it('never diffs a head that is already up to date or contained in main', async () => {
     // Deploy Gate evaluates push-to-main commits too, and a commit cannot be
     // stale against the branch that contains it.
     for (const mergeBase of [MAIN_TIP, HEAD_TIP]) {
-      const result = runGate(conclusionsFor('success'), {
+      const result = await runGate(conclusionsFor('success'), {
         drift: {
           mergeBase,
           headFiles: ['api/widget-agent.ts'],
@@ -1875,11 +1895,11 @@ describe('deploy gate stale-base drift', () => {
     }
   });
 
-  it('leaves the gate pending when the comparison cannot be made', () => {
+  it('leaves the gate pending when the comparison cannot be made', async () => {
     // Fail closed: an unreadable history must never publish a success the gate
     // did not establish.
     for (const broken of [{ fetchFails: true }, { mergeBaseFails: true }]) {
-      const result = runGate(conclusionsFor('success'), { drift: diverged(broken) });
+      const result = await runGate(conclusionsFor('success'), { drift: diverged(broken) });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(result.posted, [{
         state: 'pending',
@@ -1888,8 +1908,8 @@ describe('deploy gate stale-base drift', () => {
     }
   });
 
-  it('does not spend a comparison on a head that is already failing', () => {
-    const result = runGate({ ...conclusionsFor('success'), unit: 'failure' }, {
+  it('does not spend a comparison on a head that is already failing', async () => {
+    const result = await runGate({ ...conclusionsFor('success'), unit: 'failure' }, {
       drift: diverged({ headFiles: ['api/widget-agent.ts'], mainFiles: ['api/widget-agent.ts'] }),
     });
     assert.equal(result.status, 0, result.stderr);
@@ -1898,10 +1918,10 @@ describe('deploy gate stale-base drift', () => {
     assert.equal(result.calls.filter((call) => call.startsWith('git-')).length, 0);
   });
 
-  it('invalidates greens stamped under the previous rules', () => {
+  it('invalidates greens stamped under the previous rules', async () => {
     // The sweep only revisits a SUCCESS whose stamp differs, so a rules change
     // that reused the old stamp would inherit every pre-drift green.
-    const result = runGate(conclusionsFor('success'), {
+    const result = await runGate(conclusionsFor('success'), {
       sweepStatus: {
         state: 'SUCCESS',
         description: 'All required PR gates passed [gate-contract:001122334455]',
@@ -1923,7 +1943,7 @@ describe('deploy gate stale-base drift', () => {
  * 300 and does not paginate, and `main` moves far more than that between a
  * PR's base and its tip.
  */
-describe('deploy gate stale-base drift over a real repository', () => {
+describe('deploy gate stale-base drift over a real repository', { concurrency: 6 }, () => {
   const git = (cwd, ...args) => execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -2013,19 +2033,19 @@ describe('deploy gate stale-base drift over a real repository', () => {
     }
   };
 
-  it('ignores unrelated main drift when the actual integration target is unchanged', () => {
+  it('ignores unrelated main drift when the actual integration target is unchanged', async () => {
     const result = drift({ base: ['a.ts'], head: ['a.ts'], main: ['a.ts'], targetBranch: 'cii-v15' });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
   });
 
-  it('detects overlapping drift on the actual integration target', () => {
+  it('detects overlapping drift on the actual integration target', async () => {
     const result = drift({ base: ['a.ts'], head: ['a.ts'], main: ['b.ts'], targetBranch: 'cii-v15', target: ['a.ts'] });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'a.ts');
   });
 
-  it('names exactly the files both sides touched', () => {
+  it('names exactly the files both sides touched', async () => {
     const result = drift({
       base: ['api/widget-agent.ts', 'server/gateway.ts', 'docs/x.md'],
       head: ['api/widget-agent.ts', 'docs/x.md'],
@@ -2035,7 +2055,7 @@ describe('deploy gate stale-base drift over a real repository', () => {
     assert.equal(result.stdout, 'api/widget-agent.ts');
   });
 
-  it('finds the merge base below a depth-1 checkout', () => {
+  it('finds the merge base below a depth-1 checkout', async () => {
     // The clone holds only main's tip, so its parent, the real merge base,
     // sits behind the shallow boundary.
     const result = drift({
@@ -2048,7 +2068,7 @@ describe('deploy gate stale-base drift over a real repository', () => {
     assert.equal(result.stdout, 'api/widget-agent.ts');
   });
 
-  it('stays silent when the two sides are disjoint', () => {
+  it('stays silent when the two sides are disjoint', async () => {
     const result = drift({
       base: ['a.ts', 'b.ts'],
       head: ['a.ts'],
@@ -2058,7 +2078,7 @@ describe('deploy gate stale-base drift over a real repository', () => {
     assert.equal(result.stdout, '');
   });
 
-  it('sees past the 300 files the compare API would have truncated at', () => {
+  it('sees past the 300 files the compare API would have truncated at', async () => {
     // The defect this replaced: `main` moved 577 files in 90 commits, the API
     // returned its first 300, and the check reported truncation instead of
     // drift. The overlapping file here sorts last, so a 300-file window that
@@ -2073,7 +2093,7 @@ describe('deploy gate stale-base drift over a real repository', () => {
     assert.equal(result.stdout, 'zz-shared.ts');
   });
 
-  it('sees an overlap main hid behind a rename', () => {
+  it('sees an overlap main hid behind a rename', async () => {
     // Rename detection is on by default and --name-only prints the POST-image
     // path, so main renaming a.ts to b.ts lists only b.ts. A head still editing
     // a.ts would then intersect with nothing and the gate would publish a
@@ -2087,12 +2107,12 @@ describe('deploy gate stale-base drift over a real repository', () => {
     assert.equal(result.stdout, 'api/a.ts');
   });
 
-  it('says nothing for a head main already contains, or one that is up to date', () => {
+  it('says nothing for a head main already contains, or one that is up to date', async () => {
     assert.equal(drift({ base: ['a.ts'], head: [], main: ['b.ts'] }).stdout, '');
     assert.equal(drift({ base: ['a.ts'], head: ['a.ts'], main: [] }).stdout, '');
   });
 
-  it('fails rather than passes when the remote cannot be read', () => {
+  it('fails rather than passes when the remote cannot be read', async () => {
     const root = mkdtempSync(join(repoRoot, '.tmp-deploy-gate-git-'));
     try {
       const { work, headSha } = fixture(root, { base: ['a.ts'], head: ['a.ts'], main: ['a.ts'] });
