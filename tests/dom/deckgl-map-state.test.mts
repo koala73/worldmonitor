@@ -316,6 +316,27 @@ describe('DeckGLMap Taiwan country clicks', () => {
   );
 });
 
+describe('DeckGLMap right-click on a country', () => {
+  async function clickFrance(rightButton: boolean): Promise<ReturnType<typeof vi.fn>> {
+    const { map } = await mapWith();
+    const openBrief = vi.fn();
+    map.setOnCountryClick(openBrief);
+    Reflect.set(map, 'hoveredCountryIso2', 'FR');
+    Reflect.set(map, 'hoveredCountryName', 'France');
+    const overlay = Reflect.get(map, 'deckOverlay') as { props: { onClick: (info: unknown, event: unknown) => void } };
+    overlay.props.onClick({ coordinate: [2.5, 46.5], layer: null, object: null }, { type: 'click', leftButton: !rightButton, rightButton });
+    return openBrief;
+  }
+
+  it('leaves the country brief closed so the context menu keeps focus', async () => {
+    expect(await clickFrance(true)).not.toHaveBeenCalled();
+  });
+
+  it('a left click still opens the country brief', async () => {
+    expect(await clickFrance(false)).toHaveBeenCalledExactlyOnceWith({ lat: 46.5, lon: 2.5, code: 'FR', name: 'France' });
+  });
+});
+
 describe('DeckGLMap pendingCenter — eager center cache', () => {
   it('setView caches the preset centre and writes view and zoom synchronously', async () => {
     const { map, fake } = await mapWith();
