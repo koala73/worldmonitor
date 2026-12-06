@@ -4527,6 +4527,15 @@ describe('crawlable corpus generator', () => {
         url: 'https://www.worldmonitor.app/',
       });
       assert.ok(chokepointDataset.license);
+      assert.doesNotMatch(
+        chokepointDataset.description,
+        /\blive\b/i,
+        'frozen weekly chokepoint snapshot dataset must not describe itself as live',
+      );
+      assert.ok(
+        chokepointDataset.description.includes(corpusData.livePulse.capturedAt),
+        'frozen weekly chokepoint snapshot dataset description must state its capture date',
+      );
       assert.equal(chokepointDataset.datePublished, corpusData.livePulse.capturedAt);
       const latestChokepointUpdate = Object.values(corpusData.livePulse.chokepoints)
         .map((pulse) => pulse.asOf)

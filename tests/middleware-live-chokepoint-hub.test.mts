@@ -99,7 +99,8 @@ describe('live chokepoint hub', () => {
 
   it('serves the current reading in the table, FAQ answers, source line and JSON-LD', async () => {
     const builtScore = hormuzCells(builtHub).score!;
-    stubFetch(() => Response.json(statusPayload()));
+    const fetchedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFetch(() => Response.json(statusPayload({ fetchedAt })));
     const response = await middleware(hubRequest());
     assert.ok(response instanceof Response);
     const html = await response.text();
@@ -121,15 +122,22 @@ describe('live chokepoint hub', () => {
     const faq = nodes.find((node) => node['@type'] === 'FAQPage');
     assert.match(faq.mainEntity[0].acceptedAnswer.text, /Strait of Hormuz, at 85\/100/);
     const list = nodes.find((node) => String(node['@id']).endsWith('#status-list'));
+    assert.equal(list.name, 'Live maritime chokepoint status');
     const hormuz = list.itemListElement.find((element: { name: string }) => element.name === 'Strait of Hormuz');
     const properties = Object.fromEntries(hormuz.item.additionalProperty.map((property: { name: string; value: unknown }) => [property.name, property.value]));
     assert.deepEqual(properties, { 'Disruption score': 85, Status: 'Red', 'AIS congestion': 'Low' });
     assert.equal(list.itemListElement.length, CHOKEPOINT_REGISTRY.length);
 
+    const collection = nodes.find((node) => node['@type'] === 'CollectionPage');
+    assert.deepEqual(collection.mainEntity, { '@id': list['@id'] });
+    assert.equal(collection.dateModified, fetchedAt);
+
     // The Dataset describes the frozen weekly download (status.json), so it
-    // keeps its snapshot name and dates but no longer claims the live list.
+    // keeps its snapshot name and dates, never calls itself live, and no
+    // longer claims the live list.
     const builtDataset = ldNodes(builtHub).find((node) => String(node['@id']).endsWith('#status-dataset'));
     const dataset = nodes.find((node) => String(node['@id']).endsWith('#status-dataset'));
+    assert.doesNotMatch(dataset.description, /\blive\b/i);
     assert.equal(builtDataset.mainEntity['@id'], list['@id']);
     assert.equal(dataset.mainEntity, undefined);
     const { mainEntity: _builtMain, ...builtRest } = builtDataset;
