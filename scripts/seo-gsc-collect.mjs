@@ -1221,14 +1221,15 @@ export function buildPositionBuckets(queries) {
   let humanClicks = 0;
 
   for (const row of queries) {
-    const bucket = classifyPositionBucket(row.position);
+    const position = row.rawPosition ?? row.position;
+    const bucket = classifyPositionBucket(position);
     if (!bucket) continue;
     const acc = byId.get(bucket.id);
     acc.queries += 1;
     acc.impressions += row.impressions;
     acc.clicks += row.clicks;
-    if (row.position !== null && row.impressions > 0) {
-      acc.weighted += row.position * row.impressions;
+    if (position !== null && row.impressions > 0) {
+      acc.weighted += position * row.impressions;
       acc.positioned += row.impressions;
     }
     totalQueries += 1;
@@ -1238,8 +1239,8 @@ export function buildPositionBuckets(queries) {
       acc.humanQueries += 1;
       acc.humanImpressions += row.impressions;
       acc.humanClicks += row.clicks;
-      if (row.position !== null && row.impressions > 0) {
-        acc.humanWeighted += row.position * row.impressions;
+      if (position !== null && row.impressions > 0) {
+        acc.humanWeighted += position * row.impressions;
         acc.humanPositioned += row.impressions;
       }
       humanQueries += 1;
@@ -1408,13 +1409,15 @@ export function buildNonBrandQueries(raw) {
     : `the ${QUERY_PAGE_VIEW} view was not collected`;
   const queries = [...byQuery].map(([query, entry]) => {
     const desktopShare = entry.impressions > 0 ? entry.desktop / entry.impressions : null;
+    const rawPosition = entry.positioned > 0 ? entry.weighted / entry.positioned : null;
     return {
       query,
       // The true top page may be in rows the cut-short view never returned.
       page: pageGap ? null : (topPage.get(query)?.secondKey ?? null),
       clicks: entry.clicks,
       impressions: entry.impressions,
-      position: entry.positioned > 0 ? roundTo(entry.weighted / entry.positioned, 2) : null,
+      rawPosition,
+      position: rawPosition === null ? null : roundTo(rawPosition, 2),
       desktopShare: desktopShare === null ? null : roundTo(desktopShare, 3),
       likelyAutomated: entry.clicks === LIKELY_AUTOMATED.clicks
         && entry.impressions >= LIKELY_AUTOMATED.minImpressions
@@ -1448,7 +1451,8 @@ export function buildNonBrandQueries(raw) {
     positionBuckets: buildPositionBuckets(queries),
     rows: queries
       .filter((row) => row.impressions >= MIN_LISTED_QUERY_IMPRESSIONS)
-      .slice(0, MAX_NON_BRAND_QUERIES),
+      .slice(0, MAX_NON_BRAND_QUERIES)
+      .map(({ rawPosition: _rawPosition, ...row }) => row),
   };
 }
 

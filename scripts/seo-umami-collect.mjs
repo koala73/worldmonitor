@@ -519,7 +519,7 @@ function dayEntries(endpoint, payload) {
       invariant(row && typeof row === 'object', `${endpoint} returned a non-object row`);
       return [
         normalizeEventLandingFamily(row.value ?? row.x ?? ''),
-        expandedCount(row.total ?? row.y ?? 0),
+        expandedCount(row.total ?? row.y),
       ];
     });
   }
@@ -1447,7 +1447,7 @@ function renderLandingPageOutcomes(landingPageOutcomes, lines) {
     return;
   }
   if (landingPageOutcomes.reason) lines.push(`Partial: ${landingPageOutcomes.reason}`);
-  lines.push('Attributed via first-touch `landingPageFamily` on Umami outcome events (28d daily sums; rates divide by entry visits when available).');
+  lines.push('Attributed via `landingPageFamily` on Umami outcome events (preferring first-touch `wm-acq` or content attribution, falling back to the current pathname when neither is present; 28d daily sums, rates divide by entry visits when available).');
   lines.push('');
   lines.push('| Landing page family | Visits | Entry pageviews | Dashboard interactions | Sign-ups | Sign-up rate | Checkout starts | Pro conversions | Pro rate | API actions | MCP actions |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');

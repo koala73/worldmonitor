@@ -848,7 +848,29 @@ describe('Umami landingPageFamily conversion outcomes', () => {
 
     const md = renderUmamiMarkdown(snapshot);
     assert.match(md, /## Conversion outcomes by landing page family/);
+    assert.match(md, /falling back to the current pathname when neither is present/);
     assert.match(md, /\| tools \| 5 \| 5 \| 8 \| 3 \| 60\.0% \| 2 \| 1 \| 20\.0% \| 0 \| 0 \|/);
+  });
+
+  it('rejects event-data rows with missing counts while keeping explicit zero valid', async () => {
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 2 },
+          { x: 'checkout-success', y: 1 },
+        ],
+        [ENDPOINTS.landingSignUps]: [{ value: 'tools', total: 0 }],
+        [ENDPOINTS.landingProConversions]: [{ value: 'tools' }],
+      }), {
+        [ENDPOINTS.landingProConversions]: Object.fromEntries(
+          Array.from({ length: 28 }, (_, day) => [day, [{ value: 'tools' }]]),
+        ),
+      }),
+      observedAt: OBSERVED_AT,
+    });
+
+    assert.equal(snapshot.landingPageOutcomes.byFamily.tools.signUps, 0);
+    assert.equal(snapshot.landingPageOutcomes.byFamily.tools.proConversions, null);
   });
 
   it('keeps an unavailable outcome metric null instead of coercing it to zero', async () => {

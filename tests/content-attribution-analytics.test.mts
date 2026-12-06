@@ -153,5 +153,54 @@ describe('dashboard content attribution analytics', () => {
     assert.equal(calls.find((c) => c.name === 'api-action')?.data?.landingPageFamily, 'tools');
     assert.equal(calls.find((c) => c.name === 'mcp-connect-success')?.data?.landingPageFamily, 'tools');
     assert.equal(calls.find((c) => c.name === 'panel-viewed')?.data?.landingPageFamily, undefined);
+
+    // Excluded events must retain stored contentAttribution.landingPageFamily rather than reading wm-acq.
+    storage.setItem(CONTENT_ATTRIBUTION_STORAGE_KEY, JSON.stringify({
+      source: 'worldmonitor-blog',
+      medium: 'owned-content',
+      campaign: 'country-risk',
+      destination: 'dashboard',
+      placement: 'article-cta-dashboard',
+      landingPageFamily: 'dashboard',
+      capturedAt: Date.now(),
+    }));
+    analytics.track('panel-viewed', { panelKey: 'markets' });
+    const marketsCall = calls.find((c) => c.name === 'panel-viewed' && c.data?.panelKey === 'markets');
+    assert.equal(marketsCall?.data?.landingPageFamily, 'dashboard');
+  });
+
+  it('preserves recorded landingPageFamily during durable checkout-start replay without cookies', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem('wm-pro-funnel-pending', JSON.stringify([{
+      event: 'checkout-start',
+      data: {
+        productId: 'pro_monthly',
+        surface: 'pro-page',
+        authed: true,
+        landingPageFamily: 'pricing',
+      },
+    }]));
+    const calls: Array<{ name: string; data?: Record<string, unknown> }> = [];
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        location: { pathname: '/dashboard' },
+        sessionStorage: storage,
+        localStorage: storage,
+        umami: {
+          track: (name: string, data?: Record<string, unknown>) => calls.push({ name, data }),
+          identify: () => {},
+        },
+      },
+    });
+
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    analytics.replayPendingProFunnelEvents();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.name, 'checkout-start');
+    assert.equal(calls[0]?.data?.replayed, true);
+    assert.equal(calls[0]?.data?.landingPageFamily, 'pricing');
   });
 });

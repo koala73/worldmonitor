@@ -53,8 +53,12 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
+  type ContentLandingPageFamily,
 } from '../../shared/content-attribution';
-import { withFunnelLandingPageFamily } from '../../shared/conversion-attribution';
+import {
+  canonicalizeLandingPageFamily,
+  withFunnelLandingPageFamily,
+} from '../../shared/conversion-attribution';
 import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
 import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
@@ -1619,6 +1623,8 @@ function sanitizePendingConversionData(
   if (typeof data.variant === 'string' && isSiteVariant(data.variant)) out.variant = data.variant;
   if (data.deviceClass === 'mobile' || data.deviceClass === 'desktop') out.deviceClass = data.deviceClass;
   if (isViewportBand(data.vw)) out.vw = data.vw;
+  const landingFamily = canonicalizeLandingPageFamily(data.landingPageFamily);
+  if (landingFamily !== 'unknown') out.landingPageFamily = landingFamily;
   return out;
 }
 
@@ -1845,6 +1851,7 @@ export function replayPendingProFunnelEvents(): void {
     authed: boolean;
     newAccount?: boolean;
     vw?: ViewportBand;
+    landingPageFamily?: ContentLandingPageFamily;
   }> = [];
   try {
     const items: unknown = JSON.parse(raw);
@@ -1854,12 +1861,14 @@ export function replayPendingProFunnelEvents(): void {
         const { event, data } = item as { event?: unknown; data?: unknown };
         if (event !== 'checkout-start' || !data || typeof data !== 'object') continue;
         const d = data as Record<string, unknown>;
+        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
         sanitized.push({
           productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
           surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
           authed: Boolean(d.authed),
           ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
           ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
+          ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
         });
       }
     }

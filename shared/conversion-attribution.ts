@@ -33,18 +33,18 @@ export const CONVERSION_LANDING_FAMILY_EVENTS = new Set([
   'content-handoff',
 ]);
 
-const CANONICAL_ALIASES: Record<string, ContentLandingPageFamily> = {
-  agent: 'developer_mcp',
-  'use-cases': 'use_cases',
-  countries: 'country_pages',
-  docs: 'documentation',
-};
+const CANONICAL_ALIASES = new Map<string, ContentLandingPageFamily>([
+  ['agent', 'developer_mcp'],
+  ['use-cases', 'use_cases'],
+  ['countries', 'country_pages'],
+  ['docs', 'documentation'],
+]);
 
 /** Map acquisition/content family aliases onto canonical scorecard PAGE_FAMILIES ids. */
 export function canonicalizeLandingPageFamily(value: unknown): ContentLandingPageFamily {
   if (typeof value !== 'string') return UNKNOWN;
   const k = value.trim().toLowerCase();
-  return CANONICAL_ALIASES[k] ?? normalizeContentLandingPageFamily(k);
+  return CANONICAL_ALIASES.get(k) ?? normalizeContentLandingPageFamily(k);
 }
 
 /** Read only the bounded landing family fields from the first-touch `wm-acq` cookie. */
@@ -120,8 +120,9 @@ export function withFunnelLandingPageFamily(
   attribution: ContentAttribution | null = getContentAttributionForAnalytics(),
 ): Record<string, unknown> | undefined {
   const base = withContentAttribution(data, attribution);
-  if (!attribution && !CONVERSION_LANDING_FAMILY_EVENTS.has(eventName)) return base;
-  const family = getLandingPageFamilyForAnalytics(attribution);
+  if (!CONVERSION_LANDING_FAMILY_EVENTS.has(eventName)) return base;
+  const replayed = data?.replayed === true ? canonicalizeLandingPageFamily(data.landingPageFamily) : UNKNOWN;
+  const family = replayed !== UNKNOWN ? replayed : getLandingPageFamilyForAnalytics(attribution);
   if (!family || family === UNKNOWN) return base;
   return {
     ...base,

@@ -186,6 +186,10 @@ describe('content attribution contract', () => {
       contentAttribution: attribution,
       pathname: '/dashboard',
     }), 'dashboard');
+    assert.equal(resolveLandingPageFamilyForEvent({
+      acquisition: { landing: 'constructor' },
+      pathname: '/pro',
+    }), 'pricing');
     assert.equal(resolveLandingPageFamilyForEvent({ pathname: '/unknown-path' }), undefined);
   });
 

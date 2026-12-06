@@ -1400,7 +1400,7 @@ describe('non-brand position buckets and mix-adjusted CTR', () => {
     assert.equal(pos5to10.humanClicks, 13);
     assert.equal(pos5to10.humanCtr, 0.0113);
     assert.match(markdown, /### Non-brand position buckets \(28d\)/);
-    assert.match(markdown, /\| 5-10 \| 3 \| 2150 \| 13 \| 0\.6% \| 1150 \| 13 \| 1\.1% \| 8\.06 \|/);
+    assert.match(markdown, /\| 5-10 \| 3 \| 2150 \| 13 \| 0\.6% \| 1150 \| 13 \| 1\.1% \| 8\.05 \|/);
   });
 
   it('separates pure impression-mix shift from within-bucket CTR changes', () => {
@@ -1458,5 +1458,28 @@ describe('non-brand position buckets and mix-adjusted CTR', () => {
     ]);
     const partialMd = renderGscMarkdown(snapshot, { previousSnapshot: partialPrevious });
     assert.match(partialMd, /covering 99\.6% of current \/ 100\.0% of prior impressions\): matched-only/);
+  });
+
+  it('uses unrounded average position for bucket selection when rounded position hits boundary', () => {
+    const res = buildNonBrandQueries({
+      window: { label: '28d' },
+      device: {
+        recorded: true,
+        truncationReason: null,
+        rows: [
+          { key: 'exact three', secondKey: 'DESKTOP', clicks: 5, impressions: 100, position: 3 },
+          { key: 'slightly above three', secondKey: 'DESKTOP', clicks: 2, impressions: 249, position: 3 },
+          { key: 'slightly above three', secondKey: 'MOBILE', clicks: 0, impressions: 1, position: 4 },
+        ],
+      },
+      page: { recorded: true, truncationReason: null, rows: [] },
+    });
+    const pos1to3 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_1_3');
+    const pos3to5 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_3_5');
+    assert.equal(pos1to3.queries, 1);
+    assert.equal(pos1to3.impressions, 100);
+    assert.equal(pos3to5.queries, 1);
+    assert.equal(pos3to5.impressions, 250);
+    assert.equal(res.rows.every((row) => !('rawPosition' in row)), true);
   });
 });
