@@ -28,6 +28,15 @@ const ALERT_SETUP_QUESTIONS = [
   'Is there a way to be alerted about coups in West Africa?',
   'Configure alerts for Lebanon',
   'We need to turn on notifications for Sudan',
+  'Can you set up an alert for Taiwan?',
+  'Could you create an alert for Iran?',
+  'Would you please add an alert for the Red Sea?',
+  "I'd like to get notified about Iran",
+  'I would like to set up alerts for Taiwan',
+  'Help me set up a chokepoint alert',
+  'Turn on alerts for Taiwan',
+  'How to set up an alert for Iran?',
+  'Help me figure out how to set up alerts for Taiwan',
 ];
 
 const NOT_ALERT_SETUP = [
@@ -45,6 +54,12 @@ const NOT_ALERT_SETUP = [
   'Turn on the Weather Alerts layer',
   'Enable the Canada Alerts overlay',
   'Add the Security Alerts panel',
+  'Can we confirm whether Israel did get an alert before the strike?',
+  'I think Japan will get an alert before the strike?',
+  'We saw that residents get alerts minutes before impact',
+  'Turn on the Weather Alerts and Fires layers',
+  'Enable the Weather Alerts, Fires and Earthquakes layers',
+  'Can you add Weather Alerts to the map?',
 ];
 
 function summarize(query: string): string[] {
@@ -102,5 +117,12 @@ describe('#12019 — alert setup questions get product help and the Notification
     assert.match(guide, /keyword[^.]*not available yet/i);
     assert.match(guide, /Slack/);
     assert.match(guide, /browser push/);
+  });
+
+  it('says confirmed imagery-change alerts are held, and keeps imaging-window alerts available', () => {
+    const guide = buildProductHelpContext('settings');
+    assert.match(guide, /imagery-change alerts[^.]*held/i);
+    assert.match(guide, /satellite imaging windows? (?:at|for) your watched sites/i);
+    assert.doesNotMatch(guide, /imaging windows and confirmed imagery changes/i);
   });
 });

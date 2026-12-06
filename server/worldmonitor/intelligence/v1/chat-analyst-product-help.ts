@@ -126,17 +126,34 @@ const SETTINGS_TOPIC_RE =
   /\b(settings?|preferences?|notifications?\s+settings?|alert\s+(?:settings?|preferences?|rules?)|dark\s+mode|light\s+mode|theme|display\s+settings?|api\s+keys?|news\s+sources?\s+settings?|mcp\s+clients?|ai\s+agents?\s+settings?)\b/i;
 
 // Asking to be alerted (#12019): "alert me", "how do I get notified", "set up
-// an alert for Taiwan". The asker must be the user ("I", "we", "help me", a
-// command opening the sentence), so "Did Israel get an alert?", "Will Congress
-// be notified?" and "Did the US set up missile alerts?" stay analysis, and so
-// does "What should I watch for?". "Turn on the Weather Alerts layer" names a
-// map layer, not an alert rule.
+// an alert for Taiwan". The setup must be the user's own request: a command
+// opening the sentence, "can you ...", "help me ...", or "I"/"we" bound to it
+// ("I want to", "how do I", "can we"). So "Did Israel get an alert?", "Will
+// Congress be notified?", "I think Japan will get an alert" and "Can we
+// confirm whether Israel did get an alert?" stay analysis. "Turn on the
+// Weather Alerts and Fires layers" names map layers, not an alert rule.
 const ALERT_SETUP_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|get|receive|subscribe\s+to)`;
-const ALERT_SETUP_OBJECT = String.raw`(?:${ALERT_SETUP_VERB}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b(?!\s+(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b)|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
+// A map layer, overlay or panel named after the alert word, possibly after a
+// list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
+// ("add Weather Alerts to the map").
+const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,|\band\b|\bor\b|&)\s*(?:the\s+)?[\w-]+(?:\s+[\w-]+){0,2}?)*\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
+const ALERT_SETUP_OBJECT = String.raw`(?:${ALERT_SETUP_VERB}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
+const FIRST_PERSON = '(?:i|we)';
+const USER_SETUP_LEAD = [
+  // "how do I", "can we", "should I"
+  String.raw`\b(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
+  // "I want to", "we need to", "I'd like to", "I am trying to"
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:want|need|wish|(?:would|['’]d)\s+(?:like|love)|(?:am|are)\s+trying)|['’](?:d\s+(?:like|love)|m\s+trying|re\s+trying))\s+to`,
+  // "I wanna", "we can", "I'll"
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:wanna|can|could|should|will|must)|['’]ll)`,
+  // "can you", "could you please", "help me", "help us"
+  String.raw`\b(?:can|could|would|will)\s+you`,
+  String.raw`\bhelp\s+(?:me|us)(?:\s+to)?`,
+].join('|');
 const ALERT_SETUP_RE = new RegExp([
   String.raw`\b(?:alert|notify|ping)\s+me\b`,
-  String.raw`(?:\b(?:i|we)\b|\bhelp\s+me\b)[^.?!]{0,40}?\b${ALERT_SETUP_OBJECT}`,
-  String.raw`(?:^\s*|[.?!]\s+|\bway\s+to\s+)(?:please\s+)?${ALERT_SETUP_OBJECT}`,
+  String.raw`(?:${USER_SETUP_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ALERT_SETUP_OBJECT}`,
+  String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ALERT_SETUP_OBJECT}`,
 ].join('|'), 'i');
 
 export function isAlertSetupRequest(query: string): boolean {
@@ -250,7 +267,7 @@ function channelList(channels: readonly (typeof ALL_ALERT_CHANNELS)[number][]): 
 const ALERT_GUIDE_LINES: readonly string[] = [
   'Alerts are set up in Settings -> Notifications (WM Analyst cannot create or change an alert rule itself):',
   `- Country scope: pick up to ${PAID_ALERT_MAX_COUNTRIES} countries (Pro), and local events there (severe weather, airport disruption, sirens, conflict) reach you in real time. With no country picked, Pro real-time alerts still cover global critical events such as a market crash, a shipping shock or a national airspace shutdown.`,
-  '- Opt-in alert types: watchlist story alerts (high-importance stories about companies on your market watchlist), chokepoint disruption alerts (chosen shipping chokepoints, or all of them), satellite imaging windows and confirmed imagery changes at your watched sites, intelligence findings, and Strategic Water Levels for reservoirs you follow.',
+  '- Opt-in alert types: watchlist story alerts (high-importance stories about companies on your market watchlist), chokepoint disruption alerts (chosen shipping chokepoints, or all of them), satellite imaging windows at your watched sites, intelligence findings, and Strategic Water Levels for reservoirs you follow. Confirmed imagery-change alerts at watched sites are held while change detection is under review: say they are not sent yet.',
   `- Chokepoints an alert can follow: ${CHOKEPOINT_REGISTRY.map((chokepoint) => chokepoint.displayName).join(', ')}.`,
   `- Delivery: real time (Critical events only) or a daily, twice-daily or weekly digest (High & critical, or All events), with quiet hours. Channels: ${channelList(ALL_ALERT_CHANNELS)}.`,
   `- Free plan: Critical alerts for up to ${FREE_ALERT_MAX_COUNTRIES} countries over ${channelList(FREE_ALERT_CHANNELS)}. Pro adds the other channels, all sensitivities, digests and worldwide scope.`,
