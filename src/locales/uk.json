@@ -5727,7 +5727,7 @@
       "agoHours": "{{count}} год тому",
       "agoDays": "{{count}} дн тому",
       "clear": "Ясно",
-      "clouded": "Хмарність {{pct}}%",
+      "cloudAtPoint": "Хмари у точці",
       "tabImage": "Сцена",
       "tabChange": "Порівняння",
       "metaAcquired": "Зйомка",

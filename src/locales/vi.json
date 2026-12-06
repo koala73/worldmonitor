@@ -5619,7 +5619,7 @@
       "agoHours": "{{count}} giờ trước",
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
-      "clouded": "Mây {{pct}}%",
+      "cloudAtPoint": "Mây tại điểm",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",

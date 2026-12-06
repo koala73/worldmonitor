@@ -5691,7 +5691,7 @@
       "agoHours": "il y a {{count}} h",
       "agoDays": "il y a {{count}} j",
       "clear": "Dégagé",
-      "clouded": "Nuages {{pct}}%",
+      "cloudAtPoint": "Nuage au point",
       "tabImage": "Scène",
       "tabChange": "Comparer",
       "metaAcquired": "Acquise",

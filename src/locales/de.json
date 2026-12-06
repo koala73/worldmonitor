@@ -5655,7 +5655,7 @@
       "agoHours": "vor {{count}} Std.",
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
-      "clouded": "Bewölkung {{pct}}%",
+      "cloudAtPoint": "Wolken am Punkt",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",

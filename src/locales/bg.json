@@ -5655,7 +5655,7 @@
       "agoHours": "преди {{count}} ч",
       "agoDays": "преди {{count}} д",
       "clear": "Ясно",
-      "clouded": "Облачност {{pct}}%",
+      "cloudAtPoint": "Облачност в точката",
       "tabImage": "Сцена",
       "tabChange": "Сравнение",
       "metaAcquired": "Заснето",

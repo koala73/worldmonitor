@@ -5260,7 +5260,7 @@
       "agoHours": "{{count}} h ago",
       "agoDays": "{{count}} d ago",
       "clear": "Clear",
-      "clouded": "Cloud {{pct}}%",
+      "cloudAtPoint": "Cloud at point",
       "tabImage": "Scene",
       "tabChange": "Compare",
       "metaAcquired": "Acquired",

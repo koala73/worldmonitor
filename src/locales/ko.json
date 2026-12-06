@@ -5619,7 +5619,7 @@
       "agoHours": "{{count}}시간 전",
       "agoDays": "{{count}}일 전",
       "clear": "맑음",
-      "clouded": "구름 {{pct}}%",
+      "cloudAtPoint": "지점에 구름",
       "tabImage": "장면",
       "tabChange": "비교",
       "metaAcquired": "촬영",

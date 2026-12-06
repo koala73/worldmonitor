@@ -5619,7 +5619,7 @@
       "agoHours": "{{count}} ชม. ที่แล้ว",
       "agoDays": "{{count}} วันที่แล้ว",
       "clear": "ท้องฟ้าโปร่ง",
-      "clouded": "เมฆ {{pct}}%",
+      "cloudAtPoint": "มีเมฆที่จุดนี้",
       "tabImage": "ฉาก",
       "tabChange": "เปรียบเทียบ",
       "metaAcquired": "ถ่ายเมื่อ",

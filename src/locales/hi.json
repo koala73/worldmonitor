@@ -5655,7 +5655,7 @@
       "agoHours": "{{count}} घं. पहले",
       "agoDays": "{{count}} दि. पहले",
       "clear": "साफ़",
-      "clouded": "बादल {{pct}}%",
+      "cloudAtPoint": "बिंदु पर बादल",
       "tabImage": "दृश्य",
       "tabChange": "तुलना",
       "metaAcquired": "लिया गया",

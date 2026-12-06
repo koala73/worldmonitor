@@ -5655,7 +5655,7 @@
       "agoHours": "saa {{count}} zilizopita",
       "agoDays": "siku {{count}} zilizopita",
       "clear": "Safi",
-      "clouded": "Mawingu {{pct}}%",
+      "cloudAtPoint": "Mawingu kwenye nukta",
       "tabImage": "Taswira",
       "tabChange": "Ulinganisho",
       "metaAcquired": "Ilipigwa",

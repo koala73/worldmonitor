@@ -8,7 +8,6 @@ import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { describePointCondition, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
 import {
-  CLEAR_LOOK_CLOUD_PCT,
   defaultCompareScene,
   isClearScene,
   HISTORY_ARCHIVE,
@@ -88,6 +87,7 @@ export function sceneFromAcquisition(acquisition: MatchedAcquisition): ViewerSce
     imageUrl,
     cloudCoverPct: acquisition.cloudCoverPct,
     cloudApplies: acquisition.profileId !== 'sentinel-1',
+    condition: acquisition.condition,
     credit: acquisition.profileId === 'landsat' ? IMAGE_CREDIT.usgs : IMAGE_CREDIT.copernicus(new Date(acquisition.startMs).getUTCFullYear()),
     conditionText: describePointCondition(acquisition),
     grid: imageUrl ? imageGrid(imageUrl) : 'unreferenced',
@@ -108,6 +108,7 @@ export function scenesFromMosaic(mosaic: DailyMosaicRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -133,6 +134,7 @@ export function scenesFromFrame(frame: GeostationaryRow): ViewerScene[] {
       imageUrl: url,
       cloudCoverPct: null,
       cloudApplies: false,
+      condition: 'not-applicable',
       credit: eumetsat ? IMAGE_CREDIT.eumetsat : IMAGE_CREDIT.gibs,
       conditionText: null,
       grid: url ? imageGrid(url) : 'unreferenced',
@@ -194,10 +196,15 @@ function ago(ms: number, nowMs: number): string {
   return t('orbitalWatch.viewer.agoDays', { count: Math.round(hours / 24) });
 }
 
+/** What the point shows; a scene whose point was not read says only its scene-wide cloud. */
 function cloudWord(scene: ViewerScene): string | null {
   if (!scene.cloudApplies) return null;
-  if (scene.cloudCoverPct === null) return null;
-  return scene.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT ? t('orbitalWatch.viewer.clear') : t('orbitalWatch.viewer.clouded', { pct: Math.round(scene.cloudCoverPct) });
+  switch (scene.condition) {
+    case 'clear': return t('orbitalWatch.viewer.clear');
+    case 'cloud': return t('orbitalWatch.viewer.cloudAtPoint');
+    case 'cloud-shadow': return t('orbitalWatch.caption.cloudShadow');
+    default: return scene.cloudCoverPct === null ? null : t('orbitalWatch.caption.sceneCloud', { pct: Math.round(scene.cloudCoverPct) });
+  }
 }
 
 /** Paints from the loaded copy: an archive image URL carries the point, and DebugBear reports the largest painted image's URL. */

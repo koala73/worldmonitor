@@ -259,7 +259,7 @@ describe('orbital image viewer', () => {
   it('defaults the compare picker to the nearest clear scene at least 30 days away', async () => {
     const selected = scene(1, 5);
     const nearButRecent = scene(10, 2);
-    const farButCloudy = scene(32, 60);
+    const farButCloudy = scene(32, 6, { condition: 'cloud' });
     const expected = scene(38, 8);
     const further = scene(55, 1);
     open(selected, { searchHistory: history([selected, nearButRecent, farButCloudy, expected, further]) });
@@ -275,11 +275,12 @@ describe('orbital image viewer', () => {
     expect(srcOf('.oiv-before')).toBe(nearButRecent.imageUrl);
   });
 
-  it('leaves dates over 30% cloud out of the compare list until cloudy dates are asked for', async () => {
+  it('leaves dates cloudy at the point out of the compare list until cloudy dates are asked for', async () => {
     const selected = scene(1, 5);
-    const cloudy = [scene(8, 98), scene(15, 96), scene(22, 31)];
-    const hazy = scene(29, 25);
-    const clear = scene(36, 4);
+    // #11947: scene-wide cloud does not decide it. The point was read for these, and for the last it was not.
+    const cloudy = [scene(8, 5, { condition: 'cloud' }), scene(15, 2, { condition: 'cloud-shadow' }), scene(22, 31, { condition: 'unknown' })];
+    const hazy = scene(29, 25, { condition: 'unknown' });
+    const clear = scene(36, 58);
     open(selected, { searchHistory: history([selected, ...cloudy, hazy, clear]) });
     await settle();
     showChange();
@@ -291,6 +292,37 @@ describe('orbital image viewer', () => {
     toggle.click();
     expect(dates()).toEqual([...cloudy, hazy, clear].map((s) => s.key));
     expect(viewer()!.querySelector('[data-action="show-cloudy"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('labels each compare date by the cloud at the point, and says when only the scene-wide figure is known', async () => {
+    const selected = scene(1, 5);
+    const clearAtPoint = scene(17, 58);
+    const unchecked = scene(24, 12, { condition: 'unknown' });
+    const cloudAtPoint = scene(37, 14, { condition: 'cloud' });
+    const shadowAtPoint = scene(52, 6, { condition: 'cloud-shadow' });
+    open(selected, { searchHistory: history([selected, clearAtPoint, unchecked, cloudAtPoint, shadowAtPoint]) });
+    await settle();
+    showChange();
+    await settle();
+    viewer()!.querySelector<HTMLButtonElement>('[data-action="show-cloudy"]')!.click();
+    const label = (key: string) => viewer()!.querySelector(`.oiv-date[data-key="${key}"] .oiv-date-cloud`)?.textContent;
+    expect(label(clearAtPoint.key)).toBe('Clear');
+    expect(label(unchecked.key)).toBe('Scene 12% cloud · point unknown');
+    expect(label(cloudAtPoint.key)).toBe('Cloud at point');
+    expect(label(shadowAtPoint.key)).toBe('Shadow at point');
+  });
+
+  it('opens Compare on a date clear at the point, never one only clear across the scene', async () => {
+    // Stromboli, 2 Dec 2026: 30 Oct was 13.6% cloud across the scene with cloud over the island.
+    const selected = scene(1, 0);
+    const oct30 = scene(34, 13.6, { condition: 'cloud' });
+    const oct28 = scene(36, 0.5);
+    open(selected, { searchHistory: history([selected, oct30, oct28]) });
+    await settle();
+    showChange();
+    await settle();
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-date[aria-pressed="true"]')!.dataset.key).toBe(oct28.key);
+    expect(viewer()!.querySelector(`.oiv-date[data-key="${oct30.key}"]`), 'hidden until cloudy dates are asked for').toBeNull();
   });
 
   it('shows the before and after split only once both dates have decoded', async () => {

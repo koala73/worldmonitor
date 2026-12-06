@@ -5727,7 +5727,7 @@
       "agoHours": "{{count}} godz. temu",
       "agoDays": "{{count}} dn. temu",
       "clear": "Bezchmurnie",
-      "clouded": "Zachmurzenie {{pct}}%",
+      "cloudAtPoint": "Chmury w punkcie",
       "tabImage": "Scena",
       "tabChange": "Porównanie",
       "metaAcquired": "Wykonano",

@@ -5727,7 +5727,7 @@
       "agoHours": "před {{count}} h",
       "agoDays": "před {{count}} d",
       "clear": "Jasno",
-      "clouded": "Oblačnost {{pct}}%",
+      "cloudAtPoint": "Oblačnost v bodě",
       "tabImage": "Scéna",
       "tabChange": "Porovnání",
       "metaAcquired": "Pořízeno",

@@ -5655,7 +5655,7 @@
       "agoHours": "{{count}} órája",
       "agoDays": "{{count}} napja",
       "clear": "Derült",
-      "clouded": "Felhőzet {{pct}}%",
+      "cloudAtPoint": "Felhőzet a pontban",
       "tabImage": "Jelenet",
       "tabChange": "Összehasonlítás",
       "metaAcquired": "Felvétel",

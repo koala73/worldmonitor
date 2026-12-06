@@ -5701,7 +5701,7 @@
       "agoHours": "prije {{count}} h",
       "agoDays": "prije {{count}} d",
       "clear": "Vedro",
-      "clouded": "Oblaci {{pct}}%",
+      "cloudAtPoint": "Oblak na točki",
       "tabImage": "Scena",
       "tabChange": "Usporedi",
       "metaAcquired": "Snimljeno",

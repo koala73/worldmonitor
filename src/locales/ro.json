@@ -5691,7 +5691,7 @@
       "agoHours": "acum {{count}} h",
       "agoDays": "acum {{count}} z",
       "clear": "Senin",
-      "clouded": "Nori {{pct}}%",
+      "cloudAtPoint": "Nori la punct",
       "tabImage": "Scenă",
       "tabChange": "Compară",
       "metaAcquired": "Achiziționată",

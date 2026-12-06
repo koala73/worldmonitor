@@ -5619,7 +5619,7 @@
       "agoHours": "{{count}} 小时前",
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
-      "clouded": "云 {{pct}}%",
+      "cloudAtPoint": "该点有云",
       "tabImage": "场景",
       "tabChange": "对比",
       "metaAcquired": "拍摄",

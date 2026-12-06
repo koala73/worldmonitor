@@ -5799,7 +5799,7 @@
       "agoHours": "قبل {{count}} س",
       "agoDays": "قبل {{count}} ي",
       "clear": "صافٍ",
-      "clouded": "السحب {{pct}}%",
+      "cloudAtPoint": "سحابة عند النقطة",
       "tabImage": "المشهد",
       "tabChange": "مقارنة",
       "metaAcquired": "الالتقاط",

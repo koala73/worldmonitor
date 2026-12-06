@@ -5619,7 +5619,7 @@
       "agoHours": "{{count}} 小時前",
       "agoDays": "{{count}} 天前",
       "clear": "晴空",
-      "clouded": "雲 {{pct}}%",
+      "cloudAtPoint": "該點有雲",
       "tabImage": "場景",
       "tabChange": "對比",
       "metaAcquired": "拍攝",
