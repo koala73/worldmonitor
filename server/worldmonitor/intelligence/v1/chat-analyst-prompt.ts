@@ -4,6 +4,7 @@ import {
   type AnalystContextSourceField,
 } from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
+import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
@@ -31,8 +32,10 @@ function describeEmittedAction(action: AgentBusAction): string {
       const target = action.view ? (MAP_VIEW_NAMES[action.view] ?? 'requested region') : 'requested coordinates';
       return `Move/zoom the dashboard map to ${target} (applied automatically alongside this reply with an Undo button).`;
     }
-    case 'focus_country':
-      return `Focus the dashboard map on country ${action.iso2} (applied automatically alongside this reply with an Undo button).`;
+    case 'focus_country': {
+      const target = countryDisplayName(action.iso2) || 'the requested country';
+      return `Focus the dashboard map on ${target} (applied automatically alongside this reply with an Undo button).`;
+    }
     case 'set_time_range':
       return `Set the map time range to ${action.timeRange} (applied automatically alongside this reply with an Undo button).`;
     case 'open_panel': {
