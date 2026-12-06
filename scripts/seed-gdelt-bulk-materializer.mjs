@@ -23,6 +23,7 @@ import {
 
 import {
   loadEnvFile,
+  loadSharedConfig,
   markPreservableFetchFailure,
   readExistingSeedMetaStrict,
   readSeedSnapshot,
@@ -32,6 +33,7 @@ import {
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import {
+  carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_BULK_TOPICS,
   isGdeltGeoMaterializationRecord,
@@ -570,6 +572,14 @@ function feedCoverage({
   };
 }
 
+// Topic lists rank outlets the dashboard already carries first (#12042).
+function loadCarriedOutletMatcher() {
+  return carriedOutletMatcher({
+    allowedDomains: loadSharedConfig('rss-allowed-domains.json'),
+    newsCatalog: loadSharedConfig('news-catalog.json'),
+  });
+}
+
 export async function fetchMaterializedGdelt(deps = {}) {
   const {
     _now = () => Date.now(),
@@ -578,6 +588,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
     _repairDyadHistory = repairDyadHistory,
     _repairCountryEventsHistory = repairCountryEventsHistory,
     _dyadRepairBudgetMs = DYAD_REPAIR_BUDGET_MS,
+    _loadCarriedOutletMatcher = loadCarriedOutletMatcher,
   } = deps;
   const nowMs = _now();
   // The country index is read back from its own key rather than carried in
@@ -632,6 +643,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
       countryIndex: previousCountryIndex,
     },
     nowMs,
+    isCarriedOutlet: _loadCarriedOutletMatcher(),
   });
   if (materialized.freshTopicCount === 0) {
     throw new Error('GDELT bulk materializer has no fresh GDELT topic matches');

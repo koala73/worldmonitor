@@ -2247,6 +2247,8 @@
       "scripts/_gdelt-dyad-tension.mjs",
       "scripts/shared/gdelt-tension-pairs.json",
       "scripts/shared/iso3-to-iso2.json",
+      "scripts/shared/news-catalog.json",
+      "scripts/shared/rss-allowed-domains.json",
       "scripts/_html-entities.mjs",
       "scripts/_proxy-utils.cjs",
       "scripts/_seed-contract.mjs",
