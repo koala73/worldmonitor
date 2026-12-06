@@ -5849,7 +5849,7 @@
       "change": "Promijeni lokaciju",
       "showUtc": "UTC",
       "showLocal": "Lokalno vrijeme",
-      "alert": "Upozorenje prije svakog otvorenog prolaska iznad točke i kod svake nove snimke bez oblaka.",
+      "alert": "Upozorenje za prozore snimanja i potvrđene promjene.",
       "alertCta": "Postavi upozorenje · Pro",
       "height": {
         "collapsed": "Panel sažet. Proširi na pola visine",
