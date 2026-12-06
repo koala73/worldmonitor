@@ -3,7 +3,9 @@ import { afterEach, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { publicRpcFetch } from '../src/services/public-rpc-fetch.ts';
-import { addPublicSharedRpcMarker, isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
+import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
+import { NewsServiceClient } from '../src/generated/client/worldmonitor/news/v1/service_client.ts';
+import { createSourceItemsClient, fetchSourceItems } from '../src/app/news-source-fill.ts';
 
 const originalFetch = globalThis.fetch;
 
@@ -84,14 +86,35 @@ describe('publicRpcFetch', () => {
     }
   });
 
-  it('builds the canonical public list-source-items URL from the generated client request', () => {
-    const params = new URLSearchParams();
-    ['full', 'tech'].forEach((v) => params.append('editions', v));
-    params.set('category', 'europe');
-    ['BBC World', 'Reuters'].forEach((v) => params.append('sources', v));
-    params.set('lang', 'en');
-    const url = addPublicSharedRpcMarker(`/api/news/v1/list-source-items?${params.toString()}`);
-    assert.equal(isPublicSharedRpcRequest(url), true);
+  it('builds the canonical public list-source-items URL from the generated client request', async () => {
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+    globalThis.fetch = (async (input, init) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return new Response(JSON.stringify({ items: [], sources: [], generatedAt: '2026-12-06T00:00:00Z' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const client = createSourceItemsClient(NewsServiceClient);
+    await fetchSourceItems(
+      ['full', 'tech', 'full'],
+      'europe',
+      ['Reuters', 'BBC World', 'Reuters'],
+      'en',
+      client,
+    );
+
+    assert.ok(capturedUrl.length > 0, 'expected generated NewsServiceClient.listSourceItems to invoke fetch');
+    assert.equal(isPublicSharedRpcRequest(capturedUrl), true, `outgoing URL must satisfy canonical public cache contract: ${capturedUrl}`);
+    const parsed = new URL(capturedUrl, 'https://api.worldmonitor.app');
+    assert.equal(parsed.pathname, '/api/news/v1/list-source-items');
+    assert.deepEqual(parsed.searchParams.getAll('editions'), ['full', 'tech']);
+    assert.deepEqual(parsed.searchParams.getAll('sources'), ['BBC World', 'Reuters']);
+    assert.equal(parsed.searchParams.get('public'), '1');
+    assert.equal(capturedInit?.credentials, 'omit');
   });
 
   it('keeps the allowlist-only transport scoped to the displacement summary call', () => {

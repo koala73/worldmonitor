@@ -517,6 +517,87 @@ describe('redis caching behavior', { concurrency: 1 }, () => {
       restoreEnv();
     }
   });
+
+  it('bounds multi-wave MGET batches to one shared timeoutMs deadline and stops launching later waves', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    let startedChunks = 0;
+
+    globalThis.fetch = async (_url, init = {}) => {
+      startedChunks += 1;
+      const signal = init.signal;
+      return await new Promise((_resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener('abort', () => {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    };
+
+    try {
+      // 900 keys = 9 chunks (3 sequential waves at MGET_MAX_CONCURRENCY=4).
+      // With a 60ms shared batch deadline, only wave 1 (4 chunks) starts and
+      // the batch finishes promptly instead of multiplying waves x timeout.
+      const keys = Array.from({ length: 900 }, (_, i) => `k${i}`);
+      const startedAt = Date.now();
+      const { values, confirmed } = await redis.getCachedJsonBatchWithStatus(keys, false, { timeoutMs: 60 });
+      const elapsedMs = Date.now() - startedAt;
+      assert.equal(startedChunks, 4, 'only the first wave of 4 chunks should start before the shared deadline expires');
+      assert.ok(elapsedMs < 500, `expected shared batch deadline to finish well below 500ms, took ${elapsedMs}ms`);
+      assert.equal(values.size, 0);
+      assert.equal(confirmed.size, 0, 'aborted and unstarted chunks must stay unconfirmed');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('stops starting new MGET waves immediately when caller signal aborts', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    const controller = new AbortController();
+    let startedChunks = 0;
+
+    globalThis.fetch = async (_url, init = {}) => {
+      startedChunks += 1;
+      const pipeline = JSON.parse(String(init.body));
+      const [, ...chunkKeys] = pipeline[0];
+      if (startedChunks === 4) {
+        controller.abort();
+      }
+      return jsonResponse([{ result: chunkKeys.map((k) => JSON.stringify({ key: k })) }]);
+    };
+
+    try {
+      const keys = Array.from({ length: 900 }, (_, i) => `k${i}`);
+      const { values, confirmed } = await redis.getCachedJsonBatchWithStatus(keys, false, {
+        timeoutMs: 5_000,
+        signal: controller.signal,
+      });
+      assert.equal(startedChunks, 4, 'no second-wave chunks may start after caller signal aborts');
+      assert.equal(confirmed.size, 400);
+      assert.equal(values.size, 400);
+      assert.equal(confirmed.has('k400'), false, 'unstarted wave-2 keys remain unconfirmed');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
 });
 
 describe('cachedFetchJsonWithMeta source labeling', { concurrency: 1 }, () => {

@@ -223,4 +223,66 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     assert.equal(depthFetches, 1, 'duplicate depthUrl entries must be deduplicated to one upstream fetch');
     assert.deepEqual(redisGets, [], 'confirmed depthUrl miss in prefetchedCache must skip individual Redis GET');
   });
+
+  it('skips all Redis and upstream depth fetches in warmDepthFeeds when signal is already aborted', async () => {
+    const entries = [
+      { category: 'world', feed: { name: 'Depth A', url: 'https://depth.example.test/a.xml', depthUrl: 'https://depth.example.test/all.xml' } },
+    ];
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      throw new Error('no fetch should run after deadline abort');
+    };
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const unconfirmed: BatchJsonReadResult = { values: new Map(), confirmed: new Set() };
+    await __testing__.warmDepthFeeds(entries, 'full', aborted.signal, unconfirmed);
+    assert.equal(fetchCalls, 0, 'warmDepthFeeds must exit before issuing fallback getCachedJson or RSS fetches when signal is aborted');
+  });
+
+  it('bounds buildDigest MGET prefetch below OVERALL_DEADLINE_MS and falls back to live RSS when MGET stalls', async () => {
+    assert.ok(
+      __testing__.DIGEST_PREFETCH_TIMEOUT_MS < __testing__.OVERALL_DEADLINE_MS,
+      'DIGEST_PREFETCH_TIMEOUT_MS must leave headroom under OVERALL_DEADLINE_MS for live RSS fallback',
+    );
+    const mock = makeDigestMockFetch();
+    let mgetAborted = false;
+
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && url.endsWith('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        const isFeedMget = cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).startsWith('rss:feed:')));
+        if (isFeedMget) {
+          assert.ok(init?.signal, 'buildDigest MGET prefetch must attach a bounded AbortSignal');
+          return await new Promise<Response>((_resolve, reject) => {
+            init.signal!.addEventListener('abort', () => {
+              mgetAborted = true;
+              reject(init.signal!.reason ?? new DOMException('Timeout', 'TimeoutError'));
+            }, { once: true });
+          });
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+
+    const startedAt = Date.now();
+    const res = await listFeedDigest(
+      { request: new Request('https://www.worldmonitor.app/api/news/v1/list-feed-digest?variant=energy&lang=de') } as never,
+      { variant: 'energy', lang: 'de' },
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(mgetAborted, true, 'stalled MGET prefetch must abort on its bounded prefetch signal');
+    assert.ok(
+      elapsedMs >= __testing__.DIGEST_PREFETCH_TIMEOUT_MS - 100 && elapsedMs < __testing__.OVERALL_DEADLINE_MS,
+      `buildDigest should abort prefetch around DIGEST_PREFETCH_TIMEOUT_MS and finish via live RSS fallback well within OVERALL_DEADLINE_MS, took ${elapsedMs}ms`,
+    );
+    assert.ok(
+      (res.categories['live-news']?.items.length ?? 0) > 0,
+      'live RSS fallback must still populate digest categories after a stalled MGET prefetch',
+    );
+  });
 });

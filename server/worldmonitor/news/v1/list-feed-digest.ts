@@ -456,6 +456,10 @@ const POST_FETCH_HEADROOM_MS = 15_000;
 const RESPONSE_GUARD_BAND_MS = 3_000;
 const RESPONSE_DEADLINE_MS = VERCEL_INITIAL_RESPONSE_LIMIT_MS - RESPONSE_GUARD_BAND_MS;
 const OVERALL_DEADLINE_MS = VERCEL_INITIAL_RESPONSE_LIMIT_MS - POST_FETCH_HEADROOM_MS;
+// Cap the initial MGET feed-cache prefetch well below OVERALL_DEADLINE_MS (10s)
+// so a Redis stall leaves >= 7s for runFeedAttemptBatches to consume any hits
+// that landed and fall back to live RSS fetches.
+const DIGEST_PREFETCH_TIMEOUT_MS = 3_000;
 const BATCH_CONCURRENCY = 20;
 const MAX_REDIS_PIPELINE_COMMANDS = 1000;
 const STORY_BATCH_SIZE = 80; // bounds per-story work; command chunks enforce the hard cap
@@ -4298,7 +4302,7 @@ async function warmDepthFeeds(
   signal: AbortSignal,
   prefetchedCache?: BatchJsonReadResult,
 ): Promise<void> {
-  if (variant !== 'full') return;
+  if (variant !== 'full' || signal.aborted) return;
   const seenDepthUrls = new Set<string>();
   const depthFeeds: ServerFeed[] = [];
   for (const { feed } of entries) {
@@ -4388,7 +4392,10 @@ async function buildDigest(
         ? allEntries.flatMap(({ feed }) => (feed.depthUrl ? [rssFeedCacheKey(variant, feed.depthUrl)] : []))
         : []),
     ])];
-    const prefetched = await getCachedJsonBatchWithStatus(uniqueFeedKeys);
+    const prefetched = await getCachedJsonBatchWithStatus(uniqueFeedKeys, false, {
+      timeoutMs: DIGEST_PREFETCH_TIMEOUT_MS,
+      signal: deadlineController.signal,
+    });
     const inFlightByFeedKey = new Map<string, Promise<ParseResult>>();
     const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
       // Key coalescing by cache key AND parse-shaping feed metadata so two
@@ -4988,6 +4995,7 @@ export const __testing__ = {
   RESPONSE_GUARD_BAND_MS,
   RESPONSE_DEADLINE_MS,
   OVERALL_DEADLINE_MS,
+  DIGEST_PREFETCH_TIMEOUT_MS,
   ADOPTION_BATCH_SIZE,
   ADOPTION_DEADLINE_MS,
   BATCH_CONCURRENCY,

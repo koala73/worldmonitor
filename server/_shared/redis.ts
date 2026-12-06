@@ -614,16 +614,29 @@ export interface BatchJsonReadResult {
   confirmed: Set<string>;
 }
 
+export interface BatchJsonReadOptions {
+  /** Total wall-clock budget across all MGET waves (defaults to REDIS_PIPELINE_TIMEOUT_MS). */
+  timeoutMs?: number;
+  /** Optional caller abort signal (for example, a request or digest deadline). */
+  signal?: AbortSignal;
+}
+
 /**
  * Batch GET using Upstash pipeline API with chunked MGET — billed as
  * ceil(N / 100) commands instead of N. Each 100-key chunk runs in its own
  * bounded-concurrency HTTP request so a timeout or HTTP failure on one chunk
- * cannot invalidate the remaining chunks.
+ * cannot invalidate the remaining chunks, while all waves share a single total
+ * batch deadline (`options.timeoutMs ?? REDIS_PIPELINE_TIMEOUT_MS`) and
+ * optional caller `signal`.
  */
-export async function getCachedJsonBatchWithStatus(keys: string[], raw = false): Promise<BatchJsonReadResult> {
+export async function getCachedJsonBatchWithStatus(
+  keys: string[],
+  raw = false,
+  options?: BatchJsonReadOptions,
+): Promise<BatchJsonReadResult> {
   const values = new Map<string, unknown>();
   const confirmed = new Set<string>();
-  if (keys.length === 0) return { values, confirmed };
+  if (keys.length === 0 || options?.signal?.aborted) return { values, confirmed };
 
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
@@ -646,12 +659,23 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
     return { values, confirmed };
   }
 
+  const batchTimeoutMs = resolvePipelineTimeoutMs(options?.timeoutMs);
+  const deadlineAt = performance.now() + batchTimeoutMs;
+  const callerSignal = options?.signal;
+
   const chunks: string[][] = [];
   for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
     chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
   }
 
   const fetchChunk = async (chunk: string[]): Promise<void> => {
+    if (callerSignal?.aborted) return;
+    const remainingMs = Math.ceil(deadlineAt - performance.now());
+    if (remainingMs <= 0) return;
+
+    const chunkTimeoutMs = Math.min(REDIS_PIPELINE_TIMEOUT_MS, remainingMs);
+    const timeoutSignal = AbortSignal.timeout(chunkTimeoutMs);
+    const fetchSignal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
     const pipeline = [['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]];
     try {
       const resp = await fetch(`${url}/pipeline`, {
@@ -662,7 +686,7 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
           'User-Agent': 'worldmonitor-server/1.0 (redis)',
         },
         body: JSON.stringify(pipeline),
-        signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
+        signal: fetchSignal,
       });
       if (!resp.ok) {
         console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status} chunkKeys=${chunk.length}`);
@@ -670,9 +694,17 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
       }
 
       const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
-      if (!Array.isArray(data)) return;
+      if (!Array.isArray(data)) {
+        console.warn(`[redis] getCachedJsonBatch malformed response chunkKeys=${chunk.length}`);
+        return;
+      }
       const entry = data[0];
-      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) return;
+      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) {
+        console.warn(
+          `[redis] getCachedJsonBatch invalid chunk result chunkKeys=${chunk.length} error=${entry?.error ?? 'shape-mismatch'}`,
+        );
+        return;
+      }
       const chunkValues = entry.result as Array<string | null | undefined>;
       for (let i = 0; i < chunk.length; i++) {
         const key = chunk[i]!;
@@ -694,7 +726,7 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
       // callers fall back to per-key reads without silently treating them as absent.
       const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       if (isTimeout) {
-        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
+        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${chunkTimeoutMs}`);
       } else {
         console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
       }
@@ -708,6 +740,7 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
     const workerCount = Math.min(MGET_MAX_CONCURRENCY, chunks.length);
     await Promise.all(Array.from({ length: workerCount }, async () => {
       while (nextChunk < chunks.length) {
+        if (callerSignal?.aborted || performance.now() >= deadlineAt) break;
         const chunk = chunks[nextChunk++]!;
         await fetchChunk(chunk);
       }
@@ -717,12 +750,17 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
 }
 
 /**
- * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
- * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
+ * Batch GET using Upstash pipeline API with chunked MGET — billed as
+ * ceil(N / 100) commands instead of N, sharing one total batch deadline across
+ * all chunk waves (`options.timeoutMs ?? REDIS_PIPELINE_TIMEOUT_MS`).
  * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
  */
-export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
-  return (await getCachedJsonBatchWithStatus(keys, raw)).values;
+export async function getCachedJsonBatch(
+  keys: string[],
+  raw = false,
+  options?: BatchJsonReadOptions,
+): Promise<Map<string, unknown>> {
+  return (await getCachedJsonBatchWithStatus(keys, raw, options)).values;
 }
 
 /**
