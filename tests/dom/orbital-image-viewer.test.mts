@@ -5,7 +5,7 @@ import { initTestI18n } from './helpers/i18n.mts';
 import type { DailyMosaicRow, GeostationaryRow } from '@/services/orbital/archive-gibs';
 import type { MatchedAcquisition, OrbitalEvidence } from '@/services/orbital/match';
 import type { SceneHistory } from '@/services/orbital/scene-history';
-import { OrbitalWatchPage } from '@/components/OrbitalWatchPage';
+import { OrbitalWatchPage, setOrbitalDisplayZone } from '@/components/OrbitalWatchPage';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
 import { ArchiveImageError } from '@/services/orbital/archive-image';
 import type { ArchiveFailure } from '@/services/orbital/archive-result';
@@ -13,6 +13,7 @@ import {
   openOrbitalImageViewer,
   sceneFromAcquisition,
   scenesFromFrame,
+  scenesFromMosaic,
   subjectForEvent,
   subjectForImage,
   type ViewerDependencies,
@@ -608,6 +609,103 @@ describe('before and after anchored on a map event', () => {
     await settle();
     expect(viewer()!.querySelector('.oiv-event')).toBeNull();
     expect(viewer()!.querySelector('.oiv-date-event')).toBeNull();
+  });
+});
+describe('display time-zone consistency with the lookup sheet', () => {
+  afterEach(() => {
+    setOrbitalDisplayZone('UTC', 'UTC');
+  });
+
+  it('shows the same local time and zone label in the viewer as the lookup sheet for Stromboli (Rome)', async () => {
+    const startMs = Date.UTC(2026, 11, 5, 16, 55);
+    const nowMs = Date.UTC(2026, 11, 6, 5, 7);
+    const radar = scene(0, null, {
+      key: 'sentinel-1a:stromboli',
+      profileId: 'sentinel-1',
+      platform: 'sentinel-1a',
+      startMs,
+      endMs: startMs + 5_000,
+      condition: 'not-applicable',
+      sunElevationDeg: null,
+    });
+    setOrbitalDisplayZone('Europe/Rome', 'UTC+1');
+    openOrbitalImageViewer(
+      { point: { lat: 38.789, lon: 15.213 }, nowMs, selected: sceneFromAcquisition(radar), scenes: [], historyProfile: 'sentinel-1' },
+      null,
+      { loadImage: loaded, searchHistory: history([]) },
+    );
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-caption span')][0]!.textContent).toBe('SENTINEL-1A · SAT 5 DEC · 17:55 UTC+1');
+    const meta = Object.fromEntries([...viewer()!.querySelectorAll('.oiv-meta div')].map((cell) => [cell.querySelector('dt')!.textContent, cell.querySelector('dd')!.textContent]));
+    expect(meta.Acquired).toBe('17:55 UTC+1');
+    expect(meta.Date).toBe('SAT 5 DEC');
+  });
+
+  it('rolls dates over midnight in the active display zone for caption, metadata, and compare chips', async () => {
+    const lateUtc = Date.UTC(2026, 11, 5, 23, 30);
+    const earlierUtc = Date.UTC(2026, 10, 1, 23, 45);
+    const selected = scene(0, 4, { key: 's2:late', startMs: lateUtc, endMs: lateUtc + 5_000 });
+    const earlier = scene(0, 6, { key: 's2:earlier', startMs: earlierUtc, endMs: earlierUtc + 5_000, imageUrl: crop('S2C_earlier') });
+    setOrbitalDisplayZone('Europe/Rome', 'UTC+1');
+    openOrbitalImageViewer(
+      { point: { lat: 38.789, lon: 15.213 }, nowMs: lateUtc + 3_600_000, selected: sceneFromAcquisition(selected), scenes: [sceneFromAcquisition(earlier)], historyProfile: 'sentinel-2' },
+      null,
+      { loadImage: loaded, searchHistory: history([selected, earlier]) },
+    );
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-caption span')][0]!.textContent).toBe('SENTINEL-2C · SUN 6 DEC · 00:30 UTC+1');
+    const meta = Object.fromEntries([...viewer()!.querySelectorAll('.oiv-meta div')].map((cell) => [cell.querySelector('dt')!.textContent, cell.querySelector('dd')!.textContent]));
+    expect(meta.Acquired).toBe('00:30 UTC+1');
+    expect(meta.Date).toBe('SUN 6 DEC');
+
+    showChange();
+    await settle();
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['2 NOV 2026', '6 DEC 2026']);
+    expect([...viewer()!.querySelectorAll('.oiv-date span:first-child')].map((el) => el.textContent)).toEqual(['2 NOV 2026']);
+  });
+
+  it('keeps daily archive mosaics on their UTC calendar day in display zones west of UTC', async () => {
+    const mosaic: DailyMosaicRow = {
+      kind: 'daily-mosaic',
+      archive: 'nasa-gibs',
+      source: 'MODIS',
+      layer: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+      noradId: 25994,
+      days: [
+        { date: '2026-11-12', imageUrl: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?CRS=EPSG:4326&BBOX=-74.1,40.6,-73.9,40.8&TIME=2026-11-12' },
+        { date: '2026-11-11', imageUrl: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?CRS=EPSG:4326&BBOX=-74.1,40.6,-73.9,40.8&TIME=2026-11-11' },
+      ],
+    };
+    setOrbitalDisplayZone('America/New_York', 'EST');
+    const scenes = scenesFromMosaic(mosaic);
+    openOrbitalImageViewer(
+      { point: { lat: 40.71, lon: -74.01 }, nowMs: NOW, selected: scenes[0]!, scenes, historyProfile: null },
+      null,
+      { loadImage: loaded },
+    );
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-caption span')][0]!.textContent).toBe('MODIS · THU 12 NOV · 00:00 UTC');
+    showChange();
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['11 NOV 2026', '12 NOV 2026']);
+  });
+
+  it('keeps map-popup event comparisons in UTC even when an unrelated local lookup sheet is open', async () => {
+    const eventMs = Date.UTC(2026, 11, 5, 20, 0);
+    const before = scene(0, 4, { key: 's2:before', startMs: Date.UTC(2026, 11, 4, 21, 0), endMs: Date.UTC(2026, 11, 4, 21, 0, 5), imageUrl: crop('S2C_before') });
+    const after = scene(0, 6, { key: 's2:after', startMs: Date.UTC(2026, 11, 6, 21, 0), endMs: Date.UTC(2026, 11, 6, 21, 0, 5), imageUrl: crop('S2C_after') });
+    setOrbitalDisplayZone('Asia/Tokyo', 'UTC+9');
+    const subject = subjectForEvent(
+      { lat: 51.5, lon: -0.1 },
+      eventMs,
+      { status: 'ok', profileId: 'sentinel-2', before, after, scenes: [after, before], windowEndMs: after.startMs + 86_400_000 },
+      after.startMs + 3_600_000,
+    );
+    openOrbitalImageViewer(subject, null, { loadImage: loaded }, { compareKey: before.key });
+    await settle();
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['4 DEC 2026', '6 DEC 2026']);
+    expect(viewer()!.querySelector('.oiv-event')?.textContent).toContain('5 DEC 2026');
   });
 });
 

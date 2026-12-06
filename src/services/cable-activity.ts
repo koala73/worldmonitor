@@ -2,6 +2,7 @@ import type { CableAdvisory, RepairShip, UnderseaCable } from '@/types';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { NavigationalWarning } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import { MaritimeServiceClient } from '@/services/generated-rpc-clients';
+import { haversineKm } from '@/utils/distance';
 import { extractCableShipName, isCableRelatedNotice, isFreshNotice } from '../../shared/nga-cable-notices';
 
 // UNDERSEA_CABLES (~130KB) lives in the lazy geo-map chunk; cable-activity is
@@ -101,17 +102,27 @@ function extractCableshipName(text: string): string | null {
   return extractCableShipName(text);
 }
 
-function findNearestCable(lat: number, lon: number): UnderseaCable | null {
-  let nearest: UnderseaCable | null = null;
-  let minDist = Infinity;
+const MAX_CABLE_MATCH_DEGREES = 5;
+const MAX_CABLE_MATCH_KM = (MAX_CABLE_MATCH_DEGREES * Math.PI * 6371) / 180;
 
-  for (const cable of cablesData) {
-    for (const point of cable.points) {
-      const [cableLon, cableLat] = point;
-      const dist = Math.sqrt((lat - cableLat) ** 2 + (lon - cableLon) ** 2);
-      if (dist < minDist && dist < 5) { // Within 5 degrees
-        minDist = dist;
-        nearest = cable;
+export function findNearestCable(
+  lat: number,
+  lon: number,
+  cables: readonly UnderseaCable[] = cablesData,
+): UnderseaCable | null {
+  let nearest: UnderseaCable | null = null;
+  let minDistKm = Infinity;
+
+  for (const cable of cables) {
+    const segments = cable.segments && cable.segments.length > 0 ? cable.segments : [cable.points];
+    for (const segment of segments) {
+      for (const point of segment) {
+        const [cableLon, cableLat] = point;
+        const distKm = haversineKm(lat, lon, cableLat, cableLon);
+        if (distKm < minDistKm && distKm < MAX_CABLE_MATCH_KM) {
+          minDistKm = distKm;
+          nearest = cable;
+        }
       }
     }
   }

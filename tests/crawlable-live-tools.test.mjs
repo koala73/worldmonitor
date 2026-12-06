@@ -1895,6 +1895,7 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(view.interesting, '1');
     assert.equal(view.latestSeenAt, NOW - 30_000);
     assert.equal(view.flights[0].aircraftType, 'Reconnaissance');
+    assert.equal(view.flights[0].operator, 'USAF');
   });
 
   it('mints an anonymous session before a session-gated live request', async () => {

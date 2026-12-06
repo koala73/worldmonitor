@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { describe, test } from 'node:test';
+import { spawn } from 'node:child_process';
 import {
   fetchCwfisFires,
   CWFIS_ACTIVE_LAYER,
@@ -208,19 +208,38 @@ test('a transient Retry-After beyond the request budget keeps first-failure grac
 });
 
 function runSeedFixture(initial, now, mode, activeFixture = active) {
-  const result = spawnSync(process.execPath, [...(mode.startsWith('bc-') ? ['--import', 'tsx'] : []), '--input-type=module', '--eval', `(${seedProcess.toString()})(${JSON.stringify(initial)}, ${now}, ${JSON.stringify(mode)}, ${JSON.stringify(activeFixture)}, ${JSON.stringify(bc)}, ${JSON.stringify(bcKml)})`], {
-    encoding: 'utf8', timeout: 10_000,
-    env: {
-      PATH: process.env.PATH, NODE_TEST_CONTEXT: 'child', WM_SEED_RETRY_DELAY_MS: '1',
-      WM_SEED_ENV_FILE: '/dev/null', TEST_MODULE_URL: import.meta.url, NASA_FIRMS_API_KEY: 'fixture-only',
-      UPSTASH_REDIS_REST_URL: 'https://redis.cwfis.test', UPSTASH_REDIS_REST_TOKEN: 'fixture-only',
-      RAILWAY_DEPLOYMENT_ID: mode === 'invalid-context' ? 'private-deploy-secret' : 'f212391f-97a5-4009-914f-a1f3eb9525c1',
-      RAILWAY_GIT_COMMIT_SHA: mode === 'invalid-context' ? 'private-commit-secret' : 'a'.repeat(40),
-    },
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [...(mode.startsWith('bc-') ? ['--import', 'tsx'] : []), '--input-type=module', '--eval', `(${seedProcess.toString()})(${JSON.stringify(initial)}, ${now}, ${JSON.stringify(mode)}, ${JSON.stringify(activeFixture)}, ${JSON.stringify(bc)}, ${JSON.stringify(bcKml)})`], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH, NODE_TEST_CONTEXT: 'child', WM_SEED_RETRY_DELAY_MS: '1',
+        WM_SEED_ENV_FILE: '/dev/null', TEST_MODULE_URL: import.meta.url, NASA_FIRMS_API_KEY: 'fixture-only',
+        UPSTASH_REDIS_REST_URL: 'https://redis.cwfis.test', UPSTASH_REDIS_REST_TOKEN: 'fixture-only',
+        RAILWAY_DEPLOYMENT_ID: mode === 'invalid-context' ? 'private-deploy-secret' : 'f212391f-97a5-4009-914f-a1f3eb9525c1',
+        RAILWAY_GIT_COMMIT_SHA: mode === 'invalid-context' ? 'private-commit-secret' : 'a'.repeat(40),
+      },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10_000);
+    killTimer.unref();
+    child.on('error', (err) => {
+      clearTimeout(killTimer);
+      reject(err);
+    });
+    child.on('close', (status) => {
+      clearTimeout(killTimer);
+      try {
+        const output = stdout + stderr;
+        assert.ok(stdout.includes('FIXTURE_RESULT='), output);
+        resolve({ ...JSON.parse(stdout.split('FIXTURE_RESULT=')[1].trim()), status, output });
+      } catch (err) {
+        reject(err);
+      }
+    });
   });
-  const output = result.stdout + result.stderr;
-  assert.ok(result.stdout.includes('FIXTURE_RESULT='), output);
-  return { ...JSON.parse(result.stdout.split('FIXTURE_RESULT=')[1].trim()), status: result.status, output };
 }
 
 async function seedProcess(initial, now, mode, activeFixture, bcFixture, kmlFixture) {
@@ -313,8 +332,9 @@ async function seedProcess(initial, now, mode, activeFixture, bcFixture, kmlFixt
   await import(new URL('../scripts/seed-fire-detections.mjs', process.env.TEST_MODULE_URL));
 }
 
-test('natural seeder logs source clocks and failures before publication with fixed retention', () => {
-  const good = runSeedFixture([], NOW, 'bc-ok');
+describe('seeder subprocess recovery', { concurrency: 6 }, () => {
+test('natural seeder logs source clocks and failures before publication with fixed retention', async () => {
+  const good = await runSeedFixture([], NOW, 'bc-ok');
   const events = (capture) => capture.output.split('\n').filter(line => line.startsWith('{')).map(line => {
     try { return JSON.parse(line); } catch { return null; }
   }).filter(event => event?.event === 'wildfire_source_outcome');
@@ -330,9 +350,9 @@ test('natural seeder logs source clocks and failures before publication with fix
   }
   assert.equal(initial.find(event => event.source === 'bc').route, 'wfs');
   assert.equal(initial.find(event => event.source === 'firms').fetchedAt, null);
-  assert.equal(events(runSeedFixture([], NOW, 'bc-kml')).find(event => event.source === 'bc').route, 'kml');
+  assert.equal(events(await runSeedFixture([], NOW, 'bc-kml')).find(event => event.source === 'bc').route, 'kml');
   for (const [mode, minute, expected] of [['bc-fail', 10, 'retained'], ['bc-fail', 120, 'failed'], ['bc-read-fail', 10, 'failed']]) {
-    const capture = runSeedFixture(good.store, NOW + minute * MIN, mode);
+    const capture = await runSeedFixture(good.store, NOW + minute * MIN, mode);
     const rows = events(capture);
     assert.equal(rows.length, 3, capture.output);
     const bcEvent = rows.find(event => event.source === 'bc');
@@ -343,40 +363,40 @@ test('natural seeder logs source clocks and failures before publication with fix
     assert.equal(bcEvent.recordCount, expected === 'retained' ? 4 : null);
     if (mode === 'bc-read-fail') assert.equal(bcEvent.retainedRecordCount, null);
   }
-  const partial = events(runSeedFixture(good.store, NOW + MIN, 'prescribed-fail')).find(event => event.source === 'cwfis');
+  const partial = events(await runSeedFixture(good.store, NOW + MIN, 'prescribed-fail')).find(event => event.source === 'cwfis');
   assert.equal(partial.outcome, 'partial');
   assert.equal(partial.fetchedAt, null);
   assert.equal(partial.lastAttemptAt, NOW + MIN);
   assert.equal(partial.retainedFetchedAt, NOW);
   assert.equal(partial.retainedUntil, NOW + 180 * MIN);
   for (const minute of [10, 180]) {
-    const row = events(runSeedFixture(good.store, NOW + minute * MIN, 'active-fail')).find(event => event.source === 'cwfis');
+    const row = events(await runSeedFixture(good.store, NOW + minute * MIN, 'active-fail')).find(event => event.source === 'cwfis');
     assert.equal(row.outcome, minute === 10 ? 'retained' : 'failed');
     assert.equal(row.fetchedAt, minute === 10 ? NOW : null);
     assert.equal(row.retainedUntil, minute === 10 ? NOW + 180 * MIN : null);
   }
-  const firmsPartial = events(runSeedFixture(good.store, NOW + MIN, 'firms-partial')).find(event => event.source === 'firms');
+  const firmsPartial = events(await runSeedFixture(good.store, NOW + MIN, 'firms-partial')).find(event => event.source === 'firms');
   assert.equal(firmsPartial.outcome, 'partial');
   assert.equal(firmsPartial.fetchedAt, null);
   assert.equal(firmsPartial.retainedUntil, null);
-  const rejected = runSeedFixture([], NOW, 'all-sources-fail');
+  const rejected = await runSeedFixture([], NOW, 'all-sources-fail');
   assert.deepEqual(events(rejected).map(event => event.outcome), ['failed', 'failed', 'failed']);
   assert.doesNotMatch(JSON.stringify(events(rejected)), /fixture-only|https:/);
-  const invalid = runSeedFixture([], NOW, 'invalid-context');
+  const invalid = await runSeedFixture([], NOW, 'invalid-context');
   assert.ok(events(invalid).every(event => event.deploymentId === null && event.commitSha === null));
   assert.doesNotMatch(JSON.stringify(events(invalid)), /private/);
 });
 
-test('a skipped publication clears an earlier BC grace streak when grace no longer applies', () => {
+test('a skipped publication clears an earlier BC grace streak when grace no longer applies', async () => {
   // Partial FIRMS coverage takes the validation-skip path, which carries the
   // previous seed-meta diagnostics forward. The new patch must override the
   // retained-BC streak from the run before, or health keeps the grace.
-  const good = runSeedFixture([], NOW, 'bc-ok');
-  const graced = runSeedFixture(good.store, NOW + 10 * MIN, 'bc-fail');
+  const good = await runSeedFixture([], NOW, 'bc-ok');
+  const graced = await runSeedFixture(good.store, NOW + 10 * MIN, 'bc-fail');
   const metaKey = health.SEED_META.wildfires.key;
   assert.equal(JSON.parse(new Map(graced.store).get(metaKey)).consecutiveSourceFailures, 1, graced.output);
   const now = NOW + 20 * MIN;
-  const skipped = runSeedFixture(graced.store, now, 'bc-fail-firms-partial');
+  const skipped = await runSeedFixture(graced.store, now, 'bc-fail-firms-partial');
   assert.equal(skipped.status, 0, skipped.output);
   const store = new Map(skipped.store);
   const meta = JSON.parse(store.get(metaKey));
@@ -400,12 +420,12 @@ test('source diagnostics cannot replace an acquisition result or original failur
   await assert.rejects(observeWildfireSource('bc', async () => { throw failure; }), error => error === failure);
 });
 
-test('BC failures and unconfirmed empty results keep source coverage through the real seeder and RPC reader', () => {
+test('BC failures and unconfirmed empty results keep source coverage through the real seeder and RPC reader', async () => {
   let previous = [];
   let goodSnapshot;
   for (const [minute, mode] of [[0, 'bc-ok'], [10, 'bc-fail'], [20, 'bc-fail'], [30, 'bc-empty-fail'], [40, 'bc-empty-fail'], [120, 'bc-fail'], [130, 'bc-ok'], [135, 'bc-read-fail'], [140, 'bc-write-fail'], [145, 'bc-meta-fail'], [150, 'bc-empty-recovered'], [160, 'bc-empty'], [170, 'bc-fail']]) {
     const now = NOW + minute * MIN;
-    const captured = runSeedFixture(previous, now, mode);
+    const captured = await runSeedFixture(previous, now, mode);
     const persistenceFailed = ['bc-read-fail', 'bc-write-fail', 'bc-meta-fail'].includes(mode);
     assert.equal(captured.status, persistenceFailed ? 1 : 0, captured.output);
     const store = new Map(captured.store);
@@ -476,11 +496,11 @@ test('BC failures and unconfirmed empty results keep source coverage through the
 // HTTP 200 and a body that was not JSON. With no retry the BC fetch rejected
 // without a snapshot and the whole run exited 1 (FATAL: BC recovery snapshot is
 // missing). The next tick read the same key cleanly.
-test('a transient unparsable BC snapshot read is retried instead of failing the run', () => {
-  const good = runSeedFixture([], NOW, 'bc-ok');
+test('a transient unparsable BC snapshot read is retried instead of failing the run', async () => {
+  const good = await runSeedFixture([], NOW, 'bc-ok');
   assert.equal(good.status, 0, good.output);
   const goodSnapshot = JSON.parse(new Map(good.store).get('wildfire:bc-source:v1'));
-  const glitch = runSeedFixture(good.store, NOW + 10 * MIN, 'bc-read-glitch');
+  const glitch = await runSeedFixture(good.store, NOW + 10 * MIN, 'bc-read-glitch');
   assert.equal(glitch.status, 0, glitch.output);
   assert.equal(glitch.calls.bcReadGlitch, 1);
   assert.equal(glitch.calls.bc, 1);
@@ -492,11 +512,11 @@ test('a transient unparsable BC snapshot read is retried instead of failing the 
   assert.equal(canonical._bcCount, goodSnapshot.fireDetections.length);
 });
 
-test('real wildfire seeder persists failure history and keeps canonical/bootstrap coverage across cron processes', () => {
+test('real wildfire seeder persists failure history and keeps canonical/bootstrap coverage across cron processes', async () => {
   let previous = [];
   for (const [index, mode] of ['ok', 'fail', 'firms-partial', 'fail', 'ok', 'state-write-fail', 'meta-write-fail'].entries()) {
     const now = NOW + index * 10 * MIN;
-    const captured = runSeedFixture(previous, now, mode);
+    const captured = await runSeedFixture(previous, now, mode);
     const persistenceFailure = mode.endsWith('write-fail');
     assert.equal(captured.status, persistenceFailure ? 1 : 0, captured.output);
     const store = new Map(captured.store);
@@ -535,14 +555,14 @@ test('real wildfire seeder persists failure history and keeps canonical/bootstra
   }
 });
 
-test('an all-source outage preserves the CWFIS streak even when its last-good snapshot is empty', () => {
+test('an all-source outage preserves the CWFIS streak even when its last-good snapshot is empty', async () => {
   const key = health.BOOTSTRAP_KEYS.wildfires;
   const metaKey = health.SEED_META.wildfires.key;
   for (const fixture of [active, empty]) {
-    const good = runSeedFixture([], NOW, 'ok', fixture);
+    const good = await runSeedFixture([], NOW, 'ok', fixture);
     assert.equal(good.status, 0, good.output);
     const initial = new Map(good.store);
-    const outage = runSeedFixture(good.store, NOW + 10 * MIN, 'all-sources-fail', fixture);
+    const outage = await runSeedFixture(good.store, NOW + 10 * MIN, 'all-sources-fail', fixture);
     assert.equal(outage.status, 0, outage.output);
     const during = new Map(outage.store);
     for (const target of [key, 'wildfire:fires-bootstrap:v1']) assert.equal(during.get(target), initial.get(target));
@@ -553,7 +573,7 @@ test('an all-source outage preserves the CWFIS streak even when its last-good sn
     assert.equal(first.fetchedAt, NOW);
     assert.deepEqual(outage.calls, { firms: 27, active: 2, prescribed: 1 });
 
-    const next = runSeedFixture(outage.store, NOW + 20 * MIN, 'fail', fixture);
+    const next = await runSeedFixture(outage.store, NOW + 20 * MIN, 'fail', fixture);
     assert.equal(next.status, 0, next.output);
     const secondStore = new Map(next.store);
     const second = JSON.parse(secondStore.get('wildfire:cwfis-source:v1'));
@@ -568,7 +588,7 @@ test('an all-source outage preserves the CWFIS streak even when its last-good sn
     assert.ok(pending.sourceFailurePendingUntil);
     assert.equal(health.healthStatusBucket(pending, NOW + 23 * MIN), 'ok');
 
-    const thirdRun = runSeedFixture(next.store, NOW + 30 * MIN, 'fail', fixture);
+    const thirdRun = await runSeedFixture(next.store, NOW + 30 * MIN, 'fail', fixture);
     assert.equal(thirdRun.status, 0, thirdRun.output);
     const store = new Map(thirdRun.store);
     const third = JSON.parse(store.get('wildfire:cwfis-source:v1'));
@@ -585,12 +605,12 @@ test('an all-source outage preserves the CWFIS streak even when its last-good sn
   }
 });
 
-test('empty-result snapshot write failures preserve worldwide data without replaying sources', () => {
-  const good = runSeedFixture([], NOW, 'ok', empty);
+test('empty-result snapshot write failures preserve worldwide data without replaying sources', async () => {
+  const good = await runSeedFixture([], NOW, 'ok', empty);
   assert.equal(good.status, 0, good.output);
   const initial = new Map(good.store);
   for (const target of ['state', 'meta']) {
-    const failed = runSeedFixture(good.store, NOW + 10 * MIN, `all-sources-fail-${target}-write-fail`, empty);
+    const failed = await runSeedFixture(good.store, NOW + 10 * MIN, `all-sources-fail-${target}-write-fail`, empty);
     assert.equal(failed.status, 75, failed.output);
     const store = new Map(failed.store);
     for (const key of [health.BOOTSTRAP_KEYS.wildfires, 'wildfire:fires-bootstrap:v1', health.SEED_META.wildfires.key]) {
@@ -606,7 +626,7 @@ test('empty-result snapshot write failures preserve worldwide data without repla
 // that ends the health probe's pre-rollout softening.
 test('the real seeder publishes the fires summary from the canonical set with its seed-meta and activation marker', async () => {
   const { summarizeWildfireDetections, WILDFIRE_FIRES_SUMMARY_KEY, WILDFIRE_FIRES_SUMMARY_META_KEY, WILDFIRE_FIRES_SUMMARY_ACTIVATION_KEY } = await import('../scripts/shared/wildfire-fires-summary.mjs');
-  const captured = runSeedFixture([], NOW, 'bc-ok');
+  const captured = await runSeedFixture([], NOW, 'bc-ok');
   assert.equal(captured.status, 0, captured.output);
   const store = new Map(captured.store);
   const expiries = new Map(captured.expiries);
@@ -625,4 +645,6 @@ test('the real seeder publishes the fires summary from the canonical set with it
   assert.equal(meta.fetchedAt, NOW + 3 * MIN);
   assert.equal(store.get(WILDFIRE_FIRES_SUMMARY_ACTIVATION_KEY), '1');
   assert.equal(expiries.has(WILDFIRE_FIRES_SUMMARY_ACTIVATION_KEY), false, 'the activation marker is durable');
+});
+
 });

@@ -1215,6 +1215,7 @@
       "scripts/seed-food-prices-ucda.mjs",
       "scripts/seed-imf-macro.mjs",
       "scripts/seed-national-debt.mjs",
+      "scripts/seed-national-debt-treasury.mjs",
       "scripts/seed-physical-premiums.mjs",
       "scripts/seed-statcan-wds.mjs",
       "scripts/seed-trade-sitc-my.mjs",

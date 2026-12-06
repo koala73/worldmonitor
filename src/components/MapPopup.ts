@@ -7,7 +7,7 @@ import type { CrossBorderPoint } from '@/services/displacement';
 import { renderDisplacementPopup, type DisplacementMarker } from './displacement-marker';
 import { renderCrossBorderPopup } from './cross-border-marker';
 import type { RadiationObservation } from '@/services/radiation';
-import { UNDERSEA_CABLES } from '@/config/geo-map';
+import { UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import type { StartupHub, Accelerator, TechHQ, CloudRegion } from '@/config/tech-geo';
 import type { AIResearchLab, AIResearchLabSite } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
@@ -2725,7 +2725,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.waypoints')}</span>
-            <span class="stat-value">${cable.points.length}</span>
+            <span class="stat-value">${getCableSegments(cable).reduce((sum, seg) => sum + seg.length, 0)}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.status')}</span>

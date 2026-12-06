@@ -6910,11 +6910,6 @@ const THEATER_MIL_PREFIXES = [
   'CHN', 'PLAAF', 'PLA',
 ];
 const THEATER_MIL_SHORT_PREFIXES = ['AE', 'RF', 'TF', 'PAT', 'SAM', 'OPS', 'CTF', 'IRG', 'TAF'];
-const THEATER_AIRLINE_CODES = new Set([
-  'SVA', 'QTR', 'THY', 'UAE', 'ETD', 'GFA', 'MEA', 'RJA', 'KAC', 'ELY',
-  'IAW', 'IRA', 'MSR', 'SYR', 'PGT', 'AXB', 'FDB', 'KNE', 'FAD', 'ADY', 'OMA',
-  'ABQ', 'ABY', 'NIA', 'FJA', 'SWR', 'HZA', 'OMS', 'EGF', 'NOS', 'SXD',
-]);
 
 function theaterIsMilCallsign(callsign) {
   if (!callsign) return false;
@@ -6924,10 +6919,6 @@ function theaterIsMilCallsign(callsign) {
   }
   for (const prefix of THEATER_MIL_SHORT_PREFIXES) {
     if (cs.startsWith(prefix) && cs.length > prefix.length && /\d/.test(cs.charAt(prefix.length))) return true;
-  }
-  if (/^[A-Z]{3}\d{1,2}$/.test(cs)) {
-    const prefix = cs.slice(0, 3);
-    if (!THEATER_AIRLINE_CODES.has(prefix)) return true;
   }
   return false;
 }
