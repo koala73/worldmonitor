@@ -212,12 +212,10 @@ export const UNDERSEA_CABLES: UnderseaCable[] = [
     owners: ['Tata Communications'],
     landingPoints: [
       { country: 'PT', countryName: 'Portugal', city: 'Seixal', lat: 38.64, lon: -9.11 },
-      { country: 'ES', countryName: 'Spain', city: 'Bilbao', lat: 43.27, lon: -2.95 },
       { country: 'GB', countryName: 'United Kingdom', city: 'Highbridge', lat: 51.22, lon: -2.98 },
     ],
     countriesServed: [
       { country: 'PT', capacityShare: 0.30, isRedundant: true },
-      { country: 'ES', capacityShare: 0.30, isRedundant: true },
       { country: 'GB', capacityShare: 0.30, isRedundant: true },
     ],
   },
