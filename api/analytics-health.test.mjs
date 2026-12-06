@@ -697,9 +697,22 @@ describe('recordCollectorHealthAggregate', () => {
   it('fails closed when Redis errors on the MGET read', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
     results[results.length - 1] = { error: 'ERR backend unavailable' };
-    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
+    assert.equal(calls.length, 1, 'clean writes with only MGET failure do not need a baseline exclusion write');
+  });
+
+  it('still excludes a failing bucket from baseline training when both INCRBY failures and trailing MGET error', async () => {
+    const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
+    results[3] = { error: 'ERR failures increment failed' };
+    results[results.length - 1] = { error: 'ERR mget unavailable' };
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
+    assert.equal(recorded, false);
+    assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 
   it('fails closed when the atomic streak transition errors', async () => {
@@ -713,14 +726,17 @@ describe('recordCollectorHealthAggregate', () => {
     assert.equal(captures.length, 0);
   });
 
-  it('fails closed when the window pipeline is truncated', async () => {
-    const { recorded } = await drive({
+  it('fails closed when the window pipeline is truncated and excludes the failing bucket from baseline training', async () => {
+    const { recorded, calls } = await drive({
       report: REPORT,
       bucket: 1_002,
       results: pipelineResults({ writes: 200, failures: 190 }).slice(0, 3),
     });
 
     assert.equal(recorded, false);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 });
 

@@ -448,8 +448,42 @@ export async function recordCollectorHealthAggregates(
   const mgetCmdIdx = commands.length;
   commands.push(['MGET', ...mgetKeys]);
 
+  const excludeFailingBuckets = async (plansToExclude) => {
+    const excludeCmds = plansToExclude
+      .filter((plan) => plan.report.failures > 0)
+      .map((plan) => [
+        'SET',
+        baselineFinalizationKey(plan.bucket, plan.report.cohort),
+        '0',
+        'EX',
+        String(BASELINE_KEY_TTL_SECONDS),
+      ]);
+    if (excludeCmds.length > 0) {
+      await pipeline(excludeCmds, 2_000);
+    }
+  };
+
+  const planHasWriteError = (plan, replyList) => {
+    for (let i = plan.cmdStartIdx; i < plan.cmdEndIdx; i++) {
+      if (i >= replyList.length || hasEntryError(replyList[i])) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const results = await pipeline(commands, 2_500);
-  if (!Array.isArray(results) || results.length < commands.length) return false;
+  if (!Array.isArray(results) || results.length < commands.length) {
+    // If a failing report's pipeline was truncated or failed after earlier
+    // INCRBY writes may have executed, mark its bucket ineligible so the next
+    // window cannot treat an absent failures counter as zero and train the
+    // baseline on an outage window.
+    const affectedPlans = Array.isArray(results)
+      ? plans.filter((plan) => planHasWriteError(plan, results))
+      : plans;
+    await excludeFailingBuckets(affectedPlans);
+    return false;
+  }
 
   const mgetEntry = results[mgetCmdIdx];
   if (
@@ -458,30 +492,21 @@ export async function recordCollectorHealthAggregates(
     || !Array.isArray(mgetEntry.result)
     || mgetEntry.result.length !== mgetKeys.length
   ) {
+    const erroredPlans = plans.filter((plan) => planHasWriteError(plan, results));
+    await excludeFailingBuckets(erroredPlans);
     return false;
   }
   const mgetValues = mgetEntry.result;
 
   let allOk = true;
   for (const plan of plans) {
-    let planWriteError = false;
-    for (let i = plan.cmdStartIdx; i < plan.cmdEndIdx; i++) {
-      if (hasEntryError(results[i])) {
-        planWriteError = true;
-        break;
-      }
-    }
-    if (planWriteError) {
+    if (planHasWriteError(plan, results)) {
       allOk = false;
       // If a failing report suffered a partial pipeline write error (e.g.
       // writes succeeded while failures errored), mark this bucket ineligible
       // for baseline finalization so the next window cannot treat an absent
       // failures counter as zero failures and train the baseline on it.
-      if (plan.report.failures > 0) {
-        await pipeline([
-          ['SET', baselineFinalizationKey(plan.bucket, plan.report.cohort), '0', 'EX', String(BASELINE_KEY_TTL_SECONDS)],
-        ], 2_000);
-      }
+      await excludeFailingBuckets([plan]);
       continue;
     }
 

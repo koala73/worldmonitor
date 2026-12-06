@@ -103,6 +103,40 @@ describe('createDigestMemo', () => {
     assert.equal(partialCalls, 2, 'retries after incomplete source hydration, then shares recovered pool across .get() and digestFor()');
   });
 
+  it('bounds retries for persistent uncacheableDigestResult failures to prevent an N-user rebuild storm', async () => {
+    let persistentNullCalls = 0;
+    const memoPersistentNull = createDigestMemo(async () => {
+      persistentNullCalls += 1;
+      return uncacheableDigestResult(null);
+    }, { nowMs: NOW, lookbackMs: DAY });
+    for (let i = 0; i < 10; i++) {
+      assert.deepEqual(await memoPersistentNull({ rule: rule({}), lastSentAt: null }), []);
+    }
+    assert.equal(
+      persistentNullCalls,
+      3,
+      'default maxUncacheableRetries=2 allows 1 initial call + 2 retries, then caches null for the remaining callers',
+    );
+
+    let persistentPartialCalls = 0;
+    const memoPersistentPartial = createDigestMemo(async () => {
+      persistentPartialCalls += 1;
+      return uncacheableDigestResult([{ hash: 'h-partial', sources: [] }]);
+    }, { nowMs: NOW, lookbackMs: DAY, maxUncacheableRetries: 1 });
+    const windowStart = digestWindowStartMs(null, NOW, DAY);
+    for (let i = 0; i < 6; i++) {
+      assert.deepEqual(
+        await memoPersistentPartial.get(rule({}), windowStart),
+        [{ hash: 'h-partial', sources: [] }],
+      );
+    }
+    assert.equal(
+      persistentPartialCalls,
+      2,
+      'maxUncacheableRetries=1 allows 1 initial call + 1 retry, then caches the degraded pool for subsequent users',
+    );
+  });
+
   it('is what the cron shares across compose and send without an inline memo map', () => {
     const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
     assert.match(cron, /createDigestMemo\(buildDigest, \{ nowMs, lookbackMs: DIGEST_LOOKBACK_MS \}\)/);

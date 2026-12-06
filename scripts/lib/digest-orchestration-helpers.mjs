@@ -174,22 +174,35 @@ export function uncacheableDigestResult(stories = null) {
  *
  * Confirmed empty pools (`null` / `[]`) are cached so repeated users with the
  * same `(variant, lang, sensitivity, windowStart)` do not rebuild them. Results
- * wrapped via `uncacheableDigestResult(...)` bypass the cache so transient
- * Redis failures or incomplete reads can recover on the next caller.
+ * wrapped via `uncacheableDigestResult(...)` retry up to `maxUncacheableRetries`
+ * times per key so transient Redis blips recover on the next caller, then cache
+ * the degraded/null outcome for the rest of the tick so a sustained outage or
+ * persistently broken row cannot trigger an N-user rebuild storm.
  *
  * @param {(rule: object, windowStart: number) => Promise<unknown[] | { [UNCACHEABLE_DIGEST_RESULT]: true, stories: unknown[] | null } | null | undefined>} buildDigest
- * @param {{ nowMs: number, lookbackMs: number }} window
+ * @param {{ nowMs: number, lookbackMs: number, maxUncacheableRetries?: number }} window
  */
-export function createDigestMemo(buildDigest, { nowMs, lookbackMs }) {
+export function createDigestMemo(buildDigest, { nowMs, lookbackMs, maxUncacheableRetries = 2 }) {
   const cache = new Map();
+  const uncacheableAttempts = new Map();
+  const retryLimit = Number.isInteger(maxUncacheableRetries) && maxUncacheableRetries >= 0
+    ? maxUncacheableRetries
+    : 2;
 
   async function get(rule, windowStart) {
     const key = digestMemoKey(rule, windowStart);
     if (cache.has(key)) return cache.get(key);
     const raw = await buildDigest(rule, windowStart);
     if (raw && typeof raw === 'object' && UNCACHEABLE_DIGEST_RESULT in raw) {
-      return raw.stories ?? null;
+      const stories = raw.stories ?? null;
+      const attempts = (uncacheableAttempts.get(key) ?? 0) + 1;
+      uncacheableAttempts.set(key, attempts);
+      if (attempts > retryLimit) {
+        cache.set(key, stories);
+      }
+      return stories;
     }
+    uncacheableAttempts.delete(key);
     const stories = raw ?? null;
     cache.set(key, stories);
     return stories;
