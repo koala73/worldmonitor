@@ -16,6 +16,9 @@ import {
   fetchWithProFailover,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../../../shared/plan-change-refusals';
+
+const PLAN_CHANGE_REFUSAL_KIND_SET: ReadonlySet<string> = new Set<string>(PLAN_CHANGE_REFUSAL_KINDS);
 
 export const IN_PLACE_UPGRADE_SOURCE_PLANS: ReadonlySet<string> = new Set(['pro_monthly', 'pro_monthly_mcp', 'pro_annual']);
 
@@ -330,7 +333,7 @@ export async function runProBusinessUpgradeFlow(options: {
       });
       return;
     }
-    if (preview.error !== 'UPGRADE_IN_PROGRESS') {
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(preview.error)) {
       Sentry.captureMessage('Pro Business upgrade preview unavailable', {
         level: 'warning',
         tags: { surface: 'pro-marketing', code: preview.error },
@@ -396,10 +399,12 @@ export async function runProBusinessUpgradeFlow(options: {
           showDeclined(options.openPortal);
           return;
         }
-        Sentry.captureMessage('Pro Business upgrade failed', {
-          level: 'warning',
-          tags: { surface: 'pro-marketing', code: applied.error },
-        });
+        if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+          Sentry.captureMessage('Pro Business upgrade failed', {
+            level: 'warning',
+            tags: { surface: 'pro-marketing', code: applied.error },
+          });
+        }
         showDialog({
           title: 'Upgrade not confirmed',
           body: UPGRADE_FAILED_BODY,
@@ -475,7 +480,7 @@ export async function runProAnnualSwitchFlow(options: {
       });
       return null;
     }
-    if (result.error !== 'UPGRADE_IN_PROGRESS') {
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
       Sentry.captureMessage('Pro Yearly switch preview unavailable', {
         level: 'warning',
         tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
@@ -547,10 +552,12 @@ export async function runProAnnualSwitchFlow(options: {
             showDeclined(options.openPortal);
             return;
           }
-          Sentry.captureMessage('Pro Yearly switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('Pro Yearly switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY);
         })();
       },
@@ -695,10 +702,12 @@ export async function runApiStarterSwitchFlow(options: {
       return 'shown';
     }
     if (API_SWITCH_HOLDER_ERRORS.has(result.error)) {
-      Sentry.captureMessage('API Starter switch preview unavailable', {
-        level: 'warning',
-        tags: { surface: 'pro-marketing', code: result.error },
-      });
+      if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
+        Sentry.captureMessage('API Starter switch preview unavailable', {
+          level: 'warning',
+          tags: { surface: 'pro-marketing', code: result.error },
+        });
+      }
       closeOnly(API_SWITCH_TITLE, API_SWITCH_UNAVAILABLE_BODY);
       return 'shown';
     }
@@ -757,10 +766,12 @@ export async function runApiStarterSwitchFlow(options: {
             showDeclined(options.openPortal);
             return;
           }
-          Sentry.captureMessage('API Starter switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('API Starter switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
         })();
       },

@@ -15,6 +15,7 @@
 
 import type { ProBusinessUpgradeResponse } from './billing';
 import type { CheckoutConfirmDialogOptions } from './checkout-dialog-factory';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../../shared/plan-change-refusals';
 import {
   IN_PLACE_UPGRADE_SOURCE_PLANS,
   PRO_ANNUAL_SWITCH_SOURCE_PLAN,
@@ -33,6 +34,7 @@ import {
 } from './pro-business-upgrade-copy';
 
 const DIALOG_ID = 'wm-pro-business-upgrade-dialog';
+const PLAN_CHANGE_REFUSAL_KIND_SET: ReadonlySet<string> = new Set<string>(PLAN_CHANGE_REFUSAL_KINDS);
 /** Dodo declined the charge; the server kept the old plan. */
 const PAYMENT_DECLINED = 'PLAN_CHANGE_PAYMENT_FAILED';
 const RESULT_DIALOG_ID = 'wm-pro-business-upgrade-result-dialog';
@@ -89,11 +91,14 @@ export async function runProBusinessUpgradeFlow(options: ProBusinessUpgradeFlowO
   try {
     preview = await options.requestUpgrade(false);
   } catch (err) {
-    if (options.errorKind(err) === 'PRO_CANCEL_SCHEDULED') {
+    const kind = options.errorKind(err);
+    if (kind === 'PRO_CANCEL_SCHEDULED') {
       showResult('Resume Pro first', UPGRADE_CANCEL_SCHEDULED_BODY, options.openPortal, 'Open billing portal');
       return;
     }
-    options.reportError('previewProBusinessUpgrade', err);
+    if (!kind || !PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+      options.reportError('previewProBusinessUpgrade', err);
+    }
     options.fallback();
     return;
   }
@@ -118,12 +123,15 @@ export async function runProBusinessUpgradeFlow(options: ProBusinessUpgradeFlowO
           await options.requestUpgrade(true);
           showResult(UPGRADE_SUCCESS_TITLE, UPGRADE_SUCCESS_BODY, () => window.location.reload(), 'Reload');
         } catch (err) {
+          const kind = options.errorKind(err);
           // Dodo declined the charge and the plan is unchanged: not a failure to report.
-          if (options.errorKind(err) === PAYMENT_DECLINED) {
+          if (kind === PAYMENT_DECLINED) {
             showResult(UPGRADE_DECLINED_TITLE, UPGRADE_DECLINED_BODY, options.openPortal, 'Open billing portal');
             return;
           }
-          options.reportError('applyProBusinessUpgrade', err);
+          if (!kind || !PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+            options.reportError('applyProBusinessUpgrade', err);
+          }
           showResult('Upgrade not confirmed', UPGRADE_FAILED_BODY);
         }
       })();
@@ -212,11 +220,14 @@ export async function runProAnnualSwitchFlow(options: ProAnnualSwitchFlowOptions
       // Only a quote for Pro Yearly may reach this dialog.
       if (quote.kind === 'preview' && quote.toPlanKey === 'pro_annual') return quote;
     } catch (err) {
-      if (options.errorKind(err) === 'PRO_CANCEL_SCHEDULED') {
+      const kind = options.errorKind(err);
+      if (kind === 'PRO_CANCEL_SCHEDULED') {
         showResult(copy.cancelScheduledTitle, copy.cancelScheduledBody, options.openPortal, copy.openPortalLabel);
         return null;
       }
-      options.reportError('previewProAnnualSwitch', err);
+      if (!kind || !PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+        options.reportError('previewProAnnualSwitch', err);
+      }
     }
     onFailure();
     return null;
@@ -286,7 +297,9 @@ export async function runProAnnualSwitchFlow(options: ProAnnualSwitchFlowOptions
               showResult(copy.declinedTitle, copy.declinedBody, options.openPortal, copy.openPortalLabel);
               return;
             }
-            options.reportError('applyProAnnualSwitch', err);
+            if (!kind || !PLAN_CHANGE_REFUSAL_KIND_SET.has(kind)) {
+              options.reportError('applyProAnnualSwitch', err);
+            }
             showResult(copy.failedTitle, copy.failedBody);
           }
         })();

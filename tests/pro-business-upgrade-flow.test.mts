@@ -534,4 +534,44 @@ describe('runProAnnualSwitchFlow', () => {
     assert.equal(up.dialogs.length, 0);
     assert.equal(reported, 0);
   });
+
+  it('skips reportError for expected plan-change refusals but still reports DODO_PLAN_CHANGE_ERROR', async () => {
+    const reported: string[] = [];
+    const noProAnnual = switchHarness(async () => { throw refusal('NO_UPGRADEABLE_PRO'); }, {
+      reportError: (action) => { reported.push(action); },
+    });
+    await runProAnnualSwitchFlow(noProAnnual.options);
+    assert.equal(noProAnnual.fellBack(), true);
+
+    const noProBusiness = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async () => { throw refusal('NO_UPGRADEABLE_PRO'); },
+    });
+    await runProBusinessUpgradeFlow(noProBusiness.options);
+    assert.equal(noProBusiness.fellBack(), true);
+    assert.deepEqual(reported, []);
+
+    const dodoAnnual = switchHarness(
+      async (call) => {
+        if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+        return SWITCH_QUOTE;
+      },
+      { reportError: (action) => { reported.push(action); } },
+    );
+    await runProAnnualSwitchFlow(dodoAnnual.options);
+    dodoAnnual.dialogs[0]!.onConfirm();
+    await settle();
+
+    const dodoBusiness = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async (confirm) => {
+        if (confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+        return PREVIEW;
+      },
+    });
+    await runProBusinessUpgradeFlow(dodoBusiness.options);
+    dodoBusiness.dialogs[0]!.onConfirm();
+    await settle();
+    assert.deepEqual(reported, ['applyProAnnualSwitch', 'applyProBusinessUpgrade']);
+  });
 });

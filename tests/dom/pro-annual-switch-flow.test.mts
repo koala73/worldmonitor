@@ -415,4 +415,58 @@ describe('/pro Pro Yearly switch flow', () => {
       }),
     );
   });
+
+  it('skips Sentry for expected refusal codes on preview/confirm but still reports DODO_PLAN_CHANGE_ERROR on confirm', async () => {
+    replies = [{ status: 409, body: { error: 'NO_UPGRADEABLE_PRO' } }];
+    await runProAnnualSwitchFlow(options());
+    expect(fellBack).toBe(true);
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    fellBack = false;
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Switch not confirmed'));
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Yearly switch failed',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
+
+    captureMessage.mockReset();
+    replies = [
+      {
+        status: 200,
+        body: { ...LIST_QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', chargeAmount: 667, renewalAmount: 4999 },
+      },
+      { status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Upgrade not confirmed'));
+    expect(captureMessage).not.toHaveBeenCalled();
+
+    replies = [
+      {
+        status: 200,
+        body: { ...LIST_QUOTE, toPlanKey: 'pro_business_monthly', billingPeriod: 'monthly', chargeAmount: 667, renewalAmount: 4999 },
+      },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runProBusinessUpgradeFlow({ ...options(), planDisplayName: 'Pro Monthly' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Upgrade not confirmed'));
+    expect(captureMessage).toHaveBeenCalledWith(
+      'Pro Business upgrade failed',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
+  });
 });

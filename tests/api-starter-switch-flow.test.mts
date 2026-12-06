@@ -177,6 +177,7 @@ describe('runApiStarterSwitchFlow', () => {
       assert.equal(await runApiStarterSwitchFlow(h.options), 'shown');
       assert.equal(h.dialogs[0]?.title, 'Switch to API Starter');
       assert.match(h.dialogs[0]!.body, /^We could not price the switch right now\./);
+      assert.deepEqual(h.reported, kind === 'DODO_PLAN_CHANGE_ERROR' ? ['previewApiStarterSwitch'] : []);
     });
   }
 
@@ -217,6 +218,19 @@ describe('runApiStarterSwitchFlow', () => {
     await settle();
     assert.equal(h.calls.length, 4);
     assert.equal(h.dialogs[2]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, []);
+  });
+
+  it('reports DODO_PLAN_CHANGE_ERROR on confirm to Sentry', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, ['applyApiStarterSwitch']);
   });
 
   it('ends with the failed dialog when the confirm fails or the reply is not an API Starter switch', async () => {
