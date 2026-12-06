@@ -3245,10 +3245,31 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   });
 
   it('a follow-up that names no country keeps the prior turn\'s country', async () => {
-    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+    });
     try {
       const ctx = await assembleAnalystContext(undefined, 'all', 'How is Japan doing?\nAnd why did it move?', 'And why did it move?');
       assert.match(ctx.riskScores, /^- Japan: 23\.0 .*; drivers: /m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.electricityMix ?? '', /fossil 64%/, `got:\n${ctx.electricityMix}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // #12010: a carried-over country is the focus only when geoContext is absent.
+  it('an open brief wins over a country carried from the prior turn', async () => {
+    const harness = withStubbedRedis({
+      [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+      'energy:spine:v1:JP': { electricity: { fossilShare: 64 } },
+      'energy:spine:v1:LB': { electricity: { fossilShare: 97 } },
+    });
+    try {
+      const ctx = await assembleAnalystContext('LB', 'all', 'How is Japan doing?\nAnd why did it move?', 'And why did it move?');
+      assert.match(ctx.electricityMix ?? '', /fossil 97%/, `Lebanon's blocks load; got:\n${ctx.electricityMix}`);
+      assert.match(ctx.riskScores, /^- Lebanon: 68\.0 .*; drivers: /m);
+      assert.match(ctx.riskScores, /^- Japan: 23\.0 .*; drivers: /m);
     } finally {
       harness.restore();
     }

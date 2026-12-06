@@ -1692,14 +1692,16 @@ export async function assembleAnalystContext(
   const needsSpr = new Set(['economic', 'all']).has(resolvedDomain);
   const needsRefinery = new Set(['economic', 'all']).has(resolvedDomain);
 
-  // The country a question names is the focus (#12010). geoContext, the
-  // country brief open in the panel, is the focus only when the question names
-  // none: "How is Japan doing?" asked over an open Lebanon brief is about
-  // Japan. With two or more named countries there is no single focus.
+  // The focus country (#12010), in order: the one this turn names ("How is
+  // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
+  // the brief open in the panel; else one carried from the prior turn. With
+  // two or more named countries there is no single focus.
   const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
+  const currentIso2 = currentTurn ? resolveQuestionScope(currentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
-  const iso2 = askedIso2.length === 1 ? askedIso2[0]! : askedIso2.length === 0 ? geoIso2 : null;
+  const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
+  const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
   const needsProductSupply = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
