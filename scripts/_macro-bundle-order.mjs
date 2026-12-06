@@ -28,7 +28,6 @@ export function orderMacroSections(
 
 /** Lead the 10:00 tick with the Treasury re-anchor; at 08:00/09:00 it follows the protected first slot. */
 export function placeTreasurySection(orderedSections, treasurySection, rotates) {
-  return rotates
-    ? [treasurySection, ...orderedSections]
-    : [orderedSections[0], treasurySection, ...orderedSections.slice(1)];
+  if (!rotates) return [orderedSections[0], treasurySection, ...orderedSections.slice(1)];
+  return [treasurySection, ...orderedSections];
 }
