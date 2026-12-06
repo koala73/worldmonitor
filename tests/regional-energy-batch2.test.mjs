@@ -70,6 +70,17 @@ describe('Vietnam EVN system bulletin', () => {
     assert.deepEqual(data.dataUrls.at(-1), postUrl);
     assert.deepEqual(log.mock.calls.map(call => call.arguments), [[`[evn] Discovered bulletin: ${postUrl}`]]);
   });
+
+  it('retains the discovered URL when the bulletin download fails', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const postUrl = discoverEvnPost(fixture('evn-index.html'));
+    const { fetchFn } = server({
+      'https://evn.com.vn/vi-VN/news-l/Thong-tin-tom-tat-van-hanh-HTD-Quoc-gia-60-2015': fixture('evn-index.html'),
+      [postUrl]: new Response('Unavailable', { status: 503 }),
+    });
+    await assert.rejects(fetchRegionalEnergyFeed('evn', { fetchFn }), /evn provider HTTP 503/);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), [[`[evn] Discovered bulletin: ${postUrl}`]]);
+  });
 });
 
 describe('Kazakhstan KOREM', () => {
