@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { collect, parseTcbIndex } from '../scripts/lib/food-prices-adapters/tcb.mjs';
+import { collect, parseTcb, parseTcbIndex } from '../scripts/lib/food-prices-adapters/tcb.mjs';
 
 const file = name => readFileSync(new URL(`./fixtures/food-prices/${name}`, import.meta.url), 'utf8');
 const pdfIndex = file('tcb-pdf-index.html');
@@ -67,4 +67,22 @@ test('TCB treats an unsupported prior-week report as optional without fetching i
   assert.ok(result.observations.length > 40);
   assert.deepEqual(requests, ['https://tcb.gov.bd/pages/daily-rmps', latest.url]);
   assert.ok(warnings.some(message => /prior-week report unavailable: tcb report 2026-10-25 has no supported XLSX attachment/.test(message)));
+});
+
+test('TCB maps the item rows renamed in the December 2026 workbooks', () => {
+  const { sheets } = JSON.parse(file('tcb-2026-12-06.json'));
+  const unknown = [];
+  const rows = parseTcb(sheets, name => unknown.push(name));
+  assert.deepEqual(unknown, []);
+  assert.equal(rows.length, 120);
+  const price = item => rows.find(row => row.item === item)?.price;
+  assert.equal(price('Rice (fine, Nazirshail) (low)'), 80);
+  assert.equal(price('Rice (fine, Miniket) (high)'), 80);
+  assert.equal(price('Rice (medium, Pajam) (low)'), 54);
+  assert.equal(price('Rice (medium, BR-28) (high)'), 60);
+  assert.equal(price('Potato (old) (low)'), 25);
+  assert.equal(price('Pangas fish (high)'), 260);
+  assert.equal(price('Hilsa fish (high)'), 2000);
+  assert.equal(price('Chicken (Sonali) (low)'), 310);
+  assert.ok(rows.every(row => row.date === '2026-12-06'));
 });
