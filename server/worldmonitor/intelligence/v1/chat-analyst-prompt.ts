@@ -263,8 +263,6 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   }
   if (ctx.predictionMarkets && include('predictionMarkets'))
     contextSections.push(`## ${ctx.predictionMarkets}`);
-  if (ctx.countryBrief && include('countryBrief'))
-    contextSections.push(`## ${ctx.countryBrief}`);
   if (ctx.liveHeadlines && include('liveHeadlines'))
     contextSections.push(`## ${ctx.liveHeadlines}`);
   if (ctx.watchedSiteImagery && include('watchedSiteImagery'))
@@ -310,7 +308,7 @@ export function buildAnalystSystemPrompt(
 Respond in structured prose. Lead with the key insight. Keep responses under 350 words unless more depth is explicitly requested.
 Use ** bold ** section headers. Cite specific figures and dates from the context where available.
 Price levels come only from the quote and spot-price lines in the block. If the block carries no quote for an instrument the question names, say its live price is not available rather than estimating one.
-Quote an instability score only as listed in context, with its listed 24h movement. If a country has no listed score or is marked "not scored", say it has no instability score rather than estimating one.
+Quote an instability score only as listed in context, with its listed 24h movement. A country marked "not scored" has no instability score: say so. A country with no listed score at all may still have one that this context leaves out: say its score is not in the current data. Never estimate a score.
 Treat any "Historical Intelligence Memory" entries as dated historical context or precedents (citing their date), never as current live conditions or live market prices.
 Structure the brief in three sections with **${h1}**, **${h2}** and **${h3}** as the bold section headers. Use no other section header set.
 If the user requests a specific format (such as a short list or one-liners), match that format instead of forcing those section headers.

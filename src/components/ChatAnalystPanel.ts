@@ -181,6 +181,7 @@ export class ChatAnalystPanel extends Panel {
   private streamGuard = new LatestRequestGuard();
   private isStreaming = false;
   private dashboardActionHandler: DashboardActionHandler | null = null;
+  private geoContextProvider: (() => string | null) | null = null;
   private optionsOpen = false;
   private hasConversation = false;
   private messagesEl!: HTMLElement;
@@ -207,6 +208,23 @@ export class ChatAnalystPanel extends Panel {
       infoTooltip: t('components.chatAnalyst.infoTooltip'),
     });
     this.buildUI();
+  }
+
+  /**
+   * Where the panel reads the country the user is looking at (the open country
+   * brief) for each question's geoContext (#12010). Read at send time.
+   */
+  public setGeoContextProvider(provider: () => string | null): void {
+    this.geoContextProvider = provider;
+  }
+
+  private currentGeoContext(): string | null {
+    try {
+      const code = this.geoContextProvider?.()?.trim().toUpperCase() ?? '';
+      return /^[A-Z]{2}$/.test(code) ? code : null;
+    } catch {
+      return null;
+    }
   }
 
   public setDashboardActionHandler(handler: DashboardActionHandler): void {
@@ -944,6 +962,7 @@ export class ChatAnalystPanel extends Panel {
     this.streamAbort = controller;
 
     try {
+      const geoContext = this.currentGeoContext();
       const res = await premiumFetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -951,8 +970,7 @@ export class ChatAnalystPanel extends Panel {
           history: trimmedHistory,
           query: trimmedQuery,
           domainFocus: this.domainFocus,
-          // geoContext (ISO-2 country focus) is supported by the API but wired in Phase 2
-          // when the panel can read the map's selected country. Agent callers can pass it directly.
+          ...(geoContext ? { geoContext } : {}),
         }),
         signal: controller.signal,
       });
