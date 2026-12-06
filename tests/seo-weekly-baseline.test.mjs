@@ -537,7 +537,9 @@ describe('weekly baseline: AI surfaces and context', () => {
     const overview = baseline.aiSurfaces.find((surface) => surface.platform === 'google_ai_overview');
     assert.equal(overview.status, 'unavailable');
     assert.equal(overview.reason, aiOverviewSurfaceReason(aio));
-    assert.match(overview.reason, /aio\/2026-11-02\.md: DataForSEO Labs reports 102 US Google searches .* across 31 URLs/);
+    assert.match(overview.reason, /DataForSEO Labs reports 102 US Google searches .* across 31 URLs/);
+    // The scorecard lives in scorecards/, so the snapshot link climbs one level.
+    assert.match(markdown, /\| Google AI Overview \| Unavailable — .*\[aio\/2026-11-02\.md\]\(\.\.\/aio\/2026-11-02\.md\)/);
     for (const surface of baseline.aiSurfaces.filter((entry) => entry.platform !== 'google_ai_overview')) {
       assert.equal(surface.reason, AI_SURFACE_REASON);
     }

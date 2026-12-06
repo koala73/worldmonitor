@@ -390,7 +390,9 @@ jobs:
           if [ "$AIO_OUTCOME" = "failure" ]; then
             aio_note="The Google AI Overview collection failed in this run. See the run log."
           elif [ -f "$aio_file" ]; then
-            aio_note=$(jq -r '"Google AI Overview: DataForSEO Labs reports \(.totalCitations) US searches whose AI Overview cites worldmonitor.app, across \(.uniqueUrls) URLs" + (if .comparison then " (\(.comparison.previousCitations) on \(.comparison.previousDate))" else "" end) + ". See aio/\(.observedAt[0:10]).md."' "$aio_file")
+            # A partial snapshot holds only the rows DataForSEO returned, so its
+            # count is a floor, and a comparison with one is not a measured change.
+            aio_note=$(jq -r '"Google AI Overview: DataForSEO Labs reports " + (if .availability == "available" then "" else "at least " end) + "\(.totalCitations) US searches whose AI Overview cites worldmonitor.app, across \(.uniqueUrls) URLs" + (if .comparison == null then "" elif .comparison.complete then " (\(.comparison.previousCitations) on \(.comparison.previousDate))" else " (not compared with \(.comparison.previousDate): a snapshot is partial)" end) + ". See aio/\(.observedAt[0:10]).md."' "$aio_file")
           else
             aio_note="No Google AI Overview snapshot this week: DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are not both configured."
           fi
