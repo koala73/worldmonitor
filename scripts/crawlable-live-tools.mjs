@@ -1582,6 +1582,7 @@ function renderCountryRiskViewModel(tool, view) {
     setToolState(tool, 'partial', 'Partial live reading');
   } else {
     renderCiiAnswer(tool, view);
+    tool.dataset.ciiHydrated = 'true';
     setToolState(tool, 'ready', 'Live reading');
   }
 }
@@ -1598,9 +1599,13 @@ function renderCountryRiskError(tool) {
     // with '—'. Claiming "showing published pulse" over that would assert the
     // dated number is on screen when it is not, inverting the very mechanism
     // this branch exists to protect.
-    setToolState(tool, 'error', hasVisibleScore(tool, '[data-live-score]')
-      ? 'Live refresh unavailable — showing published pulse'
-      : 'Live refresh unavailable — advisory and sanctions only');
+    let label = 'Live refresh unavailable — advisory and sanctions only';
+    if (hasVisibleScore(tool, '[data-live-score]')) {
+      label = tool.dataset.ciiHydrated === 'true'
+        ? 'Live refresh unavailable — showing last live reading'
+        : 'Live refresh unavailable — showing published pulse';
+    }
+    setToolState(tool, 'error', label);
     return;
   }
   setText(tool, '[data-live-score]', '—');
