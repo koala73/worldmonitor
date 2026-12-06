@@ -2781,6 +2781,7 @@
       "infoTooltip": "<strong>Sektor-Heatmap</strong> S&P 500 Sektorenleistung auf einen Blick. Die Farbintensität spiegelt die Größe der täglichen Veränderung wider. Grün = Gewinne, Rot = Verluste."
     },
     "fuelPrices": {
+      "unit": "US-$/l",
       "infoTooltip": "<strong>Kraftstoffpreise</strong> Einzelhandelstankstellen-Preise für Benzin und Diesel in über 30 Ländern, normalisiert auf USD/Liter zum Vergleich. Die Preise stammen aus offiziellen staatlichen Open-Data-Programmen und werden wöchentlich aktualisiert. Billigste und teuerste Länder sind hervorgehoben. Veränderung Woche-für-Woche wird angezeigt, wenn Daten der Vorwoche verfügbar sind.",
       "countries": "Länder",
       "observedStale": "{{date}}, {{days}} Tage alt",
@@ -5798,7 +5799,7 @@
       "change": "Ort ändern",
       "showUtc": "UTC",
       "showLocal": "Ortszeit",
-      "alert": "Warnung vor jedem offenen Überflug über dem Punkt und bei jeder neuen wolkenfreien Aufnahme.",
+      "alert": "Warnung bei Aufnahmefenstern und bestätigten Veränderungen.",
       "alertCta": "Warnung aktivieren · Pro",
       "height": {
         "collapsed": "Panel eingeklappt. Auf halbe Höhe ausklappen",

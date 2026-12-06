@@ -1079,6 +1079,7 @@ export interface CountryPortActivityResponse {
   fetchedAt: string;
   available: boolean;
   stale: boolean;
+  dataAsOf: string;
 }
 
 export interface PortActivityEntry {
@@ -1092,6 +1093,8 @@ export interface PortActivityEntry {
   exportTankerDwt: number;
   anomalySignal: boolean;
   prevTankerCalls30d?: number;
+  importTankerTonnes: number;
+  exportTankerTonnes: number;
 }
 
 export interface GetChinaDecisionSignalsRequest {
