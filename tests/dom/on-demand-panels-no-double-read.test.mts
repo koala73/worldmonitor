@@ -10,13 +10,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { initTestI18n } from './helpers/i18n.mts';
 
-const { published, rpcCalls } = vi.hoisted(() => ({
+const { published, tierHydrated, rpcCalls } = vi.hoisted(() => ({
   published: { current: undefined as unknown },
+  tierHydrated: new Map<string, unknown>(),
   rpcCalls: [] as string[],
 }));
 
 vi.mock('@/services/bootstrap', () => ({
-  getHydratedData: () => undefined,
+  getHydratedData: (key: string) => tierHydrated.get(key),
   ensureHydrated: async () => published.current,
 }));
 
@@ -30,7 +31,12 @@ vi.mock('@/services/generated-rpc-clients', () => {
         : undefined),
     });
   }
-  return { EconomicServiceClient: recordingClient, ClimateServiceClient: recordingClient, NewsServiceClient: recordingClient };
+  return {
+    EconomicServiceClient: recordingClient,
+    ClimateServiceClient: recordingClient,
+    MarketServiceClient: recordingClient,
+    NewsServiceClient: recordingClient,
+  };
 });
 
 interface Case {
@@ -77,13 +83,25 @@ const CASES: Case[] = [
     },
     load: async () => new (await import('@/components/FaoFoodPriceIndexPanel')).FaoFoodPriceIndexPanel(),
   },
+  {
+    name: 'PositioningPanel', rpc: 'getHyperliquidFlow',
+    data: {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [100, 105] }],
+      warmup: false,
+    },
+    load: async () => new (await import('@/components/PositioningPanel')).PositioningPanel(),
+  },
 ];
 
 describe('on-demand panels read their published snapshot once', () => {
   beforeAll(async () => { await initTestI18n(); });
-  beforeEach(() => { rpcCalls.length = 0; });
+  beforeEach(() => {
+    rpcCalls.length = 0;
+    tierHydrated.clear();
+  });
   afterEach(() => {
     published.current = undefined;
+    tierHydrated.clear();
     document.body.innerHTML = '';
   });
 
@@ -105,4 +123,46 @@ describe('on-demand panels read their published snapshot once', () => {
       expect(rpcCalls.filter((m) => m === rpc)).toEqual([rpc]);
     });
   }
+
+  it('PositioningPanel also skips getHyperliquidFlow on scheduled refreshes when published data is available', async () => {
+    published.current = {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [100, 105] }],
+      warmup: false,
+    };
+    const panel = new (await import('@/components/PositioningPanel')).PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    await panel.fetchData();
+    expect(rpcCalls.filter((m) => m === 'getHyperliquidFlow')).toEqual([]);
+  });
+
+  it('FSIPanel uses ensureHydrated(euFsi) without calling getEuFsi and falls back when absent', async () => {
+    const usFsi = {
+      unavailable: false,
+      headerMetrics: {
+        fsi: { value: 1.42, label: 'Low Stress', hygPrice: 80.1, tltPrice: 88.4, asOf: Date.UTC(2026, 10, 21) },
+        vix: { value: 16.2 },
+        hySpread: { value: 3.1 },
+      },
+    };
+    tierHydrated.set('fearGreedIndex', usFsi);
+    published.current = {
+      unavailable: false,
+      latestValue: 0.18,
+      latestDate: '2026-11-20',
+      series: [{ date: '2026-11-20', value: 0.18 }],
+    };
+    const { FSIPanel } = await import('@/components/FSIPanel');
+    const panel = new FSIPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(rpcCalls.filter((m) => m === 'getEuFsi')).toEqual([]);
+    expect(panel.getElement().textContent).toContain('0.18');
+
+    published.current = undefined;
+    tierHydrated.set('fearGreedIndex', usFsi);
+    await panel.fetchData();
+    expect(rpcCalls.filter((m) => m === 'getEuFsi')).toEqual(['getEuFsi']);
+  });
 });

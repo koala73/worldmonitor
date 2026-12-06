@@ -209,19 +209,20 @@ export class PositioningPanel extends Panel {
     if (this._loading) return false;
     this._loading = true;
     try {
-      if (!this._flow) {
-        const hydrated = (await ensureHydrated('hyperliquidFlow')) as Record<string, unknown> | undefined;
-        if (hydrated && !hydrated.unavailable && Array.isArray(hydrated.assets) && hydrated.assets.length > 0) {
-          this._flow = {
-            ...mapResponse(hydrated.assets as Array<Record<string, unknown>>, true),
-            warmup: Boolean(hydrated.warmup),
-          };
-          this._render();
-        }
+      const hydrated = (await ensureHydrated('hyperliquidFlow', this.signal)) as Record<string, unknown> | undefined;
+      if (!this.element?.isConnected) return false;
+      if (hydrated && !hydrated.unavailable && Array.isArray(hydrated.assets) && hydrated.assets.length > 0) {
+        this._flow = {
+          ...mapResponse(hydrated.assets as Array<Record<string, unknown>>, true),
+          warmup: Boolean(hydrated.warmup),
+        };
+        this._render();
+        return true;
       }
 
       const client = getMarketClient();
       const resp = await client.getHyperliquidFlow({});
+      if (!this.element?.isConnected) return false;
       if (resp.unavailable || !resp.assets || resp.assets.length === 0) {
         if (!this._flow) {
           this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
@@ -236,6 +237,7 @@ export class PositioningPanel extends Panel {
       return true;
     } catch (err) {
       console.error('[PositioningPanel] RPC failed:', err instanceof Error ? err.message : err);
+      if (!this.element?.isConnected) return false;
       if (!this._flow) {
         this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
       }

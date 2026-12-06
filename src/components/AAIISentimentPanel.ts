@@ -4,6 +4,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { ensureHydrated } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
+import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 import { semanticText } from '@/utils/theme-colors';
 
 const SPARK_MIN_WIDTH = 280;
@@ -185,7 +186,9 @@ export class AAIISentimentPanel extends Panel {
   public async fetchData(): Promise<boolean> {
     // aaiiSentiment is an on-demand key: every call, the hourly refresh
     // included, reads the per-key public bootstrap URL.
-    const hydrated = (await ensureHydrated('aaiiSentiment')) as AAIIData | undefined;
+    const signal = this.signal;
+    const hydrated = (await ensureHydrated('aaiiSentiment', signal)) as AAIIData | undefined;
+    if (signal?.aborted || !this.element?.isConnected) return false;
     if (hydrated?.latest) {
       this.data = hydrated;
       this.renderPanel();
@@ -193,11 +196,16 @@ export class AAIISentimentPanel extends Panel {
     }
     // Retry once against the bootstrap API directly before giving up.
     try {
+      const requestSignal = signal
+        ? combineAbortSignals([signal, createTimeoutSignal(5_000)])
+        : createTimeoutSignal(5_000);
       const resp = await fetch(toApiUrl('/api/bootstrap?keys=aaiiSentiment'), {
-        signal: AbortSignal.timeout(5_000),
+        signal: requestSignal,
       });
+      if (signal?.aborted || !this.element?.isConnected) return false;
       if (resp.ok) {
         const { data } = (await resp.json()) as { data: { aaiiSentiment?: AAIIData } };
+        if (signal?.aborted || !this.element?.isConnected) return false;
         if (data.aaiiSentiment?.latest) {
           this.data = data.aaiiSentiment;
           this.renderPanel();
@@ -205,6 +213,7 @@ export class AAIISentimentPanel extends Panel {
         }
       }
     } catch { /* fallback below */ }
+    if (signal?.aborted || !this.element?.isConnected) return false;
     // Retry after ~5 minutes so the panel recovers on its own if the seed
     // arrives late (AAII cadence is weekly but the cron can be delayed).
     this.showError('AAII sentiment data unavailable', () => { void this.fetchData(); }, 300);

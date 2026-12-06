@@ -521,9 +521,10 @@ describe('Bootstrap tier definitions', () => {
   // installed copies keep reading the fast tier until a CLI release changes that.
   const PUBLISHED_CLI_FAST_TIER_KEYS = [
     'earthquakes', 'outages', 'serviceStatuses', 'ddosAttacks', 'trafficAnomalies',
-    'marketQuotes', 'macroSignals', 'chokepoints', 'positiveGeoEvents', 'riskScores',
-    'insights', 'predictions', 'weatherAlerts', 'spending', 'theaterPosture',
-    'gdeltIntel', 'canadaAlerts', 'shippingRates', 'shippingStress', 'socialVelocity',
+    'marketQuotes', 'commodityQuotes', 'macroSignals', 'chokepoints', 'positiveGeoEvents',
+    'riskScores', 'insights', 'predictions', 'weatherAlerts', 'spending',
+    'theaterPosture', 'gdeltIntel', 'canadaAlerts', 'shippingRates', 'shippingStress',
+    'socialVelocity',
   ];
 
   it('keeps every key the published CLI reads from the fast tier in that tier', () => {
@@ -532,11 +533,12 @@ describe('Bootstrap tier definitions', () => {
     assert.deepEqual(moved, [], `published CLI reads these from ?tier=fast but they left it: ${moved.join(', ')}`);
   });
 
-  // getHydratedData only drains a tier payload. Pointed at an on-demand key it
-  // always returns undefined, so a reader with nothing else silently falls
-  // through to its domain RPC, which reads the same Redis key with no CDN in
-  // front of it. An on-demand key read with getHydratedData must also be read
-  // through ensureHydrated, which fetches the CDN-shielded per-key URL.
+  // getHydratedData (and createHydrationHandoff, which calls it) only drains a
+  // tier payload. Pointed at an on-demand key it always returns undefined, so a
+  // reader with nothing else silently falls through to its domain RPC, which
+  // reads the same Redis key with no CDN in front of it. Every file that reads
+  // an on-demand key via getHydratedData or createHydrationHandoff must also
+  // read it through ensureHydrated, which fetches the CDN-shielded per-key URL.
   it('reads every on-demand key through ensureHydrated, not getHydratedData alone', () => {
     const srcFiles = [];
     function walk(dir) {
@@ -547,13 +549,28 @@ describe('Bootstrap tier definitions', () => {
       }
     }
     walk(join(root, 'src'));
-    const allSrc = srcFiles.map((f) => readFileSync(f, 'utf-8')).join('\n');
-    const misread = [...tierKeys('on-demand')].filter((k) => (
-      allSrc.includes(`getHydratedData('${k}')`)
-      && !allSrc.includes(`ensureHydrated('${k}')`)
-      && !allSrc.includes(`ensureHydrated('${k}',`)
-    ));
-    assert.deepEqual(misread, [], `on-demand keys read only with getHydratedData, which is always undefined for them: ${misread.join(', ')}`);
+    const stripComments = (src) => src.replace(
+      /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+      (match) => (match.startsWith('//') || match.startsWith('/*') ? '' : match),
+    );
+    const onDemandKeys = [...tierKeys('on-demand')];
+    const keyMatchers = onDemandKeys.map((k) => {
+      const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return {
+        key: k,
+        tierOnly: new RegExp(`\\b(?:getHydratedData|createHydrationHandoff)(?:<[^>]*>)?\\s*\\(\\s*['"]${esc}['"]\\s*[,)]`),
+        onDemand: new RegExp(`\\bensureHydrated(?:<[^>]*>)?\\s*\\(\\s*['"]${esc}['"]\\s*[,)]`),
+      };
+    });
+    const misread = [];
+    for (const file of srcFiles) {
+      const code = stripComments(readFileSync(file, 'utf-8'));
+      const rel = file.slice(root.length + 1);
+      for (const { key, tierOnly, onDemand } of keyMatchers) {
+        if (tierOnly.test(code) && !onDemand.test(code)) misread.push(`${rel}:${key}`);
+      }
+    }
+    assert.deepEqual(misread, [], `on-demand keys read only with getHydratedData/createHydrationHandoff, which is always undefined for them: ${misread.join(', ')}`);
   });
 
   it('on-demand keys are NOT served by the tier bundles every client downloads', () => {
