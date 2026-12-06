@@ -37,10 +37,12 @@ const CHANGES_TTL = 100 * 86400;
 // OFAC's lists change slowly, and a Railway container can lose egress to
 // treasury.gov/S3 for several runs; 12h dropped ~20k OFAC entities on 2026-09-27.
 const SOURCE_RETAIN_MS = 48 * 60 * 60 * 1000;
-// Snapshots written before the 48h change carry fetchedAt + 12h; accept them and
-// move the deadline to 48h from the same fetch so a deploy cannot drop a live cohort.
+// Accept deadlines written by earlier builds and calculate the current deadline
+// from the original successful fetch.
 const LEGACY_SOURCE_RETAIN_MS = 12 * 60 * 60 * 1000;
-const SOURCE_SNAPSHOTS_TTL = 54 * 60 * 60; // retention + one 6h cron
+// Allow a week for the upstream 1260H and UFLPA parsers to recover (#11966).
+const EXTENDED_SCREENING_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
+const SOURCE_SNAPSHOTS_TTL = EXTENDED_SCREENING_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
 const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
 // The bounded direct/proxy/signed recovery ladder can spend about 7 minutes
 // across both serial XML sources, plus the SEMA source. The CSL download goes
@@ -132,21 +134,24 @@ function encodeSourceSnapshots(snapshots) {
 }
 
 function selectSanctionsSourceSnapshot(source, result, previous, now) {
+  const retainMs = source === 'US-1260H' || source === 'US-UFLPA'
+    ? EXTENDED_SCREENING_RETAIN_MS : SOURCE_RETAIN_MS;
   const valid = !result.error && validSourceRecords(source, result.records)
     && Number.isSafeInteger(result.publishedAt) && result.publishedAt >= 0 && result.publishedAt <= now;
   const retained = previous?.version === 1
     && Number.isSafeInteger(previous.fetchedAt) && previous.fetchedAt > 0 && previous.fetchedAt <= now
-    && (previous.retainedUntil === previous.fetchedAt + SOURCE_RETAIN_MS
+    && (previous.retainedUntil === previous.fetchedAt + retainMs
+      || previous.retainedUntil === previous.fetchedAt + SOURCE_RETAIN_MS
       || previous.retainedUntil === previous.fetchedAt + LEGACY_SOURCE_RETAIN_MS)
-    && now < previous.fetchedAt + SOURCE_RETAIN_MS
+    && now < previous.fetchedAt + retainMs
     && Number.isSafeInteger(previous.publishedAt) && previous.publishedAt >= 0 && previous.publishedAt <= previous.fetchedAt
     && (previous.quarantinedCount === undefined
       || (Number.isSafeInteger(previous.quarantinedCount) && previous.quarantinedCount >= 0))
     && validSourceRecords(source, previous.records);
   const snapshot = valid
-    ? { version: 1, fetchedAt: now, retainedUntil: now + SOURCE_RETAIN_MS, publishedAt: result.publishedAt,
+    ? { version: 1, fetchedAt: now, retainedUntil: now + retainMs, publishedAt: result.publishedAt,
       quarantinedCount: result.quarantinedCount, records: result.records }
-    : retained ? { ...previous, retainedUntil: previous.fetchedAt + SOURCE_RETAIN_MS } : null;
+    : retained ? { ...previous, retainedUntil: previous.fetchedAt + retainMs } : null;
   return {
     snapshot,
     health: {
@@ -941,7 +946,7 @@ async function fetchSanctionsPressure() {
   }
 
   const now = Date.now();
-  if (!validPressureClock(String(now)) || now + SOURCE_RETAIN_MS > 8640000000000000) {
+  if (!validPressureClock(String(now)) || now + EXTENDED_SCREENING_RETAIN_MS > 8640000000000000) {
     throw new Error('SANCTIONS_CLOCK_INVALID');
   }
   const _sourceSnapshots = {};
@@ -1169,8 +1174,8 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
     COUNTRY_COUNTS_KEY,
     COUNTRY_COUNTS_META_KEY,
   ],
-  // The private snapshots must outlive the 48h retention even when whole runs
-  // fail; the canonical 18h preservation TTL would shrink them.
+  // Keep the private snapshots through the longest retention window even when
+  // whole runs fail; the canonical 18h preservation TTL would shrink them.
   preserveKeyTtls: [
     { key: SOURCE_SNAPSHOTS_KEY, ttlSeconds: SOURCE_SNAPSHOTS_TTL },
     { key: SOURCE_SNAPSHOTS_META_KEY, ttlSeconds: SOURCE_SNAPSHOTS_TTL },
