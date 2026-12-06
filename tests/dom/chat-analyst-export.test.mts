@@ -127,6 +127,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '',
       '<div class="chat-section-header"><code>a`** ![hdr](https://evil.example/hdr.png)</code></div>',
       '',
+      // A carriage return is a Markdown line ending too, so code must not carry one into the file.
+      'Carriage return <code>a&#13;&lt;div&gt;&lt;img src="https://evil.example/cr.png"&gt;&lt;/div&gt;</code> and <code>b&#13;# heading</code>.',
+      '',
+      '- item',
+      '',
+      '  <pre><code>x&#13;![pre](https://evil.example/pre.png)</code></pre>',
+      '',
       '[r]: https://evil.example/ref',
       '[1]: https://evil.example/one',
       '[2]: https://evil.example/two',

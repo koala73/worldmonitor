@@ -56,6 +56,12 @@ function longestBacktickRun(text: string): number {
 const ODD_ESCAPED_PIPE = /(?:^|[^\\])\\(?:\\\\)*\|/;
 
 /**
+ * Every Markdown line ending. A viewer reads a carriage return as one, so a
+ * lone `\r` in code would end the line and let what follows start a block.
+ */
+const LINE_ENDING = /\r\n?|\n/g;
+
+/**
  * Code as an HTML `<code>` tag with every character but letters, digits and
  * spaces written as a numeric character reference. A table cell's code span
  * loses one backslash before each pipe (GFM's pipe escape), so code with an
@@ -63,12 +69,12 @@ const ODD_ESCAPED_PIPE = /(?:^|[^\\])\\(?:\\\\)*\|/;
  * read as Markdown and keep a linkifier from seeing a domain.
  */
 function entityCode(text: string): string {
-  const encoded = Array.from(text.replace(/\n/g, ' '), (c) => (/[A-Za-z0-9 ]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('');
+  const encoded = Array.from(text.replace(LINE_ENDING, ' '), (c) => (/[A-Za-z0-9 ]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('');
   return `<code>${encoded}</code>`;
 }
 
 function codeSpan(text: string): string {
-  const code = text.replace(/\n/g, ' ');
+  const code = text.replace(LINE_ENDING, ' ');
   if (!code) return '';
   const fence = '`'.repeat(longestBacktickRun(code) + 1);
   // A viewer strips one space from each end of a code span that has both, so
@@ -204,7 +210,7 @@ function paragraph(nodes: Node[]): string {
 }
 
 function codeBlock(pre: Element): string {
-  const code = (pre.textContent ?? '').replace(/\n$/, '');
+  const code = (pre.textContent ?? '').replace(LINE_ENDING, '\n').replace(/\n$/, '');
   const lang = /(?:^|\s)language-([\w+-]+)/.exec(pre.querySelector('code')?.className ?? '')?.[1] ?? '';
   const fence = '`'.repeat(Math.max(3, longestBacktickRun(code) + 1));
   return `${fence}${lang}\n${code}\n${fence}`;
