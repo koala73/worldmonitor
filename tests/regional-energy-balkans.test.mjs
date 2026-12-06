@@ -60,6 +60,17 @@ describe('EMS Serbia hourly load', () => {
     assert.throws(() => emsJson('<b>Fatal error</b>'), /Invalid EMS response/);
   });
 
+  it('reads no live hours once EMS serves the day in its consolidated shape', () => {
+    // For a day it no longer treats as today, aload answers like its own page's
+    // "past day" branch: [hourly values S01..S24, signed row]. The values are the
+    // realised row dload publishes, so the live reader has nothing to add.
+    const consolidated = emsJson(raw('ems-live-2026-11-24-consolidated.json'));
+    assert.deepEqual(consolidated[0], emsJson(raw('ems-realised-2026-11-24.json'))[1][0]);
+    assert.deepEqual(parseEmsLive(consolidated, '2026-11-24'), []);
+    const { S24, ...rest } = consolidated[0];
+    assert.throws(() => parseEmsLive([{ ...rest, H24: S24 }, consolidated[1]], '2026-11-24'), /Changed EMS live load row: \{"S01":4419/);
+  });
+
   it('reads only the realised row of a consolidated day, hour 1 to 24', () => {
     const points = parseEmsRealised(emsJson(raw('ems-realised-2026-11-24.json')), '2026-11-24');
     assert.equal(points.length, 24);
@@ -206,6 +217,21 @@ describe('Balkan grid feeds through the regional source', () => {
     };
     const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
     const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: Date.parse('2026-11-25T23:30:00Z') });
+    assert.equal(data.observations.length, 8);
+    assert.ok(data.observations.every(p => p.area === ''));
+    assert.equal(data.observedAt, '2026-11-24T22:00:00.000Z');
+  });
+
+  it('EMS publishes the consolidated day when the live endpoint stops serving today', async () => {
+    // 2026-12-05: from 15:18 local the live endpoint stopped answering with
+    // today's hourly rows, and every run failed until midnight.
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-24-consolidated.json'),
+      [emsRealisedUrl('2026-11-25')]: raw('ems-realised-2026-11-25.json'),
+      [emsRealisedUrl('2026-11-24')]: raw('ems-realised-2026-11-24.json'),
+    };
+    const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW });
     assert.equal(data.observations.length, 8);
     assert.ok(data.observations.every(p => p.area === ''));
     assert.equal(data.observedAt, '2026-11-24T22:00:00.000Z');
