@@ -70,7 +70,7 @@ import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
-import { TIME_RANGE_MS, type TimeRange } from '@/utils/time-range';
+import { TIME_RANGE_MS, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
 import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
@@ -2222,7 +2222,11 @@ export class MapComponent {
       radiationObservations: layers.radiationWatch
         ? this.filterByTime(this.radiationObservations, (observation) => observation.observedAt)
         : [],
-      outages: layers.outages ? this.filterByTime(this.outages, (outage) => outage.pubDate) : [],
+      outages: layers.outages
+        ? (outageTimeRangeCutoff(this.state.timeRange) == null
+          ? this.outages
+          : this.filterByTime(this.outages, (outage) => outage.pubDate))
+        : [],
       cableAdvisories: layers.cables ? this.filterByTime(this.cableAdvisories, (advisory) => advisory.reported) : [],
       flightDelays: layers.flights ? this.filterByTime(this.flightDelays, (delay) => delay.updatedAt) : [],
       militaryFlights: layers.military ? this.filterByTime(this.militaryFlights, (flight) => flight.lastSeen) : [],

@@ -1,12 +1,21 @@
 /** The one time-range table every map and the news filters read (#11157). */
 import { describe, expect, it } from 'vitest';
-import { TIME_RANGE_MS, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
+import { TIME_RANGE_MS, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
 
 describe('time range', () => {
   it('spans each range and leaves ALL unbounded', () => {
     expect(TIME_RANGE_MS).toEqual({ '1h': 3_600_000, '6h': 21_600_000, '24h': 86_400_000, '48h': 172_800_000, '7d': 604_800_000, all: Infinity });
     expect(timeRangeCutoff('6h', 100_000_000)).toBe(100_000_000 - 21_600_000);
     expect(timeRangeCutoff('all', 100_000_000)).toBeNull();
+  });
+
+  it('keeps the 28-day outage cache visible on the default 7d window while honoring shorter windows', () => {
+    const now = 200_000_000;
+    expect(outageTimeRangeCutoff('7d', now)).toBeNull();
+    expect(outageTimeRangeCutoff('all', now)).toBeNull();
+    expect(outageTimeRangeCutoff('48h', now)).toBe(now - 172_800_000);
+    expect(outageTimeRangeCutoff('24h', now)).toBe(now - 86_400_000);
+    expect(outageTimeRangeCutoff('1h', now)).toBe(now - 3_600_000);
   });
 
   it('parses dates, ISO strings and epochs, and rejects missing or invalid values', () => {

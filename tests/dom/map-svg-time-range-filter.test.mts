@@ -120,3 +120,14 @@ it('keeps records without a parseable date, matching DeckGLMap', async () => {
   map.outages = [{ id: 'undated', pubDate: undefined }, { id: 'invalid', pubDate: new Date('nope') }];
   expect(ids(map.overlayFeedSlices().outages)).toEqual(['undated', 'invalid']);
 });
+
+it('keeps confirmed outages older than 7 days on the default 7d window while filtering shorter windows', async () => {
+  const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * HOUR);
+  const map7d = await mapWith('7d');
+  map7d.outages = [{ id: 'recent-28d', pubDate: fourteenDaysAgo }];
+  expect(ids(map7d.overlayFeedSlices().outages)).toEqual(['recent-28d']);
+
+  const map48h = await mapWith('48h');
+  map48h.outages = [{ id: 'recent-28d', pubDate: fourteenDaysAgo }, { id: 'fresh', pubDate: fresh }];
+  expect(ids(map48h.overlayFeedSlices().outages)).toEqual(['fresh']);
+});

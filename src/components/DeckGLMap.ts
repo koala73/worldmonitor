@@ -73,7 +73,7 @@ import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
 import { installLongPressContextMenu } from '@/utils/long-press';
-import { TIME_RANGE_MS, parseTimestamp, type TimeRange } from '@/utils/time-range';
+import { TIME_RANGE_MS, outageTimeRangeCutoff, parseTimestamp, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import {
   derivePipelinePublicBadge,
@@ -2149,7 +2149,11 @@ export class DeckGLMap {
     const filteredWeatherAlerts = mapLayers.weather ? this.filterByTimeCached(this.weatherAlerts, (alert) => alert.onset) : [];
     const canadaRoadItems = mapLayers.canadaRoads ? this.canadaRoads : [];
     const canadaAlertItems = mapLayers.canadaAlerts ? this.filterByTimeCached(this.canadaAlerts, (alert) => alert.updatedAt) : [];
-    const filteredOutages = mapLayers.outages ? this.filterByTimeCached(this.outages, (outage) => outage.pubDate) : [];
+    const filteredOutages = mapLayers.outages
+      ? (outageTimeRangeCutoff(this.state.timeRange) == null
+        ? this.outages
+        : this.filterByTimeCached(this.outages, (outage) => outage.pubDate))
+      : [];
     const filteredCableAdvisories = mapLayers.cables ? this.filterByTimeCached(this.cableAdvisories, (advisory) => advisory.reported) : [];
     const filteredFlightDelays = mapLayers.flights ? this.filterByTimeCached(this.flightDelays, (delay) => delay.updatedAt) : [];
     const filteredCyberThreats = mapLayers.cyberThreats ? this.filterByTimeCached(this.cyberThreats, (threat) => threat.lastSeen ?? threat.firstSeen) : [];

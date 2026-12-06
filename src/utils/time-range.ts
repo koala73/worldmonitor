@@ -18,6 +18,16 @@ export function timeRangeCutoff(range: TimeRange, now = Date.now()): number | nu
   return Number.isFinite(span) ? now - span : null;
 }
 
+/**
+ * Confirmed Cloudflare Radar outages are bounded to 28d by the seeder.
+ * Keep the full 28d cache visible at the map's default 7d window (and all)
+ * while still honoring explicit shorter windows (1h-48h).
+ */
+export function outageTimeRangeCutoff(range: TimeRange, now = Date.now()): number | null {
+  if (range === '7d' || range === 'all') return null;
+  return timeRangeCutoff(range, now);
+}
+
 /** Epoch ms for a date, ISO string or epoch value; null when missing or unparseable. */
 export function parseTimestamp(value: Date | string | number | undefined | null): number | null {
   if (value == null) return null;

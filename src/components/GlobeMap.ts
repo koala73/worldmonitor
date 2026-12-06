@@ -49,7 +49,7 @@ import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatus
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
-import { parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
+import { outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
 import type { FocusFitBounds } from '@/utils/focus-map';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { showLayerWarning } from '@/utils/layer-warning';
@@ -2658,7 +2658,11 @@ export class GlobeMap {
     if (this.layers.reservoirLevels) add('reservoirLevels', this.reservoirMarkers);
     if (this.layers.iranAttacks) add('iranAttacks', this.iranMarkers);
     if (this.layers.outages) {
-      add('outages', this.outageMarkers);
+      const outageCutoff = outageTimeRangeCutoff(this.timeRange);
+      const outagesInRange = outageCutoff == null
+        ? this.outageMarkers
+        : this.outageMarkers.filter(m => m._time == null || m._time >= outageCutoff);
+      if (outagesInRange.length) groups.push({ layer: 'outages', markers: outagesInRange });
       add('outages', this.trafficAnomalyMarkers);
       add('outages', this.ddosMarkers);
     }
