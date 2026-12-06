@@ -335,19 +335,25 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
   for (const t of theaters) {
     const id = clean(t.theater, 40);
     const flights = num(t.activeFlights) ?? 0;
-    // The type mix comes from a second payload on its own clock. It describes
-    // this line's flights only when it counted the same number: a leftover
-    // "1 transport" beside "0 flights", or three typed aircraft beside two
-    // flights, contradicts the line it sits on.
-    const mix = flights > 0 ? breakdown.get(id) : undefined;
-    const types = mix && num(mix.totalFlights) === flights ? mix : undefined;
-    const typed = types
-      ? AIRCRAFT_TYPES.flatMap(([key, label]) => ((num(types[key]) ?? 0) > 0 ? [`${num(types[key])} ${label}`] : []))
-      : [];
     const flags = Array.isArray(t.activeOperations)
       ? t.activeOperations.map((f) => clean(String(f).replace(/_/g, ' '), 30)).filter(Boolean)
       : [];
-    lines.push(`- ${POSTURE_THEATER_NAMES[id] ?? id}: ${clean(t.postureLevel, 12) || 'unknown'}; ${plural(flights, 'military flight')}${typed.length ? ` (${typed.join(', ')})` : ''}, ${plural(num(t.trackedVessels) ?? 0, 'tracked vessel')}${flags.length ? `; flags: ${flags.join(', ')}` : ''}`);
+    lines.push(`- ${POSTURE_THEATER_NAMES[id] ?? id}: ${clean(t.postureLevel, 12) || 'unknown'}; ${plural(flights, 'military flight')}, ${plural(num(t.trackedVessels) ?? 0, 'tracked vessel')}${flags.length ? `; flags: ${flags.join(', ')}` : ''}`);
+  }
+  // The type mix comes from a second payload on its own clock. Equal counts do
+  // not make it the same observation, so it never sits on a posture line: it
+  // is its own block, with its own time and its own totals.
+  const mixes = theaters.flatMap((t) => {
+    const id = clean(t.theater, 40);
+    const mix = breakdown.get(id);
+    const typed = mix ? AIRCRAFT_TYPES.flatMap(([key, label]) => ((num(mix[key]) ?? 0) > 0 ? [`${num(mix[key])} ${label}`] : [])) : [];
+    if (!mix || typed.length === 0) return [];
+    const total = num(mix.totalFlights);
+    return [`- ${POSTURE_THEATER_NAMES[id] ?? id}: ${total !== null ? `${plural(total, 'flight')} ` : ''}(${typed.join(', ')})`];
+  });
+  if (mixes.length) {
+    const countedAt = Math.max(0, ...[...breakdown.values()].map((t) => num(t.assessedAt) ?? 0)) || (isRow(activity) ? num(activity.fetchedAt) : null);
+    lines.push(`Aircraft types, from a separate count of the same theaters taken at ${utcMinute(countedAt)}. Its totals can differ from the flight counts above, and neither count replaces the other:`, ...mixes);
   }
   return lines.join('\n');
 }

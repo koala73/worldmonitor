@@ -302,30 +302,29 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(buildMilitaryPosture(snapshot.keys['theater_posture:sebuf:stale:v1'], null, input('x'))!, /- Korean Peninsula: normal; 1 military flight, 2 tracked vessels/);
   });
 
-  it('military posture: an elevated theater is counted and shows its aircraft mix', () => {
+  it('military posture: an elevated theater is counted, and the aircraft mix is a separate count with its own time', () => {
+    // The mix comes from a second payload on its own clock. Equal counts do not
+    // make it the same observation (two fighters then, two tankers now), so it
+    // never sits on the posture line.
+    const later = snapshot.capturedAt + 170_000;
     const text = buildMilitaryPosture(
       { theaters: [{ theater: 'taiwan-theater', postureLevel: 'elevated', activeFlights: 14, trackedVessels: 3, activeOperations: ['strike_capable'], assessedAt: snapshot.capturedAt }] },
-      { theaterActivity: [{ theaterId: 'taiwan-theater', totalFlights: 14, fighters: 9, tankers: 2, awacs: 1, transport: 2 }], surges: [], stats: { totalFlights: 120 } },
+      { fetchedAt: later, theaterActivity: [{ theaterId: 'taiwan-theater', assessedAt: later, totalFlights: 14, fighters: 9, tankers: 2, awacs: 1, transport: 2 }], surges: [], stats: { totalFlights: 120 } },
       input('x'),
     )!;
     assert.match(text, /1 of 1 theaters are above normal posture/);
-    assert.match(text, /- Taiwan Strait: elevated; 14 military flights \(9 fighters, 2 tankers, 1 early-warning, 2 transport\), 3 tracked vessels; flags: strike capable/);
-    // The mix is dropped when the posture payload counts no flight.
-    const stale = buildMilitaryPosture(
+    assert.match(text, /- Taiwan Strait: elevated; 14 military flights, 3 tracked vessels; flags: strike capable$/m);
+    assert.match(text, /Aircraft types, from a separate count of the same theaters taken at 2026-12-06 19:06 UTC\. Its totals can differ from the flight counts above, and neither count replaces the other:\n- Taiwan Strait: 14 flights \(9 fighters, 2 tankers, 1 early-warning, 2 transport\)$/m);
+    // A different total is shown as that count's own, not merged into the posture line.
+    const differing = buildMilitaryPosture(
       { theaters: [{ theater: 'baltic-theater', postureLevel: 'normal', activeFlights: 0, trackedVessels: 1 }] },
-      { theaterActivity: [{ theaterId: 'baltic-theater', transport: 1 }], surges: [], stats: { totalFlights: 90 } },
+      { fetchedAt: later, theaterActivity: [{ theaterId: 'baltic-theater', assessedAt: later, totalFlights: 1, transport: 1 }], surges: [], stats: { totalFlights: 90 } },
       input('x'),
     )!;
-    assert.match(stale, /- Baltic theater: normal; 0 military flights, 1 tracked vessel$/m);
-  });
-
-  it('military posture: the aircraft mix is attached only when both payloads count the same flights', () => {
-    // The two payloads are published on their own clocks: three typed aircraft
-    // from one observation do not describe the two flights of another.
-    const posture = { theaters: [{ theater: 'taiwan-theater', postureLevel: 'normal', activeFlights: 2, trackedVessels: 0, assessedAt: snapshot.capturedAt }] };
-    const mix = (totalFlights: number) => ({ theaterActivity: [{ theaterId: 'taiwan-theater', totalFlights, fighters: totalFlights }], surges: [], stats: {} });
-    assert.match(buildMilitaryPosture(posture, mix(3), input('x'))!, /- Taiwan Strait: normal; 2 military flights, 0 tracked vessels$/m);
-    assert.match(buildMilitaryPosture(posture, mix(2), input('x'))!, /- Taiwan Strait: normal; 2 military flights \(2 fighters\), 0 tracked vessels$/m);
+    assert.match(differing, /- Baltic theater: normal; 0 military flights, 1 tracked vessel$/m);
+    assert.match(differing, /separate count[^\n]+\n- Baltic theater: 1 flight \(1 transport\)$/m);
+    // No typed aircraft anywhere: no second block.
+    assert.doesNotMatch(buildMilitaryPosture(snapshot.keys['theater_posture:sebuf:stale:v1'], snapshot.keys['military:forecast-inputs:stale:v1'], input('x'))!, /Aircraft types/);
   });
 
   it('chokepoints: the named ones lead with transit counts against baseline and oil flow', () => {
