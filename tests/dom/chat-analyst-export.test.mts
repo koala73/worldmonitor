@@ -213,6 +213,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '',
       '<p>Done<br>Next</p>',
       '',
+      '<p>Twice<br><br></p>',
+      '',
       '<table><tr><td><pre><code>a&#92;&#10;b</code></pre></td></tr></table>',
       '',
       '7. Seventh',
@@ -252,6 +254,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
     expect(para('Breaks')[0]?.innerHTML).toMatch(/<em>two<\/em><br>\s*<br>\s*after/);
     // A break ending a paragraph leaves no stray backslash; one inside it stays.
     expect(para('Done').map((p) => p.innerHTML.replace(/\s+/g, ''))).toEqual(['Done', 'Done<br>Next']);
+    // Two ending breaks show a blank line, which Markdown can only write as tags.
+    expect(para('Twice')[0]?.innerHTML.replace(/\s+/g, '')).toBe('Twice<br><br>');
     // Code in a cell keeps its own backslash when its line break is flattened.
     expect(rendered.querySelectorAll('table')[2]?.querySelector('th code')?.textContent).toBe('a\\ b');
     // A list a paragraph split keeps counting where the panel did.

@@ -215,13 +215,19 @@ function inlineCode(text: string): string {
 }
 
 function paragraph(nodes: Node[]): string {
-  // A break ending the paragraph shows nothing; kept, its backslash would print.
-  return inlineMarkdown(nodes)
-    .replace(/(?:\\\n|\s)+$/, '')
+  const inline = inlineMarkdown(nodes);
+  const tail = /(?:\\\n|\s)+$/.exec(inline)?.[0] ?? '';
+  const text = inline
+    .slice(0, inline.length - tail.length)
     .split('\n')
     .map((line) => escapeLineStart(line.trim()))
     .join('\n')
     .trim();
+  // Markdown cannot end a paragraph with a break; a trailing backslash would
+  // print. One ending break shows nothing, so it is dropped. Two or more show
+  // blank lines, so they stay as tags.
+  const breaks = tail.match(/\\\n/g)?.length ?? 0;
+  return text && breaks > 1 ? text + '<br>'.repeat(breaks) : text;
 }
 
 function codeBlock(pre: Element): string {
