@@ -149,6 +149,10 @@ describe('#12012 — wire copies of one story take one slot', () => {
       'Strong earthquake strikes northern Japan, tsunami warning issued for Taiwan',
       'Strong earthquake strikes Hokkaido, tsunami warning issued',
     ), true);
+    // One vowel apart is not one place: Hebei and Hubei are two provinces.
+    assert.equal(sameStory('Heavy flooding forces evacuations in Hebei', 'Heavy flooding forces evacuations in Hubei'), false);
+    assert.equal(sameStory('Heavy flooding forces evacuations in Henan', 'Heavy flooding forces evacuations in Hunan'), false);
+    assert.equal(sameStory('Russian drones hit Mykolaiv port overnight', 'Russian drones hit Mykolayiv port overnight'), true);
     // A country does not stand for another city when its headline names its own.
     assert.equal(sameStory('Russian missile strike kills five in Kharkiv', "Russian missile strike kills five in Ukraine's Odesa"), false);
     assert.equal(sameStory('Russian missile strike kills five in Kharkiv', 'Russian missile strike kills five in Ukraine'), true);

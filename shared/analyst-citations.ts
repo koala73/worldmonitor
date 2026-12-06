@@ -436,15 +436,19 @@ export interface CitationAudit {
 
 /** The hard line break `citationClaim` reads: a blank line. */
 const HARD_BREAK = '\n\n';
-const BR_TAG_RE = /<br\s*\/?>/gi;
+/**
+ * The raw HTML tags the panel's sanitizer keeps that end the text before
+ * them: a line break, a rule, and the open or close of a block.
+ */
+const BREAK_TAG_RE = /<\/?(?:br|hr|p|div|li|blockquote|h[1-6])\b[^>]*>/gi;
 /** A line that starts a block of its own: a list item, heading, quote, table row or code fence. */
 const BLOCK_START_RE = /^\s*(?:[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|>|\||`{3}|~{3})/;
 /** A line the next one cannot continue: a heading, a table row, a rule or a setext underline. */
 const BLOCK_END_RE = /^\s*(?:#{1,6}(?:[ \t]|$)|\||(?:[-*_=][ \t]*){3,}$)/;
 
-/** A line with each literal `<br>` outside inline code turned into a hard break, as the panel renders it. */
+/** A line with each literal `<br>` or block tag outside inline code turned into a hard break, as the panel renders it. */
 function withHardBreaks(line: string): string {
-  return line.split('`').map((part, i) => (i % 2 === 0 ? part.replace(BR_TAG_RE, HARD_BREAK) : part)).join('`');
+  return line.split('`').map((part, i) => (i % 2 === 0 ? part.replace(BREAK_TAG_RE, HARD_BREAK) : part)).join('`');
 }
 
 /**

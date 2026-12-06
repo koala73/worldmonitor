@@ -338,6 +338,12 @@ describe('linkCitationMarkers drops a marker whose sentence the article does not
       [`The CIA chief warned Iran about \`<br>\` and an oil revenue collapse.[4] ${filler}`, [4]],
       // A list item starts over.
       [`- ${cia}\n- The port reopened on Sunday [4]\n\n${filler}`, []],
+      // Raw HTML blocks are blocks: the sentence in one does not support a marker in the next.
+      [`Regional picture.\n\n<div>${cia}</div>\n<div>The port reopened on Sunday.[4]</div>\n\n${filler}`, []],
+      [`Regional picture.\n\n<div>${cia}</div><div>The port reopened on Sunday.[4]</div>\n\n${filler}`, []],
+      [`Regional picture.\n\n<div>${cia}</div>\nThe port reopened on Sunday.[4]\n\n${filler}`, []],
+      [`${cia}<hr>The port reopened on Sunday.[4]\n\n${filler}`, []],
+      [`Regional picture.\n\n<div>${cia}.[4]</div>\n\n${filler}`, [4]],
     ];
     for (const [markdown, expected] of cases) {
       expect(renderWith(markdown).cited, markdown).toEqual(expected);

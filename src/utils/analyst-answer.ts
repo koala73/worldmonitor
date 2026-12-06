@@ -81,6 +81,10 @@ interface Piece {
 }
 
 const BOLD_TAGS = new Set(['STRONG', 'B']);
+// The elements whose text is one unit of an answer: a marker is judged
+// against the text of its own paragraph, list item, heading or table row.
+const BLOCK_TAGS = new Set(['P', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'DIV']);
+const HARD_BREAK = '\n\n';
 
 function collectPieces(node: Node, out: Piece[]): void {
   for (const child of Array.from(node.childNodes)) {
@@ -90,7 +94,13 @@ function collectPieces(node: Node, out: Piece[]): void {
     }
     if (child.nodeType !== 1) continue;
     const tag = (child as Element).tagName;
-    if (tag === 'BR') out.push({ node: child, text: '\n\n', linkable: false });
+    if (tag === 'BR' || tag === 'HR') out.push({ node: child, text: HARD_BREAK, linkable: false });
+    // A block inside the marker's block (raw HTML in an answer) is cut off from the text around it.
+    else if (BLOCK_TAGS.has(tag)) {
+      out.push({ node: child, text: HARD_BREAK, linkable: false });
+      collectPieces(child, out);
+      out.push({ node: child, text: HARD_BREAK, linkable: false });
+    }
     else if (tag === 'CODE') out.push({ node: child, text: child.textContent ?? '', linkable: false });
     else if (BOLD_TAGS.has(tag)) {
       out.push({ node: child, text: '**', linkable: false });
@@ -108,9 +118,6 @@ function trimTrailingBlanks(text: string): string {
   return text.slice(0, end);
 }
 
-// The elements whose text is one unit of an answer: a marker is judged
-// against the text of its own paragraph, list item, heading or table row.
-const BLOCK_TAGS = new Set(['P', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'DIV']);
 const CELL_TAGS = new Set(['TD', 'TH']);
 
 interface MarkerContext {

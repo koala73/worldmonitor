@@ -360,18 +360,15 @@ function placesMissingFrom(places: HeadlinePlace[], other: string, otherPlaces: 
     : !otherPlaces.some((p) => p.name === place.name)));
 }
 
-/** A name without its vowels and marks: what two transliterations of one name share. */
-function consonants(name: string): string {
-  return name.replace(/[^a-z]|[aeiouy]/g, '');
-}
-
-/** Whether two names differ by one letter added, dropped or changed. */
-function oneLetterApart(a: string, b: string): boolean {
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  if (long.length - short.length > 1) return false;
-  let at = 0;
-  while (at < short.length && short[at] === long[at]) at += 1;
-  return short.slice(short.length === long.length ? at + 1 : at) === long.slice(at + 1);
+/**
+ * A place name with the differences between two romanizations of it removed:
+ * spaces, apostrophes and marks ("Xi'an", "Xi an"), and "i" against "y"
+ * ("Zaporizhzhia", "Zaporizhzhya"; "Mykolaiv", "Mykolayiv"; "Nizhny",
+ * "Nizhniy"). Nothing looser: one vowel apart is another place (Hebei and
+ * Hubei, Henan and Hunan).
+ */
+function spellingKey(name: string): string {
+  return name.normalize('NFKD').replace(/[^a-z0-9]/g, '').replace(/iy|yi/g, 'i').replace(/y/g, 'i');
 }
 
 /** Whether a country is the only place its headline gives there: "Ukraine", not "Ukraine's Odesa". */
@@ -382,16 +379,14 @@ function standsAlone(country: HeadlinePlace, itsHeadline: readonly HeadlinePlace
 /**
  * Whether two names from two headlines are one place: a city and its country
  * where the other headline names no city of its own ("Hokkaido", "northern
- * Japan"), or two spellings of one city that differ by a vowel or a mark
- * ("Zaporizhzhia", "Zaporizhzhya"; "Kharkiv", "Kharkov"). Jaipur and Raipur
- * differ by a consonant and are two cities, and so are Kharkiv and "Ukraine's
- * Odesa".
+ * Japan"), or two spellings of one city ("Zaporizhzhia", "Zaporizhzhya").
+ * Kharkiv and "Ukraine's Odesa" are two places.
  */
 function samePlace(a: HeadlinePlace, placesA: readonly HeadlinePlace[], b: HeadlinePlace, placesB: readonly HeadlinePlace[]): boolean {
   if (a.code !== b.code) return false;
   if (a.country) return b.country || standsAlone(a, placesA);
   if (b.country) return standsAlone(b, placesB);
-  return oneLetterApart(a.name, b.name) && consonants(a.name) === consonants(b.name);
+  return spellingKey(a.name) === spellingKey(b.name);
 }
 
 /**
