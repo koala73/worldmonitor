@@ -203,4 +203,51 @@ describe('dashboard content attribution analytics', () => {
     assert.equal(calls[0]?.data?.replayed, true);
     assert.equal(calls[0]?.data?.landingPageFamily, 'pricing');
   });
+
+  it('stores landingPageFamily in checkout-start pending snapshot before navigation and keeps it on replay', async () => {
+    const storage = new MemoryStorage();
+    const acqCookie = encodeURIComponent(JSON.stringify({
+      landing: 'tools',
+      path: '/tools/fear-and-greed-index/',
+      referrer: 'google.com',
+      firstSeen: '2026-12-06',
+      capturedAt: Date.now(),
+    }));
+    const calls: Array<{ name: string; data?: Record<string, unknown> }> = [];
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { cookie: `wm-acq=${acqCookie}` },
+    });
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        location: { pathname: '/dashboard' },
+        sessionStorage: storage,
+        localStorage: storage,
+        umami: {
+          track: (name: string, data?: Record<string, unknown>) => calls.push({ name, data }),
+          identify: () => {},
+        },
+      },
+    });
+
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    analytics.trackCheckoutStart('pdt_0Nbtt71uObulf7fGXhQup', true);
+
+    const pending = JSON.parse(storage.getItem('wm-conversion-pending')!) as Array<{ event: string; data: Record<string, unknown> }>;
+    assert.equal(pending[0]?.data?.landingPageFamily, 'tools');
+    assert.equal('contentSource' in (pending[0]?.data ?? {}), false);
+
+    // Simulate navigation/replay without cookie or session attribution on a different pathname.
+    calls.length = 0;
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
+    (globalThis as { window: { location: { pathname: string } } }).window.location.pathname = '/pro';
+    analytics.replayPendingConversionEvents();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.name, 'checkout-start');
+    assert.equal(calls[0]?.data?.replayed, true);
+    assert.equal(calls[0]?.data?.landingPageFamily, 'tools');
+  });
 });

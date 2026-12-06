@@ -1568,8 +1568,10 @@ function writePendingConversions(items: PendingConversion[]): void {
 }
 
 function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
+  const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
+  const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
-  items.push({ event, data });
+  items.push({ event, data: stored });
   writePendingConversions(items.slice(-CONVERSION_PENDING_LIMIT));
 }
 
@@ -1605,10 +1607,12 @@ function sanitizePendingConversionData(
   if (event === 'country-history-upsell-click') {
     return { allowedDays: data.allowedDays === 90 ? 90 : 7 };
   }
+  const landingFamily = canonicalizeLandingPageFamily(data.landingPageFamily);
   if (event === 'checkout-failed') {
     const status = data.status;
     return {
       status: typeof status === 'string' && CHECKOUT_FAILED_STATUSES.has(status) ? status : 'other',
+      ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
     };
   }
   const out: Record<string, unknown> = {
@@ -1623,7 +1627,6 @@ function sanitizePendingConversionData(
   if (typeof data.variant === 'string' && isSiteVariant(data.variant)) out.variant = data.variant;
   if (data.deviceClass === 'mobile' || data.deviceClass === 'desktop') out.deviceClass = data.deviceClass;
   if (isViewportBand(data.vw)) out.vw = data.vw;
-  const landingFamily = canonicalizeLandingPageFamily(data.landingPageFamily);
   if (landingFamily !== 'unknown') out.landingPageFamily = landingFamily;
   return out;
 }
