@@ -165,12 +165,15 @@ const PRODUCT_HELP_FOLLOWUP_RE =
 const PRICE_FOLLOWUP_RE = /\b(how\s+much|cost|per\s+(?:month|year)|seats?|licen[cs]e)\b/i;
 
 // Follow-ups about the sources list just given: "How fresh is it?", "How often
-// is that updated?". The subject must be a pronoun and nothing more, so "How
-// fresh is the Sudan ceasefire news?" and "How fresh is this Sudan ceasefire
-// news?" after a sources question stay analysis.
+// is that updated?". The subject must be a pronoun, so "How fresh is the Sudan
+// ceasefire news?" after a sources question stays analysis.
 const SOURCES_ANAPHOR = String.raw`(?:it|that|this|they|those|these|all\s+of\s+(?:it|that|them|those))`;
+// In "how fresh is …" nothing after the subject pins it down, and "this" or
+// "that" can open a noun phrase ("this Sudan ceasefire news"). There they
+// count only before a preposition, an adverb or the end ("that in practice").
+const FRESHNESS_SUBJECT = String.raw`(?:(?:it|they|all\s+of\s+(?:it|that|them|those))\b|(?:that|this|those|these)(?=\s*(?:[?.!,;:]|$)|\s+(?:in|for|on|at|right|now|today|usually|typically|exactly|generally|really|then|though|overall)\b))`;
 const SOURCES_FOLLOWUP_RE = new RegExp([
-  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${SOURCES_ANAPHOR}(?:\s+(?:right\s+now|now|today|usually|typically|exactly|generally))?\s*(?:[?.!,;:]|$)`,
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${FRESHNESS_SUBJECT}`,
   String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+${SOURCES_ANAPHOR}\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
   String.raw`\b(?:is|are)\s+${SOURCES_ANAPHOR}\s+(?:real[- ]?time|live|delayed|up[- ]to[- ]date)\b`,
   String.raw`\bwhere\s+(?:does|do)\s+${SOURCES_ANAPHOR}\s+come\s+from\b`,

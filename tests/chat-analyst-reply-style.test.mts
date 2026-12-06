@@ -454,6 +454,11 @@ describe('#12018 — sources are published product facts, and background knowled
       'Where can I find the full list?',
       'How do I change that?',
       'Is it updated monthly?',
+      'How fresh is it in practice?',
+      'How fresh is that in practice?',
+      'How current is it for the energy figures?',
+      'How old are those?',
+      'How fresh is that data?',
     ]) assert.equal(resolveProductHelpTopic(followUp, 'What are your sources?'), 'sources', followUp);
     assert.equal(resolveProductHelpTopic('How fresh is it?', SOURCES_Q), 'sources');
   });
@@ -463,6 +468,7 @@ describe('#12018 — sources are published product facts, and background knowled
     assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it?', [opened]), 'sources');
     assert.equal(resolveProductHelpTopic('How often is that updated?', 'Is Reuters included?', [opened, 'How fresh is it?']), 'sources');
     assert.equal(resolveProductHelpTopic('How fresh is it right now?', opened), 'sources');
+    assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it in practice?', [opened]), 'sources');
     // The chain ends at a question that leaves the subject, and at a billing turn.
     assert.equal(resolveProductHelpTopic('How fresh is it?', 'What is Brent trading at?', [opened]), null);
     assert.equal(resolveProductHelpTopic('Is Reuters included?', 'How fresh is it?', [opened, 'What is Brent trading at?']), null);
