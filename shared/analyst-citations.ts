@@ -254,7 +254,14 @@ export function formatCitationDate(ms: number | undefined): string {
  * escapeMarkdownInline in src/utils/export.ts (shared/ cannot import src/).
  */
 function escapeMarkdownText(value: string): string {
-  return value.replace(/\s+/g, ' ').replace(/([\\`*_{}[\]()#+\-.!|<>])/g, '\\$1');
+  return value
+    .replace(/\s+/g, ' ')
+    .replace(/([\\`*_{}[\]()#+\-.!|<>~])/g, '\\$1')
+    // Linkifiers read `//host` as a protocol-relative link.
+    .replace(/\/(?=\/)/g, '/\\')
+    // GitHub links an email even through escapes; an empty comment after the
+    // @ splits the text it scans.
+    .replace(/@/g, '@<!---->');
 }
 
 /**

@@ -309,8 +309,8 @@ describe('citation markers', () => {
     });
     assert.equal(
       line,
-      '[2] Ports reopen \\!\\[x\\]\\(https://evil\\.example/p\\.png\\) \\[click\\]\\(https://evil\\.example/\\) '
-        + '(Wire \\[x\\]\\(https://evil\\.example/\\), Dec 5) <https://news.example/a?b=1>',
+      '[2] Ports reopen \\!\\[x\\]\\(https:/\\/evil\\.example/p\\.png\\) \\[click\\]\\(https:/\\/evil\\.example/\\) '
+        + '(Wire \\[x\\]\\(https:/\\/evil\\.example/\\), Dec 5) <https://news.example/a?b=1>',
     );
     assert.doesNotMatch(line, /(?<!\\)\]\(/, 'no unescaped link or image syntax');
     assert.equal(formatCitationSourceLine({ n: 1, title: 'Plain title', url: 'https://a.example/' }), '[1] Plain title <https://a.example/>');

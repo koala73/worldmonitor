@@ -25,6 +25,7 @@ vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
 
 import { premiumFetch } from '@/services/premium-fetch';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
+import { formatCitationSourceLine } from '../../shared/analyst-citations';
 
 const CITATIONS = [
   { n: 1, title: 'Taiwan chip exports climb as export controls tighten', url: 'https://www.reuters.com/world/asia/chips-1', source: 'Reuters', publishedAt: Date.UTC(2026, 11, 5, 12) },
@@ -274,5 +275,22 @@ describe('ChatAnalystPanel export (#11963)', () => {
     // A list starting past 1 cannot interrupt the label's paragraph.
     expect(view(exported).querySelector('ol')?.start).toBe(7);
     panel.destroy();
+  });
+
+  it('writes no live link from a source title or outlet', () => {
+    const url = 'https://www.reuters.com/world/asia/chips-1';
+    const line = formatCitationSourceLine({
+      n: 3,
+      title: 'Mail desk@evil.example, see //localhost:8080/x and //1.2.3.4/y',
+      source: 'tips@evil.example',
+      url,
+      publishedAt: Date.UTC(2026, 11, 5, 12),
+    });
+    for (const viewer of [view(line), viewLinkified(line)]) {
+      expect(Array.from(viewer.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([url]);
+      expect(viewer.textContent).toContain('desk@evil.example, see //localhost:8080/x and //1.2.3.4/y');
+    }
+    // GitHub links an email unless the text it scans is split right after the @.
+    expect(line).not.toMatch(/@(?!<!---->)/);
   });
 });
