@@ -1035,7 +1035,7 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'live-news': { name: 'Energy Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Energy Insights', enabled: true, priority: 1 },
   // Energy complex — existing panels reused at launch
-  'energy-complex': { name: 'Oil & Gas Complex', enabled: true, priority: 1 },
+  'energy-complex': { name: 'Energy Complex', enabled: true, priority: 1 },
   'oil-inventories': { name: 'Oil & Gas Inventories', enabled: true, priority: 1 },
   'hormuz-tracker': { name: 'Strait of Hormuz Tracker', enabled: true, priority: 1 },
   'energy-crisis': { name: 'Energy Crisis Policy Tracker', enabled: true, priority: 1 },
