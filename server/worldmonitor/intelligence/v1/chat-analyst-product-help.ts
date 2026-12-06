@@ -152,20 +152,26 @@ const FIRST_PERSON = '(?:i|we)';
 /** Leads after which getting or creating alerts is a request: "how do I", "can I", "I want to", "help me". */
 const REQUEST_LEAD = [
   String.raw`\b(?:how|where)\s+(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
-  String.raw`\b(?:can|could)\s+${FIRST_PERSON}`,
+  String.raw`\b(?:can|could|may)\s+${FIRST_PERSON}`,
   String.raw`\b${FIRST_PERSON}(?:\s+(?:want|need|wish|(?:would|['’]d)\s+(?:like|love)|(?:am|are)\s+trying)|['’](?:d\s+(?:like|love)|m\s+trying|re\s+trying))\s+to`,
   String.raw`\b${FIRST_PERSON}\s+wanna`,
   String.raw`\bhelp\s+(?:me|us)(?:\s+to)?`,
 ].join('|');
 /** Leads after which only creating a rule is a request: "should I enable alerts", "can you set up". */
 const CREATE_LEAD = [
-  String.raw`\b(?:do|should|would|may)\s+${FIRST_PERSON}`,
+  String.raw`\b(?:do|should|would)\s+${FIRST_PERSON}`,
   String.raw`\b${FIRST_PERSON}(?:\s+(?:can|could|should|will|must)|['’]ll)`,
   String.raw`\b(?:can|could|would|will)\s+you`,
 ].join('|');
+/**
+ * "us" the pronoun, not "US" the country: the next word must be one that can
+ * follow a pronoun ("notify us when", "alert us about"), so "notify US
+ * officials" and "alert US forces" stay analysis.
+ */
+const US_PRONOUN = String.raw`us(?=\s*(?:$|[.,;:!?)])|\s+(?:when|whenever|if|once|as|about|of|on|for|before|after|by|via|in|at|to|the|any|and|or|too|also|please|immediately|right|asap)\b)`;
 const ALERT_SETUP_RE = new RegExp([
   // "Alert me about Iran" is a request; "Did the embassy notify me?" is not.
-  String.raw`(?:^\s*|[.?!]\s+|(?:${REQUEST_LEAD}|${CREATE_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+(?:me|us)\b`,
+  String.raw`(?:^\s*|[.?!]\s+|(?:${REQUEST_LEAD}|${CREATE_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+(?:me\b|${US_PRONOUN})`,
   String.raw`(?:${REQUEST_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ANY_OBJECT}`,
   String.raw`(?:${CREATE_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ACTIVE_OBJECT}`,
   String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ANY_OBJECT}`,

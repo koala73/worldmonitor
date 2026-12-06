@@ -44,6 +44,8 @@ const ALERT_SETUP_QUESTIONS = [
   'Can you notify us when the Strait of Hormuz closes?',
   'Can I get alerts for Taiwan?',
   'Should I enable notifications for Lebanon?',
+  'May I receive alerts for Taiwan?',
+  'Please notify us.',
 ];
 
 const NOT_ALERT_SETUP = [
@@ -72,6 +74,8 @@ const NOT_ALERT_SETUP = [
   'Why did nobody alert me before the strike?',
   'Would I get an alert before a missile strike in Tel Aviv?',
   'Do we get alerts before rocket fire in Haifa?',
+  'Should I notify US officials about the missile threat?',
+  'Can you alert US forces in the Gulf?',
 ];
 
 function summarize(query: string): string[] {
