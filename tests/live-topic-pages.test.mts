@@ -140,6 +140,15 @@ describe('live topic readings', () => {
     assert.equal(liveTopicReading(page('national-debt-clock'), debtPayload(new Date(NOW - 61 * 24 * HOUR).toISOString()), NOW), null);
   });
 
+  it('explains the Treasury and IMF measures only when Treasury supplies the US figure', () => {
+    const note = "US debt is Treasury's federal total public debt outstanding";
+    const render = (payload: ReturnType<typeof debtPayload>) => page('national-debt-clock').renderSection(liveTopicReading(page('national-debt-clock'), payload, NOW), { live: true });
+    assert.doesNotMatch(render(debtPayload()), new RegExp(note));
+    const treasuryBacked = debtPayload();
+    treasuryBacked.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    assert.match(render(treasuryBacked), new RegExp(note));
+  });
+
   it('lists outages newest first, marks ongoing ones and drops unsafe links', () => {
     const record = liveTopicReading(page('internet-outages'), outagesPayload(), NOW);
     assert.deepEqual(record.outages.map((outage: { country: string }) => outage.country), ['Namibia', 'Russian Federation']);

@@ -148,7 +148,7 @@ export const internetOutagesPage = Object.freeze({
   question: 'Where is the internet down right now?',
   description: 'Is the internet down worldwide? Live internet disruptions by country from Cloudflare Radar: how wide each outage is, its cause, and whether it is still ongoing.',
   publishedDescription: 'Internet disruptions by country from Cloudflare Radar: how wide each outage is, its cause, and whether it was ongoing in the latest published reading.',
-  dashboardPanel: 'Internet Outages map layer',
+  dashboardPanel: 'Internet Disruptions map layer',
   record: internetOutagesRecord,
   headerCopy(record, { live }) {
     if (record && record.ongoing === 0) {

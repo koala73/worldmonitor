@@ -20,7 +20,8 @@ import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
-import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES } from '@/config/geo-map';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
+import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
 import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
@@ -50,7 +51,7 @@ import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatus
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
-import { parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
+import { intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
 import type { FocusFitBounds } from '@/utils/focus-map';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { showLayerWarning } from '@/utils/layer-warning';
@@ -206,6 +207,7 @@ interface IranMarker extends BaseMarker {
 }
 interface OutageMarker extends BaseMarker {
   _kind: 'outage';
+  _endTime?: number | null;
   id: string;
   title: string;
   severity: string;
@@ -213,6 +215,7 @@ interface OutageMarker extends BaseMarker {
 }
 interface TrafficAnomalyMarker extends BaseMarker {
   _kind: 'trafficAnomaly';
+  _endTime?: number | null;
   id: string;
   type: string;
   locationName: string;
@@ -2669,8 +2672,16 @@ export class GlobeMap {
     if (this.layers.reservoirLevels) add('reservoirLevels', this.reservoirMarkers);
     if (this.layers.iranAttacks) add('iranAttacks', this.iranMarkers);
     if (this.layers.outages) {
-      add('outages', this.outageMarkers);
-      add('outages', this.trafficAnomalyMarkers);
+      const now = Date.now();
+      const outageCutoff = outageTimeRangeCutoff(this.timeRange, now);
+      const outagesInRange = outageCutoff == null
+        ? this.outageMarkers
+        : this.outageMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, outageCutoff, now));
+      if (outagesInRange.length) groups.push({ layer: 'outages', markers: outagesInRange });
+      const anomaliesInRange = cutoff == null
+        ? this.trafficAnomalyMarkers
+        : this.trafficAnomalyMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, cutoff, now));
+      if (anomaliesInRange.length) groups.push({ layer: 'outages', markers: anomaliesInRange });
       add('outages', this.ddosMarkers);
     }
     if (this.layers.cyberThreats) add('cyberThreats', this.cyberMarkers);
@@ -2805,24 +2816,20 @@ export class GlobeMap {
     return cutoff == null ? items : items.filter(item => item._time == null || item._time >= cutoff);
   }
 
-  /** The cluster with only the vessels seen inside the selected range, centered on them, or null when fewer than two are. */
+  /** The cluster with only the vessels seen inside the selected range, anchored on a surviving member, or null when fewer than two are. */
   private vesselClusterInRange(cluster: MilitaryVesselCluster, cutoff: number | null): MilitaryVesselCluster | null {
     if (cutoff == null || !cluster.vessels?.length) return cluster;
     const vessels = cluster.vessels.filter(v => (parseTimestamp(v.lastAisUpdate) ?? Infinity) >= cutoff);
     if (vessels.length === cluster.vessels.length) return cluster;
     // A lone vessel is already drawn as its own marker, and clusters are built from two or more.
     if (vessels.length < 2) return null;
-    const rad = Math.PI / 180;
+    const anchor = pickClusterAnchor(vessels);
     return {
       ...cluster,
       vessels,
       vesselCount: vessels.length,
-      lat: vessels.reduce((sum, v) => sum + v.lat, 0) / vessels.length,
-      // Circular mean, so a group straddling the date line stays in the Pacific.
-      lon: Math.atan2(
-        vessels.reduce((sum, v) => sum + Math.sin(v.lon * rad), 0),
-        vessels.reduce((sum, v) => sum + Math.cos(v.lon * rad), 0),
-      ) / rad,
+      lat: anchor.lat,
+      lon: anchor.lon,
     };
   }
 
@@ -3247,13 +3254,15 @@ export class GlobeMap {
       case 'pipelines':
         if (!this.globePaths.length) {
           this.globePaths = [
-            ...(UNDERSEA_CABLES as UnderseaCable[]).map(c => ({
-              id: c.id,
-              name: c.name,
-              points: c.points,
-              pathType: 'cable' as const,
-              status: 'ok',
-            })),
+            ...(UNDERSEA_CABLES as UnderseaCable[]).flatMap(c =>
+              getCableSegments(c).map(points => ({
+                id: c.id,
+                name: c.name,
+                points,
+                pathType: 'cable' as const,
+                status: 'ok',
+              }))
+            ),
             ...(PIPELINES as Pipeline[]).map(p => ({
               id: p.id,
               name: p.name,
@@ -4172,6 +4181,7 @@ export class GlobeMap {
       _lat: o.lat,
       _lng: o.lon,
       _time: parseTimestamp(o.pubDate),
+      _endTime: parseTimestamp(o.endDate),
       id: o.id,
       title: o.title ?? '',
       severity: o.severity ?? 'partial',
@@ -4188,6 +4198,7 @@ export class GlobeMap {
         _lat: a.latitude,
         _lng: a.longitude,
         _time: parseTimestamp(a.startDate),
+        _endTime: a.endDate ? parseTimestamp(a.endDate) : null,
         id: a.uuid || `ta-${a.locationCode}-${a.startDate}`,
         type: a.type || '',
         locationName: a.locationName || '',
