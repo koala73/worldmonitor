@@ -4593,7 +4593,7 @@ ${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTR
         '@type': 'Dataset',
         '@id': datasetId,
         name: `World Monitor maritime chokepoint status snapshot for ${livePulse.capturedAt}`,
-        description,
+        description: `Weekly pulse snapshot of the ${chokepoints.length} maritime chokepoints captured ${livePulse.capturedAt}: disruption scores, AIS congestion and observation timestamps.`,
         url: absoluteUrl(baseUrl, path),
         identifier: 'world-monitor-chokepoint-status',
         keywords: ['maritime chokepoints', 'shipping disruption', 'AIS congestion', 'maritime risk'],

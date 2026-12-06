@@ -222,15 +222,17 @@ export function chokepointHubStatics(html, idForName) {
 }
 
 /**
- * Rewrites the FAQPage answers and the status ItemList properties to `rows`,
- * and unlinks the Dataset from the list. The Dataset describes the frozen
- * weekly download (status.json), so it keeps its snapshot name and dates but no
- * longer claims a list that now holds the live reading. All or nothing:
- * returns null unless exactly one of each node is found and every ItemList
- * entry matches a row.
+ * Rewrites the CollectionPage, FAQPage and status ItemList JSON-LD to `rows`,
+ * and unlinks the weekly Dataset from the live list. CollectionPage.mainEntity
+ * moves to `#status-list` with the live `dateModified` so the page no longer
+ * advertises the frozen weekly snapshot (`status.json`) as its main entity.
+ * All or nothing: returns null unless exactly one of each node is found and
+ * every ItemList entry matches a row.
  */
 export function replaceChokepointHubLd(html, rows, faqs) {
   const bySlug = new Map(rows.map((row) => [row.chokepoint.slug, row]));
+  const updatedAt = latestAsOf(rows);
+  let collectionPages = 0;
   let faqPages = 0;
   let itemLists = 0;
   let datasets = 0;
@@ -243,7 +245,14 @@ export function replaceChokepointHubLd(html, rows, faqs) {
       return whole;
     }
     let updated = null;
-    if (node?.['@type'] === 'FAQPage') {
+    if (node?.['@type'] === 'CollectionPage' && String(node['@id'] ?? '').endsWith('#webpage')) {
+      collectionPages += 1;
+      updated = {
+        ...node,
+        dateModified: updatedAt,
+        mainEntity: { '@id': String(node['@id']).replace(/#webpage$/, '#status-list') },
+      };
+    } else if (node?.['@type'] === 'FAQPage') {
       faqPages += 1;
       updated = {
         ...node,
@@ -263,6 +272,7 @@ export function replaceChokepointHubLd(html, rows, faqs) {
       if (elements.length !== rows.length) failed = true;
       updated = {
         ...node,
+        name: 'Live maritime chokepoint status',
         itemListElement: elements.map((element) => {
           const slug = String(element?.url ?? '').match(/\/chokepoints\/([a-z0-9-]+)\/$/)?.[1];
           const row = slug ? bySlug.get(slug) : undefined;
@@ -277,5 +287,5 @@ export function replaceChokepointHubLd(html, rows, faqs) {
     if (updated === null) return whole;
     return `<script type="application/ld+json">${JSON.stringify(updated).replace(/</g, '\\u003c')}</script>`;
   });
-  return failed || faqPages !== 1 || itemLists !== 1 || datasets !== 1 ? null : next;
+  return failed || collectionPages !== 1 || faqPages !== 1 || itemLists !== 1 || datasets !== 1 ? null : next;
 }
