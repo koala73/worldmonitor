@@ -2937,6 +2937,8 @@ export class DeckGLMap {
     pipelines.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
     const coverCounts = sharedPathCoverCounts(pipelines.map(p => p.points));
     const data: EnergyPipeline[] = pipelines.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
+    // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
+    data.sort((a, b) => b.coveredBy - a.coveredBy);
 
     const HIGHLIGHT_COLOR: [number, number, number, number] = [255, 100, 100, 240];
     const badgeColor = (b: PipelinePublicBadge): [number, number, number, number] => {
