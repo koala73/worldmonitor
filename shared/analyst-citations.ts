@@ -138,9 +138,20 @@ export function neutralizeCitationMarkers(text: string): string {
   return text.replace(HISTORY_MARKER_RE, (marker) => `(${marker.replace(/\D/g, '')})`);
 }
 
-const QUOTE_MARKER_RE = /^ {0,3}> ?/;
 const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+
+/** The line after its blockquote markers (`> `, nested), found in one pass. */
+function stripQuoteMarkers(line: string): string {
+  let at = 0;
+  for (;;) {
+    let i = at;
+    while (i < line.length && i - at < 3 && line[i] === ' ') i += 1;
+    if (line[i] !== '>') break;
+    at = line[i + 1] === ' ' ? i + 2 : i + 1;
+  }
+  return at === 0 ? line : line.slice(at);
+}
 
 /** Columns of leading whitespace (a tab counts as four) and the rest of the line. */
 function splitIndent(line: string): [number, string] {
@@ -168,9 +179,7 @@ function fenceOpenAfter(lines: readonly string[]): boolean {
   let open: { ch: string; len: number } | null = null;
   let listContent = -1; // content column of the current list item, or -1
   for (const raw of lines) {
-    let line = raw;
-    while (QUOTE_MARKER_RE.test(line)) line = line.replace(QUOTE_MARKER_RE, '');
-    let [indent, body] = splitIndent(line);
+    let [indent, body] = splitIndent(stripQuoteMarkers(raw));
     if (!open) {
       const marker = indent <= 3 ? LIST_MARKER_RE.exec(body) : null;
       if (marker) {
@@ -187,9 +196,10 @@ function fenceOpenAfter(lines: readonly string[]): boolean {
     if (indent > 3) continue;
     const fence = FENCE_RE.exec(body);
     if (!fence) continue;
-    const ch = fence[1][0];
-    const len = fence[1].length;
-    const rest = fence[2];
+    const run = fence[1] ?? '';
+    const ch = run[0] ?? '';
+    const len = run.length;
+    const rest = fence[2] ?? '';
     if (!open) {
       if (ch === '`' && rest.includes('`')) continue;
       open = { ch, len };

@@ -176,5 +176,7 @@ describe('citation markers', () => {
   it('trimPartialCitationMarker stays linear on hostile text (it runs on every streaming frame)', { timeout: 5000 }, () => {
     const hostile = `${'```\n'.repeat(20_000)}${' '.repeat(50_000)}> - ${' '.repeat(50_000)}[1`;
     for (let i = 0; i < 20; i += 1) trimPartialCitationMarker(hostile);
+    const quotes = `${'>'.repeat(200_000)}\n${'> '.repeat(100_000)}\nRose.[1`;
+    assert.equal(trimPartialCitationMarker(quotes), quotes.slice(0, -2));
   });
 });
