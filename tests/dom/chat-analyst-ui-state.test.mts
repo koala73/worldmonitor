@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 
