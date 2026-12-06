@@ -102,7 +102,7 @@ import { isInputPending, scheduleYield } from '@/utils/after-paint';
 import { showLayerWarning } from '@/utils/layer-warning';
 import { ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import { localizeMapLabels } from '@/utils/map-locale';
-import { improveBasemapLabels } from '@/config/basemap-labels';
+import { findFirstPlaceLabelLayerId, improveBasemapLabels } from '@/config/basemap-labels';
 import {
   createCountryHoverQueryController,
   resolveCountryForPointerInteraction,
@@ -2713,8 +2713,10 @@ export class DeckGLMap {
     // status colour stays visible at every zoom and marker size.
     const gap = Math.round(size / 2) + 2;
     const triggers = base.props.updateTriggers ?? {};
+    const beforeId = (base.props as { beforeId?: string }).beforeId;
     return new IconLayer({
       id: `${base.id}-category-glyph`,
+      ...(beforeId ? { beforeId } : {}),
       data,
       getPosition: getPosition as (d: unknown) => [number, number],
       getIcon: () => category,
@@ -3534,9 +3536,15 @@ export class DeckGLMap {
     });
   }
 
+  private getPlaceLabelBeforeId(): string | undefined {
+    return findFirstPlaceLabelLayerId(this.maplibreMap);
+  }
+
   private createPortsLayer(): ScatterplotLayer {
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer({
       id: 'ports-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: PORTS,
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 6000,
@@ -4488,8 +4496,10 @@ export class DeckGLMap {
   }
 
   private createWaterwaysLayer(): ScatterplotLayer {
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer({
       id: 'waterways-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: STRATEGIC_WATERWAYS,
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 10000,
@@ -4669,8 +4679,10 @@ export class DeckGLMap {
   }
 
   private createCommodityPortsLayer(): ScatterplotLayer {
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer({
       id: 'commodity-ports-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: COMMODITY_GEO_PORTS,
       getPosition: (d) => [d.lon, d.lat],
       getRadius: 12000,
@@ -7487,8 +7499,10 @@ export class DeckGLMap {
       return base;
     };
 
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ArcLayer<TradeRouteSegment>({
       id: 'trade-routes-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: this.tradeRouteSegments,
       getSourcePosition: (d) => d.sourcePosition,
       getTargetPosition: (d) => d.targetPosition,
@@ -7585,8 +7599,10 @@ export class DeckGLMap {
 
     if (this.tradeTrips.length === 0) this.buildTradeTrips();
 
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer<TripData>({
       id: 'trade-route-trips-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: this.tradeTrips,
       getPosition: (d: TripData) => positionAlongPath(
         d.path,
@@ -7649,8 +7665,10 @@ export class DeckGLMap {
     const chokepoints = STRATEGIC_WATERWAYS.filter(w => routeWaypointIds.has(w.id));
     const isLight = getCurrentTheme() === 'light';
 
+    const beforeId = this.getPlaceLabelBeforeId();
     return new ScatterplotLayer({
       id: 'trade-chokepoints-layer',
+      ...(beforeId ? { beforeId } : {}),
       data: chokepoints,
       getPosition: (d: { lon: number; lat: number }) => [d.lon, d.lat],
       getFillColor: isLight ? [200, 140, 20, 200] : [255, 180, 50, 180],
