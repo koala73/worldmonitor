@@ -7,7 +7,7 @@ import {
 import type { Doc } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
+import { typoBillingEmailRepairBlocker } from "./billing";
 import { redactBillingPayload } from "../accountDeletion/registry";
 import {
   handleSubscriptionActive,
@@ -27,7 +27,6 @@ import {
   billingDeletionForUser,
   passCoverageForUser,
   passPlanForPayment,
-  resolveBillingRecipient,
 } from "./subscriptionHelpers";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 
@@ -543,7 +542,7 @@ async function scheduleTypoBillingEmailRepair(ctx: MutationCtx, dodoSubscription
     .first();
   const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
   if (!login) return;
-  if (!isLikelyBillingEmailTypo(await resolveBillingRecipient(ctx, sub), login)) return;
+  if ((await typoBillingEmailRepairBlocker(ctx, sub, login)) !== null) return;
   await ctx.scheduler.runAfter(0, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
 }
 

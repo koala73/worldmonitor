@@ -10,12 +10,15 @@ import { FREE_EMAIL_DOMAINS } from "../../shared/free-email-domains";
  * this, five of them on hold.
  *
  * The rule is deliberately narrow, because a billing address that differs on
- * purpose (a finance inbox, a work alias) must never be overwritten:
- * - the two addresses are at most 2 edits apart, with at most 1 in the local part;
- * - a 1-edit local-part difference counts only when both local parts have at
- *   least 5 characters (`jon@` vs `joe@` are different people);
- * - a domain difference counts only when the billing domain is not itself a
- *   real consumer provider (`mail.com` vs `gmail.com` are two mailboxes);
+ * purpose (a finance inbox, a colleague, another company domain) must never be
+ * overwritten. Every typo seen in production was a dropped letter, an extra
+ * letter or two swapped letters, so only those count as one edit; a changed
+ * letter counts as two (`asmith@` vs `jsmith@` are different people):
+ * - at most 1 edit in the local part, which must then have 5+ characters;
+ * - at most 1 edit in the domain, and only when both domains share the same
+ *   ending (`acme.io` vs `acme.ai`, `yahoo.ca` vs `yahoo.com` are deliberate)
+ *   and the billing domain is not itself a known consumer provider;
+ * - at most 2 edits overall;
  * - addresses that reach the same mailbox (case, Gmail dots and `+tags`) are
  *   not a typo: nothing needs fixing.
  */
@@ -27,9 +30,12 @@ export function isLikelyBillingEmailTypo(billingEmail: string, loginEmail: strin
 
   const localEdits = editDistance(billing.local, login.local);
   const domainEdits = editDistance(billing.domain, login.domain);
-  if (localEdits > 1 || localEdits + domainEdits > 2) return false;
+  if (localEdits > 1 || domainEdits > 1 || localEdits + domainEdits > 2) return false;
   if (localEdits === 1 && Math.min(billing.local.length, login.local.length) < 5) return false;
-  if (domainEdits > 0 && FREE_EMAIL_DOMAINS.has(billing.domain)) return false;
+  if (domainEdits === 1) {
+    if (topLevel(billing.domain) !== topLevel(login.domain)) return false;
+    if (FREE_EMAIL_DOMAINS.has(billing.domain)) return false;
+  }
   return true;
 }
 
@@ -44,6 +50,10 @@ function splitEmail(raw: string): EmailParts | null {
   return { local: email.slice(0, at), domain };
 }
 
+function topLevel(domain: string): string {
+  return domain.slice(domain.lastIndexOf(".") + 1);
+}
+
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
 function canonicalMailbox({ local, domain }: EmailParts): string {
@@ -56,7 +66,12 @@ function sameMailbox(a: EmailParts, b: EmailParts): boolean {
   return canonicalMailbox(a) === canonicalMailbox(b);
 }
 
-/** Optimal string alignment distance: Levenshtein plus adjacent transposition (`gamil` vs `gmail` is 1). */
+/**
+ * Edit distance where dropping, adding or swapping two adjacent letters costs
+ * 1 and changing a letter costs 2 (optimal string alignment, substitution
+ * weighted). `gmai` vs `gmail` and `gamil` vs `gmail` are 1; `asmith` vs
+ * `jsmith` is 2.
+ */
 function editDistance(a: string, b: string): number {
   const rows = a.length + 1;
   const cols = b.length + 1;
@@ -68,9 +83,9 @@ function editDistance(a: string, b: string): number {
   for (let j = 0; j < cols; j++) d[0]![j] = j;
   for (let i = 1; i < rows; i++) {
     for (let j = 1; j < cols; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 2;
       let best = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] && a[i - 1] !== a[i - 2]) {
         best = Math.min(best, d[i - 2]![j - 2]! + 1);
       }
       d[i]![j] = best;

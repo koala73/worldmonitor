@@ -60,6 +60,15 @@ describe("isLikelyBillingEmailTypo", () => {
     ["two real provider domains", "jdoe@gmx.de", "jdoe@gmx.net"],
     ["local part two edits apart", "jdoe4013@gmail.com", "jdoe4031x@gmail.com"],
     ["three edits apart overall", "jdoe401@gmai.co", "jdoe4013@gmail.com"],
+    ["another ending of a company domain", "jdoe@acme.ai", "jdoe@acme.io"],
+    [".co against .com", "jdoe@acme.co", "jdoe@acme.com"],
+    ["country domains of one company", "jan@firma.at", "jan@firma.de"],
+    ["country versions of one provider", "jdoe@yahoo.ca", "jdoe@yahoo.com"],
+    ["provider country domains not on the list", "jdoe@gmx.at", "jdoe@gmx.de"],
+    ["email.com against gmail.com", "jdoe@email.com", "jdoe@gmail.com"],
+    ["a colleague with another initial", "asmith@acme.com", "jsmith@acme.com"],
+    ["numbered role accounts", "sales2@acme.com", "sales1@acme.com"],
+    ["another person's initial after a dot", "maria.b@acme.com", "maria.k@acme.com"],
     ["an empty billing email", "", "jdoe@gmail.com"],
     ["a value that is not an address", "not-an-address", "jdoe@gmail.com"],
   ])("leaves %s alone", (_name, billing, login) => {
@@ -69,21 +78,36 @@ describe("isLikelyBillingEmailTypo", () => {
 
 async function seedSubscription(
   t: ReturnType<typeof convexTest>,
-  opts: { billing?: string; login?: string | null; status?: "active" | "on_hold"; otherUserOwnsCustomer?: boolean } = {},
+  opts: {
+    billing?: string;
+    login?: string | null;
+    status?: "active" | "on_hold" | "cancelled";
+    otherUserOwnsCustomer?: boolean;
+    userSetInSettings?: boolean;
+    subId?: string;
+    customerId?: string;
+  } = {},
 ): Promise<void> {
   await t.run(async (ctx) => {
     await ctx.db.insert("subscriptions", {
       userId: USER_ID,
-      dodoSubscriptionId: SUB_ID,
+      dodoSubscriptionId: opts.subId ?? SUB_ID,
       dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
       planKey: "pro_monthly",
       status: opts.status ?? "on_hold",
       currentPeriodStart: Date.now() - DAY_MS,
       currentPeriodEnd: Date.now() + 29 * DAY_MS,
-      dodoCustomerId: CUSTOMER_ID,
-      rawPayload: { subscription_id: SUB_ID, customer: { customer_id: CUSTOMER_ID, email: opts.billing ?? TYPO } },
+      dodoCustomerId: opts.customerId ?? CUSTOMER_ID,
+      rawPayload: {
+        subscription_id: opts.subId ?? SUB_ID,
+        customer: { customer_id: opts.customerId ?? CUSTOMER_ID, email: opts.billing ?? TYPO },
+      },
       updatedAt: Date.now() - DAY_MS,
+      ...(opts.userSetInSettings
+        ? { billingEmailOverride: { email: opts.billing ?? TYPO, observedAt: Date.now() - 2 * DAY_MS } }
+        : {}),
     });
+    if (opts.subId) return;
     await ctx.db.insert("customers", {
       userId: USER_ID,
       dodoCustomerId: CUSTOMER_ID,
@@ -226,6 +250,56 @@ describe("repairTypoBillingEmail", () => {
   });
 });
 
+describe("repairTypoBillingEmail guards", () => {
+  test("never reverts an address the user chose in Settings", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, { userSetInSettings: true });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_set" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("waits while the user is changing the billing email in Settings", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await t.run((ctx) => ctx.db.insert("billingEmailUpdateAttempts", { userId: USER_ID, attemptedAt: Date.now() }));
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_editing" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("leaves an account that is being deleted alone", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await t.run((ctx) =>
+      ctx.db.insert("accountDeletions", {
+        userId: USER_ID,
+        userIdHash: "d".repeat(64),
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: 1,
+        updatedAt: 1,
+      }),
+    );
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "no_target" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("webhook dispatch", () => {
   async function scheduledRepairs(t: ReturnType<typeof convexTest>) {
     const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
@@ -273,6 +347,13 @@ describe("webhook dispatch", () => {
     expect(await scheduledRepairs(t)).toHaveLength(0);
   });
 
+  test("schedules nothing for an address the user chose in Settings", async () => {
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, { userSetInSettings: true });
+    await deliverUpdate(t, TYPO);
+    expect(await scheduledRepairs(t)).toHaveLength(0);
+  });
+
   test("schedules nothing when the account has no sign-in email on file", async () => {
     const t = convexTest(schema, modules);
     await seedSubscription(t, { login: null });
@@ -291,6 +372,37 @@ describe("backfillTypoBillingEmails", () => {
 
     expect(result).toEqual({ dryRun: true, candidates: [SUB_ID] });
     expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("leaves ended subscriptions out", async () => {
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, { status: "cancelled" });
+
+    expect(await t.action(internal.payments.billing.backfillTypoBillingEmails, {})).toEqual({
+      dryRun: true,
+      candidates: [],
+    });
+  });
+
+  test("one failed repair does not stop the rest", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002", login: null });
+    dodoCustomerRetrieveMock.mockImplementation(async (customerId: string) => {
+      if (customerId === "cus_typo_002") throw new Error("dodo unavailable");
+      return { customer_id: customerId, email: TYPO };
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await t.action(internal.payments.billing.backfillTypoBillingEmails, { dryRun: false });
+
+    expect(result.dryRun).toBe(false);
+    const results = (result as { results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> }).results;
+    expect(results).toHaveLength(2);
+    expect(results).toContainEqual({ dodoSubscriptionId: "sub_typo_002", repaired: false, reason: "error" });
+    expect(results).toContainEqual({ dodoSubscriptionId: SUB_ID, repaired: true });
   });
 
   test("a real run repairs each candidate", async () => {
