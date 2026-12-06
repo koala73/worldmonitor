@@ -1,4 +1,5 @@
 import { isDesktopRuntime } from '../services/runtime';
+import { isFirstDataReported, reportFirstData } from '@/bootstrap/first-data-mark';
 import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
@@ -853,6 +854,23 @@ export class Panel {
       this.statusBadgeEl.removeAttribute('aria-label');
     }
     this.statusBadgeEl.style.display = 'inline-flex';
+  }
+
+  /**
+   * Call once real fetched content is written (from a `setSafeContent`
+   * callback, so a debounced write counts when it lands). Feeds the
+   * `wm:first-data` north-star timing; only the first on-screen report per
+   * page counts. Never call it for loading, empty, error or locked states.
+   * `pickDataElement` returns the element that shows the data (default: the
+   * content's first element); it runs only while the page has not reported
+   * yet. A loading, error or locked state that replaces that element before
+   * it paints cancels the report.
+   */
+  protected reportDataPainted(pickDataElement: () => Element | null = () => this.content.firstElementChild): void {
+    if (this._locked || isFirstDataReported()) return;
+    const dataElement = pickDataElement();
+    if (!dataElement) return;
+    reportFirstData(this.panelId, () => (this._locked || !this.content.contains(dataElement) ? null : dataElement));
   }
 
   protected clearDataBadge(): void {

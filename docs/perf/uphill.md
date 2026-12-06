@@ -12,7 +12,7 @@ comments in `uphill.yaml`.
 # Score every category and list the top opportunities. Reports go to .uphill/ (gitignored).
 npx uphill@0.0.14
 
-# One category: footprint, edge, startup, field (CrUX), synthetic (DebugBear), data-health or ci.
+# One category: footprint, edge, startup, field (CrUX), synthetic (DebugBear), rum (DebugBear RUM), data-health or ci.
 npx uphill@0.0.14 footprint
 npx uphill@0.0.14 edge
 npx uphill@0.0.14 startup
@@ -36,9 +36,26 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 | `edge` | `scripts/check-edge-function-bundles.mjs` + `esbuild --minify` over all tracked Vercel Edge API functions | Max raw/gzip and p90 Edge bundle bytes across tracked `api/` routes (surfaces functions approaching Vercel's 4 MB Edge ceiling, such as `api/mcp`). Local, deterministic, zero credentials. |
 | `startup` | Headless Chromium Playwright probe against built `dist/dashboard.html` on `desktop` (`1440×900`) and `mobile` (`390×844`) with stubbed `/api/*` | Actual JS bytes (raw & gzip) downloaded during default boot (including post-boot lazy chunks fired on load), eager `/api/*` request count, DOM node count, CLS, and zero-error `boot-health`. Local, deterministic, zero credentials — closes the 24 h DebugBear / 28-day CrUX lag. |
 | `field` | CrUX API, p75 over the trailing 28 days, `phone:` and `desktop:` | LCP, INP, CLS and TTFB for `/dashboard`, `/` and `/pro`. |
-| `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, plus a `coverage` check that fails when a page's latest test is over 48 h old or lacks one of those values. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
+| `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, `first-data` for `/dashboard`, plus a `coverage` check that fails when a page's latest test is over 48 h old or lacks one of those values. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
+| `rum` | DebugBear RUM `metric4`, p75 over the trailing 7 days, `phone:` and `desktop:` | `first-data` for `/dashboard` from sampled real visitors, plus a `coverage` check that fails under 50 samples per device. |
 | `data-health` | Public `/api/health?compact=1` snapshot (overrideable via `WM_HEALTH_URL`) | Production cache freshness (`fresh-pct`), warning/critical counts (`unhealthy-keys`), `crit-zero`, `stale-content-zero`, and snapshot freshness `coverage`. Zero credentials. |
 | `ci` | Last 20 completed `Test` workflow runs on `main` via `gh api` | Median (`test-p50`) and `test-p90` wall-clock workflow duration plus `main-pass-pct` and `coverage`. Requires authenticated `gh`. |
+
+## The dashboard north star: `first-data`
+
+`first-data` is the time until the first real data is on screen: the World Brief painted
+into the boot skeleton, or a first-screen panel (AI Insights, a news panel, Markets)
+showing fetched content. Loading, empty, error and locked states don't count, and
+neither does a panel outside the viewport. `src/bootstrap/first-data-mark.ts` records it
+once per page as the `wm:first-data` user-timing mark, which DebugBear lab tests report
+as `mark.wm:first-data`, and as RUM `metric4` with the winning panel in `tag5`. A page
+that was hidden before the data painted records nothing.
+
+LCP is a poor proxy on `/dashboard`: skeleton copy often wins LCP before any data
+arrives, and a later, larger panel can replace an early real one. Judge payload and
+startup changes on `first-data` and keep lab LCP and TBT as the Lighthouse guardrail.
+Until the mark first ships, both categories write `skip` for it and the `/dashboard`
+coverage checks fail.
 
 ## Caveats
 
@@ -51,9 +68,9 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   checkout, so it needs the same.
 - **field needs `GOOGLE_API_KEY`.** It loads it through `loadEnvFile()`, so in an unlinked
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
-- **`field`, `synthetic`, `data-health`, and `ci` measure production or CI history, not the checkout.** `--compare` shows the same values on both sides and `uphill blame` cannot attribute them. A fix shows in `synthetic` after the next daily test and takes up to 28 days to show fully in `field`.
+- **`field`, `synthetic`, `rum`, `data-health`, and `ci` measure production or CI history, not the checkout.** `--compare` shows the same values on both sides and `uphill blame` cannot attribute them. A fix shows in `synthetic` after the next daily test and takes up to 28 days to show fully in `field`.
 - **`startup` reuses an existing `dist/dashboard.html` when present** (or runs an env-clean `VITE_VARIANT=full` build if missing), executes one pass per viewport in headless Chromium (which exercises the SVG map rather than WebGL with stubbed `/api/*`), and serves as a fast deterministic lab proxy for script-load, DOM-size, and boot-error regressions rather than a substitute for real-user CrUX/DebugBear CLS. Run `footprint` first or rebuild `dist/` after editing `src/` before running `startup`.
-- **`synthetic` needs `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
+- **`synthetic` and `rum` need `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
 - **`ci` needs an authenticated `gh` CLI** (`gh auth status`). `edge`, `startup`, and `data-health` need no secrets.
 - **footprint builds without `SENTRY_AUTH_TOKEN` and `WM_EMIT_SOURCEMAPS`**, as CI does. With
   the token set, the Sentry plugin uploads source maps and adds about 350 bytes to every chunk
@@ -65,7 +82,8 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 - **Field sources disagree.** DebugBear RUM for `/dashboard` (2026-11-06 to 2026-12-04) read
   mobile LCP 884 ms and INP 248 ms; CrUX PHONE read 1211 ms and 404 ms. CrUX counts only
   Chrome users with usage statistics on and pools a different population, so the scoreboard
-  uses it as the single source rather than mixing the two.
+  uses it as the single source for Core Web Vitals rather than mixing the two. `rum` reads
+  only `first-data`, which CrUX cannot measure.
 
 ## Validate a change
 

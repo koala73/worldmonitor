@@ -43,6 +43,8 @@ if (!Array.isArray(results) || results.length === 0) {
 
 const lines = [];
 const seen = new Set();
+// Dashboard items for the north-star metric; see the `skip` fallback below.
+const firstDataItems = [];
 for (const { page, metrics } of results) {
   const subject = page.formFactor === 'mobile' ? 'mobile' : 'desktop';
   const item = `"${new URL(page.url).pathname} ${page.region}"`;
@@ -63,6 +65,13 @@ for (const { page, metrics } of results) {
     cls: [metrics['performance.cumulativeLayoutShift'], '', null],
     'script-bytes': [metrics['pageWeight.script'], 'B', null],
   };
+  // The north star (src/bootstrap/first-data-mark.ts): when the first real data
+  // is on screen. Only the dashboard records it, so only the dashboard needs it.
+  const dashboard = new URL(page.url).pathname === '/dashboard';
+  if (dashboard) {
+    values['first-data'] = [metrics['mark.wm:first-data'], 'ms', desktop ? '1s' : null];
+    firstDataItems.push(`${subject}: first-data ${item}`);
+  }
   // A metric cannot mix `skip` with values, so a missing value writes no line.
   // The coverage check is where a stale or incomplete test shows: without it a
   // dropped worst item would raise the score.
@@ -82,6 +91,13 @@ for (const { page, metrics } of results) {
     if (typeof value !== 'number') continue;
     lines.push(`${subject}: ${name} ${item} ${value}${unit}${target ? ` target ${target}` : ''}`);
   }
+}
+
+// A metric with no line at all is an Uphill error, and `skip` cannot mix with
+// values. So only when no dashboard test has the mark yet, as before it first
+// shipped, does every item read `skip`; the coverage checks above still fail.
+if (!lines.some((line) => firstDataItems.some((prefix) => line.startsWith(`${prefix} `)))) {
+  for (const prefix of firstDataItems) lines.push(`${prefix} skip`);
 }
 
 appendFileSync(out, `${lines.join('\n')}\n`);

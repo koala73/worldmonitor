@@ -98,9 +98,14 @@ async function fireHydrationTrigger(page: Page): Promise<void> {
 
 async function mountDeferredPanel(page: Page, panelKey: string) {
   const panel = page.locator(`[data-panel="${panelKey}"]`);
-  await panel.scrollIntoViewIfNeeded();
+  // The deferred placeholder and the real panel share `data-panel`, and the
+  // swap can land while the scroll is waiting for the placeholder to be
+  // stable, which detaches it. Retry until the real panel is the one in view.
+  await expect(async () => {
+    await panel.scrollIntoViewIfNeeded({ timeout: 2_000 });
+    await expect(panel).not.toHaveAttribute('data-deferred-panel', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(panel).toBeVisible();
-  await expect(panel).not.toHaveAttribute('data-deferred-panel', 'true');
   return panel;
 }
 

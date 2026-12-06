@@ -1,6 +1,7 @@
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
 import { isAcceptedInsightsSnapshot } from '../../shared/insights-snapshot.js';
+import { reportFirstData } from './first-data-mark';
 
 /**
  * Paints the server World Brief into the static boot skeleton as soon as the
@@ -91,6 +92,7 @@ export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolea
   brief.textContent = text;
   copy.replaceWith(brief);
   for (const line of panel.querySelectorAll('.skeleton-line')) line.remove();
+  reportFirstData('shell-brief', brief);
   return true;
 }
 

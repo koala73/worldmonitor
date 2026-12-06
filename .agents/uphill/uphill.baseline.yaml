@@ -172,3 +172,12 @@ synthetic:
       "/reference/changelog/page/8/ us-east": { target: 100ms }
   cls: { target: 0.01 }
   script-bytes: { target: 700kB }
+  first-data:
+    "*": { target: 2.5s }
+    desktop:
+      "/dashboard france": { target: 1s }
+      "/dashboard uk": { target: 1s }
+      "/dashboard us-east": { target: 1s }
+
+rum:
+  first-data: { target: 1s }

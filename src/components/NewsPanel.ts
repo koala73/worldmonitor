@@ -716,7 +716,10 @@ export class NewsPanel extends Panel {
       })
       .join('');
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => this.revealSearchItem());
+    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.revealSearchItem();
+      this.reportDataPainted(() => this.firstVisibleNewsItem());
+    });
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -802,12 +805,16 @@ export class NewsPanel extends Panel {
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
       this.revealSearchItem();
+      this.reportDataPainted(() => this.firstVisibleNewsItem());
     } else {
       // Direct render for small lists
       const html = prepared
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
-      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => this.revealSearchItem());
+      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+        this.revealSearchItem();
+        this.reportDataPainted(() => this.firstVisibleNewsItem());
+      });
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
   }
@@ -826,6 +833,30 @@ export class NewsPanel extends Panel {
       .catch(() => {
         this.relatedAssetTableRefreshPending = false;
       });
+  }
+
+  /**
+   * The first headline that rendered and is on screen: a panel that kept its
+   * scroll position can have its first rows above the viewport. Render-error
+   * cards are not data.
+   */
+  private firstVisibleNewsItem(): Element | null {
+    const region = this.content.getBoundingClientRect();
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+    for (const row of this.content.querySelectorAll('.item:not(.item-render-error)')) {
+      const rect = row.getBoundingClientRect();
+      // Rows run top to bottom: once one starts below the panel's scroll
+      // region, none after it is visible.
+      if (rect.top >= region.bottom) return null;
+      // Visible means the row, the panel's scroll region and the viewport overlap.
+      const top = Math.max(rect.top, region.top, 0);
+      const bottom = Math.min(rect.bottom, region.bottom, viewportHeight);
+      const left = Math.max(rect.left, region.left, 0);
+      const right = Math.min(rect.right, region.right, viewportWidth);
+      if (top < bottom && left < right) return row;
+    }
+    return null;
   }
 
   private renderClusterHtmlSafely(
