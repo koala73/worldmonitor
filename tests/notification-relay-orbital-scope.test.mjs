@@ -11,6 +11,7 @@ import { describe, it, before, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'node:module';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -197,5 +198,57 @@ describe('watched-site alert end to end', () => {
     const { payload } = relay.shapeEventForWebhook(events[0]);
     assert.equal(payload.source, 'Orbital Watch');
     assert.equal(payload.siteId, 'hotspot:a');
+  });
+});
+
+function watchedSiteSeverityLine(relPath, heading, bulletPrefix) {
+  const doc = readFileSync(resolve(__dirname, '..', relPath), 'utf8');
+  const start = doc.indexOf(heading);
+  assert.notEqual(start, -1, `${relPath} must contain "${heading}"`);
+  const rest = doc.slice(start + heading.length);
+  const nextHeading = rest.search(/^##\s+/m);
+  const section = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+  const line = section.split('\n').find((entry) => entry.startsWith(bulletPrefix));
+  assert.ok(line, `${relPath} must contain a "${bulletPrefix}" bullet under ${heading}`);
+  return line;
+}
+
+describe('watched-site alert documentation contract', () => {
+  it('docs/api-notifications.mdx pins the publisher severities and delivery rules', () => {
+    const line = watchedSiteSeverityLine('docs/api-notifications.mdx', '## Watched-site satellite alerts', '- **Severity**:');
+    assert.doesNotMatch(line, /always\s+`critical`/i, 'docs must not claim watched-site alerts are always critical');
+    assert.match(
+      line,
+      new RegExp(`(?:\`${alerts.IMAGING_WINDOW_SEVERITY}\`\\s+for\\s+\`${alerts.IMAGING_WINDOW_EVENT_TYPE}\`|\`${alerts.IMAGING_WINDOW_EVENT_TYPE}\`\\s+(?:is|has)\\s+\`${alerts.IMAGING_WINDOW_SEVERITY}\`)`),
+      `docs must pair ${alerts.IMAGING_WINDOW_EVENT_TYPE} with ${alerts.IMAGING_WINDOW_SEVERITY}`,
+    );
+    assert.match(
+      line,
+      new RegExp(`(?:\`${alerts.SITE_CHANGE_SEVERITY}\`\\s+for\\s+\`${alerts.SITE_CHANGE_EVENT_TYPE}\`|\`${alerts.SITE_CHANGE_EVENT_TYPE}\`\\s+(?:is|has)\\s+\`${alerts.SITE_CHANGE_SEVERITY}\`)`),
+      `docs must pair ${alerts.SITE_CHANGE_EVENT_TYPE} with ${alerts.SITE_CHANGE_SEVERITY}`,
+    );
+    assert.match(line, /quiet hours/i, 'docs must explain quiet-hours behavior for non-critical orbital alerts');
+    assert.match(line, /batch_on_wake/, 'docs must document batch_on_wake quiet-hours handling');
+    assert.match(line, /when batching is enabled/i, 'docs must qualify batch_on_wake with batching enabled');
+    assert.match(line, /real-time rules/i, 'docs must document real-time delivery');
+  });
+
+  it('docs/zh/api-notifications.mdx pins the publisher severities and delivery rules', () => {
+    const line = watchedSiteSeverityLine('docs/zh/api-notifications.mdx', '## 关注站点卫星告警', '- **严重级别**:');
+    assert.doesNotMatch(line, /始终为\s*`critical`/, 'zh docs must not claim watched-site alerts are always critical');
+    assert.match(
+      line,
+      new RegExp(`\`${alerts.IMAGING_WINDOW_EVENT_TYPE}\`\\s*为\\s*\`${alerts.IMAGING_WINDOW_SEVERITY}\``),
+      `zh docs must pair ${alerts.IMAGING_WINDOW_EVENT_TYPE} with ${alerts.IMAGING_WINDOW_SEVERITY}`,
+    );
+    assert.match(
+      line,
+      new RegExp(`\`${alerts.SITE_CHANGE_EVENT_TYPE}\`\\s*为\\s*\`${alerts.SITE_CHANGE_SEVERITY}\``),
+      `zh docs must pair ${alerts.SITE_CHANGE_EVENT_TYPE} with ${alerts.SITE_CHANGE_SEVERITY}`,
+    );
+    assert.match(line, /静默时段/, 'zh docs must explain quiet-hours behavior');
+    assert.match(line, /batch_on_wake/, 'zh docs must document batch_on_wake quiet-hours handling');
+    assert.match(line, /启用批处理/, 'zh docs must qualify batch_on_wake with batching enabled');
+    assert.match(line, /实时规则/, 'zh docs must document real-time delivery');
   });
 });
