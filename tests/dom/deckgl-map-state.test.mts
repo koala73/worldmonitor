@@ -317,14 +317,14 @@ describe('DeckGLMap Taiwan country clicks', () => {
 });
 
 describe('DeckGLMap right-click on a country', () => {
-  async function clickFrance(rightButton: boolean): Promise<ReturnType<typeof vi.fn>> {
+  async function clickFrance(rightButton: boolean, srcEvent: Partial<MouseEvent> = { button: rightButton ? 2 : 0 }): Promise<ReturnType<typeof vi.fn>> {
     const { map } = await mapWith();
     const openBrief = vi.fn();
     map.setOnCountryClick(openBrief);
     Reflect.set(map, 'hoveredCountryIso2', 'FR');
     Reflect.set(map, 'hoveredCountryName', 'France');
     const overlay = Reflect.get(map, 'deckOverlay') as { props: { onClick: (info: unknown, event: unknown) => void } };
-    overlay.props.onClick({ coordinate: [2.5, 46.5], layer: null, object: null }, { type: 'click', leftButton: !rightButton, rightButton });
+    overlay.props.onClick({ coordinate: [2.5, 46.5], layer: null, object: null }, { type: 'click', leftButton: !rightButton, rightButton, srcEvent });
     return openBrief;
   }
 
@@ -334,6 +334,16 @@ describe('DeckGLMap right-click on a country', () => {
 
   it('a left click still opens the country brief', async () => {
     expect(await clickFrance(false)).toHaveBeenCalledExactlyOnceWith({ lat: 46.5, lon: 2.5, code: 'FR', name: 'France' });
+  });
+
+  it('a macOS Control-click is a context-menu gesture, so it leaves the brief closed', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    expect(await clickFrance(false, { button: 0, ctrlKey: true })).not.toHaveBeenCalled();
+  });
+
+  it('a Control-click elsewhere still opens the country brief', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    expect(await clickFrance(false, { button: 0, ctrlKey: true })).toHaveBeenCalledOnce();
   });
 
   type ClickableLayer = { id: string; props: { data?: unknown; onClick?: (info: unknown, event: unknown) => unknown } };
