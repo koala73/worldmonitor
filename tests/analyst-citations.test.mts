@@ -145,6 +145,26 @@ describe('citation markers', () => {
     assert.equal(trimPartialCitationMarker('```\ncode\n```\nRose.[2'), '```\ncode\n```\nRose.');
   });
 
+  it('trimPartialCitationMarker closes a fence only with the delimiter that opened it', () => {
+    // Backticks inside an open tilde fence are code content, not a closing fence.
+    assert.equal(trimPartialCitationMarker('~~~\n```\nvalues[1'), '~~~\n```\nvalues[1');
+    // A shorter run does not close a longer fence.
+    assert.equal(trimPartialCitationMarker('````\n```\nvalues[1'), '````\n```\nvalues[1');
+    // A run with an info string is not a closer.
+    assert.equal(trimPartialCitationMarker('```\n```js\nvalues[1'), '```\n```js\nvalues[1');
+    // A matching closer ends the block, so prose after it is trimmed.
+    assert.equal(trimPartialCitationMarker('~~~\n```\n~~~\nRose.[1'), '~~~\n```\n~~~\nRose.');
+    assert.equal(trimPartialCitationMarker('````\ncode\n`````\nRose.[1'), '````\ncode\n`````\nRose.');
+  });
+
+  it('trimPartialCitationMarker does not read indented code as a fence', () => {
+    assert.equal(trimPartialCitationMarker('    ```\n    example\n\nClaim.[1'), '    ```\n    example\n\nClaim.');
+    assert.equal(trimPartialCitationMarker('Text\n\n    ~~~\nClaim.[1'), 'Text\n\n    ~~~\nClaim.');
+    // Inside a list item, the fence is indented to the item's content and still counts.
+    assert.equal(trimPartialCitationMarker('1.  item\n    ```\n    arr[1'), '1.  item\n    ```\n    arr[1');
+    assert.equal(trimPartialCitationMarker('- item\n\n  ```\n  arr[1'), '- item\n\n  ```\n  arr[1');
+  });
+
   // Catastrophic backtracking would hang these; the timeout turns a hang into a failure
   // without pinning a wall-clock budget that a slow CI shard could miss.
   it('stripCitationMarkers and neutralizeCitationMarkers stay linear on hostile text', { timeout: 5000 }, () => {

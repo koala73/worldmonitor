@@ -138,14 +138,73 @@ export function neutralizeCitationMarkers(text: string): string {
   return text.replace(HISTORY_MARKER_RE, (marker) => `(${marker.replace(/\D/g, '')})`);
 }
 
-/** A line that opens or closes a fenced code block, also inside a quote or list item. */
-const FENCE_LINE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:```|~~~)/;
+const QUOTE_MARKER_RE = /^ {0,3}> ?/;
+const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+
+/** Columns of leading whitespace (a tab counts as four) and the rest of the line. */
+function splitIndent(line: string): [number, string] {
+  let width = 0;
+  let i = 0;
+  for (; i < line.length; i += 1) {
+    if (line[i] === ' ') width += 1;
+    else if (line[i] === '\t') width += 4;
+    else break;
+  }
+  return [width, line.slice(i)];
+}
+
+/**
+ * True when a fenced code block is still open at the end of `lines`.
+ *
+ * Follows CommonMark closely enough for streamed answers: a fence opens with
+ * three or more backticks or tildes, indented at most three columns from its
+ * container (a blockquote or a list item's content), and closes only with the
+ * same character, at least as many of them, and nothing after. A delimiter
+ * indented four or more columns outside a list item is indented code, not a
+ * fence.
+ */
+function fenceOpenAfter(lines: readonly string[]): boolean {
+  let open: { ch: string; len: number } | null = null;
+  let listContent = -1; // content column of the current list item, or -1
+  for (const raw of lines) {
+    let line = raw;
+    while (QUOTE_MARKER_RE.test(line)) line = line.replace(QUOTE_MARKER_RE, '');
+    let [indent, body] = splitIndent(line);
+    if (!open) {
+      const marker = indent <= 3 ? LIST_MARKER_RE.exec(body) : null;
+      if (marker) {
+        listContent = indent + marker[0].length;
+        [indent, body] = [0, body.slice(marker[0].length)];
+      } else if (listContent >= 0 && indent >= listContent) {
+        indent -= listContent;
+      } else if (body !== '' && indent === 0) {
+        listContent = -1;
+      }
+    } else if (listContent >= 0 && indent >= listContent) {
+      indent -= listContent;
+    }
+    if (indent > 3) continue;
+    const fence = FENCE_RE.exec(body);
+    if (!fence) continue;
+    const ch = fence[1][0];
+    const len = fence[1].length;
+    const rest = fence[2];
+    if (!open) {
+      if (ch === '`' && rest.includes('`')) continue;
+      open = { ch, len };
+    } else if (ch === open.ch && len >= open.len && rest.trim() === '') {
+      open = null;
+    }
+  }
+  return open !== null;
+}
 
 /**
  * True when the unfinished marker at `at`, at the end of `text`, is code: the
  * line holds an inline code span still open (a backtick run that no run of
- * the same length has closed, as Markdown pairs them), or an odd number of
- * fence lines precede it.
+ * the same length has closed, as Markdown pairs them), or a fenced code block
+ * opened before this line is still open.
  */
 function endsInCode(text: string, at: number): boolean {
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
@@ -158,9 +217,7 @@ function endsInCode(text: string, at: number): boolean {
     else if (run === open) open = 0;
   }
   if (open > 0) return true;
-  let fences = 0;
-  for (const line of text.slice(0, lineStart).split('\n')) if (FENCE_LINE_RE.test(line)) fences += 1;
-  return fences % 2 === 1;
+  return fenceOpenAfter(text.slice(0, lineStart).split('\n'));
 }
 
 /**
