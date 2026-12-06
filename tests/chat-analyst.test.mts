@@ -3190,7 +3190,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
 
   it('says so when an asked country has no score, instead of leaving the model to guess one', () => {
     const out = buildRiskScores(livePayload(), ['SD']);
-    assert.match(out, /^- Sudan: no instability score in this data$/m, `got:\n${out}`);
+    assert.match(out, /^- Sudan: not scored$/m, `got:\n${out}`);
   });
 
   it('carries each listed score\'s 24h movement, and a missing prior reading is not "stable"', () => {
@@ -3264,7 +3264,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     try {
       const ctx = await assembleAnalystContext(undefined, 'all', 'Compare Japan and Sudan', 'Compare Japan and Sudan');
       assert.match(ctx.riskScores, /^- Japan: 23\.0/m);
-      assert.match(ctx.riskScores, /^- Sudan: no instability score in this data$/m);
+      assert.match(ctx.riskScores, /^- Sudan: not scored$/m);
       assert.equal(ctx.countryBrief, '');
       assert.equal(ctx.electricityMix, undefined);
     } finally {

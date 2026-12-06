@@ -247,7 +247,7 @@ export function buildRiskScores(
     const row = rows.find((r) => r.code === code);
     if (row) return [ciiLine(row, movement)];
     const country = displayNameForIso2(code);
-    return country ? [`- ${sanitizeForPromptLine(country)}: no instability score in this data`] : [];
+    return country ? [`- ${sanitizeForPromptLine(country)}: not scored`] : [];
   });
 
   const blocks: string[] = [];
