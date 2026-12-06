@@ -1784,14 +1784,12 @@ variables, and `RAILPACK_NODE_VERSION` references `seed-comtrade-bilateral-hs4`.
 A run sends at most 60 batches of 25 headlines. Each batch tries the paid
 `deepseek/deepseek-v4.1-flash` model first and falls through to the two free
 OpenRouter models only when the one before fails, so a run makes at most 180
-OpenRouter requests during an outage and about 60 otherwise. Only headlines
-from the last 96 hours are candidates. A labelled (URL, subject) pair is kept
-until its title or the prompt version changes, which queues it for
-relabelling, or until its headline is more than 120 hours old, when the label
-is dropped. Pending pairs are labelled newest first, so headlines past the
-60-batch cap, or ones a model left out of its answer, wait for a later tick.
-Coverage therefore builds over several ticks. A headline that is still
-unlabeled when it passes 96 hours stays unlabeled. To publish before the next tick, run the deployed image on Railway:
+OpenRouter requests during an outage and about 60 otherwise. A label is
+stored per (URL, subject) pair. The 60-batch cap means coverage builds over
+several ticks, and some headlines can stay unlabeled for good. Candidate
+selection, batch order, relabelling and retention live in `labelFraming` and
+`keptLabels` in `scripts/seed-media-framing.mjs`: candidates cover the last
+96 hours, and stored labels are kept for 120. To publish before the next tick, run the deployed image on Railway:
 `npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-media-framing --yes`.
 Each successful publish sets `seed-activated:news:media-framing`, which moves the
 `mediaFraming` health check off the on-demand bridge. A failed marker write
