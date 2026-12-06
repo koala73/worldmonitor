@@ -58,7 +58,7 @@ import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contr
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
 import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
 import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
-import { toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { formatCitationDate, neutralizeCitationMarkers, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -1136,7 +1136,10 @@ export interface RelevantArticles {
   citations: AnalystCitation[];
 }
 
-const NO_RELEVANT_ARTICLES: RelevantArticles = { text: '', citations: [] };
+/** A fresh empty result per call: the citations array becomes the request's context. */
+function noRelevantArticles(): RelevantArticles {
+  return { text: '', citations: [] };
+}
 
 export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
   // Places come from the current turn, so "What about Germany?" after a
@@ -1147,7 +1150,7 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const scope = currentScope && hasGeoScope(currentScope) ? currentScope : fullScope;
   const scoped = hasGeoScope(scope);
   const keywords = extractKeywords(scoped ? fullScope.residualQuery : query);
-  if (!scoped && keywords.length === 0) return NO_RELEVANT_ARTICLES;
+  if (!scoped && keywords.length === 0) return noRelevantArticles();
 
   type Scored = { item: DigestItem; inScope: boolean; total: number };
   const coveredCountries = new Set<string>();
@@ -1198,9 +1201,11 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const numbered: string[] = [];
   const unnumbered: string[] = [];
   for (const { item } of selected) {
-    const title = sanitizeForPromptLine(safeStr(item.title));
-    const source = sanitizeForPromptLine(safeStr(item.source)).slice(0, 40);
-    const ts = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+    // Inline `[n]` in feed text becomes `(n)`: only the prefix below may
+    // read as an article number.
+    const title = neutralizeCitationMarkers(sanitizeForPromptLine(safeStr(item.title)));
+    const source = neutralizeCitationMarkers(sanitizeForPromptLine(safeStr(item.source)).slice(0, 40));
+    const ts = formatCitationDate(item.publishedAt);
     const meta = [source, ts].filter(Boolean).join(', ');
     const line = `${title}${meta ? ` (${meta})` : ''}`;
     const citation = toCitation(citations.length + 1, item);
@@ -1233,19 +1238,19 @@ async function searchDigest(query: string, currentTurn?: string): Promise<Releva
       readRevokedUrlSet(),
     ]);
   } catch {
-    return NO_RELEVANT_ARTICLES;
+    return noRelevantArticles();
   }
-  if (!digest) return NO_RELEVANT_ARTICLES;
+  if (!digest) return noRelevantArticles();
   // #7084: the stored digest body is unfiltered by design, so this reader
   // applies the operator suppression set itself — otherwise a revoked headline
   // went straight into the analyst's prompt. Fail CLOSED when the set cannot
   // be read: no grounding is better than grounding we could not check.
-  if (!revoked.readable) return NO_RELEVANT_ARTICLES;
+  if (!revoked.readable) return noRelevantArticles();
 
   // Revoked links are dropped here, before numbering, so a revoked URL can
   // reach neither the prompt nor the citation list sent to the panel.
   const items = filterRevokedUrls(flattenDigest(digest), revoked.urls).kept;
-  if (items.length === 0) return NO_RELEVANT_ARTICLES;
+  if (items.length === 0) return noRelevantArticles();
   return selectRelevantArticles(items, query, currentTurn);
 }
 
@@ -1555,7 +1560,7 @@ export async function assembleAnalystContext(
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
     countryKey ? getCachedJson(countryKey, true) : Promise.resolve(null),
     buildLiveHeadlines(resolvedDomain, keywords),
-    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(NO_RELEVANT_ARTICLES),
+    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(noRelevantArticles()),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
     needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
     needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
@@ -1591,7 +1596,7 @@ export async function assembleAnalystContext(
   const commoditiesData = get(commoditiesResult);
   const relevantArticles = relevantArticlesResult.status === 'fulfilled'
     ? relevantArticlesResult.value as RelevantArticles
-    : NO_RELEVANT_ARTICLES;
+    : noRelevantArticles();
 
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-  citedNumbers,
+  CITATION_MARKER_RE,
+  neutralizeCitationMarkers,
   parseCitations,
   safeCitationUrl,
   stripCitationMarkers,
@@ -80,6 +81,12 @@ describe('parseCitations', () => {
     ]), [{ n: 5, title: 'Kept', url: 'https://a.example/5' }]);
   });
 
+  it('drops bidi override and isolate controls from titles and sources', () => {
+    assert.deepEqual(parseCitations([
+      { n: 1, title: 'Safe\u202Etxt.exe\u202C title', url: 'https://a.example/1', source: '\u2066Wire\u2069' },
+    ]), [{ n: 1, title: 'Safe txt.exe title', url: 'https://a.example/1', source: 'Wire' }]);
+  });
+
   it('treats anything that is not an array as no citations', () => {
     for (const raw of [undefined, null, {}, 'x', 3, { 0: { n: 1 } }]) {
       assert.deepEqual(parseCitations(raw), []);
@@ -88,86 +95,66 @@ describe('parseCitations', () => {
 });
 
 describe('citation markers', () => {
-  it('citedNumbers reads single and grouped markers', () => {
-    assert.deepEqual([...citedNumbers('Rose.[1] Fell [2][3]. Both [1, 4].')], [1, 2, 3, 4]);
-    assert.deepEqual([...citedNumbers('No markers [a] or [100] here.')], []);
+  it('CITATION_MARKER_RE matches one number per marker, never a bracketed list or range', () => {
+    const found = (text: string) => [...text.matchAll(CITATION_MARKER_RE)].map((m) => m[0]);
+    assert.deepEqual(found('Rose.[1] Fell [2][3]. Range [80, 90], CI [1, 3], [100], [a].'), ['[1]', '[2]', '[3]']);
   });
 
-  it('treats fences inside blockquotes and list items as code', () => {
-    const quoted = 'Rose.[2]\n\n> ```\n> arr[1]\n> ```\n\nEnd.[3]';
-    assert.deepEqual([...citedNumbers(quoted)], [2, 3]);
-    assert.equal(stripCitationMarkers(quoted), 'Rose.\n\n> ```\n> arr[1]\n> ```\n\nEnd.');
-    const listed = '- Point.[2]\n  ```\n  arr[1]\n  ```\n- Next.[4]';
-    assert.deepEqual([...citedNumbers(listed)], [2, 4]);
+  it('stripCitationMarkers removes markers and the space before them, and leaves figures', () => {
+    assert.equal(stripCitationMarkers('Exports rose.[1] Controls tightened [2][3]. Range [80, 90].'),
+      'Exports rose. Controls tightened. Range [80, 90].');
   });
 
-  it('an indented fence is indented code, so prose after the blank line still cites', () => {
-    const text = '    ```\n    arr[1]\n\nFact.[2]';
-    assert.deepEqual([...citedNumbers(text)], [2]);
-    assert.equal(stripCitationMarkers(text), '    ```\n    arr[1]\n\nFact.');
+  it('stripCitationMarkers strips everywhere the panel could link a marker, and more', () => {
+    // HTML blocks and escaped brackets render as linkable text; code is stripped too,
+    // so no marker the panel linked can survive into the next turn.
+    assert.equal(stripCitationMarkers('<div>[1]</div>\n\nFact.[2]'), '<div></div>\n\nFact.');
+    assert.equal(stripCitationMarkers('<div>\n[2]\n</div>\n\nFact.[3]'), '<div>\n\n</div>\n\nFact.');
+    assert.equal(stripCitationMarkers('\\[1\\] foo Fact.[2]'), ' foo Fact.');
+    assert.equal(stripCitationMarkers('`fn[1](x)` Claim.[2]'), '`fn(x)` Claim.');
+    assert.equal(stripCitationMarkers('`callbacks[1](x)` Claim.[2]'), '`callbacks(x)` Claim.');
+    assert.equal(stripCitationMarkers('See [1](https://example.com) and fact.[2]'), 'See(https://example.com) and fact.');
+    assert.equal(stripCitationMarkers('Rose.[2]\n\n```\nvalues[3] = 2\n```'), 'Rose.\n\n```\nvalues = 2\n```');
   });
 
-  it('a quoted fence line does not close a top-level fence', () => {
-    const text = '```text\n> ```\narr[1]\n```\nClaim.[2]';
-    assert.deepEqual([...citedNumbers(text)], [2]);
-    assert.equal(stripCitationMarkers(text), '```text\n> ```\narr[1]\n```\nClaim.');
-  });
-
-  it('a marker never spans an emphasis boundary, as the rendered text never does', () => {
-    const text = '**[1** , 2] and Fact.[2]';
-    assert.deepEqual([...citedNumbers(text)], [2]);
-    assert.equal(stripCitationMarkers(text), '**[1** , 2] and Fact.');
-  });
-
-  it('a table cell marker counts, an inline link label does not', () => {
-    const table = '| Fact | Source |\n|---|---|\n| Rose | [3] |';
-    assert.deepEqual([...citedNumbers(table)], [3]);
-    assert.equal(stripCitationMarkers('See [1](https://example.com) and fact.[2]'), 'See [1](https://example.com) and fact.');
-  });
-
-  it('citedNumbers and stripCitationMarkers leave code alone, as the rendered answer does', () => {
-    const text = 'Rose.[2] Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd [5].';
-    assert.deepEqual([...citedNumbers(text)], [2, 5]);
-    assert.equal(stripCitationMarkers(text), 'Rose. Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd.');
-  });
-
-  it('stripCitationMarkers removes markers and the space before them', () => {
-    assert.equal(stripCitationMarkers('Exports rose.[1] Controls tightened [2][3]. Both [1, 4].'),
-      'Exports rose. Controls tightened. Both.');
+  it('neutralizeCitationMarkers turns marker-shaped feed text into parentheses', () => {
+    assert.equal(neutralizeCitationMarkers('Officials say [1] [2] ceasefire holds'), 'Officials say (1) (2) ceasefire holds');
+    assert.equal(neutralizeCitationMarkers('Escaped \\[3\\] too'), 'Escaped (3) too');
+    assert.equal(neutralizeCitationMarkers('Range [80, 90] and [100] stay'), 'Range [80, 90] and [100] stay');
   });
 
   it('trimPartialCitationMarker holds back only an unfinished trailing marker', () => {
     assert.equal(trimPartialCitationMarker('Exports rose.['), 'Exports rose.');
     assert.equal(trimPartialCitationMarker('Exports rose.[1'), 'Exports rose.');
-    assert.equal(trimPartialCitationMarker('Exports rose.[1, '), 'Exports rose.');
+    assert.equal(trimPartialCitationMarker('Exports rose.[12'), 'Exports rose.');
+    assert.equal(trimPartialCitationMarker('Exports rose.\\[1'), 'Exports rose.');
     assert.equal(trimPartialCitationMarker('Exports rose.[1]'), 'Exports rose.[1]');
     assert.equal(trimPartialCitationMarker('Exports rose [1] and'), 'Exports rose [1] and');
-  });
-
-  it('trimPartialCitationMarker holds back a long grouped marker', () => {
-    assert.equal(trimPartialCitationMarker('Summary.[1, 2, 3, 4, 5, 6, 7'), 'Summary.');
-    assert.equal(trimPartialCitationMarker('Summary.[12, 13, 14, 15, 16, 17, 18, '), 'Summary.');
+    assert.equal(trimPartialCitationMarker('A range [80, 9'), 'A range [80, 9', 'a list is a figure, never a marker');
+    assert.equal(trimPartialCitationMarker('Year [202'), 'Year [202', 'three digits can never become a marker');
   });
 
   it('trimPartialCitationMarker never cuts code', () => {
     assert.equal(trimPartialCitationMarker('See:\n\n```\nvalues[1'), 'See:\n\n```\nvalues[1');
+    assert.equal(trimPartialCitationMarker('See:\n\n~~~\nvalues[1'), 'See:\n\n~~~\nvalues[1');
+    assert.equal(trimPartialCitationMarker('Quote:\n\n> ```\n> arr[1'), 'Quote:\n\n> ```\n> arr[1');
+    assert.equal(trimPartialCitationMarker('- item\n  ```\n  arr[1'), '- item\n  ```\n  arr[1');
     assert.equal(trimPartialCitationMarker('Inline `arr[1'), 'Inline `arr[1');
+    assert.equal(trimPartialCitationMarker('Inline ``arr[1'), 'Inline ``arr[1');
     assert.equal(trimPartialCitationMarker('Done `x` then.[1'), 'Done `x` then.');
     assert.equal(trimPartialCitationMarker('```\ncode\n```\nRose.[2'), '```\ncode\n```\nRose.');
   });
 
-  it('the CITATION_MARKER_RE scan stays linear on hostile text', () => {
-    const hostile = `[1${' , 1'.repeat(400)}x`.repeat(20);
-    const started = performance.now();
-    citedNumbers(hostile);
-    stripCitationMarkers(hostile);
-    assert.ok(performance.now() - started < 100);
+  // Catastrophic backtracking would hang these; the timeout turns a hang into a failure
+  // without pinning a wall-clock budget that a slow CI shard could miss.
+  it('stripCitationMarkers and neutralizeCitationMarkers stay linear on hostile text', { timeout: 5000 }, () => {
+    const hostile = `${' '.repeat(50_000)}[1${' , 1'.repeat(400)}x\\[`.repeat(20);
+    assert.ok(stripCitationMarkers(hostile).length > 0);
+    assert.ok(neutralizeCitationMarkers(hostile).length > 0);
   });
 
-  it('trimPartialCitationMarker stays linear on hostile text (it runs on every streaming frame)', () => {
-    const hostile = `[${', '.repeat(40)}x`;
-    const started = performance.now();
-    for (let i = 0; i < 50; i += 1) trimPartialCitationMarker(hostile);
-    assert.ok(performance.now() - started < 50, 'catastrophic backtracking');
+  it('trimPartialCitationMarker stays linear on hostile text (it runs on every streaming frame)', { timeout: 5000 }, () => {
+    const hostile = `${'```\n'.repeat(20_000)}${' '.repeat(50_000)}> - ${' '.repeat(50_000)}[1`;
+    for (let i = 0; i < 20; i += 1) trimPartialCitationMarker(hostile);
   });
 });

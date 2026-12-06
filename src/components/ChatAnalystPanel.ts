@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { buildCitationList, citedInAnswer, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -43,7 +43,6 @@ import {
   type SuggestWidgetAction,
 } from '../../shared/agent-bus-actions';
 import {
-  citedNumbers,
   formatCitationDate,
   parseCitations,
   trimPartialCitationMarker,
@@ -996,7 +995,7 @@ export class ChatAnalystPanel extends Panel {
       if (!this.streamGuard.isCurrent(generation)) return;
       if (err instanceof Error && err.name === 'AbortError') {
         if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${accumulatedText}\n\n*Response cut off.*`, true);
+          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText)}\n\n*Response cut off.*`, true);
         } else {
           this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
         }
@@ -1154,7 +1153,9 @@ export class ChatAnalystPanel extends Panel {
     for (const msg of this.history) {
       const role = msg.role === 'user' ? '**You**' : '**Analyst**';
       lines.push(`\n${role}:\n${msg.content}`);
-      const markers = citedNumbers(msg.content);
+      // The same render-and-link pass the panel ran, so the export lists
+      // exactly the sources the answer showed.
+      const markers = new Set(citedInAnswer(msg.content, msg.citations ?? []));
       const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
       if (cited.length > 0) {
         lines.push('\nSources:');

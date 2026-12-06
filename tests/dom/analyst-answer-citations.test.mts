@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
-import { ANALYST_PURIFY_CONFIG, buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { ANALYST_PURIFY_CONFIG, buildCitationList, citedInAnswer, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { setTrustedHtml } from '@/utils/dom-utils';
-import { parseCitations, trimPartialCitationMarker } from '../../shared/analyst-citations';
+import { CITATION_MARKER_RE, parseCitations, stripCitationMarkers, trimPartialCitationMarker } from '../../shared/analyst-citations';
 
 // #11958: the WM Analyst answer goes through marked + DOMPurify (no <a>
 // allowed), then its [n] markers are linked to the server-sent list. Nothing
@@ -39,10 +39,23 @@ describe('linkCitationMarkers', () => {
     expect(el.textContent).toContain('Taiwan chip exports rose.1 Supply chains are shifting 2.');
   });
 
-  it('links grouped and adjacent markers', () => {
+  it('links adjacent markers; a bracketed list is text, not a marker', () => {
     const { el, cited } = render('Both outlets agree.[1][2] Again [2, 1].');
     expect(cited).toEqual([1, 2]);
-    expect(hrefs(el)).toHaveLength(4);
+    expect(hrefs(el)).toHaveLength(2);
+    expect(el.textContent).toContain('Again [2, 1].');
+  });
+
+  it('keeps bracketed figures and ranges, with a citation list and without one', () => {
+    const answer = 'Support sits in a range [80, 90] this week, band [55, 65]% and CI [1, 3].';
+    const withList = render(answer);
+    expect(withList.cited).toEqual([]);
+    expect(withList.el.querySelectorAll('a')).toHaveLength(0);
+    expect(withList.el.textContent?.trim()).toBe(answer);
+    const el = document.createElement('div');
+    setTrustedHtml(el, renderAnalystMarkdown(answer));
+    expect(linkCitationMarkers(el, [])).toEqual([]);
+    expect(el.textContent?.trim()).toBe(answer);
   });
 
   it('drops a fabricated [9] and a [3] whose entry was rejected, never linking either', () => {
@@ -86,21 +99,61 @@ describe('linkCitationMarkers', () => {
 
   it('with no citations (no articles matched), drops markers and renders no links', () => {
     const el = document.createElement('div');
-    setTrustedHtml(el, renderAnalystMarkdown('Rates held steady.[1]'));
+    setTrustedHtml(el, renderAnalystMarkdown('Rates held steady.[1] Range [80, 90] in [2024].'));
     expect(linkCitationMarkers(el, [])).toEqual([]);
     expect(el.querySelectorAll('a')).toHaveLength(0);
-    expect(el.textContent?.trim()).toBe('Rates held steady.');
+    expect(el.textContent?.trim()).toBe('Rates held steady. Range [80, 90] in [2024].');
     expect(buildCitationList([], [])).toBeNull();
   });
 
   it('a partial stream never shows a half-written marker', () => {
-    for (const partial of ['Exports rose.[', 'Exports rose.[1', 'Exports rose.[1, ']) {
+    for (const partial of ['Exports rose.[', 'Exports rose.[1', 'Exports rose.[12', 'Exports rose.\\[1']) {
       const el = document.createElement('div');
       setTrustedHtml(el, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(partial))));
       linkCitationMarkers(el, CITATIONS);
       expect(el.textContent?.trim()).toBe('Exports rose.');
       expect(el.innerHTML).not.toContain('[');
     }
+  });
+});
+
+describe('history stripping and export agree with the panel', () => {
+  // The panel decides which markers are links. History stripping must remove
+  // every one of them (so no stale [n] reaches the next turn), and export must
+  // list exactly the sources the panel showed.
+  const FIXTURES = [
+    'Fact.[1]\n\n<div>\n[2]\n</div>',
+    '<div>[1]</div>\n\nFact.[1]',
+    '\\[1\\] foo Fact.[2]',
+    '<div>\n[2]\n</div>\n\nFact.[1]',
+    '`fn[1](x)` Claim.[2]',
+    '`callbacks[1](x)` Claim.[2]',
+    'See [1](https://example.com) and fact.[2]',
+    '| Fact | Source |\n|---|---|\n| Rose | [2] |',
+    '> Quoted.[1]\n\n- Item.[2]',
+    'Inline `arr[1]` and:\n\n```\nvalues[2] = 2\n```\n\nEnd [1].',
+    '    indented [1]\n\nProse.[2]',
+    'Range [80, 90] and fact.[1]',
+  ];
+
+  it.each(FIXTURES)('stripping removes every marker the panel links: %s', (answer) => {
+    expect(render(answer).cited.length).toBeGreaterThan(0);
+    expect(render(stripCitationMarkers(answer)).cited).toEqual([]);
+  });
+
+  it.each(FIXTURES)('export cites exactly what the panel linked: %s', (answer) => {
+    expect(citedInAnswer(answer, CITATIONS)).toEqual(render(answer).cited);
+  });
+
+  it('a stripped answer keeps no text that the next turn could read as a marker', () => {
+    for (const answer of FIXTURES) {
+      const stripped = stripCitationMarkers(answer);
+      expect([...stripped.matchAll(CITATION_MARKER_RE)].map((m) => m[0])).toEqual([]);
+    }
+  });
+
+  it('citedInAnswer is empty without a list', () => {
+    expect(citedInAnswer('Fact.[1]', [])).toEqual([]);
   });
 });
 

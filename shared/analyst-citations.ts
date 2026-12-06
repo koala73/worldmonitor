@@ -9,8 +9,6 @@
  * proxy or an old cache is checked again before it becomes an anchor.
  */
 
-import { marked, type Token, type Tokens } from 'marked';
-
 export interface AnalystCitation {
   /** The number the article carries in the prompt, `[n]`. */
   n: number;
@@ -29,19 +27,18 @@ const MAX_TITLE_LENGTH = 300;
 const MAX_SOURCE_LENGTH = 80;
 
 /**
- * `[3]` or `[1, 4]`: one or two digits per number. Global, so callers must
- * reset `lastIndex` or use `String.replace` / `matchAll`.
+ * `[3]`: one number of one or two digits. Two articles are cited as `[1][3]`,
+ * so a bracketed list such as `[80, 90]` is a figure, never a marker. Global,
+ * so callers must reset `lastIndex` or use `String.replace` / `matchAll`.
  */
-export const CITATION_MARKER_RE = /\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g;
+export const CITATION_MARKER_RE = /\[(\d{1,2})\]/g;
 
-/** Longest tail after `[` that can still become a marker (`[1, 2, … 20`). */
-const MAX_PARTIAL_MARKER_TAIL = 96;
-/**
- * The tail of an unfinished marker: digits, commas, spaces. One character
- * class, no nesting: nested quantifiers backtracked exponentially on a run
- * of ", " and froze the streaming frame.
- */
-const PARTIAL_MARKER_TAIL_RE = /^[\d, \t]*$/;
+/** A marker as history may hold it: plain, or escaped (`\[1\]`, rendered as `[1]`). */
+const HISTORY_MARKER_RE = /\\?\[\d{1,2}\\?\]/g;
+
+/** Longest tail after `[` that can still become a marker: two digits. */
+const MAX_PARTIAL_MARKER_TAIL = 2;
+const PARTIAL_MARKER_TAIL_RE = /^\d{0,2}$/;
 
 /** The http(s) URL to link to, re-serialised, or null when it must not become an href. */
 export function safeCitationUrl(value: unknown): string | null {
@@ -64,10 +61,13 @@ export function safeCitationUrl(value: unknown): string | null {
 
 function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
-  // Control characters (C0 and DEL) become spaces, then whitespace runs collapse.
+  // Control characters (C0 and DEL) and bidi embedding, override and isolate
+  // controls become spaces, then whitespace runs collapse. A bidi override
+  // would let a hostile title display reversed in the Sources list.
   return Array.from(value, (ch) => {
     const code = ch.charCodeAt(0);
-    return code < 32 || code === 127 ? ' ' : ch;
+    const bidi = (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+    return code < 32 || code === 127 || bidi ? ' ' : ch;
   }).join('').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
@@ -105,134 +105,76 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
   return parseCitations([{ n, title: item.title, url: item.link, source: item.source, publishedAt: item.publishedAt }])[0] ?? null;
 }
 
-interface LexedMarker {
-  marker: string;
-  /** True in prose, where the rendered answer links it; false in code. */
-  prose: boolean;
-}
-
 /**
- * Every `[n]` marker of a Markdown answer in document order, read with the
- * lexer the panel renders with, so fenced and indented code, fences in
- * quotes and lists, and inline code spans are classified as they display.
- * Sibling text tokens are joined into one run, as the rendered text node
- * is one run (the lexer splits text at `[` and at escapes). A run ends on
- * entering or leaving any element, so `**[1** , 2]` is never one marker.
- */
-function lexedMarkers(text: string): LexedMarker[] {
-  const out: LexedMarker[] = [];
-  let run = '';
-  const flush = (): void => {
-    for (const match of run.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: true });
-    run = '';
-  };
-  const walk = (tokens: readonly Token[]): void => {
-    for (const token of tokens) {
-      const children = childTokens(token);
-      if (children.length === 0 && (token.type === 'text' || token.type === 'escape')) {
-        run += (token as Tokens.Text | Tokens.Escape).text;
-        continue;
-      }
-      flush();
-      if (token.type === 'code' || token.type === 'codespan') {
-        for (const match of token.raw.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: false });
-        continue;
-      }
-      for (const group of children) {
-        walk(group);
-        flush();
-      }
-    }
-  };
-  walk(marked.lexer(text));
-  flush();
-  return out;
-}
-
-/** A token's child token lists in document order, one per rendered element. */
-function childTokens(token: Token): Token[][] {
-  if (token.type === 'table') {
-    const table = token as Tokens.Table;
-    return [...table.header, ...table.rows.flat()].map((cell) => cell.tokens);
-  }
-  if (token.type === 'list') return [(token as Tokens.List).items];
-  const nested = (token as { tokens?: Token[] }).tokens;
-  return nested?.length ? [nested] : [];
-}
-
-/** Source ranges of the markers the rendered answer links. */
-function proseMarkerRanges(text: string): Array<[number, number]> {
-  const lexed = lexedMarkers(text);
-  const ranges: Array<[number, number]> = [];
-  let next = 0;
-  for (const match of text.matchAll(CITATION_MARKER_RE)) {
-    const end = match.index + match[0].length;
-    // `[1](url)` is a link label, not a marker; the lexer never lists it.
-    if (text[end] === '(') continue;
-    if (lexed[next]?.marker !== match[0]) continue;
-    if (lexed[next]!.prose) ranges.push([match.index, end]);
-    next += 1;
-  }
-  return ranges;
-}
-
-/**
- * Remove `[n]` markers, with the space before each. A prior assistant turn's
- * numbers point at that turn's article list; left in the history, the model
- * could copy one and it would link to a different article this turn.
+ * Remove `[n]` markers, with the space before each, from a prior assistant
+ * turn. That turn's numbers point at its own article list; left in the
+ * history, the model could copy one and it would link to a different
+ * article this turn.
+ *
+ * This strips every marker the panel could have linked, and more: markers
+ * in code and escaped ones (`\[1\]`, which render as `[1]`) go too. Losing
+ * an `arr[1]` index from an old turn's code costs nothing; a marker left in
+ * history can repoint a citation.
  */
 export function stripCitationMarkers(text: string): string {
   let out = '';
   let from = 0;
-  for (const [start, end] of proseMarkerRanges(text)) {
-    let cut = start;
+  for (const match of text.matchAll(HISTORY_MARKER_RE)) {
+    let cut = match.index;
     while (cut > from && (text[cut - 1] === ' ' || text[cut - 1] === '\t')) cut -= 1;
     out += text.slice(from, cut);
-    from = end;
+    from = match.index + match[0].length;
   }
   return out + text.slice(from);
 }
 
-/** Every number the answer's `[n]` markers name, outside code. */
-export function citedNumbers(text: string): Set<number> {
-  const out = new Set<number>();
-  for (const { marker, prose } of lexedMarkers(text)) {
-    if (!prose) continue;
-    for (const part of marker.slice(1, -1).split(',')) out.add(Number(part.trim()));
-  }
-  return out;
+/**
+ * Rewrite marker-shaped text in feed content (`[2]`, `\[2\]`) as `(2)` before
+ * it enters a numbered article line. Only the server-assigned prefix may
+ * look like a marker, so a headline such as "Officials say [1] [2]" cannot
+ * make the model attach a fact to the wrong number.
+ */
+export function neutralizeCitationMarkers(text: string): string {
+  return text.replace(HISTORY_MARKER_RE, (marker) => `(${marker.replace(/\D/g, '')})`);
 }
 
+/** A line that opens or closes a fenced code block, also inside a quote or list item. */
+const FENCE_LINE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:```|~~~)/;
+
 /**
- * True when the unfinished marker at `at`, at the end of `text`, is code:
- * the lexer's last token is a code block or span, or the line holds an
- * inline code span still being streamed (an odd backtick count).
+ * True when the unfinished marker at `at`, at the end of `text`, is code: the
+ * line holds an inline code span still open (a backtick run that no run of
+ * the same length has closed, as Markdown pairs them), or an odd number of
+ * fence lines precede it.
  */
 function endsInCode(text: string, at: number): boolean {
-  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
-  let ticks = 0;
-  for (const ch of line) if (ch === '`') ticks += 1;
-  if (ticks % 2 === 1) return true;
-  let lastType = '';
-  marked.walkTokens(marked.lexer(text), (token) => {
-    if (token.type !== 'space') lastType = token.type;
-  });
-  return lastType === 'code' || lastType === 'codespan';
+  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+  let open = 0;
+  for (let i = lineStart; i < at;) {
+    if (text[i] !== '`') { i += 1; continue; }
+    let run = 0;
+    while (i < at && text[i] === '`') { run += 1; i += 1; }
+    if (open === 0) open = run;
+    else if (run === open) open = 0;
+  }
+  if (open > 0) return true;
+  let fences = 0;
+  for (const line of text.slice(0, lineStart).split('\n')) if (FENCE_LINE_RE.test(line)) fences += 1;
+  return fences % 2 === 1;
 }
 
 /**
- * Drop an unfinished marker (`[`, `[1`, `[1, 2,`) from the end of an answer:
- * a streaming frame, or an answer cut off at the token limit. Text inside
- * code is never cut. A linear scan from the last `[`; the answer is lexed
- * only when its tail can still become a marker.
+ * Drop an unfinished marker (`[`, `[1`, `[12`) from the end of an answer: a
+ * streaming frame, or an answer cut off at the token limit. Text inside code
+ * is never cut. Linear: one scan back to the last `[`.
  */
 export function trimPartialCitationMarker(text: string): string {
   const at = text.lastIndexOf('[');
-  if (at < 0) return text;
-  const tail = text.slice(at + 1);
-  if (tail.length > MAX_PARTIAL_MARKER_TAIL || !PARTIAL_MARKER_TAIL_RE.test(tail)) return text;
+  if (at < 0 || text.length - at - 1 > MAX_PARTIAL_MARKER_TAIL) return text;
+  if (!PARTIAL_MARKER_TAIL_RE.test(text.slice(at + 1))) return text;
   if (endsInCode(text, at)) return text;
-  return text.slice(0, at);
+  // An escaped opener (`\[1`) goes with its backslash.
+  return text.slice(0, text[at - 1] === '\\' ? at - 1 : at);
 }
 
 /** Short date for a source line, e.g. "Dec 5". */

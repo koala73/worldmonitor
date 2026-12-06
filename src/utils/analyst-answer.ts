@@ -11,7 +11,7 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { postProcessAnalystHtml } from './analyst-markdown';
-import { h, trustedHtml, type TrustedHtml } from './dom-utils';
+import { h, setTrustedHtml, trustedHtml, type TrustedHtml } from './dom-utils';
 import {
   CITATION_MARKER_RE,
   formatCitationDate,
@@ -53,11 +53,19 @@ function collectTextNodes(node: Node, out: Text[]): void {
   }
 }
 
+function trimTrailingBlanks(text: string): string {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+  return text.slice(0, end);
+}
+
 /**
  * Replace `[n]` markers in rendered answer text with superscript links to
- * the matching citations. A number with no entry is dropped (never linked);
- * a marker with no linkable number is removed with the space before it.
- * Text inside code is left alone. Returns the cited numbers in first-use order.
+ * the matching citations. A number with no entry is dropped (never linked),
+ * with the space before it, so a turn with no list shows no numbers. Only a
+ * single bracketed number is a marker: `[80, 90]` and `[2024]` stay as
+ * written. Text inside code is left alone. Returns the cited numbers in
+ * first-use order.
  */
 export function linkCitationMarkers(root: Element, citations: readonly AnalystCitation[]): number[] {
   const byNumber = new Map(citations.map((c) => [c.n, c]));
@@ -75,14 +83,11 @@ export function linkCitationMarkers(root: Element, citations: readonly AnalystCi
     let last = 0;
     for (const match of value.matchAll(re)) {
       const start = match.index ?? 0;
-      const numbers = match[1]!.split(',').map((part) => Number(part.trim()));
-      const links = numbers
-        .map((n) => byNumber.get(n))
-        .filter((c): c is AnalystCitation => c !== undefined);
+      const citation = byNumber.get(Number(match[1]));
       let before = value.slice(last, start);
-      if (links.length === 0) before = before.replace(/[ \t]+$/, '');
+      if (!citation) before = trimTrailingBlanks(before);
       if (before) frag.appendChild(document.createTextNode(before));
-      for (const citation of links) {
+      if (citation) {
         if (!cited.includes(citation.n)) cited.push(citation.n);
         frag.appendChild(h('sup', { className: 'chat-cite' },
           externalLink(citation.url, 'chat-cite-link', String(citation.n))));
@@ -94,6 +99,18 @@ export function linkCitationMarkers(root: Element, citations: readonly AnalystCi
     node.parentNode?.replaceChild(frag, node);
   }
   return cited;
+}
+
+/**
+ * The numbers an answer cites, decided exactly as the panel decides which
+ * markers to link: the answer is rendered and linked off-document. Export
+ * uses this so its Sources match what the panel showed.
+ */
+export function citedInAnswer(content: string, citations: readonly AnalystCitation[]): number[] {
+  if (citations.length === 0) return [];
+  const probe = document.createElement('div');
+  setTrustedHtml(probe, renderAnalystMarkdown(content));
+  return linkCitationMarkers(probe, citations);
 }
 
 /**
