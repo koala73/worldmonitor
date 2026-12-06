@@ -408,6 +408,14 @@ describe("Pro welcome email", () => {
     expect(html).toContain('href="https://x.com/worldmonitorai"');
     expect(html).not.toContain("x.com/eliehabib");
   });
+
+  test("links the World Monitor YouTube channel in the footer", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://www.youtube.com/@WorldMonitorai"');
+    // Footer links need at least 4.5:1 contrast on the dark footer (#8a8a8a is about 5.5:1).
+    expect(html).toMatch(/<a href="https:\/\/www\.youtube\.com\/@WorldMonitorai" style="color: #8a8a8a;/);
+    expect(html).not.toMatch(/<a href="[^"]*" style="color: #(?:555|666);/);
+  });
 });
 
 describe("admin corporate-domain expansion alert", () => {

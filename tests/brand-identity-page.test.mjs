@@ -156,7 +156,7 @@ describe('Organization JSON-LD NAP alignment', () => {
     }
     // The owned YouTube channel is @WorldMonitorai. UCqMywHwOgtoP2y0kNPesyNQ
     // is an unrelated channel that was listed by mistake.
-    const youtube = 'https://www.youtube.com/channel/UCFkcVZUxkVkUOVl2gGmV11g';
+    const youtube = 'https://www.youtube.com/@WorldMonitorai';
     assert.ok(org.sameAs.includes(youtube), 'Organization sameAs must name the owned YouTube channel');
     for (const file of ['pro-test/welcome.html', 'public/world-monitor.md', 'public/llms.txt']) {
       assert.ok(read(file).includes(youtube), `${file} must link the owned YouTube channel`);

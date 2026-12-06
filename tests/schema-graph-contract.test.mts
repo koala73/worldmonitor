@@ -647,6 +647,7 @@ describe('canonical schema graph', () => {
         'https://www.npmjs.com/package/worldmonitor',
         'https://x.com/worldmonitorai',
         'https://x.com/eliehabib',
+        'https://www.youtube.com/@WorldMonitorai',
         'https://www.wired.com/story/world-monitor-elie-habib/',
       ],
     });
