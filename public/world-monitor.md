@@ -93,6 +93,8 @@ Human about page: https://www.worldmonitor.app/docs/about
 - Software Advice (vendor listing): https://www.softwareadvice.com/product/811884-World-Monitor/
 - AlternativeTo: https://alternativeto.net/software/worldmonitor/about/
 - Product Hunt: https://www.producthunt.com/products/world-monitor
+- SourceForge (vendor listing): https://sourceforge.net/software/product/World-Monitor/
+- Slashdot (vendor listing): https://slashdot.org/software/p/World-Monitor/
 
 ## For agents and developers
 
