@@ -94,6 +94,7 @@ export const predictionMarketsPage = Object.freeze({
   h1: 'Prediction markets today',
   question: 'What are prediction markets pricing right now?',
   description: 'The most traded Polymarket and Kalshi questions on geopolitics, economics and technology, with the current yes probability, volume and close date, updated live.',
+  publishedDescription: 'The most traded Polymarket and Kalshi questions on geopolitics, economics and technology, with yes probability, volume and close date, from the latest published reading.',
   dashboardPanel: 'Predictions',
   record: predictionMarketsRecord,
   renderSection(record, { live }) {

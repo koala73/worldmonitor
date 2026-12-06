@@ -105,6 +105,7 @@ export const fearGreedPage = Object.freeze({
   h1: 'Fear & Greed Index today',
   question: 'What is the Fear & Greed Index today?',
   description: 'Today\'s stock market Fear & Greed reading: World Monitor\'s ten-category composite beside CNN\'s index and the AAII sentiment survey, updated live.',
+  publishedDescription: 'Stock market Fear & Greed reading: World Monitor\'s ten-category composite beside CNN\'s index and the AAII sentiment survey, from the latest published reading.',
   dashboardPanel: 'Fear & Greed',
   record: fearGreedRecord,
   renderSection(record, { live }) {

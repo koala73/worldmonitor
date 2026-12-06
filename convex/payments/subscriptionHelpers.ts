@@ -691,6 +691,24 @@ function isLapsedAt<
 }
 
 /**
+ * When a lapsed subscription's access actually stopped, for the admin
+ * returning-customer alert. An expired row keeps a failed renewal's stamped
+ * `accessEndsAt` (which `accessEndAt` ignores once expired), and a lost
+ * dispute expires a row mid-period, so the earliest of the period end, the
+ * stamped grace end and the expiry write is the stop. `updatedAt` stands in
+ * for the expiry time, so a later write to an expired row moves this date
+ * later; the alert date is informational, so no separate stop time is stored.
+ */
+function previousAccessEnd(s: Doc<"subscriptions">): number {
+  if (s.status !== "expired") return accessEndAt(s);
+  return Math.min(
+    s.currentPeriodEnd,
+    s.updatedAt,
+    typeof s.accessEndsAt === "number" ? s.accessEndsAt : Number.POSITIVE_INFINITY,
+  );
+}
+
+/**
  * Deterministic comparator over covering subscriptions. Returns positive when
  * `a` outranks `b`, negative when `b` outranks `a`, zero only when fully
  * indistinguishable. Tie-break order:
@@ -2002,7 +2020,44 @@ export async function handleSubscriptionActive(
           checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
         },
       );
-      console.log(`[subscriptionHelpers] subscription.active: scheduled reactivation email (subscriptionId=${data.subscription_id})`);
+      // A return is still a paid conversion: admin gets the same alert as a
+      // first purchase, marked with when the earlier access ended.
+      const returningAfter = Math.max(
+        ...priorSubscriptions
+          .filter((subscription) => isLapsedAt(subscription, eventTimestamp))
+          .map((subscription) => previousAccessEnd(subscription)),
+      );
+      const referrerRow = referrerUserId
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", referrerUserId))
+            .first()
+        : null;
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.subscriptionEmails.sendReturningSubscriberAdminAlert,
+        {
+          userEmail: recipientEmail,
+          planKey,
+          userId,
+          recurringPreTaxAmount: data.recurring_pre_tax_amount,
+          currency: data.currency,
+          taxInclusive: data.tax_inclusive,
+          discountId: data.discount_id ?? undefined,
+          subscriptionId: data.subscription_id,
+          eventAt: eventTimestamp,
+          checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
+          conversion: buildConversionContext({
+            metadata: data.metadata,
+            billingCountry: data.billing?.country,
+            purchasedAt: eventTimestamp,
+            referrerEmail: referrerRow?.email,
+            accountFirstSeenAt: userRow?.firstSeenAt,
+          }),
+          returningAfter: Number.isFinite(returningAfter) ? returningAfter : undefined,
+        },
+      );
+      console.log(`[subscriptionHelpers] subscription.active: scheduled reactivation email and admin alert (subscriptionId=${data.subscription_id})`);
     } else {
       console.warn(
         `[subscriptionHelpers] subscription.active: RESEND_API_KEY not set — skipping reactivation email (subscriptionId=${data.subscription_id})`,

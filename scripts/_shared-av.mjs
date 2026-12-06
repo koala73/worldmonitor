@@ -5,7 +5,7 @@
  */
 
 import { CHROME_UA, sleep, roundSparkline } from './_seed-utils.mjs';
-import { crudeOilQuoteProvenance } from './shared/oil-quote-provenance.cjs';
+import { energyQuoteProvenance } from './shared/oil-quote-provenance.cjs';
 
 export const AV_PHYSICAL_MAP = {
   'CL=F': 'WTI',
@@ -77,7 +77,7 @@ export async function fetchAvPhysicalCommodity(yahooSymbol, apiKey) {
       price: latest, change,
       sparkline: roundSparkline(days.map(d => d.value)),
       ...(days.length > 0 && { sparklineIntervalSeconds: 86400, sparklineStartAt: days[0].at }),
-      ...crudeOilQuoteProvenance(yahooSymbol, 'Alpha Vantage', 'spot', Date.parse(data[0].date)),
+      ...energyQuoteProvenance(yahooSymbol, 'Alpha Vantage', 'spot', Date.parse(data[0].date)),
     };
   } catch (err) {
     console.warn(`  [AV] ${fn} parse error: ${err.message}`);
