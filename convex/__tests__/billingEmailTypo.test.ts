@@ -380,6 +380,77 @@ describe("repairTypoBillingEmail guards", () => {
     expect(await billingState(t)).toMatchObject({ override: "finance@acme.io" });
   });
 
+  test("never reverts a Settings choice recorded on another subscription of the same customer", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await seedSubscription(t, { subId: "sub_typo_002", userSetInSettings: true });
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_set" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("waits for a Settings save still in flight after the cooldown has passed", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    await t.run((ctx) =>
+      ctx.db.insert("billingEmailUpdateAttempts", {
+        userId: USER_ID,
+        attemptedAt: Date.now() - 60_000,
+        settingsSaveUntil: Date.now() + 60_000,
+      }),
+    );
+
+    const result = await t.action(internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId: SUB_ID });
+
+    expect(result).toEqual({ repaired: false, reason: "user_editing" });
+    expect(dodoCustomerUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test("a Settings save marks itself in flight and clears the mark when it ends, even on failure", async () => {
+    mockClerk(LOGIN);
+    mockDodo(TYPO);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t);
+    const settings = t.withIdentity({ subject: USER_ID, tokenIdentifier: `clerk|${USER_ID}` });
+    const marks: Array<number | null> = [];
+    const readMark = () =>
+      t.run(async (ctx) => {
+        const row = await ctx.db
+          .query("billingEmailUpdateAttempts")
+          .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+          .first();
+        return row?.settingsSaveUntil ?? null;
+      });
+    const write = dodoCustomerUpdateMock.getMockImplementation()!;
+    dodoCustomerUpdateMock.mockImplementation(async (customerId: string, body: { email: string }) => {
+      marks.push(await readMark());
+      if (body.email === "broken@acme.io") throw new Error("dodo unavailable");
+      return write(customerId, body);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await settings.action(api.payments.billing.updateBillingEmail, { email: "finance@acme.io" });
+    expect(marks[0]).toBeGreaterThan(Date.now());
+    expect(await readMark()).toBeNull();
+
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("billingEmailUpdateAttempts")
+        .withIndex("by_userId", (q) => q.eq("userId", USER_ID))
+        .first();
+      await ctx.db.patch(row!._id, { attemptedAt: Date.now() - 60_000 });
+    });
+    await expect(settings.action(api.payments.billing.updateBillingEmail, { email: "broken@acme.io" })).rejects.toThrow();
+    expect(marks[1]).toBeGreaterThan(Date.now());
+    expect(await readMark()).toBeNull();
+  });
+
   test("leaves an account that is being deleted alone", async () => {
     mockClerk(LOGIN);
     mockDodo(TYPO);

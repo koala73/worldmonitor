@@ -344,6 +344,7 @@
 *Could not find public function for 'payments/billing:reconcileLockedOnHoldSubscriptions'*
 *Could not find public function for 'payments/billing:reconcileMissedDodoRenewals'*
 *Could not find public function for 'payments/billing:reconcileStuckPendingPayments'*
+*Could not find public function for 'payments/billing:releaseBillingEmailUpdate'*
 *Could not find public function for 'payments/billing:releaseProBusinessUpgrade'*
 *Could not find public function for 'payments/billing:renewTypoBillingEmailRepairClaim'*
 *Could not find public function for 'payments/billing:repairCustomerFromSubscriptionPayload'*

@@ -5034,7 +5034,7 @@ function customerIdOfSubscription(sub: Doc<"subscriptions">): string | null {
  */
 export const claimBillingEmailUpdate = internalMutation({
   args: { userId: v.string(), email: v.string() },
-  handler: async (ctx, args): Promise<{ customerIds: string[]; onFile?: string }> => {
+  handler: async (ctx, args): Promise<{ customerIds: string[]; onFile?: string; claimedAt?: number }> => {
     if (await isAccountDeleting(ctx, args.userId)) {
       throw new ConvexError({ kind: "ACCOUNT_DELETION_IN_PROGRESS" });
     }
@@ -5083,9 +5083,29 @@ export const claimBillingEmailUpdate = internalMutation({
     if (attempt && now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) {
       throw new ConvexError({ kind: "BILLING_EMAIL_RATE_LIMITED" });
     }
-    if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now });
-    else await ctx.db.insert("billingEmailUpdateAttempts", { userId: args.userId, attemptedAt: now });
-    return { customerIds: [...customerIds] };
+    const settingsSaveUntil = now + BILLING_EMAIL_SETTINGS_SAVE_MAX_MS;
+    if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now, settingsSaveUntil });
+    else await ctx.db.insert("billingEmailUpdateAttempts", { userId: args.userId, attemptedAt: now, settingsSaveUntil });
+    return { customerIds: [...customerIds], claimedAt: now };
+  },
+});
+
+/**
+ * Longest a Settings save is assumed to be in flight. Its Dodo calls use the
+ * SDK defaults, so a save can outlive the 10s cooldown; the mark keeps a typo
+ * repair out until the save ends, and expires if the action dies mid-save.
+ */
+const BILLING_EMAIL_SETTINGS_SAVE_MAX_MS = 15 * 60 * 1000;
+
+/** Clear the in-flight mark a Settings save set, unless a newer save replaced it. */
+export const releaseBillingEmailUpdate = internalMutation({
+  args: { userId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args) => {
+    const attempt = await ctx.db
+      .query("billingEmailUpdateAttempts")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (attempt?.attemptedAt === args.claimedAt) await ctx.db.patch(attempt._id, { settingsSaveUntil: undefined });
   },
 });
 
@@ -5162,54 +5182,68 @@ export const updateBillingEmail = action({
   handler: async (ctx, args): Promise<{ email: string }> => {
     const userId = await requireUserId(ctx);
     const email = parseBillingEmail(args.email);
-    const { customerIds, onFile } = await ctx.runMutation(
+    const { customerIds, onFile, claimedAt } = await ctx.runMutation(
       internal.payments.billing.claimBillingEmailUpdate,
       { userId, email },
     );
     if (customerIds.length === 0) return { email: onFile ?? email };
-
-    const client = getDodoClient();
-    const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-    let appliedEmail: string | null = null;
-    let failures = 0;
-    for (const customerId of customerIds) {
-      try {
-        await client.customers.update(customerId, { email });
-      } catch (err) {
-        // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
-        // action still throws DODO_CUSTOMER_UPDATE_ERROR after the loop.
-        console.error(`[billing/updateBillingEmail] Dodo customer update failed for ${customerId}: ${describe(err)}`);
-        failures += 1;
-        continue;
+    try {
+      return await updateBillingEmailAtDodo(ctx, userId, email, customerIds);
+    } finally {
+      if (claimedAt !== undefined) {
+        await ctx.runMutation(internal.payments.billing.releaseBillingEmailUpdate, { userId, claimedAt });
       }
-      let held = email;
-      try {
-        const customer = await client.customers.retrieve(customerId);
-        if (typeof customer.email === "string" && customer.email.includes("@")) held = customer.email.trim();
-      } catch (err) {
-        // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
-        // requested address is applied instead.
-        console.error(`[billing/updateBillingEmail] Dodo customer read-back failed for ${customerId}: ${describe(err)}`);
-      }
-      // Stamped after the read so the guard orders applies by what Dodo held.
-      const observedAt = Date.now();
-      await ctx.runMutation(internal.payments.billing.applyBillingEmailUpdate, {
-        userId,
-        customerId,
-        email: held,
-        observedAt,
-        includeUnlinked: appliedEmail === null,
-      });
-      appliedEmail ??= held;
     }
-    if (failures > 0) {
-      // Structured so the browser gets a kind instead of the masked
-      // `[Request ID: X] Server Error`; the provider message stays in logs.
-      throw new ConvexError({ kind: "DODO_CUSTOMER_UPDATE_ERROR" });
-    }
-    return { email: appliedEmail ?? email };
   },
 });
+
+async function updateBillingEmailAtDodo(
+  ctx: ActionCtx,
+  userId: string,
+  email: string,
+  customerIds: string[],
+): Promise<{ email: string }> {
+  const client = getDodoClient();
+  const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  let appliedEmail: string | null = null;
+  let failures = 0;
+  for (const customerId of customerIds) {
+    try {
+      await client.customers.update(customerId, { email });
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // action still throws DODO_CUSTOMER_UPDATE_ERROR after the loop.
+      console.error(`[billing/updateBillingEmail] Dodo customer update failed for ${customerId}: ${describe(err)}`);
+      failures += 1;
+      continue;
+    }
+    let held = email;
+    try {
+      const customer = await client.customers.retrieve(customerId);
+      if (typeof customer.email === "string" && customer.email.includes("@")) held = customer.email.trim();
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // requested address is applied instead.
+      console.error(`[billing/updateBillingEmail] Dodo customer read-back failed for ${customerId}: ${describe(err)}`);
+    }
+    // Stamped after the read so the guard orders applies by what Dodo held.
+    const observedAt = Date.now();
+    await ctx.runMutation(internal.payments.billing.applyBillingEmailUpdate, {
+      userId,
+      customerId,
+      email: held,
+      observedAt,
+      includeUnlinked: appliedEmail === null,
+    });
+    appliedEmail ??= held;
+  }
+  if (failures > 0) {
+    // Structured so the browser gets a kind instead of the masked
+    // `[Request ID: X] Server Error`; the provider message stays in logs.
+    throw new ConvexError({ kind: "DODO_CUSTOMER_UPDATE_ERROR" });
+  }
+  return { email: appliedEmail ?? email };
+}
 
 /**
  * The billing email a typo repair may replace, and why not when it may not.
@@ -5227,16 +5261,26 @@ export async function typoBillingEmailRepairBlocker(
 ): Promise<"not_typo" | "user_set" | "user_editing" | null> {
   const billing = await resolveBillingRecipient(ctx, sub);
   if (!isLikelyBillingEmailTypo(billing, loginEmail)) return "not_typo";
-  if (sub.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase()) return "user_set";
+  const chose = (s: Doc<"subscriptions">) => s.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase();
+  if (chose(sub)) return "user_set";
+  // A Settings choice on another subscription of the same Dodo customer
+  // would be overwritten too, since the repair rewrites the shared customer.
+  const customerId = customerIdOfSubscription(sub);
+  if (customerId) {
+    const siblings = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+      .take(50);
+    if (siblings.some((s) => customerIdOfSubscription(s) === customerId && chose(s))) return "user_set";
+  }
   const attempt = await ctx.db
     .query("billingEmailUpdateAttempts")
     .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
     .first();
-  if (
-    attempt &&
-    attempt.attemptedAt !== ownClaimAt &&
-    Date.now() - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS
-  ) {
+  if (!attempt) return null;
+  const now = Date.now();
+  if ((attempt.settingsSaveUntil ?? 0) > now) return "user_editing";
+  if (attempt.attemptedAt !== ownClaimAt && now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) {
     return "user_editing";
   }
   return null;

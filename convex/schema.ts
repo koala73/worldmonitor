@@ -1008,6 +1008,10 @@ export default defineSchema({
   billingEmailUpdateAttempts: defineTable({
     userId: v.string(),
     attemptedAt: v.number(),
+    // Set while a Settings billing-email save is talking to Dodo, cleared when
+    // it ends. A typo repair never starts while it is in the future; it
+    // expires so a crashed save cannot block repairs for good.
+    settingsSaveUntil: v.optional(v.number()),
   }).index("by_userId", ["userId"]),
 
   // One row per pass reminder sent, so a reminder booked again for the same
