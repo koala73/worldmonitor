@@ -501,6 +501,7 @@ describe('docs-mcp browser navigation', () => {
     chrome: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
     firefox: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     safari: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'mixed-case': 'Text/HTML,*/*;q=0.8',
   };
 
   function get(accept) {
@@ -522,7 +523,7 @@ describe('docs-mcp browser navigation', () => {
     });
   }
 
-  for (const accept of ['text/event-stream', 'application/json, text/event-stream', 'text/html, text/event-stream', 'application/json', '*/*']) {
+  for (const accept of ['text/event-stream', 'application/json, text/event-stream', 'text/html, text/event-stream', 'text/html, Text/Event-Stream', 'application/json', '*/*']) {
     it(`still proxies a GET with Accept: ${accept} to the docs MCP server`, async () => {
       const calls = mockUpstream('', { contentType: 'text/event-stream' });
       const res = await handler(get(accept));

@@ -312,7 +312,7 @@ export default async function handler(req: Request): Promise<Response> {
   // People link and type /docs/mcp expecting a docs page. A browser page load
   // asks for text/html; an MCP client's GET asks for text/event-stream. Send
   // the browser to the human guide instead of the endpoint's JSON.
-  const accept = req.headers.get('accept') ?? '';
+  const accept = (req.headers.get('accept') ?? '').toLowerCase();
   if (req.method === 'GET' && accept.includes('text/html') && !accept.includes('text/event-stream')) {
     return new Response(null, {
       status: 302,
