@@ -10,7 +10,7 @@
 
 import ARXIV_CATEGORIES from './shared/research-arxiv-categories.json' with { type: 'json' };
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKeyWithMeta, sleep } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, resolveSeedMetaKey, runSeed, writeExtraKeyWithMeta, sleep } from './_seed-utils.mjs';
 import { decodeHtmlEntities } from './_html-entities.mjs';
 
 loadEnvFile(import.meta.url);
@@ -44,6 +44,7 @@ export const TRENDING_TTL = 10800;
 
 // ─── arXiv Papers ───
 
+const arxivCategoryKey = category => `research:arxiv:v1:${category}::50`;
 
 // Parse arXiv Atom XML into paper records. Pure — split out so the fetch path stays testable.
 function parseArxivEntries(xml) {
@@ -102,7 +103,7 @@ export async function fetchArxivPapers({ fetchFn = fetch, retries = 1, sleepFn =
   for (const cat of ARXIV_CATEGORIES) {
     try {
       const papers = await fetchArxivCategory(cat, { fetchFn, retries, sleepFn });
-      if (papers.length > 0) results[`research:arxiv:v1:${cat}::50`] = { papers, pagination: undefined };
+      if (papers.length > 0) results[arxivCategoryKey(cat)] = { papers, pagination: undefined };
       console.log(`  arXiv ${cat}: ${papers.length} papers`);
     } catch (e) {
       console.warn(`  arXiv ${cat} failed: ${e?.message || e} — other categories unaffected`);
@@ -401,24 +402,33 @@ export function declareRecords(data) {
   return Object.values(data).reduce((count, category) => count + category.papers.length, 0);
 }
 
+export const ARXIV_SEED_OPTIONS = {
+  publishTransform: data => ({ recordCount: declareRecords(data) }),
+  ttlSeconds: ARXIV_TTL,
+  sourceVersion: 'arxiv-hn-gitter',
+  declareRecords: coverage => coverage.recordCount,
+  schemaVersion: 1,
+  maxStaleMin: RESEARCH_MAX_STALE_MIN,
+  // runSeed preserves category snapshots during aggregate retries and advances
+  // the heartbeat only after the category writes complete.
+  extraKeys: ARXIV_CATEGORIES.map(category => {
+    const key = arxivCategoryKey(category);
+    return {
+      key,
+      transform: categories => categories[key] ?? { papers: [] },
+      declareRecords: data => data.papers.length,
+      metaKey: resolveSeedMetaKey(key),
+      skipWhenEmpty: true,
+      allowMissingOnSkip: true,
+    };
+  }),
+};
+
 // Only run the seeder when invoked directly, so tests can import the fetch helpers above
 // without the top-level runSeed firing (mirrors seed-economy.mjs). `.endsWith` avoids the
 // import.meta.url-vs-argv symlink realpath fail-open (see test-ci-gotchas).
 if (process.argv[1]?.endsWith('seed-research.mjs')) {
-  runSeed('research', 'arxiv-hn-trending', 'research:arxiv:coverage:v1', fetchAll, {
-    publishTransform: data => ({ recordCount: declareRecords(data) }),
-    ttlSeconds: ARXIV_TTL,
-    sourceVersion: 'arxiv-hn-gitter',
-    declareRecords: coverage => coverage.recordCount,
-    schemaVersion: 1,
-    maxStaleMin: RESEARCH_MAX_STALE_MIN,
-    // runSeed advances the aggregate heartbeat after these writes succeed.
-    async afterPublish(categories, { lockFence }) {
-      for (const [key, data] of Object.entries(categories)) {
-        await writeExtraKeyWithMeta(key, data, ARXIV_TTL, data.papers.length, undefined, undefined, undefined, undefined, { lockFence });
-      }
-    },
-  }).catch((err) => {
+  runSeed('research', 'arxiv-hn-trending', 'research:arxiv:coverage:v1', fetchAll, ARXIV_SEED_OPTIONS).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
     process.exit(1);
   });
