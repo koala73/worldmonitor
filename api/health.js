@@ -362,6 +362,7 @@ const BOOTSTRAP_KEYS = {
   fuelPrices:        'economic:fuel-prices:v1',
   faoFoodPriceIndex: 'economic:fao-ffpi:v1',
   nationalDebt:      'economic:national-debt:v1',
+  nationalDebtTreasury: 'economic:national-debt:v1',
   defiTokens:        'market:defi-tokens:v1',
   aiTokens:          'market:ai-tokens:v1',
   otherTokens:       'market:other-tokens:v1',
@@ -1996,7 +1997,8 @@ const SEED_META = {
   faoFoodPriceIndex:   { key: 'seed-meta:economic:fao-ffpi',                  maxStaleMin: 86400 }, // monthly seed; 86400 = 60 days (2x interval)
   thermalEscalation:   { key: 'seed-meta:thermal:escalation',                 maxStaleMin: 360 }, // cron every 2h; 360 = 3x interval (was 240 = 2x)
   thermalEscalationBootstrap: { key: 'seed-meta:thermal:escalation-bootstrap', maxStaleMin: 360 }, // Same cron as above. Monitored separately because the bootstrap tier now hydrates from the compact projection, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
-  nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 4320 }, // daily seed (seed-bundle-macro intervalMs: DAY) so the US Treasury anchor stays current; 72h absorbs one missed day plus tick jitter and budget deferrals across the 08/09/10 UTC ticks.
+  nationalDebt:        { key: 'seed-meta:economic:national-debt',              maxStaleMin: 86400 }, // monthly seed (seed-bundle-macro intervalMs: 30 * DAY); 60d = 2x interval absorbs one missed run. Prior 10080 (7d) was narrower than the cron interval so every cron past day 7 alarmed STALE_SEED.
+  nationalDebtTreasury: { key: 'seed-meta:economic:national-debt-treasury',    maxStaleMin: 2880 }, // daily US Treasury re-anchor of economic:national-debt:v1, first in every macro tick (08/09/10 UTC); 48h alarms after one fully missed day.
   // recordCount is the number of reporter/World pairs actually published, so a
   // shortfall reads as COVERAGE_PARTIAL (warn) while a dead seeder still reads
   // as STALE_SEED — which is the distinction #6309 needs: "WTO never had this

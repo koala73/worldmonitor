@@ -12,7 +12,7 @@ import {
 import ISO2_TO_ISO3 from '../../shared/iso2-to-iso3.js';
 import weoFiscalPeriods from '../shared/weo-fiscal-periods.mjs';
 
-// Daily seed; the page keeps extrapolating the last good payload for 60 days.
+// Monthly IMF seed with a daily US Treasury re-anchor; health allows 60 days (api/health.js nationalDebt).
 const MAX_AGE_MS = 60 * 24 * 3_600_000;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

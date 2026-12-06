@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { imfSdmxFetchIndicator } from '../scripts/_seed-utils.mjs';
 
 // Import only the pure compute function (no Redis, no fetch side-effects)
-import { computeEntries, fetchNationalDebt, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
+import { applyTreasuryAnchor, computeEntries, fetchNationalDebt, fetchTreasury, weoYearWindow } from '../scripts/seed-national-debt.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 
@@ -178,6 +178,30 @@ describe('US Treasury override', () => {
       ? Response.json({ data: [] })
       : Response.json({ data: { dataSets: [], structures: [] } })));
     await assert.rejects(fetchNationalDebt(), /no Debt to the Penny record/);
+  });
+
+  const REANCHOR_NOW = new Date('2026-11-20T00:00:00Z');
+
+  it('re-anchors only the US entry of a published payload to a newer Treasury record', () => {
+    const payload = {
+      seededAt: '2026-11-01T08:00:00.000Z',
+      entries: [
+        { iso3: 'USA', debtUsd: 38e12, gdpUsd: 31e12, debtToGdp: 125, perSecondRate: 60_000, baselineTs: Date.UTC(2026, 9, 17), source: 'IMF WEO 2026 + US Treasury FiscalData' },
+        { iso3: 'JPN', debtUsd: 39e12, gdpUsd: 4e12, debtToGdp: 230, perSecondRate: 5_000, baselineTs: Date.UTC(2027, 0, 1), source: 'IMF WEO 2026' },
+      ],
+    };
+    const updated = applyTreasuryAnchor(payload, { date: '2026-11-15', debtUsd: 40e12 }, REANCHOR_NOW);
+    assert.equal(updated.seededAt, payload.seededAt, 'IMF capture time is unchanged');
+    assert.deepEqual(updated.entries.map((e) => e.iso3), ['USA', 'JPN']);
+    assert.deepEqual(updated.entries[0], { ...payload.entries[0], debtUsd: 40e12, baselineTs: Date.UTC(2026, 10, 16) });
+    assert.deepEqual(updated.entries[1], payload.entries[1]);
+    const imfOnly = { ...payload, entries: [{ ...payload.entries[0], source: 'IMF WEO 2026' }] };
+    assert.equal(applyTreasuryAnchor(imfOnly, { date: '2026-11-15', debtUsd: 40e12 }, REANCHOR_NOW).entries[0].source, 'IMF WEO 2026 + US Treasury FiscalData');
+  });
+
+  it('refuses to re-anchor without a Treasury record or a published US entry', () => {
+    assert.throws(() => applyTreasuryAnchor({ entries: [{ iso3: 'USA', source: 'IMF WEO 2026' }] }, null, REANCHOR_NOW), /no Debt to the Penny record/);
+    assert.throws(() => applyTreasuryAnchor(null, { date: '2026-11-15', debtUsd: 40e12 }, REANCHOR_NOW), /no US entry/);
   });
 
   it('falls back to IMF when Treasury returns null', () => {

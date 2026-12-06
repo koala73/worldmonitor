@@ -8,7 +8,7 @@ import { BUNDLE_PREFLIGHT_HEADROOM_MS, KILL_GRACE_MS } from '../scripts/_bundle-
 import { extractBundleSections, resolveExpr } from './helpers/bundle-section-parser.mjs';
 
 const source = readFileSync(new URL('../scripts/seed-bundle-macro.mjs', import.meta.url), 'utf8');
-const macro = extractBundleSections(source).filter(s => !['Physical-Premiums', 'Education-Attainment'].includes(s.label))
+const macro = extractBundleSections(source).filter(s => !['Physical-Premiums', 'Education-Attainment', 'National-Debt-Treasury'].includes(s.label))
   .map(s => ({ label: s.label, timeoutMs: resolveExpr(source, s.timeoutMsExpr) }));
 const physical = { label: 'Physical', timeoutMs: 480_000 };
 const education = { label: 'Education', timeoutMs: 300_000 };
@@ -43,6 +43,16 @@ test('08:00 and 09:00 preserve Physical retry admission independently of the 10:
   assert.equal(retryOrder[0], physical);
   assert.ok(BUNDLE_PREFLIGHT_HEADROOM_MS + physical.timeoutMs + KILL_GRACE_MS <= 550_000);
   for (const invalid of [-1, NaN, 0.5]) assert.throws(() => orderMacroSections(retry, education, physical, macro, invalid));
+});
+
+test('the Treasury re-anchor leads every tick and still leaves Physical and each rotation lead their worst case', () => {
+  const treasury = extractBundleSections(source).find(s => s.label === 'National-Debt-Treasury');
+  const treasuryWorst = resolveExpr(source, treasury.timeoutMsExpr) + KILL_GRACE_MS;
+  assert.match(source, /const sections = \[NATIONAL_DEBT_TREASURY_SECTION, \.\.\.orderMacroSections\(/);
+  assert.ok(BUNDLE_PREFLIGHT_HEADROOM_MS + treasuryWorst + physical.timeoutMs + KILL_GRACE_MS <= 550_000, 'Physical stays admissible behind a timed-out Treasury run');
+  for (const lead of macro) {
+    assert.ok(BUNDLE_PREFLIGHT_HEADROOM_MS + treasuryWorst + lead.timeoutMs + KILL_GRACE_MS <= 550_000, `${lead.label} keeps its 10:00 lead slot`);
+  }
 });
 
 test('macro retries persist their turn and acknowledge completed failures through the runner hook', async () => {

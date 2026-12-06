@@ -7,11 +7,12 @@ loadEnvFile(import.meta.url);
 
 const TREASURY_URL = 'https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?fields=record_date,tot_pub_debt_out_amt&sort=-record_date&page[size]=1';
 
-const CANONICAL_KEY = 'economic:national-debt:v1';
-// 65 days: the live page and MCP read the payload for up to 60 days, so a run of
-// failed daily seeds keeps the last good clock instead of vanishing.
+export const CANONICAL_KEY = 'economic:national-debt:v1';
+// 65 days — must exceed health.js SEED_META.nationalDebt.maxStaleMin (60d) so
+// a missed monthly cron keeps the canonical payload readable through the
+// STALE_SEED warn window instead of vanishing into EMPTY crit at day 35.
 // writeFreshnessMetadata() uses max(7d, ttlSeconds) → meta TTL tracks this.
-const CACHE_TTL = 65 * 24 * 3600;
+export const CACHE_TTL = 65 * 24 * 3600;
 const DAY_MS = 86_400_000;
 
 // IMF WEO regional aggregate codes (not real sovereign countries)
@@ -99,13 +100,8 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
       : Date.UTC(latestDebtYear + 1, 0, 1);
     const periodEndTs = baselineTs;
 
-    // Override USA with live Treasury data when available. Debt to the Penny is
-    // the close-of-business total for its record date (it equals that day's
-    // Daily Treasury Statement closing balance), so accrue from the next UTC midnight.
     if (iso3 === 'USA' && treasuryOverride && treasuryOverride.debtUsd > 0) {
-      debtUsd = treasuryOverride.debtUsd;
-      const recordEndTs = Date.parse(treasuryOverride.date) + DAY_MS;
-      if (Number.isFinite(recordEndTs) && recordEndTs <= now.getTime()) baselineTs = recordEndTs;
+      ({ debtUsd, baselineTs } = treasuryAnchor(treasuryOverride, baselineTs, now));
     }
 
     let annualGrowth = 0;
@@ -153,6 +149,32 @@ export function computeEntries(debtPctByCountry, gdpByCountry, deficitPctByCount
   return entries;
 }
 
+// Debt to the Penny is the close-of-business total for its record date (it
+// equals that day's Daily Treasury Statement closing balance), so the clock
+// accrues from the next UTC midnight.
+function treasuryAnchor(treasury, fallbackBaselineTs, now) {
+  const recordEndTs = Date.parse(treasury.date) + DAY_MS;
+  return {
+    debtUsd: treasury.debtUsd,
+    baselineTs: Number.isFinite(recordEndTs) && recordEndTs <= now.getTime() ? recordEndTs : fallbackBaselineTs,
+  };
+}
+
+// Re-anchors the US entry of a published payload to a newer Treasury record,
+// leaving the monthly IMF figures (GDP, ratio, accrual rate) untouched.
+export function applyTreasuryAnchor(payload, treasury, now = new Date()) {
+  if (!(treasury?.debtUsd > 0)) throw new Error('Treasury API: no Debt to the Penny record');
+  const us = payload?.entries?.find((entry) => entry.iso3 === 'USA');
+  if (!us) throw new Error(`${CANONICAL_KEY} has no US entry to anchor`);
+  const imfLabel = us.source.replace(/ \+ US Treasury FiscalData$/, '');
+  const entries = payload.entries
+    .map((entry) => (entry === us
+      ? { ...entry, ...treasuryAnchor(treasury, entry.baselineTs, now), source: `${imfLabel} + US Treasury FiscalData` }
+      : entry))
+    .sort((a, b) => b.debtUsd - a.debtUsd);
+  return { ...payload, entries };
+}
+
 // Rolling 4-year window: two historical, current, one forward. WEO publishes
 // the current-year vintage mid-year and forecasts forward — this keeps the
 // seed picking up newer vintages without manual edits.
@@ -181,11 +203,11 @@ export async function fetchNationalDebt() {
   };
 }
 
-function validate(data) {
+// Guard: only run seed when executed directly, not when imported by tests
+export function validate(data) {
   return Array.isArray(data?.entries) && data.entries.length >= 100;
 }
 
-// Guard: only run seed when executed directly, not when imported by tests
 export function declareRecords(data) {
   return Array.isArray(data?.entries) ? data.entries.length : 0;
 }
@@ -199,10 +221,10 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
   
     declareRecords,
     schemaVersion: 1,
-    // Matches api/health.js SEED_META.nationalDebt (72h for a daily interval).
+    // Matches api/health.js SEED_META.nationalDebt (60d = 2× monthly interval).
     // runSeed only validates the field is present; health.js is the actual
     // alarm source, but keeping these in sync prevents future drift.
-    maxStaleMin: 4320,
+    maxStaleMin: 86400,
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + _cause);
