@@ -25,6 +25,8 @@
   visibility: visible;
 }
 
+body.map-fullscreen-active .country-deep-dive { z-index: 10004; }
+
 .country-deep-dive.maximized {
   position: fixed;
   inset: 0;

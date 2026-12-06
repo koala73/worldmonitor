@@ -453,6 +453,7 @@ export class CountryIntelManager implements AppModule {
       if (ORBITAL_WATCH_ENABLED) items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
+          this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
             openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
         },
@@ -493,6 +494,11 @@ export class CountryIntelManager implements AppModule {
    * The locate menu. The point is the user's own position cut to the share grid, so
    * the country comes from the local outlines only, never the reverse-geocode API.
    */
+  // The satellite sheet docks where the brief does and both close on Escape, so only one stays open.
+  private closeBriefForSatelliteSheet(): void {
+    if (this.ctx.countryBriefPage?.isVisible()) this.ctx.countryBriefPage.hide();
+  }
+
   private async locatedActions(point: { lat: number; lon: number }): Promise<MapContextMenuItem[]> {
     const items: MapContextMenuItem[] = [];
     // A failed outline load must read as "location unavailable", not as "no country here".
@@ -510,6 +516,7 @@ export class CountryIntelManager implements AppModule {
     if (ORBITAL_WATCH_ENABLED) items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
+        this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
           openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
       },
