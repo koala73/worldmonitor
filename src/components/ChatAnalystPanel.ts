@@ -4,6 +4,7 @@ import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
 import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
+import { chipsOnOneLine, parseImageryCredits, sourceChipLabel } from '@/utils/analyst-sources';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -82,6 +83,8 @@ interface ChatMessage {
   content: string;
   /** Articles the answer's [n] markers link to; kept for export only. */
   citations?: AnalystCitation[];
+  /** Credit lines the answer's imagery owes; kept for export only. */
+  imageryCredits?: string[];
 }
 
 interface MetaEvent {
@@ -89,6 +92,8 @@ interface MetaEvent {
   degraded: boolean;
   /** Untrusted until parseCitations() has checked it (#11958). */
   citations?: unknown;
+  /** Untrusted until parseImageryCredits() has checked it (#12020). */
+  imageryCredits?: unknown;
 }
 
 type DashboardControlStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -199,6 +204,10 @@ export class ChatAnalystPanel extends Panel {
   private readonly answerCitations = new WeakMap<HTMLElement, AnalystCitation[]>();
   /** Per answer body: the Sources list rendered under it. */
   private readonly citationLists = new WeakMap<HTMLElement, HTMLElement>();
+  /** Per answer body: the imagery credit lines shown under it. */
+  private readonly answerImageryCredits = new WeakMap<HTMLElement, string[]>();
+  /** Refits every collapsed source-chip row when the panel width changes. */
+  private chipResizeObserver: ResizeObserver | null = null;
 
   constructor() {
     super({
@@ -322,6 +331,16 @@ export class ChatAnalystPanel extends Panel {
     // Messages container (holds empty welcome state + starter prompts when empty)
     const messages = h('div', { className: 'chat-analyst-messages' });
     this.messagesEl = messages;
+    if (typeof ResizeObserver !== 'undefined') {
+      let lastWidth = -1;
+      this.chipResizeObserver = new ResizeObserver((entries) => {
+        const width = Math.round(entries[0]?.contentRect.width ?? 0);
+        if (width === lastWidth) return;
+        lastWidth = width;
+        for (const row of messages.querySelectorAll<HTMLElement>('.chat-source-chips:not(.is-expanded)')) this.fitSourceChips(row);
+      });
+      this.chipResizeObserver.observe(messages);
+    }
 
     // Input row (just the composer + Send button)
     const inputRow = h('div', { className: 'chat-analyst-input-row' });
@@ -533,24 +552,61 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private renderSourceChips(bubble: HTMLElement, meta: MetaEvent): void {
+    const body = bubble.querySelector<HTMLElement>('.chat-msg-body');
+    const credits = parseImageryCredits(meta.imageryCredits);
+    if (body && credits.length > 0) {
+      this.answerImageryCredits.set(body, credits);
+      // Under the answer, where an image's credit belongs; never in the prose (#12020).
+      body.insertAdjacentElement('afterend', h('p', { className: 'chat-imagery-credit' }, credits.join(' · ')));
+    }
     if (meta.sources.length === 0 && !meta.degraded) return;
-    const chipsRow = document.createElement('div');
-    chipsRow.className = 'chat-source-chips';
-    for (const src of meta.sources) {
-      const chip = document.createElement('span');
-      chip.className = 'chat-source-chip';
-      chip.textContent = src;
-      chipsRow.appendChild(chip);
-    }
+    const chipsRow = h('div', { className: 'chat-source-chips' });
     if (meta.degraded) {
-      const warn = document.createElement('span');
-      warn.className = 'chat-source-chip chat-source-chip--warn';
-      warn.textContent = '⚠ partial';
-      chipsRow.appendChild(warn);
+      // First, so a collapsed row never hides it.
+      chipsRow.appendChild(h('span', { className: 'chat-source-chip chat-source-chip--warn' }, '⚠ partial'));
     }
+    for (const src of meta.sources) {
+      if (typeof src !== 'string') continue;
+      chipsRow.appendChild(h('span', { className: 'chat-source-chip', dataset: { source: src } }, sourceChipLabel(src)));
+    }
+    const more = h('button', { type: 'button', className: 'chat-source-chip chat-source-more', hidden: true }) as HTMLButtonElement;
+    more.addEventListener('click', () => {
+      chipsRow.classList.add('is-expanded');
+      for (const chip of chipsRow.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]')) chip.hidden = false;
+      more.remove();
+    });
+    chipsRow.appendChild(more);
     // Insert chips row before the body element inside the bubble
-    const body = bubble.querySelector('.chat-msg-body');
     if (body) bubble.insertBefore(chipsRow, body);
+    this.fitSourceChips(chipsRow);
+  }
+
+  /** One line of chips; the rest go behind a "+N" button that shows them (#12021). */
+  private fitSourceChips(row: HTMLElement): void {
+    const more = row.querySelector<HTMLButtonElement>('.chat-source-more');
+    if (!more || !row.isConnected) return;
+    const chips = [...row.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]')];
+    for (const chip of chips) chip.hidden = false;
+    more.hidden = true;
+    const style = getComputedStyle(row);
+    const gap = parseFloat(style.columnGap) || 0;
+    const fixed = [...row.querySelectorAll<HTMLElement>('.chat-source-chip--warn')]
+      .reduce((sum, chip) => sum + chip.getBoundingClientRect().width + gap, 0);
+    const available = row.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - fixed;
+    // No layout yet (a hidden panel): leave every chip showing.
+    if (available <= 0) return;
+    more.textContent = `+${chips.length}`;
+    more.hidden = false;
+    const moreWidth = more.getBoundingClientRect().width;
+    more.hidden = true;
+    const fit = chipsOnOneLine(chips.map((chip) => chip.getBoundingClientRect().width), available, gap, moreWidth);
+    if (fit >= chips.length) return;
+    for (const chip of chips.slice(fit)) chip.hidden = true;
+    const hidden = chips.length - fit;
+    more.textContent = `+${hidden}`;
+    more.setAttribute('aria-label', `Show ${hidden} more source${hidden === 1 ? '' : 's'}`);
+    more.title = chips.slice(fit).map((chip) => chip.textContent ?? '').join(', ');
+    more.hidden = false;
   }
 
   private insertActionNode(bubble: HTMLElement, node: HTMLElement): void {
@@ -1000,7 +1056,7 @@ export class ChatAnalystPanel extends Panel {
       accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
-        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));
+        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody), this.answerImageryCredits.get(streamingBody));
         return;
       }
 
@@ -1039,9 +1095,14 @@ export class ChatAnalystPanel extends Panel {
     }
   }
 
-  private pushHistory(query: string, response: string, citations?: AnalystCitation[]): void {
+  private pushHistory(query: string, response: string, citations?: AnalystCitation[], imageryCredits?: string[]): void {
     this.history.push({ role: 'user', content: query });
-    this.history.push({ role: 'assistant', content: response, ...(citations?.length ? { citations } : {}) });
+    this.history.push({
+      role: 'assistant',
+      content: response,
+      ...(citations?.length ? { citations } : {}),
+      ...(imageryCredits?.length ? { imageryCredits } : {}),
+    });
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY);
     this.updateToolbarActions();
   }
@@ -1185,6 +1246,7 @@ export class ChatAnalystPanel extends Panel {
         lines.push('\nSources:');
         for (const c of cited) lines.push(formatCitationSourceLine(c));
       }
+      if (msg.imageryCredits?.length) lines.push(`\nImagery: ${exportPlainText(msg.imageryCredits.join('; '))}`);
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1368,6 +1430,8 @@ export class ChatAnalystPanel extends Panel {
   }
 
   override destroy(): void {
+    this.chipResizeObserver?.disconnect();
+    this.chipResizeObserver = null;
     this.cancelPendingScrollToBottom();
     this.streamGuard.begin();
     this.streamAbort?.abort();

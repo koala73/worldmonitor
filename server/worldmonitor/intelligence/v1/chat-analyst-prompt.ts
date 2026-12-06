@@ -186,6 +186,8 @@ export interface AnalystMetaEvent {
   sources: string[];
   degraded: boolean;
   citations?: AnalystCitation[];
+  /** Credits the imagery section owes, shown by the panel under the answer (#12020). */
+  imageryCredits?: string[];
 }
 
 /**
@@ -195,10 +197,14 @@ export interface AnalystMetaEvent {
  */
 export function buildAnalystMetaEvent(ctx: AnalystContext, domainFocus?: string): AnalystMetaEvent {
   const citations = analystCitations(ctx, domainFocus);
+  const imageryCredits = ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus)
+    ? ctx.imageryCredits ?? []
+    : [];
   return {
     sources: ctx.activeSources,
     degraded: ctx.degraded,
     ...(citations.length > 0 ? { citations } : {}),
+    ...(imageryCredits.length > 0 ? { imageryCredits } : {}),
   };
 }
 
@@ -315,7 +321,7 @@ If the user requests a specific format (such as a short list or one-liners), mat
 ${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer, and omit ${headerLabel} headers unless the user asks for a new full brief.\n` : ''}\
 Never speculate beyond what the data supports. Acknowledge uncertainty explicitly.
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
-${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
+${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context, give a listed site\'s latest image date and next imaging pass only if the question asks about imagery or names that site, and then once, in one sentence. Do not write an imagery credit or name an imagery source; the panel shows the credit under the answer. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
 ${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\

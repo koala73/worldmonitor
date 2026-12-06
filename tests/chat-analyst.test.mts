@@ -1670,11 +1670,16 @@ function poisonedPayloads(): Record<string, unknown> {
   };
 }
 
+// Under the All focus the energy blocks load only for an energy question (#12021),
+// so these questions ask about energy to keep every energy builder under the guard.
+const ENERGY_QUESTION = 'taiwan chip export controls and energy security';
+const ENERGY_QUESTION_NO_COUNTRY = 'chip export controls and energy security';
+
 describe('#5857 — no feed field may forge a line in the assembled system prompt', { concurrency: 1 }, () => {
   it('every newline-delimited block renders exactly the rows its payload declares', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION);
 
       assertNoForgedBullet(ctx.worldBrief, 1, 'worldBrief');
       // Ukraine's row, plus the "no score" line for Taiwan, which the question names (#12009).
@@ -1695,7 +1700,7 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
     const harness = withStubbedRedis(poisonedPayloads());
     try {
       // A question that names no country, so geoContext UA is the focus (#12010).
-      const ctx = await assembleAnalystContext('UA', 'all', 'chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION_NO_COUNTRY);
       for (const field of SINGLE_LINE_CONTEXT_FIELDS) {
         const value = ctx[field];
         assert.ok(typeof value === 'string' && value.length > 0,
@@ -1716,12 +1721,12 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
     };
     const harness = withStubbedRedis(payloads);
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION);
       assert.ok(ctx.worldBrief.includes('Taiwan chip export controls tighten'),
         `the poisoned story title must render for this assertion to have teeth; got:\n${ctx.worldBrief}`);
       assert.ok(!ctx.worldBrief.includes('\x85'),
         `worldBrief must not retain the C1 NEXT LINE control; got:\n${ctx.worldBrief}`);
-      const turn = buildAnalystUserTurn(ctx, 'all', 'taiwan chip export controls');
+      const turn = buildAnalystUserTurn(ctx, 'all', ENERGY_QUESTION);
       assert.ok(turn.includes('Taiwan chip export controls tighten'),
         'the assembled user turn must include the poisoned story title');
       assert.ok(!turn.includes('\x85'),
@@ -1740,7 +1745,7 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
     payloads[`${GAS_STORAGE_KEY_PREFIX}UA${FORGED_SECTION}`] = { fillPct: 51.2 };
     const harness = withStubbedRedis(payloads);
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION);
       assert.ok(ctx.gasStorage && !/[\r\n]/.test(ctx.gasStorage),
         `the countries-list fallback must be line-safe too; got:\n${ctx.gasStorage}`);
     } finally {
@@ -1762,7 +1767,7 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
     const harness = withStubbedRedis(payloads);
     try {
       // A question that names no country, so geoContext UA is the focus (#12010).
-      const ctx = await assembleAnalystContext('UA', 'all', 'chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION_NO_COUNTRY);
       assert.ok(ctx.productSupply && ctx.productSupply.includes('diesel'),
         `the fallback must actually render for this assertion to have teeth; got: ${ctx.productSupply}`);
       assert.ok(!/[\r\n]/.test(ctx.productSupply),
@@ -1775,8 +1780,8 @@ describe('#5857 — no feed field may forge a line in the assembled system promp
   it('the rendered user turn carries no forged bullet or section header', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     try {
-      const ctx = await assembleAnalystContext('UA', 'all', 'taiwan chip export controls');
-      const turn = buildAnalystUserTurn(ctx, 'all', 'taiwan chip export controls');
+      const ctx = await assembleAnalystContext('UA', 'all', ENERGY_QUESTION);
+      const turn = buildAnalystUserTurn(ctx, 'all', ENERGY_QUESTION);
       const forged = turn.split('\n').filter((l) => /^(?:- |## )FORGED/.test(l));
       assert.deepEqual(forged, [],
         `feed text must never open its own bullet or section in the user turn; got:\n${forged.join('\n')}`);
@@ -2849,6 +2854,103 @@ describe('Issue #11949 — activeSources reflects domain-filtered prompt section
       } finally {
         harness.restore();
       }
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Issue #12021 — under All, the energy blocks load only for an energy question
+// ---------------------------------------------------------------------------
+
+describe('Issue #12021 — the All focus loads the global energy blocks only when the question is about energy', { concurrency: 1 }, () => {
+  // The focus country's own energy data (JODI, IEA stocks, power mix) follows the
+  // country, not the topic (#12010), so it is not in this list.
+  const ENERGY_LABELS = ['EnergyMix', 'CoalSpot', 'GasTTF', 'GasStorage', 'Electricity', 'EnergyIntel', 'SPR', 'Refinery'];
+  const ENERGY_HEADINGS = /## (Energy Exposure|Energy Spot Prices|Gas Storage|Electricity Prices|US Strategic Petroleum Reserve|Refinery Utilization|Energy Intelligence)/;
+  const energyLabels = (ctx: AnalystContext) => ctx.activeSources.filter((label) => ENERGY_LABELS.includes(label));
+
+  // Every energy feed seeded, spot quotes included, so a missing label means the gate dropped it.
+  function energyPayloads(): Record<string, unknown> {
+    return {
+      ...poisonedPayloads(),
+      'market:commodities-bootstrap:v1': { quotes: [
+        { symbol: 'BZ=F', name: 'Brent', price: 72.4, change: 1.1 },
+        { symbol: 'TTF=F', name: 'TTF Gas', price: 31.2, change: -0.4 },
+        { symbol: 'MTF=F', name: 'Newcastle Coal', price: 104.75, change: 0.8 },
+      ] },
+    };
+  }
+
+  async function contextFor(question: string, domain = 'all', geo = 'UA'): Promise<AnalystContext> {
+    const harness = withStubbedRedis(energyPayloads());
+    try {
+      return await assembleAnalystContext(geo, domain, question, question);
+    } finally {
+      harness.restore();
+    }
+  }
+
+  for (const question of [
+    "What's happening in Ukraine?",
+    'How do I set up an alert for anything about Ukraine?',
+    'Are there any major internet outages going on?',
+    'Highest risk countries and instability hotspots',
+    'Is there a power struggle in the Ukrainian parliament?',
+    'Police used tear gas on protesters in Kyiv',
+    "What's the gold price and what's driving it?",
+    'Is the chip supply chain at risk?',
+    'Political turmoil in Ukraine this week',
+  ]) {
+    it(`"${question}" loads no energy block`, async () => {
+      const ctx = await contextFor(question);
+      assert.deepEqual(energyLabels(ctx), [], JSON.stringify(ctx.activeSources));
+      assert.doesNotMatch(buildAnalystLiveContext(ctx, 'all'), ENERGY_HEADINGS);
+    });
+  }
+
+  it('a question about a country\'s energy security still loads every energy block', async () => {
+    const ctx = await contextFor("How exposed is Ukraine's energy security to winter strikes?");
+    assert.deepEqual(energyLabels(ctx), ENERGY_LABELS, JSON.stringify(ctx.activeSources));
+    for (const label of ['JODIOil', 'JODIGas', 'IEAStocks', 'ElecMix']) assert.ok(ctx.activeSources.includes(label), label);
+  });
+
+  it('a question about a country keeps that country\'s own energy data', async () => {
+    const ctx = await contextFor("What's happening in Ukraine?");
+    assert.ok(ctx.activeSources.includes('ElecMix'), JSON.stringify(ctx.activeSources));
+  });
+
+  for (const question of [
+    'What is Brent trading at and why did it move today?',
+    'Is European gas storage enough for the winter?',
+    'Any LNG cargo diversions this week?',
+    'Key market moves, macro signals, and commodity moves today',
+    "What's the status of shipping through the Strait of Hormuz?",
+    "Quel est le prix du pétrole aujourd'hui ?",
+    'ما هو سعر النفط اليوم؟',
+  ]) {
+    it(`"${question}" loads the global energy blocks`, async () => {
+      const ctx = await contextFor(question, 'all', '');
+      for (const label of ['EnergyMix', 'CoalSpot', 'GasTTF', 'GasStorage', 'EnergyIntel', 'SPR', 'Refinery']) {
+        assert.ok(ctx.activeSources.includes(label), `${label} missing from ${JSON.stringify(ctx.activeSources)}`);
+      }
+    });
+  }
+
+  it('a follow-up keeps the energy blocks the earlier turn asked for', async () => {
+    const harness = withStubbedRedis(energyPayloads());
+    try {
+      const ctx = await assembleAnalystContext('UA', 'all', 'What is moving oil today?\nAnd what about next week?', 'And what about next week?');
+      assert.ok(ctx.activeSources.includes('GasTTF'), JSON.stringify(ctx.activeSources));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  for (const domain of ['economic', 'geo']) {
+    it(`an explicit ${domain} focus keeps its energy blocks for any question`, async () => {
+      const ctx = await contextFor("What's happening in Ukraine?", domain);
+      assert.ok(ctx.activeSources.includes('GasStorage'), JSON.stringify(ctx.activeSources));
+      assert.ok(ctx.activeSources.includes('EnergyIntel'), JSON.stringify(ctx.activeSources));
     });
   }
 });
