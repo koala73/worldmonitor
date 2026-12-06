@@ -167,7 +167,7 @@ describe('3D globe weather markers', () => {
     const { GlobeMap } = await import('@/components/GlobeMap');
     container = document.createElement('div');
     document.body.append(container);
-    globe = Object.assign(Object.create(GlobeMap.prototype), { container, popup: new MapPopup(container), flushMarkers: vi.fn(), weatherMarkersByLead: new Map() });
+    globe = Object.assign(Object.create(GlobeMap.prototype), { container, popup: new MapPopup(container), flushMarkers: vi.fn(), weatherMarkersByContent: new Map() });
   });
   afterEach(() => {
     globe.popup.hide('replacement');
@@ -203,12 +203,14 @@ describe('3D globe weather markers', () => {
   it('keeps a point\'s marker across refreshes until the alerts at it change', () => {
     globe.setWeatherAlerts([...serbian, lone]);
     const [serbia, oslo] = globe.weatherMarkersInRange(null);
+    expect(globe.weatherMarkersInRange(null)[0]).toBe(serbia);
+    globe.setWeatherAlerts(structuredClone([...serbian, lone]));
     expect(globe.weatherMarkersInRange(null)).toEqual([serbia, oslo]);
     expect(globe.weatherMarkersInRange(null)[0]).toBe(serbia);
-    globe.setWeatherAlerts([...serbian.slice(0, 6), lone]);
-    const [fewer, sameOslo] = globe.weatherMarkersInRange(null);
+    globe.setWeatherAlerts([...serbian.slice(0, 6), { ...lone, headline: 'Snow and Ice Oslo orange' }]);
+    const [fewer, changedOslo] = globe.weatherMarkersInRange(null);
     expect(fewer).not.toBe(serbia);
-    expect(sameOslo).toBe(oslo);
+    expect(changedOslo).not.toBe(oslo);
   });
 
   it('lists only the alerts at a point that are inside the time range', () => {

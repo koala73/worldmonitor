@@ -612,10 +612,10 @@ export class GlobeMap {
   // Bumped by every reservoir reveal, marker click and drag start, so a delayed reveal from a
   // panel row cannot replace a popup the user opened after it.
   private reservoirRevealSeq = 0;
-  private weatherAlerts: Array<{ alert: WeatherAlert; _time: number | null }> = [];
-  // Keyed by each group's lead alert. The globe tracks markers by identity, so a routine
-  // refresh must hand back the same object or it rebuilds the element under a pending click.
-  private weatherMarkersByLead = new Map<WeatherAlert, WeatherMarker>();
+  private weatherAlerts: Array<{ alert: WeatherAlert; _time: number | null; _key: string }> = [];
+  // Keyed by the content of a point's alerts. The globe tracks markers by identity, so a refresh
+  // with unchanged alerts must hand back the same object or it rebuilds the element under a pending click.
+  private weatherMarkersByContent = new Map<string, WeatherMarker>();
   private naturalMarkers: NaturalMarker[] = [];
   private iranMarkers: IranMarker[] = [];
   private outageMarkers: OutageMarker[] = [];
@@ -2825,18 +2825,16 @@ export class GlobeMap {
 
   /** One marker per point, so alerts sharing a centroid are not stacked out of reach (#11871). */
   private weatherMarkersInRange(cutoff: number | null): WeatherMarker[] {
-    const alerts = this.weatherAlerts
-      .filter(a => cutoff == null || a._time == null || a._time >= cutoff)
-      .map(a => a.alert);
-    const previous = this.weatherMarkersByLead;
-    this.weatherMarkersByLead = new Map();
-    return groupWeatherAlertsByPoint(alerts).map(group => {
+    const inRange = this.weatherAlerts.filter(a => cutoff == null || a._time == null || a._time >= cutoff);
+    const keys = new Map(inRange.map(a => [a.alert, a._key]));
+    const previous = this.weatherMarkersByContent;
+    this.weatherMarkersByContent = new Map();
+    return groupWeatherAlertsByPoint(inRange.map(a => a.alert)).map(group => {
+      const key = group.map(a => keys.get(a)).join('\n');
       const lead = group[0]!;
-      const prior = previous.get(lead);
-      const marker = prior && prior.alerts.length === group.length && prior.alerts.every((a, i) => a === group[i])
-        ? prior
-        : { _kind: 'weather' as const, _lat: lead.centroid![1], _lng: lead.centroid![0], alerts: group }; // centroid is [lon, lat]
-      this.weatherMarkersByLead.set(lead, marker);
+      const marker = previous.get(key)
+        ?? { _kind: 'weather' as const, _lat: lead.centroid![1], _lng: lead.centroid![0], alerts: group }; // centroid is [lon, lat]
+      this.weatherMarkersByContent.set(key, marker);
       return marker;
     });
   }
@@ -3405,7 +3403,7 @@ export class GlobeMap {
   }
 
   public setWeatherAlerts(alerts: WeatherAlert[]): void {
-    this.weatherAlerts = (alerts ?? []).map(a => ({ alert: a, _time: parseTimestamp(a.onset) }));
+    this.weatherAlerts = (alerts ?? []).map(a => ({ alert: a, _time: parseTimestamp(a.onset), _key: JSON.stringify(a) }));
     this.flushMarkers();
   }
 
