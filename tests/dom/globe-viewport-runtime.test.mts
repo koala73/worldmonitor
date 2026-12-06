@@ -97,6 +97,19 @@ describe('Globe viewport runtime', () => {
     expect(controls.minDistance).toBe(101);
   });
 
+  it('keeps a move under way when the cap lands from drawing below the cap', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    const { map, pov } = camera();
+    map.setCenter(35.5, 139.8, 7, 0);
+    map.setCenter(35.6, 139.9, 7, 1000);
+    vi.advanceTimersByTime(100);
+    map.setZoomCap(7);
+    vi.advanceTimersByTime(16);
+    frames.shift()?.(performance.now());
+    expect(pov().altitude, 'the next animation step stays at the cap').toBe(0.5);
+  });
+
   it('interrupts a superseded move without restoring rotation during its replacement', async () => {
     const { map, controls } = camera();
     map.setCenter(10, 20, 4);

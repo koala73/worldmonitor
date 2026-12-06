@@ -3712,7 +3712,7 @@ export class GlobeMap {
     durationMs = SET_CENTER_ROTATION_MS,
   ): void {
     if (!this.globe) return;
-    target = { ...target, altitude: Math.max(target.altitude, this.zoomCap == null ? 0 : mapZoomToGlobeAltitude(this.zoomCap)) };
+    target = { ...target, altitude: Math.max(target.altitude, this.capAltitude()) };
     this.wakeGlobe();
     const controls = this.controls;
     if (controls) {
@@ -3741,7 +3741,7 @@ export class GlobeMap {
         this.globe.pointOfView(progress === 1 ? target : {
           lat: start.lat + (target.lat - start.lat) * eased,
           lng: start.lng + (target.lng - start.lng) * eased,
-          altitude: start.altitude + (target.altitude - start.altitude) * eased,
+          altitude: Math.max(this.capAltitude(), start.altitude + (target.altitude - start.altitude) * eased),
         }, 0);
         if (progress === 1) {
           this.trySettleViewportMovement(false, generation);
@@ -3775,6 +3775,10 @@ export class GlobeMap {
   public centerForOffset(lat: number, lon: number, zoom: number, offset: ScreenOffset): { lat: number; lon: number } {
     const camera = this.globe?.camera() as { fov?: number } | undefined;
     return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(Math.min(zoom, this.zoomCap ?? Infinity)), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+  }
+
+  private capAltitude(): number {
+    return this.zoomCap == null ? 0 : mapZoomToGlobeAltitude(this.zoomCap);
   }
 
   /**
