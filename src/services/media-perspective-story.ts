@@ -178,9 +178,9 @@ function divergentHeadlines(main: Map<string, NewsItem> | undefined): DivergentH
 function wireCreditStart(title: string): number {
   const separators = [...title.matchAll(/\s[-–—|]\s+/g)];
   const separator = separators[separators.length - 1];
-  return separator !== undefined && WIRES.has(publisherFamilyFor(title.slice(separator.index + separator[0].length)))
-    ? separator.index
-    : -1;
+  if (separator === undefined) return -1;
+  const credit = title.slice(separator.index + separator[0].length).trim();
+  return credit === 'AP' || WIRES.has(publisherFamilyFor(credit)) ? separator.index : -1;
 }
 
 /** Every maximal run of words both headlines share that `accept` allows. */
@@ -216,7 +216,7 @@ function containsRun(words: string[], run: string[]): boolean {
 function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
   if (!items) return [];
   const headlines: Array<{ family: string; outlet: string; words: string[]; lower: string[]; wire: boolean }> = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, (typeof headlines)[number]>();
   for (const item of items) {
     const family = familyOf(item);
     const title = withoutCredit(item);
@@ -224,10 +224,17 @@ function sharedWording(items: NewsItem[] | undefined): SharedWording[] {
     const words = headlineWords(creditStart === -1 ? title : title.slice(0, creditStart));
     const lower = words.map((word) => word.toLowerCase());
     const key = `${family}\u0000${lower.join(' ')}`;
-    if (lower.length < MIN_SHARED_WORDS || seen.has(key)) continue;
+    const wire = WIRES.has(family) || creditStart !== -1 || wireCreditStart(item.title) !== -1;
+    const known = seen.get(key);
+    if (known) {
+      known.wire ||= wire;
+      continue;
+    }
+    if (lower.length < MIN_SHARED_WORDS) continue;
     if (headlines.length === MAX_SHARED_HEADLINES) break;
-    seen.add(key);
-    headlines.push({ family, outlet: outletNameOf(item), words, lower, wire: WIRES.has(family) || wireCreditStart(item.title) !== -1 });
+    const headline = { family, outlet: outletNameOf(item), words, lower, wire };
+    seen.set(key, headline);
+    headlines.push(headline);
   }
 
   const runs = new Map<string, { phrase: string; lower: string[] }>();

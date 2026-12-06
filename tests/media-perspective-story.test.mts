@@ -257,6 +257,41 @@ describe('media perspective story view', () => {
       ]).map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
     });
 
+    it('treats an "AP" credit as a wire credit', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes Bangladesh ports - AP'),
+        item('CNN World', 'Flooding closes Bangladesh ports - AP'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]), [], 'four headline words plus an AP credit');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast - AP'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]).map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
+    it('keeps the wire credit of a repeated headline whichever copy comes first', () => {
+      const phrase = 'Flooding closes ports along the Bangladesh coast';
+      for (const [first, second] of [[phrase, `${phrase} - Reuters`], [`${phrase} - Reuters`, phrase]]) {
+        const wording = wordingOf([
+          item('BBC World', first!),
+          item('BBC World', second!),
+          item('CNN World', phrase),
+          item('Al Jazeera', 'Cyclone nears Bangladesh'),
+        ]);
+        assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['BBC World', 'CNN World']]], first);
+      }
+    });
+
+    it('keeps a wire credit that sits before the outlet suffix', () => {
+      const wording = wordingOf([
+        item('The Hindu', 'Flooding closes ports along the Bangladesh coast - Reuters - The Hindu'),
+        item('Dawn', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
     it('shows the phrase the most newsrooms share even when no pair has it as their longest run', () => {
       const p = 'Rescue crews search damaged buildings';
       const x = 'officials order evacuation of all coastal towns';
