@@ -106,12 +106,15 @@ function findNearestCable(lat: number, lon: number): UnderseaCable | null {
   let minDist = Infinity;
 
   for (const cable of cablesData) {
-    for (const point of cable.points) {
-      const [cableLon, cableLat] = point;
-      const dist = Math.sqrt((lat - cableLat) ** 2 + (lon - cableLon) ** 2);
-      if (dist < minDist && dist < 5) { // Within 5 degrees
-        minDist = dist;
-        nearest = cable;
+    const segments = cable.segments && cable.segments.length > 0 ? cable.segments : [cable.points];
+    for (const segment of segments) {
+      for (const point of segment) {
+        const [cableLon, cableLat] = point;
+        const dist = Math.sqrt((lat - cableLat) ** 2 + (lon - cableLon) ** 2);
+        if (dist < minDist && dist < 5) { // Within 5 degrees
+          minDist = dist;
+          nearest = cable;
+        }
       }
     }
   }

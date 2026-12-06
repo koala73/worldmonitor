@@ -134,7 +134,7 @@ import {
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
-import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
+import { UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
 import { resolveTradeRouteSegments, TRADE_ROUTES as TRADE_ROUTES_LIST, type TradeRouteSegment, type TradeRouteStatus } from '@/config/trade-routes';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
@@ -2789,9 +2789,12 @@ export class DeckGLMap {
     if (cached && highlightSignature === this.lastCableHighlightSignature && healthSignature === this.lastCableHealthSignature) return cached;
 
     const health = this.healthByCableId;
+    const cableSegments = UNDERSEA_CABLES.flatMap((cable) =>
+      getCableSegments(cable).map((points) => ({ ...cable, points })),
+    );
     const layer = new PathLayer({
       id: cacheKey,
-      data: UNDERSEA_CABLES,
+      data: cableSegments,
       getPath: (d) => d.points,
       getColor: (d) => {
         if (highlightedCables.has(d.id)) return COLORS.cableHighlight;

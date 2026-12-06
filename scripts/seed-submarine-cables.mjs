@@ -138,19 +138,83 @@ const COUNTRY_CODES = {
 function r1(n) { return Math.round(n * 10) / 10; }
 function r2(n) { return Math.round(n * 100) / 100; }
 
-function simplifyRoute(coords) {
-  if (!coords || coords.length === 0) return [];
-  if (coords.length <= 6) return coords.map(c => [r1(c[0]), r1(c[1])]);
-  const result = [];
-  const step = Math.max(1, Math.floor(coords.length / 5));
-  for (let i = 0; i < coords.length; i += step) {
-    result.push([r1(coords[i][0]), r1(coords[i][1])]);
+const GEO_ID_ALIASES = new Map([
+  ['sat-3', 'sat-3wasc'],
+  ['tata-tgn-western-europe-west', 'tata-tgn-western-europe'],
+]);
+
+function sqSegmentDist(p, a, b) {
+  let x = a[0];
+  let y = a[1];
+  let dx = b[0] - x;
+  let dy = b[1] - y;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b[0];
+      y = b[1];
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
   }
-  const last = coords[coords.length - 1];
-  const lastR = [r1(last[0]), r1(last[1])];
-  const prev = result[result.length - 1];
-  if (prev[0] !== lastR[0] || prev[1] !== lastR[1]) result.push(lastR);
+  dx = p[0] - x;
+  dy = p[1] - y;
+  return dx * dx + dy * dy;
+}
+
+function simplifyPolyline(coords, tolerance = 0.1) {
+  if (!coords || coords.length === 0) return [];
+  if (coords.length <= 2) return coords.map(c => [r2(c[0]), r2(c[1])]);
+  const sqTol = tolerance * tolerance;
+  const keep = new Uint8Array(coords.length);
+  keep[0] = 1;
+  keep[coords.length - 1] = 1;
+  const stack = [[0, coords.length - 1]];
+  while (stack.length > 0) {
+    const [first, last] = stack.pop();
+    let maxDist = 0;
+    let index = -1;
+    for (let i = first + 1; i < last; i++) {
+      const dist = sqSegmentDist(coords[i], coords[first], coords[last]);
+      if (dist > maxDist) {
+        maxDist = dist;
+        index = i;
+      }
+    }
+    if (maxDist > sqTol && index !== -1) {
+      keep[index] = 1;
+      stack.push([first, index], [index, last]);
+    }
+  }
+  const result = [];
+  for (let i = 0; i < coords.length; i++) {
+    if (!keep[i]) continue;
+    const pt = [r2(coords[i][0]), r2(coords[i][1])];
+    const prev = result[result.length - 1];
+    if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) result.push(pt);
+  }
   return result;
+}
+
+export function simplifyRouteSegments(segments, tolerance = 0.1) {
+  if (!Array.isArray(segments) || segments.length === 0) return [];
+  const simplified = [];
+  for (const segment of segments) {
+    if (!Array.isArray(segment) || segment.length < 2) continue;
+    const pts = simplifyPolyline(segment, tolerance);
+    if (pts.length >= 2) simplified.push(pts);
+  }
+  return simplified;
+}
+
+function pickPrimarySegment(segments) {
+  if (segments.length === 0) return [];
+  let best = segments[0];
+  for (let i = 1; i < segments.length; i++) {
+    if (segments[i].length > best.length) best = segments[i];
+  }
+  return best;
 }
 
 function slugToId(slug) { return slug.replace(/-/g, '_'); }
@@ -204,13 +268,18 @@ export async function fetchSubmarineCables() {
   for (const feat of cableGeo.features) {
     const id = feat.properties?.id;
     if (id) {
-      const stripped = id.replace(/-\d+$/, '');
-      const baseId = allIdSet.has(stripped) ? stripped : id;
+      const aliased = GEO_ID_ALIASES.get(id) ?? id;
+      const stripped = aliased.replace(/-\d+$/, '');
+      const baseId = allIdSet.has(aliased) ? aliased : (allIdSet.has(stripped) ? stripped : aliased);
       if (!routeMap.has(baseId)) routeMap.set(baseId, []);
       if (feat.geometry?.type === 'MultiLineString') {
         for (const segment of feat.geometry.coordinates) {
-          routeMap.get(baseId).push(...segment);
+          if (Array.isArray(segment) && segment.length >= 2) {
+            routeMap.get(baseId).push(segment);
+          }
         }
+      } else if (feat.geometry?.type === 'LineString' && feat.geometry.coordinates.length >= 2) {
+        routeMap.get(baseId).push(feat.geometry.coordinates);
       }
     }
   }
@@ -260,7 +329,8 @@ export async function fetchSubmarineCables() {
       if (!result) continue;
       const { id, data } = result;
 
-      let points = simplifyRoute(routeMap.get(id) || []);
+      const segments = simplifyRouteSegments(routeMap.get(id) || []);
+      let points = pickPrimarySegment(segments);
       const landingPoints = [];
 
       if (data.landing_points) {
@@ -292,6 +362,7 @@ export async function fetchSubmarineCables() {
         id: slugToId(id),
         name: data.name,
         points,
+        ...(segments.length > 1 ? { segments } : {}),
         major: true,
         rfsYear: data.rfs_year ?? null,
         owners: Array.isArray(data.owners) ? data.owners : (typeof data.owners === 'string' ? data.owners.split(',').map(s => s.trim()).filter(Boolean) : []),

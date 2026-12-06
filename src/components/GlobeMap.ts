@@ -20,7 +20,7 @@ import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
-import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES } from '@/config/geo-map';
+import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
 import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
@@ -3224,13 +3224,15 @@ export class GlobeMap {
       case 'pipelines':
         if (!this.globePaths.length) {
           this.globePaths = [
-            ...(UNDERSEA_CABLES as UnderseaCable[]).map(c => ({
-              id: c.id,
-              name: c.name,
-              points: c.points,
-              pathType: 'cable' as const,
-              status: 'ok',
-            })),
+            ...(UNDERSEA_CABLES as UnderseaCable[]).flatMap(c =>
+              getCableSegments(c).map(points => ({
+                id: c.id,
+                name: c.name,
+                points,
+                pathType: 'cable' as const,
+                status: 'ok',
+              }))
+            ),
             ...(PIPELINES as Pipeline[]).map(p => ({
               id: p.id,
               name: p.name,

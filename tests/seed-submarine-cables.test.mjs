@@ -8,6 +8,7 @@ import {
   CABLE_REGIONS,
   declareRecords,
   fetchSubmarineCables,
+  simplifyRouteSegments,
   validate,
 } from '../scripts/seed-submarine-cables.mjs';
 
@@ -181,5 +182,63 @@ describe('Submarine-Cables declares a bundle slot it can actually be given (#679
     // would be ~6x optimistic and the slot too small, so pin what it iterates.
     const ids = CABLE_REGIONS.flatMap((region) => region.ids);
     assert.ok(ids.length > 80 && ids.length < 200, `curated list is ${ids.length} ids`);
+  });
+});
+
+describe('submarine cable MultiLineString route geometry (#11901)', () => {
+  it('preserves separate MultiLineString segments instead of joining branches across land', () => {
+    const branchA = [
+      [-17.4, 14.7], [-18.2, 18.0], [-17.5, 22.0], [-15.6, 28.0], [-9.3, 38.7],
+    ];
+    const branchB = [
+      [32.3, 31.3], [35.7, 27.4], [39.2, 21.5], [43.2, 11.6], [54.2, 17.1],
+    ];
+    const simplified = simplifyRouteSegments([branchA, branchB]);
+    assert.equal(simplified.length, 2, 'must keep disconnected branches as separate segments');
+    assert.deepEqual(simplified[0][0], [-17.4, 14.7]);
+    assert.deepEqual(simplified[0][simplified[0].length - 1], [-9.3, 38.7]);
+    assert.deepEqual(simplified[1][0], [32.3, 31.3]);
+    assert.deepEqual(simplified[1][simplified[1].length - 1], [54.2, 17.1]);
+  });
+
+  it('keeps curved routes finer than 6 points when curvature exceeds tolerance', () => {
+    // Semi-circular coastal arc around a peninsula: 30 points spanning 180 deg.
+    const arc = Array.from({ length: 31 }, (_, i) => {
+      const rad = (Math.PI * i) / 30;
+      return [Math.cos(rad) * 10, Math.sin(rad) * 10];
+    });
+    const [simplified] = simplifyRouteSegments([arc]);
+    assert.ok(simplified.length > 10, `expected >10 vertices along curved arc, got ${simplified.length}`);
+  });
+
+  it('static UNDERSEA_CABLES keeps multi-branch cables as separate marine segments that do not cross the Sahara', async () => {
+    const { UNDERSEA_CABLES, getCableSegments } = await import('../src/config/geo-map.ts');
+    for (const id of ['2africa', 'west_africa_cable_system_wacs', 'sat_3wasc']) {
+      const cable = UNDERSEA_CABLES.find((c) => c.id === id);
+      assert.ok(cable, `missing ${id}`);
+      const segments = getCableSegments(cable);
+      assert.ok(segments.length > 1, `${id} should have multiple marine segments, got ${segments.length}`);
+    }
+
+    // Check segment midpoints and vertices do not cut across the interior Sahara
+    // (lon -8..25, lat 16..27 is strictly inland desert).
+    const inlandSaharaHits = [];
+    for (const cable of UNDERSEA_CABLES) {
+      for (const seg of getCableSegments(cable)) {
+        for (let i = 0; i < seg.length - 1; i++) {
+          const [x1, y1] = seg[i];
+          const [x2, y2] = seg[i + 1];
+          for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+            const lon = x1 + (x2 - x1) * t;
+            const lat = y1 + (y2 - y1) * t;
+            if (lon >= -8 && lon <= 25 && lat >= 16 && lat <= 27) {
+              inlandSaharaHits.push(`${cable.id} (${lon.toFixed(1)}, ${lat.toFixed(1)})`);
+              break;
+            }
+          }
+        }
+      }
+    }
+    assert.deepEqual(inlandSaharaHits, [], `cable segments crossed the Sahara: ${inlandSaharaHits.slice(0, 5).join(', ')}`);
   });
 });
