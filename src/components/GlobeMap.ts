@@ -2386,7 +2386,7 @@ export class GlobeMap {
     if (!this.globe) return;
     const pov = this.globe.pointOfView();
     if (!pov) return;
-    const alt = Math.max(this.zoomCap == null ? 0.05 : mapZoomToGlobeAltitude(this.zoomCap), (pov.altitude ?? 1.8) * 0.6);
+    const alt = Math.max(0.05, (pov.altitude ?? 1.8) * 0.6);
     this.moveViewport({ lat: pov.lat, lng: pov.lng, altitude: alt }, 500);
   }
 
@@ -3712,6 +3712,7 @@ export class GlobeMap {
     durationMs = SET_CENTER_ROTATION_MS,
   ): void {
     if (!this.globe) return;
+    if (this.zoomCap != null) target = { ...target, altitude: Math.max(target.altitude, mapZoomToGlobeAltitude(this.zoomCap)) };
     this.wakeGlobe();
     const controls = this.controls;
     if (controls) {
@@ -3766,14 +3767,14 @@ export class GlobeMap {
   public setCenter(lat: number, lon: number, zoom?: number, durationMs = SET_CENTER_ROTATION_MS): void {
     if (!this.globe) return;
     this.wakeGlobe();
-    const altitude = zoom === undefined ? 1.2 : mapZoomToGlobeAltitude(this.cappedZoom(zoom));
+    const altitude = zoom === undefined ? 1.2 : mapZoomToGlobeAltitude(zoom);
     this.moveViewport({ lat, lng: lon, altitude }, durationMs);
   }
 
   /** The point of view that draws (lat, lon) `offset` pixels from the canvas centre at `zoom`. */
   public centerForOffset(lat: number, lon: number, zoom: number, offset: ScreenOffset): { lat: number; lon: number } {
     const camera = this.globe?.camera() as { fov?: number } | undefined;
-    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(this.cappedZoom(zoom)), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(Math.min(zoom, this.zoomCap ?? Infinity)), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
   }
 
   /**
@@ -3787,10 +3788,6 @@ export class GlobeMap {
     this.controls.minDistance = 100 * (1 + minAltitude);
     const pov = this.globe.pointOfView();
     if (pov && pov.altitude < minAltitude) this.globe.pointOfView({ ...pov, altitude: minAltitude }, 0);
-  }
-
-  private cappedZoom(zoom: number): number {
-    return Math.min(zoom, this.zoomCap ?? Infinity);
   }
 
   /** The canvas at the size the globe last drew; its CSS stretches it to a resized container before the renderer catches up. */

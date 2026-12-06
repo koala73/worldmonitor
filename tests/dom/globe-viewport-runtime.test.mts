@@ -15,7 +15,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 function camera() {
   let pov = { lat: 0, lng: 0, altitude: 1.8 };
   const map = Object.create(GlobeMap.prototype);
-  const controls = { autoRotate: true, enableDamping: true, update: vi.fn() };
+  const controls = { autoRotate: true, enableDamping: true, minDistance: 101, update: vi.fn() };
   Object.assign(map, {
     globe: { pointOfView: (next?: typeof pov) => { if (next) pov = { ...next }; return { ...pov }; } },
     controls, destroyed: false, renderPaused: false,
@@ -85,6 +85,8 @@ describe('Globe viewport runtime', () => {
     map.setCenter(35.5, 139.8, 7, 0);
     expect(pov().altitude, 'the lookup frames at zoom 4, not zoom 7').toBe(0.5);
     expect(controls.minDistance, 'wheel zoom stops at the same distance').toBe(150);
+    map.fitFocusBounds({ south: 35, north: 36, west: 139, east: 140, lonSpan: 1, latSpan: 1, center: { lat: 35.5, lon: 139.5 } }, 0.35);
+    expect(map.viewportTarget.altitude, 'a pass framed closer than the cap settles at the cap').toBe(0.5);
     map.setZoomCap(null);
     map.setCenter(35.5, 139.8, 7, 0);
     expect(pov().altitude).toBe(0.08);
