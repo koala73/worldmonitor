@@ -166,6 +166,11 @@ describe('US Treasury override', () => {
     assert.deepEqual(await fetchTreasury(), { date: '2026-10-15', debtUsd: 40388317675071.91 });
   });
 
+  it('keeps a rejected IMF reply from borrowing the Treasury re-anchor freshness', () => {
+    const seeder = readFileSync(new URL('../scripts/seed-national-debt.mjs', import.meta.url), 'utf8');
+    assert.match(seeder, /runSeed\('economic', 'national-debt',[\s\S]+emptyDataIsFailure: true/);
+  });
+
   it('fails the run instead of publishing the IMF US figure when Treasury is down', async (t) => {
     t.mock.method(globalThis, 'fetch', async (url) => (String(url).includes('fiscaldata.treasury.gov')
       ? new Response('unavailable', { status: 503 })

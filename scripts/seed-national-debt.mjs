@@ -226,6 +226,10 @@ if (process.argv[1]?.endsWith('seed-national-debt.mjs')) {
     // runSeed only validates the field is present; health.js is the actual
     // alarm source, but keeping these in sync prevents future drift.
     maxStaleMin: 86400,
+    // A short IMF reply must leave seed-meta stale so the next tick retries.
+    // The non-strict skip would copy the shared envelope's fetchedAt, which the
+    // daily Treasury re-anchor keeps fresh, and postpone the retry for weeks.
+    emptyDataIsFailure: true,
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error('FATAL:', (err.message || err) + _cause);
