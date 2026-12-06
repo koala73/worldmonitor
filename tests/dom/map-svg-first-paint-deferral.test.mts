@@ -266,3 +266,33 @@ describe('SVG map layout batching (#5017)', () => {
     expect(label.style.opacity).toBe('1');
   });
 });
+
+describe('SVG map missing-countries warning', () => {
+  const missingCountryWarnings = (warn: { mock: { calls: unknown[][] } }): unknown[][] =>
+    warn.mock.calls.filter(([message]: unknown[]) => String(message).includes('Base layer missing countries'));
+
+  it('stays quiet when the map renders again before the world topology arrives', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const map = createMap();
+
+    map.render();
+    map.render();
+
+    expect(missingCountryWarnings(warn)).toEqual([]);
+    expect(map.renderCountries).toHaveBeenCalledTimes(2);
+  });
+
+  it('warns when the topology is loaded but the base layer has lost its countries', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const map = createMap();
+    Object.assign(map, { countryFeatures: [{ type: 'Feature' }] });
+
+    // renderCountries is stubbed, so no `.country` paths land in the base layer.
+    map.render();
+    map.render();
+
+    expect(missingCountryWarnings(warn)).toEqual([
+      ['[Map] Base layer missing countries, forcing re-render. countryFeatures:', 1],
+    ]);
+  });
+});

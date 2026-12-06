@@ -7,19 +7,19 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 159634
+    "raw": 160680
   },
   "chunks": {
     "agent-ref": {
       "raw": 1729,
       "files": 1
     },
-    "dashboard-tab-sync": {
-      "raw": 260,
+    "bootstrap-prefetch": {
+      "raw": 9428,
       "files": 1
     },
-    "debugbear-rum": {
-      "raw": 8382,
+    "dashboard-tab-sync": {
+      "raw": 260,
       "files": 1
     },
     "dom-fallbacks": {

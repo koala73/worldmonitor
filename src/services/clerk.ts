@@ -1279,7 +1279,10 @@ export async function getClerkToken(): Promise<string | null> {
     if (myGen !== _tokenGen) return null;
     const session = clerkInstance?.session;
     if (!session) {
-      console.warn(`[clerk] getClerkToken: no session (clerkInstance=${!!clerkInstance}, user=${!!clerkInstance?.user})`);
+      // A signed-out visitor has no session by design. Only a user without one is unexpected.
+      if (clerkInstance?.user) {
+        console.warn('[clerk] getClerkToken: no session (clerkInstance=true, user=true)');
+      }
       return null;
     }
     try {

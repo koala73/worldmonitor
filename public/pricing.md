@@ -65,7 +65,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - License: Personal use
 - Limits: 10 custom dashboards, 500 dashboard-AI requests/day, MCP + SDK 50 calls/day
 - Digest cadence: Daily, twice-daily or weekly
-- Delivery channels: Slack, Discord, Telegram, email and webhook
+- Delivery channels: Slack, Discord, Telegram, Microsoft Teams, email and webhook
 - Pros: Lowest paid tier with WM Analyst, Scenario Engine, Route Explorer, Resilience map layer, scheduled digests, alert rules, 50 MCP calls/day, and 2 desktop keys
 - Cons: Personal license only (excludes employer, business, and client use); no CSV/JSON/PDF report export, Travel Risk Assessment drafts, or REST API key
 - Skip if: You use outputs for client or employer work (choose Pro Business) or need REST API endpoints (choose API Starter)

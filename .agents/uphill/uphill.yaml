@@ -184,9 +184,35 @@ synthetic:
     poor: 2200kB
     varies: true
     description: Load only the scripts the first view needs during page load.
+  # The dashboard north star (src/bootstrap/first-data-mark.ts): when the first real data,
+  # the World Brief or a first-screen panel's fetched content, is on screen. LCP misses it
+  # because skeleton copy often wins LCP before any data arrives. Targets match LCP's
+  # control points. Mobile lab LCP read 14.7 s and the fast bootstrap tier ended at 5.4 s
+  # on 2026-12-05, so `poor` sits between them until the first readings land.
+  first-data:
+    poor: 8s
+    description: Put real data on screen within 2.5 s on a throttled phone. Shrink and split what the first screen waits for.
   # One check per page: its latest test is under 48 h old and has every metric above. A
   # missing value writes no line, so this check is where a stopped schedule or an
   # incomplete test shows.
   coverage:
     varies: true
     description: Keep each monitored page's daily DebugBear test running and complete.
+
+# The dashboard north star from real visitors: DebugBear RUM `metric4` (src/bootstrap/first-data-mark.ts),
+# p75 over 7 days on the 10% of /dashboard views the collector samples. CrUX has no custom
+# timings, so this is the only field source for it.
+rum:
+  run: node .agents/uphill/metrics/rum.mjs
+  timeout: 2m
+  description: p75 time until real data is on /dashboard for sampled visitors over 7 days, by device.
+  # Same targets as field LCP: 1 s is a cached shell plus one bootstrap round trip, and
+  # `poor` is web.dev's LCP "good" boundary.
+  first-data:
+    poor: 2500ms
+    description: Put real data on screen within 1 s at p75. Shrink and split what the first screen waits for.
+  # One check per device: at least 50 samples in the window. A thin sample writes no
+  # timing line, so this check is where an unmeasured device shows.
+  coverage:
+    varies: true
+    description: Keep enough sampled /dashboard views reporting first data to score the p75.

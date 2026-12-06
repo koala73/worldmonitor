@@ -15,6 +15,7 @@ import {
   initDebugBearRum,
   isDebugBearRumScriptFrame,
   reportBootstrapTransferRum,
+  reportFirstDataRum,
   resetDebugBearRumForTesting,
   shouldEnableDebugBearRum,
 } from '../src/bootstrap/debugbear-rum.ts';
@@ -266,6 +267,22 @@ describe('DebugBear RUM loader', () => {
       ]);
       assert.equal(JSON.stringify(h.win.dbbRum).includes('request'), false);
       assert.equal(JSON.stringify(h.win.dbbRum).includes('user'), false);
+    } finally {
+      h.restore();
+    }
+  });
+
+  it('queues the first-data north star in metric4 with its source in tag5', () => {
+    const h = installDebugBearHarness('www.worldmonitor.app');
+    try {
+      reportFirstDataRum(1200, 'shell-brief');
+      assert.equal(h.win.dbbRum, undefined, 'an unsampled page queues nothing');
+      initDebugBearRum();
+      reportFirstDataRum(1840, 'insights');
+      assert.deepEqual(h.win.dbbRum?.slice(2), [
+        ['metric4', 1840],
+        ['tag5', 'insights'],
+      ]);
     } finally {
       h.restore();
     }

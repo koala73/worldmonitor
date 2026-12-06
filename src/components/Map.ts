@@ -1663,9 +1663,10 @@ export class MapComponent {
     const countryCount = this.baseLayerGroup.node()!.querySelectorAll('.country').length;
     const shouldRenderBase = !this.baseRendered || countryCount === 0 || width !== this.baseWidth || height !== this.baseHeight;
 
-    // Debug: log when base layer needs re-render
-    if (shouldRenderBase && countryCount === 0 && this.baseRendered) {
-      console.warn('[Map] Base layer missing countries, forcing re-render. countryFeatures:', this.countryFeatures?.length ?? 'null');
+    // Warn only when loaded country shapes went missing. Before the topology
+    // arrives, an empty base layer is expected and the load re-renders it.
+    if (shouldRenderBase && countryCount === 0 && this.baseRendered && this.countryFeatures?.length) {
+      console.warn('[Map] Base layer missing countries, forcing re-render. countryFeatures:', this.countryFeatures.length);
     }
 
     if (shouldRenderBase) {
