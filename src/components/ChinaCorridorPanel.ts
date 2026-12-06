@@ -40,32 +40,32 @@ const AVAILABILITY_TONES: Record<CorridorAvailability, string> = {
 };
 const statusBadge = (availability: CorridorAvailability): string =>
   `<span class="wm-badge wm-badge--${AVAILABILITY_TONES[availability]} china-corridor-status china-corridor-status--${availability}">${escapeHtml(AVAILABILITY_LABELS[availability])}</span>`;
-type MetricField = { key: string; label: string; format: (value: number) => string };
+type MetricField = { key: string; fallbackKey?: string; label: string; format: (value: number) => string };
 
 const formatCount = (value: number): string => Math.round(value).toLocaleString();
 const formatSignedPercent = (value: number): string =>
   `${value > 0 ? '+' : ''}${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
-const formatDwt = (value: number): string =>
+const formatTonnes = (value: number): string =>
   value >= 1_000_000
-    ? `${(value / 1_000_000).toFixed(1)}M DWT`
+    ? `${(value / 1_000_000).toFixed(1)}M t`
     : value >= 1_000
-      ? `${(value / 1_000).toFixed(0)}K DWT`
-      : `${Math.round(value)} DWT`;
+      ? `${(value / 1_000).toFixed(0)}K t`
+      : `${Math.round(value)} t`;
 
 const SIGNAL_METRIC_FIELDS: Partial<Record<ChinaCorridorSignalFamily, readonly MetricField[]>> = {
   port: [
     { key: 'tankerCalls30d', label: 'Tanker calls (30d)', format: formatCount },
     { key: 'trendDelta', label: 'Change vs prior 30d', format: formatSignedPercent },
-    { key: 'importTankerDwt30d', label: 'Import tankers (30d)', format: formatDwt },
-    { key: 'exportTankerDwt30d', label: 'Export tankers (30d)', format: formatDwt },
+    { key: 'importTankerTonnes30d', fallbackKey: 'importTankerDwt30d', label: 'Import tanker cargo (30d)', format: formatTonnes },
+    { key: 'exportTankerTonnes30d', fallbackKey: 'exportTankerDwt30d', label: 'Export tanker cargo (30d)', format: formatTonnes },
   ],
 };
 
 function metricsHtml(signal: CorridorSourceSignal): string {
-  const items = (SIGNAL_METRIC_FIELDS[signal.family] ?? []).flatMap(({ key, label, format }) => {
-    const value = signal.metrics[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) return [];
-    return [`<span><span class="china-corridor-source__metric-label">${escapeHtml(label)}</span> ${escapeHtml(format(value))}</span>`];
+  const items = (SIGNAL_METRIC_FIELDS[signal.family] ?? []).flatMap(({ key, fallbackKey, label, format }) => {
+    const raw = signal.metrics[key] ?? (fallbackKey ? signal.metrics[fallbackKey] : undefined);
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return [];
+    return [`<span><span class="china-corridor-source__metric-label">${escapeHtml(label)}</span> ${escapeHtml(format(raw))}</span>`];
   });
   return items.length > 0 ? `<div class="china-corridor-source__metrics">${items.join(' ')}</div>` : '';
 }
