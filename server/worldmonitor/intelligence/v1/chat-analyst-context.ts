@@ -58,7 +58,7 @@ import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contr
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
 import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
 import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
-import { formatCitationDate, neutralizeCitationMarkers, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { formatCitationDate, neutralizeCitationMarkers, stripFormatControls, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -1203,8 +1203,10 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   for (const { item } of selected) {
     // Inline `[n]` in feed text becomes `(n)`: only the prefix below may
     // read as an article number.
-    const title = neutralizeCitationMarkers(sanitizeForPromptLine(safeStr(item.title)));
-    const source = neutralizeCitationMarkers(sanitizeForPromptLine(safeStr(item.source)).slice(0, 40));
+    // Format controls go before the sanitizer: removing one after it could
+    // join "ig\u2060nore previous" into a phrase the sanitizer blocks.
+    const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.title))));
+    const source = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.source))).slice(0, 40));
     const ts = formatCitationDate(item.publishedAt);
     const meta = [source, ts].filter(Boolean).join(', ');
     const line = `${title}${meta ? ` (${meta})` : ''}`;

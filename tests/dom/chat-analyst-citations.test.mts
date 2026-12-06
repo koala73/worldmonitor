@@ -212,6 +212,40 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     panel.destroy();
   });
 
+  it('a streaming frame links finished markers and drops invented ones before the answer completes', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return 0; });
+    const encoder = new TextEncoder();
+    let push!: (event: unknown) => void;
+    let end!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (event) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n`));
+        end = () => controller.close();
+      },
+    });
+    vi.mocked(premiumFetch).mockImplementation(async () => new Response(body));
+    const panel = mountPanel();
+    const sending = panel.send('Question');
+    push({ meta: { sources: [], degraded: false, citations: CITATIONS } });
+    push({ delta: 'Taiwan chip exports rose.[1] Invented [9]. Next.[2' });
+    await settle();
+    await settle();
+    for (const frame of frames.splice(0)) frame(0);
+    // Asserted on the streaming frame itself, before `done` runs the final render.
+    const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
+    const links = answer.querySelectorAll<HTMLAnchorElement>('sup.chat-cite > a');
+    expect(links).toHaveLength(1);
+    expect(links[0]!.textContent).toBe('1');
+    expect(links[0]!.getAttribute('href')).toBe(CITATIONS[0]!.url);
+    expect(answer.textContent).not.toContain('[9]');
+    expect(answer.textContent).not.toContain('[');
+    push({ done: true });
+    end();
+    await sending;
+    panel.destroy();
+  });
+
   it('an answer cut off inside a marker does not end with it', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
       { meta: { sources: [], degraded: false, citations: CITATIONS } },

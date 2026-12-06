@@ -21,7 +21,7 @@ const COOLDOWN_MS = 5_000;
 // The analysis is LLM markdown grounded on RSS headlines, so a headline that
 // smuggles markup into the model's output must not become a tracking pixel or
 // an outbound link. Text structure only: no images, anchors, or attributes
-// beyond class. Same shape as ChatAnalystPanel's ANALYST_PURIFY_CONFIG plus
+// beyond class. Same shape as ANALYST_PURIFY_CONFIG in src/utils/analyst-answer.ts plus
 // headings and blockquotes, which the deduction prompt's sections produce.
 export const DEDUCTION_PURIFY_CONFIG = {
   ALLOWED_TAGS: ['p', 'strong', 'em', 'b', 'i', 'br', 'hr',

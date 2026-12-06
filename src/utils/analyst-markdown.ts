@@ -7,6 +7,8 @@
  * No DOM dependency — safe to import in Node.js test runners.
  */
 
+import { scanFencedCode } from '../../shared/markdown-code';
+
 // **SIGNAL** → <div class="chat-section-header">SIGNAL</div>
 const BOLD_CAPS_RE = /<p><strong>([A-Z][A-Z\s/]{1,29})<\/strong><\/p>/g;
 // Plain SIGNAL (4–25 chars, all caps/spaces) → section header
@@ -18,31 +20,18 @@ export function postProcessAnalystHtml(html: string): string {
     .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>');
 }
 
-const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
 const INLINE_CODE_RE = /`[^`\n]*`/g;
 const BULLET_STAR_RE = /^( {0,3})\*(?=\s)/gm;
 const TRAILING_STARS_RE = /\*+$/;
 
 /**
- * Blank out (same length) fenced code blocks, so their asterisks are not paired
- * with prose markers. Returns the fence a still-open block needs to close it:
- * the opener's character, at least the opener's length (CommonMark 4.5).
+ * Blank out (same length) fenced code, so its asterisks are not paired with
+ * prose markers. Reads fences with the same scanner the citation trim uses.
  */
-function maskFencedCode(text: string): { masked: string; openFence: string | null } {
-  let open: { char: string; length: number } | null = null;
-  const lines = text.split('\n').map((line) => {
-    if (open) {
-      const closer = new RegExp(`^ {0,3}${open.char}{${open.length},}\\s*$`);
-      if (closer.test(line)) open = null;
-      return ' '.repeat(line.length);
-    }
-    const opener = FENCE_OPEN_RE.exec(line);
-    if (!opener) return line;
-    open = { char: opener[1]![0]!, length: opener[1]!.length };
-    return ' '.repeat(line.length);
-  });
-  const fence = open as { char: string; length: number } | null;
-  return { masked: lines.join('\n'), openFence: fence ? fence.char.repeat(fence.length) : null };
+function maskFencedCode(text: string): string {
+  const lines = text.split('\n');
+  const { codeLines } = scanFencedCode(lines);
+  return lines.map((line, i) => (codeLines[i] ? ' '.repeat(line.length) : line)).join('\n');
 }
 
 /**
@@ -51,7 +40,7 @@ function maskFencedCode(text: string): { masked: string; openFence: string | nul
  * inline code spans and `* ` list bullets.
  */
 function maskNonEmphasis(text: string): string {
-  return maskFencedCode(text).masked
+  return maskFencedCode(text)
     .replace(INLINE_CODE_RE, (span) => ' '.repeat(span.length))
     .replace(BULLET_STAR_RE, '$1 ');
 }
@@ -72,8 +61,9 @@ function openEmphasis(text: string): { bold: number; italic: number } {
  * Make a partial (still streaming) analyst answer safe to run through marked,
  * so the streaming bubble shows formatted text instead of raw markers.
  *
- * - An open code fence is closed with a matching fence, so the partial code
- *   renders as a block. Markers inside fenced or inline code are ignored.
+ * - An open top-level code fence is closed with a matching fence, so the
+ *   partial code renders as a block. One inside a quote or list item is left
+ *   for its container to close. Markers inside fenced or inline code are ignored.
  * - A trailing run of asterisks that does not close an open `**` or `*` run
  *   (the first half of a `**` split across chunks, or an opener with no text
  *   yet) is dropped.
@@ -84,8 +74,10 @@ function openEmphasis(text: string): { bold: number; italic: number } {
  * Only the display copy is balanced; the accumulated answer is left untouched.
  */
 export function balanceStreamingMarkdown(text: string): string {
-  const { openFence } = maskFencedCode(text);
-  if (openFence) return `${text}\n${openFence}`;
+  const { open: fence } = scanFencedCode(text.split('\n'));
+  // A fence inside a quote or list item closes with its container; a closer
+  // added at the top level would open a second block instead.
+  if (fence) return fence.nested ? text : `${text}\n${fence.ch.repeat(fence.len)}`;
 
   let out = text.trimEnd();
   const trailing = TRAILING_STARS_RE.exec(out);

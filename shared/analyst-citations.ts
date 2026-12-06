@@ -9,6 +9,8 @@
  * proxy or an old cache is checked again before it becomes an anchor.
  */
 
+import { scanFencedCode } from './markdown-code';
+
 export interface AnalystCitation {
   /** The number the article carries in the prompt, `[n]`. */
   n: number;
@@ -178,89 +180,25 @@ function stripMarkersOnce(text: string): string {
 }
 
 /**
- * Prepare feed text (a title or source) for a numbered article line: drop
- * invisible format characters, so a bidi override cannot reverse the line,
- * then rewrite marker-shaped text (`[2]`, `\[2\]`, `［2］`, `[ 2 ]`) as `(2)`.
- * Only the server-assigned prefix may look like a marker, so a headline such
- * as "Officials say [1] [2]" cannot make the model attach a fact to the
- * wrong number.
+ * Drop invisible format characters (bidi overrides, zero-width joiners,
+ * variation selectors) from feed text. Run it BEFORE the prompt sanitizer:
+ * deleting a character after the sanitizer has checked the text can join
+ * `ig\u2060nore previous` into a phrase the sanitizer would have removed.
  */
-export function neutralizeCitationMarkers(text: string): string {
-  return text
-    .replace(FORMAT_CONTROLS_RE, '')
-    .replace(LOOSE_MARKER_RE, (marker) => `(${markerNumber(marker)})`);
-}
-
-const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
-const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
-
-/** The line after its blockquote markers (`> `, nested), found in one pass. */
-function stripQuoteMarkers(line: string): string {
-  let at = 0;
-  for (;;) {
-    let i = at;
-    while (i < line.length && i - at < 3 && line[i] === ' ') i += 1;
-    if (line[i] !== '>') break;
-    at = line[i + 1] === ' ' ? i + 2 : i + 1;
-  }
-  return at === 0 ? line : line.slice(at);
-}
-
-/** Columns of leading whitespace (a tab counts as four) and the rest of the line. */
-function splitIndent(line: string): [number, string] {
-  let width = 0;
-  let i = 0;
-  for (; i < line.length; i += 1) {
-    if (line[i] === ' ') width += 1;
-    else if (line[i] === '\t') width += 4;
-    else break;
-  }
-  return [width, line.slice(i)];
+export function stripFormatControls(text: string): string {
+  return text.replace(FORMAT_CONTROLS_RE, '');
 }
 
 /**
- * True when a fenced code block is still open at the end of `lines`.
- *
- * Follows CommonMark closely enough for streamed answers: a fence opens with
- * three or more backticks or tildes, indented at most three columns from its
- * container (a blockquote or a list item's content), and closes only with the
- * same character, at least as many of them, and nothing after. A delimiter
- * indented four or more columns outside a list item is indented code, not a
- * fence.
+ * Rewrite marker-shaped text (`[2]`, `\[2\]`, `［2］`, `[ 2 ]`) as `(2)`, so only
+ * the server-assigned prefix of a numbered article line can look like a
+ * marker: a headline such as "Officials say [1] [2]" cannot make the model
+ * attach a fact to the wrong number. It deletes nothing outside a marker, so
+ * it is safe to run after the prompt sanitizer. Strip format controls with
+ * `stripFormatControls` before sanitizing.
  */
-function fenceOpenAfter(lines: readonly string[]): boolean {
-  let open: { ch: string; len: number } | null = null;
-  let listContent = -1; // content column of the current list item, or -1
-  for (const raw of lines) {
-    let [indent, body] = splitIndent(stripQuoteMarkers(raw));
-    if (!open) {
-      const marker = indent <= 3 ? LIST_MARKER_RE.exec(body) : null;
-      if (marker) {
-        listContent = indent + marker[0].length;
-        [indent, body] = [0, body.slice(marker[0].length)];
-      } else if (listContent >= 0 && indent >= listContent) {
-        indent -= listContent;
-      } else if (body !== '' && indent === 0) {
-        listContent = -1;
-      }
-    } else if (listContent >= 0 && indent >= listContent) {
-      indent -= listContent;
-    }
-    if (indent > 3) continue;
-    const fence = FENCE_RE.exec(body);
-    if (!fence) continue;
-    const run = fence[1] ?? '';
-    const ch = run[0] ?? '';
-    const len = run.length;
-    const rest = fence[2] ?? '';
-    if (!open) {
-      if (ch === '`' && rest.includes('`')) continue;
-      open = { ch, len };
-    } else if (ch === open.ch && len >= open.len && rest.trim() === '') {
-      open = null;
-    }
-  }
-  return open !== null;
+export function neutralizeCitationMarkers(text: string): string {
+  return text.replace(LOOSE_MARKER_RE, (marker) => `(${markerNumber(marker)})`);
 }
 
 /**
@@ -295,7 +233,7 @@ export function trimPartialCitationMarker(text: string, options: { final?: boole
   if (!PARTIAL_MARKER_TAIL_RE.test(text.slice(at + 1))) return text;
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   if (!options.final && insideInlineCode(text.slice(lineStart, at))) return text;
-  if (fenceOpenAfter(text.slice(0, lineStart).split('\n'))) return text;
+  if (scanFencedCode(text.slice(0, lineStart).split('\n')).open) return text;
   // An escaped opener (`\[1`) goes with its backslash.
   return text.slice(0, text[at - 1] === '\\' ? at - 1 : at);
 }

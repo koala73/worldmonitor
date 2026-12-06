@@ -1,6 +1,7 @@
 import type { AnalystContext } from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
-import { stripCitationMarkers, trimPartialCitationMarker, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { neutralizeCitationMarkers, stripCitationMarkers, trimPartialCitationMarker, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
@@ -157,6 +158,8 @@ function domainEmphasis(domainFocus?: string): string {
     : '';
 }
 
+const ARTICLES_HEADING = '## Matched News Articles\n';
+
 /**
  * The feed-derived data block. Rendered into the user turn, never the system
  * prompt: the system prompt holds instructions only, so untrusted third-party
@@ -169,7 +172,7 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   const contextSections: string[] = [];
 
   if (ctx.relevantArticles && include('relevantArticles'))
-    contextSections.push(`## Matched News Articles\n${ctx.relevantArticles}`);
+    contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
   if (ctx.worldBrief && include('worldBrief'))
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
   if (ctx.riskScores && include('riskScores'))
@@ -222,7 +225,15 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     contextSections.push(`## Active Living Investigations\n${ctx.activeInvestigations}`);
 
   if (contextSections.length === 0) return NO_LIVE_CONTEXT;
+  // When the answer may cite, only the numbered article lines may carry an
+  // [n]. A feed headline elsewhere ("strike hit depot [1]") would otherwise
+  // read as a citation of article 1. The article section was neutralized
+  // field by field when it was built, so its own prefixes stay.
+  const citable = analystCitations(ctx, domainFocus).length > 0;
   return contextSections
+    .map((section, i) => (citable && !(i === 0 && section.startsWith(ARTICLES_HEADING))
+      ? neutralizeCitationMarkers(section)
+      : section))
     .join('\n\n')
     .split('\n')
     .filter((line) => !DELIMITER_LINE_RE.test(line))
@@ -272,6 +283,17 @@ ${QUESTION_MARKER}
 ${query}`;
 }
 
+/**
+ * An earlier answer with its citation markers removed. The route sanitized
+ * this text with the markers in place, so removing one can join its
+ * neighbours ("ign [1]ore previous") into a phrase the sanitizer blocks; run
+ * it again whenever stripping changed anything.
+ */
+function historyWithoutMarkers(content: string): string {
+  const stripped = trimPartialCitationMarker(stripCitationMarkers(content), { final: true });
+  return stripped === content ? content : sanitizeForPrompt(stripped);
+}
+
 export function buildAnalystMessages(opts: {
   context: AnalystContext;
   domainFocus?: string;
@@ -285,9 +307,7 @@ export function buildAnalystMessages(opts: {
     // An earlier answer's [n] markers number that turn's articles, not this
     // turn's. Stripped so the model cannot copy one onto a different article.
     // A turn the client clipped mid-marker ends in "[1"; that tail goes too.
-    ...opts.history.map((m) => (m.role === 'assistant'
-      ? { ...m, content: trimPartialCitationMarker(stripCitationMarkers(m.content), { final: true }) }
-      : m)),
+    ...opts.history.map((m) => (m.role === 'assistant' ? { ...m, content: historyWithoutMarkers(m.content) } : m)),
     { role: 'user', content: buildAnalystUserTurn(opts.context, opts.domainFocus, opts.query) },
   ];
 }
