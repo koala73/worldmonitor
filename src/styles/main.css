@@ -15061,7 +15061,7 @@ button.popup-link {
   align-items: center;
   transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
   cursor: pointer;
-  z-index: 57;
+  z-index: 53;
   --cluster-color: var(--status-live);
   opacity: 0.65;
 }

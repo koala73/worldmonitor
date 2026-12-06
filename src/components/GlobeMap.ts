@@ -20,6 +20,7 @@ import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
 import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
@@ -2805,24 +2806,20 @@ export class GlobeMap {
     return cutoff == null ? items : items.filter(item => item._time == null || item._time >= cutoff);
   }
 
-  /** The cluster with only the vessels seen inside the selected range, centered on them, or null when fewer than two are. */
+  /** The cluster with only the vessels seen inside the selected range, anchored on a surviving member, or null when fewer than two are. */
   private vesselClusterInRange(cluster: MilitaryVesselCluster, cutoff: number | null): MilitaryVesselCluster | null {
     if (cutoff == null || !cluster.vessels?.length) return cluster;
     const vessels = cluster.vessels.filter(v => (parseTimestamp(v.lastAisUpdate) ?? Infinity) >= cutoff);
     if (vessels.length === cluster.vessels.length) return cluster;
     // A lone vessel is already drawn as its own marker, and clusters are built from two or more.
     if (vessels.length < 2) return null;
-    const rad = Math.PI / 180;
+    const anchor = pickClusterAnchor(vessels);
     return {
       ...cluster,
       vessels,
       vesselCount: vessels.length,
-      lat: vessels.reduce((sum, v) => sum + v.lat, 0) / vessels.length,
-      // Circular mean, so a group straddling the date line stays in the Pacific.
-      lon: Math.atan2(
-        vessels.reduce((sum, v) => sum + Math.sin(v.lon * rad), 0),
-        vessels.reduce((sum, v) => sum + Math.cos(v.lon * rad), 0),
-      ) / rad,
+      lat: anchor.lat,
+      lon: anchor.lon,
     };
   }
 

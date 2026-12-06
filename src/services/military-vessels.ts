@@ -1,6 +1,7 @@
 import type { MilitaryVessel, MilitaryVesselCluster, MilitaryVesselType } from '@/types';
 import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { createCircuitBreaker } from '@/utils';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import {
   KNOWN_NAVAL_VESSELS,
   MILITARY_VESSEL_PATTERNS,
@@ -40,7 +41,7 @@ function compareVesselPriority(a: MilitaryVessel, b: MilitaryVessel): number {
     || a.id.localeCompare(b.id);
 }
 
-function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
+export function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
   if (data.vessels.length <= MAX_MILITARY_VESSELS) return data;
 
   const vessels = [...data.vessels].sort(compareVesselPriority).slice(0, MAX_MILITARY_VESSELS);
@@ -48,12 +49,13 @@ function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
   const clusters = data.clusters.flatMap(cluster => {
     const members = cluster.vessels.flatMap(v => retained.get(v.id) ?? []);
     if (members.length < 2) return [];
+    const anchor = pickClusterAnchor(members);
     return [{
       ...cluster,
       vessels: members,
       vesselCount: members.length,
-      lat: members.reduce((sum, v) => sum + v.lat, 0) / members.length,
-      lon: members.reduce((sum, v) => sum + v.lon, 0) / members.length,
+      lat: anchor.lat,
+      lon: anchor.lon,
     }];
   });
   return { vessels, clusters };
@@ -497,9 +499,11 @@ function cleanup(): void {
 }
 
 /**
- * Cluster nearby vessels
+ * Cluster nearby vessels.
+ * Anchors each cluster to the member vessel closest to the group's centroid
+ * so the cluster disc always sits on a real vessel rather than empty water/land.
  */
-function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
+export function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
   const clusters: MilitaryVesselCluster[] = [];
   const processed = new Set<string>();
 
@@ -513,8 +517,7 @@ function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
     if (nearbyVessels.length >= 2) {
       nearbyVessels.forEach((v) => processed.add(v.id));
 
-      const avgLat = nearbyVessels.reduce((sum, v) => sum + v.lat, 0) / nearbyVessels.length;
-      const avgLon = nearbyVessels.reduce((sum, v) => sum + v.lon, 0) / nearbyVessels.length;
+      const anchor = pickClusterAnchor(nearbyVessels);
 
       // Determine activity type
       const hasCarrier = nearbyVessels.some((v) => v.vesselType === 'carrier');
@@ -530,8 +533,8 @@ function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
       clusters.push({
         id: `vessel-cluster-${hotspot.name.toLowerCase().replace(/\s+/g, '-')}`,
         name: `${hotspot.name} Naval Activity`,
-        lat: avgLat,
-        lon: avgLon,
+        lat: anchor.lat,
+        lon: anchor.lon,
         vesselCount: nearbyVessels.length,
         vessels: nearbyVessels,
         region: hotspot.name,

@@ -50,7 +50,7 @@ describe('globe time range', () => {
     expect(pressed(map)).toEqual(['6h']);
   });
 
-  it('keeps only in-range vessels in a cluster and centres it across the date line', () => {
+  it('keeps only in-range vessels in a cluster and anchors it on a surviving Pacific member across the date line', () => {
     const now = Date.now();
     const cluster = {
       id: 'c', lat: 0, lon: 0, vesselCount: 3,
@@ -63,8 +63,13 @@ describe('globe time range', () => {
     const inRange = globe().vesselClusterInRange(cluster, now - 24 * HOUR)!;
     expect(inRange.vesselCount).toBe(2);
     expect(inRange.vessels.map(v => (v as { id: string }).id)).toEqual(['a', 'b']);
-    expect(inRange.lat).toBe(15);
-    expect(Math.abs(inRange.lon)).toBeCloseTo(180);
+    expect(
+      inRange.vessels.some(v => {
+        const vessel = v as { lat: number; lon: number };
+        return vessel.lat === inRange.lat && vessel.lon === inRange.lon;
+      }),
+    ).toBe(true);
+    expect(Math.abs(inRange.lon)).toBeGreaterThan(170);
   });
 
   it('drops a cluster left with one vessel, which keeps its own marker, and keeps all for ALL', () => {

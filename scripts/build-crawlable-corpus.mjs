@@ -5409,7 +5409,7 @@ ${tables}
       <h2>How World Monitor counts</h2>
       <ol>
         <li>Every five minutes, World Monitor reads adsb.lol's worldwide list of aircraft its database marks as military, and Wingbits tracks for a set of regions.</li>
-        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block or call sign, and drops any aircraft reported on the ground.</li>
+        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block, call sign, or PLA operator code, and drops any aircraft reported on the ground.</li>
         <li>It counts only tracks from providers whose terms allow republishing them, so OpenSky tracks are left out.</li>
         <li>Once a week the snapshot reads that count through the ${airTool} tool. It keeps the reading only when it covers the whole world and is less than 30 minutes old, and tries three times, five and a half minutes apart, so each try lands on a new five-minute snapshot.</li>
         <li>When every try fails, the page states the newest earlier worldwide reading up to 14 days old, with its own time, or withholds the count.</li>
