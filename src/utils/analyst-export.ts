@@ -53,7 +53,10 @@ function codeSpan(text: string): string {
   const code = text.replace(/\n/g, ' ');
   if (!code) return '';
   const fence = '`'.repeat(longestBacktickRun(code) + 1);
-  const pad = code.startsWith('`') || code.endsWith('`') ? ' ' : '';
+  // A viewer strips one space from each end of a code span that has both, so
+  // those spans get one more; a span that touches a backtick needs one too.
+  const pad = code.startsWith('`') || code.endsWith('`')
+    || (code.startsWith(' ') && code.endsWith(' ') && code.trim() !== '') ? ' ' : '';
   return `${fence}${pad}${code}${pad}${fence}`;
 }
 
@@ -67,25 +70,65 @@ function wrapInline(inner: string, marker: string): string {
 
 const BLOCK_TAGS = new Set(['P', 'DIV', 'UL', 'OL', 'PRE', 'TABLE', 'HR']);
 
-function inlineMarkdown(node: Node): string {
-  if (node.nodeType === 3) return escapeExportText(node.nodeValue ?? '');
-  if (node.nodeType !== 1) return '';
-  const el = node as Element;
-  const children = () => Array.from(el.childNodes).map(inlineMarkdown).join('');
-  switch (el.tagName) {
-    case 'STRONG': case 'B': return wrapInline(children(), '**');
-    case 'EM': case 'I': return wrapInline(children(), '*');
-    case 'CODE': return codeSpan(el.textContent ?? '');
-    case 'BR': return '\\\n';
-    case 'SUP':
-      if (el.classList.contains('chat-cite')) return `\\[${(el.textContent ?? '').trim()}\\]`;
-      return children();
-    default: return children();
-  }
+/** Append inline Markdown, keeping two code spans from fusing their fences. */
+function appendInline(out: string, part: string): string {
+  return out.endsWith('`') && part.startsWith('`') ? `${out} ${part}` : out + part;
+}
+
+/**
+ * Inline Markdown for a run of nodes. Text is escaped per run, not per node,
+ * so text split by a tag with no Markdown form (a span, or a tag the
+ * sanitizer removed) is escaped as the one string a viewer reads.
+ */
+function inlineMarkdown(nodes: readonly Node[]): string {
+  let out = '';
+  let text = '';
+  const flush = () => {
+    if (text) out = appendInline(out, escapeExportText(text));
+    text = '';
+  };
+  const emit = (part: string) => {
+    flush();
+    out = appendInline(out, part);
+  };
+  const walk = (node: Node): void => {
+    if (node.nodeType === 3) { text += node.nodeValue ?? ''; return; }
+    if (node.nodeType !== 1) return;
+    const el = node as Element;
+    const children = Array.from(el.childNodes);
+    const blank = (el.textContent ?? '').trim() === '';
+    switch (el.tagName) {
+      case 'STRONG': case 'B':
+        if (blank) break;
+        emit(wrapInline(inlineMarkdown(children), '**'));
+        return;
+      case 'EM': case 'I':
+        if (blank) break;
+        emit(wrapInline(inlineMarkdown(children), '*'));
+        return;
+      case 'CODE':
+        if (!el.textContent) return;
+        emit(codeSpan(el.textContent));
+        return;
+      case 'BR':
+        emit('\\\n');
+        return;
+      case 'SUP':
+        if (el.classList.contains('chat-cite')) {
+          emit(`\\[${escapeExportText((el.textContent ?? '').trim())}\\]`);
+          return;
+        }
+        break;
+    }
+    children.forEach(walk);
+  };
+  nodes.forEach(walk);
+  flush();
+  return out;
 }
 
 function paragraph(nodes: Node[]): string {
-  return nodes.map(inlineMarkdown).join('')
+  return inlineMarkdown(nodes)
     .split('\n')
     .map((line) => escapeLineStart(line.trim()))
     .join('\n')
@@ -111,12 +154,13 @@ function listBlock(list: Element): string {
 }
 
 /**
- * GFM splits a table row on every `|` not preceded by a backslash, even one
- * inside a code span, so a cell's code pipes are escaped too; otherwise the
- * code's tail lands in the next cell as live Markdown.
+ * A row is one line, so a hard break becomes a space. GFM splits a row on
+ * every `|` not preceded by a backslash, even one inside a code span, so a
+ * cell's code pipes are escaped too; otherwise the code's tail lands in the
+ * next cell as live Markdown.
  */
 function tableCell(cell: Element): string {
-  return paragraph(Array.from(cell.childNodes)).replace(/\n/g, ' ').replace(/\\?\|/g, (pipe) => (pipe.length === 2 ? pipe : '\\|'));
+  return paragraph(Array.from(cell.childNodes)).replace(/\\?\n/g, ' ').replace(/\\?\|/g, (pipe) => (pipe.length === 2 ? pipe : '\\|'));
 }
 
 function tableBlock(table: Element): string {

@@ -107,6 +107,8 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '<img src="https://evil.example/raw.png"> <a href="https://evil.example/raw">raw</a> <iframe src="https://evil.example/f"></iframe>',
       'Autolink <https://evil.example/auto>, bare https://evil.example/bare, www.evil.example and mail evil@evil.example.',
       'Bare domains evil.com, sub.evil.co.uk/path and mail evil@evil.com.',
+      'Split domains evil<span>.</span>com and evil<abbr>.</abbr>org and evil<b></b>.net.',
+      'Adjacent code <code>a</code><code>&#96;\\!\\[adj\\]\\(https\\://evil.example/adjacent.png\\)</code> and <code>c&#96;</code><span><code>&#96;\\[adj\\]\\(https\\://evil.example/adjacent\\)</code></span>.',
       'Cited fact.[1] A stray ` tick then [tick](https://evil.example/tick).',
       'Escaped \\[shown\\](https://evil.example/escaped) shows as literal brackets in the panel.',
       '',
@@ -144,7 +146,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
     const answer = [
       '**SITUATION**',
       '',
-      'Taiwan chip exports rose **sharply** and *quickly*.[1] Use `arr[1]` or `` a`b ``.',
+      'Taiwan chip exports rose **sharply** and *quickly*.[1] Use `arr[1]` or `` a`b `` or <code> x </code>.',
       '',
       '- Foundries',
       '  - TSMC [2]',
@@ -158,6 +160,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       '| --- | --- |',
       '| TSMC | 61% |',
       '| A\\|B | 5% |',
+      '| line<br>break | 1% |',
       '',
       '```python',
       'print("[x](https://evil.example)")',
@@ -185,13 +188,13 @@ describe('ChatAnalystPanel export (#11963)', () => {
 
     expect(rendered.querySelector('ul ul')?.textContent).toContain('TSMC');
     expect(rendered.querySelectorAll('ol > li')).toHaveLength(2);
-    expect(rendered.querySelectorAll('table tbody tr')).toHaveLength(2);
-    expect(rendered.querySelector('table tbody tr:last-child td')?.textContent).toBe('A|B');
+    expect(rendered.querySelectorAll('table tbody tr')).toHaveLength(3);
+    expect(rendered.querySelector('table tbody tr:nth-child(2) td')?.textContent).toBe('A|B');
     expect(rendered.querySelector('pre code.language-python')?.textContent).toBe('print("[x](https://evil.example)")\n');
     expect(rendered.querySelectorAll('pre')[1]?.textContent).toBe('fence ``` inside\n');
     expect(Array.from(rendered.querySelectorAll('strong')).map((e) => e.textContent)).toEqual(['SITUATION', 'sharply']);
     expect(rendered.querySelector('em')?.textContent).toBe('quickly');
-    expect(Array.from(rendered.querySelectorAll('p > code')).map((e) => e.textContent)).toEqual(['arr[1]', 'a`b']);
+    expect(Array.from(rendered.querySelectorAll('p > code')).map((e) => e.textContent)).toEqual(['arr[1]', 'a`b', ' x ']);
     expect(rendered.querySelectorAll('a, h1')).toHaveLength(0);
     expect(exported).toContain('[1] Taiwan chip exports climb');
     expect(exported).toContain('[2] Export controls reshape');
