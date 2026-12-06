@@ -27,10 +27,10 @@ describe('renderLayerTruncationBadges feed caps', () => {
     expect(result).toEqual({ disclosed: ['fires'], undisclosed: [] });
   });
 
-  it('counts the drawn markers against the feed total when the map budget also trims the layer', () => {
+  it('keeps the feed-sent count as the numerator when the map budget also trims the layer', () => {
     renderLayerTruncationBadges(root, { fires: { shown: 200, total: 500 } }, 'rotate', { fires: FIRES_CAP });
 
-    expect(badge('fires')?.textContent).toBe('200/1782');
+    expect(badge('fires')?.textContent).toBe('500/1782');
     expect(badge('fires')?.title).toBe('The feed sent 500 of 1,782 fire detections (strongest first), so rotating or zooming cannot bring in the rest. Of those, the map draws 200 of 500 to keep interaction responsive; rotate or zoom to bring others in.');
   });
 

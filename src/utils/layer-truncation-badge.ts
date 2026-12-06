@@ -72,7 +72,7 @@ export function renderLayerTruncationBadges(
       badge.className = 'layer-truncation-count';
       row.appendChild(badge);
     }
-    const shown = counts?.shown ?? feedCap!.sent;
+    const shown = feedCap?.sent ?? counts!.shown;
     const total = feedCap?.total ?? counts!.total;
     badge.textContent = `${shown}/${total}`;
     // Untranslated literal: a new i18n key is a ~29-file change across locales,
