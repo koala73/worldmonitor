@@ -371,7 +371,7 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
     const question = 'When was the Port of Kaohsiung in Taiwan last imaged?';
     const ctx = await assembleAnalystContext(undefined, 'all', question, question);
     const system = buildAnalystSystemPrompt(ctx, 'all');
-    assert.match(system, /once, in one sentence/);
+    assert.match(system, /state the dates once, in one sentence, and answer the rest of the question as usual/);
     assert.match(system, /Do not write an imagery credit/);
     assert.doesNotMatch(system, /copy it exactly|one exception/);
   });
