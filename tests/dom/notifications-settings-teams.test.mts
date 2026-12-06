@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChannelsData } from '@/services/notification-channels';
@@ -191,5 +194,55 @@ describe('notification settings Microsoft Teams channel', () => {
       expect(teamsRow(container).querySelector('.us-notif-error')?.textContent).toMatch(/Could not send/);
     });
     expect(button.disabled).toBe(false);
+  });
+});
+
+const MAIN_CSS = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+
+function cssRuleBody(selector: string): string | null {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return MAIN_CSS.match(new RegExp(`(?:^|[\\s,}])${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? null;
+}
+
+describe('notification settings channel URL inputs (#11861)', () => {
+  // A class with no rule renders the browser's white input on the dark panel.
+  function expectDarkInput(input: HTMLInputElement | null): void {
+    expect(input).not.toBeNull();
+    expect(input!.getAttribute('style')).toBeNull();
+    expect(input!.classList.length).toBeGreaterThan(0);
+    for (const cls of input!.classList) {
+      const rule = cssRuleBody(`.${cls}`);
+      expect(rule, `.${cls} needs a rule in main.css`).not.toBeNull();
+      expect(rule).toMatch(/background:\s*var\(--settings-surface-inset\);/);
+      expect(rule).toMatch(/color:\s*var\(--settings-text\);/);
+      expect(rule).toMatch(/width:\s*100%;/);
+    }
+  }
+
+  it('styles the Teams URL input as a dark settings input', async () => {
+    const container = await mount({ channels: [], alertRules: [] });
+    container.querySelector<HTMLButtonElement>('#usConnectTeams')!.click();
+    expectDarkInput(container.querySelector<HTMLInputElement>('#usTeamsUrl'));
+  });
+
+  it('styles the webhook URL and label inputs and gives the form the full row width', async () => {
+    const container = await mount({ channels: [], alertRules: [] });
+    container.querySelector<HTMLButtonElement>('#usConnectWebhook')!.click();
+    expectDarkInput(container.querySelector<HTMLInputElement>('#usWebhookUrl'));
+    expectDarkInput(container.querySelector<HTMLInputElement>('#usWebhookLabel'));
+    // Without this the non-shrinking actions box stays narrow and clips the placeholder.
+    const actions = container.querySelector<HTMLElement>('[data-channel-type="webhook"] .us-notif-ch-actions')!;
+    expect(actions.style.flex).toBe('1 1 100%');
+    expect(actions.style.minWidth).toMatch(/^0(px)?$/);
+  });
+
+  it('marks a rejected URL with a visible error border, including while the field has focus', () => {
+    // `.us-notif-url-input:focus` (0,2,0) sets the accent border, so the error rule
+    // needs the same specificity and a later position to stay red while the user fixes the URL.
+    const focus = MAIN_CSS.search(/\.us-notif-url-input:focus\s*\{/);
+    const error = MAIN_CSS.search(/\.us-notif-url-input\.us-notif-input-error\s*\{/);
+    expect(focus).toBeGreaterThan(-1);
+    expect(error, 'error rule must follow the focus rule').toBeGreaterThan(focus);
+    expect(cssRuleBody('.us-notif-url-input.us-notif-input-error')).toMatch(/border-color:\s*var\(--settings-red\);/);
   });
 });

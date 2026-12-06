@@ -31,7 +31,7 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 
 | action | 用途 |
 |--------|---------|
-| `create-pairing-token` | 生成一次性配对令牌(可选 `variant`),供移动端 / Tauri 客户端绑定推送渠道。 |
+| `create-pairing-token` | 生成一次性 Telegram 配对令牌(可选 `variant`)。用户向 WorldMonitor 机器人发送 `/start <token>` 并确认后,机器人将该聊天绑定为 `telegram` 渠道。 |
 | `set-channel` | 注册或更新渠道。对于 `webhook` 渠道,`webhookEnvelope` URL 仅接受 HTTPS,不得解析到私有/回环地址,并在存储前使用 AES-256-GCM 加密。可选字段:`email`、`webhookLabel`(截断至 100 字符)。 |
 | `set-web-push` | 为已登录用户注册浏览器 Web Push 订阅。 |
 | `delete-channel` | 按类型移除渠道(`email`、`webhook`、`telegram`、`web-push` 等)。 |
@@ -39,9 +39,11 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 | `set-quiet-hours` | 设置"勿扰"时间窗口。 |
 | `set-digest-settings` | 配置摘要发送节奏和渠道路由。 |
 
-所有 action 均要求 Clerk bearer + PRO,且此处的 PRO 特指**已计费的权益记录**(`tier >= 1`)。与网关的 tier-1 REST 权限检查不同,仅有 `pro` 角色但没有权益记录的 Clerk 会话**不满足**要求:通知投递在 Convex 内部还会被再次校验(`assertProEntitlement`),因此边缘层直接返回清晰的 `403 pro_required`,而不是让请求在更深层以更无用的错误失败。无效的 action 返回 `400 Unknown action`。请求通过 `RELAY_SHARED_SECRET` 转发至 Convex。
+所有 action 均要求 Clerk bearer 令牌,但并非都要求 Pro:已确认的免费账户通过同样的 action 使用**免费告警阶梯**。免费规则仅限 `critical` 敏感度、`realtime` 摘要模式以及 `email` 与 `web_push` 渠道。国家上限 3 个按整个账户计算:账户所有已启用规则的国家合并后最多 3 个,因此一个变体占满 3 个国家后,其他变体无法再加入第 4 个国家。已启用的规则必须至少列出一个国家,因为全球范围告警是 Pro 功能。注册摘要试用期内,免费账户还可选择 `daily` 摘要和 AI 摘要,此时 `daily` 规则可以不列出国家。付费阶梯需要**已计费的权益记录**(`tier >= 1`)。与网关的 tier-1 REST 权限检查不同,仅有 `pro` 角色但没有权益记录的 Clerk 会话按免费阶梯处理。
 
-仅当权益被确认为非 Pro 时,没有已计费权益记录的调用方才会收到 `403 pro_required`。当权益校验本身处于不确定状态时,本端点的权限检查改为遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`。服务方已确认的订阅失效(`subscription_lapsed`)或扣款失败导致的暂停(`payment_failed`)在此不会被拒绝:该账户与其他 tier-0 调用方一样走免费阶梯,因此仍可停用或删除其规则。参见[错误处理](/zh/usage-errors)。
+Convex 会按调用方的阶梯校验每一次写入。超出阶梯的写入返回 `402`,`error` 为对应阶梯的代码(`ALERT_CHANNEL_UPGRADE_REQUIRED`、`ALERT_SENSITIVITY_UPGRADE_REQUIRED`、`ALERT_DIGEST_MODE_UPGRADE_REQUIRED`、`ALERT_COUNTRIES_UPGRADE_REQUIRED` 或 `AI_DIGEST_UPGRADE_REQUIRED`),并附带 `message` 和 `upgradeUrl`。适用时,响应体还包含 `limit`(国家上限)或 `value`(被拒绝的渠道、敏感度或摘要模式);`AI_DIGEST_UPGRADE_REQUIRED` 两者都不包含。未列出国家的已启用免费规则(试用期内的 `daily` 规则除外)改为返回 `400 ALERT_COUNTRY_SCOPE_REQUIRED`,因为选择国家即可解决,无需付费。关注站点卫星告警、水库水位告警和情报发现仅限 Pro,否则返回 `402 PRO_REQUIRED`。Convex 按写入中发送的字段校验,与 `enabled` 无关。停用请求若重新发送付费渠道、敏感度或摘要模式、超过上限的国家,或 Pro 专属事件类型、轨道站点或水库,会像其他写入一样被拒绝;只有国家范围检查和账户级国家计数会跳过已停用的规则。已降级的调用方停用已保存的规则时,应使用只包含 `variant` 和 `enabled: false` 的 `set-notification-config`,因为未发送的已存字段不会被再次校验。边缘层仅在以下情况自行返回 `403 pro_required`(附带 `reason: "channel_not_in_plan"`、`channel`、`message` 和 `upgradeUrl`):免费调用方的 `create-pairing-token`(Telegram)、为免费阶梯之外的渠道调用 `set-channel`,以及 `send-test`。无效的 action 返回 `400 Unknown action`。请求通过 `RELAY_SHARED_SECRET` 转发至 Convex。
+
+仅当权益被确认为非 Pro 时,没有已计费权益记录的调用方才会按免费阶梯处理。当权益校验本身处于不确定状态时,本端点的权限检查改为遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`。服务方已确认的订阅失效(`subscription_lapsed`)或扣款失败导致的暂停(`payment_failed`)在此不会被拒绝:该账户与其他 tier-0 调用方一样走免费阶梯,因此仍可停用或删除其规则。参见[错误处理](/zh/usage-errors)。
 
 客户端在向用户暴露失败之前,应至少按 `Retry-After` 重试一次该 `503` —— 仪表盘自身的服务层(`src/services/notification-channels.ts`)会执行且仅执行一次有界重试。对 `entitlement_verification_unavailable` 而言,早于 `Retry-After` 的重试是无意义的:该结果在服务端会被短时负缓存,提前重试只会拿到同一个结果。另外两个 `renewal_verification_*` 代码不会被负缓存,但其延迟对应真实的计费提供方复核或冷却期,因此提前重试同样只会得到相同状态。
 
@@ -79,7 +81,7 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 - **测量日期**:水位来自 NASA ICESat-2 激光雷达,过境约两个月后才到达仪表盘。水库获得新的测量日期时发送一次告警,从不按时钟发送,标题和 `measuredAt` 给出该日期。没有有效测量日期的事件不匹配任何规则。上线后的首次采集只记录当前测量值,因此不会就历史数据告警。
 - **基线**:季节基线是战略水位采集器已计算的那一个(`scripts/_reservoir-levels.mjs` 中的 `seasonalBaseline`);告警只携带其判断,不新增第二套基线。
 - **严重级别**:`medium`。数天前测得的水位从不紧急,因此该告警不会突破静默时段:默认的仅 critical 覆盖和 `silence_all` 都会将其静默,`batch_on_wake` 会将其保留并在静默时段结束时随批次发送。在静默时段之外,即使灵敏度为仅 critical,它也会送达实时规则,因为过滤条件是按水库的选择加入和规则自己的阈值。只投递给实时规则,不进入摘要。
-- **范围**:`countries` 范围不会过滤该事件。无效设置返回 `400 RESERVOIR_ALERT_INVALID`。请求该事件类型或列出水库需要 Pro 权益。已确认的非 Pro 调用方会从公开端点得到 `403 pro_required`;`402 PRO_REQUIRED` 是其背后 Convex 层的响应。
+- **范围**:`countries` 范围不会过滤该事件。无效设置返回 `400 RESERVOIR_ALERT_INVALID`。请求该事件类型或列出水库需要 Pro 权益,否则返回 `402 PRO_REQUIRED`。
 - **载荷**:`title`、`source`(`NASA ICESat-2 lidar`)、`reservoirId`、`reservoirName`、`reservoirCountry`、`measuredAt`(`YYYY-MM-DD`)、`levelM`(高于 EGM2008 大地水准面的米数)、`percentOfRange`、`seasonalAnomalyM`、`seasonalZ`、`beyondSeasonalBaseline`,以及标识一次测量、在中继重发时保持不变的 `coalesceKey`。
 
 `POST /api/notify` 拒绝该事件类型:只有水库采集器会发布它。

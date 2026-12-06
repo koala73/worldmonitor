@@ -21,7 +21,7 @@ import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/servic
 import { getNaturalEventIcon } from '@/services/eonet';
 import type { WeatherAlert } from '@/services/weather';
 import type { RadiationObservation } from '@/services/radiation';
-import { getSeverityColor } from '@/services/weather';
+import { getSeverityColor, groupWeatherAlertsByPoint } from '@/services/weather';
 import { getThreatColor } from '@/services/threat-classifier';
 import { startSmartPollLoop, type SmartPollLoopHandle } from '@/services/smart-poll-loop';
 import { scheduleAfterFirstPaint, yieldToMain } from '@/utils/after-paint';
@@ -52,7 +52,7 @@ import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNT
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
 import { tokenizeForMatch, matchKeyword, findMatchingKeywords } from '@/utils/keyword-match';
-import { MapPopup } from './MapPopup';
+import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
 import { createCrossBorderMarker, crossBorderMarkerOffsets } from './cross-border-marker';
@@ -276,6 +276,8 @@ export class MapComponent {
   private earthquakes: Earthquake[] = [];
   private newsLocations: NewsLocationMarker[] = [];
   private weatherAlerts: WeatherAlert[] = [];
+  /** The alerts behind each weather marker, keyed by the marker's alert (#11863). */
+  private weatherAlertGroups = new Map<WeatherAlert, WeatherAlert[]>();
   private radiationObservations: RadiationObservation[] = [];
   private outages: InternetOutage[] = [];
   private aisDisruptions: AisDisruptionEvent[] = [];
@@ -2204,9 +2206,10 @@ export class MapComponent {
       // the earthquake slice (3356f19c8) — this is the only other feed with a
       // per-marker data precondition; the `newsCount === 0` skips sit on exempt
       // groups, which are outside the budget entirely.
-      weather: layers.weather
-        ? this.filterByTime(this.weatherAlerts, (alert) => alert.onset).filter((alert) => alert.centroid)
-        : [],
+      // One entry per marker: alerts sharing a point draw one marker that opens
+      // all of them (#11863), so the budget counts that marker once and can
+      // never cut part of a group.
+      weather: layers.weather ? this.weatherMarkerAlerts() : [],
       news: this.newsLocations.filter((item) => {
         if (!Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return false;
         if (this.state.timeRange === 'all') return true;
@@ -2473,6 +2476,13 @@ export class MapComponent {
       });
     });
     return marker;
+  }
+
+  /** The time-filtered weather alerts one marker per point: each group's most severe alert. */
+  private weatherMarkerAlerts(): WeatherAlert[] {
+    const groups = groupWeatherAlertsByPoint(this.filterByTime(this.weatherAlerts, (alert) => alert.onset));
+    this.weatherAlertGroups = new Map(groups.map((group) => [group[0]!, group]));
+    return groups.map((group) => group[0]!);
   }
 
   /** True when this render pass withheld `marker` under the overlay budget (#7112). */
@@ -3010,10 +3020,12 @@ export class MapComponent {
       });
     }
 
-    // Weather Alerts (severity icons)
+    // Weather Alerts (severity icons): one marker per point, showing its most
+    // severe alert and opening every alert there (#11863).
     if (this.state.layers.weather) {
       slices.weather.forEach((alert) => {
         if (this.isOverlayMarkerCut(alert)) return;
+        const group = this.weatherAlertGroups.get(alert) ?? [alert];
         const pos = projection(alert.centroid as [number, number]);
         if (!pos) return;
 
@@ -3032,8 +3044,7 @@ export class MapComponent {
           e.stopPropagation();
           const rect = this.container.getBoundingClientRect();
           this.popup.show({
-            type: 'weather',
-            data: alert,
+            ...weatherPopupContent(group),
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
           });

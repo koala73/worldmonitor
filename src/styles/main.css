@@ -15249,7 +15249,8 @@ button.popup-link {
 }
 
 .cluster-flights,
-.cluster-vessels {
+.cluster-vessels,
+.cluster-weather-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -15258,7 +15259,8 @@ button.popup-link {
 }
 
 .cluster-flight-item,
-.cluster-vessel-item {
+.cluster-vessel-item,
+.cluster-weather-item {
   padding: 4px 8px;
   background: var(--overlay-light);
   border-radius: 4px;
@@ -15273,6 +15275,7 @@ button.popup-link {
 }
 
 .cluster-vessel-item,
+.cluster-weather-item,
 .popup-back {
   font: inherit;
   text-align: start;
@@ -15283,8 +15286,13 @@ button.popup-link {
   overflow-wrap: anywhere;
 }
 
-.cluster-vessel-item {
+.cluster-vessel-item,
+.cluster-weather-item {
   width: 100%;
+}
+
+.weather-group-title {
+  text-transform: uppercase;
 }
 
 .popup-back {
@@ -15297,11 +15305,13 @@ button.popup-link {
 }
 
 .cluster-vessel-item:hover,
+.cluster-weather-item:hover,
 .popup-back:hover {
   background: var(--overlay-medium);
 }
 
 .cluster-vessel-item:focus-visible,
+.cluster-weather-item:focus-visible,
 .popup-back:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -31634,11 +31644,13 @@ body.map-width-resizing {
   margin-top: 4px;
 }
 
-.us-notif-slack-input {
-  flex: 1;
+/* Teams and webhook URL fields (#11861). */
+.us-notif-url-input {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   font: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   padding: 5px 8px;
   background: var(--settings-surface-inset);
   border: 1px solid var(--settings-border);
@@ -31646,14 +31658,19 @@ body.map-width-resizing {
   color: var(--settings-text);
 }
 
-.us-notif-slack-input::placeholder {
+.us-notif-url-input::placeholder {
   color: var(--settings-text-secondary);
   opacity: 0.7;
 }
 
-.us-notif-slack-input:focus {
+.us-notif-url-input:focus {
   outline: none;
   border-color: var(--settings-accent);
+}
+
+/* Matches the :focus rule's specificity so the field stays red while it is corrected. */
+.us-notif-url-input.us-notif-input-error {
+  border-color: var(--settings-red);
 }
 
 .us-notif-error {
@@ -31909,7 +31926,7 @@ body.map-width-resizing {
 .sources-search input:focus-visible,
 .panels-search input:focus-visible,
 .mcp-input:focus-visible,
-.us-notif-slack-input:focus-visible,
+.us-notif-url-input:focus-visible,
 .live-news-manage-search-input:focus-visible,
 .deckgl-layer-toggles .layer-search:focus-visible,
 .fw-import-input:focus-visible,

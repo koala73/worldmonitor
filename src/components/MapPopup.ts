@@ -146,7 +146,7 @@ function fmtDelayMin(min: number | undefined): string {
 /** A news marker's popup: its title and, when known, the cluster's corroboration (#9213). */
 type NewsPopupData = Pick<NewsLocationMarker, 'title' | 'corroboration'>;
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
 
 interface TechEventPopupData {
   id: string;
@@ -202,6 +202,11 @@ interface IranEventPopupData {
   timestamp: string | number;
   severity: string;
   relatedEvents?: IranEventPopupData[];
+}
+
+/** Weather alerts drawn at one map point (#11863), most severe first. */
+interface WeatherGroupPopupData {
+  alerts: WeatherAlert[];
 }
 
 // Finance popup data types
@@ -285,10 +290,20 @@ interface StorageFacilityPopupData {
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
+}
+
+/**
+ * Popup for the alerts drawn at one map point (see groupWeatherAlertsByPoint):
+ * a lone alert opens directly, several open as a list whose members each open.
+ */
+export function weatherPopupContent(alerts: WeatherAlert[]): Pick<PopupData, 'type' | 'data'> {
+  return alerts.length > 1
+    ? { type: 'weatherGroup', data: { alerts } }
+    : { type: 'weather', data: alerts[0]! };
 }
 
 // Agency names stay in English (they are proper names).
@@ -547,13 +562,11 @@ export class MapPopup {
     // This avoids re-querying and re-attaching listeners after innerHTML.
     this.popup.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
-      const member = target.closest<HTMLButtonElement>('[data-vessel-index]');
-      if (member && data.type === 'militaryVesselCluster' && !groupView) {
+      const member = target.closest<HTMLButtonElement>('[data-vessel-index], [data-weather-index]');
+      if (member && !groupView && (data.type === 'militaryVesselCluster' || data.type === 'weatherGroup')) {
         e.stopPropagation();
-        const index = Number(member.dataset.vesselIndex);
-        const vessel = Number.isInteger(index) && index >= 0
-          ? (data.data as MilitaryVesselCluster).vessels[index] : undefined;
-        if (!vessel) return;
+        const memberHtml = this.renderGroupMember(data, member);
+        if (!memberHtml) return;
         groupView = {
           nodes: Array.from(openedPopup.childNodes),
           scroll: openedPopup.scrollTop,
@@ -561,7 +574,7 @@ export class MapPopup {
         };
         setTrustedHtml(openedPopup, trustedHtml(
           (this.isMobileSheet ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>` : '')
-            + this.renderMilitaryVesselPopup(vessel, true), 'naval group member details'));
+            + memberHtml, 'map group member details'));
         openedPopup.scrollTop = 0;
         this.clampPopupToViewport();
         openedPopup.querySelector<HTMLButtonElement>('.popup-back')?.focus({ preventScroll: true });
@@ -983,6 +996,8 @@ export class MapPopup {
         return this.renderEarthquakePopup(data.data as Earthquake);
       case 'weather':
         return this.renderWeatherPopup(data.data as WeatherAlert);
+      case 'weatherGroup':
+        return this.renderWeatherGroupPopup(data.data as WeatherGroupPopupData);
       case 'base':
         return this.renderBasePopup(data.data as MilitaryBase);
       case 'waterway':
@@ -1693,12 +1708,52 @@ export class MapPopup {
     return t('popups.timeAgo.d', { count: days });
   }
 
-  private renderWeatherPopup(alert: WeatherAlert): string {
+  /** Details for the group member a list button names, or null for a stale index. */
+  private renderGroupMember(data: PopupData, member: HTMLButtonElement): string | null {
+    const raw = data.type === 'weatherGroup' ? member.dataset.weatherIndex : member.dataset.vesselIndex;
+    const index = Number(raw);
+    if (raw === undefined || !Number.isInteger(index) || index < 0) return null;
+    if (data.type === 'weatherGroup') {
+      const alert = (data.data as WeatherGroupPopupData).alerts[index];
+      return alert ? this.renderWeatherPopup(alert, true) : null;
+    }
+    const vessel = (data.data as MilitaryVesselCluster).vessels[index];
+    return vessel ? this.renderMilitaryVesselPopup(vessel, true) : null;
+  }
+
+  private renderWeatherGroupPopup(group: WeatherGroupPopupData): string {
+    // Most severe first (groupWeatherAlertsByPoint), so the lead alert sets the header.
+    const severityClass = escapeHtml((group.alerts[0]?.severity ?? 'unknown').toLowerCase());
+    // Badge tones that have colours; the weather severity names have none.
+    const tone = (severity: string | undefined) => (
+      severity === 'Extreme' ? 'critical' : severity === 'Severe' ? 'high' : severity === 'Moderate' ? 'elevated' : 'low'
+    );
+    const items = group.alerts.map((alert, index) => {
+      const itemSeverity = tone(alert.severity);
+      const area = alert.areaDesc ? ` · ${escapeHtml(alert.areaDesc)}` : '';
+      return `<button type="button" class="cluster-weather-item" data-weather-index="${index}"><span class="popup-badge ${itemSeverity}">${escapeHtml(severityLabel(alert.severity))}</span> ${escapeHtml(weatherEventLabel(alert.event))}${area}</button>`;
+    }).join('');
+    return `
+      <div class="popup-header weather ${severityClass}">
+        <span class="popup-title weather-group-title">${escapeHtml(t('components.deckgl.layers.weatherAlerts'))}</span>
+        <span class="popup-badge ${tone(group.alerts[0]?.severity)}">${group.alerts.length}</span>
+        <button class="popup-close" aria-label="${t('common.close')}">×</button>
+      </div>
+      <div class="popup-body">
+        <div class="cluster-weather-list">${items}</div>
+      </div>
+    `;
+  }
+
+  private renderWeatherPopup(alert: WeatherAlert, fromGroup = false): string {
     const severityClass = escapeHtml(alert.severity.toLowerCase());
     const expiresIn = this.getTimeUntil(alert.expires);
     const onset = new Date(alert.onset).getTime();
     const expiry = new Date(alert.expires).getTime();
     const marine = alert.productKind === 'sea-area-bulletin' || alert.productKind === 'coastal-bulletin';
+    // Some feeds (WMO SWIC) send the headline again as the description.
+    const plain = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const showDescription = plain(alert.description) !== '' && plain(alert.description) !== plain(alert.headline);
     let validity = '';
     if (marine && Number.isFinite(onset) && Number.isFinite(expiry) && expiry > onset) {
       const now = Date.now();
@@ -1715,6 +1770,7 @@ export class MapPopup {
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
+        ${fromGroup ? `<button type="button" class="popup-back">← ${t('popups.militaryCluster.backToGroup')}</button>` : ''}
         ${alert.headline ? `<p class="popup-headline">${escapeHtml(alert.headline)}</p>` : ''}
         ${validity}
         <div class="popup-stats">
@@ -1727,7 +1783,7 @@ export class MapPopup {
             <span class="stat-value">${expiresIn}</span>
           </div>
         </div>
-        <p class="popup-description">${escapeHtml(alert.description.slice(0, 300))}${alert.description.length > 300 ? '...' : ''}</p>
+        ${showDescription ? `<p class="popup-description">${escapeHtml(alert.description.slice(0, 300))}${alert.description.length > 300 ? '...' : ''}</p>` : ''}
         ${this.renderWeatherProvenance(alert)}
       </div>
     `;
