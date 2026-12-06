@@ -127,6 +127,7 @@ export const nationalDebtPage = Object.freeze({
   h1: 'National debt clock',
   question: 'How much is the US national debt right now?',
   description: 'US and world government debt estimated to the second from IMF World Economic Outlook data, with debt-to-GDP and the largest national debts, updated live.',
+  publishedDescription: 'US and world government debt estimated from IMF World Economic Outlook data, with debt-to-GDP and the largest national debts, from the latest published reading.',
   dashboardPanel: 'National Debt',
   record: nationalDebtRecord,
   renderSection(record, { live }) {
