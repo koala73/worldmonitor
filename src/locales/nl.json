@@ -6175,7 +6175,9 @@
         "failedBody": "We konden de overstap niet bevestigen. Controleer uw plan in de factureringsportal voordat u het opnieuw probeert, of e-mail support@worldmonitor.app.",
         "accountChangedTitle": "Account gewijzigd",
         "accountChangedBody": "U bent na deze offerte van account gewisseld. Start de overstap opnieuw vanuit het account dat u naar Pro Jaarlijks wilt overzetten.",
-        "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app."
+        "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app.",
+        "declinedTitle": "Betaling geweigerd",
+        "declinedBody": "Uw betaling is geweigerd en uw plan is niet gewijzigd. Werk uw betalingsmethode bij in de factureringsportal en probeer het opnieuw."
       },
       "dataExport": {
         "heading": "Jouw gegevens",

@@ -10,6 +10,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }));
+vi.mock('@sentry/react', () => ({
+  addBreadcrumb: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage,
+}));
+
 // A variable specifier keeps tsconfig.dom-tests.json from type-checking the
 // pro-test module, whose `@sentry/react` is installed only under pro-test/.
 // At run time vitest.dom.config.mts aliases that import to a no-op stub.
@@ -87,6 +94,7 @@ beforeEach(() => {
   idempotencyKeys = [];
   portal = 0;
   userId = 'user_a';
+  captureMessage.mockReset();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     paths.push(new URL(url).pathname);
     bodies.push(JSON.parse(String(init.body)));
@@ -180,6 +188,17 @@ describe('/pro API Starter switch flow', () => {
       expect(await runApiStarterSwitchFlow(options())).toBe('shown');
       expect(dialog().title).toBe('Switch to API Starter');
       expect(dialog().body).toMatch(/^We could not price the switch right now\./);
+      if (code === 'DODO_PLAN_CHANGE_ERROR') {
+        expect(captureMessage).toHaveBeenCalledWith(
+          'API Starter switch preview unavailable',
+          expect.objectContaining({
+            level: 'warning',
+            tags: expect.objectContaining({ code }),
+          }),
+        );
+      } else {
+        expect(captureMessage).not.toHaveBeenCalled();
+      }
     });
   }
 
@@ -217,6 +236,24 @@ describe('/pro API Starter switch flow', () => {
     dialog().confirm();
     await vi.waitFor(() => expect(dialog().title).toBe('Switch not confirmed'));
     expect(bodies).toHaveLength(4);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('reports DODO_PLAN_CHANGE_ERROR on confirm to Sentry', async () => {
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 502, body: { error: 'DODO_PLAN_CHANGE_ERROR' } },
+    ];
+    await runApiStarterSwitchFlow(options());
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Switch not confirmed'));
+    expect(captureMessage).toHaveBeenCalledWith(
+      'API Starter switch failed',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ code: 'DODO_PLAN_CHANGE_ERROR' }),
+      }),
+    );
   });
 
   // A rollback between the quote and the confirm.

@@ -6175,7 +6175,9 @@
         "failedBody": "Wir konnten den Wechsel nicht bestätigen. Prüfen Sie Ihren Plan im Abrechnungsportal, bevor Sie es erneut versuchen, oder schreiben Sie an support@worldmonitor.app.",
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
-        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app.",
+        "declinedTitle": "Zahlung abgelehnt",
+        "declinedBody": "Ihre Zahlung wurde abgelehnt und Ihr Plan hat sich nicht geändert. Aktualisieren Sie Ihre Zahlungsmethode im Abrechnungsportal und versuchen Sie es erneut."
       },
       "dataExport": {
         "heading": "Ihre Daten",

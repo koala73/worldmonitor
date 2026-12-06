@@ -6229,7 +6229,9 @@
         "failedBody": "Nismo mogli potvrditi prijelaz. Prije ponovnog pokušaja provjerite svoj plan u portalu za naplatu ili pošaljite e-poštu na support@worldmonitor.app.",
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
-        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app.",
+        "declinedTitle": "Plaćanje odbijeno",
+        "declinedBody": "Vaše plaćanje je odbijeno i vaš plan se nije promijenio. Ažurirajte svoju metodu plaćanja u portalu za naplatu, zatim pokušajte ponovno."
       },
       "dataExport": {
         "heading": "Vaši podaci",

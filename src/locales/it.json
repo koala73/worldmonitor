@@ -6219,7 +6219,9 @@
         "failedBody": "Non è stato possibile confermare il passaggio. Controlla il tuo piano nel portale di fatturazione prima di riprovare, o invia un'email a support@worldmonitor.app.",
         "accountChangedTitle": "Account modificato",
         "accountChangedBody": "Hai cambiato account dopo questo preventivo. Riavvia il passaggio dall'account che vuoi portare a Pro Annuale.",
-        "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app."
+        "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app.",
+        "declinedTitle": "Pagamento rifiutato",
+        "declinedBody": "Il pagamento è stato rifiutato e il tuo piano non è stato modificato. Aggiorna il metodo di pagamento nel portale di fatturazione e riprova."
       },
       "dataExport": {
         "heading": "I tuoi dati",
