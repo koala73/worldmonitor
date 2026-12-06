@@ -9,6 +9,8 @@
  * proxy or an old cache is checked again before it becomes an anchor.
  */
 
+import { marked, type Tokens } from 'marked';
+
 export interface AnalystCitation {
   /** The number the article carries in the prompt, `[n]`. */
   n: number;
@@ -103,46 +105,55 @@ export function toCitation(n: number, item: { title?: unknown; link?: unknown; s
   return parseCitations([{ n, title: item.title, url: item.link, source: item.source, publishedAt: item.publishedAt }])[0] ?? null;
 }
 
-// A fence line, optionally inside blockquotes (`> `) and list items (`- `,
-// `1. `, or their continuation indent). Group 1 is the container prefix,
-// group 2 the fence. Each quantifier is bounded or separated by a literal.
-const FENCE_RE = /^((?:[ \t]{0,8}>)*[ \t]{0,8}(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})?)(`{3,}|~{3,})/;
-
-/** The open fence after `line`, given the fence open before it (null when none). */
-function nextFence(line: string, fence: string | null): string | null {
-  const m = FENCE_RE.exec(line);
-  if (!fence) return m ? m[2]! : null;
-  const closes = m !== null && m[2]![0] === fence[0] && m[2]!.length >= fence.length
-    && line.slice(m[0].length).trim() === '';
-  return closes ? null : fence;
+interface LexedMarker {
+  marker: string;
+  /** True in prose, where the rendered answer links it; false in code. */
+  prose: boolean;
 }
 
 /**
- * Apply `fn` to the prose of a Markdown answer only. Fenced code blocks
- * (also inside blockquotes and list items) and inline code spans pass through
- * untouched, matching the rendered answer, where markers in code are never
- * linked.
+ * Every `[n]` marker of a Markdown answer in document order, read with the
+ * lexer the panel renders with, so fenced and indented code, fences in
+ * quotes and lists, and inline code spans are classified as they display.
+ * Adjacent text tokens are joined first: the lexer splits text at `[` and
+ * at escapes, while the rendered text is one run.
  */
-function mapProse(text: string, fn: (prose: string) => string): string {
-  let fence: string | null = null;
-  return text.split('\n').map((line) => {
-    const inCode = fence !== null || FENCE_RE.test(line);
-    fence = nextFence(line, fence);
-    if (inCode) return line;
-    return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 === 1 ? part : fn(part))).join('');
-  }).join('\n');
+function lexedMarkers(text: string): LexedMarker[] {
+  const out: LexedMarker[] = [];
+  let run = '';
+  const flush = (): void => {
+    for (const match of run.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: true });
+    run = '';
+  };
+  marked.walkTokens(marked.lexer(text), (token) => {
+    const leaf = !('tokens' in token) || !token.tokens?.length;
+    if (leaf && (token.type === 'text' || token.type === 'escape')) {
+      run += (token as Tokens.Text | Tokens.Escape).text;
+      return;
+    }
+    flush();
+    if (token.type === 'code' || token.type === 'codespan') {
+      for (const match of token.raw.matchAll(CITATION_MARKER_RE)) out.push({ marker: match[0], prose: false });
+    }
+  });
+  flush();
+  return out;
 }
 
-/** True when offset `at` of `text` sits inside an open fence or inline code span. */
-function insideCode(text: string, at: number): boolean {
-  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-  let fence: string | null = null;
-  if (lineStart > 0) for (const line of text.slice(0, lineStart - 1).split('\n')) fence = nextFence(line, fence);
-  const line = text.slice(lineStart, at);
-  if (fence !== null || FENCE_RE.test(text.slice(lineStart))) return true;
-  let ticks = 0;
-  for (const ch of line) if (ch === '`') ticks += 1;
-  return ticks % 2 === 1;
+/** Source ranges of the markers the rendered answer links. */
+function proseMarkerRanges(text: string): Array<[number, number]> {
+  const lexed = lexedMarkers(text);
+  const ranges: Array<[number, number]> = [];
+  let next = 0;
+  for (const match of text.matchAll(CITATION_MARKER_RE)) {
+    const end = match.index + match[0].length;
+    // `[1](url)` is a link label, not a marker; the lexer never lists it.
+    if (text[end] === '(') continue;
+    if (lexed[next]?.marker !== match[0]) continue;
+    if (lexed[next]!.prose) ranges.push([match.index, end]);
+    next += 1;
+  }
+  return ranges;
 }
 
 /**
@@ -151,32 +162,56 @@ function insideCode(text: string, at: number): boolean {
  * could copy one and it would link to a different article this turn.
  */
 export function stripCitationMarkers(text: string): string {
-  return mapProse(text, (prose) => prose.replace(/[ \t]*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, ''));
+  let out = '';
+  let from = 0;
+  for (const [start, end] of proseMarkerRanges(text)) {
+    let cut = start;
+    while (cut > from && (text[cut - 1] === ' ' || text[cut - 1] === '\t')) cut -= 1;
+    out += text.slice(from, cut);
+    from = end;
+  }
+  return out + text.slice(from);
 }
 
 /** Every number the answer's `[n]` markers name, outside code. */
 export function citedNumbers(text: string): Set<number> {
   const out = new Set<number>();
-  mapProse(text, (prose) => {
-    for (const match of prose.matchAll(CITATION_MARKER_RE)) {
-      for (const part of match[1]!.split(',')) out.add(Number(part.trim()));
-    }
-    return prose;
-  });
+  for (const { marker, prose } of lexedMarkers(text)) {
+    if (!prose) continue;
+    for (const part of marker.slice(1, -1).split(',')) out.add(Number(part.trim()));
+  }
   return out;
+}
+
+/**
+ * True when the unfinished marker at `at`, at the end of `text`, is code:
+ * the lexer's last token is a code block or span, or the line holds an
+ * inline code span still being streamed (an odd backtick count).
+ */
+function endsInCode(text: string, at: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
+  let ticks = 0;
+  for (const ch of line) if (ch === '`') ticks += 1;
+  if (ticks % 2 === 1) return true;
+  let lastType = '';
+  marked.walkTokens(marked.lexer(text), (token) => {
+    if (token.type !== 'space') lastType = token.type;
+  });
+  return lastType === 'code' || lastType === 'codespan';
 }
 
 /**
  * Drop an unfinished marker (`[`, `[1`, `[1, 2,`) from the end of an answer:
  * a streaming frame, or an answer cut off at the token limit. Text inside
- * code is never cut. A linear scan from the last `[`.
+ * code is never cut. A linear scan from the last `[`; the answer is lexed
+ * only when its tail can still become a marker.
  */
 export function trimPartialCitationMarker(text: string): string {
   const at = text.lastIndexOf('[');
   if (at < 0) return text;
   const tail = text.slice(at + 1);
   if (tail.length > MAX_PARTIAL_MARKER_TAIL || !PARTIAL_MARKER_TAIL_RE.test(tail)) return text;
-  if (insideCode(text, at)) return text;
+  if (endsInCode(text, at)) return text;
   return text.slice(0, at);
 }
 

@@ -101,6 +101,24 @@ describe('citation markers', () => {
     assert.deepEqual([...citedNumbers(listed)], [2, 4]);
   });
 
+  it('an indented fence is indented code, so prose after the blank line still cites', () => {
+    const text = '    ```\n    arr[1]\n\nFact.[2]';
+    assert.deepEqual([...citedNumbers(text)], [2]);
+    assert.equal(stripCitationMarkers(text), '    ```\n    arr[1]\n\nFact.');
+  });
+
+  it('a quoted fence line does not close a top-level fence', () => {
+    const text = '```text\n> ```\narr[1]\n```\nClaim.[2]';
+    assert.deepEqual([...citedNumbers(text)], [2]);
+    assert.equal(stripCitationMarkers(text), '```text\n> ```\narr[1]\n```\nClaim.');
+  });
+
+  it('a table cell marker counts, an inline link label does not', () => {
+    const table = '| Fact | Source |\n|---|---|\n| Rose | [3] |';
+    assert.deepEqual([...citedNumbers(table)], [3]);
+    assert.equal(stripCitationMarkers('See [1](https://example.com) and fact.[2]'), 'See [1](https://example.com) and fact.');
+  });
+
   it('citedNumbers and stripCitationMarkers leave code alone, as the rendered answer does', () => {
     const text = 'Rose.[2] Inline `arr[1]` and:\n\n```\nvalues[3] = 2\n```\n\n~~~\nx[4]\n~~~\nEnd [5].';
     assert.deepEqual([...citedNumbers(text)], [2, 5]);

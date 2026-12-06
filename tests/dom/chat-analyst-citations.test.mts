@@ -4,7 +4,7 @@
  * of the cited articles appears under the answer. A turn with no citations
  * (none matched, or a server that predates the field) shows neither.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 
 vi.mock('@/utils/after-paint', async (importOriginal) => ({
@@ -163,6 +163,28 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     await settle();
     const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
     expect(answer.textContent?.trim()).toBe('Taiwan chip exports rose.1 Controls tightened.');
+    panel.destroy();
+  });
+
+  it('export lists exactly the articles the rendered answer linked, never a code index', async () => {
+    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+      { meta: { sources: [], degraded: false, citations: CITATIONS } },
+      { delta: 'Inline `arr[1]` and:\n\n```text\n> ```\nvalues[1]\n```\n\nControls tightened.[2]' },
+      { done: true },
+    ));
+    const blobs: Blob[] = [];
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { blobs.push(blob as Blob); return 'blob:test'; });
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    onTestFinished(() => { create.mockRestore(); revoke.mockRestore(); });
+    const panel = mountPanel();
+    await panel.send('Question');
+    await settle();
+    panel.getElement().querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
+    expect(blobs).toHaveLength(1);
+    const exported = await blobs[0]!.text();
+    expect(exported).toContain('Sources:');
+    expect(exported).toContain('[2] Export controls reshape Taiwan supply chain');
+    expect(exported).not.toContain('[1] Taiwan chip exports climb');
     panel.destroy();
   });
 
