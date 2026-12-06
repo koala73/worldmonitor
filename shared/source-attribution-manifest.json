@@ -869,6 +869,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/seo-aeo-fanout-audit.mjs"
+        },
+        {
           "path": "server/_shared/llm-anthropic.ts"
         }
       ]
@@ -964,6 +967,9 @@
         },
         {
           "path": "api/user/passkey-offer.ts"
+        },
+        {
+          "path": "scripts/backfill-clerk-users.mjs"
         },
         {
           "path": "server/auth-session.ts"
@@ -1065,15 +1071,10 @@
       "host": "api.dataforseo.com",
       "provider": "api.dataforseo.com",
       "kind": "structured",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: first-party, control-plane, UI, or rendering transport",
       "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "scripts/seo-aio-collect.mjs"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "api.datos.gob.mx",
@@ -1261,6 +1262,12 @@
         },
         {
           "path": "scripts/seed-research.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/report.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/select.mjs"
         }
       ]
     },
@@ -2034,6 +2041,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "app.openseo.so",
+      "provider": "app.openseo.so",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/seo-aio-collect.mjs"
         }
       ]
     },
@@ -7229,12 +7250,21 @@
       "provider": "hormuz.data-tracking.net",
       "kind": "structured",
       "observed": true,
-      "license": "Documented public API, no key (https://hormuz.data-tracking.net/api-docs, reviewed 2026-10-29): data reusable including commercially under CC BY 4.0 with attribution to hormuz.data-tracking.net; republished UKMTO incident reports stay under the Open Government Licence v3.0. The publisher refreshes every 30 minutes and asks clients not to poll faster.",
-      "attribution": "UK Maritime Trade Operations (https://www.ukmto.org/recent-incidents), contains public sector information licensed under the Open Government Licence v3.0; republished by hormuz.data-tracking.net (CC BY 4.0).",
+      "license": "Public API, CC BY 4.0 (operator-approved, 30m poll); UKMTO under OGL v3.0. /api/sanctioned_vessels (CC BY-NC) excluded.",
+      "attribution": "Hormuz Ship Monitor (https://hormuz.data-tracking.net/, CC BY 4.0); UK Maritime Trade Operations (https://www.ukmto.org/recent-incidents, Open Government Licence v3.0).",
       "status": "reviewed",
       "references": [
         {
+          "path": "api/supply-chain/hormuz-tracker.js"
+        },
+        {
+          "path": "scripts/seed-hormuz-monitor.mjs"
+        },
+        {
           "path": "scripts/seed-ukmto-incidents.mjs"
+        },
+        {
+          "path": "src/components/map-popup-hormuz.ts"
         }
       ]
     },
@@ -9947,6 +9977,20 @@
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
       "status": "excluded"
+    },
+    {
+      "host": "news.cn",
+      "provider": "news.cn",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit news.cn and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
     },
     {
       "host": "news.crunchbase.com",
@@ -13879,12 +13923,40 @@
       ]
     },
     {
+      "host": "techafricanews.com",
+      "provider": "techafricanews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit techafricanews.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "techcabal.com",
       "provider": "techcabal.com",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit techcabal.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "techcentral.co.za",
+      "provider": "techcentral.co.za",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit techcentral.co.za and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -15227,6 +15299,9 @@
       "references": [
         {
           "path": "scripts/audit-sentry-resolve-pins.mjs"
+        },
+        {
+          "path": "scripts/sentry-autofix/select.mjs"
         },
         {
           "path": "scripts/sync-sentry-convex-probe-filters.mjs"
@@ -22971,6 +23046,9 @@
           "path": "api/story.js"
         },
         {
+          "path": "scripts/backfill-clerk-users.mjs"
+        },
+        {
           "path": "scripts/build-accuracy-page.mjs"
         },
         {
@@ -23074,6 +23152,9 @@
         },
         {
           "path": "scripts/seed-no2-activity.mjs"
+        },
+        {
+          "path": "scripts/seo-aeo-fanout-audit.mjs"
         },
         {
           "path": "scripts/seo-indexnow-submit.mjs"
@@ -23483,15 +23564,10 @@
       "host": "xinhuanet.com",
       "provider": "xinhuanet.com",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit xinhuanet.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "yandex.com",

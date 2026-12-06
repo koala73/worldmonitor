@@ -22,6 +22,8 @@ const now = Date.UTC(2026, 8, 25);
 // OFAC's lists change slowly; a Railway container that loses egress for two 6h
 // runs must not drop ~20k OFAC entities (2026-09-27: 12h retention published 0 SDN).
 const RETAIN_MS = 48 * 3600000;
+const EXTENDED_RETAIN_MS = 7 * 86400000;
+const EXTENDED_SOURCES = ['US-1260H', 'US-UFLPA'];
 const row = (source, i, countryCodes = []) => ({
   id: source === SEMA_SOURCE ? `sema-ca:iran:1-part-2:${i}` : `${source}:${i}`,
   name: `${source} Person ${i}`, sourceLists: [source], countryCodes, countryNames: countryCodes,
@@ -341,7 +343,7 @@ describe('sanctions source lifecycle', () => {
 
   it('publishes an explicit empty error once every fixed source deadline expires', async () => {
     const stored = await save(await publish());
-    const { data, options } = await publish({ successes: [], stored, clock: now + RETAIN_MS });
+    const { data, options } = await publish({ successes: [], stored, clock: now + EXTENDED_RETAIN_MS });
     assert.equal(data.totalCount, 0);
     assert.equal(options.zeroIsValid, true);
     assert.equal(options.validateFn(data), true);
@@ -417,16 +419,16 @@ describe('sanctions source lifecycle', () => {
 
   // A snapshot written by the 12h build must survive the deploy that introduces
   // 48h, or the first failed run after deploy drops a still-live cohort.
-  it('accepts a 12h-era snapshot and moves its deadline to 48h from its original fetch', async () => {
+  it('accepts 12h-era snapshots and updates their deadlines from the original fetch', async () => {
     const legacy = normalize((await publish()).data._sourceSnapshots);
     for (const snapshot of Object.values(legacy)) snapshot.retainedUntil = snapshot.fetchedAt + 12 * 3600000;
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(legacy)).toString('base64') };
     for (const clock of [now + 6 * 3600000, now + 30 * 3600000]) {
       const { data } = await publish({ successes: [], stored, clock });
       assert.equal(data.totalCount, 82, `retained at +${(clock - now) / 3600000}h`);
-      for (const snapshot of Object.values(data._sourceSnapshots)) {
+      for (const [source, snapshot] of Object.entries(data._sourceSnapshots)) {
         assert.equal(snapshot.fetchedAt, now);
-        assert.equal(snapshot.retainedUntil, now + RETAIN_MS);
+        assert.equal(snapshot.retainedUntil, now + (EXTENDED_SOURCES.includes(source) ? EXTENDED_RETAIN_MS : RETAIN_MS));
       }
     }
     const expired = await publish({ successes: [], stored, clock: now + RETAIN_MS });
@@ -437,7 +439,7 @@ describe('sanctions source lifecycle', () => {
     const { options } = await publish();
     const ttls = Object.fromEntries(options.preserveKeyTtls.map(({ key, ttlSeconds }) => [key, ttlSeconds]));
     for (const key of ['sanctions:source-snapshots:v1', 'seed-meta:sanctions:source-snapshots']) {
-      assert.ok(ttls[key] * 1000 > RETAIN_MS, `${key} must outlive the retention deadline`);
+      assert.equal(ttls[key] * 1000, EXTENDED_RETAIN_MS + 6 * 3600000, `${key} must outlive the retention deadline`);
       assert.ok(!options.preserveKeys.includes(key), `${key} must not also sit in the canonical-TTL cohort`);
     }
   });
@@ -455,11 +457,12 @@ describe('sanctions source lifecycle', () => {
 
   it('writes complete selected companions, including empty companions after expiry', async () => {
     const stored = await save(await publish());
-    for (const clock of [now + 3600000, now + RETAIN_MS]) {
+    for (const clock of [now + 3600000, now + RETAIN_MS, now + EXTENDED_RETAIN_MS]) {
       const { data, options, writes } = await publish({ successes: [], stored, clock });
       const count = clock < now + RETAIN_MS ? 82 : 0;
       // Retained CSL and US restricted-party rows are screened but never counted as sanctions pressure.
-      const screened = clock < now + RETAIN_MS ? count + CSL_SOURCES.length * 40 + URP_SOURCES.length * 20 : 0;
+      const screened = clock < now + RETAIN_MS ? count + CSL_SOURCES.length * 40 + URP_SOURCES.length * 20
+        : clock < now + EXTENDED_RETAIN_MS ? EXTENDED_SOURCES.length * 20 : 0;
       assert.equal(options.publishTransform(data).totalCount, count);
       assert.equal(options.validateFn(options.publishTransform(data)), true);
       assert.equal(options.declareRecords(options.publishTransform(data)), count);
@@ -621,11 +624,11 @@ it('uses the real strict Redis reader to distinguish missing snapshots from HTTP
 it('publishes all-source expiry through real runSeed with empty companions and persisted error metadata', async () => {
   await withLocalRedis(async ({ store, logs }) => {
     const stored = await save(await publish());
-    const { data, options } = await publish({ successes: [], stored, clock: now + RETAIN_MS, io: { writeExtraKeyWithMeta } });
+    const { data, options } = await publish({ successes: [], stored, clock: now + EXTENDED_RETAIN_MS, io: { writeExtraKeyWithMeta } });
     await assert.rejects(runSeed('sanctions', 'pressure', 'sanctions:pressure:v1', async () => data, options), error => error.exitCode === 0);
     const canonical = JSON.parse(store.get('sanctions:pressure:v1'));
     assert.equal(canonical.data.totalCount, 0);
-    assert.equal(canonical.data._state.cohort.computationAt, String(now + RETAIN_MS));
+    assert.equal(canonical.data._state.cohort.computationAt, String(now + EXTENDED_RETAIN_MS));
     assert.equal(canonical.data._state.sourceHealth.SDN.status, 'unavailable');
     assert.equal(canonical.data._state.sourceHealth.SDN.lastSuccessAt, null);
     assert.deepEqual(canonical.data.entries, []);
@@ -830,6 +833,64 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
     const meta = down.writes.find(([key]) => key === 'sanctions:entities:v1')[7];
     assert.equal(meta.errorCode, 'URP_INGEST_FAILED');
     assert.deepEqual([...meta.failedSources].sort(), [...URP_SOURCES].sort());
+  });
+
+  it('keeps validated 1260H and UFLPA rows beyond the old 48-hour deadline', async () => {
+    const first = await publish();
+    const legacy = normalize(first.data._sourceSnapshots);
+    for (const source of EXTENDED_SOURCES) legacy[source].retainedUntil = now + RETAIN_MS;
+    const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(legacy)).toString('base64') };
+    const history = normalize(first.data._changes);
+    const io = {
+      ingestUsRestrictedEntries: async () => ({
+        lists: Object.fromEntries(URP_SOURCES.map(source => [
+          source, EXTENDED_SOURCES.includes(source)
+            ? { records: [], publishedAt: 0, error: 'URP_UPSTREAM_FAILED' }
+            : { records: urpLists[source], publishedAt: now - 86400000, error: null },
+        ])),
+        error: null,
+      }),
+    };
+
+    const down = await publish({ stored, history, clock: now + RETAIN_MS, io });
+    for (const source of EXTENDED_SOURCES) {
+      const health = down.data._sourceHealth[source];
+      assert.equal(health.status, 'retained', source);
+      assert.equal(health.lastSuccessAt, now);
+      assert.equal(health.retainedUntil, now + EXTENDED_RETAIN_MS);
+    }
+    assert.equal(down.data.totalCount, first.data.totalCount);
+    assert.equal(down.data._entityIndex.length, first.data._entityIndex.length);
+    assert.equal(down.data._changes.events.length, 0);
+    const retained = await save(down);
+    const changesMeta = down.writes.find(([key]) => key === 'sanctions:changes:v1')[7];
+    assert.equal(changesMeta.errorCode, 'SANCTIONS_CHANGES_SOURCE_FAILED');
+    assert.deepEqual(changesMeta.failedSources.sort(), [...EXTENDED_SOURCES].sort());
+    await down.options.afterPublish(down.data, {});
+    const indexMeta = down.writes.find(([key]) => key === 'sanctions:entities:v1')[7];
+    assert.equal(indexMeta.errorCode, 'URP_INGEST_FAILED');
+    assert.deepEqual(indexMeta.failedSources.sort(), [...EXTENDED_SOURCES].sort());
+
+    const latestHistory = normalize(down.data._changes);
+    const retry = await publish({ stored: retained, history: latestHistory, clock: now + EXTENDED_RETAIN_MS - 1, io });
+    for (const source of EXTENDED_SOURCES) {
+      assert.equal(retry.data._sourceHealth[source].status, 'retained');
+      assert.equal(retry.data._sourceHealth[source].retainedUntil, now + EXTENDED_RETAIN_MS);
+    }
+
+    const expired = await publish({ stored: retained, history: latestHistory, clock: now + EXTENDED_RETAIN_MS, io });
+    for (const source of EXTENDED_SOURCES) {
+      assert.equal(expired.data._sourceHealth[source].status, 'unavailable');
+      assert.ok(!expired.data._entityIndex.some(entry => entry.id.startsWith(`${source}:`)));
+      assert.ok(expired.data._changes.gaps.some(gap => gap.list === source && gap.reason === 'unavailable'));
+    }
+    assert.equal(expired.data._changes.events.length, 0);
+
+    const urpRecords = { ...urpLists, 'US-UFLPA': [...urpLists['US-UFLPA'], urpRow('US-UFLPA', 21)] };
+    const recovered = await publish({ stored: retained, history: latestHistory, clock: now + EXTENDED_RETAIN_MS - 1, urpRecords });
+    assert.deepEqual(normalize(recovered.data._changes.events.map(({ list, op }) => ({ list, op }))), [
+      { list: 'US-UFLPA', op: 'added' },
+    ]);
   });
 
   it('logs a new listing with its Federal Register citation after a baseline run', async () => {

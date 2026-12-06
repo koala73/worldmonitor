@@ -9,6 +9,7 @@ vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 
 import type { AppContext } from '@/app/app-context';
 import { CountryIntelManager } from '@/app/country-intel';
+import { CountryIntelLazyManager } from '@/app/country-intel-lazy';
 import { CountryDeepDivePanel } from '@/components/CountryDeepDivePanel';
 import { dismissMapContextMenu } from '@/components/MapContextMenu';
 import { installLongPressContextMenu } from '@/utils/long-press';
@@ -53,6 +54,24 @@ describe('map context menu satellite pass entry', () => {
     await vi.waitFor(() => expect(openOrbitalWatch).toHaveBeenCalledTimes(1));
     expect(openOrbitalWatch).toHaveBeenCalledWith({ lat: payload.lat, lon: payload.lon }, map, dashboardMap);
     expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  // The sheet docks where the brief does, and both close on a document Escape.
+  it.each([
+    ['dashboard', (ctx: AppContext) => { const m = new CountryIntelLazyManager(ctx); return Reflect.get(m, 'setupMapHandlers').call(m); }],
+    ['search', (ctx: AppContext) => { const m = new CountryIntelManager(ctx); return Reflect.get(m, 'setupCountryIntel').call(m); }],
+  ])('closes an open country brief before the %s manager opens the sheet', async (_manager, setup) => {
+    const map = document.createElement('div');
+    map.id = 'mapContainer';
+    document.body.append(map);
+    const brief = new CountryDeepDivePanel();
+    brief.show('Chad', 'TD', null, null);
+    await setup({ map: dashboardMap, isDestroyed: false, countryBriefPage: brief } as unknown as AppContext);
+    menuHandler({ lat: 12.1, lon: 15.05, screenX: 10, screenY: 10 });
+    menuItem('Satellite passes here')!.click();
+    await vi.waitFor(() => expect(openOrbitalWatch).toHaveBeenCalledTimes(1));
+    expect(brief.isVisible()).toBe(false);
+    document.getElementById('country-deep-dive-panel')?.remove();
   });
 });
 

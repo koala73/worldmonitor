@@ -9,7 +9,9 @@ import { getCachedJsonBatch } from '../../../_shared/redis';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { CLAIM_MAX_CHARS, claimCandidates } from '../../../_shared/claim-match';
-import { INTEL_SOURCES, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
+// The generated claim-search slice, never ./_feeds: that bundles the whole
+// server catalog into the MCP function.
+import { CLAIM_SEARCH_FEEDS } from '../../../../shared/news-catalog.claim-search.generated';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 /**
@@ -98,9 +100,7 @@ function depthTitle(row: unknown, title: string): string {
 }
 
 async function readPool(): Promise<ClaimPool> {
-  const feeds = [...Object.values(VARIANT_FEEDS.full ?? {}).flat(), ...INTEL_SOURCES]
-    .filter(feed => isServerFeedReachableForLanguage(feed, 'en'));
-  const unique = [...new Map(feeds.map(feed => [rssFeedCacheKey('full', feed.url), feed])).entries()];
+  const unique = CLAIM_SEARCH_FEEDS.map(feed => [rssFeedCacheKey('full', feed.url), feed] as const);
   const depthUrls = unique.flatMap(([, feed]) => feed.depthUrl ? [feed.depthUrl] : []);
   const countryKeys = [...unique.map(([, feed]) => feed.url), ...depthUrls].map(url => rssFeedCountryCacheKey('full', url));
   const now = Date.now();

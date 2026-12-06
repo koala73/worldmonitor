@@ -76,7 +76,7 @@ export function parseFeedDate(value: string | null | undefined): ParsedFeedDate 
  * must agree. Re-exported here so every existing ranking consumer keeps its
  * import path.
  */
-export { effectivePubDateMs } from '../../shared/news-clustering-core.js';
+export { effectivePubDateMs } from '../../shared/news-item-fields.js';
 
 export function displayPubDateMs(item: {
   pubDate?: Date | string | number | null;

@@ -290,10 +290,10 @@
           "Dashboard Pro completo incluído (1 usuário nomeado)",
           "REST API + SDKs oficiais (npm, PyPI, RubyGems, Go)",
           "Licença / chave de API incluída",
-          "Fluxos de dados em tempo real",
+          "Webhooks de eventos e alertas agendados",
           "60 requisições/minuto",
           "1.000 requisições/dia incluídas (REST + MCP combinados; uma chamada MCP ao vivo conta como 2-3)",
-          "Notificações por webhook"
+          "5 subscrições de webhook · 500 entregas/dia"
         ],
         "highlightFeatures": [
           "Uso comercial — apenas interno, não voltado para o cliente"
@@ -304,7 +304,7 @@
         "features": [
           "Tudo no Pro + API",
           "Painéis compartilhados da equipe",
-          "10.000 requisições de API por dia, mais por contrato",
+          "10.000 requisições de API por dia e limites personalizados de webhook/feed (mais por contrato)",
           "Suporte dedicado",
           "Integrações personalizadas",
           "Garantia de SLA (mediante contrato)",
@@ -323,7 +323,7 @@
         "features": [
           "Tudo no API Starter",
           "Direitos de redistribuição R1–R3 para produtos voltados ao cliente",
-          "300 requisições/minuto",
+          "300 requisições/minuto · 25 subscrições de webhook (5.000 entregas/dia)",
           "10.000 requisições/dia incluídas (REST + MCP combinados; uma chamada MCP ao vivo conta como 2-3)",
           "5 licenças Pro — convide usuários com qualquer domínio de e-mail corporativo",
           "Painéis compartilhados da equipe",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% de desconto no Pro Anual",
       "srReferencePrice": "Comparado com:",
       "srOfferPrice": "Preço da oferta:",
-      "stripEnds": "Encerra em {{date}}.",
+      "stripEnds": "Estendida — encerra em {{date}}.",
       "cancelNote": "Cancele a qualquer momento. Cancele antes do fim do seu primeiro ano e você não será cobrado novamente.",
       "annualNoteShort": "{{perMonth}}/mês, faturado anualmente. Depois {{listPrice}}/ano.",
       "annualNoteShortYearlyOnly": "Depois {{listPrice}}/ano."
@@ -384,6 +384,10 @@
       "title": "Execute você mesmo, grátis",
       "body": "World Monitor é open source (AGPL-3.0). Auto-hospede o dashboard sem custo e conecte sua própria IA: sua API OpenAI, OpenRouter, um Ollama local ou qualquer endpoint compatível com OpenAI. Nenhuma conta e nenhum plano necessário. Recursos Pro servidos pela nossa nuvem ainda precisam de uma chave Pro para desktop.",
       "link": "Guia de auto-hospedagem"
+    },
+    "wechatPass": {
+      "cta": "Pagar com WeChat Pay",
+      "note": "¥199 na China continental por 30 dias de Pro, pago uma vez. Não se renova."
     }
   },
   "welcome": {
@@ -669,14 +673,14 @@
     "title": "Novidades no World Monitor",
     "subtitle": "Novos recursos dos últimos 30 dias — correções e infraestrutura não incluídas.",
     "proTag": "Pro",
-    "m1": "Perspectiva da mídia — como os veículos de cada país cobrem qualquer país, para agentes de IA e a API",
-    "m2": "Níveis de água estratégicos — níveis medidos por lidar de satélite em 50 reservatórios e lagos, no mapa e para agentes de IA",
-    "m3": "Contagem de fontes que corroboram em alertas, resumos e pop-ups do mapa, além de uma página pública /trust",
-    "m4": "Rastreamento automático de ataques — o risco de um país sobe sob ataque e se recupera quando os ataques param",
-    "m5": "Fechamentos de espaço aéreo a partir de NOTAMs da FAA e uma camada de mapa de emergências aéreas relatadas",
-    "m6": "Mapa de atividade industrial a partir de dados de NO2 do satélite Sentinel-5P",
-    "m7": "Fluxos de capital para 230 economias e qualquer par de países, para agentes de IA e a API",
-    "m8": "Painel no terminal e mapa CLI com zoom — brew install worldmonitor"
+    "m1": "Aplicação ChatGPT — World Monitor no ChatGPT com vistas de notícias e países em ecrã inteiro, além de vistas em painel lateral no Claude e a extensão Antigravity",
+    "m2": "Orbital Watch — quando satélites de observação passam sobre qualquer ponto, com imagens de arquivo, comparação antes e depois e trajetos das passagens no mapa",
+    "m3": "Monitorização AIS em direto do Estreito de Ormuz e de Bab el-Mandeb — passagens de petroleiros, fluxos de desvio por Fujeira e uma camada de mapa de transbordos entre navios no Golfo de Omã",
+    "m4": "Analista de IA flutuante — sempre junto ao mapa, abre painéis, alterna camadas e faz zoom sobre países com opção integrada de desfazer, além de uma pré-visualização gratuita",
+    "m5": "Alertas de deteções de inteligência — alertas automáticos para convergência de sinais, picos de velocidade e aumentos súbitos de atividade militar em todos os canais de alerta",
+    "m6": "Painel Perspetiva mediática — como os meios de comunicação de cada país enquadram uma notícia e como qualquer país é noticiado no estrangeiro",
+    "m7": "Memória histórica de inteligência — as análises aprofundadas por país e o analista de IA recordam eventos passados semelhantes",
+    "m8": "Alertas de colapso do tráfego aéreo nacional — alertas em tempo real quando as partidas de companhias aéreas colapsam nos EUA, no Reino Unido, em França, na Alemanha, em Espanha ou em Itália"
   },
   "sourceMarquee": {
     "label": "Fontes que monitoramos"

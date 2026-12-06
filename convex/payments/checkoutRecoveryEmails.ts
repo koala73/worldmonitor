@@ -70,7 +70,12 @@ import { blackFridayStampedSince } from "../lib/blackFridayQuietWindow";
 import { liveMemberAccount } from "../lib/enterpriseAccounts";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { buildCheckoutRecoveryEmail, type RecoveryPlan } from "./checkoutRecoveryEmailCopy";
-import { SEND_SPACING_MS, reserveResendSlotWithOccRetry, resendPacingWaitMs } from "./subscriptionEmails";
+import {
+  SEND_SPACING_MS,
+  extractPaymentErrorCode,
+  reserveResendSlotWithOccRetry,
+  resendPacingWaitMs,
+} from "./subscriptionEmails";
 import { isCoveringAt } from "./subscriptionHelpers";
 
 const MINUTE_MS = 60_000;
@@ -156,6 +161,8 @@ type RecoveryReady = {
   offeredPlanKey: string;
   productId: string;
   email: string;
+  /** Latest charge in the episode failed or stalled on 3DS / bank verification. */
+  authFailure: boolean;
 };
 type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason };
 
@@ -205,13 +212,43 @@ function skip(reason: RecoverySkipReason): { ok: false; reason: RecoverySkipReas
   return { ok: false, reason };
 }
 
+/**
+ * Dodo failure codes where bank/card verification (3DS/SCA) failed or timed out.
+ * Exported for tests.
+ */
+export const AUTH_FAILURE_ERROR_CODES = new Set([
+  "AUTHENTICATION_FAILURE",
+  "AUTHENTICATION_TIMEOUT",
+]);
+
+export function isAuthFailureErrorCode(code: string | null | undefined): boolean {
+  if (typeof code !== "string") return false;
+  const normalized = code.trim().toUpperCase();
+  return normalized.length > 0 && AUTH_FAILURE_ERROR_CODES.has(normalized);
+}
+
+/** True when a charge failed or stalled at the 3DS / bank verification step. */
+export function isAuthFailurePayment(
+  payment: Pick<Doc<"paymentEvents">, "status" | "rawPayload"> | null | undefined,
+): boolean {
+  if (!payment) return false;
+  if (payment.status === "requires_customer_action") return true;
+  if (payment.status !== "failed") return false;
+  return isAuthFailureErrorCode(extractPaymentErrorCode(payment.rawPayload));
+}
+
+type PaymentGateResult =
+  | { skip: RecoverySkipReason }
+  | { skip: null; authFailure: boolean };
+
 /** What happened to the user's charges since the episode began. */
 async function paymentGate(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   episodeAt: number,
   step: RecoveryStep,
-): Promise<RecoverySkipReason | null> {
+  chosenPlanKey: string,
+): Promise<PaymentGateResult> {
   const events = await ctx.db
     .query("paymentEvents")
     .withIndex("by_userId_occurredAt", (q) =>
@@ -219,7 +256,7 @@ async function paymentGate(
     )
     .collect();
   const charges = events.filter((event) => event.type === "charge");
-  if (charges.some((event) => event.status === "succeeded")) return "paid";
+  if (charges.some((event) => event.status === "succeeded")) return { skip: "paid" };
 
   // Each payment's newest status; then the newest payment decides.
   const newestByPayment = new Map<string, Doc<"paymentEvents">>();
@@ -233,12 +270,14 @@ async function paymentGate(
       newestByPayment.set(event.dodoPaymentId, event);
     }
   }
-  const payments = [...newestByPayment.values()].sort((a, b) => b.occurredAt - a.occurredAt);
+  const payments = [...newestByPayment.values()].sort(
+    (a, b) => b.occurredAt - a.occurredAt || b._creationTime - a._creationTime,
+  );
   // Any payment still with the bank may yet succeed, even when a later
   // attempt has already failed.
-  if (payments.some((payment) => payment.status === "processing")) return "payment_processing";
+  if (payments.some((payment) => payment.status === "processing")) return { skip: "payment_processing" };
   // The buyer backed out of their latest attempt on purpose.
-  if (payments[0]?.status === "cancelled") return "cancelled";
+  if (payments[0]?.status === "cancelled") return { skip: "cancelled" };
 
   if (step === "d2") {
     // The stuck-payment reminder already followed up on this checkout.
@@ -247,10 +286,18 @@ async function paymentGate(
         .query("paymentReconciliationAttempts")
         .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
         .first();
-      if (marker?.action === "customer_notified") return "stuck_payment_notified";
+      if (marker?.action === "customer_notified") return { skip: "stuck_payment_notified" };
     }
   }
-  return null;
+  // Keep suppression broad (above), but classify the failure copy only from
+  // charges belonging to the episode and plan this email describes.
+  const episodeEndAt = episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS + PAYMENT_CLOCK_SKEW_MS;
+  const latestEpisodePayment = payments.find(
+    (payment) =>
+      payment.occurredAt <= episodeEndAt &&
+      (payment.planKey === undefined || payment.planKey === chosenPlanKey),
+  );
+  return { skip: null, authFailure: isAuthFailurePayment(latestEpisodePayment) };
 }
 
 async function hasPaidAccess(ctx: QueryCtx | MutationCtx, userId: string, now: number): Promise<boolean> {
@@ -365,8 +412,8 @@ async function evaluateRecovery(
   if (!chosen) return skip("unsupported_product");
   const offered = step === "d2" ? annualPlanFor(chosen) : chosen;
 
-  const payment = await paymentGate(ctx, userId, episodeAt, step);
-  if (payment) return skip(payment);
+  const payment = await paymentGate(ctx, userId, episodeAt, step, chosen.planKey);
+  if (payment.skip) return skip(payment.skip);
   if (await hasPaidAccess(ctx, userId, now)) return skip("entitled");
 
   const user = await ctx.db
@@ -393,6 +440,7 @@ async function evaluateRecovery(
     offeredPlanKey: offered.planKey,
     productId: offered.dodoProductId!,
     email,
+    authFailure: payment.authFailure,
   };
 }
 
@@ -654,6 +702,7 @@ const payloadValidator = v.object({
   html: v.string(),
   text: v.string(),
   unsubscribeUrl: v.union(v.string(), v.null()),
+  authFailure: v.optional(v.boolean()),
 });
 type StoredPayload = {
   to: string;
@@ -661,6 +710,7 @@ type StoredPayload = {
   html: string;
   text: string;
   unsubscribeUrl: string | null;
+  authFailure?: boolean;
 };
 
 /** The send's view of one claimed step, re-read from live state. */
@@ -695,8 +745,15 @@ export const storeCheckoutRecoveryPayload = internalMutation({
     if (claim.payload) {
       // A claim stored while the owner notice existed also carries planName,
       // price and ctaUrl. Nothing reads them; hand back only the email.
-      const { to, subject, html, text, unsubscribeUrl } = claim.payload;
-      return { to, subject, html, text, unsubscribeUrl };
+      const { to, subject, html, text, unsubscribeUrl, authFailure } = claim.payload;
+      return {
+        to,
+        subject,
+        html,
+        text,
+        unsubscribeUrl,
+        ...(authFailure !== undefined ? { authFailure } : {}),
+      };
     }
     await ctx.db.patch(claim._id, { payload: args.payload, productId: args.productId });
     return args.payload;
@@ -827,11 +884,19 @@ export const sendCheckoutRecoveryEmail = internalAction({
       offered: recoveryPlan(ready.offeredPlanKey, now),
       ctaUrl: resumeUrl(ready.productId, ready.step),
       unsubscribeUrl,
+      authFailure: ready.authFailure,
     });
     const payload = await ctx.runMutation(internal.payments.checkoutRecoveryEmails.storeCheckoutRecoveryPayload, {
       ...args,
       productId: ready.productId,
-      payload: { to: ready.email, subject: built.subject, html: built.html, text: built.text, unsubscribeUrl },
+      payload: {
+        to: ready.email,
+        subject: built.subject,
+        html: built.html,
+        text: built.text,
+        unsubscribeUrl,
+        authFailure: ready.authFailure,
+      },
     });
     if (!payload) return drop("no_claim");
     // An earlier attempt's email, addressed to an address the account has
@@ -882,7 +947,15 @@ export const sendCheckoutRecoveryEmail = internalAction({
     if (!result.sent) return drop(result.reason);
 
     await ctx.runMutation(internal.payments.checkoutRecoveryEmails.markCheckoutRecoverySent, args);
-    console.log(JSON.stringify({ event: "checkout_recovery_sent", ...args, planKey: ready.offeredPlanKey }));
+    console.log(
+      JSON.stringify({
+        event: "checkout_recovery_sent",
+        ...args,
+        planKey: ready.offeredPlanKey,
+        // Pre-PR stored claims had no `authFailure` field and always held standard wording.
+        authFailure: payload.authFailure ?? false,
+      }),
+    );
     return { sent: true };
   },
 });

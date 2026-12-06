@@ -53,7 +53,7 @@ import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_s
 import { classifyEvent } from '../server/worldmonitor/intelligence/v1/classify-event.ts';
 import { __testing__ as digest } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 
-const { isOtherLanguageCandidate } = createRequire(import.meta.url)('./lib/digest-stale-gate.cjs');
+const { isOtherLanguageCandidate, poolClassifiedDayKey } = createRequire(import.meta.url)('./lib/digest-stale-gate.cjs');
 
 const SCORE_LOG_KEY = 'shadow:score-log:v5';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -162,8 +162,26 @@ async function readPipelineTitles(redis, day, from) {
     });
   }
   if (buckets.length > 0 && served.length === 0) throw new Error(`${buckets.length} headline-history buckets but no readable entry; has buildHeadlineHistoryWrite's value shape changed?`);
+  // Alert-pool headlines classified by the relay (#11492): read across
+  // [day-1 .. day+2] so a headline classified around UTC midnight or from the
+  // 36-hour settle window is still counted as having reached the classifier.
+  const poolDays = [-1, 0, 1, 2].map((n) => new Date(from + n * DAY_MS).toISOString().slice(0, 10));
+  const poolRows = await redis(poolDays.map((d) => ['HVALS', poolClassifiedDayKey(d)]));
+  const pool = [];
+  const poolLabels = new Map();
+  const levelRank = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
+  for (const values of poolRows) {
+    for (const entry of (values ?? []).map(parseJson)) {
+      if (typeof entry?.t !== 'string' || !entry.t) continue;
+      pool.push({ title: entry.t, origin: 'pool', english: !isOtherLanguageCandidate('', entry.t) });
+      if (typeof entry.l === 'string' && Object.prototype.hasOwnProperty.call(levelRank, entry.l)) {
+        const prev = poolLabels.get(entry.t);
+        if (!prev || levelRank[entry.l] > levelRank[prev]) poolLabels.set(entry.t, entry.l);
+      }
+    }
+  }
   const dayRows = scoreRows.filter((r) => r.ts >= from && r.ts < from + DAY_MS && (r.eventType === undefined || r.eventType === 'rss_alert'));
-  return { titles: [...served, ...scored], served: served.length, scored: scored.length, buckets: buckets.length, dayRows };
+  return { titles: [...served, ...scored, ...pool], served: served.length, scored: scored.length, pool: pool.length, poolLabels, buckets: buckets.length, dayRows };
 }
 
 async function readTrackedHashes(redis, records) {
@@ -173,7 +191,7 @@ async function readTrackedHashes(redis, records) {
 }
 
 /** Each headline's shared LLM label (the relay's) and keyword level. */
-async function readLabels(redis, records) {
+async function readLabels(redis, records, poolLabels = new Map()) {
   const variantByTitle = new Map();
   for (const r of records) if (!variantByTitle.has(r.title)) variantByTitle.set(r.title, r.editions?.length === 1 && r.editions[0] === 'tech' ? 'tech' : 'full');
   const titles = [...variantByTitle.keys()];
@@ -182,7 +200,7 @@ async function readLabels(redis, records) {
   return new Map(titles.map((title, i) => {
     const hit = parseJson(cached[i]);
     return [title, {
-      cached: typeof hit?.level === 'string' && typeof hit?.category === 'string' ? hit.level : null,
+      cached: (typeof hit?.level === 'string' && typeof hit?.category === 'string' ? hit.level : null) ?? poolLabels.get(title) ?? null,
       keyword: classifyByKeyword(title, variantByTitle.get(title)).level,
     }];
   }));
@@ -225,7 +243,7 @@ async function main() {
   const { runs } = reference;
   const pipelineTitles = await readPipelineTitles(redis, day, from);
   const trackedHashes = await readTrackedHashes(redis, records);
-  const labels = await readLabels(redis, records);
+  const labels = await readLabels(redis, records, pipelineTitles.poolLabels);
   const input = {
     records, runs, day, pipeline: { trackedHashes, titles: pipelineTitles.titles }, labels: (title) => labels.get(title),
     // The item's source is its feed name, which the record keeps as `feed`.
@@ -246,7 +264,7 @@ async function main() {
   if (from + DAY_MS > Date.now()) console.log(`WARNING: --unsettled: ${day} has not ended; counts and coverage stop at ${new Date().toISOString().slice(11, 16)} UTC.`);
   const { referenceStories } = audit;
   console.log(`${day}: ${referenceStories.alertable} reference stories the relay could alert on (${referenceStories.all} counting wordings it could not), ${counts.alertable.lost} lost before the classifier, ${counts.alertable.lostCritical} of them critical`);
-  console.log(`  ${records.length} reference copies (${excluded.length} more left out: pages the digest drops before any cap); pipeline saw ${trackedHashes.size} tracked copy hashes, ${pipelineTitles.served} served headlines (${pipelineTitles.buckets} history buckets), ${pipelineTitles.scored} scored rows`);
+  console.log(`  ${records.length} reference copies (${excluded.length} more left out: pages the digest drops before any cap); pipeline saw ${trackedHashes.size} tracked copy hashes, ${pipelineTitles.served} served headlines (${pipelineTitles.buckets} history buckets), ${pipelineTitles.scored} scored rows, ${pipelineTitles.pool} pool-classified headlines`);
   console.log('\n            ------------- wordings -------------  ------- lost stories -------');
   console.log('            total  seen-exact  seen-fuzzy  unseen  stories  critical  high');
   const pad = (n, w) => String(n).padStart(w);
@@ -283,7 +301,7 @@ async function main() {
   for (const s of audit.fuzzyCritical) console.log(`  ${s.title}\n    ~ [${s.matched.origin}] ${s.matched.title}  class=${s.classSource}`);
 
   console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}`);
-  console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs`);
+  console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs; budget-limited in ${coverage.googleBudgetExceededRuns} runs`);
   if (coverage.googleLargestGapMs > MAX_GOOGLE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
   if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
   if (coverage.largestGapMs > MAX_CAPTURE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);

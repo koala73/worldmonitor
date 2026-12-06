@@ -14,6 +14,7 @@ export interface SignalEvidence {
   lat?: number;
   lon?: number;
   country?: string;       // ISO2
+  entityKey?: string;
   timestamp: number;
   label: string;
   rawData?: unknown;

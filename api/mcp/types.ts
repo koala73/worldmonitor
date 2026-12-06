@@ -284,6 +284,13 @@ export interface FreshnessCheck {
   // Grace covers ABSENCE ONLY — a malformed block, or one that disappears
   // after activation, still fails closed.
   contentFreshnessActivationKey?: string;
+  // A reference table on a long cadence (an annual baselines registry, a
+  // weekly coordinates list). It still counts toward `stale`, but it does not
+  // set the envelope's `cached_at`, which reports the oldest of the other
+  // checks. Without this a 10-minute bundle reported its 400-day registry's
+  // April stamp while `stale` was false. A read of reference tables only
+  // reports their own stamp.
+  referenceData?: boolean;
 }
 
 // Cache-read tool: reads one or more Redis keys and returns them with staleness info.

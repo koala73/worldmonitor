@@ -1,9 +1,22 @@
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
-import { getClerkToken } from '@/services/clerk';
 import { sleepBeforeRetry, withBillingVerificationRetry } from '@/services/billing-retry';
 import { hasExplicitDesktopSignals, isDesktopRuntime } from './desktop-runtime';
+
+export type BrowserTesterKeyProvider = () => string;
+export type ClerkTokenProvider = () => Promise<string | null>;
+
+let registeredBrowserTesterKeyProvider: BrowserTesterKeyProvider | null = null;
+let registeredClerkTokenProvider: ClerkTokenProvider | null = null;
+
+export function registerBrowserTesterKeyProvider(provider: BrowserTesterKeyProvider | null): void {
+  registeredBrowserTesterKeyProvider = provider;
+}
+
+export function registerClerkTokenProvider(provider: ClerkTokenProvider | null): void {
+  registeredClerkTokenProvider = provider;
+}
 
 // The detector lives in a dependency-free leaf (#5911) so consumers that need
 // only the boolean do not pull this module's variant/Clerk graph. Re-exported
@@ -513,18 +526,31 @@ export function installWebApiRedirect(): void {
     // Don't overwrite existing auth headers
     if (headers.has('Authorization') || headers.has('X-WorldMonitor-Key')) return init;
     // Legacy test seam. In production, tester keys live in HttpOnly cookies
-    // and are sent through credentials: 'include'.
-    const { getBrowserTesterKey } = await import('@/services/widget-store');
-    const testerKey = getBrowserTesterKey();
-    if (testerKey) {
-      headers.set('X-WorldMonitor-Key', testerKey);
-      return { ...withCredentials(init), headers };
+    // and are sent through credentials: 'include'. Prefer the already-loaded
+    // provider registered by widget-store.ts so a stale-chunk dynamic import
+    // failure cannot permanently strip auth for this tab.
+    try {
+      const getBrowserTesterKey = registeredBrowserTesterKeyProvider
+        ?? (await import('@/services/widget-store')).getBrowserTesterKey;
+      const testerKey = getBrowserTesterKey();
+      if (testerKey) {
+        headers.set('X-WorldMonitor-Key', testerKey);
+        return { ...withCredentials(init), headers };
+      }
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve browser tester key for premium request:', err);
     }
     // Clerk Pro: inject Bearer token (fallback for users without a tester key)
-    const token = await getClerkToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-      return { ...withCredentials(init), headers };
+    try {
+      const getClerkToken = registeredClerkTokenProvider
+        ?? (await import('@/services/clerk')).getClerkToken;
+      const token = await getClerkToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+        return { ...withCredentials(init), headers };
+      }
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve Clerk token for premium request:', err);
     }
     return init;
   };

@@ -1,11 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import {
   internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
 import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
@@ -55,6 +57,7 @@ export const PERSONAL_DELETE_TABLES = [
   "userDashboardTabVersionFloors",
   "emailEngagementEvents",
   "checkoutRecoveryEmails",
+  "passReminderSends",
   "users",
   "investigationVotes",
   "investigationSubscriptions",
@@ -63,7 +66,7 @@ export const PERSONAL_DELETE_TABLES = [
   "lifecycleEmails",
 ] as const;
 
-type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
+export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
 
 /** Bounded retries for a thrown batch before the deletion goes terminal. */
 const MAX_BATCH_ATTEMPTS = 5;
@@ -79,178 +82,198 @@ function batchRetryDelayMs(attempts: number): number {
 
 type DeletionDoc = Doc<"accountDeletions">;
 
-async function takePersonalRows(
-  ctx: MutationCtx,
+/** The account's rows of one personal table, by the table's user index. */
+type PersonalRowsQuery = {
+  take(n: number): Promise<Array<Doc<PersonalDeleteTable>>>;
+  paginate(opts: PaginationOptions): Promise<PaginationResult<Doc<PersonalDeleteTable>>>;
+};
+
+/** Read-only, so the self-serve export in erase.ts pages the same inventory. */
+export function personalRowsQuery(
+  ctx: Pick<QueryCtx, "db">,
   table: PersonalDeleteTable,
   userId: string,
-  limit: number,
-): Promise<Array<Doc<PersonalDeleteTable>>> {
+): PersonalRowsQuery {
   switch (table) {
     case "userPreferences":
       return ctx.db
         .query("userPreferences")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userPreferenceWriteRateLimits":
       return ctx.db
         .query("userPreferenceWriteRateLimits")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "billingEmailUpdateAttempts":
       return ctx.db
         .query("billingEmailUpdateAttempts")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "passReminderSends":
+      return ctx.db
+        .query("passReminderSends")
+        .withIndex("by_userId_accessUntil", (q) => q.eq("userId", userId))
+        ;
     case "notificationChannels":
       return ctx.db
         .query("notificationChannels")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "alertRules":
       return ctx.db
         .query("alertRules")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userDashboardTabs":
       return ctx.db
         .query("userDashboardTabs")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userDashboardTabVersionFloors":
       return ctx.db
         .query("userDashboardTabVersionFloors")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "emailEngagementEvents":
       return ctx.db
         .query("emailEngagementEvents")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutRecoveryEmails":
       return ctx.db
         .query("checkoutRecoveryEmails")
         .withIndex("by_user_episode", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "alertScopeNotices":
       return ctx.db
         .query("alertScopeNotices")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "agentFeedback":
       return ctx.db
         .query("agentFeedback")
         .withIndex("by_principal", (q) => q.eq("principalId", userId))
-        .take(limit);
+        ;
     case "telegramPairingTokens":
       return ctx.db
         .query("telegramPairingTokens")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userApiKeys":
       return ctx.db
         .query("userApiKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "embedKeys":
       return ctx.db
         .query("embedKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "mcpProTokens":
       return ctx.db
         .query("mcpProTokens")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCodes":
       return ctx.db
         .query("userReferralCodes")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCredits":
       return ctx.db
         .query("userReferralCredits")
         .withIndex("by_referrer", (q) => q.eq("referrerUserId", userId))
-        .take(limit);
+        ;
     case "entitlements":
       return ctx.db
         .query("entitlements")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "aiRoutingPolicies":
       return ctx.db
         .query("aiRoutingPolicies")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "apiUsageRollups":
       return ctx.db
         .query("apiUsageRollups")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "apiPlanLimitNotices":
       return ctx.db
         .query("apiPlanLimitNotices")
         .withIndex("by_user_dimension_current", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutAdmissions":
       return ctx.db
         .query("checkoutAdmissions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutSessionEvents":
       return ctx.db
         .query("checkoutSessionEvents")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "followedCountriesUserMeta":
       return ctx.db
         .query("followedCountriesUserMeta")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "enterpriseMembers":
       return ctx.db
         .query("enterpriseMembers")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "proBusinessUpgradeAdmissions":
       return ctx.db
         .query("proBusinessUpgradeAdmissions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "users":
       return ctx.db
         .query("users")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "investigationVotes":
       return ctx.db
         .query("investigationVotes")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "investigationSubscriptions":
       return ctx.db
         .query("investigationSubscriptions")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "digestTrials":
       return ctx.db
         .query("digestTrials")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "lifecycleEnrollments":
       return ctx.db
         .query("lifecycleEnrollments")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "lifecycleEmails":
       return ctx.db
         .query("lifecycleEmails")
         .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     default: {
       const exhaustive: never = table;
       throw new Error(`Unhandled personal table: ${exhaustive}`);
     }
   }
+}
+
+export async function takePersonalRows(
+  ctx: Pick<QueryCtx, "db">,
+  table: PersonalDeleteTable,
+  userId: string,
+  limit: number,
+): Promise<Array<Doc<PersonalDeleteTable>>> {
+  return personalRowsQuery(ctx, table, userId).take(limit);
 }
 
 async function decrementCountryCountIfSeeded(

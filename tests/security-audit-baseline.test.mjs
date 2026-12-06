@@ -476,7 +476,6 @@ describe('security audit baseline', () => {
     const cpcLock = readRepoJson('consumer-prices-core/package-lock.json');
 
     for (const [label, entry] of [
-      ['root @istanbuljs', rootLock.packages['node_modules/@istanbuljs/load-nyc-config/node_modules/js-yaml']],
       ['blog-site gray-matter', blogLock.packages['node_modules/gray-matter/node_modules/js-yaml']],
     ]) {
       assert.ok(entry, `${label} js-yaml must be present`);
@@ -490,11 +489,15 @@ describe('security audit baseline', () => {
       assert.ok(atLeast(entry.version, '4.3.1'), `${label} js-yaml ${entry.version} is below the patched 4.3.1`);
     }
 
-    for (const [path, entry] of Object.entries(blogLock.packages)) {
-      if (!path.endsWith('/node_modules/js-yaml') && path !== 'node_modules/js-yaml') continue;
-      const minimum = { 3: '3.15.1', 4: '4.3.1' }[entry.version.split('.')[0]];
-      assert.ok(minimum, `blog-site ${path} has an unreviewed js-yaml major: ${entry.version}`);
-      assert.ok(atLeast(entry.version, minimum), `blog-site ${path} ${entry.version} is below the patched ${minimum}`);
+    // The root tree's 3.x copy (@istanbuljs/load-nyc-config) left with the
+    // react-native jest chain, so sweep every root copy instead of naming one.
+    for (const [tree, lock] of [['root', rootLock], ['blog-site', blogLock]]) {
+      for (const [path, entry] of Object.entries(lock.packages)) {
+        if (!path.endsWith('/node_modules/js-yaml') && path !== 'node_modules/js-yaml') continue;
+        const minimum = { 3: '3.15.1', 4: '4.3.1' }[entry.version.split('.')[0]];
+        assert.ok(minimum, `${tree} ${path} has an unreviewed js-yaml major: ${entry.version}`);
+        assert.ok(atLeast(entry.version, minimum), `${tree} ${path} ${entry.version} is below the patched ${minimum}`);
+      }
     }
 
     // The helper must reject the lexicographic trap it exists to avoid.

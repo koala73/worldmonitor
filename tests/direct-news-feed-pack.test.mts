@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK } from '../src/config/source-provenance.ts';
 import { isAllowedDomain } from '../api/_rss-allowed-domain-match.js';
 import { publisherFamilyFor } from '../shared/publisher-families.js';
 
@@ -79,11 +80,12 @@ function findFeed(feeds: Record<string, FeedEntry[]>, category: string, name: st
 }
 
 before(async () => {
-  client = await bundleFeedsModule<ClientFeedsModule>({
+  const clientBundle = await bundleFeedsModule<ClientFeedsModule>({
     repoRoot,
     tempDir,
     outfileName: 'client-feeds.mjs',
   });
+  client = { ...clientBundle, SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK };
 
   mkdirSync(tempDir, { recursive: true });
   const result = await build({

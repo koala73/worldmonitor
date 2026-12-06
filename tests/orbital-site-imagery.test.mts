@@ -190,11 +190,11 @@ describe('analyst watched-site imagery', () => {
     redisFixture({ 'orbital:sites:v1': INDEX, 'orbital:country:v1:IR': IR_ROLLUP });
     const ctx = await assembleAnalystContext('IR', 'military', 'Bandar Abbas');
     const system = buildAnalystSystemPrompt(ctx, 'military');
-    assert.match(system, /Do not cite data sources by name\./);
+    assert.match(system, /Do not name the data sources behind the context/);
     assert.match(system, /The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given\./);
     assert.match(system, /Name no other source\./);
     const withoutImagery = buildAnalystSystemPrompt({ ...ctx, watchedSiteImagery: undefined }, 'military');
-    assert.match(withoutImagery, /Do not cite data sources by name\./);
+    assert.match(withoutImagery, /Do not name the data sources behind the context/);
     assert.doesNotMatch(withoutImagery, /exception|credit line/, 'no exception without an imagery section');
   });
 });

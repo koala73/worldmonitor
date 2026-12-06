@@ -110,7 +110,7 @@ For ACLED, check the [myACLED access table](https://acleddata.com/myacled-faqs) 
 
 ## Head-to-head comparisons
 
-- [World Monitor vs ACLED](/blog/vs/acled/)
-- [ACLED alternatives](/blog/alternatives/acled/)
-- [World Monitor vs Liveuamap](/blog/vs/liveuamap/)
-- [Liveuamap alternatives](/blog/alternatives/liveuamap/)
+- [World Monitor vs ACLED](/compare/worldmonitor-vs-acled/)
+- [ACLED alternatives](/compare/acled-alternatives/)
+- [World Monitor vs Liveuamap](/compare/worldmonitor-vs-liveuamap/)
+- [Liveuamap alternatives](/compare/liveuamap-alternatives/)

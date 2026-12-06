@@ -10,7 +10,7 @@ import { RESERVOIR_LEVELS_LABEL, RESERVOIR_LEVELS_OUTPUT_SCHEMA, RESERVOIR_STATU
 import { CAPITAL_FLOW_PAIR_LEG_SCHEMA, CAPITAL_FLOWS_MAX_COUNTRIES, CAPITAL_FLOWS_PAIRS_LABEL, CAPITAL_FLOWS_SORTS, projectCapitalFlows, type CapitalFlowsSort } from './_capital-flows';
 import ISO2_TO_ISO3 from '../../../shared/iso2-to-iso3.js';
 import { MARKET_ASSET_CLASSES } from '../../../shared/panel-admission';
-import { eiaWeeklySpotProvenance, isCrudeOilTicker, isStaleOilPrice, oilTapeMaxAgeMs } from '../../../shared/oil-price-observation';
+import { eiaWeeklySpotProvenance, isEnergyFuturesTicker, isStaleOilPrice, oilTapeMaxAgeMs } from '../../../shared/oil-price-observation';
 import { normalizeSocialVelocity } from '../../_social-velocity.js';
 // @ts-expect-error - existing Edge-safe JavaScript module has no declaration.
 import { assessContentAge } from '../../_content-age.js';
@@ -149,6 +149,17 @@ const EUROSTAT_MACRO_KEYS: Readonly<Record<string, readonly [string, string]>> =
   'house-prices': ['economic:eurostat:house-prices:v1', 'seed-meta:economic:eurostat-house-prices'],
   'gov-debt-q': ['economic:eurostat:gov-debt-q:v1', 'seed-meta:economic:eurostat-gov-debt-q'],
   'industrial-production': ['economic:eurostat:industrial-production:v1', 'seed-meta:economic:eurostat-industrial-production'],
+};
+
+const FUEL_PRICE_SCHEMA = {
+  type: ['object', 'null'],
+  properties: {
+    usdPrice: { type: 'number', description: 'US dollars per litre.' },
+    localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
+    grade: { type: 'string' },
+    observedAt: { type: 'string' },
+    wowPct: { type: 'number', description: 'Percent change in usdPrice versus the stored comparison snapshot, which is at least six days old and not necessarily the latest seed.' },
+  },
 };
 
 // IDMC rows per events-view call: 100 full rows stay well inside the output budget.
@@ -952,7 +963,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_market_data',
     title: 'Market quotes and commodity prices',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded market snapshot: equity, commodity, crypto and Gulf-market quotes, sector performance with explicit valuation coverage, ETF flows and the Fear & Greed index; subscriptions also get SGE physical-vs-COMEX premiums and physical-divergence regimes, which a free account receives as `locked` with an upgradeUrl. Quotes stale after 30m. Brent/WTI: spot 4d; futures NYMEX breaks and CME energy holidays (2026–2027) plus 30m restart grace. Curated symbols only: symbols filters this snapshot, not arbitrary tickers. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. Dedicated paid plans open or reuse one market panel allocation across filters; refresh with request_id starts a new one. API plans retain per-tool billing.',
+    description: 'Return the seeded market snapshot: equity, commodity, crypto and Gulf-market quotes, sector performance with explicit valuation coverage, ETF flows and the Fear & Greed index; subscriptions also get SGE physical-vs-COMEX premiums and physical-divergence regimes, which a free account receives as `locked` with an upgradeUrl. Quotes stale after 30m. Brent/WTI/natural gas: spot 4d; futures NYMEX breaks and CME energy holidays (2026–2027) plus 30m restart grace. Curated symbols only: symbols filters this snapshot, not arbitrary tickers. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. Dedicated paid plans open or reuse one market panel allocation across filters; refresh with request_id starts a new one. API plans retain per-tool billing.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -995,10 +1006,10 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           quotes: { type: 'array', items: { type: 'object', properties: {
             symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior observation.' },
-            priceSource: { type: 'string', description: 'Price provider for Brent and WTI, when known.' },
-            priceBasis: { type: 'string', enum: ['futures', 'spot'], description: 'Futures quote or daily spot observation for Brent and WTI.' },
+            priceSource: { type: 'string', description: 'Price provider for Brent, WTI and natural gas, when known.' },
+            priceBasis: { type: 'string', enum: ['futures', 'spot'], description: 'Futures quote or daily spot observation for Brent, WTI and natural gas.' },
             priceAt: { type: 'number', description: 'Provider observation time in epoch milliseconds. Daily spot dates use midnight UTC.' },
-            stale: { type: 'boolean', description: 'Brent or WTI quote is undated or exceeds its observation age budget.' },
+            stale: { type: 'boolean', description: 'Brent, WTI or natural gas quote is undated or exceeds its observation age budget.' },
           } } },
         },
       },
@@ -1134,7 +1145,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         const now = Date.now();
         data['commodities-bootstrap'] = {
           ...commodities,
-          quotes: commodities.quotes.map(quote => isCrudeOilTicker(quote.symbol) ? {
+          quotes: commodities.quotes.map(quote => isEnergyFuturesTicker(quote.symbol) ? {
             ...quote, stale: isStaleOilPrice(quote.priceAt, oilTapeMaxAgeMs(quote.priceBasis, now), now),
           } : quote),
         };
@@ -2043,9 +2054,13 @@ export const CACHE_TOOLS: ToolDef[] = [
           event: { type: 'string' }, countryCode: { type: 'string' }, releaseDate: { type: 'string' }, status: { type: 'string' }, source: { type: 'string' },
         } } } },
       },
+      // Per litre: usdPrice in USD, localPrice in `currency` (#11877).
       'fuel-prices': {
         type: ['object', 'null'],
-        properties: { countries: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, price: { type: 'number' }, currency: { type: 'string' } } } } },
+        properties: { countries: { type: 'array', items: { type: 'object', properties: {
+          code: { type: 'string' }, name: { type: 'string' }, currency: { type: 'string', description: 'ISO 4217 code of localPrice.' },
+          gasoline: FUEL_PRICE_SCHEMA, diesel: FUEL_PRICE_SCHEMA,
+        } } } },
       },
       'ecb-fx-rates': { type: ['object', 'null'] },
       // Described rather than left as a bare object, unlike its ecb-fx-rates
@@ -3586,14 +3601,14 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Supply-chain pressure and trade flows',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY and carrier-equity shipping-stress proxy, monthly customs revenue and UN COMTRADE flows. Freight includes FRED levels and history, plus SSE change percentages, direction and z-scores against stored prior observations, with at least 12 baseline points. SSE raw levels and Baltic indices are excluded. GSCPI is monthly, in standard deviations, and subject to revision. Customs revenue is stale after 2 days; freight after 19 hours; GSCPI after 2 days. Requires a paid plan; no live fetch, weight 1 on API plans.',
+    description: 'Seeded supply-chain/trade data: freight (FRED + SSE %/direction/z-score >=12 pts; no SSE raw/Baltic), NY Fed GSCPI, BDRY stress, customs, COMTRADE flows, and 30m Hormuz/Bab AIS flows (Fujairah/STS bypass). Stale: hormuz_monitor 2h, freight 19h, customs/GSCPI 2d. Paid; weight 1.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
-          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi'] },
-          description: 'Sub-datasets to return: shipping_stress (BDRY and carrier-equity stress proxy), customs-revenue (monthly customs revenue), flows (UN COMTRADE trade flows), freight-rates (freight indices) or gscpi (NY Fed supply-chain pressure index). Omit for all.',
+          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor'] },
+          description: 'Sub-datasets: shipping_stress, customs-revenue, flows, freight-rates, gscpi, hormuz_monitor. Omit for all.',
         },
         commodity: {
           type: 'string',
@@ -3603,7 +3618,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: 'string',
           description: 'Reporting (declaring) country of COMTRADE flows: its numeric Comtrade reporter code, matched exactly (e.g. "156" for China), or text contained in its name, ignoring case (e.g. "China"). Applies to flows only.',
         },
-        limit: { type: 'number', description: 'Maximum items per list (carriers, months, flows, freight indices and GSCPI observations); GSCPI keeps its newest months in chronological order. Omitted keeps 30; 0 keeps every item.' },
+        limit: { type: 'number', description: 'Max items per list (GSCPI keeps newest). Default 30; 0 for all.' },
       },
       required: [],
     },
@@ -3666,6 +3681,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           } },
         },
       },
+      hormuz_monitor: { type: ['object', 'null'] },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
@@ -3687,6 +3703,16 @@ export const CACHE_TOOLS: ToolDef[] = [
         const count = Math.floor(limit);
         series.observations = count > 0 ? series.observations.slice(-count) : [];
       }
+      const hm = data.hormuz_monitor as Record<string, Record<string, unknown>> | null;
+      if (hm) {
+        capNested(hm, 'hormuz', 'recentCrossings', limit);
+        capNested(hm, 'bab', 'recentCrossings', limit);
+        const h = hm.hormuz as Record<string, unknown> | undefined;
+        if (h) {
+          capNested(h, 'bypass', 'activeCalls', limit);
+          capNested(h, 'bypass', 'stsTransfers', limit);
+        }
+      }
       return selectDatasets(data, argStrList(params.dataset));
     },
     _project: projectSupplyChainData,
@@ -3697,11 +3723,16 @@ export const CACHE_TOOLS: ToolDef[] = [
       'comtrade:flows:v1',
       'supply_chain:shipping:v2',
       'economic:fred:v1:GSCPI:0',
+      'supply_chain:hormuz_monitor:v1',
     ],
+    _datasetKeys: {
+      hormuz_monitor: ['supply_chain:hormuz_monitor:v1', 'seed-meta:supply_chain:hormuz_monitor'],
+    },
     _freshnessChecks: [
       { key: 'seed-meta:trade:customs-revenue', maxStaleMin: 2880 },
       { key: 'seed-meta:supply_chain:shipping', maxStaleMin: 1140, honorContentAge: true },
       { key: 'seed-meta:economic:gscpi', maxStaleMin: 2880 },
+      { key: 'seed-meta:supply_chain:hormuz_monitor', maxStaleMin: 120, honorContentAge: true },
     ],
     _apiPaths: [
       "GET /api/supply-chain/v1/get-shipping-stress",
@@ -4141,8 +4172,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         requireContentFreshness: { countries: ['CN', 'HK'], budgetMinutes: 10 * 24 * 60 },
         contentFreshnessActivationKey: PORTWATCH_CONTENT_FRESHNESS_ACTIVATION_KEY,
       },
-      { key: 'seed-meta:energy:chokepoint-baselines',      maxStaleMin: 60 * 24 * 400 },  // ~400d static registry
-      { key: 'seed-meta:portwatch:chokepoints-ref',        maxStaleMin: 60 * 24 * 14 },   // weekly cron; 14d = 2× interval
+      // Reference tables: judged for stale, but cached_at reports the live keys.
+      { key: 'seed-meta:energy:chokepoint-baselines',      maxStaleMin: 60 * 24 * 400, referenceData: true },  // ~400d static registry
+      { key: 'seed-meta:portwatch:chokepoints-ref',        maxStaleMin: 60 * 24 * 14, referenceData: true },   // weekly cron; 14d = 2× interval
       { key: 'seed-meta:energy:chokepoint-flows',          maxStaleMin: 720 },            // 6h cron; 12h = 2× interval
     ],
     _apiPaths: [

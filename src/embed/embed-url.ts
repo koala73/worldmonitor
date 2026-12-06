@@ -128,6 +128,7 @@ export function createBlankMapLayers(): MapLayers {
     accelerators: false,
     techHQs: false,
     techEvents: false,
+    aiLabs: false,
     stockExchanges: false,
     financialCenters: false,
     centralBanks: false,
@@ -153,6 +154,7 @@ export function createBlankMapLayers(): MapLayers {
     storageFacilities: false,
     fuelShortages: false,
     liveTankers: false,
+    hormuzBypass: false,
   };
 }
 

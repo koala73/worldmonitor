@@ -9,7 +9,7 @@
  *   node --import tsx scripts/record-alert-reference-feeds.mjs --store /tmp/reference.json   # records and runs in a local file
  *
  * Fetches every native reference feed each run and the Google News searches
- * at most once every 55 minutes (an hour after a 429 or 503), keeps the items
+ * at most once every 55 minutes (15 minutes after a 429 or 503), keeps the items
  * published in the last 36 hours (or undated), and folds each into shadow:alert-reference:v1:<day>
  * with what the digest's cache entry for that feed showed for it at this
  * moment. A feed's items change through the day, so the reference set can
@@ -18,11 +18,13 @@
  * See scripts/lib/alert-reference-capture.mjs.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
 import { loadEnvFile } from './_env-file.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
   GOOGLE_BACKOFF_S,
   GOOGLE_INTERVAL_S,
+  REFERENCE_GOOGLE_CURSOR_KEY,
   REFERENCE_GOOGLE_KEY,
   REFERENCE_RETENTION_DAYS,
   REFERENCE_WINDOW_MS,
@@ -39,12 +41,14 @@ import {
   recordField,
   referenceDayKey,
   referenceFeeds,
+  rotateFeeds,
   rssFeedCountryKey,
   rssFeedKey,
 } from './lib/alert-reference-capture.mjs';
 
-const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmonitor.app)';
 const GOOGLE_HELD_OFF = 'google backoff';
+const GOOGLE_BUDGET_HELD_OFF = 'google budget';
+const GOOGLE_SKIPPED_ERRORS = new Set([GOOGLE_HELD_OFF, GOOGLE_BUDGET_HELD_OFF]);
 const FETCH_TIMEOUT_MS = 10_000;
 // The largest reference feed is a ~1 MB Google search; the cap only stops a
 // misbehaving origin from filling the runner's memory.
@@ -75,7 +79,13 @@ async function readBoundedText(res) {
   return Buffer.concat(chunks).toString('utf8');
 }
 const FETCH_CONCURRENCY = 4;
-const GOOGLE_FETCH_CONCURRENCY = 2;
+// Sequential with a polite stagger so 135 Google News searches do not burst
+// ~15 req/s from one GHA runner IP and trip mid-batch 429/503 throttling (#11492).
+const GOOGLE_FETCH_CONCURRENCY = 1;
+export const GOOGLE_REQUEST_DELAY_MS = 250;
+// Hard wall-clock ceiling for the sequential Google batch so slow timeouts
+// cannot exhaust the 12-minute GHA job and lose completed native captures.
+export const GOOGLE_BATCH_BUDGET_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_S = REFERENCE_RETENTION_DAYS * 24 * 60 * 60;
 const MAX_PIPELINE_COMMANDS = 500;
@@ -160,7 +170,7 @@ function redisStore(redis) {
       }));
       return found;
     },
-    async write(recordsByDay, run, removals = new Map()) {
+    async write(recordsByDay, run, removals = new Map(), { googleCursor } = {}) {
       const commands = [];
       for (const [day, records] of recordsByDay) {
         const entries = [...records];
@@ -174,19 +184,25 @@ function redisStore(redis) {
         const list = [...fields];
         for (let i = 0; i < list.length; i += 200) commands.push(['HDEL', referenceDayKey(day), ...list.slice(i, i + 200)]);
       }
+      if (googleCursor !== undefined) {
+        commands.push(['SET', REFERENCE_GOOGLE_CURSOR_KEY, String(googleCursor), 'EX', String(RETENTION_S)]);
+      }
       commands.push(['ZADD', REFERENCE_RUNS_KEY, String(run.ts), JSON.stringify(run)]);
       commands.push(['ZREMRANGEBYSCORE', REFERENCE_RUNS_KEY, '-inf', `(${run.ts - REFERENCE_RETENTION_DAYS * DAY_MS}`]);
       await redis(commands);
     },
     async claimGoogle(now) {
       const { claim } = googleDecision(null, now);
-      const [claimed, current] = await redis([
+      const [claimed, current, cursorRaw] = await redis([
         ['SET', REFERENCE_GOOGLE_KEY, JSON.stringify(claim), 'NX', 'EX', String(GOOGLE_INTERVAL_S)],
         ['GET', REFERENCE_GOOGLE_KEY],
+        ['GET', REFERENCE_GOOGLE_CURSOR_KEY],
       ]);
+      const parsedCursor = Number.parseInt(cursorRaw ?? '0', 10);
+      const offset = Number.isInteger(parsedCursor) && parsedCursor >= 0 ? parsedCursor : 0;
       // The key's expiry is the schedule; its value only says why it is held.
-      if (claimed === 'OK') return { fetch: true, skip: null };
-      return { fetch: false, skip: parseJson(current)?.reason === 'backoff' ? 'backoff' : 'schedule' };
+      if (claimed === 'OK') return { fetch: true, skip: null, offset };
+      return { fetch: false, skip: parseJson(current)?.reason === 'backoff' ? 'backoff' : 'schedule', offset };
     },
     async backoffGoogle(now) {
       await redis([['SET', REFERENCE_GOOGLE_KEY, JSON.stringify(googleBackoffGate(now)), 'EX', String(GOOGLE_BACKOFF_S)]]);
@@ -200,7 +216,8 @@ export function fileStore(path) {
     async claimGoogle(now) {
       const decision = googleDecision(data.google, now);
       if (decision.fetch) data.google = decision.claim;
-      return decision;
+      const offset = Number.isInteger(data.googleCursor) && data.googleCursor >= 0 ? data.googleCursor : 0;
+      return { ...decision, offset };
     },
     async backoffGoogle(now) {
       data.google = googleBackoffGate(now);
@@ -212,9 +229,10 @@ export function fileStore(path) {
       }
       return found;
     },
-    async write(recordsByDay, run, removals = new Map()) {
+    async write(recordsByDay, run, removals = new Map(), { googleCursor } = {}) {
       for (const [day, records] of recordsByDay) data.records[day] = { ...data.records[day], ...Object.fromEntries(records) };
       for (const [day, fields] of removals) for (const field of fields) delete data.records[day]?.[field];
+      if (googleCursor !== undefined) data.googleCursor = googleCursor;
       data.runs = [...data.runs.filter((r) => r.ts >= run.ts - REFERENCE_RETENTION_DAYS * DAY_MS), run];
       writeFileSync(path, JSON.stringify(data));
     },
@@ -223,41 +241,101 @@ export function fileStore(path) {
 
 /**
  * Fetches native feeds four at a time and, when `fetchGoogle`, Google News
- * searches two at a time. After a Google 429 or 503 the remaining searches
- * are not requested. A feed that answers but yields no item is empty.
- * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean}>}
+ * searches sequentially with polite inter-request pacing (`googleDelayMs`),
+ * starting from `googleOffset` so omitted tail searches resume on the next run.
+ * After a Google 429/503 or once `googleBudgetMs` expires, remaining searches
+ * are not requested; only 429/503 sets `googleBackoff`. A feed that answers
+ * but yields no item is empty.
+ * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean, googleBudgetExceeded: boolean, nextGoogleOffset: number}>}
  */
-export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args) => globalThis.fetch(...args) }) {
+export async function fetchFeeds(feeds, {
+  now,
+  fetchGoogle,
+  googleOffset = 0,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  googleDelayMs = GOOGLE_REQUEST_DELAY_MS,
+  googleBudgetMs = GOOGLE_BATCH_BUDGET_MS,
+  nowImpl = Date.now,
+  sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
   let googleBackoff = false;
+  let googleBudgetExceeded = false;
+  let googleStoppedAt = null;
+  const googleStopped = () => googleBackoff || googleBudgetExceeded;
+  const googleDeadline = nowImpl() + googleBudgetMs;
+  const googleFeeds = feeds.filter((f) => isGoogleNews(f.url));
+  const startOffset = googleFeeds.length > 0
+    ? ((Number.isInteger(googleOffset) ? googleOffset : 0) % googleFeeds.length + googleFeeds.length) % googleFeeds.length
+    : 0;
   const results = new Map();
-  async function fetchOne(feed) {
-    if (googleBackoff && isGoogleNews(feed.url)) return { error: GOOGLE_HELD_OFF };
+  async function fetchOne(feed, queueIndex) {
+    const google = isGoogleNews(feed.url);
+    if (google) {
+      if (googleBackoff) return { error: GOOGLE_HELD_OFF };
+      if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
+        googleBudgetExceeded = true;
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        return { error: GOOGLE_BUDGET_HELD_OFF };
+      }
+    }
     try {
+      const timeoutMs = google ? Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl())) : FETCH_TIMEOUT_MS;
       const res = await fetchImpl(feed.url, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: {
+          ...rssFetchHeadersForHost(new URL(feed.url).hostname),
+          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
       });
-      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && google) {
+        googleBackoff = true;
+        // Advance past the attempted search so one persistently failing query
+        // cannot wedge the cursor and starve healthy searches.
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
+      }
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await readBoundedText(res), now);
       // A 200 with no parsable item is reported as empty: a Google search with
       // no result for the day looks the same as a broken page.
       return items.length > 0 ? { items } : { empty: true };
     } catch (err) {
+      if (google && nowImpl() >= googleDeadline) {
+        googleBudgetExceeded = true;
+        // Retry the interrupted search with a full timeout on the next batch.
+        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+      }
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
   }
-  const pool = async (queue, concurrency) => {
+  const pool = async (queue, concurrency, delayMs = 0) => {
+    let nextIndex = 0;
     const worker = async () => {
-      for (let feed = queue.shift(); feed; feed = queue.shift()) results.set(feed.url, await fetchOne(feed));
+      for (let idx = nextIndex++; idx < queue.length; idx = nextIndex++) {
+        const feed = queue[idx];
+        const google = isGoogleNews(feed.url);
+        if (delayMs > 0 && idx > 0 && !(google && googleStopped())) {
+          if (google && nowImpl() + delayMs >= googleDeadline) {
+            googleBudgetExceeded = true;
+            if (googleStoppedAt === null) googleStoppedAt = idx;
+          } else {
+            await sleepImpl(delayMs);
+          }
+        }
+        results.set(feed.url, await fetchOne(feed, idx));
+      }
     };
     await Promise.all(Array.from({ length: concurrency }, worker));
   };
   await Promise.all([
     pool(feeds.filter((f) => !isGoogleNews(f.url)), FETCH_CONCURRENCY),
-    fetchGoogle ? pool(feeds.filter((f) => isGoogleNews(f.url)), GOOGLE_FETCH_CONCURRENCY) : null,
+    fetchGoogle ? pool(rotateFeeds(googleFeeds, startOffset), GOOGLE_FETCH_CONCURRENCY, googleDelayMs) : null,
   ]);
-  return { results, googleBackoff };
+  const nextGoogleOffset = !fetchGoogle || googleFeeds.length === 0
+    ? startOffset
+    : googleStoppedAt === null
+      ? 0
+      : (startOffset + googleStoppedAt) % googleFeeds.length;
+  return { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset };
 }
 
 async function readDigestEntries(redis, feeds) {
@@ -333,10 +411,14 @@ async function main() {
 
   const feeds = referenceFeeds(readJson('./shared/news-catalog.json'), readJson('./shared/source-tiers.json'));
   const google = await store.claimGoogle(now);
-  const { results, googleBackoff } = await fetchFeeds(feeds, { now, fetchGoogle: google.fetch });
+  const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(feeds, {
+    now, fetchGoogle: google.fetch, googleOffset: google.offset,
+  });
+  // Only 429/503 throttling sets the cross-run backoff hold; budget exhaustion
+  // ends only this batch and saves nextGoogleOffset for the next scheduled run.
   if (googleBackoff) await store.backoffGoogle(now);
-  // Searches held back after a Google 429/503 were never requested.
-  const attempted = feeds.filter((feed) => results.has(feed.url) && results.get(feed.url).error !== GOOGLE_HELD_OFF);
+  // Searches held back after a Google 429/503 or budget cutoff were never requested.
+  const attempted = feeds.filter((feed) => results.has(feed.url) && !GOOGLE_SKIPPED_ERRORS.has(results.get(feed.url).error));
   const fetched = attempted.filter((feed) => results.get(feed.url).items);
   const empty = attempted.filter((feed) => results.get(feed.url).empty);
   const failed = attempted.filter((feed) => results.get(feed.url).error);
@@ -354,13 +436,13 @@ async function main() {
   const googleSearches = feeds.filter((feed) => isGoogleNews(feed.url) && results.has(feed.url));
   const run = {
     ts: now, feeds: feeds.length, fetched: fetched.length, empty: empty.map((feed) => feed.name), failed: failed.map((feed) => feed.name),
-    googleFetched: google.fetch, googleSkip: google.skip, googleBackoff,
+    googleFetched: google.fetch, googleSkip: google.skip, googleBackoff, googleBudgetExceeded,
     googleSearches: googleSearches.length,
     googleAnswered: googleSearches.filter((feed) => !results.get(feed.url).error).length,
   };
-  await store.write(recordsByDay, run, removals);
+  await store.write(recordsByDay, run, removals, google.fetch ? { googleCursor: nextGoogleOffset } : {});
 
-  console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
+  console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} googleBudgetExceeded=${googleBudgetExceeded} googleOffset=${google.offset}->${nextGoogleOffset} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
   for (const feed of failed) console.log(`  failed: ${feed.name}: ${results.get(feed.url)?.error ?? 'unknown'}`);
 }
 

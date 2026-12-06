@@ -33,6 +33,7 @@ import {
 import {
   createDefaultCheckoutTransportDeps as createProCheckoutTransportDeps,
 } from '../pro-test/src/services/checkout-transport.ts';
+import { fetchWithProFailover } from '../shared/checkout-api-origin.ts';
 
 type FetchOutcome = { response: Response } | { throws: Error };
 
@@ -299,6 +300,341 @@ describe('postCreateCheckout transport', () => {
 
     assert.equal(calls.length, 2);
     assert.equal(signalsIssued, 2, 'each attempt needs its own timeout budget');
+  });
+});
+
+describe('postCreateCheckout cross-host fallbackUrl', () => {
+  const FALLBACK_ARGS = {
+    url: 'https://www.worldmonitor.app/api/create-checkout',
+    fallbackUrl: 'https://api.worldmonitor.app/api/create-checkout',
+    token: 'tok_abc',
+    payload: { productId: 'pdt_api_starter' },
+  };
+
+  it('fails over immediately on HTTP 403 to fallbackUrl with the same Idempotency-Key', async () => {
+    const blocked = new Response('<html>403 Forbidden</html>', { status: 403 });
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([{ response: blocked }, { response: good }]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [], 'host-specific 403 failover must not pay the 1.5s retry delay');
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+    assert.equal(headerOf(calls[0]!.init, 'Idempotency-Key'), 'test-key-1');
+    assert.equal(headerOf(calls[1]!.init, 'Idempotency-Key'), 'test-key-1');
+    assert.equal(String(calls[1]!.init.body), String(calls[0]!.init.body));
+  });
+
+  it('fails over immediately on a fast network failure to fallbackUrl with the same Idempotency-Key', async () => {
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([
+      { throws: new TypeError('Failed to fetch') },
+      { response: good },
+    ]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [], 'fast network block failover must switch hosts immediately');
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+    assert.equal(headerOf(calls[1]!.init, 'Idempotency-Key'), headerOf(calls[0]!.init, 'Idempotency-Key'));
+  });
+
+  it('fails over after the standard delay on transient 502 with the same Idempotency-Key', async () => {
+    const bad = new Response('<html>502</html>', { status: 502 });
+    const good = new Response('{"checkout_url":"https://checkout.dodopayments.com/ok"}', { status: 200 });
+    const { deps, calls, delays, keyCalls } = makeDeps([{ response: bad }, { response: good }]);
+
+    const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+
+    assert.equal(resp, good);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(delays, [CHECKOUT_RETRY_DELAY_MS]);
+    assert.equal(keyCalls.count, 1);
+    assert.equal(calls[0]!.url, FALLBACK_ARGS.url);
+    assert.equal(calls[1]!.url, FALLBACK_ARGS.fallbackUrl);
+  });
+
+  it('does NOT fail over on non-retryable application statuses (400/401/409/500)', async () => {
+    for (const status of [400, 401, 409, 500]) {
+      const reply = new Response('{}', { status });
+      const { deps, calls, delays } = makeDeps([{ response: reply }]);
+      const resp = await postCreateCheckout(deps, FALLBACK_ARGS);
+      assert.equal(resp.status, status);
+      assert.equal(calls.length, 1, `status ${status} must not fail over`);
+      assert.deepEqual(delays, []);
+    }
+  });
+
+  it('does NOT fail over on TimeoutError or AbortError', async () => {
+    for (const name of ['TimeoutError', 'AbortError']) {
+      const err = new DOMException('timed out', name);
+      const { deps, calls, delays } = makeDeps([{ throws: err }]);
+      await assert.rejects(() => postCreateCheckout(deps, FALLBACK_ARGS), (caught: unknown) => {
+        assert.equal((caught as DOMException).name, name);
+        return true;
+      });
+      assert.equal(calls.length, 1);
+      assert.deepEqual(delays, []);
+    }
+  });
+
+  it('ignores fallbackUrl when it matches the primary url', async () => {
+    const blocked = new Response('forbidden', { status: 403 });
+    const { deps, calls, delays } = makeDeps([{ response: blocked }]);
+    const resp = await postCreateCheckout(deps, {
+      ...FALLBACK_ARGS,
+      fallbackUrl: FALLBACK_ARGS.url,
+    });
+    assert.equal(resp.status, 403);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(delays, []);
+  });
+});
+
+describe('shared /pro endpoint failover & auth-unavailable telemetry helpers', () => {
+  it('resolves production fallback URLs for portal, plan switches, entitlement, and catalog, never crossing previews', async () => {
+    const {
+      isRetryableProFailoverStatus,
+      resolveProEndpointFallbackUrl,
+    } = await import('../shared/checkout-api-origin.ts');
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', '/customer-portal'),
+      'https://api.worldmonitor.app/api/customer-portal',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', 'pro-business-upgrade'),
+      'https://api.worldmonitor.app/api/pro-business-upgrade',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', '/me/entitlement'),
+      'https://api.worldmonitor.app/api/me/entitlement',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://preview-123.vercel.app/api', '/customer-portal'),
+      undefined,
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://api.worldmonitor.app/api', '/customer-portal'),
+      undefined,
+    );
+    for (const s of [403, 502, 503, 504, 520, 522, 525]) {
+      assert.equal(isRetryableProFailoverStatus(s), true, `status ${s} should fail over`);
+    }
+    for (const s of [200, 400, 401, 404, 409, 429, 500, 524]) {
+      assert.equal(isRetryableProFailoverStatus(s), false, `status ${s} must not fail over`);
+    }
+  });
+
+  it('classifies auth-unavailable errors into a closed vocabulary', async () => {
+    const {
+      classifyAuthUnavailableThrown,
+      isAuthUnavailableReason,
+      isCheckoutUnavailableReason,
+    } = await import('../shared/checkout-unavailable-telemetry.ts');
+    const timeoutErr = new Error('timed out');
+    timeoutErr.name = 'TimeoutError';
+    const siteDataErr = new Error('blocked');
+    siteDataErr.name = 'SiteDataBlockedError';
+    assert.equal(classifyAuthUnavailableThrown(timeoutErr), 'clerk_load_timeout');
+    assert.equal(classifyAuthUnavailableThrown(siteDataErr), 'site_data_blocked');
+    assert.equal(classifyAuthUnavailableThrown(new TypeError('Failed to fetch')), 'clerk_load_failed');
+    assert.equal(isAuthUnavailableReason('clerk_load_timeout'), true);
+    assert.equal(isAuthUnavailableReason('arbitrary-string'), false);
+    assert.equal(isCheckoutUnavailableReason('no_token'), true);
+  });
+});
+
+describe('pro-business-upgrade request-level cross-host failover', () => {
+  async function loadCallUpgrade() {
+    const { build } = await import('esbuild');
+    const built = await build({
+      entryPoints: ['pro-test/src/services/pro-business-upgrade.ts'],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      plugins: [{
+        name: 'stub-sentry',
+        setup(b) {
+          b.onResolve({ filter: /^@sentry\/react$/ }, (args) => ({ path: args.path, namespace: 'stub' }));
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+            contents: 'export const captureMessage = () => {}; export const captureException = () => {};',
+          }));
+        },
+      }],
+    });
+    const url = `data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString('base64')}`;
+    const mod = await import(`${url}#${Math.random()}`);
+    return mod.callUpgrade as (
+      apiBase: string,
+      token: string,
+      confirm: boolean,
+      extra?: Record<string, unknown>,
+      route?: 'pro-business-upgrade' | 'pro-annual-switch' | 'api-starter-switch',
+    ) => Promise<{ ok: boolean; data: Record<string, unknown>; error: string }>;
+  }
+
+  it('fails over a confirmed plan change once with the exact same Idempotency-Key and body', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const seen: Array<{ url: string; key: string | undefined; body: string }> = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seen.push({
+        url: String(input),
+        key: headers['Idempotency-Key'],
+        body: String(init?.body ?? ''),
+      });
+      if (seen.length === 1) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ kind: 'upgraded', toPlanKey: 'pro_annual' }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const result = await callUpgrade(
+        'https://www.worldmonitor.app/api',
+        'tok-123',
+        true,
+        { discounted: true, acceptedChargeAmount: 14400, acceptedChargeCurrency: 'USD' },
+        'pro-annual-switch',
+      );
+      assert.equal(result.ok, true);
+      assert.equal(seen.length, 2);
+      assert.equal(seen[0]!.url, 'https://www.worldmonitor.app/api/pro-annual-switch');
+      assert.equal(seen[1]!.url, 'https://api.worldmonitor.app/api/pro-annual-switch');
+      assert.ok(seen[0]!.key && seen[0]!.key.length > 0);
+      assert.equal(seen[1]!.key, seen[0]!.key);
+      assert.equal(seen[1]!.body, seen[0]!.body);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('attempts fallback at most once when primary returns 502 and fallback throws', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const urls: string[] = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      if (urls.length === 1) return new Response('{}', { status: 502 });
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    try {
+      const result = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', true, {}, 'pro-business-upgrade');
+      assert.equal(result.ok, false);
+      assert.deepEqual(urls, [
+        'https://www.worldmonitor.app/api/pro-business-upgrade',
+        'https://api.worldmonitor.app/api/pro-business-upgrade',
+      ]);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('keeps TimeoutError and speculative api-starter-switch previews single-shot', async () => {
+    const callUpgrade = await loadCallUpgrade();
+    const prevFetch = globalThis.fetch;
+    try {
+      const timeoutUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        timeoutUrls.push(String(input));
+        throw new DOMException('timed out', 'TimeoutError');
+      }) as typeof fetch;
+      const timeoutRes = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', true, {}, 'pro-business-upgrade');
+      assert.equal(timeoutRes.ok, false);
+      assert.equal(timeoutUrls.length, 1);
+
+      const previewUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        previewUrls.push(String(input));
+        return new Response('{}', { status: 502 });
+      }) as typeof fetch;
+      const previewRes = await callUpgrade('https://www.worldmonitor.app/api', 'tok-123', false, {}, 'api-starter-switch');
+      assert.equal(previewRes.ok, false);
+      assert.equal(previewUrls.length, 1);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+});
+
+describe('fetchWithProFailover shared single-hop helper', () => {
+  const PRIMARY = 'https://www.worldmonitor.app/api/customer-portal';
+  const FALLBACK = 'https://api.worldmonitor.app/api/customer-portal';
+
+  it('returns the primary 200 response without touching fallback', async () => {
+    const urls: string[] = [];
+    const res = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+      urls.push(url);
+      return new Response('{"ok":true}', { status: 200 });
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(urls, [PRIMARY]);
+  });
+
+  it('fails over once on retryable statuses (403, 502, 522) and non-abort network errors', async () => {
+    for (const trigger of ['status:403', 'status:502', 'status:522', 'throw:TypeError'] as const) {
+      const urls: string[] = [];
+      const res = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+        urls.push(url);
+        if (urls.length === 1) {
+          if (trigger === 'throw:TypeError') throw new TypeError('Failed to fetch');
+          return new Response('{}', { status: Number(trigger.split(':')[1]) });
+        }
+        return new Response('{"ok":true}', { status: 200 });
+      });
+      assert.equal(res.status, 200, trigger);
+      assert.deepEqual(urls, [PRIMARY, FALLBACK], trigger);
+    }
+  });
+
+  it('attempts fallback at most once when primary returns 502 and fallback throws', async () => {
+    const urls: string[] = [];
+    await assert.rejects(
+      () => fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+        urls.push(url);
+        if (urls.length === 1) return new Response('{}', { status: 502 });
+        throw new TypeError('Failed to fetch');
+      }),
+      /Failed to fetch/,
+    );
+    assert.deepEqual(urls, [PRIMARY, FALLBACK]);
+  });
+
+  it('stays single-shot on TimeoutError, AbortError, non-retryable 4xx, and undefined fallbackUrl', async () => {
+    for (const errName of ['TimeoutError', 'AbortError'] as const) {
+      const urls: string[] = [];
+      await assert.rejects(
+        () => fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+          urls.push(url);
+          throw new DOMException('aborted', errName);
+        }),
+        (err: unknown) => err instanceof Error && err.name === errName,
+      );
+      assert.deepEqual(urls, [PRIMARY], errName);
+    }
+
+    const urls404: string[] = [];
+    const res404 = await fetchWithProFailover(PRIMARY, FALLBACK, async (url) => {
+      urls404.push(url);
+      return new Response('{}', { status: 404 });
+    });
+    assert.equal(res404.status, 404);
+    assert.deepEqual(urls404, [PRIMARY]);
+
+    const urlsNoFallback: string[] = [];
+    const resNoFallback = await fetchWithProFailover(PRIMARY, undefined, async (url) => {
+      urlsNoFallback.push(url);
+      return new Response('{}', { status: 502 });
+    });
+    assert.equal(resNoFallback.status, 502);
+    assert.deepEqual(urlsNoFallback, [PRIMARY]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync as originalReadFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
@@ -85,7 +85,7 @@ const frontendDockerfileSource = readFileSync(resolve(__dirname, '../docker/Dock
 const dockerignoreSource = readFileSync(resolve(__dirname, '../.dockerignore'), 'utf-8');
 const vercelIgnoreSource = readFileSync(resolve(__dirname, '../scripts/vercel-ignore.sh'), 'utf-8');
 const variantDashboardSource = readFileSync(resolve(__dirname, '../src/config/variant-dashboard-html.ts'), 'utf-8');
-const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)';
+const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|schema-feed\\.jsonl|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)';
 const GLOBAL_SECURITY_HEADER_SOURCE = '/((?!docs|embed|embed\\.html|wm-widget-sandbox\\.html).*)';
 const APP_ROOT_HOST_PATTERN = '^(?:(?:www|tech|finance|commodity|happy|energy)\\.)?worldmonitor\\.app$';
 const WEBMCP_PRODUCTION_HOST_PATTERN = '^(?:www|tech|finance|commodity|happy|energy)\\.worldmonitor\\.app$';
@@ -143,32 +143,40 @@ function probePlaywrightWebMcpEnvironment(overrides = {}) {
   for (const key of WEBMCP_PLAYWRIGHT_ENV_KEYS) delete env[key];
   Object.assign(env, overrides);
 
-  const probe = spawnSync(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(
+      process.execPath,
       [
-        "const { default: config } = await import('./playwright.config.ts');",
-        "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
-        'console.log(JSON.stringify({',
-        '  baseURL: config.use?.baseURL ?? null,',
-        '  hasWebServer: Boolean(config.webServer),',
-        '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
-        '  testMatch: config.testMatch ?? null,',
-        '}));',
-      ].join('\n'),
-    ],
-    {
-      cwd: resolve(__dirname, '..'),
-      encoding: 'utf8',
-      env,
-    },
-  );
-  assert.ifError(probe.error);
-  return probe;
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        [
+          "const { default: config } = await import('./playwright.config.ts');",
+          "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
+          'console.log(JSON.stringify({',
+          '  baseURL: config.use?.baseURL ?? null,',
+          '  hasWebServer: Boolean(config.webServer),',
+          '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
+          '  testMatch: config.testMatch ?? null,',
+          '}));',
+        ].join('\n'),
+      ],
+      {
+        cwd: resolve(__dirname, '..'),
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolvePromise({ status: status ?? 1, stdout, stderr });
+    });
+  });
 }
 
 const HTML_ENTRY_BROWSER_CACHE = 'public, max-age=0, must-revalidate';
@@ -1113,7 +1121,7 @@ describe('crawlable content corpus deployment contracts', () => {
 
     // Sitemaps and robots.txt stay plain - a noindex sitemap is simply dropped,
     // and #8608 does not touch them.
-    for (const path of ['/robots.txt', '/robots.www.txt', '/sitemap.xml', '/sitemap-main.xml', '/schemamap.xml']) {
+    for (const path of ['/robots.txt', '/robots.www.txt', '/sitemap.xml', '/sitemap-main.xml', '/schemamap.xml', '/schema-feed.jsonl']) {
       assert.equal(effectiveHeader(path, 'X-Robots-Tag'), null, path);
     }
   });
@@ -1302,7 +1310,7 @@ describe('crawlable content corpus deployment contracts', () => {
     // re-fetched rarely and cheap to serve); the nested llms.txt twins are not
     // root files. /schemamap.xml is not in the sitemap index and no crawler is
     // pointed at it.
-    for (const route of ['/index.md', '/robots.txt', '/schemamap.xml', '/api/download.md', '/developers/llms.txt']) {
+    for (const route of ['/index.md', '/robots.txt', '/schemamap.xml', '/schema-feed.jsonl', '/api/download.md', '/developers/llms.txt']) {
       assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), null, `${route} must not advertise the document TTL`);
     }
   });
@@ -1935,9 +1943,11 @@ describe('welcome landing page routing', () => {
       ['/blog/posts', '/blog/'],
       ['/blog/posts/osint-for-everyone-open-source-intelligence-democratized', '/blog/posts/:slug/'],
       ['/blog/glossary/country-instability-index', '/blog/glossary/:slug/'],
-      ['/blog/vs/example-tool', '/blog/:category/:slug/'],
-      ['/blog/alternatives/example-tool', '/blog/:category/:slug/'],
-      ['/blog/best/intelligence-apis-for-developers', '/blog/:category/:slug/'],
+      ['/blog/vs/example-tool', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/vs/example-tool/', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/alternatives/example-tool', '/compare/:slug-alternatives/'],
+      ['/blog/alternatives/example-tool/', '/compare/:slug-alternatives/'],
+      ['/blog/best/intelligence-apis-for-developers', '/blog/best/:slug/'],
       ['/pro/', '/pro'],
     ];
     for (const [path, destination] of cases) {
@@ -1951,7 +1961,7 @@ describe('welcome landing page routing', () => {
       '/blog/posts/osint-for-everyone-open-source-intelligence-democratized.md',
       '/blog/glossary/',
       '/blog/glossary/country-instability-index/',
-      '/blog/vs/example-tool/',
+      '/blog/best/intelligence-apis-for-developers/',
       '/blog/authors/elie-habib/',
       '/blog/rss.xml',
       '/blog/og/post.png',
@@ -2632,7 +2642,7 @@ describe('security header guardrails', () => {
     );
   });
 
-  it('keeps local suites local unless the complete production-smoke environment is present', () => {
+  it('keeps local suites local unless the complete production-smoke environment is present', async () => {
     const deployedSha = 'a'.repeat(40);
     const matrix = [
       {
@@ -2685,8 +2695,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.equal(
         probe.status,
         0,
@@ -2704,7 +2717,7 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('rejects every incomplete or inconsistent WebMCP evidence environment', () => {
+  it('rejects every incomplete or inconsistent WebMCP evidence environment', async () => {
     const deployedSha = 'b'.repeat(40);
     const matrix = [
       {
@@ -2798,8 +2811,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.notEqual(probe.status, 0, `${entry.name} must fail closed`);
       assert.match(`${probe.stdout}\n${probe.stderr}`, entry.error, entry.name);
     }
@@ -5723,7 +5739,7 @@ describe('markdown canonical Link headers (#4999)', () => {
     });
   }
 
-  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/plugin.json', '/schemamap.xml'];
+  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/plugin.json', '/schemamap.xml', '/schema-feed.jsonl'];
 
   for (const page of CORPUS_PAGES) {
     it(`${page} declares a www canonical Link header`, () => {
@@ -5821,17 +5837,18 @@ describe('agent readiness: named developer-resource pages (#4953)', () => {
   });
 });
 
-// NLWeb schemamap (orank "NLWeb Schema Feeds"): keep the file published and
-// discoverable without advertising it through robots.txt. Lighthouse rejects
-// the emerging `Schemamap:` directive as unknown, dropping SEO 100 -> 92 on
-// every route; #4835 tracks the upstream safelist unblock. Every <loc> must
-// still resolve to a tracked file or a live route — a schemamap pointing at a
-// 404 is worse than none (same dead-pointer class as the deleted Wikidata QID
-// incident).
+// Schema Feeds v0.1 (/schemamap.xml + /schema-feed.jsonl): keep the Schema Map
+// published in the SCHEMA_SPEC.md <urlset> format without advertising it
+// through robots.txt. Lighthouse rejects the emerging `Schemamap:` directive as
+// unknown, dropping SEO 100 -> 92 on every route; #4835 tracks the upstream
+// safelist unblock. Every <loc> must still resolve to a tracked file or a live
+// route — a schemamap pointing at a 404 is worse than none (same dead-pointer
+// class as the deleted Wikidata QID incident).
 describe('NLWeb schemamap (/schemamap.xml)', () => {
   const schemamapSource = readFileSync(resolve(__dirname, '../public/schemamap.xml'), 'utf-8');
+  const schemaFeedSource = readFileSync(resolve(__dirname, '../public/schema-feed.jsonl'), 'utf-8');
 
-  it('keeps the file published without an unsupported robots.txt directive', () => {
+  it('keeps the file published in Schema Feeds <urlset> format without an unsupported robots.txt directive', () => {
     assert.doesNotMatch(
       robotsSource,
       /^Schemamap:/mi,
@@ -5839,43 +5856,73 @@ describe('NLWeb schemamap (/schemamap.xml)', () => {
     );
     assert.match(schemamapSource, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
     assert.ok(
-      schemamapSource.includes('<schemamap xmlns="http://www.nlweb.ai/schemas/schemamap/0.1">'),
-      'schemamap must declare the NLWeb schemamap namespace'
+      schemamapSource.includes('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'),
+      'schemamap must declare the sitemaps namespace'
     );
+    assert.ok(
+      schemamapSource.includes('xmlns:sf="http://schema.org/schemas/schemafeed/0.1"'),
+      'schemamap must declare the Schema Feeds sf namespace'
+    );
+    assert.match(schemamapSource, /<urlset\b[\s\S]*<\/urlset>/);
   });
 
-  it('every advertised <loc> resolves to a tracked file or a live route', () => {
+  it('every advertised <loc> resolves to a tracked file or a live route with a valid sf:contentType', () => {
     const locs = [...schemamapSource.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    assert.ok(locs.length >= 3, 'schemamap must index at least the homepage, blog, and RSS feed');
+    assert.ok(locs.length >= 2, 'schemamap must index at least the schema.org JSONL feed and RSS feed');
     const resolvable = {
-      'https://www.worldmonitor.app/': () =>
-        vercelConfig.rewrites.some((r) => r.source === '/' && r.destination === '/pro/welcome.html'),
-      'https://www.worldmonitor.app/blog/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/index.astro')),
+      'https://www.worldmonitor.app/schema-feed.jsonl': () =>
+        existsSync(resolve(__dirname, '../public/schema-feed.jsonl')),
       'https://www.worldmonitor.app/blog/rss.xml': () =>
         existsSync(resolve(__dirname, '../blog-site/src/pages/rss.xml.ts')),
-      'https://www.worldmonitor.app/blog/glossary/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/glossary/index.astro')),
     };
     for (const loc of locs) {
       const probe = resolvable[loc];
       assert.ok(probe, `schemamap <loc> ${loc} has no resolvability probe — add one when adding entries`);
       assert.ok(probe(), `schemamap <loc> ${loc} does not resolve to a tracked file or live route`);
     }
-    // Each entry must pair the loc with a schema.org type. Line-anchored so
-    // the explanatory XML comment (which names the tags) doesn't count.
     const entries = schemamapSource.match(/^ {2}<url>$/gm) || [];
-    const schemas = schemamapSource.match(/<schema>https:\/\/schema\.org\/[A-Za-z]+<\/schema>/g) || [];
+    const contentTypes = [...schemamapSource.matchAll(/<sf:contentType>([^<]+)<\/sf:contentType>/g)].map((m) => m[1]);
     assert.equal(entries.length, locs.length);
-    assert.equal(schemas.length, locs.length, 'every schemamap entry needs a schema.org type');
+    assert.equal(contentTypes.length, locs.length, 'every schemamap entry needs an <sf:contentType>');
+    for (const ct of contentTypes) {
+      assert.ok(
+        ct === 'structuredData/schema.org' || ct === 'structuredData/rss',
+        `unsupported sf:contentType: ${ct}`
+      );
+    }
   });
 
-  it('the schemamap.xml headers rule serves XML with CORS', () => {
-    const rule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
-    assert.ok(rule, 'vercel.json must carry a /schemamap.xml headers rule');
-    const keys = Object.fromEntries(rule.headers.map((h) => [h.key, h.value]));
-    assert.match(keys['Content-Type'], /application\/xml/);
-    assert.equal(keys['Access-Control-Allow-Origin'], '*');
+  it('publishes valid schema.org JSON-LD lines in /schema-feed.jsonl', () => {
+    const lines = schemaFeedSource.trim().split('\n');
+    assert.ok(lines.length >= 3, 'schema-feed.jsonl must publish core entity records');
+    const types = new Set();
+    for (const [idx, line] of lines.entries()) {
+      const obj = JSON.parse(line);
+      assert.equal(obj['@context'], 'https://schema.org', `line ${idx + 1} must set @context to https://schema.org`);
+      assert.equal(typeof obj['@type'], 'string', `line ${idx + 1} must declare @type`);
+      assert.ok(obj['@id'] || obj.url, `line ${idx + 1} must declare @id or url`);
+      if (typeof obj.url === 'string') {
+        assert.equal(new URL(obj.url).origin, 'https://www.worldmonitor.app', `line ${idx + 1} url must use canonical www host`);
+      }
+      types.add(obj['@type']);
+    }
+    assert.ok(types.has('Organization'), 'schema-feed.jsonl must include Organization');
+    assert.ok(types.has('WebSite'), 'schema-feed.jsonl must include WebSite');
+    assert.ok(types.has('SoftwareApplication'), 'schema-feed.jsonl must include SoftwareApplication');
+  });
+
+  it('the schemamap.xml and schema-feed.jsonl headers rules serve XML/NDJSON with CORS', () => {
+    const xmlRule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
+    assert.ok(xmlRule, 'vercel.json must carry a /schemamap.xml headers rule');
+    const xmlKeys = Object.fromEntries(xmlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(xmlKeys['Content-Type'], /application\/xml/);
+    assert.equal(xmlKeys['Access-Control-Allow-Origin'], '*');
+
+    const jsonlRule = vercelConfig.headers.find((h) => h.source === '/schema-feed.jsonl');
+    assert.ok(jsonlRule, 'vercel.json must carry a /schema-feed.jsonl headers rule');
+    const jsonlKeys = Object.fromEntries(jsonlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(jsonlKeys['Content-Type'], /application\/x-ndjson/);
+    assert.equal(jsonlKeys['Access-Control-Allow-Origin'], '*');
   });
 });
 

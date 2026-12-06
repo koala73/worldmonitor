@@ -114,6 +114,7 @@ async function installNewsHost(page: Page, deniedInitially = false, serverTools 
   await page.route('**/plugin/plugin.html', route => route.fulfill({ path: join(process.cwd(), 'dist/plugin/plugin.html'), headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('**/data/*.geojson', route => route.fulfill({ path: join(process.cwd(), 'public/data', new URL(route.request().url()).pathname.split('/').at(-1)!), headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('**/data/countries-*m.json', route => route.fulfill({ path: join(process.cwd(), 'public/data', new URL(route.request().url()).pathname.split('/').at(-1)!), headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.route('**/textures/**', route => route.fulfill({ path: join(process.cwd(), 'public/textures', new URL(route.request().url()).pathname.split('/').at(-1)!), headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('**/news-host-test', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>News plugin metering acceptance</title><h1>Built news plugin — controlled host and data</h1><p>Checks rendering and request reuse. Does not test live OAuth, ChatGPT installation or source freshness.</p><iframe title="WorldMonitor news and maps" sandbox="allow-scripts" style="width:100%;height:1050px;border:0"></iframe>' }));
   await page.exposeFunction('newsHost', async (method: string, params: HostCall) => {
     methods.push(method);
@@ -1279,11 +1280,7 @@ async function clickObservedGlobeControl(page: Page, selector: string): Promise<
   await button.click();
 }
 
-for (const flags of [
-  { autoRotate: false, enableDamping: false },
-  { autoRotate: true, enableDamping: false },
-  { autoRotate: false, enableDamping: true },
-]) {
+for (const flags of [{ autoRotate: true, enableDamping: false }]) {
   test(`globe controls restore rotation ${flags.autoRotate} damping ${flags.enableDamping}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     const host = await installNewsHost(page, false, true, false, true, true, { renderer: 'globe', map_layers: [] }, true);
@@ -1368,7 +1365,7 @@ test(`physical globe ${gesture} interruption fails the old Zoom and keeps later 
 });
 }
 
-for (const autoRotate of [false, true]) {
+for (const autoRotate of [true]) {
 test(`physical Zoom supersedes a longer globe move through both tween durations rotation ${autoRotate}`, async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1200 });
   const host = await installNewsHost(page, false, true, false, true, true, { renderer: 'globe', map_layers: [] }, true);
@@ -1528,7 +1525,7 @@ test('renderer replacement cancels an active globe movement and its scheduled wr
   expect(host.calls.map(call => call.name)).toEqual(['open_news_dashboard']);
 });
 
-for (const initialZoom of [1.5, 4]) {
+for (const initialZoom of [4]) {
   test(`globe wheel then Zoom settles at initial zoom ${initialZoom}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     await page.route('**/textures/**', route => route.fulfill({

@@ -178,9 +178,18 @@ function mercadoPublicoReader(fetchJsonFn) {
 export async function fetchChile({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'chile-mercado-publico';
   const read = mercadoPublicoReader(fetchJsonFn);
-  const month = new Date(now);
-  const url = `https://api.mercadopublico.cl/APISOCDS/OCDS/listaOCDSAgnoMes/${month.getUTCFullYear()}/${month.getUTCMonth() + 1}/0/${MAX_DETAILS}`;
-  const payload = await read(url);
+  const listing = (monthsBack) => {
+    const month = new Date(now);
+    month.setUTCDate(1);
+    month.setUTCMonth(month.getUTCMonth() - monthsBack);
+    return read(`https://api.mercadopublico.cl/APISOCDS/OCDS/listaOCDSAgnoMes/${month.getUTCFullYear()}/${month.getUTCMonth() + 1}/0/${MAX_DETAILS}`);
+  };
+  // A new month's listing answers the 404 envelope for its first days (all of
+  // 1-4 December 2026), so read the previous month until it appears.
+  const payload = await listing(0).catch((error) => {
+    if (error?.status !== 404) throw error;
+    return listing(1);
+  });
   const releases = await detailsInBatches(rows(payload?.data, 'data'), async (row) => {
     requireRow(/^ocds-70d2nz-[\w-]+$/.test(text(row?.ocid)), source);
     const id = row.ocid.slice('ocds-70d2nz-'.length);

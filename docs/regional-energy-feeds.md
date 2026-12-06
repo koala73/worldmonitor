@@ -219,7 +219,10 @@ exemption from 1 October 2026 (Decreto 22-2026); the prices include both.
 Uploads can be about two weeks apart, so the content budget is 21 days.
 
 EVN reports rooftop solar as both a sales estimate and
-a terminal estimate; each is kept with its basis in the area.
+a terminal estimate; each is kept with its basis in the area. EVN usually
+skips its Saturday post and publishes the Friday and Saturday bulletins
+together on Sunday, so Thursday's bulletin stays newest until then and the
+content budget runs to Monday 00:00 UTC (96 hours).
 KOREM's peak is the portal's latest daily consumption maximum. ICCC and FCCC
 state all rights reserved, and FCCC's robots file signals `use=reference`; the
 registry records that text.

@@ -5,7 +5,12 @@
  * Does not write the NWS/ECCC/SWIC weather-alerts key.
  */
 
-import { loadEnvFile, CHROME_UA, readCanonicalValue, runSeed } from './_seed-utils.mjs';
+import {
+  CHROME_UA, getRedisCredentials, loadEnvFile, redisCommand, runSeed,
+  SEED_REDIS_RETRY_ATTEMPTS, SEED_REDIS_RETRY_BASE_MS, SEED_VERIFY_COMMAND_TIMEOUT_MS, withRetry,
+} from './_seed-utils.mjs';
+import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { parseStoredSeedJson } from './_seed-payload-codec.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import {
   IMD_CANONICAL_KEY,
@@ -27,12 +32,11 @@ export const IMD_ACTIVATION_KEY = 'seed-activated:weather:imd-cyclone-marine:v2'
 
 const CACHE_TTL = 5400;
 
-async function markImdActivated(data) {
+async function afterImdPublish(data) {
+  const creds = getOptionalUpstashCreds();
   const result = imdAfterPublish(data);
-  if (!shouldActivateImdSnapshot(data)) return result;
+  if (!creds || !shouldActivateImdSnapshot(data)) return result;
   try {
-    const creds = getOptionalUpstashCreds();
-    if (!creds) return result;
     await upstashCommand(creds, ['SET', IMD_ACTIVATION_KEY, '1']);
   } catch (err) {
     console.warn(`  WARN: activation marker write failed: ${err?.message || err}`);
@@ -42,11 +46,18 @@ async function markImdActivated(data) {
 
 async function fetchSnapshot({ runStartedAtMs } = {}) {
   let previous = null;
+  let previousReadFailed = false;
   try {
-    const existing = await readCanonicalValue(IMD_CANONICAL_KEY);
-    if (existing && typeof existing === 'object') previous = existing;
-  } catch (err) {
-    console.warn(`imd-cyclone-marine: last-good read failed: ${err.message || err}`);
+    const { url, token } = getRedisCredentials();
+    const { result } = await withRetry(
+      () => redisCommand(url, token, ['GET', IMD_CANONICAL_KEY], { timeoutMs: SEED_VERIFY_COMMAND_TIMEOUT_MS }),
+      SEED_REDIS_RETRY_ATTEMPTS - 1,
+      SEED_REDIS_RETRY_BASE_MS,
+    );
+    previous = unwrapEnvelope(typeof result === 'string' ? parseStoredSeedJson(result) : result).data;
+  } catch {
+    previousReadFailed = true;
+    console.warn('imd-cyclone-marine: last-good read failed');
   }
   let captureFailure;
   try {
@@ -54,7 +65,7 @@ async function fetchSnapshot({ runStartedAtMs } = {}) {
   } catch {
     console.warn('imd-cyclone-marine: failure evidence unavailable');
   }
-  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, captureFailure });
+  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, previousReadFailed, captureFailure });
 }
 
 runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {
@@ -67,7 +78,7 @@ runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {
   maxStaleMin: 45,
   contentMeta: imdContentMeta,
   maxContentAgeMin: IMD_MAX_CONTENT_AGE_MIN,
-  afterPublish: markImdActivated,
+  afterPublish: afterImdPublish,
 }).catch((err) => {
   const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
   console.error('FATAL:', (err.message || err) + cause);

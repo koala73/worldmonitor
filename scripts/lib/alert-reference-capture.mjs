@@ -22,10 +22,24 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Google News searches cover a 1-day or longer window, so one fetch an hour
 // loses nothing, and fewer requests keep the runner's egress under Google's
-// throttle. A 429 or 503 holds them off for the next hour.
+// throttle. Each GHA capture runs on a fresh ephemeral VM/IP every 20 minutes,
+// so a 15-minute backoff stops rapid manual re-triggers while letting the next
+// scheduled runner IP recover inside MAX_GOOGLE_GAP_MS (90 min) (#11492).
 export const REFERENCE_GOOGLE_KEY = 'shadow:alert-reference-google:v1';
+export const REFERENCE_GOOGLE_CURSOR_KEY = 'shadow:alert-reference-google-cursor:v1';
 export const GOOGLE_INTERVAL_S = 55 * 60;
-export const GOOGLE_BACKOFF_S = 60 * 60;
+export const GOOGLE_BACKOFF_S = 15 * 60;
+
+/**
+ * Rotates a feed list to start at `offset` (wrapped modulo length) so a
+ * budget-limited or throttled Google batch resumes from omitted tail searches
+ * on the next run instead of starving them (#11492).
+ */
+export function rotateFeeds(feeds, offset = 0) {
+  if (feeds.length === 0) return [];
+  const start = ((Number.isInteger(offset) ? offset : 0) % feeds.length + feeds.length) % feeds.length;
+  return start === 0 ? [...feeds] : [...feeds.slice(start), ...feeds.slice(0, start)];
+}
 
 /**
  * Whether a run fetches the Google News searches, given the stored gate

@@ -198,7 +198,7 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'oref-sirens': 'unsupported', // Israel Sirens
   'telegram-intel': 'unsupported', // Telegram Intel
   'x-intel': 'unsupported', // X News Accounts
-  'national-debt': 'unsupported', // Global Debt Clock
+  'national-debt': 'unsupported', // National Debt Clock
   'cross-source-signals': 'unsupported', // Cross-Source Signals
   'regional-intelligence': 'unsupported', // Regional Intelligence
   deduction: 'unsupported', // Deduct Situation

@@ -15,12 +15,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-import { parseRewritePrompt, replayIncident, sameTitle, type Incident, type Match, type RewriteVerdict } from './alert-replay-harness.mts';
+import { embedQueryCount, parseRewritePrompt, replayIncident, sameTitle, type Incident, type Match, type RewriteVerdict } from './alert-replay-harness.mts';
 import { cosineSimilarity, embedBatch } from '../../scripts/lib/brief-embedding.mjs';
 import { EMBED_MODEL } from '../../scripts/lib/brief-dedup-consts.mjs';
 import { parseJudgeVerdict } from '../../scripts/lib/news-corroboration.mjs';
 import {
-  REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT, defaultRewriteJudge, judgedHeadline, parseRewriteVerdict,
+  REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT, REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT,
+  defaultRewriteJudge, judgedHeadline, parseCompoundRewriteVerdict, parseRewriteVerdict,
 } from '../../scripts/lib/news-alert-coverage.mjs';
 
 const { callLLM } = createRequire(import.meta.url)('../../scripts/lib/llm-chain.cjs');
@@ -61,12 +62,19 @@ for (const incident of fixture.incidents) {
   };
   const embed = recording(`${incident.id} embed`, async (texts: string[]) => {
     const vectors = await embedBatch(texts, { wallClockMs: 30_000, redisPipeline: async (commands: unknown[]) => commands.map(() => ({ result: null })) });
-    const candidate = titleOf(texts[0]!);
-    texts.slice(1).forEach((text, i) => { entry(candidate, titleOf(text)).similarity = cosineSimilarity(vectors[0], vectors[i + 1]); });
+    const queryCount = embedQueryCount(texts);
+    const queries = texts.slice(0, queryCount);
+    const anchors = texts.slice(queryCount);
+    queries.forEach((query, q) => {
+      const candidate = q === 0 ? titleOf(query) : query;
+      anchors.forEach((text, i) => { entry(candidate, titleOf(text)).similarity = cosineSimilarity(vectors[q], vectors[queryCount + i]); });
+    });
     return vectors;
   });
   const judge = recording(`${incident.id} judge`, async (systemPrompt: string, userPrompt: string, opts?: unknown) => {
-    if (systemPrompt === REWRITE_JUDGE_SYSTEM_PROMPT) {
+    const isSingle = systemPrompt === REWRITE_JUDGE_SYSTEM_PROMPT;
+    const isCompound = systemPrompt === REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT;
+    if (isSingle || isCompound) {
       const asked = parseRewritePrompt(userPrompt);
       const candidate = incident.wordings.find((w) => sameTitle(judgedHeadline(w.title), asked.candidate))?.title ?? titleOf(asked.candidate);
       const earlier = asked.earlier.map(titleOf);
@@ -75,14 +83,22 @@ for (const incident of fixture.incidents) {
       // The check asks both votes at once and names its anchor from the first,
       // so each reply keeps the slot of the call that asked it, not its finish order.
       const slot = row.votes.push(Number.NaN) - 1;
-      const text = await defaultRewriteJudge(systemPrompt, userPrompt, opts as { deadlineAt?: number });
-      const pick = parseRewriteVerdict(text, earlier.length);
-      // parseRewriteVerdict returns null for 0 and for an unreadable reply; a
-      // zero is told apart with the same parse, code fence included.
-      if (pick === null && parseRewriteVerdict(String(text).replace(/\{\s*"same"\s*:\s*0\s*\}/, '{"same":1}'), 1) !== 0) {
-        throw new Error(`unparseable repeat verdict ${JSON.stringify(text)}`);
+      const text = await defaultRewriteJudge(systemPrompt, userPrompt, opts as { deadlineAt?: number; compound?: boolean });
+      if (isCompound) {
+        const pick = parseCompoundRewriteVerdict(text, earlier.length);
+        if (pick === null && parseCompoundRewriteVerdict(String(text).replace(/\{\s*"same"\s*:\s*\[\s*\]\s*\}/, '{"same":[1]}'), 1) === null) {
+          throw new Error(`unparseable compound repeat verdict ${JSON.stringify(text)}`);
+        }
+        row.votes[slot] = pick === null ? [] : pick.map((i) => i + 1);
+      } else {
+        const pick = parseRewriteVerdict(text, earlier.length);
+        // parseRewriteVerdict returns null for 0 and for an unreadable reply; a
+        // zero is told apart with the same parse, code fence included.
+        if (pick === null && parseRewriteVerdict(String(text).replace(/\{\s*"same"\s*:\s*0\s*\}/, '{"same":1}'), 1) !== 0) {
+          throw new Error(`unparseable repeat verdict ${JSON.stringify(text)}`);
+        }
+        row.votes[slot] = pick === null ? 0 : pick + 1;
       }
-      row.votes[slot] = pick === null ? 0 : pick + 1;
       return text;
     }
     const pair = /^Headline A: (.*)\nHeadline B, seen \d+h earlier: (.*)$/.exec(userPrompt);

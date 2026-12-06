@@ -15,7 +15,7 @@
     "@noble/hashes": "1.4.0",
     "convex": "^1",
     "deepmerge": "file:vendor/deepmerge",
-    "fast-xml-parser": "^5.12.0",
+    "fast-xml-parser": "^5.12.1",
     "fflate": "0.8.3",
     "h3-js": "^4.2.1",
     "hyparquet": "1.32.0",
@@ -28,7 +28,7 @@
     "tsx": "^4.21.0",
     "undici": "^8.12.3",
     "web-push": "^3.6.7",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "yaml": "^2.8.3"
   },
   "overrides": {

@@ -407,6 +407,7 @@ export function evaluateSeoAnswerPages(
   if (gscMissing) {
     immediateAlerts.push({
       eventKey: `gsc_missing_${r.snapshotDate}`,
+      dedupeScope: "event",
       label: "GSC snapshot missing",
       subjectDetail: `SEO readout ${r.snapshotDate}: GSC snapshot ${gsc.state}`,
       summary: `Search Console snapshot for ${r.snapshotDate} is ${gsc.state} (${gsc.reason}).`,
@@ -415,6 +416,7 @@ export function evaluateSeoAnswerPages(
   if (freezeMissing) {
     immediateAlerts.push({
       eventKey: `freeze_missing_${r.freezeDate}`,
+      dedupeScope: "event",
       label: "Weekly live-pulse freeze missing",
       subjectDetail: `SEO readout ${r.snapshotDate}: live-pulse freeze ${r.freezeDate} missing`,
       summary: `Weekly crawlable-live-pulse freeze for ${r.freezeDate} did not reach main.`,
@@ -423,6 +425,7 @@ export function evaluateSeoAnswerPages(
   if (answersDeclined) {
     immediateAlerts.push({
       eventKey: `answers_declined_${r.snapshotDate}`,
+      dedupeScope: "event",
       label: "AI-answer visibility declined",
       subjectDetail: `SEO readout ${r.snapshotDate}: AI-answer visibility declined`,
       summary: `AnswerRank overall visibility declined vs ${answers.previousDate ?? "last week"} (${fmt(answers.mentions)}/${fmt(answers.answers)} mentions).`,
@@ -618,6 +621,10 @@ export const seoAnswerPagesSpec: ReadoutSpecDefinition = {
   // Runs Wednesday 02:00 UTC (06:00 GST) so Tuesday's 05:17 UTC seo-gsc-weekly
   // workflow has collected and merged Tuesday's snapshot before evaluation.
   cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+  schedule: {
+    upstream: "crawlable-pulse-refresh Mon 04:41 UTC; seo-gsc-weekly Tue 05:17 UTC",
+    settlement: "Tuesday snapshot merged on main before Wednesday 02:00 UTC readout",
+  },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const result = await fetchSeoSnapshots({

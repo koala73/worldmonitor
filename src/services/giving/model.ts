@@ -113,14 +113,6 @@ export type GivingClassification =
   | { kind: 'legacy'; data: GivingSummary; snapshot?: undefined }
   | { kind: 'unavailable'; snapshot?: undefined };
 
-export type GivingHydrationSource = 'live' | 'cached' | 'mixed' | 'none';
-
-export interface GivingHydrationResolution {
-  lastGood: GivingSnapshot | null;
-  immediateResult: GivingFetchResult | null;
-  refreshFailure: GivingRefreshFailure | null;
-}
-
 export const GIVING_STALE_CEILING_MS = 24 * 60 * 60 * 1000;
 export const GIVING_BREAKER_CACHE_KEY = 'v2';
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -509,42 +501,6 @@ export function resolveGivingRefresh(
   return unavailableResult(refreshFailure ?? undefined);
 }
 
-export function resolveGivingHydration(
-  response: ProtoResponse,
-  source: GivingHydrationSource,
-  now: number,
-): GivingHydrationResolution {
-  const classified = classifyGivingResponse(response, now);
-  if (classified.kind === 'v2') {
-    const hydrationIsLive = source === 'live';
-    return {
-      lastGood: classified.snapshot,
-      immediateResult: hydrationIsLive
-        ? resolveGivingRefresh(response, null, now, null)
-        : null,
-      // A cached/mixed bootstrap tier means its live refresh failed or was
-      // incomplete. Keep that operational failure until a live v2 RPC clears it.
-      refreshFailure: hydrationIsLive ? null : 'transport',
-    };
-  }
-
-  if (classified.kind === 'legacy') {
-    return {
-      lastGood: null,
-      immediateResult: source === 'live'
-        ? resolveGivingRefresh(response, null, now, null)
-        : null,
-      refreshFailure: 'legacy',
-    };
-  }
-
-  return {
-    lastGood: null,
-    immediateResult: null,
-    refreshFailure: 'unavailable',
-  };
-}
-
 export function formatCurrency(n: number, rounding: 'nearest' | 'down' = 'nearest'): string {
   const round = (value: number, decimals: number): string => {
     if (rounding === 'nearest') return value.toFixed(decimals);
@@ -560,7 +516,6 @@ export function formatCurrency(n: number, rounding: 'nearest' | 'down' = 'neares
 export const __testing__ = {
   classifyGivingResponse,
   isCacheableGivingResponse,
-  resolveGivingHydration,
   resolveGivingRefresh,
   GIVING_BREAKER_CACHE_KEY,
   GIVING_STALE_CEILING_MS,

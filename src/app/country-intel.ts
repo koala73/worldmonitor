@@ -8,12 +8,12 @@ import { hasTemporalBaselineSnapshot } from '@/services/temporal-baseline';
 import { isBriefAviationDisruption } from '@/services/country-aviation-context';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { withTimeout } from '@/utils/with-timeout';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import type { AppContext, AppModule, CountryBriefSignals } from '@/app/app-context';
 import type { CountrySignalCounts } from '@/types';
 import { getSignalAggregator } from '@/app/lazy-services';
 import type { CountrySignalCluster } from '@/services/signal-aggregator';
 import { premiumFetch } from '@/services/premium-fetch';
-import { CountryTimeline } from '@/components/CountryTimeline';
 import type {
   CountryDeepDiveEconomicIndicator,
   CountryDeepDiveMilitarySummary,
@@ -25,6 +25,7 @@ import { reverseGeocode } from '@/utils/reverse-geocode';
 import { yieldToMain } from '@/utils/after-paint';
 import { effectivePubDateMs } from '@/services/feed-date';
 import type { CountryCoverageEvent } from '@/services/country-coverage';
+import { resolveCountryCode } from '../../shared/country-code-resolve';
 import { reconcileCountryTimelineIncidents } from '../../shared/country-timeline-events';
 import { loadHostCountryMilitaryActivity } from '@/services/country-military-activity';
 import type { QualifiedCountrySignals } from '../../shared/country-signal-observations';
@@ -83,11 +84,10 @@ import type { IntelBriefEvidence } from '@/utils/format-intel-brief';
 import { preloadInfrastructureTables } from '@/services/related-assets';
 import { preloadMilitaryBases } from '@/services/military-base-config';
 import { toFlagEmoji } from '@/utils/country-flag';
-import { buildDependencyGraph } from '@/services/infrastructure-cascade';
+import type { DependencyGraph } from '@/services/infrastructure-cascade';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import { buildImfEconomicIndicators, type ImfCountryBundle } from '@/services/imf-country-data';
-import { getChinaDecisionSignalsData } from '@/services/china-decision-signals';
-import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signals';
+import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signal-manifest';
 import { showToast as showGlobalToast } from '@/utils/toast';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
@@ -134,7 +134,7 @@ type PendingCountryBriefRequest = {
   returnTarget?: HTMLElement;
 };
 
-type CountryBriefOpenOptions = {
+export type CountryBriefOpenOptions = {
   maximize?: boolean;
   trackAnalytics?: boolean;
   /** Acknowledges that the requested country page is visibly presented. */
@@ -169,9 +169,23 @@ const LOCATE_ZOOM = 9;
 // About 5 km: absorbs simplified coastlines without crossing a strait into the neighbour of an outline-less state like Singapore.
 const LOCATE_COAST_TOLERANCE_DEG = 0.05;
 
+// The timeline (and the d3 modules it draws with) renders only inside an open
+// country brief, so it loads on the first mount instead of with the dashboard.
+let countryTimelineModule: Promise<typeof import('@/components/CountryTimeline')> | null = null;
+function loadCountryTimeline(): Promise<typeof import('@/components/CountryTimeline')> {
+  countryTimelineModule ??= import('@/components/CountryTimeline').catch((error: unknown) => {
+    countryTimelineModule = null;
+    throw error;
+  });
+  return countryTimelineModule;
+}
+
 export class CountryIntelManager implements AppModule {
   private ctx: AppContext;
   private briefRequestToken = 0;
+  // Bumped on every timeline mount and teardown so a timeline chunk that
+  // resolves late cannot mount over a newer brief or a closed page.
+  private timelineMountToken = 0;
   private pendingBriefRequest: PendingCountryBriefRequest | null = null;
   private mapReturnTarget: HTMLElement | null = null;
   private visibleBriefOwner: PendingCountryBriefRequest['owner'] | null = null;
@@ -209,6 +223,20 @@ export class CountryIntelManager implements AppModule {
 
   async init(): Promise<void> {
     await this.setupCountryIntel();
+    this.initBriefListeners();
+    this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
+    if (ORBITAL_WATCH_ENABLED) {
+      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
+    }
+  }
+
+  /**
+   * Wires brief-only listeners (framework change, auth/entitlement transitions).
+   * Called by init() on direct construction and by CountryIntelLazyManager
+   * after the chunk is lazily loaded.
+   */
+  initBriefListeners(): void {
     this.frameworkUnsubscribe = subscribeFrameworkChange('country-brief', () => {
       const page = this.ctx.countryBriefPage;
       if (!page?.isVisible()) return;
@@ -221,11 +249,6 @@ export class CountryIntelManager implements AppModule {
       }, 400);
     });
 
-    this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
-    if (ORBITAL_WATCH_ENABLED) {
-      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
-      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
-    }
     let previousAuth = getAuthState();
     let previousBelief = readClientEntitlementBelief(previousAuth);
     this.lastHadPremium = hasPremiumAccess(previousAuth);
@@ -268,6 +291,7 @@ export class CountryIntelManager implements AppModule {
     this.coverageAbortController = null;
     this.pendingBriefRequest = null;
     if (this._fwDebounce) { clearTimeout(this._fwDebounce); this._fwDebounce = null; }
+    this.timelineMountToken++;
     this.ctx.countryTimeline?.destroy();
     this.ctx.countryTimeline = null;
     this.ctx.countryBriefPage = null;
@@ -392,7 +416,11 @@ export class CountryIntelManager implements AppModule {
    * later request from another entry point.
    */
   private openFromMap(open: () => Promise<void>): void {
-    this.mapReturnTarget = this.focusMapForBrief();
+    this.openFromMapWithTarget(this.focusMapForBrief(), open);
+  }
+
+  openFromMapWithTarget(target: HTMLElement | null, open: () => Promise<void>): void {
+    this.mapReturnTarget = target;
     try {
       void open().catch((err) => this.handleCountryBriefOpenError(err));
     } finally {
@@ -427,6 +455,7 @@ export class CountryIntelManager implements AppModule {
       if (ORBITAL_WATCH_ENABLED) items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
+          this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
             openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
         },
@@ -467,6 +496,11 @@ export class CountryIntelManager implements AppModule {
    * The locate menu. The point is the user's own position cut to the share grid, so
    * the country comes from the local outlines only, never the reverse-geocode API.
    */
+  // The satellite sheet docks where the brief does and both close on Escape, so only one stays open.
+  private closeBriefForSatelliteSheet(): void {
+    if (this.ctx.countryBriefPage?.isVisible()) this.ctx.countryBriefPage.hide();
+  }
+
   private async locatedActions(point: { lat: number; lon: number }): Promise<MapContextMenuItem[]> {
     const items: MapContextMenuItem[] = [];
     // A failed outline load must read as "location unavailable", not as "no country here".
@@ -484,6 +518,7 @@ export class CountryIntelManager implements AppModule {
     if (ORBITAL_WATCH_ENABLED) items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
+        this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
           openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
       },
@@ -536,6 +571,7 @@ export class CountryIntelManager implements AppModule {
       // Keep the controller for the next open to cancel; closing must not
       // interrupt WebKit body reads.
       this.ctx.map?.clearCountryHighlight();
+      this.timelineMountToken++;
       this.ctx.countryTimeline?.destroy();
       this.ctx.countryTimeline = null;
     });
@@ -669,7 +705,7 @@ export class CountryIntelManager implements AppModule {
         this.ctx.countryBriefPage.updateChinaCountrySummary?.(data);
       };
       if (isChina) {
-        getChinaDecisionSignalsData().then((snapshot) => {
+        import('@/services/china-decision-signals').then(({ getChinaDecisionSignalsData }) => getChinaDecisionSignalsData()).then((snapshot) => {
           if (
             token !== this.briefRequestToken
             || this.ctx.countryBriefPage?.getCode()?.toUpperCase() !== 'CN'
@@ -765,7 +801,7 @@ export class CountryIntelManager implements AppModule {
           ));
           if (countryHeadlines.length > 0) page.updateNews([...filteredNews, ...countryHeadlines]);
           this.currentCoverageEvents = coverage.timelineEvents.filter(event => hasCountryTerm(event.label));
-          this.mountCountryTimeline(code, country, this.currentCoverageEvents);
+          void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
         })
         .catch((error) => {
           if (
@@ -789,10 +825,13 @@ export class CountryIntelManager implements AppModule {
         })
         .catch(() => {});
 
-      this.mountCountryTimeline(code, country);
+      void this.mountCountryTimeline(code, country);
 
       try {
         const context: Record<string, unknown> = {};
+        // Loads beside the awaits below; the brief prompt reads it synchronously.
+        const infrastructureGraph = import('@/services/infrastructure-cascade')
+          .then((m) => m.buildDependencyGraph, () => null);
         Object.assign(context, signals);
 
         const aggregator = await getSignalAggregator();
@@ -835,7 +874,11 @@ export class CountryIntelManager implements AppModule {
         try {
           // Temporal feed can arrive after the initial signal snapshot; re-read
           // so chips, prompt, and fallback lines share one fresh observation set.
-          signals = await this.getCountrySignals(code, country);
+          const [nextSignals, buildDependencyGraph] = await Promise.all([
+            this.getCountrySignals(code, country),
+            infrastructureGraph,
+          ]);
+          signals = nextSignals;
           if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
           if (!this.isCurrentPresentation(presentation)) return;
           const currentScore = presentation.score;
@@ -851,7 +894,7 @@ export class CountryIntelManager implements AppModule {
             context.change24h = currentScore.change24h;
           }
 
-          let contextSnapshot = this.buildBriefContextSnapshot(country, code, currentScore, signals, context);
+          let contextSnapshot = this.buildBriefContextSnapshot(country, code, currentScore, signals, context, buildDependencyGraph);
 
           if (isHeadlineMemoryEnabled() && mlWorker.isAvailable && mlWorker.isModelLoaded('embeddings') && briefHeadlines.length > 0) {
             try {
@@ -1050,13 +1093,13 @@ export class CountryIntelManager implements AppModule {
     page.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
   }
 
-  refreshOpenTimeline(): void {
+  refreshOpenTimeline(): Promise<void> {
     const page = this.ctx.countryBriefPage;
-    if (!page?.isVisible()) return;
+    if (!page?.isVisible()) return Promise.resolve();
     const code = page.getCode();
-    if (!code || code === '__loading__' || code === '__error__') return;
+    if (!code || code === '__loading__' || code === '__error__') return Promise.resolve();
     const country = page.getName() ?? CountryIntelManager.resolveCountryName(code);
-    this.mountCountryTimeline(code, country, this.currentCoverageEvents);
+    return this.mountCountryTimeline(code, country, this.currentCoverageEvents);
   }
 
   private async fetchCountryIntelBrief(code: string, contextSnapshot: string, framework = ''): Promise<CountryIntelBriefResult> {
@@ -1160,12 +1203,13 @@ export class CountryIntelManager implements AppModule {
     score: CountryScore | null,
     signals: WebsiteCountrySignals,
     context: Record<string, unknown>,
+    buildDependencyGraph: (() => DependencyGraph) | null,
   ): string {
     const lines: string[] = [];
     lines.push(`Country: ${country} (${code})`);
 
     // Infrastructure grounding must appear early so it survives the context char limit
-    const infraContext = this.buildInfrastructureContext(code);
+    const infraContext = buildDependencyGraph ? this.buildInfrastructureContext(code, buildDependencyGraph) : '';
     if (infraContext) lines.push(infraContext);
 
     const briefSources = collectBriefSources(
@@ -1228,7 +1272,7 @@ export class CountryIntelManager implements AppModule {
     return lines.join('\n');
   }
 
-  private buildInfrastructureContext(code: string): string {
+  private buildInfrastructureContext(code: string, buildDependencyGraph: () => DependencyGraph): string {
     try {
       const graph = buildDependencyGraph();
       const countryId = `country:${code}`;
@@ -1289,12 +1333,13 @@ export class CountryIntelManager implements AppModule {
     code: string,
     country: string,
     coverageEvents: CountryCoverageEvent[] = [],
-  ): void {
+  ): Promise<void> {
+    const token = ++this.timelineMountToken;
     this.ctx.countryTimeline?.destroy();
     this.ctx.countryTimeline = null;
 
     const mount = this.ctx.countryBriefPage?.getTimelineMount();
-    if (!mount) return;
+    if (!mount) return Promise.resolve();
 
     const structuredEvents: CountryCoverageEvent[] = [];
     const countryLower = country.toLowerCase();
@@ -1381,8 +1426,13 @@ export class CountryIntelManager implements AppModule {
       coverageEvents.filter(isVisibleEvent),
       structuredEvents.filter(isVisibleEvent),
     );
-    this.ctx.countryTimeline = new CountryTimeline(mount);
-    this.ctx.countryTimeline.render(events);
+    return loadCountryTimeline().then(({ CountryTimeline }) => {
+      if (token !== this.timelineMountToken) return;
+      this.ctx.countryTimeline = new CountryTimeline(mount);
+      this.ctx.countryTimeline.render(events);
+    }).catch((error: unknown) => {
+      console.warn('[CountryBrief] country timeline failed to load:', error);
+    });
   }
 
   async getCountrySignals(code: string, country: string): Promise<WebsiteCountrySignals> {
@@ -1438,9 +1488,15 @@ export class CountryIntelManager implements AppModule {
 
     let outages = 0;
     if (this.ctx.intelligenceCache.outages) {
-      outages = this.ctx.intelligenceCache.outages.filter((o) =>
-        o.country?.toLowerCase() === countryLower || (hasGeoShape && this.isInCountry(o.lat, o.lon, code))
-      ).length;
+      outages = this.ctx.intelligenceCache.outages.filter((o) => {
+        const outageCountry = o.country?.trim();
+        if (outageCountry) {
+          if (outageCountry.toLowerCase() === countryLower) return true;
+          const outageCode = resolveCountryCode(outageCountry);
+          if (outageCode) return outageCode === code;
+        }
+        return hasGeoShape && hasPlottableCoords(o.lat, o.lon) && this.isInCountry(o.lat, o.lon, code);
+      }).length;
     }
 
     let earthquakes = 0;
@@ -1482,7 +1538,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.cyberThreatsCache) {
       cyberThreats = this.ctx.cyberThreatsCache.filter((threat) => {
         if (threat.country && threat.country.length === 2) return threat.country.toUpperCase() === code;
-        return hasGeoShape && this.isInCountry(threat.lat, threat.lon, code);
+        return hasGeoShape && hasPlottableCoords(threat.lat, threat.lon) && this.isInCountry(threat.lat!, threat.lon!, code);
       }).length;
     }
 

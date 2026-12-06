@@ -183,8 +183,8 @@
   "relay-after": {
    "path": "relay",
    "model": "deepseek/deepseek-v4.1-flash",
-   "promptSha": "9b13ab92056bf3ca",
-   "note": "#11432: critical needs the event to have happened; warnings, threats, vows and predictions are high (captured 2026-11-27)",
+   "promptSha": "1ab491d88f464a56",
+   "note": "require specific new event, not ongoing feature/follow-up/reaction (captured 2026-12-03)",
    "labels": [
     "high",
     "high",
@@ -214,8 +214,8 @@
   "relay-after-rerun": {
    "path": "relay",
    "model": "deepseek/deepseek-v4.1-flash",
-   "promptSha": "9b13ab92056bf3ca",
-   "note": "#11432: critical needs the event to have happened; warnings, threats, vows and predictions are high (captured 2026-11-27)",
+   "promptSha": "1ab491d88f464a56",
+   "note": "require specific new event, not ongoing feature/follow-up/reaction (captured 2026-12-03)",
    "labels": [
     "high",
     "high",

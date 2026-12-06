@@ -1445,7 +1445,15 @@
         "conflict": "منطقه درگیری",
         "diseaseAlert": "هشدار بیماری",
         "diseaseWarning": "اخطار بیماری",
-        "diseaseWatch": "مراقبت بیماری"
+        "diseaseWatch": "مراقبت بیماری",
+        "resilienceVeryLow": "تاب‌آوری: بسیار پایین",
+        "resilienceLow": "تاب‌آوری: پایین",
+        "resilienceModerate": "تاب‌آوری: متوسط",
+        "resilienceHigh": "تاب‌آوری: بالا",
+        "resilienceVeryHigh": "تاب‌آوری: بسیار بالا",
+        "breakthrough": "نقطه عطف",
+        "happyCountry": "کشور خوشبخت",
+        "instabilityScale": "مقیاس ناپایداری"
       },
       "layerGuide": "راهنمای لایه‌ها",
       "layerWarningTitle": "اطلاعیه کارایی",
@@ -1517,7 +1525,21 @@
         "canadaAlerts": "هشدارهای کانادا",
         "notamAirspace": "محدودیت‌های فضای هوایی NOTAM",
         "no2Activity": "فعالیت صنعتی",
-        "reservoirLevels": "سطح آب"
+        "reservoirLevels": "سطح آب",
+        "radiationWatch": "نظارت بر تشعشع",
+        "aircraftEmergencies": "وضعیت‌های اضطراری هواپیما",
+        "resilienceScore": "تاب‌آوری کشور",
+        "sanctions": "تحریم‌ها",
+        "miningSites": "معادن",
+        "processingPlants": "کارخانه‌های فرآوری",
+        "commodityPorts": "بنادر کالایی",
+        "webcams": "دوربین‌های زنده",
+        "diseaseOutbreaks": "شیوع بیماری‌ها",
+        "storageFacilities": "تاسیسات ذخیره‌سازی",
+        "fuelShortages": "کمبود سوخت",
+        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش",
+        "hormuzBypass": "مسیر جایگزین هرمز STS",
+        "aiLabs": "آزمایشگاه‌های تحقیقاتی هوش مصنوعی"
       },
       "tooltip": {
         "earthquake": "زمین‌لرزه",
@@ -1551,7 +1573,87 @@
         "lastMonth": "ماه گذشته",
         "sourceUnhcrOdp": "منبع: درگاه داده‌های عملیاتی کمیساریای پناهندگان",
         "displaced": "آواره",
-        "sourceIdmc": "منبع: IDMC"
+        "sourceIdmc": "منبع: IDMC",
+        "forecastTrack": "مسیر پیش‌بینی",
+        "pastTrack": "مسیر گذشته",
+        "forecastCone": "مخروط عدم‌قطعیت پیش‌بینی",
+        "notObservedFootprint": "ردپای طوفان مشاهده‌شده نیست",
+        "imdCyclone": "سیکلون IMD",
+        "forecastWindRadii": "شعاع بادهای پیش‌بینی‌شده {{threshold}} گره",
+        "imdSource": "سازمان هواشناسی هند · ردپای مشاهده‌شده نیست",
+        "vsBaseline": "{{delta}} در مقابل خط مبنا",
+        "notamClosure": "بسته‌شدن طبق NOTAM",
+        "noNo2Region": "منطقه پایش فعالیت NO2 وجود ندارد",
+        "plantTypes": {
+          "smelter": "کوره ذوب",
+          "refinery": "پالایشگاه",
+          "separation": "کارخانه جداسازی",
+          "processing": "کارخانه فرآوری"
+        },
+        "gpsJamming": "پارازیت GPS",
+        "trafficAnomaly": "ناهنجاری ترافیک",
+        "positiveEvent": "رویداد مثبت",
+        "happiness": "خوشبختی",
+        "noCiiData": "داده ناپایداری کشور موجود نیست",
+        "noResilienceData": "داده تاب‌آوری موجود نیست",
+        "insufficientData": "داده ناکافی",
+        "lowConfidence": "اعتماد پایین",
+        "outsideHeadlineRanking": "خارج از رتبه‌بندی اصلی",
+        "visualBand": "سطح بصری",
+        "apiLevel": "سطح API",
+        "renewable": "تجدیدپذیر",
+        "resolution": "وضوح",
+        "webcam": "دوربین وب",
+        "parties": "طرف‌های درگیر",
+        "casualties": "تلفات",
+        "escalation": "تشدید: {{score}}/5",
+        "usniInPort": "در بندر، طبق USNI",
+        "usniApprox": "تقریبی، طبق USNI",
+        "activity": "فعالیت",
+        "ddosTarget": "هدف DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} از ترافیک حمله",
+        "wildfire": "آتش‌سوزی جنگلی",
+        "fire": "آتش",
+        "brightness": "روشنایی",
+        "versus": "{{a}} در مقابل {{b}}",
+        "displacement": "جابه‌جایی",
+        "refugees": "پناهندگان",
+        "level": "سطح",
+        "launchFrequency": "فرکانس پرتاب",
+        "avgDelay": "میانگین {{minutes}} دقیقه",
+        "noUcdpData": "داده UCDP یافت نشد.",
+        "historyLoadFailed": "بارگذاری سابقه ناموفق بود.",
+        "namedFinancialCenter": "مرکز مالی {{name}}",
+        "basesCount_one": "{{value}} پایگاه",
+        "basesCount_other": "{{value}} پایگاه",
+        "cases_one": "{{value}} مورد",
+        "cases_other": "{{value}} مورد",
+        "sourcesReporting_one": "{{value}} منبع گزارش‌دهنده",
+        "sourcesReporting_other": "{{value}} منبع گزارش‌دهنده",
+        "webcamsCount_one": "{{value}} وب‌کم",
+        "webcamsCount_other": "{{value}} وب‌کم",
+        "conflictEventsCount_one": "{{value}} رویداد درگیری",
+        "conflictEventsCount_other": "{{value}} رویداد درگیری",
+        "fatalitiesCount_one": "{{value}} کشته",
+        "fatalitiesCount_other": "{{value}} کشته",
+        "climateTypes": {
+          "warm": "ناهنجاری گرم",
+          "cold": "ناهنجاری سرد",
+          "wet": "ناهنجاری مرطوب",
+          "dry": "ناهنجاری خشک",
+          "mixed": "ناهنجاری مختلط"
+        },
+        "renewableTypes": {
+          "solar": "خورشیدی",
+          "wind": "بادی",
+          "hydro": "آبی",
+          "geothermal": "ژئوترمال"
+        },
+        "recoveryStatus": {
+          "recovered": "بهبود یافته",
+          "recovering": "در حال بهبود",
+          "stabilized": "پایدار شد"
+        }
       },
       "layerHelp": {
         "title": "راهنمای لایه‌های نقشه",
@@ -1635,7 +1737,8 @@
           "canadaAlerts": "هشدارهای ایمنی عمومی استانی از Alberta Emergency Alert، B.C. Evacuation Orders and Alerts و SaskAlert",
           "notamAirspace": "محدودیت‌های پروازی موقت و فضای هوایی محدود، خطرناک و ممنوع از NOTAM‌های FAA که در حال اجرا هستند یا در طی ۲۴ ساعت آینده شروع می‌شوند",
           "no2Activity": "جهت فعالیت NO2 از Sentinel-5P برای ۱۶۷ کشور و ۳۲ خوشه صنعتی: آخرین پنجره ۵۶ روزه در برابر همان تاریخ‌ها در سال‌های گذشته، پس از باند مرده ۱۰٪. شامل داده‌های اصلاح‌شده Copernicus Sentinel است.",
-          "reservoirLevels": "تراز سطح آب مخازن و دریاچه‌های راهبردی از لیدار ماهواره‌ای ICESat-2 ناسا، در مقایسه با تراز معمول همان ماه. ناسا هر گذر را حدود دو ماه پس از اندازه‌گیری منتشر می‌کند."
+          "reservoirLevels": "تراز سطح آب مخازن و دریاچه‌های راهبردی از لیدار ماهواره‌ای ICESat-2 ناسا، در مقایسه با تراز معمول همان ماه. ناسا هر گذر را حدود دو ماه پس از اندازه‌گیری منتشر می‌کند.",
+          "techAILabs": "آزمایشگاه‌های تحقیقاتی هوش مصنوعی شرکتی، دانشگاهی، دولتی و غیرانتفاعی"
         },
         "notes": {
           "timeAffects": "اثر بر: زمین‌لرزه‌ها، آب‌وهوا، اعتراضات، قطعی‌ها"
@@ -1654,6 +1757,70 @@
         "exitShort": "خروج",
         "reset": "بازنشانی اندازه‌گیری",
         "exit": "خروج از اندازه‌گیری"
+      },
+      "explainLayer": "توضیح لایه {{layer}}",
+      "timeRange": "بازه زمانی",
+      "markerBudget": "{{shown}}/{{total}} نشانگر",
+      "markerBudgetHint": "نمایش {{shown}} از {{total}} نشانگر — مهم‌ترین‌ها و نزدیک‌ترین‌ها به نمای فعلی. نقشه تعداد نشانگرهای هر لایه را محدود می‌کند تا تعامل روان بماند؛ نقشه را جابه‌جا یا بزرگ‌نمایی کنید تا نشانگرهای دیگر نمایش داده شوند.",
+      "webcamMarker": "نشانگر",
+      "webcamModeToggle": "تغییر سبک نشانگر وب‌کم",
+      "webcamIconMode": "حالت آیکون",
+      "webcamEmojiMode": "حالت ایموجی",
+      "webcam": {
+        "openOnWindy": "باز کردن در Windy ↗",
+        "poweredByWindy": "ارائه‌شده توسط Windy",
+        "previewUnavailable": "پیش‌نمایش در دسترس نیست",
+        "loadingPreview": "بارگذاری پیش‌نمایش…",
+        "loadingList": "بارگذاری فهرست…",
+        "listFailed": "بارگذاری فهرست وب‌کم ناموفق بود",
+        "countLoading_one": "{{value}} وب‌کم — بارگذاری…",
+        "countLoading_other": "{{value}} وب‌کم — بارگذاری…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "حریم هوایی بسته",
+          "tfr": "محدودیت پروازی موقت",
+          "prohibited": "منطقه ممنوع",
+          "restricted": "منطقه محدود",
+          "danger": "منطقه خطرناک",
+          "military": "منطقه عملیات نظامی",
+          "reserved": "رزرو حریم هوایی",
+          "overflight": "محدودیت پروازِ بالای سر"
+        },
+        "feet": "{{value}} فوت",
+        "feetAboveGround": "{{value}} فوت بالای زمین",
+        "anyAltitude": "هر ارتفاعی",
+        "andHigher": "{{from}} و بالاتر",
+        "upTo": "تا {{to}}",
+        "groundTo": "از زمین تا {{to}}",
+        "range": "{{from}} تا {{to}}",
+        "at": "در {{at}}",
+        "startsToday": "شروع امروز ساعت {{time}}",
+        "startsOn": "شروع {{date}}، {{time}}",
+        "permanent": "دائمی",
+        "todayAt": "امروز ساعت {{time}}",
+        "setTimesUntil": "در ساعات تعیین‌شده تا {{until}}",
+        "until": "تا {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "در حال تقویت",
+          "weakening": "در حال تضعیف",
+          "unchanged": "بدون تغییر",
+          "pending": "خط‌پایه در انتظار",
+          "excluded": "بدون داده"
+        },
+        "exclusions": {
+          "requestFailed": "درخواست منبع ناموفق",
+          "baselineBackfillPending": "پرکردنِ خط‌پایه در انتظار",
+          "insufficientValidDays": "روزهای معتبر ناکافی",
+          "insufficientBaselineYears": "سال‌های خط‌پایه ناکافی"
+        },
+        "vsPriorYears": "{{state}} {{change}} درمقایسه با سال‌های قبل",
+        "industrialCluster": "خوشه صنعتی",
+        "country": "کشور",
+        "kindLine": "{{kind}} · فعالیتِ NO2",
+        "window": "{{start}} تا {{end}} · {{days}} روزِ معتبر"
       }
     },
     "cii": {
@@ -2402,6 +2569,7 @@
       "infoTooltip": "<strong>شاخص واقعی بیگ‌مک</strong> شاخص بیگ‌مک اکونومیست برابری قدرت خرید را با مقایسه قیمت همبرگر مک‌دونالد در کشورها می‌سنجد. با انتشار داده‌های جدید (فصلی/سالانه) به‌روز می‌شود."
     },
     "fuelPrices": {
+      "unit": "دلار آمریکا/لیتر",
       "infoTooltip": "<strong>قیمت‌های سوخت</strong> قیمت‌های خردهفروشی برای بنزین و گازوئیل در بیش از ۳۰ کشور، نرمال‌شده به دلار آمریکا برای هر لیتر برای مقایسه. قیمت‌ها از برنامه‌های داده باز دولتی رسمی تأمین شده و هفتگی به‌روز می‌شوند. ارزان‌ترین و گران‌ترین کشورها برجسته‌شده‌اند. تغییر هفته‌به‌هفته زمانی نشان داده می‌شود که داده‌های هفته قبل در دسترس باشند.",
       "countries": "کشور",
       "observedStale": "{{date}}، {{days}} روز پیش",
@@ -2430,9 +2598,6 @@
       "expandPanel": "باز کردن پنل",
       "addPanel": "افزودن پنل",
       "addPanelsMore": "افزودن پنل‌ها ({{count}} مورد دیگر)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "برچسب‌های نقشه برای ویتنامی فعلاً به انگلیسی نمایش داده می‌شوند."
     },
     "internetDisruptions": {
       "noOutages": "قطعی فعالی شناسایی نشد",
@@ -2748,7 +2913,7 @@
       "tagline": "به‌علاوه WM Analyst، قوانین هشدار و MCP برای Claude",
       "cta": "ارتقا به Pro ←",
       "dismiss": "نادیده گرفتن",
-      "promoBadge": "جمعه سیاه",
+      "promoBadge": "تمدید جمعه سیاه",
       "promoHeadline": "{{savings}}% تخفیف Pro برای سال اول",
       "promoTagline": "{{perMonth}} در ماه به جای {{monthly}}، با صورتحساب سالانه. لغو در هر زمان. تا {{date}} پایان می‌یابد.",
       "promoHeadlineYearlyOnly": "{{percent}}% تخفیف Pro سالانه برای سال اول",
@@ -4027,13 +4192,23 @@
     },
     "financialCenter": {
       "gfciRank": "رتبه GFCI",
-      "specialties": "تخصص‌ها"
+      "specialties": "تخصص‌ها",
+      "types": {
+        "global": "جهانی",
+        "regional": "منطقه‌ای",
+        "offshore": "خارج‌ساحلی"
+      }
     },
     "centralBank": {
       "currency": "واحد پول"
     },
     "commodityHub": {
-      "commodities": "کالاها"
+      "commodities": "کالاها",
+      "types": {
+        "exchange": "بورس",
+        "port": "بندر",
+        "refinery": "پالایشگاه"
+      }
     },
     "iranEvent": {
       "relatedEvents": "رویدادهای مرتبط"
@@ -4080,13 +4255,16 @@
       "unknown": "نامشخص",
       "critical": "بحرانی",
       "high": "زیاد",
+      "veryHigh": "بسیار زیاد",
       "medium": "متوسط",
       "low": "کم",
+      "veryLow": "بسیار کم",
       "elevated": "افزایش‌یافته",
       "normal": "عادی",
       "spike": "جهش",
       "watch": "زیر نظر",
-      "stable": "پایدار"
+      "stable": "پایدار",
+      "confirmed": "تایید شده"
     },
     "statusValues": {
       "active": "فعال",
@@ -4118,7 +4296,10 @@
       "operational": "عملیاتی",
       "reduced": "کاهش‌یافته",
       "offline": "غیرفعال",
-      "disputed": "مورد اختلاف"
+      "disputed": "مورد اختلاف",
+      "flowing": "در جریان",
+      "cancelled": "لغو شده",
+      "closed": "بسته شده"
     },
     "aptTactics": {
       "reconnaissance": "شناسایی",
@@ -4499,6 +4680,26 @@
         "death": "مرگ‌ها",
         "encounter": "مواجهه‌ها"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "خبر فوری",
+      "high": "فعالیت بالا",
+      "elevated": "فعالیت افزایش‌یافته",
+      "recent": "نام‌بردن‌های اخیر"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "شرکتی",
+        "academic": "دانشگاهی",
+        "government": "دولتی",
+        "nonprofit": "غیرانتفاعی",
+        "industry": "صنعتی",
+        "researchInstitute": "موسسه تحقیقاتی"
+      },
+      "founded": "تأسیس‌شده",
+      "parent": "نهاد مادری",
+      "focusAreas": "حوزه‌های تمرکز",
+      "labsCount": "{{count}} آزمایشگاه"
     }
   },
   "signals": {
@@ -4754,7 +4955,9 @@
         "lapsed": "طرح Pro حساب فعال نیست.",
         "unavailable": "نتوانست به World Monitor دسترسی پیدا کند تا این کلید را بررسی کند. بعداً دوباره سعی کنید."
       }
-    }
+    },
+    "productAnalytics": "تحلیل محصول",
+    "productAnalyticsDesc": "ثبت بازدیدهای صفحه و استفاده از ویژگی‌ها تا بتوانیم ببینیم چه چیزی کار می‌کند. هنگام ورود، رویدادها شناسه حساب و طرح شما را شامل می‌شوند. این را خاموش کنید تا تمام تحلیل محصول متوقف شود؛ حساب وارد شده انتخاب را در هر دستگاه نگاه می‌دارد."
   },
   "premium": {
     "pro": "PRO",
@@ -5452,7 +5655,8 @@
       "agoHours": "{{count}} ساعت پیش",
       "agoDays": "{{count}} روز پیش",
       "clear": "صاف",
-      "clouded": "ابر {{pct}}٪",
+      "cloudAtPoint": "ابر در نقطه",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}%",
       "tabImage": "صحنه",
       "tabChange": "مقایسه",
       "metaAcquired": "ثبت",
@@ -5596,7 +5800,7 @@
       "change": "تغییر مکان",
       "showUtc": "UTC",
       "showLocal": "وقت محلی",
-      "alert": "هشدار پیش از هر گذر داده‌باز از بالای نقطه، و با هر تصویر صاف جدید.",
+      "alert": "هشدار برای پنجره‌های تصویربرداری و تغییرات تأییدشده.",
       "alertCta": "تنظیم هشدار · Pro",
       "height": {
         "collapsed": "برگه جمع شده است. تا نیمه ارتفاع باز کنید",
@@ -5684,7 +5888,7 @@
       "clouded": "ابر در نقطه · {{pct}}%",
       "cloudShadow": "سایه در نقطه",
       "spotNotChecked": "ابر نقطه نامعلوم",
-      "sceneCloud": "صحنه {{pct}}% ابر · نقطه نامعلوم",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}% · نقطه نامعلوم",
       "radar": "رادار · تحت تأثیر ابر نیست"
     },
     "tile": {
@@ -5967,6 +6171,13 @@
         "accountChangedTitle": "حساب تغییر کرد",
         "accountChangedBody": "پس از استعلام قیمت، حساب خود را عوض کرده‌اید. تبدیل را از حسابی که می‌خواهید به Pro سالانه منتقل شود دوباره شروع کنید.",
         "unavailable": "در حال حاضر نتوانستیم قیمت تبدیل را محاسبه کنیم. چند دقیقه دیگر دوباره تلاش کنید یا به support@worldmonitor.app ایمیل بفرستید."
+      },
+      "dataExport": {
+        "heading": "داده‌های شما",
+        "desc": "کپی JSON از داده‌هایی را که این حساب ذخیره می‌کند دانلود کنید: پروفایل، ترجیحات، هشدارها، کلیدها (بدون مقادیر محرمانه)، سوابق صورت‌حساب و تاریخچه ایمیل.",
+        "button": "دانلود داده‌های من",
+        "preparing": "در حال آماده‌سازی دانلود…",
+        "failed": "دانلود ناموفق بود. دوباره امتحان کنید یا از ایمیل حساب خود به پشتیبانی بنویسید."
       }
     },
     "keywords": {

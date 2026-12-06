@@ -290,10 +290,10 @@
           "Dashboard Pro đầy đủ (1 người dùng được đặt tên)",
           "REST API + SDK chính thức (npm, PyPI, RubyGems, Go)",
           "Bao gồm License / API key",
-          "Luồng dữ liệu thời gian thực",
+          "Webhook sự kiện & cảnh báo theo lịch",
           "60 yêu cầu/phút",
           "Bao gồm 1.000 yêu cầu/ngày (REST + MCP kết hợp; một lệnh gọi MCP trực tiếp tính là 2-3)",
-          "Thông báo Webhook"
+          "5 đăng ký webhook · 500 lần gửi/ngày"
         ],
         "highlightFeatures": [
           "Sử dụng thương mại — chỉ nội bộ, không dành cho khách hàng"
@@ -304,7 +304,7 @@
         "features": [
           "Tất cả trong Pro + API",
           "Bảng điều khiển dùng chung của nhóm",
-          "10,000 yêu cầu API mỗi ngày, có thể tăng thêm theo hợp đồng",
+          "10.000 yêu cầu API/ngày & giới hạn webhook/feed tùy chỉnh (tăng thêm theo hợp đồng)",
           "Hỗ trợ chuyên dụng",
           "Tích hợp tùy chỉnh",
           "Bảo đảm SLA (theo hợp đồng)",
@@ -323,7 +323,7 @@
         "features": [
           "Tất cả trong API Starter",
           "Quyền phân phối lại R1–R3 cho các sản phẩm hướng tới khách hàng",
-          "300 yêu cầu/phút",
+          "300 yêu cầu/phút · 25 đăng ký webhook (5.000 lần gửi/ngày)",
           "10.000 yêu cầu/ngày (REST + MCP kết hợp; một cuộc gọi MCP trực tiếp tính là 2-3)",
           "5 giấy phép Pro — mời người dùng bằng bất kỳ tên miền email doanh nghiệp nào",
           "Bảng điều khiển dùng chung của nhóm",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: Giảm {{percent}}% Pro Yearly",
       "srReferencePrice": "So với:",
       "srOfferPrice": "Giá ưu đãi:",
-      "stripEnds": "Kết thúc {{date}}.",
+      "stripEnds": "Gia hạn — kết thúc {{date}}.",
       "cancelNote": "Hủy bất kỳ lúc nào. Hủy trước khi năm đầu tiên kết thúc và bạn sẽ không bị tính phí lần nữa.",
       "annualNoteShort": "{{perMonth}}/tháng, thanh toán hàng năm. Sau đó {{listPrice}}/năm.",
       "annualNoteShortYearlyOnly": "Sau đó {{listPrice}}/năm."
@@ -384,6 +384,10 @@
       "title": "Chạy riêng của bạn, miễn phí",
       "body": "World Monitor là mã nguồn mở (AGPL-3.0). Tự lưu trữ dashboard mà không tốn chi phí và kết nối AI của riêng bạn: OpenAI API, OpenRouter, Ollama cục bộ hoặc bất kỳ endpoint tương thích OpenAI nào. Không cần tài khoản hay gói dịch vụ nào. Các tính năng Pro được phục vụ từ đám mây của chúng tôi vẫn cần khóa Pro trên máy tính để bàn.",
       "link": "Hướng dẫn tự lưu trữ"
+    },
+    "wechatPass": {
+      "cta": "Thanh toán bằng WeChat Pay",
+      "note": "¥199 ở Trung Quốc đại lục cho 30 ngày Pro, thanh toán một lần. Không tự động gia hạn."
     }
   },
   "welcome": {
@@ -669,14 +673,14 @@
     "title": "Có gì mới trong World Monitor",
     "subtitle": "Tính năng mới từ 30 ngày qua — sửa chữa và hạ tầng không được tính.",
     "proTag": "Pro",
-    "m1": "Góc nhìn truyền thông — báo chí từng nước đưa tin về bất kỳ quốc gia nào ra sao, cho tác tử AI và API",
-    "m2": "Mực nước chiến lược — mực nước đo bằng lidar vệ tinh cho 50 hồ chứa và hồ tự nhiên, trên bản đồ và cho tác tử AI",
-    "m3": "Số nguồn xác nhận trên cảnh báo, bản tin tổng hợp và cửa sổ bản đồ, cùng trang /trust công khai",
-    "m4": "Theo dõi tấn công tự động — rủi ro quốc gia tăng khi bị tấn công và giảm khi các cuộc tấn công dừng",
-    "m5": "Đóng cửa không phận từ NOTAM của FAA và lớp bản đồ các sự cố khẩn cấp máy bay được báo cáo",
-    "m6": "Bản đồ hoạt động công nghiệp từ dữ liệu NO2 của vệ tinh Sentinel-5P",
-    "m7": "Dòng vốn của 230 nền kinh tế và mọi cặp quốc gia, cho tác tử AI và API",
-    "m8": "Bảng điều khiển trong terminal và bản đồ CLI phóng to được — brew install worldmonitor"
+    "m1": "Ứng dụng ChatGPT — World Monitor trong ChatGPT với chế độ xem tin tức và quốc gia toàn màn hình, cùng chế độ xem bảng bên cho Claude và tiện ích bổ sung Antigravity",
+    "m2": "Orbital Watch — thời điểm vệ tinh chụp ảnh bay qua bất kỳ điểm nào, kèm ảnh lưu trữ, so sánh trước-sau và vệt quỹ đạo trên bản đồ",
+    "m3": "Theo dõi AIS trực tiếp eo biển Hormuz & Bab el-Mandeb — lượt tàu chở dầu đi qua, luồng vòng tránh qua Fujairah và lớp bản đồ chuyển tải tàu sang tàu ở Vịnh Oman",
+    "m4": "Nhà phân tích AI nổi — luôn ở cạnh bản đồ, mở bảng, chuyển lớp và phóng to tới quốc gia với nút Hoàn tác ngay tại chỗ, kèm bản xem trước miễn phí",
+    "m5": "Cảnh báo phát hiện tình báo — cảnh báo tự động khi có sự hội tụ tín hiệu, tốc độ tăng vọt và hoạt động quân sự gia tăng đột biến trên mọi kênh cảnh báo",
+    "m6": "Bảng Góc nhìn truyền thông — báo chí mỗi nước đưa tin về một sự kiện ra sao, và một quốc gia bất kỳ được báo chí nước ngoài đưa tin thế nào",
+    "m7": "Bộ nhớ tình báo lịch sử — phân tích chuyên sâu theo quốc gia và nhà phân tích AI gợi lại các sự kiện tương tự trong quá khứ",
+    "m8": "Cảnh báo sụp đổ lưu lượng hàng không quốc gia — cảnh báo theo thời gian thực khi lượt khởi hành của các hãng hàng không sụt giảm nghiêm trọng tại Mỹ, Anh, Pháp, Đức, Tây Ban Nha hoặc Ý"
   },
   "sourceMarquee": {
     "label": "Các nguồn chúng tôi theo dõi"

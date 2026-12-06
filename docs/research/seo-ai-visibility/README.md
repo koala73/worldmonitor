@@ -26,12 +26,26 @@ missing source cannot silently become a zero or a site-wide vanity score.
   referral snapshots from `scripts/seo-bing-collect.mjs` and
   `scripts/seo-umami-collect.mjs`, written by the same weekly run when their
   credentials are configured.
+- `aio/<date>.json` and `aio/<date>.md` — weekly Google AI Overview citation
+  counts from `scripts/seo-aio-collect.mjs`: the US Google searches whose AI
+  Overview cites worldmonitor.app according to DataForSEO Labs, grouped by
+  URL, with the change since the newest earlier snapshot (newly cited and no
+  longer cited searches, only when both snapshots are complete: a partial one
+  holds a subset of rows, so a missing row is not a lost citation). Written by the weekly run when `OPENSEO_API_KEY`
+  is configured (the DataForSEO rows come through OpenSEO's MCP endpoint). It is a modeled SERP index, not an
+  observation of the reviewed queries, so the Google AI Overview surface stays
+  unavailable and its reason quotes this count.
 - `answerrank/<date>.json` and `answerrank/<date>.md` — weekly AI-answer
   snapshots from `scripts/seo-answerrank-collect.mjs`: how often model API
   answers to 24 fixed buyer and answer-page questions name or cite World Monitor, and whether
   that changed significantly since the last comparable week. They are a proxy,
   not observations of the AI products, so they never fill `aiSurfaces`. See
   `answerrank/README.md`.
+- `fanout/<date>.json` and `fanout/<date>.md` — unbiased Claude query fan-out
+  and citation audits from `scripts/seo-aeo-fanout-audit.mjs`: exact web-search
+  queries Claude writes before recommending, unprompted brands injected into the
+  first search, `cited_not_first_named` World Monitor pages, and a non-competitor
+  third-party citation outreach queue. See `fanout/README.md`.
 - `scripts/seo-weekly-baseline.mjs` — turns one date's snapshots into
   `baselines/<date>.json` and `scorecards/<date>.md`. See
   [Weekly regeneration](#weekly-regeneration).
@@ -261,7 +275,10 @@ clicks, or rank.
 
 The panel was dropped on 2026-11-02 (#10024) and nothing automated replaces
 it, so weekly baselines record every surface as unavailable with that reason
-and carry no observations. AI referral traffic is tracked in the Umami referral
+and carry no observations. When the week has an `aio/<date>.json` snapshot, the
+Google AI Overview surface's reason quotes its keyword-level citation count
+instead; the surface stays unavailable, because that count does not observe the
+reviewed queries. AI referral traffic is tracked in the Umami referral
 snapshot instead. The instructions below describe how the historical
 observations were made.
 
@@ -347,8 +364,8 @@ After the collectors run, the weekly workflow calls:
 node scripts/seo-weekly-baseline.mjs --date "$(date -u +%F)"
 ```
 
-It reads `gsc/<date>.json` (required) and `bing/<date>.json` and
-`umami/<date>.json` (each optional), builds the source manifest, runs it
+It reads `gsc/<date>.json` (required) and `bing/<date>.json`,
+`umami/<date>.json` and `aio/<date>.json` (each optional), builds the source manifest, runs it
 through `collectBaseline`, and writes `baselines/<date>.json` and
 `scorecards/<date>.md`. The scorecard is compared with the newest baseline dated
 before `<date>`, which is also the template: the referral classification,

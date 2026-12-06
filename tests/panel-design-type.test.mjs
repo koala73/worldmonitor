@@ -223,7 +223,7 @@ const LITERAL_WEIGHT = {
   'src/styles/orbital-satellite-sites.css': 1,
   'src/styles/panels.css': 1, // .map-bottom-grid::after, the map's overlay caption
   'src/styles/reservoir-levels.css': 1, // the reservoir map popup
-  'src/components/GlobeMap.ts': 50,
+  'src/components/GlobeMap.ts': 49,
   'src/components/DeckGLMap.ts': 8,
   'src/components/MapPopup.ts': 7,
   'src/components/SignupLifecycleOverlay.ts': 6,
@@ -280,7 +280,7 @@ const OFF_SCALE = {
  */
 const LITERAL_SIZE = {
   'src/styles/aircraft-emergencies.css': 2,
-  'src/styles/country-deep-dive.css': 203,
+  'src/styles/country-deep-dive.css': 202,
   'src/styles/embed.css': 12,
   'src/styles/happy-theme.css': 7, // TV mode (read from across a room) and the counter glyph
   'src/styles/main.css': 737, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)

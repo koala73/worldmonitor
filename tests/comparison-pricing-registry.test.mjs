@@ -107,8 +107,6 @@ function proseFields() {
   for (const relativePath of [
     'blog-site/src/content/blog/free-vs-paid-real-time-intelligence-dashboards.md',
     'blog-site/src/content/blog/worldmonitor-vs-traditional-intelligence-tools.md',
-    ...filesUnder('blog-site/src/content/guides/vs'),
-    ...filesUnder('blog-site/src/content/guides/alternatives'),
     ...filesUnder('blog-site/src/content/guides/best'),
   ]) {
     const text = readFileSync(join(repoRoot, relativePath), 'utf8');

@@ -55,7 +55,7 @@ export async function getChokepointStatusOpenData(chokepointId?: string) {
 
 ## 2. 5 分钟实时 REST API 与沙盒响应
 
-如需日内实时更新（融合每 10 分钟刷新的 AIS 航次、每小时更新的 NGA 航行警告与每 6 小时同步的 IMF PortWatch 历史序列），调用 `GET /api/supply-chain/v1/get-chokepoint-status`：
+如需日内实时更新（融合每 10 分钟刷新的 AIS 航次、每小时更新的 NGA 航行警告、每 6 小时同步的 IMF PortWatch 历史序列，以及来自 `hormuz.data-tracking.net` 的每 30 分钟霍尔木兹海峡与曼德海峡 AIS 流量监测），调用 `GET /api/supply-chain/v1/get-chokepoint-status`。其中 `hormuz_strait` 与 `bab_el_mandeb` 返回可选的 `liveMonitor` 字段（`in24h`、`out24h`、`oil7d`、`bypass7d`、`darkOut`）；如需船舶级富查伊拉管道绕行装船、阿曼湾船对船（STS）过驳与近期过境记录，调用 `GET /api/supply-chain/v1/get-hormuz-monitor`：
 
 ```ts
 export async function getLiveChokepointStatus(apiKey: string) {
@@ -82,7 +82,7 @@ curl -sS https://www.worldmonitor.app/sandbox/get-chokepoint-status.json | jq '.
 
 ## 3. Claude、ChatGPT、Codex 与 Cursor 的 MCP 工具
 
-如果你的 Agent 支持 MCP，可直接连接 `https://worldmonitor.app/mcp` 并调用 `get_chokepoint_status`（免费 World Monitor 账号通过 OAuth 每天包含 5 次缓存数据调用；付费 API 或 Pro 方案提供更高配额）。详见 [MCP 快速开始](/zh/mcp-quickstart) 与 [官方 SDK](/zh/sdks)（`npm install worldmonitor`、`pip install worldmonitor-sdk`）。
+如果你的 Agent 支持 MCP，可直接连接 `https://worldmonitor.app/mcp` 并调用 `get_chokepoint_status`（免费 World Monitor 账号通过 OAuth 每天包含 5 次缓存数据调用；付费 API 或 Pro 方案提供更高配额）。如需完整的 30 分钟霍尔木兹与曼德海峡 AIS 流量、富查伊拉绕行与阿曼湾 STS 快照，可调用 `get_supply_chain_data` 并传入 `dataset: ["hormuz_monitor"]`（付费方案）。详见 [MCP 快速开始](/zh/mcp-quickstart) 与 [官方 SDK](/zh/sdks)（`npm install worldmonitor`、`pip install worldmonitor-sdk`）。
 
 ## World Monitor 与直接使用 IMF PortWatch 的对比
 

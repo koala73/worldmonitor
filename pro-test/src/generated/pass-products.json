@@ -1,0 +1,12 @@
+{
+  "_generated": "scripts/generate-public-product-facts.mjs — do not edit by hand; run `npm run product:facts`",
+  "passes": [
+    {
+      "planKey": "pro_pass_30d",
+      "dodoProductId": "pdt_0NtLuFPcz8OtmlgBTgVTf",
+      "tierGroup": "pro",
+      "days": 30,
+      "grantsPlanKey": "pro_monthly"
+    }
+  ]
+}

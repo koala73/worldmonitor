@@ -65,6 +65,20 @@ function withClock<T>(iso: string, run: () => T): T {
 // 2 August 2026 / 2 August 2027 high-risk dates with 2 December 2027 (Annex III)
 // and 2 August 2028 (Annex I), and added 2 December 2026 for the new Article 5
 // prohibitions and for Article 50(2) marking by systems already on the market.
+// Vietnam's AI Law (No. 134/2025/QH15, in force March 1, 2026), Article 35.1:
+// systems already in operation have 12 months to comply, 18 months in
+// healthcare, education and finance.
+describe('AI regulations dataset: Vietnam AI Law transition', () => {
+  const law = AI_REGULATIONS.find((r) => r.id === 'vn-ai-law');
+
+  it('lists both Article 35 transition deadlines, each cited to the law', () => {
+    assert.deepEqual((law?.deadlines ?? []).map((d) => d.date), ['2027-03-01', '2027-09-01']);
+    for (const d of law?.deadlines ?? []) assert.equal(d.source, law?.link, d.date);
+    assert.match(law!.deadlines![0]!.label, /outside healthcare, education and finance/);
+    assert.match(law!.deadlines![1]!.label, /healthcare, education and finance/);
+  });
+});
+
 describe('AI regulations dataset: EU AI Act staged application', () => {
   const act = AI_REGULATIONS.find((r) => r.id === 'eu-ai-act');
   const deadlines = act?.deadlines ?? [];
@@ -143,14 +157,9 @@ describe('AI regulations dataset: dates against the clock', () => {
 describe('AI regulations dataset: sources', () => {
   const https = (url: string | undefined) => typeof url === 'string' && url.startsWith('https://');
 
-  // No primary source was found for this entry's name or date. It keeps its
-  // place until one is, and must not gain a guessed link meanwhile.
-  const UNSOURCED = new Set(['kr-ai-framework']);
-
   it('links every regulation to an https source', () => {
     for (const r of AI_REGULATIONS) {
-      if (UNSOURCED.has(r.id)) assert.equal(r.link, undefined, r.id);
-      else assert.ok(https(r.link), `${r.id} ${r.link}`);
+      assert.ok(https(r.link), `${r.id} ${r.link}`);
     }
   });
 
@@ -173,5 +182,26 @@ describe('AI regulations dataset: Canada AIDA', () => {
     assert.equal(AI_REGULATIONS.find((r) => r.id === 'ca-aida')?.status, 'lapsed');
     const ca = COUNTRY_REGULATION_PROFILES.find((p) => p.countryCode === 'CA');
     assert.ok(ca && !ca.proposedRegulations.includes('ca-aida'));
+  });
+});
+
+describe('AI regulations dataset: identifiers', () => {
+  const duplicates = (ids: string[]) => ids.filter((id, i) => ids.indexOf(id) !== i);
+
+  it('gives every regulation and every regulatory action a unique id', () => {
+    assert.deepEqual(duplicates(AI_REGULATIONS.map((r) => r.id)), []);
+    assert.deepEqual(duplicates(REGULATORY_ACTIONS.map((a) => a.id)), []);
+  });
+
+  it('links actions and country profiles only to regulations that exist', () => {
+    const ids = new Set(AI_REGULATIONS.map((r) => r.id));
+    for (const action of REGULATORY_ACTIONS) {
+      if (action.regulationId) assert.ok(ids.has(action.regulationId), `${action.id} -> ${action.regulationId}`);
+    }
+    for (const profile of COUNTRY_REGULATION_PROFILES) {
+      for (const id of [...profile.activeRegulations, ...profile.proposedRegulations]) {
+        assert.ok(ids.has(id), `${profile.countryCode} -> ${id}`);
+      }
+    }
   });
 });

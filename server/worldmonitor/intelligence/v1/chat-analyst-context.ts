@@ -17,6 +17,7 @@ import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../..
 // worldBrief and countryBrief bodies render under structural headers), so a
 // plain sanitizeForPrompt call site would be the bug, not an exception.
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
+import { displayNameForIso2 } from '../../../_shared/country-normalize';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
 // Pure, import-safe helper module (no Redis, no network, no top-level exec) —
@@ -42,7 +43,8 @@ import {
 } from '../../../_shared/cache-keys';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery } from './chat-analyst-site-imagery';
-import { hasGeoScope, matchPlaces, resolveGeoScope } from './chat-analyst-geo-scope';
+import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
   intelHistorySearch,
@@ -58,6 +60,7 @@ import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contr
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
 import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
 import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
+import { formatCitationDate, neutralizeCitationMarkers, stripFormatControls, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -92,6 +95,11 @@ export interface AnalystContext {
   watchedSiteImagery?: string;
   intelHistory?: string;
   activeInvestigations?: string;
+  /**
+   * The linkable articles numbered in `relevantArticles`, in prompt order.
+   * Empty or absent when no matched article carries a usable URL (#11958).
+   */
+  articleCitations?: AnalystCitation[];
 }
 
 function safeStr(v: unknown): string {
@@ -179,28 +187,26 @@ export function buildWorldBrief(data: unknown): string {
   return lines.join('\n');
 }
 
+// Reads the GetRiskScoresResponse that get-risk-scores.ts caches under
+// CII_RISK_SCORE_CACHE_KEYS.stale: `ciiScores` rows keyed by an ISO2 `region`
+// and scored by `combinedScore` (#11973). The name comes from the region code,
+// so a row whose region is not an assigned country code is dropped.
 export function buildRiskScores(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
-  const d = data as Record<string, unknown>;
-  const scores = Array.isArray(d.scores) ? d.scores : Array.isArray(d.countries) ? d.countries : [];
-  if (!scores.length) return '';
+  const rows = (data as Record<string, unknown>).ciiScores;
+  if (!Array.isArray(rows)) return '';
 
-  const top15 = scores
-    .slice()
-    .sort((a: unknown, b: unknown) => {
-      const sa = safeNum((a as Record<string, unknown>)?.score ?? (a as Record<string, unknown>)?.cii);
-      const sb = safeNum((b as Record<string, unknown>)?.score ?? (b as Record<string, unknown>)?.cii);
-      return sb - sa;
+  const lines = rows
+    .flatMap((row: unknown) => {
+      if (!row || typeof row !== 'object') return [];
+      const r = row as Record<string, unknown>;
+      const country = displayNameForIso2(r.region);
+      const score = Number(r.combinedScore);
+      return country && Number.isFinite(score) ? [{ country, score }] : [];
     })
-    .slice(0, 15);
-
-  const lines = top15.map((s: unknown) => {
-    const sc = s as Record<string, unknown>;
-    const country = sanitizeForPromptLine(safeStr(sc.countryName || sc.name || sc.country));
-    const score = safeNum(sc.score ?? sc.cii ?? sc.value);
-    if (!country) return null;
-    return `- ${country}: ${score.toFixed(1)}`;
-  }).filter((l): l is string => l !== null);
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 15)
+    .map(({ country, score }) => `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}`);
 
   return lines.length ? `Top Risk Countries:\n${lines.join('\n')}` : '';
 }
@@ -224,13 +230,81 @@ export function buildMarketImplications(data: unknown): string {
   return lines.length ? `AI Market Signals:\n${lines.join('\n')}` : '';
 }
 
-export function buildForecasts(data: unknown): string {
+// ── Forecasts and prediction markets: the rows a question's places concern ──
+//
+// #11952: both blocks are global and, on 2026-12-06, led with the Gulf story;
+// 5 of 9 first answers about Venezuela, Japan or the Philippines brought in
+// the Strait of Hormuz. A question that names places now keeps the rows that
+// name one of them or are filed under the same forecast macro region
+// ("Strait of Hormuz" is MENA, so an Iran question keeps it), then up to
+// TOPIC_ONLY_SLOTS rows that match a topic word ("How would a Hormuz closure
+// affect Japan?"). Rows are scoped before the top-8 cut, so a row about the
+// asked country that ranks ninth still reaches the prompt.
+
+interface ScopeRow {
+  /** Text matched against the scope's places and topic words. */
+  text: string;
+  macroRegions: ForecastMacroRegionId[];
+}
+
+function scopeRows<T>(rows: T[], question: QuestionScope | undefined, describe: (row: T) => ScopeRow, limit: number): T[] {
+  if (!question?.scoped) return rows.slice(0, limit);
+  const macroRegions = scopeMacroRegions(question.scope);
+  const inScope: T[] = [];
+  const topicOnly: T[] = [];
+  for (const row of rows) {
+    const { text, macroRegions: rowRegions } = describe(row);
+    if (!text) continue;
+    if (matchPlaces(question.scope, text, undefined).score > 0 || rowRegions.some((id) => macroRegions.has(id))) {
+      inScope.push(row);
+    } else if (question.keywords.length > 0 && scoreArticle(text, question.keywords) > 0) {
+      topicOnly.push(row);
+    }
+  }
+  // The topic rows' slots are reserved inside the limit, so eight in-scope
+  // rows cannot crowd out the Hormuz row of "How would a Hormuz closure
+  // affect Japan?".
+  const topicTaken = topicOnly.slice(0, Math.min(TOPIC_ONLY_SLOTS, limit));
+  return [...inScope.slice(0, limit - topicTaken.length), ...topicTaken];
+}
+
+function describeForecast(row: unknown): ScopeRow {
+  const pred = (row ?? {}) as Record<string, unknown>;
+  const region = safeStr(pred.region);
+  const macro = getForecastMacroRegion(region);
+  // The domain label stays out: "[market]" must not match a "market" question.
+  return { text: `${safeStr(pred.title || pred.event)} ${region}`.trim(), macroRegions: macro ? [macro] : [] };
+}
+
+// The seeder's title-derived region tags (scripts/_prediction-scoring.mjs
+// REGION_PATTERNS) in forecast macro-region terms.
+const MARKET_TAG_MACRO_REGIONS: Record<string, ForecastMacroRegionId[]> = {
+  america: ['north-america'],
+  eu: ['europe'],
+  mena: ['mena'],
+  asia: ['east-asia', 'south-asia'],
+  latam: ['latam'],
+  africa: ['sub-saharan-africa'],
+  oceania: ['east-asia'],
+};
+
+function describeMarket(row: unknown): ScopeRow {
+  const market = (row ?? {}) as Record<string, unknown>;
+  const tags = Array.isArray(market.tags) ? market.tags.map((tag) => safeStr(tag).replace(/-/g, ' ')) : [];
+  const regions = Array.isArray(market.regions) ? market.regions.map((tag) => safeStr(tag)) : [];
+  return {
+    text: [safeStr(market.title), ...tags].join(' ').trim(),
+    macroRegions: regions.flatMap((tag) => MARKET_TAG_MACRO_REGIONS[tag] ?? []),
+  };
+}
+
+export function buildForecasts(data: unknown, question?: QuestionScope): string {
   if (!data || typeof data !== 'object') return '';
   const d = data as Record<string, unknown>;
   const predictions = Array.isArray(d.predictions) ? d.predictions : [];
   if (!predictions.length) return '';
 
-  const lines = predictions.slice(0, 8).map((p: unknown) => {
+  const lines = scopeRows(predictions as unknown[], question, describeForecast, 8).map((p: unknown) => {
     const pred = p as Record<string, unknown>;
     const title = sanitizeForPromptLine(safeStr(pred.title || pred.event));
     const domain = sanitizeForPromptLine(safeStr(pred.domain || pred.category));
@@ -390,16 +464,17 @@ export function buildMacroSignals(data: unknown): string {
   return lines.length ? `Macro Signals:\n${lines.join('\n')}` : '';
 }
 
-export function buildPredictionMarkets(data: unknown): string {
+export function buildPredictionMarkets(data: unknown, question?: QuestionScope): string {
   if (!data || typeof data !== 'object') return '';
   const d = data as Record<string, unknown>;
-  const all = [
+  const byVolume = [
     ...(Array.isArray(d.geopolitical) ? d.geopolitical : []),
     ...(Array.isArray(d.finance) ? d.finance : []),
     ...(Array.isArray(d.tech) ? d.tech : []),
   ].sort((a: unknown, b: unknown) => {
     return safeNum((b as Record<string, unknown>)?.volume) - safeNum((a as Record<string, unknown>)?.volume);
-  }).slice(0, 8);
+  });
+  const all = scopeRows(byVolume as unknown[], question, describeMarket, 8);
 
   const lines = all.map((m: unknown) => {
     const market = m as Record<string, unknown>;
@@ -1123,7 +1198,26 @@ const TOPIC_ONLY_SLOTS = 2;
  * the digest has nothing on it instead of blaming the live context. A
  * question with no place ranks by keyword alone.
  */
-export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): string {
+export interface RelevantArticles {
+  /** The prompt block: numbered article lines, then any coverage-gap lines. */
+  text: string;
+  /** One entry per numbered line; `n` matches the line's `[n]`. */
+  citations: AnalystCitation[];
+}
+
+/** A fresh empty result per call: the citations array becomes the request's context. */
+function noRelevantArticles(): RelevantArticles {
+  return { text: '', citations: [] };
+}
+
+/** The places a question names and its remaining topic words. */
+export interface QuestionScope {
+  scope: GeoScope;
+  scoped: boolean;
+  keywords: string[];
+}
+
+export function resolveQuestionScope(query: string, currentTurn?: string): QuestionScope {
   // Places come from the current turn, so "What about Germany?" after a
   // question on Brazil pivots; a turn naming no place ("and oil prices?")
   // inherits the prior turn's. Topic words come from both, places removed.
@@ -1131,8 +1225,12 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
   const fullScope = resolveGeoScope(query);
   const scope = currentScope && hasGeoScope(currentScope) ? currentScope : fullScope;
   const scoped = hasGeoScope(scope);
-  const keywords = extractKeywords(scoped ? fullScope.residualQuery : query);
-  if (!scoped && keywords.length === 0) return '';
+  return { scope, scoped, keywords: extractKeywords(scoped ? fullScope.residualQuery : query) };
+}
+
+export function selectRelevantArticles(items: DigestItem[], query: string, currentTurn?: string): RelevantArticles {
+  const { scope, scoped, keywords } = resolveQuestionScope(query, currentTurn);
+  if (!scoped && keywords.length === 0) return noRelevantArticles();
 
   type Scored = { item: DigestItem; inScope: boolean; total: number };
   const coveredCountries = new Set<string>();
@@ -1173,13 +1271,34 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
     selected = [...placeTaken, ...topicOnly.slice(0, MAX_RELEVANT_ARTICLES - placeTaken.length)];
   }
 
-  const lines = selected.map(({ item }) => {
-    const title = sanitizeForPromptLine(safeStr(item.title));
-    const source = sanitizeForPromptLine(safeStr(item.source)).slice(0, 40);
-    const ts = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+  // #11958: an article whose digest link is a usable http(s) URL is numbered
+  // `[n]` so the answer can cite it and the panel can link it. One without a
+  // usable link stays an unnumbered bullet: the model may use it, but cannot
+  // cite it, so no marker can ever point at a missing link. Numbered lines
+  // come first, in rank order: with an unnumbered line between [2] and [3],
+  // the model cited the third line as [3] in a live run (2026-12-06).
+  const citations: AnalystCitation[] = [];
+  const numbered: string[] = [];
+  const unnumbered: string[] = [];
+  for (const { item } of selected) {
+    // Inline `[n]` in feed text becomes `(n)`: only the prefix below may
+    // read as an article number.
+    // Format controls go before the sanitizer: removing one after it could
+    // join "ig\u2060nore previous" into a phrase the sanitizer blocks.
+    const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.title))));
+    const source = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.source))).slice(0, 40));
+    const ts = formatCitationDate(item.publishedAt);
     const meta = [source, ts].filter(Boolean).join(', ');
-    return `- ${title}${meta ? ` (${meta})` : ''}`;
-  });
+    const line = `${title}${meta ? ` (${meta})` : ''}`;
+    const citation = toCitation(citations.length + 1, item);
+    if (citation) {
+      citations.push(citation);
+      numbered.push(`[${citation.n}] ${line}`);
+    } else {
+      unnumbered.push(`- ${line}`);
+    }
+  }
+  const lines = [...numbered, ...unnumbered];
 
   const missing = [
     ...scope.countries.filter((c) => !coveredCountries.has(c.code)).map((c) => c.label),
@@ -1189,10 +1308,10 @@ export function selectRelevantArticles(items: DigestItem[], query: string, curre
     lines.push(`Coverage gap: no headline in the current news digest mentions ${place}.`);
   }
 
-  return lines.join('\n');
+  return { text: lines.join('\n'), citations };
 }
 
-async function searchDigest(query: string, currentTurn?: string): Promise<string> {
+async function searchDigest(query: string, currentTurn?: string): Promise<RelevantArticles> {
   let digest: unknown;
   let revoked: RevocationRead;
   try {
@@ -1201,17 +1320,19 @@ async function searchDigest(query: string, currentTurn?: string): Promise<string
       readRevokedUrlSet(),
     ]);
   } catch {
-    return '';
+    return noRelevantArticles();
   }
-  if (!digest) return '';
+  if (!digest) return noRelevantArticles();
   // #7084: the stored digest body is unfiltered by design, so this reader
   // applies the operator suppression set itself — otherwise a revoked headline
   // went straight into the analyst's prompt. Fail CLOSED when the set cannot
   // be read: no grounding is better than grounding we could not check.
-  if (!revoked.readable) return '';
+  if (!revoked.readable) return noRelevantArticles();
 
+  // Revoked links are dropped here, before numbering, so a revoked URL can
+  // reach neither the prompt nor the citation list sent to the panel.
   const items = filterRevokedUrls(flattenDigest(digest), revoked.urls).kept;
-  if (items.length === 0) return '';
+  if (items.length === 0) return noRelevantArticles();
   return selectRelevantArticles(items, query, currentTurn);
 }
 
@@ -1405,9 +1526,11 @@ async function retrieveIntelHistory(
   }
 }
 
-// ── Source labels ─────────────────────────────────────────────────────────────
+// ── Source labels & domain filtering ─────────────────────────────────────────
 
-const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>, string]> = [
+export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>;
+
+export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
   ['relevantArticles', 'Articles'],
   ['worldBrief', 'Brief'],
   ['riskScores', 'Risk'],
@@ -1434,6 +1557,27 @@ const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' 
   ['intelHistory', 'History'],
   ['activeInvestigations', 'Investigations'],
 ];
+
+/** Context fields included per domain. 'all' (or unknown) includes everything. */
+export const DOMAIN_SECTIONS: ReadonlyMap<string, ReadonlySet<AnalystContextSourceField>> = new Map([
+  ['market',   new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'predictionMarkets', 'forecasts', 'liveHeadlines', 'intelHistory', 'activeInvestigations'])],
+  ['geo',      new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'predictionMarkets', 'countryBrief', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'energyIntelligence', 'productSupply', 'gasFlows', 'electricityMix', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['military', new Set<AnalystContextSourceField>(['relevantArticles', 'worldBrief', 'riskScores', 'forecasts', 'countryBrief', 'liveHeadlines', 'watchedSiteImagery', 'intelHistory', 'activeInvestigations'])],
+  ['economic', new Set<AnalystContextSourceField>(['relevantArticles', 'marketData', 'macroSignals', 'marketImplications', 'riskScores', 'energyExposure', 'coalSpotPrice', 'gasSpotTtf', 'liveHeadlines', 'gasStorage', 'electricityPrices', 'energyIntelligence', 'sprLevel', 'refineryUtil', 'productSupply', 'gasFlows', 'oilStocksCover', 'electricityMix', 'intelHistory', 'activeInvestigations'])],
+]);
+
+export function isDomainSectionIncluded(field: AnalystContextSourceField, domainFocus?: string): boolean {
+  const allowed = (domainFocus && domainFocus !== 'all')
+    ? DOMAIN_SECTIONS.get(domainFocus)
+    : undefined;
+  return allowed === undefined || allowed.has(field);
+}
+
+export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): string[] {
+  return SOURCE_LABELS
+    .filter(([field]) => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus))
+    .map(([, label]) => label);
+}
 
 export async function assembleAnalystContext(
   geoContext?: string,
@@ -1521,7 +1665,7 @@ export async function assembleAnalystContext(
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
     countryKey ? getCachedJson(countryKey, true) : Promise.resolve(null),
     buildLiveHeadlines(resolvedDomain, keywords),
-    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(''),
+    userQuery ? searchDigest(userQuery, currentTurn) : Promise.resolve(noRelevantArticles()),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
     needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
     needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
@@ -1555,22 +1699,27 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
+  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
+  const relevantArticles = relevantArticlesResult.status === 'fulfilled'
+    ? relevantArticlesResult.value as RelevantArticles
+    : noRelevantArticles();
 
   const ctx: AnalystContext = {
     timestamp: new Date().toUTCString(),
     worldBrief: buildWorldBrief(get(insightsResult)),
     riskScores: buildRiskScores(get(riskResult)),
     marketImplications: buildMarketImplications(get(marketImplResult)),
-    forecasts: buildForecasts(get(forecastsResult)),
+    forecasts: buildForecasts(get(forecastsResult), question),
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
     gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
-    predictionMarkets: buildPredictionMarkets(get(predResult)),
+    predictionMarkets: buildPredictionMarkets(get(predResult), question),
     countryBrief: buildCountryBrief(get(countryResult)),
     liveHeadlines: getStr(headlinesResult),
-    relevantArticles: getStr(relevantArticlesResult),
+    relevantArticles: relevantArticles.text,
+    articleCitations: relevantArticles.citations,
     activeSources: [],
     degraded: failCount > 4,
     gasStorage: getOptStr(gasStorageResult),
@@ -1587,9 +1736,7 @@ export async function assembleAnalystContext(
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
   };
 
-  ctx.activeSources = SOURCE_LABELS
-    .filter(([field]) => Boolean(ctx[field]))
-    .map(([, label]) => label);
+  ctx.activeSources = buildActiveSources(ctx, resolvedDomain);
 
   return ctx;
 }

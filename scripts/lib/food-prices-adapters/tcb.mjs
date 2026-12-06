@@ -45,7 +45,11 @@ JEltkYnTAH41QJ6SAWO66GrrUESwN/cgZzL4JLEqz1Y=
 const ITEMS = {
   'চালসুগন্ধী(পোলাও)': 'Rice (aromatic, polao)',
   'চালসরু(নাজির/মিনিকেট)': 'Rice (fine, Nazirshail/Miniket)',
+  'চালসরু(নাজির)': 'Rice (fine, Nazirshail)',
+  'চালসরু(মিনিকেট)': 'Rice (fine, Miniket)',
   'চাল(মাঝারী)পাইজাম/আটাশ': 'Rice (medium, Pajam/BR-28)',
+  'চাল(মাঝারী)(পাইজাম)': 'Rice (medium, Pajam)',
+  'চাল(মাঝারী)(আটাশ)': 'Rice (medium, BR-28)',
   'চাল(মোটা)/স্বর্ণা/চায়নাইরি': 'Rice (coarse, Swarna/China IRRI)',
   'আটাসাদা(খোলা)': 'Wheat flour (atta, loose)',
   'আটা(প্যাকেট)': 'Wheat flour (atta, packet)',
@@ -66,6 +70,7 @@ const ITEMS = {
   'ছোলা(মানভেদে)': 'Chickpeas (by quality)',
   'আলু(নতুন/পুরাতন)': 'Potato (new/old)',
   'আলু(মানভেদে)': 'Potato (by quality)',
+  'আলু(পুরাতন)': 'Potato (old)',
   'পিঁয়াজ(দেশী)': 'Onion (local)',
   'পিঁয়াজ(দেশী)(নতুন/পুরাতন)': 'Onion (local, new/old)',
   'পিঁয়াজ(আমদানি)': 'Onion (imported)',
@@ -85,10 +90,13 @@ const ITEMS = {
   'তেজপাতা': 'Bay leaf',
   'রুই': 'Rohu fish (rui)',
   'ইলিশ': 'Hilsa fish',
+  'ইলিশ(ওজনভেদে)': 'Hilsa fish',
+  'পাঙ্গাস': 'Pangas fish',
   'গরু': 'Beef',
   'খাসী': 'Goat meat',
   'মুরগী(ব্রয়লার)': 'Chicken (broiler)',
   'মুরগী(দেশী)': 'Chicken (local)',
+  'মুরগী(সোনালী)': 'Chicken (Sonali)',
   'ডানো': 'Milk powder (Dano)',
   'ডিপ্লোমা(নিউজিল্যান্ড)': 'Milk powder (Diploma, New Zealand)',
   'ফ্রেশ': 'Milk powder (Fresh)',
@@ -137,9 +145,17 @@ export function parseTcbIndex(html) {
     const cell = column => cells.find(([open]) => new RegExp(`data-column=["']${column}["']`, 'i').test(open))?.[1] ?? '';
     const date = dmy(cell('publish_date'));
     const title = plainText(cell('title'));
-    return url && date && /দৈনিক খুচরা বাজার দর/.test(title) ? [{ url, date }] : [];
+    // Keep unsupported daily reports visible so collection cannot silently use an older workbook.
+    return date && /দৈনিক খুচরা বাজার দর/.test(title) ? [{ url, date }] : [];
   });
 }
+
+const TODAY_COLUMN = 2;
+const WEEK_AGO_COLUMN = 4;
+const weekAgoDate = (rows, headers, date) => {
+  const dates = headers.map(i => starts(rows[i]?.[WEEK_AGO_COLUMN], '১সপ্তাহপূর্বেরমূল্য') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN], 'সর্বনিম্ন') && starts(rows[i + 2]?.[WEEK_AGO_COLUMN + 1], 'সর্ব্বোচ্চ') && cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) === cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN + 1]) ? cellDate(rows[i + 1]?.[WEEK_AGO_COLUMN]) : '');
+  return dates[0] && isoDate(...dates[0].split('-')) && dates[0] < date && dates.every(value => value === dates[0]) ? dates[0] : '';
+};
 
 export function parseTcb(sheets, onUnknown = () => {}) {
   const rows = sheets?.[0];
@@ -154,6 +170,8 @@ export function parseTcb(sheets, onUnknown = () => {}) {
   }
   const date = memo || dates[0];
   if (!date || dates.some(value => value !== date)) throw new Error('tcb workbook format changed: report date mismatch');
+  const weekAgo = weekAgoDate(rows, headers, date);
+  const columns = [[date, TODAY_COLUMN], ...(weekAgo ? [[weekAgo, WEEK_AGO_COLUMN]] : [])];
   const result = [];
   for (let i = headers[0] + 3; i < end; i++) {
     const row = rows[i] ?? [];
@@ -163,12 +181,14 @@ export function parseTcb(sheets, onUnknown = () => {}) {
     const unit = unitOf(row[1]);
     if (item === null) continue;
     if (item === undefined || !unit) { onUnknown(`${text(row[0]).trim()} / ${text(row[1]).trim()}`); continue; }
-    for (const [suffix, value] of [[' (low)', row[2]], [' (high)', row[3]]]) {
-      const price = amount(value);
-      if (price !== null) result.push({ item: item + suffix, market: 'Dhaka', marketType: 'retail', unit, currency: 'BDT', date, price, origin: '' });
+    for (const [day, column] of columns) {
+      for (const [suffix, value] of [[' (low)', row[column]], [' (high)', row[column + 1]]]) {
+        const price = amount(value);
+        if (price !== null) result.push({ item: item + suffix, market: 'Dhaka', marketType: 'retail', unit, currency: 'BDT', date: day, price, origin: '' });
+      }
     }
   }
-  if (result.length < 40) throw new Error('tcb workbook format changed: too few priced items');
+  if (result.filter(row => row.date === date).length < 40) throw new Error('tcb workbook format changed: too few priced items');
   return result;
 }
 
@@ -179,27 +199,12 @@ export async function collect(ctx) {
     ctx.warn(`index unavailable (${error.message}); retrying with trailing slash`);
     index = await ctx.get(`${INDEX}/`);
   }
-  const reports = parseTcbIndex(index).filter(report => report.date <= today);
-  const latest = reports[0];
+  const latest = parseTcbIndex(index).filter(report => report.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!latest) throw new Error('tcb has no report links');
+  if (!latest.url) throw new Error(`tcb latest report ${latest.date} has no supported XLSX attachment; refusing older reports`);
+  const observations = parseTcb(await ctx.readWorkbook(await ctx.get(latest.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
+  if (!observations.some(row => row.date === latest.date) || observations.some(row => row.date > latest.date)) throw new Error('tcb report date mismatch');
   const priorDate = ctx.dated(new Date(`${latest.date}T00:00:00Z`), -7);
-  if (!reports.some(report => report.date === priorDate) && reports.at(-1).date > priorDate) {
-    try { reports.push(...parseTcbIndex(await ctx.get(`${INDEX}?page=2`))); } catch (error) { ctx.warn(`index page 2 unavailable: ${error.message}`); }
-  }
-  const prior = reports.find(report => report.date === priorDate);
-  const observations = [];
-  const refreshedReports = [];
-  for (const report of [latest, prior].filter(Boolean)) {
-    try {
-      const rows = parseTcb(await ctx.readWorkbook(await ctx.get(report.url, { binary: true })), name => ctx.warn(`unmapped item ${name}`));
-      if (rows.some(row => row.date !== report.date)) throw new Error('tcb report date mismatch');
-      observations.push(...rows);
-      refreshedReports.push({ date: report.date });
-    } catch (error) {
-      if (report === latest) throw error;
-      ctx.warn(`prior-week report unavailable: ${error.message}`);
-    }
-  }
-  if (!prior) ctx.warn(`no report dated ${priorDate}`);
-  return { observations, contexts: [], refreshedReports, reportUrl: latest.url };
+  if (!observations.some(row => row.date === priorDate)) ctx.warn(`no week-ago prices dated ${priorDate} in the ${latest.date} report`);
+  return { observations, contexts: [], refreshedReports: [{ date: latest.date }], reportUrl: latest.url };
 }

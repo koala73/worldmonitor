@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 
 import type { ListGroceryBasketPricesResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
@@ -19,14 +19,10 @@ export class GroceryBasketPanel extends Panel {
 
   public async fetchData(): Promise<void> {
     try {
-      const hydrated = getHydratedData('groceryBasket') as GroceryBasketSnapshot | undefined;
+      const hydrated = (await ensureHydrated('groceryBasket')) as GroceryBasketSnapshot | undefined;
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderBasket(hydrated);
-        void getEconomicClient().listGroceryBasketPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderBasket(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listGroceryBasketPrices({});

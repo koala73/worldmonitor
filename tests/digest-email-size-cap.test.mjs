@@ -68,8 +68,9 @@ describe('digest email size cap', () => {
     const result = renderDigestEmailHtml({ stories, nowMs, synthesis: SYNTHESIS, magazineUrl: MAGAZINE_URL });
     const legacy = injectBriefCta(injectEmailSummary(formatDigestHtml(stories, nowMs), SYNTHESIS), MAGAZINE_URL);
     assert.equal(result.truncated, false);
-    // Captured from the pre-extraction renderer at 2ffd43fd3da1e66e0f37357e9645da773d2436c7.
-    assert.equal(createHash('sha256').update(result.html).digest('hex'), '8c4fb966d3ff78833ebc35e6c36358da3a5ccbaf4c7bc602dc57fed96887af38');
+    // Captured from the pre-extraction renderer at 2ffd43fd3da1e66e0f37357e9645da773d2436c7,
+    // re-pinned when the footer gained the YouTube channel link and brighter link colour.
+    assert.equal(createHash('sha256').update(result.html).digest('hex'), '64cdb1d15638df602a3efa9a70a9c1972c3dec68a7c3b52337943ceb1b04cc9d');
     assert.equal(result.html, legacy);
     assert.equal(result.bytes, bytes(legacy));
     assert.equal(result.shownStories, 6 + 15 + 10);

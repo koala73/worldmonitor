@@ -55,7 +55,7 @@ Prefer CSV or dated history? Every UTC day is published alongside `latest.json`:
 
 ## 2. Live 5-minute REST API and sandbox fixture
 
-For intraday updates (5-minute cached status combining AIS crossings every 10 minutes, NGA navigational warnings hourly, and IMF PortWatch history every 6 hours), call `GET /api/supply-chain/v1/get-chokepoint-status`:
+For intraday updates (5-minute cached status combining AIS crossings every 10 minutes, NGA navigational warnings hourly, IMF PortWatch history every 6 hours, and 30-minute Strait of Hormuz & Bab el-Mandeb AIS monitor flows from `hormuz.data-tracking.net`), call `GET /api/supply-chain/v1/get-chokepoint-status`. For `hormuz_strait` and `bab_el_mandeb`, each row includes an optional `liveMonitor` object (`in24h`, `out24h`, `oil7d`, `bypass7d`, `darkOut`). For vessel-level Fujairah pipeline bypass loadings, Gulf of Oman ship-to-ship (STS) transfers, and recent Strait crossings, call `GET /api/supply-chain/v1/get-hormuz-monitor`:
 
 ```ts
 export async function getLiveChokepointStatus(apiKey: string) {
@@ -82,7 +82,7 @@ curl -sS https://www.worldmonitor.app/sandbox/get-chokepoint-status.json | jq '.
 
 ## 3. MCP tool for Claude, ChatGPT, Codex, and Cursor
 
-If your agent speaks MCP, connect `https://worldmonitor.app/mcp` and call `get_chokepoint_status` (a free World Monitor account includes 5 cached-data MCP calls/day via OAuth; API keys and Pro plans raise the daily quota). See [MCP Quickstart](/mcp-quickstart) and [Official SDKs](/sdks) (`npm install worldmonitor`, `pip install worldmonitor-sdk`).
+If your agent speaks MCP, connect `https://worldmonitor.app/mcp` and call `get_chokepoint_status` (a free World Monitor account includes 5 cached-data MCP calls/day via OAuth; API keys and Pro plans raise the daily quota). For the full 30-minute Hormuz & Bab el-Mandeb AIS flow, Fujairah bypass, and Gulf of Oman STS snapshot, call `get_supply_chain_data` with `dataset: ["hormuz_monitor"]` (paid plan). See [MCP Quickstart](/mcp-quickstart) and [Official SDKs](/sdks) (`npm install worldmonitor`, `pip install worldmonitor-sdk`).
 
 ## World Monitor vs IMF PortWatch directly
 

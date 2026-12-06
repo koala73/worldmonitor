@@ -1,3 +1,11 @@
+export interface ChokepointLiveMonitorView {
+  in24h: number;
+  out24h: number;
+  oil7d: number;
+  bypass7d: number;
+  darkOut: number;
+}
+
 export interface ChokepointStatusView {
   disruptionScore: string;
   status: string;
@@ -14,6 +22,7 @@ export interface ChokepointStatusView {
   weekMovement: string | null;
   fetchedAt: number;
   partial: boolean;
+  liveMonitor?: ChokepointLiveMonitorView;
 }
 
 export function chokepointStatusViewModel(

@@ -86,7 +86,13 @@ const {
   X_SHARED_COVERAGE_MODEL,
   xPostBudgetServiceStatus,
 } = require('./lib/x-post-budget.cjs');
-const { buildClassifyCandidateMap, isStaleDigestReplay } = require('./lib/digest-stale-gate.cjs');
+const {
+  buildClassifyCandidateMap,
+  isStaleDigestReplay,
+  POOL_CLASSIFIED_TTL_SECONDS,
+  poolClassifiedDayKey,
+  poolClassifiedField,
+} = require('./lib/digest-stale-gate.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -159,7 +165,7 @@ const {
   PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
 } = require('./shared/yahoo-closed-session.cjs');
 const { SPARKLINE_HISTORY_QUERY, SPARKLINE_HISTORY_RETRY_SECONDS, buildQuoteSparkline, capQuoteSparklines } = require('./shared/quote-sparkline.cjs');
-const { crudeOilQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
+const { energyQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
 // ESM module loaded via require(esm) (Node >= 22.12; relay image is node:24).
 // Same implementation the RPC handler scores with — see the module header for
 // why it lives in shared/ rather than beside the other scoring helpers.
@@ -222,6 +228,13 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Extra request headers for hosts whose edge stalls the default set.
+// Smartraveller's Akamai edge stalls a request that claims to be Chrome
+// without Chrome's Sec-Fetch-Mode header (read ETIMEDOUT from Railway since
+// 2026-12-04); with `Sec-Fetch-Mode: cors` it answers 200 in under a second.
+const RSS_HOST_EXTRA_HEADERS = new Map([
+  ['www.smartraveller.gov.au', { 'Sec-Fetch-Mode': 'cors' }],
+]);
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -4122,7 +4135,7 @@ async function seedCommodityQuotes() {
   const toQuote = async (symbol, meta, yahoo) => (lastTradeAtBySymbol.set(symbol, yahoo.lastTradeAt), {
     symbol, name: meta.name, display: meta.display, price: yahoo.price, change: yahoo.change,
     ...(await _commoditySparkline(symbol, yahoo)),
-    ...crudeOilQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
+    ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
   });
   for (const s of COMMODITY_SYMBOLS) {
     const meta = COMMODITY_META.get(s) || { name: s, display: s };
@@ -5398,6 +5411,7 @@ Guidelines for LEVEL assignment (geopolitical scope required for critical):
 
 Key distinction: "critical" requires GEOPOLITICAL scope — events that destabilize international order, threaten cross-border security, or disrupt global systems. Domestic tragedies are "high" unless they trigger international diplomatic responses.
 "critical" also requires the event to have happened. A report that it happened is "critical" whoever reports it: the attacker, the target, a government or a monitoring agency. A warning, threat, vow, condition or prediction that it could happen is "high".
+"critical" also requires a specific, newly reported event — not a feature or trend overview of an ongoing campaign, a cumulative toll, a post-mortem or follow-up on an earlier strike, or a market/diplomatic reaction to earlier attacks (those are "high" or "medium").
 - "8 children killed in mass shooting in Louisiana" → domestic mass-casualty, not geopolitical → high
 - "23 killed in fireworks factory explosion in India" → industrial accident → high
 - "700 killed in Sudan drone strikes" → geopolitical mass-casualty in active civil war → critical
@@ -5406,6 +5420,9 @@ Key distinction: "critical" requires GEOPOLITICAL scope — events that destabil
 - "Officials say the grain corridor could shut within days" → a prediction, not a closure → high
 - "Civil defence: a drone attack on an office tower in the capital injured 9" → an attack that happened, reported by the target → critical
 - "Russia says its missiles destroyed a Ukrainian grain port" → an attack, reported by the attacker → critical
+- "In a drawn-out civil war, rebel drones are steadily emptying border towns" → feature on an ongoing pattern, not a specific new strike → high
+- "Inquiry finds radar gap let last week's drone strike hit base" → follow-up on an earlier strike, not a new attack → high
+- "Oil jumps and embassies protest after tanker attacks in the Red Sea" → market or diplomatic reaction to earlier attacks, not a new strike → high
 - "Guardian view on ceasefire: need real peace" → editorial → info
 - "Trump's obsession with energy" → opinion/analysis → info
 - "Man killed his estranged wife" → domestic crime → info
@@ -5975,7 +5992,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const known = allTitles.get(title);
     const notNewEvent = isRunningTally(title)
       || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
-      || isNonEventAlertHeadline(title, known?.link);
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
     const level = label === 'critical' && notNewEvent ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
@@ -6166,6 +6183,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
     const classifiedSet = new Set();
     const labelled = [];
+    const poolClassifiedFields = [];
     for (const entry of llmResult) {
       const idx = entry?.i;
       if (typeof idx !== 'number' || idx < 0 || idx >= chunk.length) continue;
@@ -6181,6 +6199,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
       classified++;
       labelled.push({ title: chunk[idx], level });
       for (const title of copiesOf(chunk[idx])) {
+        const copyMeta = allTitles.get(title);
+        if (copyMeta?.fromPool && !copyMeta.otherLanguage) {
+          poolClassifiedFields.push(poolClassifiedField(title), JSON.stringify({ t: title, l: level }));
+        }
         // Attribute newly classified title to country stats (global dedup via seenTitles)
         if (inSummary(title) && !seenTitles.has(title)) {
           seenTitles.add(title);
@@ -6195,6 +6217,21 @@ async function seedClassifyForVariant(variant, seenTitles) {
         if (level === 'critical' || level === 'high') {
           publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(chunk[idx]) });
         }
+      }
+    }
+
+    if (poolClassifiedFields.length > 0) {
+      const dayKey = poolClassifiedDayKey(classifyNow);
+      try {
+        const rows = await upstashPipeline([
+          ['HSET', dayKey, ...poolClassifiedFields],
+          ['EXPIRE', dayKey, POOL_CLASSIFIED_TTL_SECONDS],
+        ]);
+        if (!Array.isArray(rows) || rows.length !== 2 || rows.some((r) => !r || r.error)) {
+          console.warn(`[Classify] pool audit ledger write unconfirmed for ${variant} (${dayKey})`);
+        }
+      } catch (e) {
+        console.warn('[Classify] pool audit ledger write error:', e?.message || e);
       }
     }
 
@@ -6873,11 +6910,6 @@ const THEATER_MIL_PREFIXES = [
   'CHN', 'PLAAF', 'PLA',
 ];
 const THEATER_MIL_SHORT_PREFIXES = ['AE', 'RF', 'TF', 'PAT', 'SAM', 'OPS', 'CTF', 'IRG', 'TAF'];
-const THEATER_AIRLINE_CODES = new Set([
-  'SVA', 'QTR', 'THY', 'UAE', 'ETD', 'GFA', 'MEA', 'RJA', 'KAC', 'ELY',
-  'IAW', 'IRA', 'MSR', 'SYR', 'PGT', 'AXB', 'FDB', 'KNE', 'FAD', 'ADY', 'OMA',
-  'ABQ', 'ABY', 'NIA', 'FJA', 'SWR', 'HZA', 'OMS', 'EGF', 'NOS', 'SXD',
-]);
 
 function theaterIsMilCallsign(callsign) {
   if (!callsign) return false;
@@ -6887,10 +6919,6 @@ function theaterIsMilCallsign(callsign) {
   }
   for (const prefix of THEATER_MIL_SHORT_PREFIXES) {
     if (cs.startsWith(prefix) && cs.length > prefix.length && /\d/.test(cs.charAt(prefix.length))) return true;
-  }
-  if (/^[A-Z]{3}\d{1,2}$/.test(cs)) {
-    const prefix = cs.slice(0, 3);
-    if (!THEATER_AIRLINE_CODES.has(prefix)) return true;
   }
   return false;
 }
@@ -14737,6 +14765,7 @@ async function handleRelayRequest(req, res) {
             // gzip only: the body handler below decodes gzip and deflate, and
             // gzip is the one every server that compresses supports.
             'Accept-Encoding': 'gzip',
+            ...RSS_HOST_EXTRA_HEADERS.get(new URL(url).hostname),
             ...conditionalHeaders,
           },
           timeout: 15000,

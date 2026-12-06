@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/world-monitor.md"
 
 # World Monitor
 
-Last updated: December 1, 2026
+Last updated: December 5, 2026
 
 World Monitor is the official name of the real-time global intelligence dashboard at [https://www.worldmonitor.app](https://www.worldmonitor.app). Alternate spellings: WorldMonitor, worldmonitor.app.
 
@@ -82,14 +82,27 @@ Human about page: https://www.worldmonitor.app/docs/about
 - npm CLI: https://www.npmjs.com/package/worldmonitor
 - X / Twitter (product): https://x.com/worldmonitorai
 - X / Twitter (founder): https://x.com/eliehabib
-- YouTube: https://www.youtube.com/channel/UCqMywHwOgtoP2y0kNPesyNQ
+- YouTube: https://www.youtube.com/@WorldMonitorai
 - WIRED feature: https://www.wired.com/story/world-monitor-elie-habib/
 - The Atlantic feature: https://www.theatlantic.com/technology/2026/03/world-monitor-situation-meme/686389/
 - El País feature: https://elpais.com/tecnologia/2026-03-16/el-riesgo-de-seguir-en-directo-el-conflicto-de-oriente-proximo-en-plataformas-hechas-con-ia-hacen-que-parezca-casi-como-un-videojuego.html
+- Trustpilot (claimed company profile): https://www.trustpilot.com/review/worldmonitor.app
+- G2 (claimed product profile): https://www.g2.com/products/world-monitor/reviews
+- Capterra (vendor listing): https://www.capterra.com/p/10304558/World-Monitor/
+- GetApp (vendor listing): https://www.getapp.com/all-software/a/world-monitor/
+- Software Advice (vendor listing): https://www.softwareadvice.com/product/811884-World-Monitor/
+- AlternativeTo: https://alternativeto.net/software/worldmonitor/about/
+- Product Hunt: https://www.producthunt.com/products/world-monitor
+- SourceForge (vendor listing): https://sourceforge.net/software/product/World-Monitor/
+- Slashdot (vendor listing): https://slashdot.org/software/p/World-Monitor/
 
 ## For agents and developers
 
 - [llms.txt](https://www.worldmonitor.app/llms.txt) — short product briefing
+- [ai-search.md](https://www.worldmonitor.app/ai-search.md) — citable product facts, coverage counts, and pricing summary
+- [pricing.md](https://www.worldmonitor.app/pricing.md) — published USD plans, quotas, and license boundaries
+- [compare/](https://www.worldmonitor.app/compare/) — side-by-side comparisons with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, IMF PortWatch, and MCP servers
+- [agent/](https://www.worldmonitor.app/agent/) — MCP connector setup guidance and one-command agent-skills install for Claude, ChatGPT, Cursor, Codex, and Gemini CLI
 - [agents.md](https://www.worldmonitor.app/agents.md) — how to call MCP, REST, and discovery files
 - [developers.md](https://www.worldmonitor.app/developers.md) — developer portal
 - [api-versioning.md](https://www.worldmonitor.app/api-versioning.md) — REST versioning and deprecation policy
@@ -104,3 +117,7 @@ Human about page: https://www.worldmonitor.app/docs/about
 - World Monitor dashboard
 - World Monitor geopolitical intelligence
 - Elie Habib World Monitor
+- Free geopolitical risk dashboard and OSINT conflict map
+- Strait of Hormuz and maritime chokepoint live tracker
+- Live military flights tracker and Country Instability Index
+- Geopolitical risk API and hosted MCP server for Claude and ChatGPT

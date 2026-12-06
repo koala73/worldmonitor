@@ -549,7 +549,15 @@
         "conflict": "Konfliktzон",
         "diseaseAlert": "Sjukdomsvarning",
         "diseaseWarning": "Sjukdomsuppmaning",
-        "diseaseWatch": "Sjukdomsövervakning"
+        "diseaseWatch": "Sjukdomsövervakning",
+        "resilienceVeryLow": "Motståndskraft: Mycket låg",
+        "resilienceLow": "Motståndskraft: Låg",
+        "resilienceModerate": "Motståndskraft: Måttlig",
+        "resilienceHigh": "Motståndskraft: Hög",
+        "resilienceVeryHigh": "Motståndskraft: Mycket hög",
+        "breakthrough": "Genombrott",
+        "happyCountry": "Lyckligt land",
+        "instabilityScale": "Instabilitetsskala"
       },
       "timeAll": "Alla",
       "layers": {
@@ -604,7 +612,21 @@
         "canadaAlerts": "Kanadensiska varningar",
         "notamAirspace": "NOTAM-luftrumsbegränsningar",
         "no2Activity": "Industriell aktivitet",
-        "reservoirLevels": "Vattennivåer"
+        "reservoirLevels": "Vattennivåer",
+        "radiationWatch": "Strålningsövervakning",
+        "aircraftEmergencies": "Flygnödlägen",
+        "resilienceScore": "Länders motståndskraft",
+        "sanctions": "Sanktioner",
+        "miningSites": "Gruvor",
+        "processingPlants": "Bearbetningsanläggningar",
+        "commodityPorts": "Råvaruhamnar",
+        "webcams": "Livekameror",
+        "diseaseOutbreaks": "Sjukdomsutbrott",
+        "storageFacilities": "Lagranläggningar",
+        "fuelShortages": "Bränslebrister",
+        "liveTankers": "Livepositioner för tankfartyg",
+        "hormuzBypass": "Hormuz-omledning STS",
+        "aiLabs": "AI-forskningslaboratorier"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -645,7 +667,87 @@
         "lastMonth": "förra månaden",
         "sourceUnhcrOdp": "Källa: UNHCR:s portal för operativa data",
         "displaced": "fördrivna",
-        "sourceIdmc": "Källa: IDMC"
+        "sourceIdmc": "Källa: IDMC",
+        "forecastTrack": "Prognostiserad bana",
+        "pastTrack": "Tidigare bana",
+        "forecastCone": "Prognoskegel för osäkerhet",
+        "notObservedFootprint": "Inte ett observerat stormområde",
+        "imdCyclone": "IMD-cyklon",
+        "forecastWindRadii": "Prognostiserad vindradie {{threshold}} kt",
+        "imdSource": "India Meteorological Department · inte ett observerat område",
+        "vsBaseline": "{{delta}} jämfört med baslinje",
+        "notamClosure": "NOTAM-stängning",
+        "noNo2Region": "Ingen NO2-aktivitetsregion",
+        "plantTypes": {
+          "smelter": "Smältverk",
+          "refinery": "Raffinaderi",
+          "separation": "Separeringsanläggning",
+          "processing": "Bearbetningsanläggning"
+        },
+        "gpsJamming": "GPS-störning",
+        "trafficAnomaly": "Trafikavvikelse",
+        "positiveEvent": "Positiv händelse",
+        "happiness": "Lycka",
+        "noCiiData": "Ingen data om landinstabilitet",
+        "noResilienceData": "Ingen motståndskraftsdata",
+        "insufficientData": "Otillräckliga data",
+        "lowConfidence": "Lågt förtroende",
+        "outsideHeadlineRanking": "Utanför huvudrankningen",
+        "visualBand": "Visuell nivå",
+        "apiLevel": "API-nivå",
+        "renewable": "Förnybar",
+        "resolution": "Upplösning",
+        "webcam": "Webbkamera",
+        "parties": "Parter",
+        "casualties": "Offer",
+        "escalation": "Eskalering: {{score}}/5",
+        "usniInPort": "i hamn, enligt USNI",
+        "usniApprox": "ungefärlig, enligt USNI",
+        "activity": "Aktivitet",
+        "ddosTarget": "DDoS-mål: {{country}}",
+        "attackTrafficShare": "{{share}} av attacktrafiken",
+        "wildfire": "Skogsbrand",
+        "fire": "Brand",
+        "brightness": "Ljusstyrka",
+        "versus": "{{a}} jämfört med {{b}}",
+        "displacement": "Fördrivning",
+        "refugees": "Flyktingar",
+        "level": "Nivå",
+        "launchFrequency": "Uppskjutningsfrekvens",
+        "avgDelay": "snitt {{minutes}} min",
+        "noUcdpData": "Ingen UCDP-data hittad.",
+        "historyLoadFailed": "Kunde inte läsa in historik.",
+        "namedFinancialCenter": "Finanscentrum {{name}}",
+        "basesCount_one": "{{value}} bas",
+        "basesCount_other": "{{value}} baser",
+        "cases_one": "{{value}} fall",
+        "cases_other": "{{value}} fall",
+        "sourcesReporting_one": "{{value}} källa rapporterar",
+        "sourcesReporting_other": "{{value}} källor rapporterar",
+        "webcamsCount_one": "{{value}} webbkamera",
+        "webcamsCount_other": "{{value}} webbkameror",
+        "conflictEventsCount_one": "{{value}} konflikthändelse",
+        "conflictEventsCount_other": "{{value}} konflikthändelser",
+        "fatalitiesCount_one": "{{value}} dödsfall",
+        "fatalitiesCount_other": "{{value}} dödsfall",
+        "climateTypes": {
+          "warm": "Värmeanomali",
+          "cold": "Köldanomali",
+          "wet": "Våtanomali",
+          "dry": "Torkanomali",
+          "mixed": "Blandad anomali"
+        },
+        "renewableTypes": {
+          "solar": "Sol",
+          "wind": "Vind",
+          "hydro": "Vattenkraft",
+          "geothermal": "Geotermisk"
+        },
+        "recoveryStatus": {
+          "recovered": "Återhämtad",
+          "recovering": "Återhämtar sig",
+          "stabilized": "Stabiliserad"
+        }
       },
       "layerHelp": {
         "title": "Kartlagerguide",
@@ -729,7 +831,8 @@
           "canadaAlerts": "Provinsiella varningar om allmän säkerhet från Alberta Emergency Alert, B.C. Evacuation Orders and Alerts och SaskAlert",
           "notamAirspace": "Tillfälliga flygbegränsningar och begränsat, farligt och förbjudet luftrum från FAA NOTAMs, gäller nu eller börjar inom 24 timmar",
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
-          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen."
+          "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
+          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer"
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -748,6 +851,70 @@
         "exitShort": "Avsluta",
         "reset": "Återställ mätning",
         "exit": "Avsluta mätning"
+      },
+      "explainLayer": "Förklara {{layer}}-lagret",
+      "timeRange": "Tidsintervall",
+      "markerBudget": "{{shown}}/{{total}} markörer",
+      "markerBudgetHint": "Visar {{shown}} av {{total}} markörer — de viktigaste och de närmast den aktuella vyn. Kartan begränsar markörer per lager för att behålla responsiv interaktion; panorera eller zooma för att visa andra.",
+      "webcamMarker": "Markör",
+      "webcamModeToggle": "Växla markörstil för webbkameror",
+      "webcamIconMode": "ikonläge",
+      "webcamEmojiMode": "emojiläge",
+      "webcam": {
+        "openOnWindy": "Öppna på Windy ↗",
+        "poweredByWindy": "Drivs av Windy",
+        "previewUnavailable": "Förhandsvisning ej tillgänglig",
+        "loadingPreview": "Läser in förhandsvisning…",
+        "loadingList": "Läser in lista…",
+        "listFailed": "Kunde inte läsa in listan över webbkameror",
+        "countLoading_one": "{{value}} webbkamera — läses in…",
+        "countLoading_other": "{{value}} webbkameror — läses in…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftrum stängt",
+          "tfr": "Tillfällig flygbegränsning",
+          "prohibited": "Förbjudet område",
+          "restricted": "Begränsat område",
+          "danger": "Farligt område",
+          "military": "Militärt verksamhetsområde",
+          "reserved": "Luftrumsreservation",
+          "overflight": "Överflygningsbegränsning"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft över marken",
+        "anyAltitude": "Alla höjder",
+        "andHigher": "{{from}} och högre",
+        "upTo": "Upp till {{to}}",
+        "groundTo": "Från marken till {{to}}",
+        "range": "{{from}} till {{to}}",
+        "at": "Vid {{at}}",
+        "startsToday": "Börjar i dag kl. {{time}}",
+        "startsOn": "Börjar {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "i dag kl. {{time}}",
+        "setTimesUntil": "Vid angivna tider till {{until}}",
+        "until": "Till {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Stärks",
+          "weakening": "Försvagas",
+          "unchanged": "Oförändrad",
+          "pending": "Baslinje saknas ännu",
+          "excluded": "Ingen avläsning"
+        },
+        "exclusions": {
+          "requestFailed": "Källbegäran misslyckades",
+          "baselineBackfillPending": "Baslinjeifyllnad väntande",
+          "insufficientValidDays": "Otillräckligt antal giltiga dagar",
+          "insufficientBaselineYears": "Otillräckligt antal baslinjeår"
+        },
+        "vsPriorYears": "{{state}} {{change}} jämfört med tidigare år",
+        "industrialCluster": "Industrikluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-aktivitet",
+        "window": "{{start}} till {{end}} · {{days}} giltiga dagar"
       }
     },
     "climate": {
@@ -1523,9 +1690,6 @@
       "addPanel": "Lägg till panel",
       "addPanelsMore": "Lägg till paneler ({{count}} till)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartetiketter faller för närvarande tillbaka på engelska för vietnamesiska."
-    },
     "serviceStatus": {
       "checkingServices": "Kontrollerar tjänster...",
       "allOperational": "Alla tjänster fungerar",
@@ -2197,6 +2361,7 @@
       "infoTooltip": "<strong>Sektorkarta</strong> S&P 500-sektorprestanda i en överblick. Färgintensitet återspeglar storleken på den dagliga förändringen. Grön = vinster, Röd = förluster."
     },
     "fuelPrices": {
+      "unit": "US-dollar/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Detaljhandelspriser för bensin och diesel i 30+ länder, normaliserat till USD/liter för jämförelse. Priser kommer från officiella statliga öppna datakällor och uppdateras veckovis. Billigaste och dyraste länder är markerade. Veckovis förändring visas när tidigare veckas data är tillgänglig.",
       "countries": "länder",
       "observedStale": "{{date}}, {{days}} dagar gammal",
@@ -2256,7 +2421,7 @@
       "tagline": "plus WM Analyst, varningsregler och MCP för Claude",
       "cta": "Uppgradera till Pro →",
       "dismiss": "Stäng",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Förlängd Black Friday",
       "promoHeadline": "{{savings}}% rabatt på Pro första året",
       "promoTagline": "{{perMonth}} per månad istället för {{monthly}}, faktureras årligen. Avbryt när som helst. Slutar {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% rabatt på Pro Yearly första året",
@@ -3530,13 +3695,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANKNING",
-      "specialties": "SPECIALITETER"
+      "specialties": "SPECIALITETER",
+      "types": {
+        "global": "Globalt",
+        "regional": "Regionalt",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "HANDELSVAROR"
+      "commodities": "HANDELSVAROR",
+      "types": {
+        "exchange": "Börs",
+        "port": "Hamn",
+        "refinery": "Raffinaderi"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Konfliktzon",
@@ -3591,13 +3766,16 @@
       "unknown": "Okänd",
       "critical": "Kritisk",
       "high": "Hög",
+      "veryHigh": "Mycket hög",
       "medium": "Medel",
       "low": "Låg",
+      "veryLow": "Mycket låg",
       "elevated": "Förhöjd",
       "normal": "Normal",
       "spike": "Topp",
       "watch": "Bevakning",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bekräftad"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -3629,7 +3807,10 @@
       "operational": "I drift",
       "reduced": "Reducerad",
       "offline": "Ur drift",
-      "disputed": "Omtvistad"
+      "disputed": "Omtvistad",
+      "flowing": "Flödar",
+      "cancelled": "Inställd",
+      "closed": "Stängd"
     },
     "aptTactics": {
       "reconnaissance": "Rekognosering",
@@ -4010,6 +4191,26 @@
         "death": "Dödsfall",
         "encounter": "Påträffanden"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Senaste nytt",
+      "high": "Hög aktivitet",
+      "elevated": "Förhöjd aktivitet",
+      "recent": "Senaste omnämnanden"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "FÖRETAG",
+        "academic": "AKADEMISK",
+        "government": "STATLIG",
+        "nonprofit": "IDEELL",
+        "industry": "INDUSTRI",
+        "researchInstitute": "FORSKNINGSINSTITUT"
+      },
+      "founded": "GRUNDAD",
+      "parent": "MODERORGANISATION",
+      "focusAreas": "FOKUSOMRÅDEN",
+      "labsCount": "{{count}} LABB"
     }
   },
   "signals": {
@@ -4680,7 +4881,9 @@
         "lapsed": "Kontots Pro-plan är inte aktiv.",
         "unavailable": "Kunde inte nå World Monitor för att verifiera denna nyckel. Försök igen senare."
       }
-    }
+    },
+    "productAnalytics": "Produktanalys",
+    "productAnalyticsDesc": "Registrera sidvisningar och funktionsanvändning så att vi kan se vad som fungerar. När du är inloggad innehåller händelser ditt konto-ID och plan. Stäng av detta för att stoppa all produktanalys; ett inloggat konto behåller valet på varje enhet."
   },
   "contextMenu": {
     "openCountryBrief": "Öppna landsöversikt",
@@ -5452,7 +5655,8 @@
       "agoHours": "för {{count}} h sedan",
       "agoDays": "för {{count}} d sedan",
       "clear": "Klart",
-      "clouded": "Moln {{pct}}%",
+      "cloudAtPoint": "Moln vid punkt",
+      "sceneCloud": "Scenens molntäcke {{pct}}%",
       "tabImage": "Scen",
       "tabChange": "Jämför",
       "metaAcquired": "Tagen",
@@ -5596,7 +5800,7 @@
       "change": "Ändra plats",
       "showUtc": "UTC",
       "showLocal": "Lokal tid",
-      "alert": "Meddela före varje öppen passage över punkten och vid varje ny molnfri bild.",
+      "alert": "Meddela vid avbildningsfönster och bekräftade förändringar.",
       "alertCta": "Ställ in avisering · Pro",
       "height": {
         "collapsed": "Panelen hopfälld. Expandera till halv höjd",
@@ -5684,7 +5888,7 @@
       "clouded": "Moln vid punkt · {{pct}}%",
       "cloudShadow": "Skugga vid punkt",
       "spotNotChecked": "Punktmoln okänt",
-      "sceneCloud": "Scen {{pct}}% moln · punkt okänd",
+      "sceneCloud": "Scenens molntäcke {{pct}}% · punkt okänd",
       "radar": "Radar · opåverkad av moln"
     },
     "tile": {
@@ -5967,6 +6171,13 @@
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
         "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Dina data",
+        "desc": "Ladda ned en JSON-kopia av de data som det här kontot lagrar: profil, inställningar, aviseringar, nycklar (utan hemligheter), fakturahistorik och e-posthistorik.",
+        "button": "Ladda ned mina data",
+        "preparing": "Förbereder nedladdning…",
+        "failed": "Nedladdningen misslyckades. Försök igen eller kontakta support från ditt kontos e-postadress."
       }
     },
     "keywords": {

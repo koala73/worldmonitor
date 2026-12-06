@@ -18,6 +18,7 @@ import { PHYSICAL_DIVERGENCE_CONTRACT } from '../shared/physical-divergence-cont
 import { jsonResponse } from '../api/_json-response.js';
 import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 import { THREAT_CATEGORIES } from '../shared/jev-classify.js';
+import { mergeFuelCountry } from '../scripts/seed-fuel-prices.mjs';
 
 const VALID_KEY = 'wm_test_key_output_schema';
 const originalEnv = { ...process.env };
@@ -153,6 +154,28 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.match(restRecord.totalUseTmt.description, /FAOSTAT.*domestic-supply/is);
     assert.match(restRecord.consumptionTmt.description, /FAOSTAT.*domestic-supply/is);
     assert.match(restRecord.source.description, /FAOSTAT\s+Food\s+Balances.*production.*domestic-supply/is);
+  });
+
+  // #11877: fuel prices are per litre; both schemas must say so and match the seeded fields.
+  it('get_economic_data fuel-prices declares the seeded per-litre fields on MCP and REST', () => {
+    const tool = mod.__testing__.TOOL_REGISTRY.find((entry) => entry.name === 'get_economic_data');
+    const country = tool.outputSchema.properties.data.properties['fuel-prices'].properties.countries.items.properties;
+    const seeded = new Map();
+    mergeFuelCountry(seeded, {
+      code: 'GB', name: 'United Kingdom', currency: 'GBP', flag: '',
+      gasoline: { localPrice: 1.35, grade: 'E10', source: 'gov.uk/desnz', observedAt: '2026-11-30' }, diesel: null,
+    }, { GBP: 1.27 });
+    const row = seeded.get('GB');
+    for (const key of ['code', 'name', 'currency', 'gasoline', 'diesel']) assert.ok(country[key], `MCP schema missing ${key}`);
+    for (const key of Object.keys(row.gasoline)) {
+      if (key !== 'source') assert.ok(country.gasoline.properties[key], `MCP schema missing gasoline.${key}`);
+    }
+    assert.match(country.gasoline.properties.usdPrice.description, /US dollars per litre/);
+    assert.match(country.diesel.properties.localPrice.description, /per litre/);
+
+    const specPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'api', 'EconomicService.openapi.json');
+    const openApi = JSON.parse(readFileSync(specPath, 'utf8'));
+    assert.match(openApi.components.schemas.FuelPrice.properties.usdPrice.description, /USD\/litre/);
   });
 
   // --------------------------------------------------------------------

@@ -1445,7 +1445,15 @@
         "conflict": "संघर्ष क्षेत्र",
         "diseaseAlert": "रोग अलर्ट",
         "diseaseWarning": "रोग चेतावनी",
-        "diseaseWatch": "रोग निगरानी"
+        "diseaseWatch": "रोग निगरानी",
+        "resilienceVeryLow": "लचीलापन: बहुत कम",
+        "resilienceLow": "लचीलापन: कम",
+        "resilienceModerate": "लचीलापन: माध्यम",
+        "resilienceHigh": "लचीलापन: अधिक",
+        "resilienceVeryHigh": "लचीलापन: बहुत अधिक",
+        "breakthrough": "सफलता",
+        "happyCountry": "खुशहाल देश",
+        "instabilityScale": "अस्थिरता पैमाना"
       },
       "layerGuide": "लेयर गाइड",
       "layerWarningTitle": "प्रदर्शन सूचना",
@@ -1517,7 +1525,21 @@
         "canadaAlerts": "कनाडा अलर्ट",
         "notamAirspace": "NOTAM हवाई क्षेत्र प्रतिबंध",
         "no2Activity": "औद्योगिक गतिविधि",
-        "reservoirLevels": "जल स्तर"
+        "reservoirLevels": "जल स्तर",
+        "radiationWatch": "विकिरण निगरानी",
+        "aircraftEmergencies": "विमान आपातकाल",
+        "resilienceScore": "देश लचीलापन",
+        "sanctions": "प्रतिबंध",
+        "miningSites": "खनन स्थल",
+        "processingPlants": "प्रसंस्करण संयंत्र",
+        "commodityPorts": "कमोडिटी बंदरगाह",
+        "webcams": "लाइव वेबकैम",
+        "diseaseOutbreaks": "रोग प्रकोप",
+        "storageFacilities": "भंडारण सुविधाएँ",
+        "fuelShortages": "ईंधन की कमी",
+        "liveTankers": "लाइव टैंकर की स्थिति",
+        "hormuzBypass": "हर्मुज बाईपास STS",
+        "aiLabs": "AI अनुसंधान प्रयोगशालाएं"
       },
       "tooltip": {
         "earthquake": "भूकंप",
@@ -1551,7 +1573,87 @@
         "lastMonth": "पिछले महीने",
         "sourceUnhcrOdp": "स्रोत: UNHCR ऑपरेशनल डेटा पोर्टल",
         "displaced": "विस्थापित",
-        "sourceIdmc": "स्रोत: IDMC"
+        "sourceIdmc": "स्रोत: IDMC",
+        "forecastTrack": "पूर्वानुमान ट्रैक",
+        "pastTrack": "पिछला ट्रैक",
+        "forecastCone": "पूर्वानुमान अनिश्चितता शंकु",
+        "notObservedFootprint": "देखे गए तूफान के निशान नहीं",
+        "imdCyclone": "IMD चक्रवात",
+        "forecastWindRadii": "पूर्वानुमान पवन त्रिज्या {{threshold}} kt",
+        "imdSource": "भारतीय मौसम विज्ञान विभाग · देखे गए निशान नहीं",
+        "vsBaseline": "{{delta}} आधारभूत के मुकाबले",
+        "notamClosure": "NOTAM बंदी",
+        "noNo2Region": "NO2 गतिविधि क्षेत्र नहीं",
+        "plantTypes": {
+          "smelter": "प्रगलन संयंत्र",
+          "refinery": "रिफाइनरी",
+          "separation": "पृथक्करण संयंत्र",
+          "processing": "प्रसंस्करण संयंत्र"
+        },
+        "gpsJamming": "GPS जैमिंग",
+        "trafficAnomaly": "यातायात विसंगति",
+        "positiveEvent": "सकारात्मक घटना",
+        "happiness": "खुशी",
+        "noCiiData": "कोई देश अस्थिरता डेटा नहीं",
+        "noResilienceData": "कोई लचीलापन डेटा नहीं",
+        "insufficientData": "अपर्याप्त डेटा",
+        "lowConfidence": "कम विश्वास",
+        "outsideHeadlineRanking": "मुख्य रैंकिंग से बाहर",
+        "visualBand": "दृश्य स्तर",
+        "apiLevel": "API स्तर",
+        "renewable": "नवीकरणीय",
+        "resolution": "रिज़ॉल्यूशन",
+        "webcam": "वेबकैम",
+        "parties": "पक्ष",
+        "casualties": "हताहत",
+        "escalation": "बढ़ोतरी: {{score}}/5",
+        "usniInPort": "बंदरगाह में, USNI के अनुसार",
+        "usniApprox": "अनुमानित, USNI के अनुसार",
+        "activity": "गतिविधि",
+        "ddosTarget": "DDoS लक्ष्य: {{country}}",
+        "attackTrafficShare": "हमले के ट्रैफिक का {{share}}",
+        "wildfire": "वन अग्नि",
+        "fire": "आग",
+        "brightness": "चमक",
+        "versus": "{{a}} बनाम {{b}}",
+        "displacement": "विस्थापन",
+        "refugees": "शरणार्थी",
+        "level": "स्तर",
+        "launchFrequency": "प्रक्षेपण आवृत्ति",
+        "avgDelay": "औसत {{minutes}} मिनट",
+        "noUcdpData": "कोई UCDP डेटा नहीं मिला।",
+        "historyLoadFailed": "इतिहास लोड नहीं हो सका।",
+        "namedFinancialCenter": "{{name}} वित्तीय केंद्र",
+        "basesCount_one": "{{value}} ठिकाना",
+        "basesCount_other": "{{value}} ठिकाने",
+        "cases_one": "{{value}} मामला",
+        "cases_other": "{{value}} मामले",
+        "sourcesReporting_one": "{{value}} स्रोत रिपोर्ट कर रहा है",
+        "sourcesReporting_other": "{{value}} स्रोत रिपोर्ट कर रहे हैं",
+        "webcamsCount_one": "{{value}} वेबकैम",
+        "webcamsCount_other": "{{value}} वेबकैम",
+        "conflictEventsCount_one": "{{value}} संघर्ष घटना",
+        "conflictEventsCount_other": "{{value}} संघर्ष घटनाएं",
+        "fatalitiesCount_one": "{{value}} मौत",
+        "fatalitiesCount_other": "{{value}} मौतें",
+        "climateTypes": {
+          "warm": "गर्म विसंगति",
+          "cold": "ठंडी विसंगति",
+          "wet": "आर्द्र विसंगति",
+          "dry": "सूखी विसंगति",
+          "mixed": "मिश्रित विसंगति"
+        },
+        "renewableTypes": {
+          "solar": "सौर",
+          "wind": "पवन",
+          "hydro": "जलविद्युत",
+          "geothermal": "भूतापीय"
+        },
+        "recoveryStatus": {
+          "recovered": "उबर चुकी",
+          "recovering": "उबर रही है",
+          "stabilized": "स्थिर"
+        }
       },
       "layerHelp": {
         "title": "मानचित्र लेयर गाइड",
@@ -1635,7 +1737,8 @@
           "canadaAlerts": "Alberta Emergency Alert, B.C. Evacuation Orders and Alerts और SaskAlert से प्रांतीय सार्वजनिक-सुरक्षा अलर्ट",
           "notamAirspace": "FAA NOTAM से अस्थायी उड़ान प्रतिबंध और प्रतिबंधित, खतरनाक व निषिद्ध हवाई क्षेत्र, जो अभी प्रभावी हैं या 24 घंटों के भीतर शुरू होंगे",
           "no2Activity": "167 देशों और 32 औद्योगिक क्लस्टरों के लिए Sentinel-5P NO2 गतिविधि की दिशा: पिछले वर्षों की समान तिथियों की तुलना में नवीनतम 56-दिन की विंडो, 10% डेड बैंड के बाद। इसमें संशोधित Copernicus Sentinel डेटा शामिल है।",
-          "reservoirLevels": "नासा के ICESat-2 उपग्रह लिडार से रणनीतिक जलाशयों और झीलों की जल-सतह का स्तर, महीने के सामान्य स्तर की तुलना में। नासा हर पास को मापने के लगभग दो महीने बाद प्रकाशित करता है।"
+          "reservoirLevels": "नासा के ICESat-2 उपग्रह लिडार से रणनीतिक जलाशयों और झीलों की जल-सतह का स्तर, महीने के सामान्य स्तर की तुलना में। नासा हर पास को मापने के लगभग दो महीने बाद प्रकाशित करता है।",
+          "techAILabs": "कॉर्पोरेट, विश्वविद्यालय, सरकारी और गैर-लाभकारी AI अनुसंधान प्रयोगशालाएं"
         },
         "notes": {
           "timeAffects": "प्रभाव: भूकंप, मौसम, प्रदर्शन, व्यवधान"
@@ -1654,6 +1757,70 @@
         "exitShort": "बाहर निकलें",
         "reset": "माप रीसेट करें",
         "exit": "माप से बाहर निकलें"
+      },
+      "explainLayer": "{{layer}} लेयर समझाएं",
+      "timeRange": "समय सीमा",
+      "markerBudget": "{{shown}}/{{total}} मार्कर",
+      "markerBudgetHint": "{{total}} में से {{shown}} मार्कर दिखाए जा रहे हैं — सबसे महत्वपूर्ण और वर्तमान दृश्य के निकटतम। इंटरैक्शन को तेज़ रखने के लिए नक्शा प्रति लेयर मार्कर सीमित करता है; अन्य मार्कर देखने के लिए पैन या ज़ूम करें।",
+      "webcamMarker": "मार्कर",
+      "webcamModeToggle": "वेबकैम मार्कर शैली बदलें",
+      "webcamIconMode": "आइकन मोड",
+      "webcamEmojiMode": "इमोजी मोड",
+      "webcam": {
+        "openOnWindy": "Windy पर खोलें ↗",
+        "poweredByWindy": "Windy द्वारा संचालित",
+        "previewUnavailable": "पूर्वावलोकन उपलब्ध नहीं",
+        "loadingPreview": "पूर्वावलोकन लोड हो रहा है…",
+        "loadingList": "सूची लोड हो रही है…",
+        "listFailed": "वेबकैम सूची लोड करने में विफल",
+        "countLoading_one": "{{value}} वेबकैम — लोड हो रहा है…",
+        "countLoading_other": "{{value}} वेबकैम — लोड हो रहे हैं…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "हवाई क्षेत्र बंद",
+          "tfr": "अस्थायी उड़ान प्रतिबंध",
+          "prohibited": "निषिद्ध क्षेत्र",
+          "restricted": "प्रतिबंधित क्षेत्र",
+          "danger": "खतरे का क्षेत्र",
+          "military": "सैन्य संचालन क्षेत्र",
+          "reserved": "हवाई क्षेत्र आरक्षण",
+          "overflight": "ऊपर से उड़ान पर प्रतिबंध"
+        },
+        "feet": "{{value}} फीट",
+        "feetAboveGround": "{{value}} फीट जमीन से ऊपर",
+        "anyAltitude": "किसी भी ऊंचाई पर",
+        "andHigher": "{{from}} और अधिक",
+        "upTo": "{{to}} तक",
+        "groundTo": "जमीन से {{to}} तक",
+        "range": "{{from}} से {{to}} तक",
+        "at": "{{at}} पर",
+        "startsToday": "आज {{time}} बजे शुरू",
+        "startsOn": "{{date}}, {{time}} को शुरू होता है",
+        "permanent": "स्थायी",
+        "todayAt": "आज {{time}} बजे",
+        "setTimesUntil": "निर्धारित समय पर {{until}} तक",
+        "until": "{{until}} तक"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "मजबूत हो रहा है",
+          "weakening": "कमजोर हो रहा है",
+          "unchanged": "अपरिवर्तित",
+          "pending": "आधार रेखा लंबित",
+          "excluded": "कोई रीडिंग नहीं"
+        },
+        "exclusions": {
+          "requestFailed": "स्रोत अनुरोध विफल",
+          "baselineBackfillPending": "आधार रेखा भरना लंबित",
+          "insufficientValidDays": "अपर्याप्त वैध दिन",
+          "insufficientBaselineYears": "अपर्याप्त आधारभूत वर्ष"
+        },
+        "vsPriorYears": "{{state}} {{change}} पिछले वर्षों की तुलना में",
+        "industrialCluster": "औद्योगिक समूह",
+        "country": "देश",
+        "kindLine": "{{kind}} · NO2 गतिविधि",
+        "window": "{{start}} से {{end}} · {{days}} वैध दिन"
       }
     },
     "cii": {
@@ -2399,6 +2566,7 @@
       "infoTooltip": "<strong>रियल बिग मैक इंडेक्स</strong> द इकोनॉमिस्ट का बिग मैक इंडेक्स देशों में खरीद शक्ति समानता मापता है। मैकडॉनल्ड्स बर्गर की कीमतों की तुलना कर। नए डेटा के प्रकाशित होने पर अपडेट होता है (त्रैमासिक/वार्षिक)।"
     },
     "fuelPrices": {
+      "unit": "US$/लीटर",
       "infoTooltip": "<strong>Fuel Prices</strong> 30+ देशों में गैसोलीन और डीजल के लिए खुदरा पंप कीमतें, तुलना के लिए USD/लीटर में सामान्यीकृत। कीमतें सरकारी खुली डेटा कार्यक्रमों से प्राप्त होती हैं और साप्ताहिक रूप से अपडेट होती हैं। सबसे सस्ते और सबसे महंगे देश हाइलाइट किए जाते हैं। सप्ताह-दर-सप्ताह परिवर्तन दिखाया जाता है जब पिछले सप्ताह का डेटा उपलब्ध हो।",
       "countries": "देश",
       "observedStale": "{{date}}, {{days}} दिन पुराना",
@@ -2427,9 +2595,6 @@
       "expandPanel": "पैनल विस्तृत करें",
       "addPanel": "पैनल जोड़ें",
       "addPanelsMore": "पैनल जोड़ें ({{count}} और)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "मैप लेबल फिलहाल वियतनामी के लिए अंग्रेज़ी में दिख रहे हैं।"
     },
     "internetDisruptions": {
       "noOutages": "कोई सक्रिय आउटेज नहीं पाए गए",
@@ -2745,7 +2910,7 @@
       "tagline": "साथ ही WM Analyst, alert नियम और Claude के लिए MCP",
       "cta": "प्रो में अपग्रेड करें →",
       "dismiss": "बंद करें",
-      "promoBadge": "ब्लैक फ्राइडे",
+      "promoBadge": "ब्लैक फ्राइडे बढ़ाया गया",
       "promoHeadline": "अपने पहले वर्ष के लिए Pro पर {{savings}}% छूट",
       "promoTagline": "{{monthly}} के बजाय {{perMonth}} प्रति माह, वार्षिक बिलिंग। कभी भी रद्द करें। {{date}} को समाप्त होता है।",
       "promoHeadlineYearlyOnly": "अपने पहले वर्ष के लिए Pro Yearly पर {{percent}}% छूट",
@@ -4027,13 +4192,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI रैंक",
-      "specialties": "विशेषताएं"
+      "specialties": "विशेषताएं",
+      "types": {
+        "global": "वैश्विक",
+        "regional": "क्षेत्रीय",
+        "offshore": "अपतटीय"
+      }
     },
     "centralBank": {
       "currency": "मुद्रा"
     },
     "commodityHub": {
-      "commodities": "वस्तुएँ"
+      "commodities": "वस्तुएँ",
+      "types": {
+        "exchange": "एक्सचेंज",
+        "port": "बंदरगाह",
+        "refinery": "रिफाइनरी"
+      }
     },
     "iranEvent": {
       "relatedEvents": "संबंधित घटनाएं"
@@ -4080,13 +4255,16 @@
       "unknown": "अज्ञात",
       "critical": "अति गंभीर",
       "high": "उच्च",
+      "veryHigh": "अति उच्च",
       "medium": "मध्यम",
       "low": "निम्न",
+      "veryLow": "अति निम्न",
       "elevated": "बढ़ा हुआ",
       "normal": "सामान्य",
       "spike": "उछाल",
       "watch": "निगरानी",
-      "stable": "स्थिर"
+      "stable": "स्थिर",
+      "confirmed": "पुष्टि किया गया"
     },
     "statusValues": {
       "active": "सक्रिय",
@@ -4118,7 +4296,10 @@
       "operational": "चालू",
       "reduced": "घटा हुआ",
       "offline": "बंद",
-      "disputed": "विवादित"
+      "disputed": "विवादित",
+      "flowing": "प्रवाहित",
+      "cancelled": "रद्द किया गया",
+      "closed": "बंद"
     },
     "aptTactics": {
       "reconnaissance": "टोही",
@@ -4499,6 +4680,26 @@
         "death": "मौतें",
         "encounter": "सीमा पर दर्ज मामले"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "ताज़ा ख़बर",
+      "high": "उच्च गतिविधि",
+      "elevated": "बढ़ी हुई गतिविधि",
+      "recent": "हाल के उल्लेख"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "कॉर्पोरेट",
+        "academic": "शैक्षणिक",
+        "government": "सरकारी",
+        "nonprofit": "गैर-लाभकारी",
+        "industry": "औद्योगिक",
+        "researchInstitute": "अनुसंधान संस्थान"
+      },
+      "founded": "स्थापित",
+      "parent": "मूल संगठन",
+      "focusAreas": "फोकस क्षेत्र",
+      "labsCount": "{{count}} प्रयोगशालाएं"
     }
   },
   "signals": {
@@ -4754,7 +4955,9 @@
         "lapsed": "खाते की Pro योजना सक्रिय नहीं है।",
         "unavailable": "इस कुंजी की जांच करने के लिए World Monitor तक नहीं पहुंचा जा सका। बाद में पुनः प्रयास करें।"
       }
-    }
+    },
+    "productAnalytics": "उत्पाद विश्लेषण",
+    "productAnalyticsDesc": "पृष्ठ दृश्य और सुविधा उपयोग रिकॉर्ड करें ताकि हम देख सकें कि क्या काम करता है। साइन इन करने पर, ईवेंट आपके खाता ID और योजना को ले जाते हैं। इसे बंद करें सभी उत्पाद विश्लेषण रोकने के लिए; एक साइन-इन खाता हर डिवाइस पर पसंद को बनाए रखता है।"
   },
   "premium": {
     "pro": "PRO",
@@ -5452,7 +5655,8 @@
       "agoHours": "{{count}} घं. पहले",
       "agoDays": "{{count}} दि. पहले",
       "clear": "साफ़",
-      "clouded": "बादल {{pct}}%",
+      "cloudAtPoint": "बिंदु पर बादल",
+      "sceneCloud": "दृश्य में {{pct}}% बादल",
       "tabImage": "दृश्य",
       "tabChange": "तुलना",
       "metaAcquired": "लिया गया",
@@ -5596,7 +5800,7 @@
       "change": "स्थान बदलें",
       "showUtc": "UTC",
       "showLocal": "स्थानीय समय",
-      "alert": "ऊपर से गुज़रने वाले हर खुले डेटा पास से पहले, और हर नई बादल-रहित छवि पर सतर्क करें।",
+      "alert": "इमेजिंग विंडो और पुष्टि किए गए बदलावों पर सतर्क करें।",
       "alertCta": "सतर्कता सेट करें · Pro",
       "height": {
         "collapsed": "शीट संक्षिप्त। आधी ऊंचाई तक विस्तारित करें",
@@ -5684,7 +5888,7 @@
       "clouded": "बिंदु पर बादल · {{pct}}%",
       "cloudShadow": "बिंदु पर छाया",
       "spotNotChecked": "बिंदु बादल अज्ञात",
-      "sceneCloud": "दृश्य {{pct}}% बादल · बिंदु अज्ञात",
+      "sceneCloud": "दृश्य में {{pct}}% बादल · बिंदु अज्ञात",
       "radar": "रडार · बादल से प्रभावित नहीं"
     },
     "tile": {
@@ -5967,6 +6171,13 @@
         "accountChangedTitle": "खाता बदल गया",
         "accountChangedBody": "आपको कीमत बताए जाने के बाद आपने खाता बदल दिया। जिस खाते को आप Pro वार्षिक में बदलना चाहते हैं, उससे फिर से शुरू करें।",
         "unavailable": "हम अभी इस बदलाव की कीमत तय नहीं कर सके। कुछ मिनट बाद फिर से प्रयास करें, या support@worldmonitor.app पर ईमेल करें।"
+      },
+      "dataExport": {
+        "heading": "आपका डेटा",
+        "desc": "इस खाते द्वारा संग्रहीत डेटा की JSON प्रति डाउनलोड करें: प्रोफ़ाइल, प्राथमिकताएं, सतर्कताएं, कुंजियां (गुप्त मानों के बिना), बिलिंग रिकॉर्ड और ईमेल इतिहास।",
+        "button": "मेरा डेटा डाउनलोड करें",
+        "preparing": "डाउनलोड तैयार हो रहा है…",
+        "failed": "डाउनलोड विफल। फिर से प्रयास करें, या अपने खाता ईमेल से सहायता में लिखें।"
       }
     },
     "keywords": {

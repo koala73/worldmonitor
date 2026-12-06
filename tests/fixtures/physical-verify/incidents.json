@@ -1,0 +1,507 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "fire-corroborated-firms-orbital",
+      "description": "Industrial refinery fire claim backed by NASA FIRMS thermal detection and Sentinel-2 optical pass.",
+      "claim": "Major storage tank fire breaks out at Tuapse oil terminal",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 44.09,
+        "lon": 39.07,
+        "radiusKm": 15,
+        "windowStartMs": 1789000000000,
+        "windowEndMs": 1789086400000,
+        "source": "explicit",
+        "locationConfidence": 0.94
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaProvenance": {
+        "originCount": 1,
+        "repostCount": 4,
+        "recycledAcrossWindows": false
+      },
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "FIRMS VIIRS cluster with 6 high-confidence hotspots within 2.4 km",
+          "observedAtMs": 1789032000000,
+          "distanceKm": 2.4,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:tuapse:01", "thermal:cluster:tuapse:01"],
+          "reasonCode": "thermal_anomaly_matched"
+        },
+        {
+          "modality": "orbital",
+          "state": "corroborated",
+          "summary": "Sentinel-2 L2A clear overpass shows smoke plume",
+          "observedAtMs": 1789038000000,
+          "distanceKm": 1.1,
+          "cloudCoverPct": 8,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:tuapse:20260910"],
+          "reasonCode": "orbital_plume_matched"
+        }
+      ],
+      "expectedState": "sensor-corroborated",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "maritime-corroborated-ukmto-sar",
+      "description": "Maritime vessel attack corroborated by UKMTO incident while orbital optical pass is quiet.",
+      "claim": "Commercial tanker struck 45 nautical miles southwest of Al Hudaydah",
+      "claimCategory": "maritime_incident",
+      "resolvedSpacetime": {
+        "lat": 14.32,
+        "lon": 42.31,
+        "radiusKm": 50,
+        "windowStartMs": 1789100000000,
+        "windowEndMs": 1789186400000,
+        "source": "cluster",
+        "locationConfidence": 0.88
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "maritime",
+          "state": "corroborated",
+          "summary": "UKMTO advisory confirms projectile impact 44 nm SW of Al Hudaydah",
+          "observedAtMs": 1789124000000,
+          "distanceKm": 6.2,
+          "sourceKey": "maritime:ukmto:v1",
+          "evidenceIds": ["ukmto:2026:114"],
+          "reasonCode": "ukmto_incident_matched"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Sentinel-1 SAR pass observed no persistent surface slick in corridor",
+          "observedAtMs": 1789150000000,
+          "distanceKm": 0.5,
+          "cloudCoverPct": 0,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s1:redsea:20260911"],
+          "reasonCode": "orbital_clear_no_anomaly"
+        }
+      ],
+      "expectedState": "sensor-corroborated",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "airspace-corroborated-notam",
+      "description": "Airspace closure claim corroborated by active NOTAM closure.",
+      "claim": "Beirut Rafic Hariri Airport suspends departures under emergency NOTAM",
+      "claimCategory": "airspace_closure",
+      "resolvedSpacetime": {
+        "lat": 33.82,
+        "lon": 35.49,
+        "radiusKm": 25,
+        "windowStartMs": 1789200000000,
+        "windowEndMs": 1789243200000,
+        "source": "geocoder",
+        "locationConfidence": 0.91
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "aviation",
+          "state": "corroborated",
+          "summary": "OLBA NOTAM status closed in aviation:notam:closures:v2",
+          "observedAtMs": 1789212000000,
+          "distanceKm": 0.4,
+          "sourceKey": "aviation:notam:closures:v2",
+          "evidenceIds": ["notam:olba:20260912"],
+          "reasonCode": "notam_closure_active"
+        }
+      ],
+      "expectedState": "sensor-corroborated",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "outage-corroborated-infra",
+      "description": "Regional internet blackout corroborated by Cloudflare Radar / outage monitor.",
+      "claim": "Major fiber cut causes nationwide internet outage across Sudan",
+      "claimCategory": "infra_outage",
+      "resolvedSpacetime": {
+        "lat": 15.5,
+        "lon": 32.56,
+        "radiusKm": 100,
+        "windowStartMs": 1789300000000,
+        "windowEndMs": 1789386400000,
+        "source": "cluster",
+        "locationConfidence": 0.85
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "outage",
+          "state": "corroborated",
+          "summary": "Confirmed major national traffic drop recorded",
+          "observedAtMs": 1789310000000,
+          "distanceKm": 0,
+          "sourceKey": "infra:outages:v1",
+          "evidenceIds": ["outage:sd:20260913"],
+          "reasonCode": "outage_confirmed"
+        }
+      ],
+      "expectedState": "sensor-corroborated",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "clear-sky-observed-quiet",
+      "description": "Clear-sky optical pass and fresh thermal feed both confirm no anomaly at claimed facility.",
+      "claim": "Refinery blaze erupts at Yanbu petrochemical complex",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 24.02,
+        "lon": 38.19,
+        "radiusKm": 15,
+        "windowStartMs": 1789400000000,
+        "windowEndMs": 1789486400000,
+        "source": "explicit",
+        "locationConfidence": 0.96
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS feed fresh; zero detections within 15 km",
+          "observedAtMs": 1789440000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:yanbu:20260914"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Sentinel-2 L2A pass 4% cloud cover shows intact tanks and no plume",
+          "observedAtMs": 1789445000000,
+          "distanceKm": 0.2,
+          "cloudCoverPct": 4,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:yanbu:20260914"],
+          "reasonCode": "clear_pass_no_anomaly"
+        }
+      ],
+      "expectedState": "observed-quiet",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "cloud-obscured-sensors-blind",
+      "description": "High cloud cover blocks optical verification even though FIRMS sees no fire; must not collapse to observed-quiet.",
+      "claim": "Chemical warehouse fire reported near Port Klang",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 3.0,
+        "lon": 101.39,
+        "radiusKm": 15,
+        "windowStartMs": 1789500000000,
+        "windowEndMs": 1789586400000,
+        "source": "geocoder",
+        "locationConfidence": 0.89
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS fresh; no active hotspot detected",
+          "observedAtMs": 1789530000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:klang:20260915"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        },
+        {
+          "modality": "orbital",
+          "state": "blind",
+          "summary": "Sentinel-2 overpass 92% cloud cover; surface obscured",
+          "observedAtMs": 1789535000000,
+          "cloudCoverPct": 92,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:klang:20260915"],
+          "reasonCode": "cloud_obscured"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "partial-outage-never-quiet",
+      "description": "One primary modality quiet while sibling primary modality is unavailable; must degrade to sensors-blind, never observed-quiet.",
+      "claim": "Power substation fire reported north of Kharkiv",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 50.05,
+        "lon": 36.25,
+        "radiusKm": 20,
+        "windowStartMs": 1789600000000,
+        "windowEndMs": 1789686400000,
+        "source": "explicit",
+        "locationConfidence": 0.9
+      },
+      "hasTextOrMediaEvidence": false,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS fresh; no detections in radius",
+          "observedAtMs": 1789630000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:kharkiv:20260916"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        },
+        {
+          "modality": "orbital",
+          "state": "unavailable",
+          "summary": "STAC catalog request timed out after 12s",
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": [],
+          "reasonCode": "upstream_timeout"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": true,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "total-feed-outage-unavailable",
+      "description": "All primary modalities unavailable yields unavailable and marks degraded.",
+      "claim": "Airport closed due to airspace security alert in Aden",
+      "claimCategory": "airspace_closure",
+      "resolvedSpacetime": {
+        "lat": 12.83,
+        "lon": 45.03,
+        "radiusKm": 25,
+        "windowStartMs": 1789700000000,
+        "windowEndMs": 1789786400000,
+        "source": "geocoder",
+        "locationConfidence": 0.92
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "aviation",
+          "state": "unavailable",
+          "summary": "NOTAM cache key stale past freshness budget",
+          "sourceKey": "aviation:notam:closures:v2",
+          "evidenceIds": [],
+          "reasonCode": "seed_stale"
+        }
+      ],
+      "expectedState": "unavailable",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": true,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "non-primary-modality-only-blind",
+      "description": "Querying only a non-primary modality for airspace_closure triggers rule:missing_primary_modality and avoids observed-quiet.",
+      "claim": "Flights halted at Erbil International Airport",
+      "claimCategory": "airspace_closure",
+      "resolvedSpacetime": {
+        "lat": 36.24,
+        "lon": 43.96,
+        "radiusKm": 20,
+        "windowStartMs": 1789800000000,
+        "windowEndMs": 1789886400000,
+        "source": "geocoder",
+        "locationConfidence": 0.9
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS clear around airport perimeter",
+          "observedAtMs": 1789830000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:erbil:20260918"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "partial-primary-coverage-blind",
+      "description": "Kinetic strike claim with only FIRMS quiet and no orbital or seismic observation must stay sensors-blind rather than observed-quiet.",
+      "claim": "Missile strike reported at Banias refinery",
+      "claimCategory": "kinetic_strike",
+      "resolvedSpacetime": {
+        "lat": 35.18,
+        "lon": 35.94,
+        "radiusKm": 15,
+        "windowStartMs": 1789850000000,
+        "windowEndMs": 1789936400000,
+        "source": "explicit",
+        "locationConfidence": 0.91
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS fresh; zero hotspots in radius (no orbital pass queried)",
+          "observedAtMs": 1789880000000,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:banias:20260919"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "out-of-window-quiet-blind",
+      "description": "A quiet thermal observation recorded before the claim windowStartMs cannot contribute to observed-quiet and degrades to sensors-blind.",
+      "claim": "Pipeline pumping station blaze reported at dawn",
+      "claimCategory": "fire_industrial",
+      "resolvedSpacetime": {
+        "lat": 29.1,
+        "lon": 48.05,
+        "radiusKm": 15,
+        "windowStartMs": 1789880000000,
+        "windowEndMs": 1789966400000,
+        "source": "explicit",
+        "locationConfidence": 0.92
+      },
+      "hasTextOrMediaEvidence": false,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "quiet",
+          "summary": "FIRMS pass prior to claim window",
+          "observedAtMs": 1789879999999,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:coverage:stale:20260919"],
+          "reasonCode": "clear_no_thermal_anomaly"
+        },
+        {
+          "modality": "orbital",
+          "state": "quiet",
+          "summary": "Sentinel-2 L2A clear overpass inside claim window",
+          "observedAtMs": 1789900000000,
+          "cloudCoverPct": 3,
+          "sourceKey": "orbital:point-passes:v1",
+          "evidenceIds": ["stac:s2:station:20260919"],
+          "reasonCode": "clear_pass_no_anomaly"
+        }
+      ],
+      "expectedState": "sensors-blind",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": []
+    },
+    {
+      "id": "low-confidence-location-abstains",
+      "description": "Low spatial confidence below unseen-uploader floor overrides corroborated sensor hit and abstains.",
+      "claim": "Explosion strikes depot outside unnamed northern border town",
+      "claimCategory": "kinetic_strike",
+      "resolvedSpacetime": {
+        "lat": 36.6,
+        "lon": 37.1,
+        "radiusKm": 25,
+        "windowStartMs": 1789900000000,
+        "windowEndMs": 1789986400000,
+        "source": "geocoder",
+        "locationConfidence": 0.42
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "Thermal hotspot near approximate geocoded cell",
+          "observedAtMs": 1789940000000,
+          "distanceKm": 19.3,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:border:09"],
+          "reasonCode": "thermal_anomaly_matched"
+        }
+      ],
+      "expectedState": "media-only-unconfirmed",
+      "expectedLocationAbstained": true,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": ["rule:location_confidence_gate"]
+    },
+    {
+      "id": "recycled-media-overrides-corroborated",
+      "description": "Recycled footage across windows overrides even a local thermal match to contested-or-recycled.",
+      "claim": "New missile strike hits fuel depot overnight",
+      "claimCategory": "kinetic_strike",
+      "resolvedSpacetime": {
+        "lat": 45.03,
+        "lon": 38.97,
+        "radiusKm": 15,
+        "windowStartMs": 1790000000000,
+        "windowEndMs": 1790086400000,
+        "source": "explicit",
+        "locationConfidence": 0.93
+      },
+      "hasTextOrMediaEvidence": true,
+      "mediaProvenance": {
+        "originCount": 1,
+        "repostCount": 28,
+        "recycledAcrossWindows": true,
+        "priorSeenAt": "2024-03-11T08:00:00Z",
+        "priorTitle": "Prior depot fire"
+      },
+      "observations": [
+        {
+          "modality": "thermal",
+          "state": "corroborated",
+          "summary": "Industrial flare detected within 8 km",
+          "observedAtMs": 1790020000000,
+          "distanceKm": 8.0,
+          "sourceKey": "wildfire:fires:v1",
+          "evidenceIds": ["firms:viirs:depot:20260920"],
+          "reasonCode": "thermal_anomaly_matched"
+        }
+      ],
+      "expectedState": "contested-or-recycled",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": ["rule:recycled_media_override"]
+    },
+    {
+      "id": "no-sensors-media-only",
+      "description": "When zero physical sensors were queried but text/media exists, fallback override marks media-only-unconfirmed.",
+      "claim": "Local protests block coastal highway near Tripoli",
+      "claimCategory": "general",
+      "resolvedSpacetime": {
+        "lat": 34.43,
+        "lon": 35.84,
+        "radiusKm": 15,
+        "windowStartMs": 1790100000000,
+        "windowEndMs": 1790186400000,
+        "source": "cluster",
+        "locationConfidence": 0.87
+      },
+      "hasTextOrMediaEvidence": true,
+      "observations": [],
+      "expectedState": "media-only-unconfirmed",
+      "expectedLocationAbstained": false,
+      "expectedDegraded": false,
+      "expectedOverrideRuleIds": ["rule:media_only_fallback"]
+    }
+  ]
+}

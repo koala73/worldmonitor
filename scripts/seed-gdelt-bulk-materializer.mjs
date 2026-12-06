@@ -24,6 +24,7 @@ import {
 import {
   loadEnvFile,
   markPreservableFetchFailure,
+  readExistingSeedMetaStrict,
   readSeedSnapshot,
   runSeed,
   writeExtraKey,
@@ -825,10 +826,46 @@ export function declareRecords(data) {
   );
 }
 
+const GDELT_BULK_DEGRADED_CODES = new Set([
+  'GDELT_BULK_OUTPUTS_INCOMPLETE',
+  'GDELT_BULK_CURSOR_WRITE_FAILED',
+]);
+
+async function readPreviousGdeltMetaSafely(reader) {
+  try {
+    return { previousMeta: await reader(), historyReadFailed: false };
+  } catch {
+    return { previousMeta: null, historyReadFailed: true };
+  }
+}
+
+function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, { historyReadFailed = false, ...extra } = {}) {
+  let consecutiveSourceFailures;
+  if (historyReadFailed) {
+    consecutiveSourceFailures = null;
+  } else if (GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)) {
+    consecutiveSourceFailures = Number.isInteger(previousMeta?.consecutiveSourceFailures)
+      && previousMeta.consecutiveSourceFailures >= 1
+      ? Math.min(previousMeta.consecutiveSourceFailures + 1, 100)
+      : null;
+  } else {
+    consecutiveSourceFailures = 1;
+  }
+  return {
+    sourceState: 'degraded',
+    errorCode,
+    lastSourceFailureCode: errorCode,
+    consecutiveSourceFailures,
+    errorReason,
+    ...extra,
+  };
+}
+
 export async function afterPublish(data, _meta, deps = {}) {
   const {
     _writeExtraKey = writeExtraKey,
     _writeExtraKeyWithMeta = writeExtraKeyWithMeta,
+    _readExistingSeedMeta = () => readExistingSeedMetaStrict('intelligence', 'gdelt-intel'),
     _writeActivationMarker = () => writeActivation(COUNTRY_ARTICLES_ACTIVATION_KEY),
     _writeDyadActivationMarker = () => writeActivation('seed-activated:gdelt:bulk:dyad-tension'),
     _writeCountryEventsActivationMarker = () => writeActivation(COUNTRY_EVENTS_ACTIVATION_KEY),
@@ -943,17 +980,19 @@ export async function afterPublish(data, _meta, deps = {}) {
     // already-successful publish into FATAL exit 1 — precisely the #5478
     // incident the predecessor fixed with a degrade-not-crash afterPublish.
     // The cursor is deliberately NOT advanced, so the next tick replays the
-    // same static cohort idempotently, and the error status + reason land on
-    // seed-meta so health alarms instead of the process crash-looping.
+    // same static cohort idempotently, and consecutiveSourceFailures lets
+    // health absorb a single transient failure before alarming SEED_ERROR.
     const summary = failures.map((error) => error?.message || error).join('; ');
     console.warn(`  WARNING: GDELT bulk output publication incomplete (cursor held): ${summary}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_outputs_incomplete',
-        failedOutputs: failures.length,
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_OUTPUTS_INCOMPLETE',
+        'gdelt_bulk_outputs_incomplete',
+        previousMeta,
+        { historyReadFailed, failedOutputs: failures.length },
+      ),
     };
   }
   // State is the cursor/rolling accumulator. Write it last so a partial output
@@ -964,15 +1003,26 @@ export async function afterPublish(data, _meta, deps = {}) {
     // Same reasoning: a cursor write failure must not crash a run whose
     // products all landed. Holding the cursor replays the cohort next tick.
     console.warn(`  WARNING: GDELT bulk cursor write failed (cohort will replay): ${error?.message || error}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_cursor_write_failed',
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_CURSOR_WRITE_FAILED',
+        'gdelt_bulk_cursor_write_failed',
+        previousMeta,
+        { historyReadFailed },
+      ),
     };
   }
-  return { completionState: 'OK' };
+  return {
+    completionState: 'OK',
+    freshnessMetaPatch: {
+      sourceState: 'ok',
+      errorCode: null,
+      lastSourceFailureCode: null,
+      consecutiveSourceFailures: 0,
+    },
+  };
 }
 
 export const RUN_SEED_OPTS = {

@@ -12,6 +12,7 @@ import {
   collectUmamiSnapshot,
   createLiveTransport,
   deriveWindow,
+  normalizeEventLandingFamily,
   normalizeLandingPath,
   referrerFamily,
   renderUmamiMarkdown,
@@ -694,6 +695,9 @@ describe('Umami live transport', () => {
       if (String(url).includes('type=channel')) return json(CHANNELS);
       if (String(url).includes('metrics/expanded?type=entry')) return json(CHATGPT_ENTRY_PAGES);
       if (String(url).includes('metrics/expanded?type=path')) return json(SITEWIDE_PATH_PAGES);
+      if (String(url).includes('event-data/values')) {
+        return json([{ value: 'tools', total: 1 }]);
+      }
       if (String(url).includes('type=event')) {
         return json([
           { x: 'sign-up', y: 3 },
@@ -710,9 +714,10 @@ describe('Umami live transport', () => {
       now: () => Date.parse(OBSERVED_AT),
       fetchImpl,
     });
-    // 7 site-wide endpoints + 3 ChatGPT endpoints + 1 Gemini endpoint (all present in REFERRERS);
-    // perplexity.ai and claude.ai are absent from REFERRERS so their filtered entry calls are pruned.
-    assert.equal(calls.length, 1 + 28 * 11);
+    // 7 site-wide endpoints + 3 ChatGPT endpoints + 1 Gemini endpoint (all present in REFERRERS)
+    // + 3 landingPageFamily event-data/values slices for events present in type=event;
+    // perplexity.ai, claude.ai, and absent outcome events are pruned.
+    assert.equal(calls.length, 1 + 28 * 14);
     assert.equal(calls.filter((call) => call.url.endsWith('/api/auth/login')).length, 1);
     for (const call of calls) assert.match(call.init.headers['User-Agent'], /Mozilla/);
     for (const call of calls.slice(1)) {
@@ -786,5 +791,106 @@ describe('Umami live transport', () => {
     assert.throws(() => assertNoSecrets('{\n  "password": "abc"\n}'), /password/);
     assert.throws(() => assertNoSecrets('authorization: Bearer abc'), /Bearer/);
     assert.equal(assertNoSecrets('{"visitors":3}', { secrets: ['hunter2-password'] }), '{"visitors":3}');
+  });
+});
+
+describe('Umami landingPageFamily conversion outcomes', () => {
+  it('normalizes landingPageFamily event values onto reviewed PAGE_FAMILIES with an other fallback', () => {
+    assert.equal(normalizeEventLandingFamily('tools'), 'tools');
+    assert.equal(normalizeEventLandingFamily('use-cases'), 'use_cases');
+    assert.equal(normalizeEventLandingFamily('countries'), 'country_pages');
+    assert.equal(normalizeEventLandingFamily('arbitrary-injection'), 'other');
+    assert.equal(normalizeEventLandingFamily(''), 'other');
+  });
+
+  it('collects per-family outcome counts, computes rates, and renders the conversion table', async () => {
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 5 },
+          { x: 'checkout-success', y: 2 },
+          { x: 'api-action', y: 1 },
+          { x: 'dashboard-first-interaction', y: 12 },
+          { x: 'checkout-start', y: 3 },
+        ],
+        [ENDPOINTS.landingSignUps]: [
+          { value: 'tools', total: 3 },
+          { value: 'homepage', total: 2 },
+        ],
+        [ENDPOINTS.landingProConversions]: [
+          { value: 'tools', total: 1 },
+          { value: 'pricing', total: 1 },
+        ],
+        [ENDPOINTS.landingApiActions]: [
+          { value: 'countries', total: 1 },
+        ],
+        [ENDPOINTS.landingDashboardInteractions]: [
+          { value: 'tools', total: 8 },
+          { value: 'homepage', total: 4 },
+        ],
+        [ENDPOINTS.landingCheckoutStarts]: [
+          { value: 'tools', total: 2 },
+          { value: 'pricing', total: 1 },
+        ],
+      })),
+      observedAt: OBSERVED_AT,
+    });
+
+    assert.equal(snapshot.landingPageOutcomes.availability, 'available');
+    const toolsRow = snapshot.landingPageOutcomes.byFamily.tools;
+    assert.equal(toolsRow.visits, 5);
+    assert.equal(toolsRow.signUps, 3);
+    assert.equal(toolsRow.proConversions, 1);
+    assert.equal(toolsRow.signUpRate, 0.6);
+    assert.equal(toolsRow.proConversionRate, 0.2);
+    assert.equal(toolsRow.mcpActions, 0);
+    assert.equal(snapshot.landingPageOutcomes.byFamily.country_pages.apiActions, 1);
+
+    const md = renderUmamiMarkdown(snapshot);
+    assert.match(md, /## Conversion outcomes by landing page family/);
+    assert.match(md, /falling back to the current pathname when neither is present/);
+    assert.match(md, /\| tools \| 5 \| 5 \| 8 \| 3 \| 60\.0% \| 2 \| 1 \| 20\.0% \| 0 \| 0 \|/);
+  });
+
+  it('rejects event-data rows with missing counts while keeping explicit zero valid', async () => {
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 2 },
+          { x: 'checkout-success', y: 1 },
+        ],
+        [ENDPOINTS.landingSignUps]: [{ value: 'tools', total: 0 }],
+        [ENDPOINTS.landingProConversions]: [{ value: 'tools' }],
+      }), {
+        [ENDPOINTS.landingProConversions]: Object.fromEntries(
+          Array.from({ length: 28 }, (_, day) => [day, [{ value: 'tools' }]]),
+        ),
+      }),
+      observedAt: OBSERVED_AT,
+    });
+
+    assert.equal(snapshot.landingPageOutcomes.byFamily.tools.signUps, 0);
+    assert.equal(snapshot.landingPageOutcomes.byFamily.tools.proConversions, null);
+  });
+
+  it('keeps an unavailable outcome metric null instead of coercing it to zero', async () => {
+    const down = new Error('[seo-umami] event-data/values failed with HTTP 500');
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 2 },
+          { x: 'checkout-success', y: 1 },
+        ],
+        [ENDPOINTS.landingSignUps]: [{ value: 'homepage', total: 2 }],
+        [ENDPOINTS.landingProConversions]: down,
+      }), {
+        [ENDPOINTS.landingProConversions]: Object.fromEntries(Array.from({ length: 28 }, (_, day) => [day, down])),
+      }),
+      observedAt: OBSERVED_AT,
+    });
+
+    assert.equal(snapshot.landingPageOutcomes.byFamily.homepage.signUps, 2);
+    assert.equal(snapshot.landingPageOutcomes.byFamily.homepage.proConversions, null);
+    assert.equal(snapshot.landingPageOutcomes.byFamily.homepage.proConversionRate, null);
   });
 });

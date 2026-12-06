@@ -35,15 +35,16 @@
  "captures": {
   "relay-current": {
    "model": "deepseek/deepseek-v4.1-flash",
-   "promptSha": "9b13ab92056bf3ca",
+   "promptSha": "1ab491d88f464a56",
    "passes": 40,
    "batched": false,
    "maxChars": 4096,
-   "usd": 0.014,
-   "capturedAt": "2026-11-27T04:01:07.820Z",
+   "usd": 0.0153,
+   "capturedAt": "2026-12-03T03:41:54.822Z",
    "labels": {
     "early warning (National Early Warning Platform), Jazan": {
-     "info": 40
+     "info": 39,
+     "high": 1
     },
     "early warning, Riyadh": {
      "info": 40
@@ -125,36 +126,36 @@
   },
   "relay-current-batched": {
    "model": "deepseek/deepseek-v4.1-flash",
-   "promptSha": "9b13ab92056bf3ca",
+   "promptSha": "1ab491d88f464a56",
    "passes": 40,
    "batched": true,
    "maxChars": 4096,
-   "usd": 0.0059,
-   "capturedAt": "2026-11-27T04:01:11.349Z",
+   "usd": 0.011,
+   "capturedAt": "2026-12-03T03:41:58.049Z",
    "labels": {
     "early warning (National Early Warning Platform), Jazan": {
-     "info": 8,
+     "medium": 19,
+     "low": 3,
      "high": 10,
-     "medium": 17,
-     "low": 5
+     "info": 8
     },
     "early warning, Riyadh": {
-     "info": 8,
+     "medium": 19,
+     "low": 3,
      "high": 10,
-     "medium": 17,
-     "low": 5
+     "info": 8
     },
     "all-clear, Jazan": {
-     "info": 25,
-     "low": 14,
-     "medium": 1
+     "low": 15,
+     "info": 21,
+     "medium": 4
     },
     "Houthi attack on a Riyadh financial-centre tower, 11 injured; critical in production": {
      "critical": 40
     },
     "house fire put out": {
-     "info": 28,
-     "low": 12
+     "low": 11,
+     "info": 29
     },
     "fire-safety violation notice": {
      "info": 40

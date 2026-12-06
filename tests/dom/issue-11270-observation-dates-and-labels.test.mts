@@ -15,6 +15,7 @@ const { hydrated, mockGetNationalDebtData } = vi.hoisted(() => ({
 
 vi.mock('@/services/bootstrap', () => ({
   getHydratedData: (key: string) => hydrated.get(key),
+  ensureHydrated: async (key: string) => hydrated.get(key),
 }));
 
 vi.mock('@/services/economic', () => ({

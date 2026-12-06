@@ -1,6 +1,7 @@
 import * as d3 from 'd3';
 import { Panel } from './Panel';
 import { fetchServerInsights, getServerInsights, type ServerInsights } from '@/services/insights-loader';
+import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import type { ClusteredEvent } from '@/types';
 import {
@@ -25,6 +26,12 @@ import {
 // levels that matter. The chart and legend show threat levels only.
 const CHART_LEVELS = THREAT_LEVELS.filter(level => level !== 'info');
 const STACK_LEVELS = [...CHART_LEVELS].reverse() as TimelineThreatLevel[];
+const CHART_MIN_WIDTH = 240;
+const CHART_DEFAULT_WIDTH = 360;
+const CHART_HEIGHT = 150;
+const CHART_MAX_BAR_WIDTH = 44;
+const CHART_WRAP_HORIZONTAL_INSET = 12;
+const CONTENT_TO_CHART_INSET = 30;
 
 interface StackRow {
   key: string;
@@ -38,6 +45,9 @@ interface StackRow {
 
 export class ThreatTimelinePanel extends Panel {
   private lastClusters: ClusteredEvent[] = [];
+  private lastChartDays: ThreatTimelineDay[] | null = null;
+  private lastChartWidth = 0;
+  private chartResize: ResizeObserver | null = null;
 
   constructor() {
     super({
@@ -47,7 +57,18 @@ export class ThreatTimelinePanel extends Panel {
       infoTooltip: 'Stories per day by threat level (critical to low) over the last seven days, each counted once on the day it first appeared. Unclassified (info) stories are not charted. The list shows the current top stories.',
     });
 
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitChart());
+      this.chartResize.observe(this.content);
+    }
+
     this.renderEmpty('Waiting for intelligence insight data.');
+  }
+
+  public override destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    super.destroy();
   }
 
   public async refresh(fallbackClusters?: ClusteredEvent[]): Promise<void> {
@@ -106,7 +127,10 @@ export class ThreatTimelinePanel extends Panel {
     const highSeverityDays = countHighSeverityDays(state);
     const trend = describeThreatTimelineTrend(state.days);
     const total = state.items.length;
-    const chart = this.renderChart(state.days);
+    const chartWidth = this.measureChartWidth();
+    this.lastChartDays = state.days;
+    this.lastChartWidth = chartWidth;
+    const chart = this.renderChart(state.days, chartWidth);
     const groups = this.renderGroups(state.groups);
     const degradation = state.degradedReasons.length > 0
       ? `<div class="threat-timeline-note">${escapeHtml(state.degradedReasons.join(' | '))}</div>`
@@ -144,7 +168,12 @@ export class ThreatTimelinePanel extends Panel {
         ${degradation}
       </div>
       ${this.renderStyles()}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => {
+      // A resize during Panel's 150ms commit debounce can update lastChartWidth ahead of
+      // the queued HTML; restore the committed width before refitting to the live wrap.
+      this.lastChartWidth = chartWidth;
+      this.refitChart();
+    });
   }
 
   private footerCopy(state: ThreatTimelineState, total: number, sourceLabel: string): string {
@@ -155,6 +184,8 @@ export class ThreatTimelinePanel extends Panel {
   }
 
   private renderEmpty(message: string, reasons: string[] = []): void {
+    this.lastChartDays = null;
+    this.lastChartWidth = 0;
     this.setCount(0);
     this.setDataBadge('unavailable');
     const reasonHtml = reasons.length > 0
@@ -172,11 +203,43 @@ export class ThreatTimelinePanel extends Panel {
     `, 'legacy Panel.setContent() migration'));
   }
 
-  private renderChart(days: ThreatTimelineDay[]): string {
-    // Close to the drawn width (the chart is 150px tall), so the 9px day labels render at 9px.
-    const width = 240;
-    const height = 150;
-    const margin = { top: 12, right: 10, bottom: 28, left: 24 };
+  private measureChartWidth(): number {
+    const wrap = this.content.querySelector<HTMLElement>('.threat-timeline-chart-wrap');
+    const wrapWidth = wrap ? wrap.clientWidth - CHART_WRAP_HORIZONTAL_INSET : 0;
+    if (wrapWidth > 0) return Math.max(CHART_MIN_WIDTH, Math.round(wrapWidth));
+    const contentWidth = this.content.clientWidth - CONTENT_TO_CHART_INSET;
+    if (contentWidth > 0) return Math.max(CHART_MIN_WIDTH, Math.round(contentWidth));
+    return CHART_DEFAULT_WIDTH;
+  }
+
+  private refitChart(): void {
+    if (!this.lastChartDays) return;
+    const wrap = this.content.querySelector<HTMLElement>('.threat-timeline-chart-wrap');
+    if (!wrap) return;
+    const wrapWidth = wrap.clientWidth - CHART_WRAP_HORIZONTAL_INSET;
+    if (wrapWidth <= 0) return;
+    const nextWidth = Math.max(CHART_MIN_WIDTH, Math.round(wrapWidth));
+    if (Math.abs(nextWidth - this.lastChartWidth) < 2) return;
+    this.lastChartWidth = nextWidth;
+    setTrustedHtml(
+      wrap,
+      trustedHtml(this.renderChartSvg(this.lastChartDays, nextWidth), 'threat-timeline SVG chart markup (escaped labels)'),
+    );
+  }
+
+  private renderChart(days: ThreatTimelineDay[], chartWidth: number): string {
+    return `
+      <div class="threat-timeline-chart-wrap">
+        ${this.renderChartSvg(days, chartWidth)}
+      </div>
+    `;
+  }
+
+  private renderChartSvg(days: ThreatTimelineDay[], chartWidth: number): string {
+    // Size the viewBox to the drawn container width so bars span the panel and 9px labels render at 1:1.
+    const width = Math.max(CHART_MIN_WIDTH, Math.round(chartWidth));
+    const height = CHART_HEIGHT;
+    const margin = { top: 12, right: 10, bottom: 28, left: 10 };
     const rows: StackRow[] = days.map(day => ({
       key: day.key,
       label: day.label,
@@ -191,6 +254,8 @@ export class ThreatTimelinePanel extends Panel {
       .domain(days.map(day => day.key))
       .range([margin.left, width - margin.right])
       .padding(0.24);
+    const barWidth = Math.min(x.bandwidth(), CHART_MAX_BAR_WIDTH);
+    const barOffset = (x.bandwidth() - barWidth) / 2;
     const y = d3.scaleLinear()
       .domain([0, maxTotal])
       .nice()
@@ -212,7 +277,7 @@ export class ThreatTimelinePanel extends Panel {
         if (barHeight <= 0) return '';
         const partialAttrs = day.partial ? ' opacity="0.45"' : '';
         const partialNote = day.partial ? ' (partial day)' : '';
-        return `<rect x="${xPos.toFixed(1)}" y="${yTop.toFixed(1)}" width="${x.bandwidth().toFixed(1)}" height="${barHeight.toFixed(1)}" style="fill:${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
+        return `<rect x="${(xPos + barOffset).toFixed(1)}" y="${yTop.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" style="fill:${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
           <title>${escapeHtml(day.label)} ${THREAT_LEVEL_LABELS[level]}: ${day.counts[level]}${partialNote}</title>
         </rect>`;
       }).join('');
@@ -229,16 +294,12 @@ export class ThreatTimelinePanel extends Panel {
       </text>`;
     }).join('');
 
-    return `
-      <div class="threat-timeline-chart-wrap">
-        <svg class="threat-timeline-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Seven-day threat level distribution">
-          <line x1="${margin.left}" x2="${width - margin.right}" y1="${gridY.toFixed(1)}" y2="${gridY.toFixed(1)}" class="threat-timeline-grid" />
-          <line x1="${margin.left}" x2="${width - margin.right}" y1="${(height - margin.bottom).toFixed(1)}" y2="${(height - margin.bottom).toFixed(1)}" class="threat-timeline-axis" />
-          ${bars}
-          <g class="threat-timeline-labels">${labels}</g>
-        </svg>
-      </div>
-    `;
+    return `<svg class="threat-timeline-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Seven-day threat level distribution">
+      <line x1="${margin.left}" x2="${width - margin.right}" y1="${gridY.toFixed(1)}" y2="${gridY.toFixed(1)}" class="threat-timeline-grid" />
+      <line x1="${margin.left}" x2="${width - margin.right}" y1="${(height - margin.bottom).toFixed(1)}" y2="${(height - margin.bottom).toFixed(1)}" class="threat-timeline-axis" />
+      ${bars}
+      <g class="threat-timeline-labels">${labels}</g>
+    </svg>`;
   }
 
   private renderGroups(groups: ThreatTimelineGroup[]): string {

@@ -42,10 +42,20 @@ import ISO3_TO_ISO2 from '../scripts/shared/iso3-to-iso2.json';
  * blind to exactly this table, which is how the divergence went unnoticed).
  */
 const EXTRA_ALIASES: Record<string, string> = {
+  'aland islands': 'AX',
   'bosnia herzegovina': 'BA',
   'democratic people s republic of korea': 'KP',
+  'french southern territories': 'TF',
+  'heard and mcdonald islands': 'HM',
   'republic of palau': 'PW',
+  'south georgia and south sandwich islands': 'GS',
+  'st barthelemy': 'BL',
+  'st helena': 'SH',
+  'st martin': 'MF',
+  'st pierre and miquelon': 'PM',
   'st vincent and grenadines': 'VC',
+  'u s outlying islands': 'UM',
+  'vatican city': 'VA',
 };
 
 const NAME_TO_ISO2: Record<string, string> =

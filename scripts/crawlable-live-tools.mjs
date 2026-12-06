@@ -168,6 +168,54 @@ export function chokepointCoverageMetrics({
   };
 }
 
+export function parseChokepointLiveMonitor(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const in24h = nonNegativeNumber(raw.in24h);
+  const out24h = nonNegativeNumber(raw.out24h);
+  const oil7d = nonNegativeNumber(raw.oil7d);
+  if (in24h === null || out24h === null || oil7d === null) return null;
+  const bypass7d = nonNegativeNumber(raw.bypass7d) ?? 0;
+  const darkOut = nonNegativeNumber(raw.darkOut) ?? 0;
+  return {
+    in24h: Math.round(in24h),
+    out24h: Math.round(out24h),
+    oil7d,
+    bypass7d,
+    darkOut: Math.round(darkOut),
+  };
+}
+
+export function chokepointLiveMonitorMetrics(chokepointId, rawLiveMonitor) {
+  const monitor = parseChokepointLiveMonitor(rawLiveMonitor);
+  if (!monitor) {
+    return { crossings: null, oilFlow: null, note: null };
+  }
+  const isBab = chokepointId === 'bab_el_mandeb';
+  const total = monitor.in24h + monitor.out24h;
+  const dirShort = isBab
+    ? `${formatNumber(monitor.in24h, 0)} N / ${formatNumber(monitor.out24h, 0)} S`
+    : `${formatNumber(monitor.in24h, 0)} in / ${formatNumber(monitor.out24h, 0)} out`;
+  const darkShort = !isBab && monitor.darkOut > 0
+    ? ` · ${formatNumber(monitor.darkOut, 0)} dark`
+    : '';
+  const crossings = `${formatNumber(total, 0)} (${dirShort}${darkShort})`;
+
+  const hasBypass = !isBab && monitor.bypass7d > 0;
+  const oilFlow = hasBypass
+    ? `${monitor.oil7d.toFixed(2)} mb/d strait + ${monitor.bypass7d.toFixed(2)} mb/d bypass`
+    : `${monitor.oil7d.toFixed(2)} mb/d`;
+
+  const dirLong = isBab
+    ? `${formatNumber(monitor.in24h, 0)} northbound, ${formatNumber(monitor.out24h, 0)} southbound`
+    : `${formatNumber(monitor.in24h, 0)} inbound, ${formatNumber(monitor.out24h, 0)} outbound${monitor.darkOut > 0 ? `, ${formatNumber(monitor.darkOut, 0)} dark-gap outbound` : ''}`;
+  const flowSentence = hasBypass
+    ? `7-day oil average ${monitor.oil7d.toFixed(2)} mb/d through the strait plus ${monitor.bypass7d.toFixed(2)} mb/d via Fujairah pipeline and Gulf of Oman STS bypass (${(monitor.oil7d + monitor.bypass7d).toFixed(2)} mb/d measured total)`
+    : `7-day oil average ${monitor.oil7d.toFixed(2)} mb/d`;
+  const note = `Live 30-minute AIS monitor (hormuz.data-tracking.net, CC BY 4.0): ${formatNumber(total, 0)} vessel crossings in the last 24h (${dirLong}); ${flowSentence}. Context only; does not alter the disruption score.`;
+
+  return { crossings, oilFlow, note };
+}
+
 // Strict score coercion: only finite numbers and non-blank numeric strings
 // qualify. A bare Number() would turn null and '' into 0 — a measured calm
 // reading manufactured from an absence.
@@ -429,16 +477,24 @@ export function chokepointEvidenceNarrative({
   return { passage, scoreDriver };
 }
 
-function humanizeToken(value, prefixes = []) {
+const MILITARY_UPPERCASE_TOKENS = new Set([
+  'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS', 'VIP',
+]);
+
+function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
     token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
   }
   return token
     .replace(/[_-]+/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
+    .trim()
+    .replace(/[A-Za-z]+/g, (word) => {
+      const upper = word.toUpperCase();
+      if (uppercaseTokens?.has(upper)) return upper;
+      return upper[0] + upper.slice(1).toLowerCase();
+    });
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {
@@ -738,6 +794,8 @@ export function chokepointStatusViewModel(payload, chokepointId, now = Date.now(
       : `${weekMovement > 0 ? '+' : ''}${formatNumber(weekMovement)}% vs prior week`,
   });
 
+  const liveMonitor = parseChokepointLiveMonitor(row.liveMonitor);
+
   return {
     disruptionScore: formatNumber(score, 0),
     status,
@@ -762,6 +820,7 @@ export function chokepointStatusViewModel(payload, chokepointId, now = Date.now(
       || officialLatestTotal === null
       || coverageMetrics.navigationalWarnings === null
       || coverageMetrics.aisDisruptions === null,
+    ...(liveMonitor ? { liveMonitor } : {}),
   };
 }
 
@@ -1007,8 +1066,8 @@ export function militaryFlightsViewModel(payload, now = Date.now()) {
       return {
         id: String(flight.id || ''),
         callsign: String(flight.callsign || '').trim() || 'Callsign not reported',
-        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_']) || 'Unknown',
-        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_']) || 'Operator not reported',
+        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_'], MILITARY_UPPERCASE_TOKENS) || 'Unknown',
+        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_'], MILITARY_UPPERCASE_TOKENS) || 'Operator not reported',
         lastSeenAt,
         interesting: flight.isInteresting === true,
       };
@@ -1459,6 +1518,53 @@ function dashboardLinkFor(tool) {
     || null;
 }
 
+function liveMovementText(trend) {
+  try {
+    return parseCiiMovement(trend).movementText;
+  } catch {
+    return null;
+  }
+}
+
+// The lede states the same reading as the card, so a full live reading
+// replaces the published sentence (#11893).
+function renderCiiAnswer(tool, view) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  if (!answer || !countryName) return;
+  const doc = answer.ownerDocument;
+  const reading = doc.createElement('strong');
+  reading.textContent = `${view.score}/100 · ${view.band}`;
+  const asOf = doc.createElement('time');
+  asOf.setAttribute('datetime', new Date(view.computedAt).toISOString());
+  asOf.textContent = formatDateTime(view.computedAt);
+  const movement = liveMovementText(view.trend);
+  answer.replaceChildren(
+    `${countryName}'s Country Instability Index is `,
+    reading,
+    `${movement ? `, ${movement}` : ''}, as of `,
+    asOf,
+    '.',
+  );
+}
+
+// A partial reading has no combined score, so the lede's score (published or
+// an earlier live reading) is kept only as a dated previous reading.
+function renderPreviousCiiAnswer(tool) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  const reading = answer?.querySelector('strong');
+  const asOf = answer?.querySelector('time');
+  if (!reading || !asOf || !countryName) return;
+  answer.replaceChildren(
+    `${countryName}'s previous Country Instability Index reading was `,
+    reading,
+    ', as of ',
+    asOf,
+    '. No current combined score is available.',
+  );
+}
+
 function renderCountryRiskViewModel(tool, view) {
   setText(tool, '[data-live-score]', view.partial ? '—' : view.score);
   setText(tool, '[data-live-band]', view.partial ? 'No current score' : view.band);
@@ -1497,8 +1603,14 @@ function renderCountryRiskViewModel(tool, view) {
     }
   }
   markPublishedLivePulse(tool);
-  if (view.partial) setToolState(tool, 'partial', 'Partial live reading');
-  else setToolState(tool, 'ready', 'Live reading');
+  if (view.partial) {
+    renderPreviousCiiAnswer(tool);
+    setToolState(tool, 'partial', 'Partial live reading');
+  } else {
+    renderCiiAnswer(tool, view);
+    tool.dataset.ciiHydrated = 'true';
+    setToolState(tool, 'ready', 'Live reading');
+  }
 }
 
 /** True when the score cell still holds a published numeric value. */
@@ -1513,9 +1625,13 @@ function renderCountryRiskError(tool) {
     // with '—'. Claiming "showing published pulse" over that would assert the
     // dated number is on screen when it is not, inverting the very mechanism
     // this branch exists to protect.
-    setToolState(tool, 'error', hasVisibleScore(tool, '[data-live-score]')
-      ? 'Live refresh unavailable — showing published pulse'
-      : 'Live refresh unavailable — advisory and sanctions only');
+    let label = 'Live refresh unavailable — advisory and sanctions only';
+    if (hasVisibleScore(tool, '[data-live-score]')) {
+      label = tool.dataset.ciiHydrated === 'true'
+        ? 'Live refresh unavailable — showing last live reading'
+        : 'Live refresh unavailable — showing published pulse';
+    }
+    setToolState(tool, 'error', label);
     return;
   }
   setText(tool, '[data-live-score]', '—');
@@ -1849,6 +1965,10 @@ export async function loadChokepoint(tool) {
     setText(tool, '[data-chokepoint-official-average]', official.average ?? '—');
     setText(tool, '[data-chokepoint-lag-note]', portwatchLagNote(official.latestDate === null ? null : view.officialLatestDate, view.fetchedAt));
     setText(tool, '[data-chokepoint-movement]', view.weekMovement ?? (official.latestTransits === null ? '—' : 'Unavailable'));
+    const liveMonitorMetrics = chokepointLiveMonitorMetrics(id, view.liveMonitor);
+    setOptionalMetric(tool, '[data-chokepoint-live-crossings]', liveMonitorMetrics.crossings);
+    setOptionalMetric(tool, '[data-chokepoint-live-oil]', liveMonitorMetrics.oilFlow);
+    setOptionalDescription(tool, '[data-chokepoint-live-monitor-note]', liveMonitorMetrics.note);
     setOptionalDescription(tool, '[data-chokepoint-description]', view.description);
     setTime(tool, '[data-live-updated]', view.fetchedAt, 'Snapshot');
     markPublishedLivePulse(tool);
@@ -1864,6 +1984,9 @@ export async function loadChokepoint(tool) {
     setOptionalMetric(tool, '[data-chokepoint-congestion]', null);
     setOptionalMetric(tool, '[data-chokepoint-warnings]', null);
     setOptionalMetric(tool, '[data-chokepoint-ais-disruptions]', null);
+    setOptionalMetric(tool, '[data-chokepoint-live-crossings]', null);
+    setOptionalMetric(tool, '[data-chokepoint-live-oil]', null);
+    setOptionalDescription(tool, '[data-chokepoint-live-monitor-note]', null);
     // Total fetch failure: match the sibling cells. An em dash here is the
     // "withheld" signal, which would read as an unexplained blank next to
     // four "Unavailable"s.

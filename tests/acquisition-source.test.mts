@@ -98,6 +98,16 @@ describe('parseAcquisitionSource', () => {
     assert.equal(landing('/research'), 'research');
     assert.equal(landing('/agent/'), 'agent');
     assert.equal(landing('/blog/hormuz'), 'blog');
+    assert.equal(landing('/sources/'), 'sources');
+    assert.equal(landing('/es/'), 'homepage');
+    assert.equal(landing('/ja'), 'homepage');
+    assert.equal(landing('/monitor-the-situation/'), 'crises');
+    assert.equal(landing('/country-instability-index/'), 'countries');
+    assert.equal(landing('/accuracy'), 'research');
+    assert.equal(landing('/trust/'), 'research');
+    assert.equal(landing('/reference/api'), 'developer_mcp');
+    assert.equal(landing('/docs/zh/getting-started'), 'docs_zh');
+    assert.equal(landing('/escape'), undefined);
     assert.equal(landing('/product'), undefined);
     assert.equal(landing('/blogroll'), undefined);
     assert.equal(landing('/toolshed/x'), undefined);

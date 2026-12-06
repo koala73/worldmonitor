@@ -75,10 +75,10 @@
           "Dashboard kamili ya Pro iliyojumuishwa (mtumiaji 1 aliyeteuliwa)",
           "REST API + SDK rasmi (npm, PyPI, RubyGems, Go)",
           "Leseni / Ufunguo wa API iliyojumuishwa",
-          "Mtiririko wa data halisi",
+          "Maarisho ya matukio & arifa zilizopangiliwa",
           "Ombi 60 kwa dakika",
           "Ombi 1,000 kwa siku iliyojumuishwa (REST + MCP pamoja; simu halisi ya MCP inahesabu kama 2-3)",
-          "Arifa za Webhook"
+          "Miundombinu 5 ya webhook · 1,500 za kila siku"
         ],
         "highlightFeatures": [
           "Matumizi ya kibiashara — ya ndani tu, si kwa wateja"
@@ -89,7 +89,7 @@
         "features": [
           "Kila kitu katika API Starter",
           "Haki za kusambaza tena R1–R3 kwa bidhaa zinazokabiliwa na wateja",
-          "Ombi 300 kwa dakika",
+          "Ombi 300 kwa dakika · miundombinu 25 ya webhook (5,000 za kila siku)",
           "Ombi 10,000 kwa siku zilizoingizwa (REST + MCP pamoja; simu ya MCP hai huhesabu kama 2-3)",
           "Leseni 5 za Pro — waalike watumiaji wenye kikoa chochote cha barua pepe cha shirika",
           "Dashibodi zinazoshirikiwa na timu",
@@ -105,7 +105,7 @@
         "features": [
           "Kila kitu katika Pro + API",
           "Dashibodi zinazoshirikiwa na timu",
-          "Maombi 10,000 ya API kwa siku, zaidi kwa mkataba",
+          "Ombi 10,000 la API kwa siku & mipaka ya webhook/feed iliyoboreswa (zaidi kwa kontrati)",
           "Msaada unaozingatiwa",
           "Ujumuishaji wa kawaida",
           "Dhamana ya SLA (kwa mkataba)",
@@ -135,7 +135,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: punguzo la {{percent}}% kwa Pro Yearly",
       "srReferencePrice": "Linganisha na:",
       "srOfferPrice": "Bei ya ofa:",
-      "stripEnds": "Inaishia {{date}}.",
+      "stripEnds": "Imeongezwa — inaishia {{date}}.",
       "cancelNote": "Ghairi wakati wowote. Ukighairi kabla mwaka wako wa kwanza kuisha, hutatozwa tena.",
       "annualNoteShort": "{{perMonth}}/mwezi, bilashaji kila mwaka. Kisha {{listPrice}}/mwaka.",
       "annualNoteShortYearlyOnly": "Kisha {{listPrice}}/mwaka."
@@ -144,6 +144,10 @@
       "title": "Endesha mwenyewe, bila malipo",
       "body": "World Monitor ni chanzo huru (AGPL-3.0). Jengeza dashboard mwenyewe bila gharama na unganisha AI yako mwenyewe: OpenAI API yako, OpenRouter, Ollama mahali au endpoint yoyote inayolingana na OpenAI. Hakuna akaunti na hakuna mpango unaohitajika. Vipengele vya Pro vinavyotolewa kutoka wingu letu bado vinahitaji ufunguo wa Pro wa desktop.",
       "link": "Mwongozo wa jengeza mwenyewe"
+    },
+    "wechatPass": {
+      "cta": "Lipa kwa WeChat Pay",
+      "note": "¥199 katika China bara kwa siku 30 za Pro, malipo ya mara moja. Hailipiwi tena kiotomatiki."
     }
   },
   "meta": {
@@ -669,14 +673,14 @@
     "title": "Habari mpya katika World Monitor",
     "subtitle": "Sifa mpya kutoka siku 30 zilizopita — marekebisho na mabomba hayajajumuishwa.",
     "proTag": "Pro",
-    "m1": "Mtazamo wa vyombo vya habari — jinsi vyombo vya kila nchi vinavyoripoti nchi yoyote, kwa mawakala wa AI na API",
-    "m2": "Viwango vya Kimkakati vya Maji — viwango vya lidar ya satelaiti kwa mabwawa 50 na maziwa, kwenye ramani na kwa mawakala wa AI",
-    "m3": "Idadi ya vyanzo vinavyothibitisha kwenye arifa, muhtasari na madirisha ya ramani, pamoja na ukurasa wa umma /trust",
-    "m4": "Ufuatiliaji wa mashambulizi kiotomatiki — hatari ya nchi hupanda inaposhambuliwa na kupungua mashambulizi yanapokoma",
-    "m5": "Kufungwa kwa anga kutoka NOTAM za FAA na safu ya ramani ya dharura za ndege zilizoripotiwa",
-    "m6": "Ramani ya shughuli za viwanda kutoka data ya setilaiti ya NO2 ya Sentinel-5P",
-    "m7": "Mtiririko wa mitaji kwa uchumi 230 na jozi yoyote ya nchi, kwa mawakala wa AI na API",
-    "m8": "Dashibodi ya terminal na ramani ya CLI inayokuzwa — brew install worldmonitor"
+    "m1": "Programu ya ChatGPT — World Monitor ndani ya ChatGPT yenye mionekano ya skrini nzima ya habari na nchi, pamoja na mionekano ya paneli ya pembeni katika Claude na programu-jalizi ya Antigravity",
+    "m2": "Orbital Watch — satelaiti za kupiga picha zinapopita juu ya eneo lolote, pamoja na picha za kumbukumbu, ulinganisho wa kabla na baada, na njia za mapito kwenye ramani",
+    "m3": "Ufuatiliaji wa moja kwa moja wa AIS katika Mlango-bahari wa Hormuz na Bab el-Mandeb — mapito ya meli za mafuta, mtiririko wa njia mbadala kupitia Fujairah, na safu ya ramani ya uhamishaji wa mizigo kutoka meli moja kwenda nyingine katika Ghuba ya Oman",
+    "m4": "Mchambuzi wa AI anayeelea — yuko kando ya ramani wakati wote, hufungua paneli, hubadilisha safu na hukuza ramani kuelekea nchi akiwa na chaguo la kutengua papo hapo, pamoja na onyesho la awali la bure",
+    "m5": "Arifa za ugunduzi wa intelijensia — arifa za kiotomatiki za muunganiko wa ishara, kupanda kwa ghafla kwa kasi na ongezeko kubwa la harakati za kijeshi katika kila njia ya arifa",
+    "m6": "Paneli ya Mtazamo wa Vyombo vya Habari — jinsi vyombo vya habari vya kila nchi vinavyoiwasilisha habari, na jinsi nchi yoyote inavyoripotiwa nje ya nchi",
+    "m7": "Kumbukumbu ya kihistoria ya intelijensia — uchambuzi wa kina wa nchi na mchambuzi wa AI hukumbuka matukio yanayofanana ya zamani",
+    "m8": "Arifa za kuporomoka kwa usafiri wa anga wa kitaifa — arifa za wakati halisi safari za kuondoka za mashirika ya ndege zinapoporomoka nchini Marekani, Uingereza, Ufaransa, Ujerumani, Uhispania au Italia"
   },
   "sourceMarquee": {
     "label": "Vyanzo tunavyofuatilia"

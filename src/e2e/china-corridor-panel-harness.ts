@@ -53,7 +53,7 @@ function signal(family: ChinaCorridorSignalFamily): CorridorSourceSignal {
       ? '<img src=x onerror=alert(1)> unsafe title'
       : family === 'port' ? 'PortWatch activity observation available for Shanghai.' : `Reviewed ${family} condition`,
     metrics: family === 'port'
-      ? { tankerCalls30d: 423, trendDelta: -13, importTankerDwt30d: 4_250_000, exportTankerDwt30d: 812_000 }
+      ? { tankerCalls30d: 423, trendDelta: -13, importTankerTonnes30d: 4_250_000, exportTankerTonnes30d: 812_000 }
       : {},
   };
 }

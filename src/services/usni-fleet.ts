@@ -1,4 +1,5 @@
 import type { MilitaryVessel, MilitaryVesselCluster, USNIFleetReport, USNIVesselEntry } from '@/types';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { createCircuitBreaker } from '@/utils';
@@ -263,15 +264,14 @@ function buildUSNIClusters(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
   for (const [name, groupVessels] of regionGroups) {
     if (groupVessels.length < 2) continue;
 
-    const avgLat = groupVessels.reduce((s, v) => s + v.lat, 0) / groupVessels.length;
-    const avgLon = groupVessels.reduce((s, v) => s + v.lon, 0) / groupVessels.length;
+    const anchor = pickClusterAnchor(groupVessels);
     const hasCarrier = groupVessels.some((v) => v.vesselType === 'carrier');
 
     clusters.push({
       id: `usni-cluster-${name.toLowerCase().replace(/\s+/g, '-')}`,
       name: hasCarrier ? `${name} CSG` : `${name} Naval Group`,
-      lat: avgLat,
-      lon: avgLon,
+      lat: anchor.lat,
+      lon: anchor.lon,
       vesselCount: groupVessels.length,
       vessels: groupVessels,
       region: groupVessels[0]?.usniRegion || name,

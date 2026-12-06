@@ -1,9 +1,20 @@
+// @vitest-environment jsdom
+
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 
 vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
+// The locked preview differs per site variant, and an exported VITE_VARIANT
+// would otherwise choose it.
+vi.mock('@/config/variant', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config/variant')>()),
+  SITE_VARIANT: 'full',
+}));
 import { premiumFetch } from '@/services/premium-fetch';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
+import { PanelGateReason } from '@/services/panel-gating';
+import * as analytics from '@/services/analytics';
+import { t } from '@/services/i18n';
 
 function streamResponse(text: string, actions: unknown[] = []): Response {
   const stream = new ReadableStream<Uint8Array>({
@@ -361,6 +372,143 @@ describe('ChatAnalystPanel simplified UI', () => {
     // Adjusts only messagesEl.scrollTop (+24px to expose bottom 384 inside container bottom 360), never outer ancestors or bottom 1200.
     expect(messagesEl.scrollTop).toBe(204);
     expect(rowScrollSpy).not.toHaveBeenCalled();
+
+    panel.destroy();
+  });
+
+  it('renders an interactive example preview for anonymous and free-tier users while preserving gate CTA and analytics', () => {
+    const clickSpy = vi.spyOn(analytics, 'trackPanelGateClick');
+    const onSignIn = vi.fn();
+    const onUpgrade = vi.fn();
+
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    panel.showGatedCta(PanelGateReason.ANONYMOUS, onSignIn);
+
+    const lockedState = root.querySelector<HTMLElement>('.panel-locked-state.chat-analyst-locked');
+    expect(lockedState).not.toBeNull();
+    expect(root.querySelector('.chat-locked-headline')?.textContent).toMatch(/ask live questions/i);
+    expect(root.querySelector('.chat-locked-badge')?.textContent).toMatch(/example output/i);
+    expect(root.querySelectorAll('.chat-locked-caps li')).toHaveLength(3);
+
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.chat-locked-tab'));
+    // Every sample is laid out and one is shown, so the window keeps one height across tabs.
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('.chat-locked-card'));
+    const shownCards = () => cards.filter((card) => !card.classList.contains('chat-locked-card--inactive'));
+    const textsOf = (selector: string) => Array.from(shownCards()[0]!.querySelectorAll(selector), (el) => el.textContent);
+    expect(tabs).toHaveLength(3);
+    expect(cards).toHaveLength(3);
+    expect(shownCards()).toEqual([cards[0]]);
+    cards.forEach((card, index) => {
+      expect(card.id).toMatch(/^wm-analyst-preview-panel-\d+-\w+$/);
+      expect(card.getAttribute('role')).toBe('tabpanel');
+      expect(card.tabIndex).toBe(0);
+      expect(tabs[index]?.getAttribute('aria-controls')).toBe(card.id);
+      expect(card.getAttribute('aria-labelledby')).toBe(tabs[index]?.id);
+    });
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    const [firstQuestion] = textsOf('.chat-locked-question');
+
+    // The first sample is an analysis: report headers and source chips, no action chips.
+    expect(textsOf('.chat-locked-section-label')).toEqual(['SITUATION', 'ANALYSIS', 'WATCH']);
+    expect(textsOf('.chat-locked-source').length).toBeGreaterThan(0);
+    expect(textsOf('.chat-locked-actions')).toEqual([]);
+    expect(textsOf('.chat-locked-note')).toEqual([]);
+
+    // The gate keeps its translated description.
+    expect(root.querySelector('.panel-locked-desc')?.textContent).toBe(t('premium.signInToUnlock'));
+
+    // The samples scroll in their own region and the gate sits outside it, so
+    // nothing scrolls beneath the button in a short panel.
+    const [previewBody, gateFooter] = Array.from(lockedState!.children);
+    expect(lockedState!.children).toHaveLength(2);
+    expect(previewBody?.className).toBe('chat-locked-body');
+    expect(gateFooter?.className).toBe('chat-locked-footer');
+    expect(previewBody?.contains(root.querySelector('.chat-locked-headline'))).toBe(true);
+    expect(previewBody?.contains(root.querySelector('.chat-locked-cards'))).toBe(true);
+    expect(previewBody?.contains(root.querySelector('.chat-locked-caps'))).toBe(true);
+    expect(gateFooter?.contains(root.querySelector('.panel-locked-desc'))).toBe(true);
+    expect(gateFooter?.contains(root.querySelector('.panel-locked-cta'))).toBe(true);
+
+    // Switching tabs shows the other sample and updates aria-selected.
+    tabs[1]!.click();
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(shownCards()).toEqual([cards[1]]);
+    expect(textsOf('.chat-locked-question')[0]).not.toBe(firstQuestion);
+
+    // Repeat showGatedCta with the same reason must not reset the selected preview tab.
+    panel.showGatedCta(PanelGateReason.ANONYMOUS, onSignIn);
+    expect(root.querySelectorAll<HTMLButtonElement>('.chat-locked-tab')[1]?.getAttribute('aria-selected')).toBe('true');
+
+    // Keyboard ArrowRight advances to the third sample tab.
+    tabs[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true');
+
+    // Home and End jump to the first and last sample.
+    tabs[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[0]);
+    tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[2]);
+
+    // The third sample is a dashboard command: action chips, no report headers, no source chips.
+    expect(textsOf('.chat-locked-action-pill')).toEqual([
+      '\u2197 Focus map on Ukraine',
+      '\u2197 Show the Conflict Zones layer',
+    ]);
+    expect(shownCards()).toEqual([cards[2]]);
+    expect(textsOf('.chat-locked-note')).toEqual([
+      'Map and panel changes apply at once and can be undone. Layer changes wait for one click.',
+    ]);
+    expect(textsOf('.chat-locked-section-label')).toEqual([]);
+    expect(textsOf('.chat-locked-sources')).toEqual([]);
+
+    // Original CTA button keeps its analytics + action wiring.
+    const signInBtn = root.querySelector<HTMLButtonElement>('.panel-locked-cta')!;
+    expect(signInBtn.dataset.dashboardInteraction).toBe('signin');
+    signInBtn.click();
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledWith('chat-analyst', PanelGateReason.ANONYMOUS);
+
+    // Transitioning ANONYMOUS -> FREE_TIER updates the CTA and keeps the preview.
+    panel.showGatedCta(PanelGateReason.FREE_TIER, onUpgrade);
+    const upgradeBtn = root.querySelector<HTMLButtonElement>('.panel-locked-cta')!;
+    expect(root.querySelector('.panel-locked-state.chat-analyst-locked')).not.toBeNull();
+    expect(upgradeBtn.dataset.dashboardInteraction).toBe('upgrade');
+    expect(root.querySelector('.panel-locked-desc')?.textContent).toBe(t('premium.upgradeDesc'));
+    upgradeBtn.click();
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledWith('chat-analyst', PanelGateReason.FREE_TIER);
+
+    // Unlocking removes the preview and restores the real chat composer.
+    panel.unlockPanel();
+    expect(root.querySelector('.chat-analyst-locked')).toBeNull();
+    expect(root.querySelector('.chat-analyst-input')).not.toBeNull();
+
+    clickSpy.mockRestore();
+    panel.destroy();
+  });
+
+  it('keeps billing-recovery gates uncluttered without acquisition preview chrome', () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    for (const reason of [
+      PanelGateReason.PAYMENT_ON_HOLD,
+      PanelGateReason.RENEWAL_PENDING,
+      PanelGateReason.RENEWAL_FAILED,
+      PanelGateReason.LAPSED,
+    ]) {
+      panel.showGatedCta(reason, () => {});
+      expect(root.querySelector('.panel-locked-state')).not.toBeNull();
+      expect(root.querySelector('.chat-analyst-locked')).toBeNull();
+      expect(root.querySelector('.chat-locked-card')).toBeNull();
+    }
 
     panel.destroy();
   });

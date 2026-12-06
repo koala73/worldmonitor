@@ -2,7 +2,11 @@ export interface LiveTopicPage {
   readonly slug: string;
   readonly path: string;
   readonly statusPath: string;
+  readonly h1: string;
+  readonly description: string;
+  readonly publishedDescription?: string;
   record(payload: unknown, now?: number): object;
+  headerCopy?(reading: object | null, options: { live: boolean }): { eyebrow: string; lede: string };
   renderSection(reading: object | null, options: { live: boolean }): string;
   renderFigure?(tools: { worldMapSvg(options: { label: string; className?: string }): string }): string;
   /** Script source the page builder inlines after the body, outside the live section. */

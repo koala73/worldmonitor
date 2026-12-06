@@ -29,6 +29,7 @@ const { __resetRateLimitForTest } = await import('../api/_rate-limit.js');
 
 const ROUTES = [
   { file: 'me/entitlement', scope: 'me-entitlement', method: 'GET' },
+  { file: 'me/ensure-user', scope: 'me-ensure-user', method: 'POST', body: { localeTag: 'en-US', localePrimary: 'en' } },
   { file: 'referral/me', scope: 'referral-me', method: 'GET' },
   { file: 'latest-brief', scope: 'latest-brief', method: 'GET' },
   { file: 'brief/share-url', scope: 'brief-share-url', method: 'POST', body: {} },

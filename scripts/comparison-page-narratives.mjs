@@ -76,6 +76,38 @@ export const COMPARISON_MEASUREMENTS = {
     'World Monitor keeps UCDP coded violence, GDELT news batches, and AISStream vessel positions as separate evidence. A camera frame, a coded event, and a ship report do not add up to one count. This page uses those World Monitor feeds as the measurement, and it scores OSIRIS from its own public map and API.',
     'GDELT ingestion follows 15-minute batches. UCDP Candidate releases are monthly. AISStream sends positions as messages arrive. The dated country snapshot below is World Monitor risk context. It is not an OSIRIS camera archive and it is not the OSIRIS maritime route.',
   ],
+  'acled-alternatives': [
+    'World Monitor does not hold ACLED data on worldmonitor.app. Its conflict layer combines UCDP coded violence with GDELT 15-minute news context and attributed public feeds across ' + PROVIDER_COUNT + ' active providers. These sources answer live operational awareness questions rather than replacing ACLED\'s coded political-violence taxonomy, and their timestamps and geographic precision differ across feeds.',
+    'GDELT batches arrive every 15 minutes and UCDP Candidate releases publish monthly alongside annual GED editions. A live map marker is not interchangeable with an ACLED coded event row or fatality total. Use the dated country snapshot below for reproducible risk context, and keep ACLED when your longitudinal research requires its historical coding.',
+  ],
+  'crisis24-alternatives': [
+    'World Monitor provides country-level monitoring context from GDELT news batches, UCDP coded conflict events, AISStream vessel positions, aviation notices, and USGS seismic feeds across ' + PROVIDER_COUNT + ' active providers. These streams inform pre-trip destination briefings and country alert rules; they do not track individual travelers, manage employee check-ins, or dispatch physical assistance.',
+    'GDELT ingestion follows 15-minute batches, earthquake workers poll USGS and Natural Resources Canada every 5 minutes, and UCDP Candidate releases publish monthly. Those are collection schedules, not guaranteed incident-detection or response SLAs. Check official travel advisories and your assistance provider before making traveler-safety decisions.',
+  ],
+  'dataminr-alternatives': [
+    'World Monitor derives breaking-event awareness from attributed public feeds across ' + PROVIDER_COUNT + ' active providers, including GDELT 15-minute news batches, UCDP conflict records, and instrument feeds such as USGS earthquakes and AISStream vessel positions. Each news alert includes the source name, links to the original report, and states how many independent publishers carry the story; outlet editorial tiers live in the News panel and get_sources MCP tool.',
+    'Collection schedules—15-minute GDELT batches, 5-minute seismic polls, monthly UCDP Candidate releases, and continuous AIS messages—are not contractual detection-latency SLAs or proprietary social firehoses. Verify displayed reports against the linked primary source before triggering high-stakes operational responses.',
+  ],
+  'factal-alternatives': [
+    'World Monitor aggregates attributed public reports across ' + PROVIDER_COUNT + ' active providers, combining GDELT 15-minute news batches, UCDP conflict events, and live vessel transits across ' + CHOKEPOINT_COUNT + ' maritime chokepoints. Each news item labels editorial tier and independent publisher count, but no 24/7 journalist desk verifies each alert, and structured event history is retained for 180 days.',
+    'GDELT ingestion runs on 15-minute batches, seismic feeds poll every 5 minutes, and AISStream vessel positions arrive continuously. Read independent publisher counts as a measure of coverage breadth across sources, never as ground-truth verification equivalent to an editorial verification desk.',
+  ],
+  'gdelt-alternatives': [
+    'World Monitor ingests GDELT bulk event and Global Knowledge Graph batches on a 15-minute cycle across ' + PROVIDER_COUNT + ' active providers, and separately groups multi-outlet headlines into deduplicated story clusters with editorial tier labels, corroboration counts, and primary source links. GDELT-derived unrest rows remain clearly labelled as low-confidence media signals rather than verified incidents.',
+    'News clusters cover a rolling 96-hour window with no long-term news archive, while stored event history covers 180 days and UCDP coded conflict releases publish monthly. Keep raw GDELT BigQuery exports or academic archives like UCDP and ACLED when your workflow depends on multi-decade historical queries.',
+  ],
+  'recorded-future-alternatives': [
+    'World Monitor combines geopolitical, conflict, maritime, aviation, outage, and market monitoring across ' + PROVIDER_COUNT + ' active providers with public cyber indicator feeds including abuse.ch Feodo Tracker and URLhaus, plus GDELT news batches and UCDP conflict events. These feeds deliver cross-domain geopolitical awareness rather than dark-web threat investigation or enterprise SIEM enrichment.',
+    'Cyber indicator workers run every 2 hours, GDELT ingestion runs every 15 minutes, and UCDP Candidate releases publish monthly. Check observation timestamps on every panel; the dated country snapshot below records geopolitical risk context, not an enterprise cyber threat-intelligence archive.',
+  ],
+  'worldmonitor-vs-crisis24': [
+    'World Monitor provides country-level risk context from GDELT reporting, UCDP coded conflict, AISStream vessel traffic, aviation notices, outages, and USGS hazard feeds across ' + PROVIDER_COUNT + ' active providers. It does not track individual travelers, send mass notifications to enrolled staff, run an analyst assistance desk, or coordinate physical or medical evacuation.',
+    'GDELT batches arrive every 15 minutes, seismic feeds poll every 5 minutes, and UCDP Candidate releases publish monthly. Neither a live map nor a Country Instability Index score constitutes a travel authorization, an availability SLA, or an operational duty-of-care guarantee.',
+  ],
+  'worldmonitor-vs-factal': [
+    'World Monitor aggregates attributed public reports across ' + PROVIDER_COUNT + ' active providers—combining GDELT 15-minute news batches, UCDP conflict events, and AISStream maritime traffic across ' + CHOKEPOINT_COUNT + ' maritime chokepoints—and labels each outlet\'s editorial tier (1 to 4), propaganda-risk band, and independent publisher count. No human editor verifies each alert before delivery.',
+    'GDELT ingestion runs in 15-minute batches, event history is retained for 180 days, and Pro alert rules deliver in real time or on a daily, twice-daily, or weekly digest schedule. Treat publisher counts as transparent coverage signals, never as a substitute for 24/7 journalist verification.',
+  ],
 };
 
 function methodology(
@@ -84,7 +116,7 @@ function methodology(
 ) {
   return [
     `Prices were checked on 2 December 2026. Capability cells were checked on ${CHECKED_ON}. Both checks used each named vendor's public pricing, product, or API documentation and World Monitor's published catalog at /pricing, /mcp, and /compare/. ${focus} Where a vendor publishes a list price or quota, the matrix uses that figure. Where a vendor does not publish list pricing, the cell is "Undisclosed (enterprise-negotiated)". This family never substitutes a third-party estimate for a missing list price.`,
-    `World Monitor prices on every row are the public catalog: $0 for the dashboard with no signup, Pro from $39.99/month including MCP access, and API Starter from $99.99/month for 1,000 requests/day. Third-party MCP status is Yes only when a public server or community implementation is documented; otherwise it is Unverified. Signup walls, archive depth, and domain coverage were read from product or docs pages. This page is committed copy with a dated lastmod. ${recheck}`,
+    `World Monitor prices on every row are the public catalog: $0 for the dashboard with no signup, Pro from $39.99/month including MCP access, Pro Business at $49.99/month for commercial use and exports, API Starter from $99.99/month for 1,000 requests/day, and API Business at $299.99/month for 10,000 requests/day and R1–R3 redistribution. Third-party MCP status is Yes only when a public server or community implementation is documented; otherwise it is Unverified. Signup walls, archive depth, and domain coverage were read from product or docs pages. This page is committed copy with a dated lastmod. ${recheck}`,
   ];
 }
 
@@ -317,6 +349,7 @@ export const COMPARISON_NARRATIVES = {
       ['Which alternative is best for Ukraine frontline detail?', 'Deep State Map. Its analyst-maintained geometry is more granular than a global dashboard. World Monitor covers Ukraine as one theatre among many.'],
       ['Do any of these alternatives include maritime and aviation data?', 'World Monitor does, on the free dashboard. Liveuamap, ConflictZone.io, ISW, CrisisWatch, and UNOSAT do not fuse those domains into the same product.'],
       ['Is there an open-source Liveuamap alternative?', 'World Monitor is AGPL-3.0. ACLED is a licensed dataset, not open source. Liveuamap is proprietary. Open source is the wrong axis if what you need is Liveuamap\'s headline map specifically.'],
+      ['What can I use for conflict events while waiting for ACLED API approval?', 'World Monitor needs no approval queue: open the free dashboard immediately for UCDP coded violence and 15-minute GDELT conflict feeds. For programmatic access, World Monitor offers 5 cached MCP calls/day on a free account, API Starter ($99.99/month, 1,000 requests/day), and API Business ($299.99/month, 10,000 requests/day). Keep ACLED for historical coded-event tables once approved.'],
       ['How often should I re-check these prices?', 'Whenever you buy. Prices on this page were checked on 2 December 2026. Liveuamap and World Monitor publish list prices; those can move. Enterprise rows stay undisclosed until the vendor publishes a number.'],
     ],
   },
@@ -941,6 +974,23 @@ export const COMPARISON_NARRATIVES = {
     ],
     competitorProfiles: [
       {
+        name: 'World Monitor',
+        paragraphs: [
+          'World Monitor monitors ' + CHOKEPOINT_COUNT + ' strategic maritime chokepoints — including the Strait of Hormuz, Suez, Bab el-Mandeb, Panama, and Malacca — on a free, no-signup live map. Instead of relying solely on IMF PortWatch\'s delayed weekly publication cycle or requiring an enterprise vessel-tracking contract, it combines rolling 24-hour AISStream vessel crossings, NGA navigational warnings, and 6-hour IMF PortWatch history alongside live conflict, aviation, subsea cable, and commodity market layers across ' + PROVIDER_COUNT + ' active providers.',
+          'Programmatic access is self-serve with published pricing: 5 cached-data MCP calls/day on a free account, Pro at $39.99/month (50 MCP calls/day, digests, and Slack/Telegram/webhook alerts), Pro Business at $49.99/month (commercial license and exports), API Starter at $99.99/month (1,000 requests/day plus chokepoint.disruption webhooks), and API Business at $299.99/month (10,000 requests/day and R1–R3 redistribution).',
+        ],
+        pros: [
+          `Free, no-signup live chokepoint disruption monitor across ${CHOKEPOINT_COUNT} strategic passages fusing rolling 24-hour AISStream crossings, NGA warnings, PortWatch history, conflict, aviation, and markets.`,
+          'Transparent self-serve programmatic path (5 free cached MCP calls/day, API Starter $99.99/mo, API Business $299.99/mo) with AGPL-3.0 open-source code.',
+        ],
+        cons: [
+          `Covers ${CHOKEPOINT_COUNT} named chokepoints rather than IMF PortWatch's 28 ports and chokepoints with bulk historical downloads.`,
+          'Focused on strait-level disruption and cross-domain context rather than vessel-level fleet history or dark-ship compliance scoring.',
+        ],
+        bestFor: 'Analysts, operators, and developers who need to check whether a strategic chokepoint is open right now — with live AIS crossings, navigational warnings, and geopolitical context — without paying for enterprise ship-tracking APIs.',
+        skipIf: 'You need bulk historical transit downloads across 28 ports (choose IMF PortWatch) or vessel-level behavioral compliance analytics (choose MarineTraffic, Kpler, or Windward).',
+      },
+      {
         name: 'IMF PortWatch',
         paragraphs: [
           'PortWatch publishes chokepoint and port transit indicators with an API, community MCP implementations, and bulk download in multiple formats. Coverage is 28 ports and chokepoints. The authority cell is the point: IMF plus Oxford, open data, zero cost. Event-triggered updates, not a fused world picture.',
@@ -1091,6 +1141,7 @@ export const COMPARISON_NARRATIVES = {
       ['Can I use PortWatch data with World Monitor?', 'Yes in the analytical sense: PortWatch for counts, World Monitor for fusion. This page does not claim a bulk-import productized integration; it claims a desk that can read both.'],
       ['Which tool is best for commodity flows?', 'Kpler, for commercial cargo-flow analytics. World Monitor will show market context next to a chokepoint, not a Kpler-style flow model.'],
       ['Does straits.live have an API?', 'Not that we can verify. World Monitor API Starter is $99.99/month for 1,000 requests/day; PortWatch also publishes an API.'],
+      ['How can I check if a shipping chokepoint is open without paying for an enterprise AIS API?', `Open World Monitor free with no signup to inspect live disruption scores, rolling 24-hour AISStream crossings, NGA navigational warnings, and 6-hour IMF PortWatch history across ${CHOKEPOINT_COUNT} strategic passages. For programmatic access, World Monitor offers 5 free cached MCP calls/day or API Starter ($99.99/month, 1,000 requests/day). Pair it with IMF PortWatch for free bulk historical transit series across 28 chokepoints.`],
       ['Why is Windward on a chokepoint page?', 'Because vessel-behavior platforms show up in the same procurement. They win a different cell (behavioral AIS). Listing them prevents a false "all of these count transits" ranking.'],
     ],
   },
@@ -1356,7 +1407,7 @@ export const COMPARISON_NARRATIVES = {
     workflowGrid: [
       ['Medical evacuation and emergency response centers', 'International SOS', '27 global assistance centers, medical evacuation, and case management', 'Crisis24'],
       ['Traveler tracking and duty-of-care assistance coordination', 'Crisis24', '24/7 analyst desk paired with response coordination', 'International SOS'],
-      ['Always-on organization-wide awareness layer (airspace, conflict, chokepoints)', 'World Monitor', 'Free no-signup map; Pro Business ($49.99/mo) adds Travel Risk Assessment drafts', 'Factal'],
+      ['Always-on organization-wide awareness layer (airspace, conflict, chokepoints)', 'World Monitor', 'Free no-signup map; Pro ($39.99/mo personal) and Pro Business ($49.99/mo commercial) add country-filtered real-time alerts and scheduled daily digests; Pro Business adds Travel Risk Assessment drafts', 'Factal'],
       ['Enterprise mass employee notification', 'Everbridge', 'Purpose-built critical event communication and alerting', 'Crisis24'],
     ],
     evaluationHeading: 'What to look for in travel risk intelligence versus assistance',
@@ -1368,7 +1419,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     evaluationCriteria: [
       ['Never substitute an awareness map for an assistance retainer', 'Buy International SOS or Crisis24 when you need medical evacuation, 24/7 case response, and duty-of-care execution.'],
-      ['Pair awareness across the whole organization', 'Add World Monitor ($0 dashboard or Pro Business $49.99/mo with Travel Risk Assessment drafts) so non-enrolled staff also see airspace and country-risk moves.'],
+      ['Pair awareness across the whole organization', 'Add World Monitor ($0 dashboard, Pro $39.99/mo for personal use, or Pro Business $49.99/mo for commercial use with country-filtered real-time alerts, scheduled daily digests, and Travel Risk Assessment drafts) so non-enrolled staff also see airspace and country-risk moves.'],
       ['Separate notification and verification modules', 'Use Everbridge for employee mass notification and Factal or Samdesk when journalist/social verification is the bottleneck.'],
       ['Write two-line procurement RFPs', 'Score assistance delivery on centers and response SLAs, and score awareness on domain coverage, latency, and price transparency.'],
     ],
@@ -1387,7 +1438,7 @@ export const COMPARISON_NARRATIVES = {
       'Enrollment is the quiet requirement. Assistance retainers cover people who are in the system. A public awareness canvas covers the country, the airspace, and the strait whether or not a given employee is enrolled today. That is why awareness is priced to the organization (or free to look at) rather than to a headcount of travelers. It is also why awareness cannot replace enrollment: the unenrolled person is visible on a map and still has no one to call. Write both requirements. Score vendors on the line they bid, not on the line the demo implied.',
     ],
     whyWeWinBody: [
-      'World Monitor is the always-on awareness feed: conflict, aviation, maritime, and market signals that affect travelers, free to look at, priced as Pro or API if you need programmatic access for the whole organization rather than only enrolled travelers. It sits beside an assistance retainer. It does not become one.',
+      'World Monitor is the always-on awareness feed: conflict, aviation, maritime, and market signals that affect travelers, free to look at, with Pro ($39.99/month personal) and Pro Business ($49.99/month commercial) adding country-filtered real-time alerts or scheduled daily, twice-daily, or weekly briefing digests (filtered by sensitivity rather than country, with followed countries prioritized in brief composition) to email, Slack, Microsoft Teams, Discord, Telegram, or an HMAC-SHA256 signed webhook, and API plans adding programmatic access for the whole organization rather than only enrolled travelers. It sits beside an assistance retainer. It does not become one.',
       'International SOS still wins evacuation. Crisis24 still wins duty-of-care coordination. Everbridge still wins mass notification. Samdesk and Factal still win social-signal verification. If a sentence on this page ever sounded like we could replace those cells, it would be a defect. The win is the layer they do not sell.',
       'Price transparency is the secondary win, not the primary one. Assistance retainers are undisclosed because that is how those vendors sell. World Monitor publishes $0 / $39.99 / $99.99 because that is how a public awareness layer should sell. Do not use our catalog to "save money" by cancelling evacuation. Use it to give the whole organization a canvas while the retainer covers the people who need a phone tree. That stack is the recommendation. If finance asks which vendor to cut, cut a duplicate awareness feed, not the assistance center.',
     ],
@@ -1400,6 +1451,7 @@ export const COMPARISON_NARRATIVES = {
       ['Why are Samdesk and Factal on a travel page?', 'Because breaking-event verification shows up in the same security stack. They win verification, not evacuation and not fused travel-aware monitoring.'],
       ['What does travel-aware country risk mean here?', 'Country and domain signals (conflict, aviation, maritime, markets) that affect travel decisions, on a public canvas. It is not a medical-assistance product.'],
       ['How should procurement write the RFP?', 'Two lines: one for assistance delivery, one for awareness. Vendors that blur the line should be asked which module they are bidding. World Monitor bids awareness only.'],
+      ['Can World Monitor send a daily briefing digest for the countries we operate in?', 'Yes. On Pro Business ($49.99/month for commercial use; Pro is $39.99/month for personal use), each variant alert rule delivers either country-filtered real-time alerts scoped to your operating countries or a scheduled daily, twice-daily, or weekly briefing digest at your chosen hour and timezone to email, Slack, Microsoft Teams, Discord, Telegram, or an HMAC-SHA256 signed webhook. Scheduled digests filter by sensitivity rather than hard-filtering by country (your followed countries are prioritized in brief composition, and every email digest item links to the original report). It covers political, conflict, aviation, maritime, and hazard developments; it does not track individual travelers or dispatch physical assistance.'],
     ],
   },
 
@@ -1489,6 +1541,825 @@ export const COMPARISON_NARRATIVES = {
       ['Does World Monitor show traffic cameras?', 'No public traffic-camera layer is part of this comparison. That cell belongs to OSIRIS. The README states 17,000+ cameras. This check did not recount them.'],
       ['Does OSIRIS include UCDP?', 'Not in the source tree checked on 2 December 2026. Its public conflicts route returned 15 curated zones and headlines. The README documents a separate GDELT events layer. World Monitor uses UCDP and GDELT on worldmonitor.app and does not hold ACLED data there.'],
       ['What did the 2 December 2026 check open?', 'The public map, /api/health, /api/maritime, /api/conflicts, and /api/mcp on osirisai.live, plus the GitHub repository simplifaisoul/osiris. It did not buy a plan, run a port scan, or treat a third-party audit as current.'],
+    ],
+  },
+
+  'acled-alternatives': {
+    heading: 'Why teams look for an ACLED alternative',
+    headingProse: [
+      'Most people who look for an ACLED alternative are not unhappy with its coding methodology. They hit one of three operational limits: their myACLED access tier does not include the granularity, timing, or API rights they need; they need to watch events as they happen rather than analyze them after weekly coding; or they need conflict alongside shipping, aviation, outages, and markets.',
+      'Replacing access terms is a different decision from replacing a coded dataset. Keep ACLED when your research requires its published political-violence definitions and archive back to 1997; add or switch to a live monitor when the job is real-time situational awareness and outbound alert routing.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor opens free with no account and combines conflict with protests, maritime AIS across ${CHOKEPOINT_COUNT} chokepoints, aviation, infrastructure outages, hazards, cyber, and markets across ${PROVIDER_COUNT} active providers. Pro alert rules filter by event type, severity, and country and deliver to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or an HMAC-SHA256 signed webhook.`,
+          'Developers get a self-serve REST API on API Starter ($99.99/mo), Python, Go, and Ruby SDKs, an npm CLI, and MCP access with Pro. Every news item carries an editorial tier and propaganda-risk badge, and the free get_sources MCP tool exposes those labels programmatically.',
+        ],
+        pros: [
+          'Free live multi-domain map with no access application and published paid pricing for alerts, API, and MCP.',
+          'Outbound alert routing to Slack, Teams, Discord, Telegram, email, and signed webhooks, plus source-tier badges in the News panel and get_sources.',
+        ],
+        cons: [
+          'Not a researcher-coded statistical dataset; map counts must not replace ACLED event counts in longitudinal studies.',
+          'Aggregates published reports and does not verify events on the ground.',
+        ],
+        bestFor: 'Teams leaving ACLED access limits who need live multi-domain monitoring, alerts, and a self-serve API.',
+        skipIf: 'Your work requires reproducible academic event coding and multi-decade historical series back to 1997.',
+      },
+      {
+        name: 'Liveuamap',
+        paragraphs: [
+          'Liveuamap is a geolocated conflict and security news map with regional feeds and low-cost paid plans. It supports rapid incident discovery and timeline reading without an enterprise sales cycle.',
+          'It is a mapped news feed rather than a coded statistical dataset, and public documentation does not describe enterprise alert routing into Slack or webhooks.',
+        ],
+        pros: [
+          'Fast regional conflict-news map with a free tier and low published individual plan prices.',
+        ],
+        cons: [
+          'Not a coded conflict dataset, and lacks multi-domain maritime, market, and MCP coverage.',
+        ],
+        bestFor: 'Readers following a single conflict region on a small budget.',
+        skipIf: 'You need multi-domain correlation, outbound alert routing, or an affordable high-quota API.',
+      },
+      {
+        name: 'Recorded Future',
+        paragraphs: [
+          'Recorded Future offers a Geopolitical Intelligence module alongside enterprise cyber threat intelligence. It fits organizations monitoring physical facility threats and country risk under an enterprise contract.',
+          'It does not reproduce ACLED\'s open academic taxonomy and requires a sales-negotiated contract.',
+        ],
+        pros: [
+          'Combines geopolitical risk with enterprise cyber threat intelligence and facility workflows.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing and sales-gated access.',
+        ],
+        bestFor: 'Enterprise security programs combining cyber and geopolitical risk under one contract.',
+        skipIf: 'You want self-serve access, published pricing, or open academic methodology.',
+      },
+    ],
+    workflowGrid: [
+      ['Live conflict monitoring + outbound alerts', 'World Monitor', 'Free map, self-serve alert rules to Slack/Teams/webhooks, published pricing', 'Liveuamap'],
+      ['Academic & statistical conflict research', 'ACLED', 'Researcher-coded political violence events back to 1997 with published methodology', 'UCDP'],
+      ['Single-region conflict news map on a budget', 'Liveuamap', 'Focused regional conflict timeline with low published plan prices', 'World Monitor'],
+      ['Enterprise facility + cyber threat intelligence', 'Recorded Future', 'Licensed geopolitical and cyber modules with enterprise integrations', 'World Monitor'],
+    ],
+    evaluationHeading: 'How to evaluate ACLED alternatives',
+    evaluationProse: [
+      'Separate dataset requirements from live monitoring requirements before migrating. If your downstream statistical model, grant deliverable, or peer-reviewed paper depends on ACLED\'s exact event types, actor classifications, and fatality coding, switching to a live news aggregator breaks longitudinal comparability immediately.',
+      'By contrast, if your desk mainly needs to know within minutes when strikes, protests, port disruptions, or airspace closures hit a watched country—and route those alerts into Slack, Microsoft Teams, email, or an internal webhook—then waiting on weekly coded CSVs or a myACLED access upgrade slows down the actual operational decision.',
+      'Run your target region through both ACLED and the candidate monitor for two weeks. Check four concrete questions: whether the alternative covers every country and actor you watch, whether its license permits internal commercial reporting or customer redistribution, whether every displayed event links back to an auditable primary source, and whether alerts land in the exact channel your analysts already monitor.',
+    ],
+    evaluationCriteria: [
+      ['Dataset vs live watch', 'Keep ACLED for coded statistical analysis; choose a live monitor for real-time awareness and alerts.'],
+      ['Access and commercial licensing', 'Confirm whether commercial redistribution or internal automation is permitted under the published tier.'],
+      ['Alert delivery and API', 'Test whether rules reach Slack, Teams, email, or signed webhooks without custom polling scripts.'],
+      ['Multi-domain context', 'Check if you need shipping, aviation, outages, and markets beside conflict markers.'],
+    ],
+    switchHeading: 'What to check before leaving ACLED',
+    switchProse: [
+      'First review the myACLED access table to confirm whether a higher access tier solves your restriction while preserving methodology continuity. If you are switching because you need real-time alerting and multi-domain signals, list your required countries, event types, update cadence, permitted commercial uses, and historical retention window before committing.',
+      'Test the exact same monitoring or reporting question on both ACLED and the candidate replacement over a representative two-week window. Where event definitions differ—for instance, ACLED-coded political violence events versus multi-outlet news clusters and UCDP monthly releases—document the break in comparability explicitly so downstream readers do not splice incompatible counts into a single time series.',
+      'Many intelligence and risk teams do not drop ACLED completely: they keep ACLED for quarterly statistical baselines, academic citations, and retrospective fatality trends while running World Monitor daily to catch breaking developments, inspect maritime and aviation spillover, and route alerts to Slack, Microsoft Teams, or signed webhooks.',
+    ],
+    methodologyProse: methodology('ACLED access tiers, Liveuamap plans, and Recorded Future modules were reviewed from public vendor documentation on 18 October 2026.'),
+    usageHeading: 'How to use this ACLED alternatives guide',
+    usageProse: [
+      'Use the universal matrix above to match your exact bottleneck to the right platform: choose World Monitor when you need live multi-domain monitoring, outbound alert rules, and published API/MCP pricing without an access application; choose Liveuamap when you only need a low-cost regional conflict news map; choose Recorded Future when your organization already requires enterprise cyber and facility threat intelligence under one contract; or stay with ACLED when coded research methodology and historical depth back to 1997 are non-negotiable.',
+      'Before migrating a recurring briefing or automated pipeline, save one representative week of outputs from both systems side by side and record every requirement—such as actor-dyad coding, sub-national fatality disaggregation, or historical backtesting—that still requires ACLED or UCDP.',
+    ],
+    whyWeWinBody: [
+      `World Monitor removes the access-application and publication-lag friction that pushes operational teams off ACLED. The live map opens free with no account and combines conflict with maritime AIS across ${CHOKEPOINT_COUNT} chokepoints, aviation delays, infrastructure outages, natural hazards, public cyber indicators, and financial markets across ${PROVIDER_COUNT} active providers.`,
+      'Paid plans publish exact prices, quotas, and commercial license boundaries up front—Pro at $39.99/month for alert rules, digests, and MCP, Pro Business at $49.99/month for company and client reporting with exports, API Starter at $99.99/month for internal REST automation, and API Business at $299.99/month for R1–R3 customer redistribution—so operational teams can deploy in minutes rather than waiting on a custom licensing review.',
+    ],
+    extraFaqs: [
+      ['Does World Monitor include ACLED data?', 'No. worldmonitor.app holds no ACLED data; its conflict layer uses UCDP coded events and GDELT news context alongside attributed public feeds.'],
+      ['Can I use World Monitor for commercial client reporting?', 'Yes. Pro Business ($49.99/mo) includes a commercial license for company and client work, and API Business ($299.99/mo) includes R1–R3 customer redistribution rights.'],
+      ['How does World Monitor label news source reliability?', 'Every outlet carries an editorial tier (1–4) and propaganda-risk band visible in the News panel and queryable via the free get_sources MCP tool.'],
+      ['What should a migration from ACLED prove?', 'Verify coverage, update timing, and permitted commercial use on a representative two-week sample, and document any longitudinal metric that still requires ACLED.'],
+      ['Is UCDP a free coded alternative to ACLED?', 'Yes. UCDP offers a free API with an access token for researcher-coded organized violence, though it publishes on monthly Candidate and annual GED cycles rather than in real time.'],
+      ['How does World Monitor handle conflict data without ACLED?', 'World Monitor combines UCDP coded conflict releases with 15-minute GDELT news batches, multi-outlet story clusters, maritime AIS, aviation notices, and infrastructure outage feeds so analysts see both coded violence context and live operational signals on one map.'],
+      ['Can developers self-host World Monitor with their own ACLED credentials?', 'Yes. The World Monitor codebase is open source under AGPL-3.0, so a self-hosted deployment with its own licensed ACLED credentials can integrate ACLED events locally, while worldmonitor.app itself holds no ACLED data.'],
+    ],
+  },
+
+  'crisis24-alternatives': {
+    heading: 'Why teams look for a Crisis24 alternative',
+    headingProse: [
+      'Teams evaluating Crisis24 alternatives usually discover they are paying for a full duty-of-care and assistance retainer when they primarily use the country risk monitoring and alerts. Others want to test a monitoring tool without a sales cycle or route alerts directly into Slack, Teams, or internal webhooks.',
+      'Draw a bright line before switching: if your organization relies on traveler tracking, mass notification to staff, or 24/7 physical and medical evacuation assistance, a monitoring platform alone is not a complete replacement.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor publishes all prices on /pro with no sales call. The free map covers conflict, protests, shipping, aviation, infrastructure outages, hazards, cyber, and markets across ${PROVIDER_COUNT} active providers. Pro alert rules filter by country, event type, and severity and deliver to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
+          'Developers can pull the same live feeds through REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP. World Monitor provides country-level intelligence and alerts—not traveler tracking, assistance centers, or an availability SLA.',
+        ],
+        pros: [
+          'Transparent self-serve pricing ($0 dashboard, $39.99/mo Pro) with multi-channel alert routing and API/MCP.',
+          'Broader multi-domain view including maritime chokepoints, aviation delays, power/internet outages, and markets.',
+        ],
+        cons: [
+          'No traveler tracking, mass notification to enrolled staff, assistance centers, or published SLA.',
+          'Alerts are country-scoped rather than geofenced to an individual traveler or hotel radius.',
+        ],
+        bestFor: 'Analysts, travel-briefing teams, and small security desks that need monitoring and alerts without an assistance retainer.',
+        skipIf: 'You need traveler visibility, mass notification to employees, or contracted evacuation assistance.',
+      },
+      {
+        name: 'Factal',
+        paragraphs: [
+          'Factal pairs AI detection with a 24/7 team of journalists who verify breaking incidents near your offices, stores, or travelers. Editors answer member questions in chat around the clock.',
+          'Pricing is an unpublished flat team fee covering unlimited users and location assets, with a 30-day free trial and free service for eligible life-saving NGOs.',
+        ],
+        pros: [
+          'Human journalist verification of every alert plus proximity notifications around offices and travelers.',
+          'Flat unlimited-user team pricing with 24/7 editor chat and a 30-day trial.',
+        ],
+        cons: [
+          'Pricing is not published publicly and it does not provide physical travel or evacuation assistance.',
+        ],
+        bestFor: 'Security and NGO teams that need verified proximity alerts near offices and travelers.',
+        skipIf: 'You need published self-serve pricing or physical medical/security evacuation.',
+      },
+      {
+        name: 'Dataminr',
+        paragraphs: [
+          'Dataminr provides enterprise real-time event detection around people, facilities, and corporate assets with response workflows and a published enterprise SLA.',
+          'Event detection is still separate from physical assistance; confirm travel-support and assistance scope explicitly in any contract.',
+        ],
+        pros: [
+          'Proprietary real-time detection around named facilities with an enterprise availability SLA.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing and not a medical or evacuation assistance provider.',
+        ],
+        bestFor: 'Large corporate security teams needing facility-level real-time detection under an SLA.',
+        skipIf: 'Cost or sales-gated procurement is the reason you are leaving Crisis24.',
+      },
+      {
+        name: 'Recorded Future',
+        paragraphs: [
+          'Recorded Future offers Geopolitical Intelligence for location-related threat research alongside enterprise cyber threat intelligence.',
+          'Like Dataminr, it is an enterprise contract and does not supply traveler communication or evacuation assistance.',
+        ],
+        pros: [
+          'Strong enterprise threat research combining physical/geopolitical and cyber modules.',
+        ],
+        cons: [
+          'Enterprise-negotiated contract with no traveler assistance delivery.',
+        ],
+        bestFor: 'Enterprise risk teams combining facility threat research with cyber intelligence.',
+        skipIf: 'You need self-serve pricing or duty-of-care assistance.',
+      },
+    ],
+    workflowGrid: [
+      ['Country risk monitoring & alert routing without assistance', 'World Monitor', 'Published pricing, free map, Slack/Teams/webhook alerts, API & MCP', 'Factal'],
+      ['Verified proximity alerts near offices & travelers', 'Factal', '24/7 journalist verification + unlimited-user flat team fee', 'Dataminr'],
+      ['Full duty of care, traveler tracking & evacuation', 'Crisis24', 'People/site visibility, mass notification, and contracted 24/7 assistance', 'International SOS'],
+      ['Enterprise facility detection under an SLA', 'Dataminr', 'Real-time detection around corporate assets with response workflows', 'Factal'],
+    ],
+    evaluationHeading: 'How to evaluate Crisis24 alternatives',
+    evaluationProse: [
+      'Audit which parts of Crisis24 your team actually used over the last twelve months before renewing. Split situational monitoring—watching destination countries, preparing pre-trip security briefings, tracking airport or airspace disruptions, and routing alerts to Slack or email—from operational response, which includes tracking traveler itineraries, sending mass notifications to employees, and dispatching medical or security evacuation.',
+      'Many mid-sized companies and research organizations buy a bundled duty-of-care suite when their staff rarely travel to high-risk zones, or when a separate travel-management company already owns itinerary tracking. In those cases, decoupling country risk monitoring onto a self-serve tool cuts recurring overhead without weakening analyst awareness.',
+      'If you still carry a legal or corporate policy duty-of-care obligation to locate and assist traveling employees, keep a contracted assistance provider such as Crisis24 or International SOS and pair it with a transparent multi-domain monitoring layer rather than trying to replace physical evacuation with a dashboard.',
+    ],
+    evaluationCriteria: [
+      ['Separate intelligence from assistance', 'Never replace physical evacuation or traveler tracking with a monitoring-only dashboard.'],
+      ['Alert granularity', 'Decide whether country-level alert rules suffice or you need radius geofencing around sites and travelers.'],
+      ['Pricing transparency', 'Verify whether self-serve published pricing eliminates unnecessary enterprise overhead.'],
+      ['Channel integration', 'Test delivery into Slack, Teams, email, or signed webhooks with real operators.'],
+    ],
+    switchHeading: 'What to verify before leaving Crisis24',
+    switchProse: [
+      'Document who owns traveler itinerary data, emergency employee notifications, incident escalation decisions, and physical or medical assistance today. Evaluate each of those responsibilities separately against the replacement rather than assuming a risk-monitoring platform absorbs duty-of-care operations. Keep a working assistance contract active throughout any transition if employees travel to elevated-risk regions.',
+      'If your team only uses risk monitoring, pre-trip country briefings, and chat alerts, state that explicitly in your renewal review and stop paying for an operations platform you do not use. Run World Monitor Pro alert rules for your target countries in parallel for at least one week to verify that alerts land in Slack, Microsoft Teams, email, or your signed webhook with enough context for operators to act.',
+      'For teams that still need proximity alerts around named offices and travelers without a full evacuation retainer, compare Factal\'s 30-day trial alongside World Monitor\'s country rules so you can weigh 24/7 journalist verification against published self-serve pricing and multi-domain coverage.',
+    ],
+    methodologyProse: methodology('Crisis24 Horizon, Factal, Dataminr, and Recorded Future capabilities were checked from public vendor documentation on 18 October 2026.'),
+    usageHeading: 'How to use this Crisis24 alternatives guide',
+    usageProse: [
+      'Pick World Monitor when you need country-level monitoring, pre-trip destination briefings, and multi-channel alerts at a published price; pick Factal when every breaking incident near your offices or travelers must be verified by a 24/7 journalist desk; pick Dataminr for enterprise facility detection under a contractual SLA; or stay with Crisis24 when traveler tracking, mass notification, and contracted assistance are mandatory.',
+      'Before signing any renewal or cancellation, test one realistic disruption scenario end to end—from initial signal detection to stakeholder briefing and, if required, traveler assistance handoff—so every operational gap is visible on paper.',
+    ],
+    whyWeWinBody: [
+      `World Monitor gives teams the monitoring and situational-awareness half of risk intelligence without an enterprise duty-of-care retainer. The free map surfaces conflict, protests, aviation delays, maritime chokepoints, power and internet outages, natural hazards, and market repricing across ${PROVIDER_COUNT} active providers, and Pro ($39.99/mo) adds country-scoped alert rules and scheduled AI digests.`,
+      'Teams that also need programmatic access or client-ready deliverables get Pro Business ($49.99/mo) for commercial reporting, exports, and travel risk assessment drafts, plus published REST API, Python/Go/Ruby SDK, CLI, and MCP plans without a sales negotiation.',
+    ],
+    extraFaqs: [
+      ['Does World Monitor track individual travelers?', 'No. World Monitor monitors countries, cities, and infrastructure corridors rather than individual traveler itineraries or GPS check-ins.'],
+      ['Can World Monitor deliver daily pre-trip country digests?', 'Yes. World Monitor Pro sends daily, twice-daily, or weekly AI digests to email, Slack, Discord, Telegram, or a webhook, with every item linked to its source.'],
+      ['Does Factal provide travel evacuation assistance?', 'No. Factal provides 24/7 journalist-verified incident alerts and integrates with assistance partners such as International SOS.'],
+      ['What should a Crisis24 migration prove?', 'Confirm that operational alerts reach the right channels in time and that any remaining duty-of-care assistance responsibility is explicitly covered.'],
+      ['Is World Monitor suitable for NGO travel monitoring?', 'Yes for pre-trip context and country alert routing; eligible life-saving NGOs should also evaluate Factal\'s free NGO program for verified proximity alerts.'],
+      ['How does World Monitor support pre-trip destination briefings?', 'Analysts can open the free map to inspect live conflict, protests, aviation delays, airspace notices, power or internet outages, and natural hazards in one view, while Pro Business and API Business add travel risk assessment drafts and CSV/JSON/PDF exports.'],
+      ['What is the biggest risk when leaving Crisis24 for a monitoring-only tool?', 'Accidentally dropping contracted medical evacuation, security extraction, or mass traveler notification without assigning another provider to own those duty-of-care responsibilities.'],
+      ['Can World Monitor integrate with an existing corporate security workflow?', 'Yes. Country alert rules and scheduled digests route natively to Slack, Microsoft Teams, Discord, Telegram, email, or an HMAC-SHA256 signed webhook, and API Starter or API Business exposes structured JSON endpoints for internal dashboards and ticketing systems.'],
+    ],
+  },
+
+  'dataminr-alternatives': {
+    heading: 'Why teams look for a Dataminr alternative',
+    headingProse: [
+      'Most teams searching for a Dataminr alternative name enterprise contract cost first. Others want to test breaking-event alerts without a sales cycle, route alerts into Slack, Teams, or their own webhooks, or have human journalists verify each incident before it fires.',
+      'Each switch trigger points to a different product: published pricing and API access point to World Monitor; 24/7 journalist verification points to Factal; low-cost conflict map reading points to Liveuamap; and combined cyber + geopolitical scope points to Recorded Future.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor publishes self-serve prices on /pro ($0 dashboard, $39.99/mo Pro, $99.99/mo API Starter) with no sales call. Alert rules filter by event type, severity, and country and deliver to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks across ${PROVIDER_COUNT} active providers.`,
+          'Real-time news alerts include the source name, link to the original report, and state how many independent publishers carry each story; outlet editorial tiers and propaganda-risk bands are visible in the News panel and via the free get_sources MCP tool. Developers get REST, Python/Go/Ruby SDKs, an npm CLI, and MCP.',
+        ],
+        pros: [
+          'Published self-serve pricing, multi-channel alert routing (Slack, Teams, signed webhooks), and REST/SDK/MCP access.',
+          `Multi-domain live map covering conflict, maritime AIS across ${CHOKEPOINT_COUNT} chokepoints, aviation, outages, cyber, and markets.`,
+        ],
+        cons: [
+          'Aggregates public feeds rather than proprietary social-firehose detection; no human editor verifies each alert.',
+          'Alerts are country-scoped rather than geofenced to a facility radius, with no published availability SLA.',
+        ],
+        bestFor: 'Teams leaving Dataminr over contract cost who want self-serve alert rules, webhooks, API, and MCP.',
+        skipIf: 'Your security operation requires facility geofencing, response playbooks, and a contractual availability SLA.',
+      },
+      {
+        name: 'Factal',
+        paragraphs: [
+          'Factal combines AI detection with a 24/7 team of journalists who verify every incident before notifying members near their locations. A flat team fee covers unlimited users, notifications, and location assets, with a 30-day free trial.',
+          'Factal does not publish its team fee publicly, so a sales conversation is still required, though eligible life-saving NGOs receive free service.',
+        ],
+        pros: [
+          'Every alert is verified by a 24/7 journalist desk, with proximity targeting and unlimited-user flat team pricing.',
+        ],
+        cons: [
+          'List price is not published publicly; narrower multi-domain scope than a full geopolitical/market dashboard.',
+        ],
+        bestFor: 'Teams that want human-verified breaking incident alerts near offices and travelers.',
+        skipIf: 'You need published self-serve pricing or broad maritime/market/MCP data access.',
+      },
+      {
+        name: 'Liveuamap',
+        paragraphs: [
+          'Liveuamap provides a geolocated conflict and breaking-news map with a free tier and low published paid plans. It is designed for reading conflict timelines rather than enterprise alert routing.',
+        ],
+        pros: [
+          'Lowest published paid price for a focused regional conflict news map.',
+        ],
+        cons: [
+          'No documented enterprise alert routing into Slack, Teams, or webhooks; narrower domain coverage.',
+        ],
+        bestFor: 'Individual analysts tracking regional conflict headlines on a minimal budget.',
+        skipIf: 'You need automated team alert routing or multi-domain intelligence APIs.',
+      },
+      {
+        name: 'Recorded Future',
+        paragraphs: [
+          'Recorded Future pairs its Geopolitical Intelligence module with enterprise Threat Intelligence for security operations that need cyber investigations alongside physical risk.',
+        ],
+        pros: [
+          'Combines enterprise cyber threat intelligence and geopolitical monitoring with licensed MCP tools.',
+        ],
+        cons: [
+          'Enterprise-negotiated contract; solves scope rather than reducing cost.',
+        ],
+        bestFor: 'Enterprises consolidating cyber threat intelligence and geopolitical risk.',
+        skipIf: 'You are leaving Dataminr to avoid enterprise contract pricing.',
+      },
+    ],
+    workflowGrid: [
+      ['Self-serve breaking alerts + API at published prices', 'World Monitor', '$0 map, $39.99/mo Pro alerts to Slack/Teams/webhooks, $99.99/mo API', 'Liveuamap'],
+      ['Human-verified incident alerts for security desks', 'Factal', '24/7 journalist verification + flat unlimited-user team fee', 'Dataminr'],
+      ['Enterprise facility detection with an SLA', 'Dataminr', 'Proprietary detection, facility geofencing, and contractual SLA', 'Factal'],
+      ['Combined cyber + geopolitical enterprise intel', 'Recorded Future', 'Cyber threat intelligence + geopolitical modules under one contract', 'World Monitor'],
+    ],
+    evaluationHeading: 'How to evaluate Dataminr alternatives',
+    evaluationProse: [
+      'Identify the exact operational job you are replacing before comparing vendor feature checklists. Leaving Dataminr because an enterprise renewal no longer fits the security budget is a very different problem from leaving because your desk wants human journalist verification, self-serve webhook ingestion, or open-source provenance.',
+      'Evaluate how each alternative handles alert noise and corroboration. Black-box urgency scores look fast in a sales demo, but analysts still have to verify whether a single unverified social post or multiple independent outlets reported the incident before escalating to leadership. Check whether every alert links directly to the primary source and discloses publisher reliability.',
+      'Run the candidate tool in parallel for at least one full week on your core countries and event categories: measure alert volume, channel delivery into Slack, Microsoft Teams, email, or signed webhooks, developer integration time, and total annual cost at your actual seat count.',
+    ],
+    evaluationCriteria: [
+      ['Cost and procurement speed', 'Check whether prices and quotas are published for self-serve signup.'],
+      ['Verification model', 'Decide between journalist-verified alerts (Factal), proprietary AI detection (Dataminr), or attributed multi-publisher feeds (World Monitor).'],
+      ['Alert routing and webhooks', 'Test Slack, Teams, email, and signed webhook delivery end to end.'],
+      ['API and AI agent support', 'Confirm REST, SDK, and MCP availability if alerts feed internal automation.'],
+    ],
+    switchHeading: 'What to do before switching from Dataminr',
+    switchProse: [
+      'Inventory every downstream alert recipient, escalation rule, webhook consumer, and contractual SLA obligation before cancelling Dataminr. Rebuild the same country, event-type, and severity rules in the replacement and run both systems in parallel for at least one full week so real operators can compare signal coverage, false-positive volume, and acknowledgement speed.',
+      'Verify that an operator can receive an alert in Slack, Microsoft Teams, email, or an internal queue, open the linked primary report, assess source tier and independent publisher count, and escalate cleanly. Keep your existing Dataminr workflow active until the replacement passes those operational checks.',
+      'Stay with Dataminr if facility radius geofences, response playbooks, and a published availability SLA are mandatory security requirements; switch to World Monitor when transparent self-serve pricing, country-level alert routing, and REST/SDK/MCP data access fit the job.',
+    ],
+    methodologyProse: methodology('Dataminr corporate security and SLA pages, Factal, Liveuamap, and Recorded Future were reviewed from public documentation on 18 October 2026.'),
+    usageHeading: 'How to use this Dataminr alternatives guide',
+    usageProse: [
+      'Choose World Monitor when contract cost, self-serve alert routing, and API/MCP access drive the switch; choose Factal when 24/7 journalist verification of every incident is mandatory; choose Liveuamap for low-cost regional conflict map reading; choose Recorded Future when enterprise cyber threat intelligence must sit beside geopolitical alerts; or stay with Dataminr for SLA-backed facility detection.',
+      'Use the universal matrix and workflow grid above to document exactly what you are trading off—especially verification model, geofencing granularity, and SLA terms—before taking a recommendation to procurement or security leadership.',
+    ],
+    whyWeWinBody: [
+      `World Monitor is the transparent, self-serve alternative to enterprise alerting retainers. Anyone can open the live multi-domain map free across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints, then add Pro alert rules ($39.99/mo) to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks without a sales call.`,
+      'Every news alert links directly to the original report with its source name and independent publisher count, while the News panel and free get_sources MCP tool expose outlet editorial tier and propaganda-risk badges—giving analysts auditable provenance instead of a black-box score, with REST API Starter ($99.99/mo), SDKs, CLI, and MCP on the same live feeds.',
+    ],
+    extraFaqs: [
+      ['Does World Monitor have an enterprise availability SLA like Dataminr?', 'Standard self-serve plans do not include a contractual SLA; SLA guarantees are available by Enterprise contract.'],
+      ['Can World Monitor geofence alerts around a specific office address?', 'No. World Monitor alert rules are scoped by country, event type, severity, and monitored maritime chokepoints rather than street-address radii.'],
+      ['How does World Monitor help verify breaking news alerts?', 'Delivered alerts link to the primary report with the source name and state how many independent publishers carry the story, while the News panel and get_sources MCP tool display each outlet\'s editorial tier and propaganda-risk band.'],
+      ['Does Dataminr publish list pricing?', 'No. Dataminr pricing is enterprise-negotiated and undisclosed publicly.'],
+      ['Which Dataminr alternative includes an MCP server for AI agents?', 'World Monitor includes MCP access starting with a free cached quota and full access on Pro ($39.99/mo). Recorded Future offers hosted MCP for licensed enterprise customers.'],
+      ['How do Dataminr alternatives compare for small teams without a 24/7 SOC?', 'Self-serve tools like World Monitor let a small team configure country and severity rules in minutes and receive scheduled daily or twice-daily digests alongside critical real-time alerts, avoiding the seat minimums and procurement cycles of enterprise alerting suites.'],
+      ['Can I ingest breaking alerts into my own SIEM or internal dashboard?', 'World Monitor Pro and API plans deliver HMAC-SHA256 signed webhooks alongside REST API endpoints, Python/Go/Ruby SDKs, and MCP so internal receivers can verify signatures and route alerts into any downstream queue.'],
+      ['How long does it take to pilot World Monitor alongside Dataminr?', 'You can open the public dashboard immediately with no signup and configure Pro country, event-type, and severity alert rules in under ten minutes, making a one-week parallel trial straightforward with zero procurement delay.'],
+      ['Where can analysts check outlet reliability badges?', 'The News panel displays each outlet\'s editorial tier (1 to 4) and propaganda-risk band, and developers can query those labels programmatically for any outlet via the free get_sources MCP tool; delivered alerts carry the source name, report link, and independent publisher count.'],
+    ],
+  },
+
+  'factal-alternatives': {
+    heading: 'Why teams look for a Factal alternative',
+    headingProse: [
+      'Factal does not publish its team fee, so smaller teams cannot see the cost before a sales call. Other teams want to write their own alert rules into Slack, Teams, or signed webhooks, or want wider coverage beyond physical incidents—including maritime chokepoints, aviation, cyber, and markets.',
+      'Be honest about the verification tradeoff: none of the alternatives on this page put a 24/7 journalist desk behind every incident alert. Stay with Factal if human verification before action is non-negotiable.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor publishes all prices on /pro and opens free with no account across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints. Pro alert rules filter by event type, severity, and country and deliver to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
+          'Developers get REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP access. Event history is retained for 180 days (versus Factal\'s archive back to 2018), and each outlet carries editorial tier and propaganda-risk labels.',
+        ],
+        pros: [
+          'Published self-serve pricing, customizable multi-channel alert rules, and signed webhooks.',
+          'Fuses incidents with shipping chokepoints, aviation, outages, cyber, and markets plus REST/SDK/MCP.',
+        ],
+        cons: [
+          'No 24/7 human journalist desk verifying each alert; no office/traveler proximity geofencing.',
+          '180-day event history versus Factal\'s archive back to 2018.',
+        ],
+        bestFor: 'Teams wanting published pricing, self-serve alert routing, multi-domain context, and API/MCP.',
+        skipIf: 'You act immediately on alerts without reading the source and require 24/7 journalist verification.',
+      },
+      {
+        name: 'Dataminr',
+        paragraphs: [
+          'Dataminr provides proprietary real-time detection on public and social data with a published enterprise availability SLA and corporate facility playbooks.',
+          'It does not publish list pricing, so it solves enterprise SLA and facility workflow requirements rather than price visibility.',
+        ],
+        pros: [
+          'Enterprise SLA, facility monitoring workflows, and proprietary social-signal detection.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing and no 24/7 journalist verification chat.',
+        ],
+        bestFor: 'Large enterprises requiring a contractual SLA and facility response playbooks.',
+        skipIf: 'Price transparency or self-serve onboarding is your primary goal.',
+      },
+      {
+        name: 'Liveuamap',
+        paragraphs: [
+          'Liveuamap is a geolocated conflict and breaking-news map with a free tier and low published individual plan prices, suited for manual reading rather than team alert routing.',
+        ],
+        pros: [
+          'Free tier and lowest published paid price for a regional conflict map.',
+        ],
+        cons: [
+          'No human verification desk and no documented Slack/Teams/webhook alert routing.',
+        ],
+        bestFor: 'Individual analysts tracking regional conflict updates on a minimal budget.',
+        skipIf: 'You need automated team alerts, webhooks, or multi-domain intelligence.',
+      },
+    ],
+    workflowGrid: [
+      ['Self-serve alerts, webhooks & MCP at published prices', 'World Monitor', 'Published pricing, Slack/Teams/HMAC webhooks, multi-domain map & API', 'Liveuamap'],
+      ['Journalist-verified proximity alerts + editor chat', 'Factal', '24/7 journalist verification, unlimited-user flat fee, free for eligible NGOs', 'Dataminr'],
+      ['Enterprise SLA + facility response playbooks', 'Dataminr', 'Published SLA and corporate security workflows', 'Factal'],
+      ['Low-cost regional conflict map', 'Liveuamap', 'Focused regional conflict feed at low published individual pricing', 'World Monitor'],
+    ],
+    evaluationHeading: 'How to evaluate Factal alternatives',
+    evaluationProse: [
+      'Start by testing whether your team genuinely requires human journalists to verify every breaking alert before it hits chat, or whether source-linked alerts displaying the source name and independent publisher count—paired with outlet editorial tiers (1 to 4) in the News panel and get_sources MCP tool—give your analysts enough context to judge rapidly.',
+      'For small security teams, macro analysts, and developers, Factal\'s unpublished flat team fee can be hard to benchmark without a sales cycle, and Factal focuses strictly on physical incidents rather than maritime chokepoint transits, aviation disruptions, sovereign macro risk, or financial markets. Conversely, for large newsrooms and global corporate security operations with dozens of seats, Factal\'s unlimited-user flat fee and 24/7 editor chat can deliver strong value once quoted.',
+      'Compare alert delivery channels (Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks), developer integration effort (REST, SDKs, CLI, and MCP), historical retention (World Monitor\'s 180-day event history versus Factal\'s archive back to 2018), and total annual spend at your exact team size.',
+    ],
+    evaluationCriteria: [
+      ['Human verification vs source provenance', 'Decide if an editor must verify every alert before delivery or if source links + publisher counts suffice.'],
+      ['Published pricing vs team quote', 'Confirm whether self-serve transparent pricing fits your budget without sales procurement.'],
+      ['Alert channels and webhooks', 'Verify native Slack, Teams, email, and signed webhook routing.'],
+      ['Domain breadth', 'Check whether you need maritime, aviation, cyber, and markets alongside physical incidents.'],
+    ],
+    switchHeading: 'What to test before leaving Factal',
+    switchProse: [
+      'List every office, store, traveler region, event type, and recipient currently wired into Factal. Rebuild those watches as World Monitor country, event-type, severity, and chokepoint alert rules, and run both platforms in parallel for at least one week.',
+      'At the end of the trial week, count three concrete numbers: how many actionable alerts each tool delivered, how many required manual source checking by an analyst, and how many critical events arrived late or missed entirely. Also verify whether your team needs historical incident lookups beyond World Monitor\'s 180-day event history window (versus Factal\'s archive back to 2018).',
+      'Keep Factal if human journalist verification before action and 24/7 editor chat are essential to your security desk; switch to World Monitor when published pricing, customizable chat/webhook routing, multi-domain context, and API/MCP access outweigh human pre-verification.',
+    ],
+    methodologyProse: methodology('Factal public product, ROI, NGO, and API pages were reviewed on 16–18 October 2026 alongside Dataminr and Liveuamap documentation.'),
+    usageHeading: 'How to use this Factal alternatives guide',
+    usageProse: [
+      'Pick World Monitor when published pricing, self-serve alert rules, Slack/Teams/HMAC webhook delivery, multi-domain context, and API/MCP access matter most; pick Dataminr when an enterprise availability SLA and facility response playbooks are required; pick Liveuamap for low-cost regional conflict map reading; or stay with Factal when 24/7 journalist verification and proximity alerts around offices and travelers are non-negotiable.',
+      'If you represent an eligible life-saving NGO focused on disaster response, humanitarian aid, or human rights, check Factal\'s free NGO program before switching on cost alone, and pair it with World Monitor\'s free map for maritime, aviation, outage, and macro context.',
+    ],
+    whyWeWinBody: [
+      `World Monitor gives teams transparent pricing and self-serve control that sales-gated alerting desks do not. Open the free map across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints with no account, then add Pro ($39.99/mo) for real-time alert rules and scheduled digests to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
+      'Every news alert links directly to its original report with the source name and independent publisher count (while editorial tier 1–4 and propaganda-risk labels live in the News panel and free get_sources MCP tool), and REST API Starter ($99.99/mo), Python/Go/Ruby SDKs, the npm CLI, and hosted MCP expose the same live intelligence to internal tools and AI agents.',
+    ],
+    extraFaqs: [
+      ['How far back does World Monitor event history go compared to Factal?', 'World Monitor retains structured event history for 180 days, while Factal documents an incident archive back to 2018.'],
+      ['Is Factal free for NGOs?', 'Yes. Factal documents free unlimited service for eligible life-saving NGOs focused on disaster response, humanitarian aid, or human rights.'],
+      ['Does World Monitor alert on maritime chokepoints?', 'Yes. World Monitor tracks live vessel transits and disruption signals across all monitored maritime chokepoints alongside country alert rules.'],
+      ['Can I verify World Monitor webhook payloads cryptographically?', 'Yes. World Monitor webhooks are signed with HMAC-SHA256 so downstream receivers can verify payload authenticity.'],
+      ['Does Factal offer an MCP server?', 'We have not verified a public MCP server for Factal. World Monitor includes MCP access from a free cached quota up through Pro and API plans.'],
+      ['How does World Monitor compare with Factal for multi-domain supply-chain monitoring?', 'World Monitor fuses live AIS vessel transits across monitored maritime chokepoints, aviation delays, power and internet outages, sanctions, and commodity markets alongside breaking news—domains outside Factal\'s physical-incident scope.'],
+      ['Can a solo analyst or small desk start without a sales call?', 'Yes. World Monitor opens free with no account and activates Pro ($39.99/mo), Pro Business ($49.99/mo), and API Starter ($99.99/mo) self-serve, while Liveuamap also publishes self-serve tiers. Factal requires requesting a 30-day trial and team quote.'],
+      ['When should a team keep Factal instead of switching?', 'Keep Factal when operators must act on proximity alerts around offices, stores, or travelers without time to inspect raw sources, or when an eligible life-saving NGO qualifies for Factal\'s free unlimited service.'],
+      ['How does World Monitor deliver breaking alerts without a mobile app lock-in?', 'World Monitor Pro routes alerts directly into the channels teams already monitor—Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks—so operators do not need to adopt a separate proprietary inbox. Pro Business ($49.99/mo) licenses company and client reporting with CSV, JSON, and PDF exports, while API Business ($299.99/mo) adds R1–R3 customer redistribution rights and five Pro seats so engineering and security teams can build custom incident workflows on the same live data feed.'],
+    ],
+  },
+
+  'gdelt-alternatives': {
+    heading: 'Why teams look for a GDELT alternative',
+    headingProse: [
+      'The GDELT Project is free, open, and updates every 15 minutes, which makes it invaluable for macro media-volume research—and notoriously noisy for operational monitoring. Because GDELT builds event rows from news articles, one incident reported by fifty outlets can arrive as fifty rows, and extracted locations can reflect places mentioned in prose rather than where the event occurred.',
+      'There are three clean ways out: keep GDELT with a managed cleaning layer (GDELT Cloud), move to a platform that clusters multi-outlet stories with original links and source tiers (World Monitor or Event Registry), or move to researcher-coded conflict datasets (UCDP or ACLED) and accept publication lag.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor groups headlines from multiple outlets covering the same story into a single cluster with the primary link, up to eight outlets with editorial tier badges, and an independent publisher count. Grouped clusters are queryable via the get_news_clusters MCP tool, while the REST feed digest (listFeedDigest) returns the underlying individual headlines with their links and corroboration counts across ${PROVIDER_COUNT} active providers.`,
+          'Stored history records across conflict, unrest, maritime, cyber, and other domains are retained for 180 days with stable IDs. News clusters cover a rolling 96-hour window with no long-term archive, and GDELT-derived unrest rows remain clearly labelled as low-confidence media signals.',
+        ],
+        pros: [
+          'Multi-outlet story clustering with primary report links, editorial tier badges, and independent publisher counts.',
+          'Free live multi-domain map plus published pricing for alert rules, REST API, SDKs, and MCP.',
+        ],
+        cons: [
+          '96-hour news cluster window and 180-day event history do not replace GDELT\'s multi-decade archive back to 1979.',
+          'Aggregates published reports without human ground-truth verification.',
+        ],
+        bestFor: 'Analysts and developers who want deduplicated live stories with source links, alerts, and multi-domain context.',
+        skipIf: 'You need multi-decade historical news volume analysis back to 1979.',
+      },
+      {
+        name: 'GDELT Cloud',
+        paragraphs: [
+          'GDELT Cloud recodes the public GDELT article stream into structured geopolitical events, clustered stories, and linked entities under its own taxonomy. Event search returns the linked story and source articles.',
+          'Its documentation notes consistently coded history starting in March 2026, so it complements rather than replaces raw GDELT\'s legacy archive.',
+        ],
+        pros: [
+          'Managed deduplication and entity coding built directly on the GDELT stream with linked source articles.',
+        ],
+        cons: [
+          'Requires a paid plan/API key and consistently coded history only begins in March 2026.',
+        ],
+        bestFor: 'Teams that want to stay in the GDELT ecosystem with cleaning and clustering handled for them.',
+        skipIf: 'You want a free multi-domain live dashboard or multi-decade cleaned history.',
+      },
+      {
+        name: 'Event Registry (NewsAPI.ai)',
+        paragraphs: [
+          'Event Registry (sold as NewsAPI.ai) groups global news articles into events via a REST API, with free registration test tokens and paid ongoing plans.',
+          'It is a general news API rather than a specialized geopolitical risk or maritime platform, so you supply your own risk taxonomy.',
+        ],
+        pros: [
+          'Dedicated global news API that groups articles into events out of the box.',
+        ],
+        cons: [
+          'General news focus with no conflict indices, maritime AIS, or geopolitical dashboard.',
+        ],
+        bestFor: 'Developers needing a general-purpose deduplicated news event API.',
+        skipIf: 'You need geopolitical risk scoring, conflict layers, or maritime/infrastructure context.',
+      },
+      {
+        name: 'UCDP and ACLED',
+        paragraphs: [
+          'UCDP (free API with an access token) and ACLED (tiered myACLED access) remove duplicates by design because researchers code what counts as one distinct conflict event with coordinates, fatality estimates, and source citations.',
+          'Neither is a real-time feed: UCDP publishes monthly Candidate and annual GED releases, and ACLED runs on a weekly coding cycle.',
+        ],
+        pros: [
+          'Human researcher-coded deduplication and academic-grade historical archives.',
+        ],
+        cons: [
+          'Not real time; ACLED commercial use requires a paid license.',
+        ],
+        bestFor: 'Quantitative conflict researchers who need clean, reproducible event counts.',
+        skipIf: 'You need live operational monitoring or breaking-event alerts.',
+      },
+    ],
+    workflowGrid: [
+      ['Deduplicated live stories with source tiers & alerts', 'World Monitor', 'Multi-outlet story clusters, primary links, free map, MCP & REST API', 'GDELT Cloud'],
+      ['Managed cleaning directly on the GDELT stream', 'GDELT Cloud', 'Recodes GDELT articles into clustered events and entities', 'Event Registry'],
+      ['Researcher-coded conflict event deduplication', 'UCDP / ACLED', 'Human-coded events eliminate media duplication by design', 'World Monitor'],
+      ['Multi-decade global media volume research', 'GDELT Project', 'Free BigQuery archive back to 1979 with 15-minute global batches', 'GDELT Cloud'],
+    ],
+    evaluationHeading: 'How to evaluate GDELT alternatives',
+    evaluationProse: [
+      'Pull a concrete sample of the exact GDELT rows your pipeline struggles with—for example, a 48-hour window around a regional escalation or port disruption—and write down the ground-truth count of distinct incidents and primary source URLs you expect.',
+      'Run the same window through the candidate alternative and inspect four engineering criteria: whether duplicate articles from syndicated wires merge cleanly into one story cluster, whether every returned item links to an openable report with outlet quality metadata, whether the retention window matches your query horizon (96-hour clusters and 180-day event history versus multi-decade archives), and whether the commercial license permits your intended internal or customer-facing use.',
+    ],
+    evaluationCriteria: [
+      ['Deduplication method', 'Compare automated headline clustering (World Monitor, GDELT Cloud, Event Registry) against researcher coding (UCDP, ACLED).'],
+      ['Source-link provenance', 'Verify whether each returned record carries the original article URL and publisher quality metadata.'],
+      ['Retention and history', 'Match 96-hour clusters / 180-day history against multi-decade archive requirements.'],
+      ['Redistribution rights', 'Confirm whether your tier permits internal tools only or customer-facing redistribution (R1–R3 on World Monitor API Business).'],
+    ],
+    switchHeading: 'What to test before migrating off raw GDELT',
+    switchProse: [
+      'Because World Monitor\'s news cluster window is 96 hours with no long-term news archive, collect live clusters forward over a full week rather than trying to backfill last month. Take a representative sample of the raw GDELT rows your pipeline currently ingests, write down the ground-truth count of distinct incidents and expected source URLs, and score each candidate alternative against that benchmark.',
+      'Check three technical details before cutting over: whether duplicate articles from syndicated wires merge cleanly into one story, whether every returned record links back to an openable primary report (note that World Monitor history records for GDELT unrest, UCDP conflict, cyber, and maritime carry no sourceUrl when the upstream feed omits one), and whether the commercial license covers internal automation or customer-facing redistribution.',
+      'Most engineering teams keep raw GDELT in BigQuery for multi-decade historical backfills and macro volume studies while moving live alerting, executive dashboards, and AI agent MCP feeds onto World Monitor clusters or GDELT Cloud.',
+    ],
+    methodologyProse: methodology('GDELT Project, GDELT Cloud, Event Registry (NewsAPI.ai), UCDP API, and ACLED documentation were reviewed on 26 November 2026.'),
+    usageHeading: 'How to use this GDELT alternatives guide',
+    usageProse: [
+      'Choose World Monitor when you want live clustered stories with original links, editorial tier badges, independent publisher counts, alert routing, and multi-domain map context; choose GDELT Cloud when you want a managed recoding layer on top of GDELT\'s own stream; choose Event Registry (NewsAPI.ai) for a general-purpose news event API; and choose UCDP or ACLED when researcher-coded conflict datasets are required.',
+      'Treat raw GDELT, live news clusters, and researcher-coded event datasets as complementary layers rather than drop-in substitutes: each optimizes a different point on the tradeoff between real-time speed, deduplication accuracy, and historical depth.',
+    ],
+    whyWeWinBody: [
+      `World Monitor solves GDELT\'s signal-to-noise problem for live operational monitoring and AI agents. Instead of fifty duplicate rows for one story, news clusters group multi-outlet coverage across ${PROVIDER_COUNT} active providers, attach editorial tier and propaganda-risk badges alongside the primary report link, and report how many independent publishers carry the story.`,
+      'You can inspect clusters on the free no-signup dashboard, query get_news_clusters and get_sources over MCP, pull individual headlines with corroboration counts from the REST feed digest (listFeedDigest) plus 180-day event history, or route filtered alerts to Slack, Teams, Discord, Telegram, email, and HMAC-SHA256 signed webhooks.',
+    ],
+    extraFaqs: [
+      ['How long does World Monitor retain news clusters and event history?', 'World Monitor keeps news clusters for 96 hours and structured event history across conflict, unrest, maritime, cyber, and other domains for 180 days.'],
+      ['Which MCP tool returns deduplicated news clusters in World Monitor?', 'The get_news_clusters MCP tool returns grouped stories with primary headlines, links, outlet tiers, and corroboration counts; get_sources is free and returns outlet reliability labels.'],
+      ['Why do World Monitor unrest rows still look noisier than news clusters?', 'GDELT-derived unrest rows are served as low-confidence media signals over a short window; news clusters are the deduplicated multi-outlet product.'],
+      ['Does Event Registry cover geopolitical risk indices or AIS shipping?', 'No. Event Registry (NewsAPI.ai) is a general news-grouping API without maritime AIS, conflict indices, or geopolitical map layers.'],
+      ['Can I redistribute World Monitor API outputs in my own app?', 'Yes, on API Business ($299.99/mo), which includes R1–R3 redistribution rights (derived facts/scores, structured events, and attributed snippets up to 200 chars for 30 days; OpenSky excluded).'],
+      ['How does GDELT Cloud differ from the free GDELT Project?', 'GDELT Cloud is a separate commercial service that recodes the public GDELT article stream into clustered stories and structured events with consistently coded history from March 2026, whereas the free GDELT Project serves raw 15-minute batches and BigQuery archives back to 1979.'],
+    ],
+  },
+
+  'recorded-future-alternatives': {
+    heading: 'Why teams look for a Recorded Future alternative',
+    headingProse: [
+      'Teams usually leave Recorded Future over cost or module scope. Many organizations license its Geopolitical Intelligence module without needing its enterprise cyber threat investigation stack, or want self-serve alert routing and API access without a module-by-module enterprise negotiation.',
+      'Be explicit about scope before migrating: a geopolitical monitoring platform replaces geopolitical awareness and country risk alerts, not dark-web cyber threat intelligence, IOC enrichment, or SIEM/SOAR investigations.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor publishes all self-serve prices on /pro ($0 dashboard, $39.99/mo Pro, $99.99/mo API Starter) with no sales negotiation. One map covers conflict, protests, ${CHOKEPOINT_COUNT} maritime chokepoints, aviation, infrastructure outages, hazards, public cyber indicators, and markets across ${PROVIDER_COUNT} active providers.`,
+          'Pro delivers country and severity alert rules to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 webhooks, and includes MCP access alongside REST API and SDK plans.',
+        ],
+        pros: [
+          'Published self-serve pricing, instant access, multi-domain geopolitical coverage, and hosted MCP + REST API.',
+          'Transparent source catalog with editorial tier and propaganda-risk labels on every news outlet.',
+        ],
+        cons: [
+          'Not a replacement for Recorded Future\'s enterprise cyber Threat Intelligence module, dark-web collection, or SIEM investigations.',
+          'Country-scoped alerts without facility radius geofencing or a standard-tier SLA.',
+        ],
+        bestFor: 'Teams replacing Recorded Future\'s Geopolitical Intelligence module on cost and self-serve speed.',
+        skipIf: 'Your SOC depends on Recorded Future Threat Intelligence for cyber investigations and IOC enrichment.',
+      },
+      {
+        name: 'Dataminr',
+        paragraphs: [
+          'Dataminr focuses on proprietary real-time event detection around corporate people and facilities with an enterprise availability SLA.',
+          'It is another enterprise contract, so it solves physical alerting scope rather than reducing procurement cost.',
+        ],
+        pros: [
+          'Real-time facility detection with an enterprise SLA and security playbooks.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing and no cyber threat investigation suite.',
+        ],
+        bestFor: 'Corporate security teams prioritizing SLA-backed physical event detection.',
+        skipIf: 'You are leaving Recorded Future to get published pricing or self-serve access.',
+      },
+      {
+        name: 'Factal',
+        paragraphs: [
+          'Factal pairs AI detection with a 24/7 journalist desk verifying breaking physical incidents near offices and travelers, sold as an unpublished flat team fee with unlimited users and an incident API back to 2018.',
+        ],
+        pros: [
+          'Human-verified breaking incident alerts and unlimited-user flat team pricing.',
+        ],
+        cons: [
+          'Price is not published and it does not provide cyber threat intelligence.',
+        ],
+        bestFor: 'Teams wanting journalist-verified physical incident alerts.',
+        skipIf: 'You need published pricing, MCP access, or cyber threat intelligence.',
+      },
+      {
+        name: 'Crisis24',
+        paragraphs: [
+          'Crisis24 Horizon targets travel risk management, people visibility, mass notification, and 24/7 assistance for organizations with duty-of-care obligations.',
+        ],
+        pros: [
+          'Full traveler communication, visibility, and contracted assistance.',
+        ],
+        cons: [
+          'Enterprise quote pricing; built for travel duty of care rather than cyber or API-first geopolitical intel.',
+        ],
+        bestFor: 'Organizations where traveler tracking and assistance are the primary need.',
+        skipIf: 'You only need geopolitical monitoring, alerts, and developer APIs.',
+      },
+    ],
+    workflowGrid: [
+      ['Geopolitical monitoring, alerts & MCP at published prices', 'World Monitor', '$0 map, $39.99/mo Pro alerts + MCP, $99.99/mo REST API', 'Factal'],
+      ['Enterprise cyber threat intelligence & SIEM enrichment', 'Recorded Future', 'Dedicated Threat Intelligence module, dark-web/IOC enrichment, licensed MCP', 'World Monitor (public cyber feeds only)'],
+      ['Journalist-verified physical incident alerts', 'Factal', '24/7 editorial verification near offices and travelers', 'Dataminr'],
+      ['Traveler duty of care & contracted assistance', 'Crisis24', 'Traveler visibility, mass notification, and 24/7 assistance', 'International SOS'],
+    ],
+    evaluationHeading: 'How to evaluate Recorded Future alternatives',
+    evaluationProse: [
+      'Audit which Recorded Future modules, API endpoints, licensed MCP tools, and SIEM/SOAR integrations your team actually consumed over the past two quarters. In many enterprises, security teams renew bundled geopolitical seats that are only used for executive country briefs, conflict maps, and weekly disruption digests—jobs that do not require an enterprise cyber-investigation contract.',
+      'Separating geopolitical situational awareness from SOC cyber threat intelligence gives procurement real leverage. Evaluate whether a self-serve platform with disclosed upstream sources, published pricing, and native Slack/Teams/webhook routing covers the geopolitical desk while letting your SOC keep only the dedicated cyber modules it truly needs.',
+      'If your security operations center actively depends on Recorded Future dark-web monitoring, malware and vulnerability intelligence, or automated IOC enrichment inside a SIEM, keep the cyber module or benchmark dedicated threat-intelligence vendors separately rather than expecting a geopolitical monitor to replace cyber investigation.',
+    ],
+    evaluationCriteria: [
+      ['Geopolitical vs cyber scope', 'Verify whether you are replacing geopolitical awareness only or full SOC cyber threat intelligence.'],
+      ['Pricing and contract friction', 'Compare published self-serve tiers against multi-module enterprise renewals.'],
+      ['API, webhook, and MCP coverage', 'Check whether your AI agents and automations can migrate cleanly to REST, SDKs, and MCP.'],
+      ['Source transparency', 'Confirm whether upstream feeds and outlet tiers are disclosed rather than opaque.'],
+    ],
+    switchHeading: 'What to check before leaving Recorded Future',
+    switchProse: [
+      'List every licensed Recorded Future module, API endpoint, MCP tool, and SIEM or SOAR security integration your team actually uses today. Map each requirement to a demonstrated replacement and run both systems in parallel before your enterprise renewal window opens.',
+      'Separate geopolitical monitoring (country risk briefs, physical disruption alerts, supply-chain and chokepoint awareness) from cyber threat investigation (dark-web monitoring, IOC enrichment, malware and vulnerability intelligence). Where one essential cyber investigation still requires Recorded Future, trim unused geopolitical seats or modules rather than forcing an incomplete full migration.',
+      'For teams whose primary usage is geopolitical risk monitoring, executive digests, and AI-agent MCP queries, World Monitor lets you stand up parallel country rules and MCP calls in minutes at published self-serve pricing without waiting on a multi-module quote.',
+    ],
+    methodologyProse: methodology('Recorded Future Geopolitical Intelligence, Threat Intelligence, and MCP documentation were reviewed alongside Dataminr, Factal, and Crisis24 on 18 October 2026.'),
+    usageHeading: 'How to use this Recorded Future alternatives guide',
+    usageProse: [
+      'Pick World Monitor when you are replacing geopolitical monitoring and want published self-serve pricing, multi-channel alert routing, transparent source attribution, and hosted MCP; pick Dataminr when facility-level detection under a contractual SLA drives the purchase; pick Factal when 24/7 journalist verification of physical incidents is required; pick Crisis24 for traveler duty of care; or stay with Recorded Future when enterprise cyber threat investigation is the core job.',
+      'Use the universal matrix and buying criteria above to separate cyber-SOC requirements from geopolitical-desk requirements before negotiating your next renewal.',
+    ],
+    whyWeWinBody: [
+      `World Monitor delivers the geopolitical, maritime, aviation, infrastructure, and market intelligence surface without an enterprise cyber-module contract. The dashboard opens free across ${PROVIDER_COUNT} active providers and ${CHOKEPOINT_COUNT} maritime chokepoints, and Pro ($39.99/mo) adds multi-channel alert rules, scheduled AI digests, and hosted MCP access.`,
+      'Developers, analysts, and AI-agent teams get published Pro Business ($49.99/mo), REST API Starter ($99.99/mo), and API Business ($299.99/mo) plans with Python/Go/Ruby SDKs, an npm CLI, and a fully disclosed source catalog rather than sales-gated module licensing.',
+    ],
+    extraFaqs: [
+      ['Does Recorded Future have an MCP server?', 'Yes. Recorded Future documents hosted MCP tools scoped to a customer\'s licensed enterprise modules. World Monitor offers self-serve MCP starting with a free cached quota and full access on Pro.'],
+      ['Does World Monitor include any cyber threat data?', 'Yes—public cyber indicators (such as abuse.ch Feodo Tracker and URLhaus), internet outages, and cyber news feeds—but not dark-web collection or enterprise SIEM enrichment.'],
+      ['Can World Monitor replace Recorded Future for executive country briefs?', 'Yes. World Monitor provides Country Instability Index rankings, Resilience scores, live multi-domain maps, and scheduled AI digests linked to primary sources.'],
+      ['How fast can a team switch geopolitical monitoring to World Monitor?', 'Immediately—the map requires no account and Pro/API plans activate self-serve without a sales cycle.'],
+      ['What is the biggest tradeoff when leaving Recorded Future for World Monitor?', 'You give up enterprise cyber threat investigation, dark-web enrichment, and contracted analyst desks in exchange for published pricing, self-serve speed, and multi-domain open-source visibility.'],
+      ['Does World Monitor support commercial team reporting and exports?', 'Yes. Pro Business ($49.99/mo) licenses company and client reporting with CSV, JSON, and PDF exports plus travel risk assessment drafts, and API Business ($299.99/mo) adds 5 Pro seats, shared team dashboards, and R1–R3 redistribution rights.'],
+      ['How transparent are upstream sources compared to Recorded Future?', 'World Monitor publishes its full catalog of active providers on /sources/ and exposes editorial tier and propaganda-risk labels per outlet via the News panel and free get_sources MCP tool, whereas Recorded Future uses proprietary collection whose sources are not itemized publicly.'],
+      ['Can a team pilot World Monitor before Recorded Future renewal?', 'Yes. Anyone can inspect the live dashboard free without an account, and Pro ($39.99/mo) or Pro Business ($49.99/mo) activates self-serve so analysts can benchmark geopolitical coverage, digests, and MCP tools well before contract renewal.'],
+      ['How does World Monitor handle multi-domain geopolitical correlation compared to Recorded Future?', 'World Monitor plots conflict, maritime AIS transits, aviation notices, infrastructure outages, sanctions, and live financial markets on one real-time canvas with Country Instability Index and Resilience rankings, helping risk, strategy, and market teams trace physical disruptions straight to market and supply-chain exposure without negotiating separate enterprise intelligence modules, custom seat minimums, or annual multi-module contracts before testing the full workflow.'],
+    ],
+  },
+
+  'worldmonitor-vs-crisis24': {
+    heading: 'Monitoring platform or duty-of-care service?',
+    headingProse: [
+      'A travel manager needs to know which employees are exposed, message them directly, and arrange physical or medical evacuation. That is a human-staffed service behind the software. An analyst or small security team often only needs to monitor countries, prepare destination briefings, and route alerts to Slack or email.',
+      'Crisis24 and World Monitor are built for those two distinct jobs. Comparing them honestly means separating always-on country intelligence from contracted traveler assistance.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'Crisis24',
+        paragraphs: [
+          'Crisis24 Horizon documents integrated risk intelligence, travel risk management, people and site visibility, mass notification, and 24/7 medical and security assistance. Packages are quoted by contract.',
+          'Choose Crisis24 when operational duty of care for traveling staff is the core requirement, and confirm exact assistance regions and response SLAs in the contract.',
+        ],
+        pros: [
+          'Traveler tracking, mass notification to employees, 24/7 analyst desk, and contracted evacuation assistance.',
+        ],
+        cons: [
+          'Enterprise quote pricing with no self-serve tier and no published public API/MCP price ladder.',
+        ],
+        bestFor: 'Corporate travel managers and duty-of-care teams responsible for locating and assisting staff.',
+        skipIf: 'You only need country-level monitoring, destination briefings, and self-serve alert routing.',
+      },
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor is a free live multi-domain map covering conflict, protests, shipping, aviation, outages, hazards, cyber, and markets across ${PROVIDER_COUNT} active providers. Pro ($39.99/mo) adds alert rules by country, event type, and severity routed to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 webhooks.`,
+          'Developers get REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP access at published prices. World Monitor offers no traveler tracking, no assistance centers, and no published availability SLA.',
+        ],
+        pros: [
+          'Free no-signup dashboard, published paid pricing, multi-channel alert routing, and REST/SDK/MCP access.',
+          'Combines conflict, aviation, maritime, outages, and markets on one transparent map.',
+        ],
+        cons: [
+          'No traveler tracking, no mass notification to travelers, no assistance centers, and no published SLA.',
+        ],
+        bestFor: 'Analysts, small security teams, and developers needing country-level risk monitoring and alerts.',
+        skipIf: 'Your organization requires traveler tracking or physical/medical assistance.',
+      },
+    ],
+    workflowGrid: [
+      ['Traveler tracking, mass notification & evacuation', 'Crisis24', 'Duty-of-care platform with people visibility and 24/7 assistance', 'International SOS'],
+      ['Pre-trip destination briefings & country alerts', 'World Monitor', 'Free multi-domain map + Pro country alert rules and digests at published prices', 'Crisis24'],
+      ['Routing country risk alerts to Slack/Teams/webhooks', 'World Monitor', 'Self-serve rules to chat, email, and HMAC-SHA256 webhooks without a sales call', 'Crisis24'],
+      ['Programmatic geopolitical API & MCP for agents', 'World Monitor', 'Published REST, SDK, CLI, and MCP plans', 'Crisis24 (contract-dependent)'],
+    ],
+    evaluationHeading: 'How to choose between World Monitor and Crisis24',
+    evaluationProse: [
+      'Ask Crisis24 to demonstrate a real disruption affecting a named trip: the message sent to the traveler and the physical assistance handoff. In parallel, configure World Monitor alert rules for the same destination countries and compare what reaches your team\'s channels.',
+      'Treat awareness and assistance as separate budget lines. Many organizations keep Crisis24 for enrolled travelers and run World Monitor for broader geopolitical, maritime, and infrastructure visibility across the whole company.',
+    ],
+    evaluationCriteria: [
+      ['Duty-of-care obligation', 'If you must locate and evacuate travelers, Crisis24 is required.'],
+      ['Alert destination', 'World Monitor excels at routing country alerts into Slack, Teams, email, and webhooks; Crisis24 targets travelers and security ops.'],
+      ['Pricing and onboarding', 'World Monitor is free to open with published Pro/API pricing; Crisis24 requires a custom quote.'],
+      ['Developer access', 'World Monitor publishes REST, SDKs, CLI, and MCP self-serve; confirm Crisis24 API terms in your contract.'],
+    ],
+    switchHeading: 'When teams pair both tools',
+    switchProse: [
+      'Teams rarely replace Crisis24\'s assistance centers with a dashboard. Instead, they either drop an unused Crisis24 intelligence-only tier for World Monitor, or pair Crisis24 (for traveler duty of care) with World Monitor (for always-on country, chokepoint, and market awareness).',
+    ],
+    methodologyProse: methodology('Crisis24 Horizon public documentation was reviewed on 2 October 2026 and World Monitor capabilities on 16–18 October 2026.'),
+    usageHeading: 'How to use this Crisis24 comparison',
+    usageProse: [
+      'Pick Crisis24 when traveler visibility and contracted assistance are mandatory; pick World Monitor when country-level monitoring, pre-trip briefings, and self-serve alerts/API cover the job.',
+    ],
+    whyWeWinBody: [
+      `World Monitor gives teams transparent, self-serve country risk awareness across ${PROVIDER_COUNT} active providers without paying for an enterprise assistance retainer they do not use.`,
+      'Pro ($39.99/mo) delivers real-time alerts and scheduled digests to Slack, Teams, Discord, Telegram, email, or signed webhooks, and API/MCP plans expose the same live data to internal tools.',
+    ],
+    extraFaqs: [
+      ['Did World Monitor benchmark alert speed against Crisis24?', 'No. This is a documentation-based comparison; evaluate source timestamps and your team\'s downstream action rather than assuming a measured latency advantage.'],
+      ['Does World Monitor provide medical or security evacuation?', 'No. World Monitor has no assistance centers and does not dispatch physical or medical help.'],
+      ['Can World Monitor generate travel risk assessment drafts?', 'Yes. Pro Business ($49.99/mo) and API Business ($299.99/mo) include travel risk assessment drafts in the dashboard and over MCP, clearly scoped as intelligence context rather than travel authorization.'],
+      ['How are World Monitor news sources vetted?', 'Every outlet carries an editorial tier (1–4), propaganda-risk band, and state-affiliation badge where applicable, inspectable in the dashboard and via the free get_sources MCP tool.'],
+      ['What alerts can I configure on World Monitor Pro?', 'Filter by country, event type, severity (all, high, or critical), and monitored chokepoints, delivered in real time or as daily, twice-daily, or weekly digests.'],
+    ],
+  },
+
+  'worldmonitor-vs-factal': {
+    heading: 'Journalist-verified alerts or self-serve multi-domain routing?',
+    headingProse: [
+      'A security team that closes a site or moves personnel immediately on an alert has a verification problem—a 24/7 journalist desk verifying each incident before delivery is worth paying for. A team watching multiple countries, routing developments into Slack or webhooks, and reading linked primary sources has a coverage and routing problem.',
+      'Factal and World Monitor are built for those two distinct workflows, and this comparison separates them cleanly.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'Factal',
+        paragraphs: [
+          'Factal uses AI detection followed by verification from a 24/7 team of journalists, notifying members when a verified incident occurs near their offices, stores, or travelers. Editors answer member questions in chat around the clock, and its REST API serves live and historical incident data back to 2018.',
+          'Pricing is an unpublished flat team fee covering unlimited users and location assets, with a 30-day free trial and free unlimited service for eligible life-saving NGOs.',
+        ],
+        pros: [
+          '24/7 journalist verification of every alert, editor chat, proximity alerts around sites/travelers, and incident archive back to 2018.',
+          'Flat unlimited-user team pricing and free service for eligible life-saving NGOs.',
+        ],
+        cons: [
+          'Team fee is not published publicly; no verified public MCP server; narrower domain scope than a full geopolitical/maritime/market map.',
+        ],
+        bestFor: 'Corporate security and NGO teams that need human-verified proximity alerts they can act on immediately.',
+        skipIf: 'You need published self-serve pricing, multi-domain maritime/market context, or MCP access for AI agents.',
+      },
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor opens free with no account and publishes all paid prices on /pro. The map fuses conflict, protests, ${CHOKEPOINT_COUNT} maritime chokepoints, aviation, outages, hazards, cyber, and markets across ${PROVIDER_COUNT} active providers. Pro ($39.99/mo) delivers alert rules by country, event type, and severity to Slack, Microsoft Teams, Discord, Telegram, email, browser push, or HMAC-SHA256 signed webhooks.`,
+          'News alerts include the source name, link to the original report, and state how many independent publishers carry each story; outlet editorial tiers (1–4) and propaganda-risk bands are visible in the News panel and via the free get_sources MCP tool. Developers get REST API, Python/Go/Ruby SDKs, an npm CLI, and MCP access, with 180-day structured event history.',
+        ],
+        pros: [
+          'Published self-serve pricing ($0 map, $39.99/mo Pro, $99.99/mo API), native Slack/Teams/HMAC webhook routing, and MCP server.',
+          `Broad multi-domain picture including live AIS at ${CHOKEPOINT_COUNT} chokepoints, aviation, cyber, and financial markets.`,
+        ],
+        cons: [
+          'No 24/7 human journalist verification desk, no editor chat, and no street-address proximity geofencing.',
+          '180-day event history versus Factal\'s incident archive back to 2018.',
+        ],
+        bestFor: 'Analysts, developers, and teams wanting published pricing, self-serve alert routing, multi-domain context, and MCP.',
+        skipIf: 'You require a human journalist to verify every alert before your team acts.',
+      },
+    ],
+    workflowGrid: [
+      ['Human-verified incident alerts near offices & travelers', 'Factal', '24/7 journalist verification, editor chat, proximity geofencing', 'Dataminr'],
+      ['Self-serve country alerts to Slack/Teams/webhooks', 'World Monitor', 'Published pricing, instant setup, HMAC-SHA256 signed webhooks & digests', 'Factal'],
+      ['Multi-domain geopolitical, maritime & market map', 'World Monitor', `Free live map fusing ${CHOKEPOINT_COUNT} chokepoints, aviation, conflict, cyber & markets`, 'Factal (incidents only)'],
+      ['AI agent integration via MCP & self-serve REST API', 'World Monitor', 'Hosted MCP (free cached tier + Pro) plus published REST API & SDKs', 'Factal REST API'],
+    ],
+    evaluationHeading: 'How to choose between World Monitor and Factal',
+    evaluationProse: [
+      'Request Factal\'s 30-day trial for the offices or traveler locations you protect, and in parallel set up World Monitor Pro alert rules for the same countries and event types. Ask Factal for its flat team fee in writing.',
+      'After one week, compare how many alerts each tool sent, how many required manual verification, whether delivery landed in the chat or webhook channels your team uses, and whether your brief needs shipping, aviation, and markets beside physical incidents.',
+    ],
+    evaluationCriteria: [
+      ['Verification requirement', 'Choose Factal when human journalist verification is mandatory before action; choose World Monitor when linked primary sources and publisher counts suffice.'],
+      ['Pricing transparency', 'World Monitor publishes every tier self-serve; Factal requires a quote (or NGO eligibility).'],
+      ['Alert scope', 'Factal geofences around offices and travelers; World Monitor scopes by country, event type, severity, and chokepoints.'],
+      ['Archive and developer stack', 'Factal archives incidents back to 2018; World Monitor keeps 180-day event history and adds hosted MCP + SDKs.'],
+    ],
+    switchHeading: 'When teams use Factal and World Monitor together',
+    switchProse: [
+      'Security teams with high-stakes physical sites often keep Factal for journalist-verified proximity alerts around offices while using World Monitor for broader country instability, maritime chokepoint monitoring, market correlation, and AI-agent MCP workflows.',
+    ],
+    methodologyProse: methodology('Factal public about, ROI, NGO, partners, and API pages were reviewed on 16 October 2026 alongside World Monitor capabilities on 18 October 2026.'),
+    usageHeading: 'How to use this Factal comparison',
+    usageProse: [
+      'Pick Factal for verified proximity alerts and 24/7 editor chat; pick World Monitor for published pricing, self-serve alert routing to chat and webhooks, multi-domain intelligence, and MCP.',
+    ],
+    whyWeWinBody: [
+      `World Monitor wins on transparent self-serve pricing, multi-domain breadth across ${PROVIDER_COUNT} active providers, and developer/AI-agent reach via REST, SDKs, HMAC-SHA256 webhooks, and MCP.`,
+      'Where Factal focuses exclusively on verified physical incidents behind an unpublished team quote, World Monitor lets anyone open the live map free and activate multi-channel alerts in minutes.',
+    ],
+    extraFaqs: [
+      ['Does World Monitor have 24/7 editor chat like Factal?', 'No. World Monitor does not staff a 24/7 journalist verification or editor chat desk.'],
+      ['How does World Monitor indicate whether a breaking story is corroborated?', 'Delivered news alerts and digests include the source name, report link, and independent publisher count (when known), while the News panel and free get_sources MCP tool display each outlet\'s editorial tier (1–4) and propaganda-risk band.'],
+      ['What is World Monitor\'s event history window compared to Factal?', 'World Monitor retains structured event history for 180 days; Factal documents an incident archive back to 2018.'],
+      ['Does Factal integrate with Everbridge or International SOS?', 'Yes. Factal\'s public partners page lists integrations with Everbridge, International SOS, Esri ArcGIS, Ontic, and others.'],
+      ['Can I use World Monitor with Claude or ChatGPT via MCP?', 'Yes. World Monitor provides a hosted MCP server (5 free cached calls/day on a free account, expanding on Pro and API plans). Factal MCP status is unverified.'],
     ],
   },
 };

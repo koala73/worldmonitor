@@ -23,7 +23,7 @@ OAuth endpoints follow [RFC 6749 §5.2](https://datatracker.ietf.org/doc/html/rf
 | `202` | Accepted — job enqueued. Poll for terminal status. | — |
 | `304` | Not Modified (conditional cache hit) | — |
 | `400` | Bad request — validation error | No — fix input |
-| `401` | Missing / invalid auth | No — fix auth |
+| `401` | Missing / invalid auth. Also `api_key_required` from Cloudflare when a Cloudflare Worker calls `/api/*` without a key — see below. | No — fix auth |
 | `403` | Authenticated but not entitled (usually `pro_required`); a non-OAuth handler or an in-flight Pro MCP call may also emit `subscription_lapsed` or `payment_failed` with `X-Billing-Verification`. Also `{"error":"Forbidden"}` from the edge bot gate — see below. | No — upgrade / resubscribe for an entitlement denial (update the payment method for `payment_failed`), or send an accepted User-Agent / API key for the bot gate |
 | `404` | Resource / tool / brief / entity not found | No |
 | `405` | Method not allowed | No |
@@ -50,6 +50,32 @@ The middleware also has narrowly scoped bypass categories:
 - Recognized social preview UAs may fetch `/api/story` and `/api/og-story`; recognized social image UAs may fetch `.png` paths and valid signed brief-carousel route shapes.
 
 Other `/api/*` paths — including anonymous public reads like `GET /api/bootstrap?public=1` — remain behind the gate. That is why a bare `curl` of a documented anonymous endpoint can return 403 while the same URL works from a browser.
+
+### Calls from Cloudflare Workers need an API key
+
+Cloudflare refuses `/api/*` requests that come from a Cloudflare Worker on another domain unless the request carries credentials. The request never reaches World Monitor, so it has no `x-vercel-id` header. This applies to platforms that run your server code on Workers, as well as to Workers you deploy yourself.
+
+Send your key in `X-WorldMonitor-Key` on every request:
+
+```http
+GET /api/intelligence/v1/get-country-risk?country_code=SG HTTP/1.1
+Host: api.worldmonitor.app
+X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567
+```
+
+A request with a key header or an `Authorization` header passes this check and is then authenticated as usual. You don't need IP allowlisting or any other setup.
+
+The refusal is a `401` with this body:
+
+```json
+{
+  "error": "api_key_required",
+  "code": "worker_request_without_key",
+  "message": "Requests to /api/* from a Cloudflare Worker outside worldmonitor.app must send an API key in the X-WorldMonitor-Key header. IP allowlisting is not needed."
+}
+```
+
+Earlier, this check returned Cloudflare's HTML "Attention Required" page with status `403` and a Cloudflare Ray ID. Both responses mean the same thing: the request had no key. If you load the key from a secret or environment variable, check that it is not empty at runtime. `/mcp` and the OAuth endpoints are not affected.
 
 ### Reading `X-Billing-Verification`
 
@@ -115,5 +141,6 @@ For mutations this avoids duplicating the side effect, including async enqueues 
 ## Debugging
 
 - Every edge response includes `x-vercel-id` and `x-worldmonitor-deploy` headers — include those when reporting issues. An agent can send `x-vercel-id` as the `requestId` of a `report_issue` call.
+- A response without `x-vercel-id` came from Cloudflare, not from World Monitor. Report its `cf-ray` value instead. Check this in a server-side client or the browser's network panel: cross-origin JavaScript cannot read `x-vercel-id`, so `response.headers.get('x-vercel-id')` returns `null` even when World Monitor answered. The most common cause is a [call from a Cloudflare Worker without an API key](#calls-from-cloudflare-workers-need-an-api-key).
 - Sentry alerts forward to [status.worldmonitor.app](https://status.worldmonitor.app/).
 - `GET /api/health` and `GET /api/seed-health` show per-seed freshness; a stale seed is the most common root cause of unexpected empty payloads.

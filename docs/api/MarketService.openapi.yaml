@@ -3762,7 +3762,7 @@ components:
                         description: Sparkline closes, oldest first. Bars with no trades are left out.
                 priceSource:
                     type: string
-                    description: Observed price provider, when known for Brent and WTI.
+                    description: Price source for Brent, WTI and natural gas.
                 priceBasis:
                     type: string
                     description: '"futures" for a futures quote, "spot" for a daily spot observation.'
@@ -3773,7 +3773,10 @@ components:
                 sparklineIntervalSeconds:
                     type: integer
                     format: int32
-                    description: 'Width of each sparkline bar in seconds: 300 for the 24-hour intraday series, 86400 for daily closes.'
+                    description: |-
+                        Width of each sparkline bar in seconds: 300 for the uncapped 5-minute intraday series on
+                         ListCommodityQuotes, scaled up on /api/bootstrap (where sparklines are capped at 96 points,
+                         e.g. 900 for 15-minute bars over 24 hours), or 86400 for daily closes.
                 sparklineStartAt:
                     type: integer
                     format: int64

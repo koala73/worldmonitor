@@ -35,6 +35,8 @@ describe('U1 — Pro Business catalog entries', () => {
       dashboardAiCallsPerDay: 2_500,
       desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
       desktopKeyBurstPerMinute: 120,
+      webhookSubscriptionsMax: 0,
+      webhookDeliveriesPerDay: 50,
     });
     assert.deepEqual(features.exportFormats, ['csv', 'json', 'pdf']);
   });

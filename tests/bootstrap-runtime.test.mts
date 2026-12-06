@@ -7,6 +7,7 @@ import {
   getHydratedData,
   waitForBootstrapSlowTier,
 } from '../src/services/bootstrap';
+import { bootstrapTierKeyNames } from '../shared/bootstrap-tier-keys.js';
 import type { BootstrapTransferRumSample } from '../src/bootstrap/bootstrap-transfer-rum';
 
 type Deferred<T> = {
@@ -318,7 +319,7 @@ describe('Frontend bootstrap runtime behavior', () => {
         localStorage.setItem('worldmonitor-persistent-cache:bootstrap:tier:fast', JSON.stringify({
           key: 'bootstrap:tier:fast',
           updatedAt: Date.now(),
-          data: { cachedFast: true },
+          data: { [bootstrapTierKeyNames('fast')[0]!]: true },
         }));
       }
 
@@ -339,7 +340,7 @@ describe('Frontend bootstrap runtime behavior', () => {
     localStorage.setItem('worldmonitor-persistent-cache:bootstrap:tier:fast', JSON.stringify({
       key: 'bootstrap:tier:fast',
       updatedAt: Date.now(),
-      data: { cachedFast: true },
+      data: { [bootstrapTierKeyNames('fast')[0]!]: true },
     }));
     bootstrapTesting.setBootstrapTransferRumReporterForTests(() => {
       throw new Error('telemetry unavailable');
@@ -351,9 +352,35 @@ describe('Frontend bootstrap runtime behavior', () => {
     tierRequests(requests, 'fast')[0]!.deferred.reject(new Error('network down'));
     await boot;
 
-    assert.equal(getHydratedData('cachedFast'), true);
+    assert.equal(getHydratedData(bootstrapTierKeyNames('fast')[0]!), true);
     assert.equal(getBootstrapHydrationState().tiers.fast.source, 'cached');
     assert.ok(getBootstrapHydrationState().tiers.fast.updatedAt);
+  });
+
+  it('restores only keys still in the tier from a persisted snapshot', async () => {
+    // A slow-tier snapshot saved before giving moved to on-demand still holds
+    // it. Restoring it would let ensureHydrated hand back that stale copy as if
+    // it were the per-key read; it must fall through to the per-key URL.
+    const slowKey = bootstrapTierKeyNames('slow')[0]!;
+    assert.equal(bootstrapTierKeyNames('on-demand').includes('giving'), true);
+    localStorage.setItem('worldmonitor-persistent-cache:bootstrap:tier:slow', JSON.stringify({
+      key: 'bootstrap:tier:slow',
+      updatedAt: Date.now(),
+      data: { [slowKey]: 'cached-slow', giving: { summary: 'pre-move copy' } },
+    }));
+    const requests = installFetchStub();
+
+    const boot = fetchBootstrapData(() => {});
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(jsonResponse({}));
+    await boot;
+    await tick();
+    tierRequests(requests, 'slow')[0]!.deferred.reject(new Error('network down'));
+    assert.equal(await waitForBootstrapSlowTier(100), true);
+
+    assert.equal(getBootstrapHydrationState().tiers.slow.source, 'cached');
+    assert.equal(getHydratedData(slowKey), 'cached-slow');
+    assert.equal(getHydratedData('giving'), undefined, 'a key that left the tier is not restored from it');
   });
 
   it('does not emit another custom-field outcome on a later bootstrap generation', async () => {

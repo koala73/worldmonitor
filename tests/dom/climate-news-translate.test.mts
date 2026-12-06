@@ -14,7 +14,7 @@ vi.mock('@/services/summarization', () => ({
   },
 }));
 
-vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => undefined }));
+vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => undefined, ensureHydrated: async () => undefined }));
 
 // Translation is a Pro control. hasPremiumAccess answers from four signals,
 // so the panel re-checks access whenever any of them fires.

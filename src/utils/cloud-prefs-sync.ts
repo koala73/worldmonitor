@@ -13,6 +13,7 @@
  */
 
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference, normalizeWebcamPreferences } from '../../shared/pinned-webcams';
+import { ACCOUNT_WIDE_PREFERENCE_KEYS } from '../../shared/cloud-preferences-contract';
 import {
   ACCOUNT_PROVENANCE_SYNC_KEYS,
   CLOUD_SYNC_KEYS,
@@ -33,11 +34,11 @@ import {
   BRAZIL_OPT_IN_SOURCES,
   COUNTRY_COVERAGE_OPT_IN_SOURCES,
   PUBLISHER_DIRECT_OPT_IN_SOURCES,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getStrategicDefaultSources,
-  INTEL_SOURCES,
-} from '@/config/feeds';
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import { FREE_MAX_SOURCES } from '@/config/panels';
 import { getCurrentLanguage } from '@/services/i18n';
 import { computeCapDisabledSources } from '@/services/source-cap';
@@ -75,14 +76,15 @@ import {
 
 import {
   CLOUD_PREFS_APPLIED_EVENT,
+  CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
   type CloudPrefsAppliedDetail as CloudPrefsAppliedDetailOf,
 } from './cloud-prefs-events';
 export { CLOUD_PREFS_APPLIED_EVENT };
+export { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT };
 export { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from './cloud-prefs-retry';
 
 
 const ENABLED = import.meta.env.VITE_CLOUD_PREFS_ENABLED === 'true';
-export const CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT = 'wm:cloud-prefs-sign-in-terminal';
 
 export type CloudPrefsAppliedDetail = CloudPrefsAppliedDetailOf<CloudSyncKey>;
 
@@ -311,7 +313,8 @@ function persistDirtyKeys(): void {
 
 function hydrateDirtyKeysFromStorage(userId: string): void {
   try {
-    _dirtyKeys.clear();
+    const preserveInMemory = _dirtyKeysUserId === userId;
+    if (!preserveInMemory) _dirtyKeys.clear();
     _dirtyKeysUserId = userId;
     // Not review-reported; found auditing the rest of this class. A failed read
     // degrades to "no persisted markers", and the empty in-memory set is then
@@ -327,6 +330,28 @@ function hydrateDirtyKeysFromStorage(userId: string): void {
   } catch {
     // localStorage unavailable: the in-memory set remains the best effort.
   }
+}
+
+let _pendingSignInMetadataUserId: string | null = null;
+
+/**
+ * Claim dirty-key ownership for `userId` synchronously before awaiting async
+ * pre-sign-in work (such as loading the lazy tab-sync driver), so preference
+ * writes made during that wait are persisted under `userId` and survive cloud
+ * reconciliation. Uploads stay blocked until `onSignIn` initializes `userId`'s
+ * account metadata (so a slow import can never POST with a prior account's
+ * sync version). If a different account was active, retires it first without
+ * overwriting `wm-last-signed-in-as`.
+ */
+export function prepareSignInDirtyKeyOwnership(userId: string): void {
+  if (!isEnabled()) return;
+  if (_dirtyKeysUserId !== null && _dirtyKeysUserId !== userId) onSignOut();
+  if (_debounceTimer !== null) {
+    clearTimeout(_debounceTimer);
+    _debounceTimer = null;
+  }
+  _pendingSignInMetadataUserId = userId;
+  hydrateDirtyKeysFromStorage(userId);
 }
 
 function markDirtyKey(key: CloudSyncKey): void {
@@ -1036,6 +1061,44 @@ async function postCloudPrefs(
  * the post body — silently discarding the edit the user had just made (e.g. a
  * watchlist typed seconds earlier, then lost on the debounced upload's 409).
  */
+/**
+ * A variant's first row starts from the account's ACCOUNT_WIDE_PREFERENCE_KEYS
+ * values on the server when the upload omits them. Read the new row back and
+ * apply those keys here, unless the user changed one locally since the upload.
+ * Called only after the POST that created the row (syncVersion 1). Returns
+ * false when the row could not be read back (401, no row) or a key's write was
+ * refused, so the caller leaves the local version behind the row and a later
+ * sync applies it.
+ */
+async function adoptInheritedAccountWidePreferences(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  const row = await fetchCloudPrefs(token, variant);
+  if (_authGeneration !== callerGeneration) return false;
+  if (!row || typeof row.data !== 'object' || row.data === null) return false;
+  const data = row.data as Record<string, unknown>;
+  const changedKeys: CloudSyncKey[] = [];
+  let allWritesLanded = true;
+  _suppressPatch = true;
+  try {
+    for (const key of ACCOUNT_WIDE_PREFERENCE_KEYS) {
+      const value = data[key];
+      if (typeof value !== 'string' || _dirtyKeys.has(key)) continue;
+      const outcome = writeCloudKey(key, { kind: 'set', value });
+      if (outcome === 'changed') changedKeys.push(key);
+      else if (outcome === 'failed') allWritesLanded = false;
+    }
+  } finally {
+    _suppressPatch = false;
+  }
+  if (changedKeys.length > 0) dispatchCloudPrefsApplied(changedKeys, row.syncVersion);
+  return allWritesLanded;
+}
+
+/** Adopt; true only when every inherited key landed and this sign-in generation is still current. */
+async function adoptAndConfirmGeneration(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  const adopted = await adoptInheritedAccountWidePreferences(token, variant, callerGeneration);
+  return adopted && _authGeneration === callerGeneration;
+}
+
 async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
   const fresh = await fetchCloudPrefs(token, variant);
   if (_authGeneration !== callerGeneration) return false;
@@ -1246,10 +1309,17 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
             completeSignInAttempt(attempt, 'error');
             return;
           }
-        } else if (setSyncVersion(result.syncVersion)) {
+        } else if (
+          // Adopt before advancing the local version: if the read-back fails,
+          // local stays behind the new row and the retry applies it.
+          (result.syncVersion !== 1 || await adoptAndConfirmGeneration(token, variant, myGeneration))
+          && setSyncVersion(result.syncVersion)
+        ) {
           clearSettledDirtyKeys(prepared.data);
           safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
           setState('synced');
+        } else if (_authGeneration !== myGeneration) {
+          return;
         } else {
         // The durable marker did not land. Settling dirty keys and reporting
         // synced on top of a stale version would claim a reconciliation that
@@ -1307,6 +1377,7 @@ export function onSignIn(
   options: CloudPrefsSignInOptions = {},
 ): Promise<void> {
   if (!isEnabled()) {
+    _pendingSignInMetadataUserId = null;
     // The account handoff still needs a real terminal signal when cloud sync
     // is feature-disabled or unavailable in the desktop runtime. Without it,
     // tier-owned preferences remain deferred until the expiry timer fires.
@@ -1363,7 +1434,9 @@ export function onSignIn(
   // Establish dirty-key ownership synchronously. Preference writes may happen
   // while this sign-in waits behind an older queued writer; hydrating inside
   // the queued callback would then clear those new edits or attribute them to
-  // the previous account.
+  // the previous account. Account metadata is now initialized for `userId`, so
+  // deferred uploads may proceed.
+  _pendingSignInMetadataUserId = null;
   hydrateDirtyKeysFromStorage(userId);
 
   return runSignInAttempt({
@@ -1426,6 +1499,7 @@ export function onSignOut(): void {
   _dirtyKeys.clear();
   if (!preservePersistedDirtyKeys) persistDirtyKeys();
   _dirtyKeysUserId = null;
+  _pendingSignInMetadataUserId = null;
   // Skipped values belong to the account signing out; never apply them later.
   _skippedCloudKeys.clear();
 
@@ -1441,6 +1515,7 @@ export function onSignOut(): void {
  * arrived after this pass captured its snapshot.
  */
 async function performUploadNow(variant: string): Promise<'completed' | 'retry-deferred' | 'stopped'> {
+  if (_pendingSignInMetadataUserId !== null) return 'stopped';
   // Capture the auth generation at entry. If sign-out / user-switch happens
   // while we're awaiting fetch, the generation guard on any 503 retry below
   // will detect it and abort the scheduled retry. We do NOT increment the
@@ -1496,6 +1571,11 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
       // user's dirty-key entry using this upload's stale postedBlob. Match the
       // 503 retry branch and the flush-success path — bail if the generation
       // moved.
+      // Adopt before advancing the local version (see the sign-in branch).
+      if (result.syncVersion === 1 && !await adoptAndConfirmGeneration(token, variant, myGeneration)) {
+        if (_authGeneration === myGeneration) setState('error');
+        return 'stopped';
+      }
       if (!setSyncVersion(result.syncVersion)) {
         // Same contract as the sign-in branch: a stale durable version must not
         // be reported as synced with its dirty keys settled.
@@ -1566,6 +1646,7 @@ function uploadNow(variant: string): Promise<void> {
 }
 
 function schedulePrefUpload(variant: string): void {
+  if (_pendingSignInMetadataUserId !== null) return;
   setState('pending');
   if (_debounceTimer !== null) clearTimeout(_debounceTimer);
   _debounceTimer = setTimeout(async () => {

@@ -18,15 +18,67 @@ import { describeFreshness } from '@/services/persistent-cache';
 import { getCSSColor } from '@/utils';
 import { replaceChildren } from '@/utils/dom-utils';
 
+const CHART_MIN_WIDTH = 200;
+const CHART_DEFAULT_WIDTH = 240;
+
 export class RenewableEnergyPanel extends Panel {
+  private sparkTarget: {
+    container: HTMLElement;
+    data: Array<{ year: number; value: number }>;
+    width: number;
+  } | null = null;
+  private capacityTarget: {
+    container: HTMLElement;
+    series: CapacitySeries[];
+    width: number;
+  } | null = null;
+  private chartResize: ResizeObserver | null = null;
+
   constructor() {
     super({ id: 'renewable', title: 'Renewable Energy', trackActivity: false, infoTooltip: t('components.renewable.infoTooltip') });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitCharts());
+      this.chartResize.observe(this.content);
+    }
+  }
+
+  private measureChartWidth(container: HTMLElement, contentInset: number): number {
+    const hostWidth = Math.floor(container.getBoundingClientRect().width);
+    if (hostWidth > 0) return Math.max(CHART_MIN_WIDTH, hostWidth);
+    const contentWidth = this.content.clientWidth - contentInset;
+    if (contentWidth > 0) return Math.max(CHART_MIN_WIDTH, Math.round(contentWidth));
+    return CHART_DEFAULT_WIDTH;
+  }
+
+  private refitCharts(): void {
+    if (this.sparkTarget && this.sparkTarget.container.isConnected) {
+      const hostWidth = Math.floor(this.sparkTarget.container.getBoundingClientRect().width);
+      if (hostWidth > 0) {
+        const nextWidth = Math.max(CHART_MIN_WIDTH, hostWidth);
+        if (Math.abs(nextWidth - this.sparkTarget.width) >= 2) {
+          this.sparkTarget.width = nextWidth;
+          this.renderSparkline(this.sparkTarget.container, this.sparkTarget.data, nextWidth);
+        }
+      }
+    }
+    if (this.capacityTarget && this.capacityTarget.container.isConnected) {
+      const hostWidth = Math.floor(this.capacityTarget.container.getBoundingClientRect().width);
+      if (hostWidth > 0) {
+        const nextWidth = Math.max(CHART_MIN_WIDTH, hostWidth);
+        if (Math.abs(nextWidth - this.capacityTarget.width) >= 2) {
+          this.capacityTarget.width = nextWidth;
+          this.renderCapacityChart(this.capacityTarget.container, this.capacityTarget.series, nextWidth);
+        }
+      }
+    }
   }
 
   /**
    * Set data and render the full panel: gauge + sparkline + regional breakdown.
    */
   public setData(result: RenewableEnergyFetchResult): void {
+    this.sparkTarget = null;
+    this.capacityTarget = null;
     replaceChildren(this.content);
     const { data, state, cachedAt } = result;
 
@@ -76,7 +128,9 @@ export class RenewableEnergyPanel extends Panel {
       Object.assign(sparkSection.style, {
         marginBottom: '12px',
       });
-      this.renderSparkline(sparkSection, data.historicalData);
+      const width = this.measureChartWidth(sparkSection, 32);
+      this.sparkTarget = { container: sparkSection, data: data.historicalData, width };
+      this.renderSparkline(sparkSection, data.historicalData, width);
       container.appendChild(sparkSection);
     }
 
@@ -183,18 +237,21 @@ export class RenewableEnergyPanel extends Panel {
   private renderSparkline(
     container: HTMLElement,
     historicalData: Array<{ year: number; value: number }>,
+    containerWidth = this.measureChartWidth(container, 32),
   ): void {
-    const containerWidth = this.content.clientWidth - 16 || 200;
+    replaceChildren(container);
     const height = 40;
     const margin = { top: 4, right: 8, bottom: 4, left: 8 };
     const width = containerWidth - margin.left - margin.right;
 
     if (width <= 0) return;
 
+    const totalHeight = height + margin.top + margin.bottom;
     const svg = d3.select(container)
       .append('svg')
-      .attr('width', containerWidth)
-      .attr('height', height + margin.top + margin.bottom)
+      .attr('width', '100%')
+      .attr('height', totalHeight)
+      .attr('viewBox', `0 0 ${containerWidth} ${totalHeight}`)
       .style('display', 'block');
 
     const g = svg.append('g')
@@ -327,6 +384,7 @@ export class RenewableEnergyPanel extends Panel {
    */
   public setCapacityData(series: CapacitySeries[]): void {
     // Remove any existing capacity section (idempotent re-render)
+    this.capacityTarget = null;
     this.content.querySelector('.capacity-section')?.remove();
 
     if (!series || series.length === 0) return;
@@ -340,9 +398,16 @@ export class RenewableEnergyPanel extends Panel {
     header.textContent = 'US Installed Capacity (EIA)';
     section.appendChild(header);
 
-    // Build the chart
-    this.renderCapacityChart(section, series);
+    const chartHost = document.createElement('div');
+    chartHost.className = 'capacity-chart-host';
+    section.appendChild(chartHost);
+
     this.content.appendChild(section);
+
+    // Build the chart after appending so the host width is measurable.
+    const width = this.measureChartWidth(chartHost, 16);
+    this.capacityTarget = { container: chartHost, series, width };
+    this.renderCapacityChart(chartHost, series, width);
   }
 
   /**
@@ -355,7 +420,9 @@ export class RenewableEnergyPanel extends Panel {
   private renderCapacityChart(
     container: HTMLElement,
     series: CapacitySeries[],
+    containerWidth = this.measureChartWidth(container, 16),
   ): void {
+    replaceChildren(container);
     // Extract series by source
     const solarSeries = series.find(s => s.source === 'SUN');
     const windSeries = series.find(s => s.source === 'WND');
@@ -383,7 +450,6 @@ export class RenewableEnergyPanel extends Panel {
     }));
 
     // Chart dimensions
-    const containerWidth = this.content.clientWidth - 16 || 200;
     const height = 100;
     const margin = { top: 4, right: 8, bottom: 16, left: 8 };
     const innerWidth = containerWidth - margin.left - margin.right;
@@ -415,7 +481,7 @@ export class RenewableEnergyPanel extends Panel {
     // Create SVG
     const svg = d3.select(container)
       .append('svg')
-      .attr('width', containerWidth)
+      .attr('width', '100%')
       .attr('height', height)
       .attr('viewBox', `0 0 ${containerWidth} ${height}`)
       .style('display', 'block');
@@ -525,6 +591,10 @@ export class RenewableEnergyPanel extends Panel {
    * Clean up and call parent destroy.
    */
   public destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    this.sparkTarget = null;
+    this.capacityTarget = null;
     super.destroy();
   }
 }

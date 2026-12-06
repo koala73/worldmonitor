@@ -126,6 +126,12 @@ export const formatUtc = (ms: number) => new Intl.DateTimeFormat(getCurrentLangu
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
 }).format(ms);
 
+/** A scene's STAC `datetime` as shown to users; a value that does not parse is shown as sent. */
+export function formatSceneTime(datetime: string): string {
+  const ms = Date.parse(datetime);
+  return Number.isFinite(ms) ? formatUtc(ms) : datetime;
+}
+
 const PROFILE_NAMES: Record<string, string> = { 'sentinel-2': 'Sentinel-2', 'sentinel-1': 'Sentinel-1 radar', landsat: 'Landsat' };
 const profileName = (id: string) => PROFILE_NAMES[id] ?? id;
 

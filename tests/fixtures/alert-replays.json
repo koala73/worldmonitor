@@ -665,6 +665,115 @@
           "similarity": 0.60021762337225
         }
       ]
+    },
+    {
+      "id": "riyadh-third-night-compound-roundup",
+      "date": "2026-12-05",
+      "summary": "Al Jazeera alerted at 00:43Z that Houthis targeted Riyadh for a third consecutive night, and BBC News had already alerted at 00:05Z that a US fighter jet went down in the Strait of Hormuz. At 02:58Z Gulf News joined both incidents with a semicolon ('Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran'). The single-anchor judge split 1 and 0 and alerted all 28 subscribers again; the multi-anchor compound judge names both earlier anchors and skips subscribers who received both.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-05T00:05:33Z, 00:43:31Z and 02:58:14Z; notification-relay [news-alert-rewrite] record at 02:59:15Z",
+      "expected": "alert",
+      "wordings": [
+        {
+          "source": "BBC News",
+          "title": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 3,
+          "publishedAt": "2026-12-04T23:55:42.000Z",
+          "seenAt": "2026-12-05T00:05:33.174Z",
+          "observedScore": 89,
+          "scoreNow": 89,
+          "reaches": "realtime",
+          "context": "Earlier US fighter jet alert queued at 00:05Z; Gulf News's compound roundup joins it with Al Jazeera's Riyadh alert."
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-05T00:00:00.000Z",
+          "seenAt": "2026-12-05T00:43:31.235Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "realtime"
+        },
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-05T02:44:24.000Z",
+          "seenAt": "2026-12-05T02:58:14.276Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "realtime",
+          "repeatOf": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night"
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "earlier": [
+            "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+            "Pilot rescued after US fighter jet downed in Strait of Hormuz"
+          ],
+          "votes": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "google/gemini-2.5-flash",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-05"
+      },
+      "matches": [
+        {
+          "candidate": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.34865029381994606
+        },
+        {
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "similarity": 0.7185829350154528
+        },
+        {
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.5846900092777063
+        },
+        {
+          "candidate": "middle east war: riyadh targeted for third straight night",
+          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "similarity": 0.8230771465606852
+        },
+        {
+          "candidate": "middle east war: riyadh targeted for third straight night",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.3535080219024202
+        },
+        {
+          "candidate": "us fighter jet crashes near iran",
+          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "similarity": 0.34041448026857474
+        },
+        {
+          "candidate": "us fighter jet crashes near iran",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.6935253064689079
+        }
+      ]
     }
   ]
 }

@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/sdks.md"
 
 # World Monitor SDKs
 
-Last updated: October 20, 2026
+Last updated: December 5, 2026
 
 World Monitor ships official client libraries in five language ecosystems so you can script country briefs, risk scores, market data, and every registered [MCP tool](https://www.worldmonitor.app/mcp-server.md) without writing an HTTP integration. The clients use MCP like the [`worldmonitor` npm CLI](https://www.worldmonitor.app/docs/cli), with a small REST escape hatch for host-relative and self-hosted use.
 
@@ -58,7 +58,7 @@ The clients share the MCP protocol and use language-native APIs:
 - **Any MCP tool** via `call_tool` / `CallTool` with named arguments; the result is the unwrapped JSON-RPC `result`.
 - **Curated helpers** vary by SDK. Rust includes `country_risk`; use `call_tool` for other tools and optional arguments.
 - **Public listings** — `list_tools`, `list_prompts`, `list_resources` — need no key.
-- **Free source inventory** — `get_sources` is the sole credential-free, daily-quota-free data tool. Its anonymous path has a separate fail-closed ceiling of 10 calls/minute/IP; all other data tools are subscription-gated.
+- **Free source inventory & free-account MCP** — `get_sources` is the sole credential-free, daily-quota-free data tool (separate fail-closed ceiling of 10 anonymous calls/minute/IP). Over OAuth, a free World Monitor account can call the `free-account` cached-data MCP tools (up to 5 calls/day across at most 3 request windows per UTC day; a new window opens after 15 minutes idle); API-key (`wm_`) access via the SDKs and all remaining data tools require a paid plan (see [pricing.md](https://www.worldmonitor.app/pricing.md)).
 - **REST escape hatch** — `get("/api/…")` and `health()` against `https://api.worldmonitor.app`.
 - **Configuration** via constructor arguments or the `WORLDMONITOR_API_KEY` (alias `WM_API_KEY`), `WORLDMONITOR_BASE_URL`, and `WORLDMONITOR_MCP_URL` environment variables.
 - Every tool accepts an optional `jmespath` argument for [server-side projection](https://www.worldmonitor.app/docs/mcp-jmespath) — typically an 80–95% response-size cut.

@@ -959,6 +959,7 @@ export class SearchManager implements AppModule {
       case 'startup': return 'startupHubs';
       case 'techevent': return 'techEvents';
       case 'accelerator': return 'accelerators';
+      case 'ailab': return 'aiLabs';
       case 'exchange': return 'stockExchanges';
       case 'financialcenter': return 'financialCenters';
       case 'centralbank': return 'centralBanks';

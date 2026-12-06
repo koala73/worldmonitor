@@ -1,14 +1,23 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
-import { balanceStreamingMarkdown, postProcessAnalystHtml } from '@/utils/analyst-markdown';
+import { SITE_VARIANT } from '@/config/variant';
+import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
+import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
+import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
 import { getAuthState } from '@/services/auth-state';
 import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
-import { readClientEntitlementBelief, readPremiumAccessGrant } from '@/services/panel-gating';
+import {
+  PanelGateReason,
+  readClientEntitlementBelief,
+  readPremiumAccessGrant,
+} from '@/services/panel-gating';
+import {
+  getAnalystLockedPreview,
+  type AnalystPreviewSample,
+} from './analyst-locked-preview';
 import {
   analystDenialMessage,
   isBillingVerificationDenial,
@@ -21,7 +30,7 @@ import {
   trackAnalystControlAction,
   trackAnalystQuestionSent,
 } from '@/services/analytics';
-import { h, isImeEnter, replaceChildren, setTrustedHtml, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
+import { h, isImeEnter, replaceChildren, setTrustedHtml } from '@/utils/dom-utils';
 import {
   getAnalystActionExecutionTier,
   isDashboardControlAction,
@@ -34,10 +43,18 @@ import {
   type OpenBillingAction,
   type SuggestWidgetAction,
 } from '../../shared/agent-bus-actions';
+import {
+  formatCitationSourceLine,
+  parseCitations,
+  trimPartialCitationMarker,
+  type AnalystCitation,
+} from '../../shared/analyst-citations';
 
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
+const MAX_HISTORY_MESSAGE_CHARS = 2400;
 let nextOptionsDrawerId = 0;
+let nextPreviewPanelId = 0;
 
 interface QuickAction {
   label: string;
@@ -63,11 +80,15 @@ const DOMAINS = [
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Articles the answer's [n] markers link to; kept for export only. */
+  citations?: AnalystCitation[];
 }
 
 interface MetaEvent {
   sources: string[];
   degraded: boolean;
+  /** Untrusted until parseCitations() has checked it (#11958). */
+  citations?: unknown;
 }
 
 type DashboardControlStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -121,28 +142,6 @@ type DashboardActionHandler = (
   action: DashboardControlAction,
 ) => DashboardControlResult | Promise<DashboardControlResult>;
 
-// Narrow allowlist: text formatting + tables only. No img/a/iframe so
-// prompt-injected or hallucinated URLs cannot trigger third-party requests.
-const ANALYST_PURIFY_CONFIG = {
-  ALLOWED_TAGS: ['p', 'strong', 'em', 'b', 'i', 'br', 'hr',
-    'ul', 'ol', 'li', 'code', 'pre',
-    'table', 'thead', 'tbody', 'tr', 'th', 'td',
-    'div', 'span'],
-  ALLOWED_ATTR: ['class'],
-  ALLOW_DATA_ATTR: false,
-  // DOMPurify keeps aria-* even when ALLOWED_ATTR omits them; an injected
-  // aria-hidden would hide the analysis from screen readers (parity with DeductionPanel).
-  ALLOW_ARIA_ATTR: false,
-};
-
-function renderMarkdown(raw: string): TrustedHtml {
-  const sanitized = DOMPurify.sanitize(marked.parse(raw) as string, ANALYST_PURIFY_CONFIG);
-  return trustedHtml(
-    postProcessAnalystHtml(sanitized as string),
-    'Chat analyst markdown is sanitized by DOMPurify before insertion',
-  );
-}
-
 function defaultActionLabel(action: AgentBusAction): string {
   if (action.label) return action.label;
   switch (action.type) {
@@ -195,6 +194,10 @@ export class ChatAnalystPanel extends Panel {
   private contentDelegationAttached = false;
   private scrollToBottomRaf: number | null = null;
   private readonly actionFooters = new WeakMap<HTMLElement, HTMLElement>();
+  /** Per answer body: the validated article list its [n] markers may link to. */
+  private readonly answerCitations = new WeakMap<HTMLElement, AnalystCitation[]>();
+  /** Per answer body: the Sources list rendered under it. */
+  private readonly citationLists = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
     super({
@@ -930,7 +933,7 @@ export class ChatAnalystPanel extends Panel {
 
     const trimmedHistory = this.history.slice(-MAX_HISTORY).map((m) => ({
       role: m.role,
-      content: m.content.slice(0, 800),
+      content: m.content.slice(0, MAX_HISTORY_MESSAGE_CHARS),
     }));
 
     const { bubble, body: streamingBody } = this.appendStreamingBubble();
@@ -975,9 +978,11 @@ export class ChatAnalystPanel extends Panel {
       const finished = await this.readStream(reader, bubble, streamingBody, (text) => { accumulatedText = text; }, generation);
       if (!this.streamGuard.isCurrent(generation)) return;
       if (finished === 'error') return;
+      // An answer cut at the token limit can end inside a marker ("[2").
+      accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
-        this.pushHistory(trimmedQuery, accumulatedText);
+        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));
         return;
       }
 
@@ -992,7 +997,7 @@ export class ChatAnalystPanel extends Panel {
       if (!this.streamGuard.isCurrent(generation)) return;
       if (err instanceof Error && err.name === 'AbortError') {
         if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${accumulatedText}\n\n*Response cut off.*`, true);
+          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
         } else {
           this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
         }
@@ -1016,9 +1021,9 @@ export class ChatAnalystPanel extends Panel {
     }
   }
 
-  private pushHistory(query: string, response: string): void {
+  private pushHistory(query: string, response: string, citations?: AnalystCitation[]): void {
     this.history.push({ role: 'user', content: query });
-    this.history.push({ role: 'assistant', content: response });
+    this.history.push({ role: 'assistant', content: response, ...(citations?.length ? { citations } : {}) });
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY);
     this.updateToolbarActions();
   }
@@ -1074,6 +1079,7 @@ export class ChatAnalystPanel extends Panel {
             }
             if (payload.meta) {
               this.renderSourceChips(bubble, payload.meta);
+              this.answerCitations.set(bodyEl, parseCitations(payload.meta.citations));
             }
             if (payload.action) {
               this.renderActionChip(bubble, payload.action);
@@ -1094,7 +1100,10 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private renderStreamingMarkdown(bodyEl: HTMLElement, text: string): void {
-    setTrustedHtml(bodyEl, renderMarkdown(balanceStreamingMarkdown(text)));
+    // An unfinished trailing marker ("[1") is held back until it closes, so
+    // the frame never shows a half-written citation.
+    setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
+    linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
@@ -1106,12 +1115,22 @@ export class ChatAnalystPanel extends Panel {
   private renderMarkdownDeferred(el: HTMLElement, content: string): void {
     void yieldToMain().then(() => {
       if (!el.isConnected) return;
-      setTrustedHtml(el, renderMarkdown(content));
+      setTrustedHtml(el, renderAnalystMarkdown(content));
+      this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
       // fences, lists) is taller than the raw streaming text, so scrolling before
       // this undershoots the true bottom on every completion (#4537 follow-up).
       this.scrollToBottom();
     });
+  }
+
+  private renderCitationList(bodyEl: HTMLElement, cited: number[]): void {
+    this.citationLists.get(bodyEl)?.remove();
+    const list = buildCitationList(this.answerCitations.get(bodyEl) ?? [], cited);
+    if (!list) return;
+    // Directly under the answer, above any action chips footer.
+    bodyEl.insertAdjacentElement('afterend', list);
+    this.citationLists.set(bodyEl, list);
   }
 
   private finalizeStreamingBubble(bodyEl: HTMLElement, text: string, success: boolean): void {
@@ -1134,8 +1153,20 @@ export class ChatAnalystPanel extends Panel {
     if (this.history.length === 0) return;
     const lines = [`# WM Analyst Session\n*Exported: ${new Date().toISOString()}*\n`];
     for (const msg of this.history) {
-      const role = msg.role === 'user' ? '**You**' : '**Analyst**';
-      lines.push(`\n${role}:\n${msg.content}`);
+      if (msg.role === 'user') {
+        lines.push(`\n**You**:\n${exportPlainText(msg.content)}`);
+        continue;
+      }
+      const { markdown, cited: citedNumbers } = exportAnswerMarkdown(msg.content, msg.citations ?? []);
+      // The blank line lets any block open the answer; a list starting past 1
+      // cannot interrupt the label's paragraph.
+      lines.push(`\n**Analyst**:\n\n${markdown}`);
+      const markers = new Set(citedNumbers);
+      const cited = (msg.citations ?? []).filter((c) => markers.has(c.n));
+      if (cited.length > 0) {
+        lines.push('\nSources:');
+        for (const c of cited) lines.push(formatCitationSourceLine(c));
+      }
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1144,6 +1175,150 @@ export class ChatAnalystPanel extends Panel {
     a.download = `wm-analyst-session-${Date.now()}.md`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  public override showGatedCta(reason: PanelGateReason, onAction: () => void): void {
+    super.showGatedCta(reason, onAction);
+    if (reason === PanelGateReason.ANONYMOUS || reason === PanelGateReason.FREE_TIER) {
+      this.decorateLockedPreview(reason);
+    }
+  }
+
+  private renderLockedSampleCard(container: HTMLElement, sample: AnalystPreviewSample): void {
+    const metaRow = h('div', { className: 'chat-locked-meta' },
+      h('span', { className: 'chat-locked-badge' }, 'Example output'),
+    );
+    if (sample.sources.length > 0) {
+      const sourceRow = h('div', { className: 'chat-locked-sources' });
+      for (const src of sample.sources) {
+        sourceRow.appendChild(h('span', { className: 'chat-locked-source' }, src));
+      }
+      metaRow.appendChild(sourceRow);
+    }
+
+    const promptRow = h('div', { className: 'chat-locked-prompt' },
+      h('span', { className: 'chat-locked-role' }, 'You'),
+      h('p', { className: 'chat-locked-question' }, sample.question),
+    );
+
+    const replyBox = h('div', { className: 'chat-locked-reply' });
+    for (const section of sample.sections) {
+      if (section.heading) {
+        replyBox.appendChild(h('div', { className: 'chat-locked-section-label' }, section.heading));
+      }
+      replyBox.appendChild(h('p', { className: 'chat-locked-text' }, section.body));
+    }
+
+    const rows = [metaRow, promptRow, replyBox];
+    if (sample.actions.length > 0) {
+      const actionsRow = h('div', { className: 'chat-locked-actions' });
+      for (const action of sample.actions) {
+        actionsRow.appendChild(
+          h('span', { className: 'chat-locked-action-pill' }, `\u2197 ${action}`),
+        );
+      }
+      rows.push(actionsRow);
+    }
+    if (sample.note) rows.push(h('p', { className: 'chat-locked-note' }, sample.note));
+
+    replaceChildren(container, ...rows);
+  }
+
+  private decorateLockedPreview(reason: PanelGateReason.ANONYMOUS | PanelGateReason.FREE_TIER): void {
+    const lockedState = this.content.querySelector<HTMLElement>('.panel-locked-state');
+    if (!lockedState || lockedState.dataset.previewReason === reason) return;
+
+    const ctaBtn = lockedState.querySelector<HTMLButtonElement>('.panel-locked-cta');
+    const gateDesc = lockedState.querySelector<HTMLElement>('.panel-locked-desc');
+    if (!ctaBtn || !gateDesc) return;
+
+    const preview = getAnalystLockedPreview(SITE_VARIANT);
+    if (preview.samples.length === 0) return;
+
+    lockedState.classList.add('chat-analyst-locked');
+    lockedState.dataset.previewReason = reason;
+
+    const intro = h('div', { className: 'chat-locked-intro' },
+      h('div', { className: 'chat-locked-headline' }, preview.headline),
+      h('p', { className: 'chat-locked-summary' }, preview.summary),
+    );
+
+    const previewBox = h('div', { className: 'chat-locked-preview' });
+    const tabList = h('div', { className: 'chat-locked-tabs' });
+    tabList.setAttribute('role', 'tablist');
+    tabList.setAttribute('aria-label', 'WM Analyst example briefs');
+
+    // Every sample card sits in one grid cell and one is visible, so the
+    // window keeps the height of the tallest card and the tabs do not move
+    // under the pointer when the sample changes.
+    const cardStack = h('div', { className: 'chat-locked-cards' });
+    const previewPanelId = `wm-analyst-preview-panel-${++nextPreviewPanelId}`;
+    const tabButtons: HTMLButtonElement[] = [];
+    const sampleCards: HTMLElement[] = [];
+    const selectSample = (index: number): void => {
+      tabButtons.forEach((btn, i) => {
+        const active = i === index;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        sampleCards[i]?.classList.toggle('chat-locked-card--inactive', !active);
+      });
+    };
+
+    preview.samples.forEach((sample, index) => {
+      const tabId = `${previewPanelId}-tab-${sample.id}`;
+      const cardId = `${previewPanelId}-${sample.id}`;
+      const sampleCard = h('div', {
+        className: `chat-locked-card${index === 0 ? '' : ' chat-locked-card--inactive'}`,
+        id: cardId,
+      });
+      sampleCard.setAttribute('role', 'tabpanel');
+      sampleCard.setAttribute('aria-labelledby', tabId);
+      sampleCard.tabIndex = 0;
+      this.renderLockedSampleCard(sampleCard, sample);
+      sampleCards.push(sampleCard);
+      cardStack.appendChild(sampleCard);
+      const tabBtn = h('button', {
+        className: `chat-locked-tab${index === 0 ? ' active' : ''}`,
+        id: tabId,
+        type: 'button',
+        dataset: { previewSample: sample.id },
+      }, sample.tabLabel) as HTMLButtonElement;
+      tabBtn.setAttribute('role', 'tab');
+      tabBtn.setAttribute('aria-selected', String(index === 0));
+      tabBtn.setAttribute('aria-controls', cardId);
+      tabBtn.tabIndex = index === 0 ? 0 : -1;
+      tabBtn.addEventListener('click', () => selectSample(index));
+      tabBtn.addEventListener('keydown', (e) => {
+        const last = tabButtons.length - 1;
+        const next = new Map([
+          ['ArrowRight', index === last ? 0 : index + 1],
+          ['ArrowLeft', index === 0 ? last : index - 1],
+          ['Home', 0],
+          ['End', last],
+        ]).get(e.key);
+        if (next === undefined) return;
+        e.preventDefault();
+        selectSample(next);
+        tabButtons[next]?.focus();
+      });
+      tabButtons.push(tabBtn);
+      tabList.appendChild(tabBtn);
+    });
+
+    previewBox.append(tabList, cardStack);
+
+    const capList = h('ul', { className: 'chat-locked-caps' });
+    for (const cap of preview.capabilities) {
+      capList.appendChild(h('li', {}, cap));
+    }
+
+    // The samples scroll in their own region. The gate sits below it, so the
+    // button stays in view in a short panel and nothing scrolls beneath it.
+    const body = h('div', { className: 'chat-locked-body' }, intro, previewBox, capList);
+    const footer = h('div', { className: 'chat-locked-footer' }, gateDesc, ctaBtn);
+
+    replaceChildren(lockedState, body, footer);
   }
 
   // Panel.unlockPanel() does `replaceChildren(this.content)` (empties it)

@@ -781,6 +781,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'DealStreetAsia': 'tech', 'Pandaily (China)': 'tech', '36Kr English': 'tech',
   'TechNode (China)': 'tech', 'The Bridge (Japan)': 'tech', 'Nikkei Tech': 'tech',
   'Inc42 (India)': 'tech', 'YourStory': 'tech', 'TechCabal (Africa)': 'tech',
+  'TechCentral (South Africa)': 'tech', 'TechAfrica News': 'tech',
   'Wamda (MENA)': 'tech', 'Magnitt': 'tech',
 
   // Think Tanks & Policy

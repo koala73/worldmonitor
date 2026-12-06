@@ -550,7 +550,15 @@
         "conflict": "Zona de Conflito",
         "diseaseAlert": "Alerta de Doença",
         "diseaseWarning": "Aviso de Doença",
-        "diseaseWatch": "Monitoramento de Doença"
+        "diseaseWatch": "Monitoramento de Doença",
+        "resilienceVeryLow": "Resiliência: Muito baixa",
+        "resilienceLow": "Resiliência: Baixa",
+        "resilienceModerate": "Resiliência: Moderada",
+        "resilienceHigh": "Resiliência: Alta",
+        "resilienceVeryHigh": "Resiliência: Muito alta",
+        "breakthrough": "Avanço",
+        "happyCountry": "País feliz",
+        "instabilityScale": "Escala de instabilidade"
       },
       "timeAll": "Todos",
       "layers": {
@@ -605,7 +613,21 @@
         "canadaAlerts": "Alertas do Canadá",
         "notamAirspace": "Restrições de Espaço Aéreo NOTAM",
         "no2Activity": "Atividade industrial",
-        "reservoirLevels": "Níveis de água"
+        "reservoirLevels": "Níveis de água",
+        "radiationWatch": "Monitoramento de radiação",
+        "aircraftEmergencies": "Emergências aeronáuticas",
+        "resilienceScore": "Resiliência do país",
+        "sanctions": "Sanções",
+        "miningSites": "Locais de mineração",
+        "processingPlants": "Plantas de processamento",
+        "commodityPorts": "Portos de commodities",
+        "webcams": "Webcams ao vivo",
+        "diseaseOutbreaks": "Surtos de doenças",
+        "storageFacilities": "Instalações de armazenamento",
+        "fuelShortages": "Escassez de combustível",
+        "liveTankers": "Posições de navios-tanque em tempo real",
+        "hormuzBypass": "Desvio de Ormuz STS",
+        "aiLabs": "Laboratórios de Pesquisa em IA"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",
@@ -646,7 +668,93 @@
         "lastMonth": "no mês passado",
         "sourceUnhcrOdp": "Fonte: Portal de Dados Operacionais do ACNUR",
         "displaced": "deslocados",
-        "sourceIdmc": "Fonte: IDMC"
+        "sourceIdmc": "Fonte: IDMC",
+        "forecastTrack": "Trajetória prevista",
+        "pastTrack": "Trajetória anterior",
+        "forecastCone": "Cone de incerteza previsto",
+        "notObservedFootprint": "Não é uma pegada de tempestade observada",
+        "imdCyclone": "Ciclone IMD",
+        "forecastWindRadii": "Raios de vento previstos {{threshold}} kt",
+        "imdSource": "Departamento de Meteorologia da Índia · não é uma pegada observada",
+        "vsBaseline": "{{delta}} vs linha de base",
+        "notamClosure": "FECHAMENTO NOTAM",
+        "noNo2Region": "Nenhuma região de atividade de NO2",
+        "plantTypes": {
+          "smelter": "Fundição",
+          "refinery": "Refinaria",
+          "separation": "Planta de separação",
+          "processing": "Planta de processamento"
+        },
+        "gpsJamming": "Bloqueio de GPS",
+        "trafficAnomaly": "Anomalia de tráfego",
+        "positiveEvent": "Evento positivo",
+        "happiness": "Felicidade",
+        "noCiiData": "Sem dados de instabilidade do país",
+        "noResilienceData": "Sem dados de resiliência",
+        "insufficientData": "Dados insuficientes",
+        "lowConfidence": "Baixa confiança",
+        "outsideHeadlineRanking": "Fora da classificação principal",
+        "visualBand": "Faixa visual",
+        "apiLevel": "Nível API",
+        "renewable": "Renovável",
+        "resolution": "Resolução",
+        "webcam": "Webcam",
+        "parties": "Partes",
+        "casualties": "Vítimas",
+        "escalation": "Escalada: {{score}}/5",
+        "usniInPort": "no porto, conforme USNI",
+        "usniApprox": "aproximado, conforme USNI",
+        "activity": "Atividade",
+        "ddosTarget": "Alvo DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} do tráfego de ataque",
+        "wildfire": "Incêndio florestal",
+        "fire": "Incêndio",
+        "brightness": "Brilho",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Deslocamento forçado",
+        "refugees": "Refugiados",
+        "level": "Nível",
+        "launchFrequency": "Frequência de lançamento",
+        "avgDelay": "média {{minutes}} min",
+        "noUcdpData": "Nenhum dado UCDP encontrado.",
+        "historyLoadFailed": "Não foi possível carregar o histórico.",
+        "namedFinancialCenter": "Centro financeiro de {{name}}",
+        "basesCount_one": "{{value}} base",
+        "basesCount_many": "{{value}} bases",
+        "basesCount_other": "{{value}} bases",
+        "cases_one": "{{value}} caso",
+        "cases_many": "{{value}} casos",
+        "cases_other": "{{value}} casos",
+        "sourcesReporting_one": "{{value}} fonte relata",
+        "sourcesReporting_many": "{{value}} fontes relatam",
+        "sourcesReporting_other": "{{value}} fontes relatam",
+        "webcamsCount_one": "{{value}} webcam",
+        "webcamsCount_many": "{{value}} webcams",
+        "webcamsCount_other": "{{value}} webcams",
+        "conflictEventsCount_one": "{{value}} evento de conflito",
+        "conflictEventsCount_many": "{{value}} eventos de conflito",
+        "conflictEventsCount_other": "{{value}} eventos de conflito",
+        "fatalitiesCount_one": "{{value}} vítima fatal",
+        "fatalitiesCount_many": "{{value}} vítimas fatais",
+        "fatalitiesCount_other": "{{value}} vítimas fatais",
+        "climateTypes": {
+          "warm": "Anomalia de calor",
+          "cold": "Anomalia de frio",
+          "wet": "Anomalia de umidade",
+          "dry": "Anomalia de seca",
+          "mixed": "Anomalia mista"
+        },
+        "renewableTypes": {
+          "solar": "Solar",
+          "wind": "Eólica",
+          "hydro": "Hidrelétrica",
+          "geothermal": "Geotérmica"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperado",
+          "recovering": "Em recuperação",
+          "stabilized": "Estabilizado"
+        }
       },
       "layerHelp": {
         "title": "Guia de camadas de mapa",
@@ -730,7 +838,8 @@
           "canadaAlerts": "Alertas provinciais de segurança pública do Alberta Emergency Alert, B.C. Evacuation Orders and Alerts e SaskAlert",
           "notamAirspace": "Restrições temporárias de voo e espaço aéreo restrito, perigoso e proibido dos NOTAMs da FAA, em vigência agora ou começando nas próximas 24 horas",
           "no2Activity": "Direção da atividade de NO2 do Sentinel-5P para 167 países e 32 polos industriais: a janela mais recente de 56 dias comparada com as mesmas datas de anos anteriores, após uma banda morta de 10%. Contém dados Copernicus Sentinel modificados.",
-          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição."
+          "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição.",
+          "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos"
         },
         "notes": {
           "timeAffects": "Afeta: terremotos, clima, protestos, interrupções"
@@ -749,6 +858,71 @@
         "exitShort": "Sair",
         "reset": "Redefinir medição",
         "exit": "Sair da medição"
+      },
+      "explainLayer": "Explicar camada {{layer}}",
+      "timeRange": "Intervalo de tempo",
+      "markerBudget": "{{shown}}/{{total}} marcadores",
+      "markerBudgetHint": "Exibindo {{shown}} de {{total}} marcadores — os mais significativos e os mais próximos da visualização atual. O mapa limita marcadores por camada para manter a interação responsiva; navegue ou dê zoom para trazer outros.",
+      "webcamMarker": "Marcador",
+      "webcamModeToggle": "Alternar estilo de marcador de webcam",
+      "webcamIconMode": "modo ícone",
+      "webcamEmojiMode": "modo emoji",
+      "webcam": {
+        "openOnWindy": "Abrir no Windy ↗",
+        "poweredByWindy": "Fornecido por Windy",
+        "previewUnavailable": "Visualização indisponível",
+        "loadingPreview": "Carregando visualização…",
+        "loadingList": "Carregando lista…",
+        "listFailed": "Falha ao carregar lista de webcams",
+        "countLoading_one": "{{value}} webcam — carregando…",
+        "countLoading_many": "{{value}} webcams — carregando…",
+        "countLoading_other": "{{value}} webcams — carregando…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Espaço aéreo fechado",
+          "tfr": "Restrição de voo temporária",
+          "prohibited": "Área proibida",
+          "restricted": "Área restrita",
+          "danger": "Área de perigo",
+          "military": "Área de operações militares",
+          "reserved": "Reserva de espaço aéreo",
+          "overflight": "Restrição de sobrevoo"
+        },
+        "feet": "{{value}} pés",
+        "feetAboveGround": "{{value}} pés acima do solo",
+        "anyAltitude": "Qualquer altitude",
+        "andHigher": "{{from}} e acima",
+        "upTo": "Até {{to}}",
+        "groundTo": "Solo até {{to}}",
+        "range": "{{from}} até {{to}}",
+        "at": "Em {{at}}",
+        "startsToday": "Começa hoje às {{time}}",
+        "startsOn": "Começa {{date}}, {{time}}",
+        "permanent": "Permanente",
+        "todayAt": "hoje às {{time}}",
+        "setTimesUntil": "Em horários definidos até {{until}}",
+        "until": "Até {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificando",
+          "weakening": "Enfraquecendo",
+          "unchanged": "Sem alteração",
+          "pending": "Linha de base pendente",
+          "excluded": "Sem leitura"
+        },
+        "exclusions": {
+          "requestFailed": "Falha na solicitação de fonte",
+          "baselineBackfillPending": "Preenchimento de linha de base pendente",
+          "insufficientValidDays": "Dias válidos insuficientes",
+          "insufficientBaselineYears": "Anos de linha de base insuficientes"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs anos anteriores",
+        "industrialCluster": "Cluster industrial",
+        "country": "País",
+        "kindLine": "{{kind}} · Atividade de NO2",
+        "window": "{{start}} até {{end}} · {{days}} dias válidos"
       }
     },
     "climate": {
@@ -1526,9 +1700,6 @@
       "addPanel": "Adicionar Painel",
       "addPanelsMore": "Adicionar painéis (mais {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "As etiquetas do mapa recorrem atualmente ao inglês para o vietnamita."
-    },
     "serviceStatus": {
       "checkingServices": "Verificando serviços...",
       "allOperational": "Todos os serviços operacionais",
@@ -2207,6 +2378,7 @@
       "infoTooltip": "<strong>Mapa de Calor de Setores</strong> Desempenho de setores do S&P 500 em um relance. A intensidade da cor reflete a magnitude da mudança diária. Verde = ganhos, Vermelho = perdas."
     },
     "fuelPrices": {
+      "unit": "US$/L",
       "infoTooltip": "<strong>Fuel Prices</strong> Preços de varejo na bomba para gasolina e diesel em mais de 30 países, normalizados para USD/litro para comparação. Os preços são provenientes de programas de dados abertos do governo oficial e atualizados semanalmente. Os países mais baratos e mais caros são destacados. A variação semana contra semana é mostrada quando dados da semana anterior estão disponíveis.",
       "countries": "países",
       "observedStale": "{{date}}, há {{days}} dias",
@@ -2266,7 +2438,7 @@
       "tagline": "mais WM Analyst, regras de alerta e MCP para Claude",
       "cta": "Assinar o Pro →",
       "dismiss": "Descartar",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday estendida",
       "promoHeadline": "{{savings}}% de desconto no Pro no seu primeiro ano",
       "promoTagline": "{{perMonth}} por mês em vez de {{monthly}}, cobrado anualmente. Cancele a qualquer momento. Encerra em {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% de desconto no Pro Anual no seu primeiro ano",
@@ -3550,13 +3722,23 @@
     },
     "financialCenter": {
       "gfciRank": "CLASSIFICAÇÃO GFCI",
-      "specialties": "ESPECIALIDADES"
+      "specialties": "ESPECIALIDADES",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MOEDA"
     },
     "commodityHub": {
-      "commodities": "COMMODITIES"
+      "commodities": "COMMODITIES",
+      "types": {
+        "exchange": "Bolsa",
+        "port": "Porto",
+        "refinery": "Refinaria"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Zona de Conflito",
@@ -3611,13 +3793,16 @@
       "unknown": "Desconhecido",
       "critical": "Crítico",
       "high": "Alto",
+      "veryHigh": "Muito alto",
       "medium": "Médio",
       "low": "Baixo",
+      "veryLow": "Muito baixo",
       "elevated": "Elevado",
       "normal": "Normal",
       "spike": "Pico",
       "watch": "Vigilância",
-      "stable": "Estável"
+      "stable": "Estável",
+      "confirmed": "Confirmado"
     },
     "statusValues": {
       "active": "Ativo",
@@ -3649,7 +3834,10 @@
       "operational": "Operacional",
       "reduced": "Reduzido",
       "offline": "Fora de serviço",
-      "disputed": "Contestado"
+      "disputed": "Contestado",
+      "flowing": "Fluindo",
+      "cancelled": "Cancelado",
+      "closed": "Fechado"
     },
     "aptTactics": {
       "reconnaissance": "Reconhecimento",
@@ -4031,6 +4219,26 @@
         "death": "Mortes",
         "encounter": "Registos na fronteira"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Notícias de última hora",
+      "high": "Atividade alta",
+      "elevated": "Atividade elevada",
+      "recent": "Menções recentes"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIVO",
+        "academic": "ACADÊMICO",
+        "government": "GOVERNAMENTAL",
+        "nonprofit": "SEM FINS LUCRATIVOS",
+        "industry": "INDUSTRIAL",
+        "researchInstitute": "INSTITUTO DE PESQUISA"
+      },
+      "founded": "FUNDADO",
+      "parent": "ENTIDADE-MÃE",
+      "focusAreas": "ÁREAS DE FOCO",
+      "labsCount": "{{count}} LABORATÓRIOS"
     }
   },
   "signals": {
@@ -4703,7 +4911,9 @@
         "lapsed": "O plano Pro da conta não está ativo.",
         "unavailable": "Não foi possível alcançar o World Monitor para verificar esta chave. Tente novamente mais tarde."
       }
-    }
+    },
+    "productAnalytics": "Análise de produtos",
+    "productAnalyticsDesc": "Registre visualizações de página e uso de recursos para que possamos ver o que funciona. Quando conectado, os eventos carregam seu ID de conta e plano. Desative isso para parar toda análise de produtos; uma conta conectada mantém a escolha em todos os dispositivos."
   },
   "contextMenu": {
     "openCountryBrief": "Abrir resumo do país",
@@ -5481,7 +5691,8 @@
       "agoHours": "há {{count}} h",
       "agoDays": "há {{count}} d",
       "clear": "Limpo",
-      "clouded": "Nuvem {{pct}}%",
+      "cloudAtPoint": "Nuvem no ponto",
+      "sceneCloud": "Cena com {{pct}}% de nuvens",
       "tabImage": "Cena",
       "tabChange": "Comparar",
       "metaAcquired": "Adquirida",
@@ -5629,7 +5840,7 @@
       "change": "Alterar local",
       "showUtc": "UTC",
       "showLocal": "Hora local",
-      "alert": "Alerta antes de cada passagem aberta sobre o ponto e a cada nova imagem sem nuvens.",
+      "alert": "Alerta sobre janelas de captura e alterações confirmadas.",
       "alertCta": "Definir alerta · Pro",
       "height": {
         "collapsed": "Painel recolhido. Expandir para meia altura",
@@ -5721,7 +5932,7 @@
       "clouded": "Nuvem no ponto · {{pct}}%",
       "cloudShadow": "Sombra no ponto",
       "spotNotChecked": "Nebulosidade no ponto desconhecida",
-      "sceneCloud": "Cena {{pct}}% nuvem · ponto desconhecido",
+      "sceneCloud": "Cena com {{pct}}% de nuvens · ponto desconhecido",
       "radar": "Radar · não afetado por nuvem"
     },
     "tile": {
@@ -6004,6 +6215,13 @@
         "accountChangedTitle": "Conta alterada",
         "accountChangedBody": "Você trocou de conta após esta cotação. Inicie a mudança novamente a partir da conta que deseja mudar para o Pro Anual.",
         "unavailable": "Não conseguimos calcular o preço da mudança no momento. Tente novamente em alguns minutos, ou envie um email para support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Seus dados",
+        "desc": "Baixe uma cópia em JSON dos dados que esta conta armazena: perfil, preferências, alertas, chaves (sem segredos), registros de faturamento e histórico de e-mails.",
+        "button": "Baixar meus dados",
+        "preparing": "Preparando download…",
+        "failed": "Falha no download. Tente novamente ou escreva para suporte a partir do e-mail da sua conta."
       }
     },
     "keywords": {

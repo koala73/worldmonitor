@@ -8,10 +8,10 @@ export type NotamAirspaceKind = 'closure' | 'tfr' | 'prohibited' | 'restricted' 
 export interface NotamAirspaceRestriction {
   id: string;
   kind: NotamAirspaceKind;
-  location: string;
+  location?: string;
   fir?: string;
   number: string;
-  qcode: string;
+  qcode?: string;
   startsAt: number | null;
   endsAt: number | null;
   upcoming?: boolean;

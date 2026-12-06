@@ -76,6 +76,78 @@ describe('fast bootstrap tier prefetch', () => {
     assert.equal(harness.getBootstrapHydrationState().tiers.fast.source, 'live');
   });
 
+  it('still hands App the full response after the boot skeleton reads its copy', async () => {
+    // With the skeleton on screen, the entry script clones the primed response
+    // to paint the World Brief. The App must still adopt an unread body.
+    const selectors: string[] = [];
+    const g = globalThis as { document?: unknown };
+    g.document = {
+      querySelector: (selector: string) => {
+        selectors.push(selector);
+        return selector === '.skeleton-shell' ? {} : null;
+      },
+    };
+    const insights = {
+      worldBrief: 'Ceasefire holds.',
+      topStories: [{ primaryTitle: 'Ceasefire holds' }],
+      generatedAt: new Date(Date.now() - 60_000).toISOString(),
+    };
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ data: { insights }, missing: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      harness.primeBootstrapFastTier();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(
+        selectors.includes('.skeleton-shell .skeleton-grid .skeleton-panel'),
+        'the skeleton painter must have read the cloned body',
+      );
+      await harness.fetchBootstrapData();
+      assert.equal(harness.getBootstrapHydrationState().tiers.fast.source, 'live');
+      assert.equal(urls.filter((u) => u.includes('tier=fast')).length, 1);
+    } finally {
+      delete g.document;
+    }
+  });
+
+  it('does not clone the primed response for a visitor who turned AI Insights off', async () => {
+    // An unread clone tees the body and buffers a second copy of the fast tier
+    // while App reads the original.
+    const g = globalThis as { document?: unknown };
+    g.document = { querySelector: (selector: string) => (selector === '.skeleton-shell' ? {} : null) };
+    const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (key: string) => (key === 'worldmonitor-panels' ? JSON.stringify({ insights: { enabled: false } }) : null) },
+    });
+    const originalClone = Response.prototype.clone;
+    let clones = 0;
+    Response.prototype.clone = function clone(this: Response) {
+      clones += 1;
+      return originalClone.call(this);
+    };
+    globalThis.fetch = (async () => tierResponse()) as typeof fetch;
+
+    try {
+      harness.primeBootstrapFastTier();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(clones, 0, 'the entry script must not tee a body nobody reads');
+      await harness.fetchBootstrapData();
+      assert.equal(harness.getBootstrapHydrationState().tiers.fast.source, 'live');
+    } finally {
+      Response.prototype.clone = originalClone;
+      if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+      delete g.document;
+    }
+  });
+
   it('fetches normally when nothing was primed', async () => {
     const urls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {

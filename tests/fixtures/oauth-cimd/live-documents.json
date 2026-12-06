@@ -445,6 +445,328 @@
         ],
         "token_endpoint_auth_method": "none"
       }
+    },
+    "https://www.perplexity.ai/.well-known/mcp-client.json": {
+      "content_type": "application/json",
+      "body": {
+        "client_id": "https://www.perplexity.ai/.well-known/mcp-client.json",
+        "client_name": "Perplexity",
+        "client_uri": "https://www.perplexity.ai",
+        "logo_uri": "https://r2cdn.perplexity.ai/Perplexity%20Logos/perplexity-logo-black-256.svg",
+        "redirect_uris": [
+          "https://www.perplexity.ai/rest/connections/oauth_callback",
+          "https://www.perplexity.com/rest/connections/oauth_callback",
+          "https://enterprise.perplexity.ai/rest/connections/oauth_callback",
+          "https://enterprise.perplexity.com/rest/connections/oauth_callback",
+          "https://staging.perplexity.ai/rest/connections/oauth_callback",
+          "https://staging.perplexity.com/rest/connections/oauth_callback",
+          "https://testing.perplexity.ai/rest/connections/oauth_callback",
+          "https://testing.perplexity.com/rest/connections/oauth_callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://insiders.vscode.dev/oauth/client-metadata.json": {
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "no-store,no-cache,max-age=0",
+      "body": {
+        "client_name": "Visual Studio Code",
+        "logo_uri": "https://code.visualstudio.com/assets/branding/code-stable.png",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token",
+          "urn:ietf:params:oauth:grant-type:device_code"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none",
+        "application_type": "native",
+        "client_id": "https://insiders.vscode.dev/oauth/client-metadata.json",
+        "client_uri": "https://insiders.vscode.dev/product",
+        "redirect_uris": [
+          "http://127.0.0.1:33418/",
+          "https://insiders.vscode.dev/redirect"
+        ]
+      }
+    },
+    "https://api.devin.ai/mcp/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600",
+      "body": {
+        "client_id": "https://api.devin.ai/mcp/oauth/client-metadata.json",
+        "client_name": "Devin",
+        "client_uri": "https://devin.ai",
+        "redirect_uris": [
+          "https://api.devin.ai/mcp/oauth/document-callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://glama.ai/api/app/mcp/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600",
+      "body": {
+        "client_id": "https://glama.ai/api/app/mcp/oauth/client-metadata.json",
+        "client_name": "Glama",
+        "client_uri": "https://glama.ai/",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "redirect_uris": [
+          "https://glama.ai/api/app/mcp/oauth/callback"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://glama.ai/mcp/inspector/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600",
+      "body": {
+        "client_id": "https://glama.ai/mcp/inspector/oauth/client-metadata.json",
+        "client_name": "Glama MCP Inspector",
+        "client_uri": "https://glama.ai/mcp/inspector",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "redirect_uris": [
+          "https://glama.ai/mcp/inspector/oauth/callback"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://muse.ai/oauth/client.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=300",
+      "body": {
+        "client_id": "https://muse.ai/oauth/client.json",
+        "client_name": "Muse",
+        "client_uri": "https://muse.ai/",
+        "logo_uri": "https://muse.ai/images/pwa_icons/any/512.png",
+        "redirect_uris": [
+          "https://muse.ai/api/hatch/oauth/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://zed.dev/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=0, must-revalidate",
+      "body": {
+        "client_id": "https://zed.dev/oauth/client-metadata.json",
+        "client_name": "Zed",
+        "client_uri": "https://zed.dev",
+        "redirect_uris": [
+          "http://127.0.0.1/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none",
+        "logo_uri": "https://cdn.zed.dev/images/logo-dark.png"
+      }
+    },
+    "https://kiro.dev/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=0, s-maxage=60",
+      "body": {
+        "client_id": "https://kiro.dev/oauth/client-metadata.json",
+        "client_name": "Kiro",
+        "client_uri": "https://kiro.dev",
+        "redirect_uris": [
+          "http://localhost/oauth/callback",
+          "http://127.0.0.1/oauth/callback",
+          "http://localhost/kiro-mcp/oauth/callback",
+          "http://127.0.0.1/kiro-mcp/oauth/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token",
+          "urn:ietf:params:oauth:grant-type:jwt-bearer"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://replit.com/oauth/client.json": {
+      "content_type": "application/json; charset=UTF-8",
+      "cache_control": "public, max-age=300",
+      "body": {
+        "client_id": "https://replit.com/oauth/client.json",
+        "client_name": "Replit",
+        "redirect_uris": [
+          "https://replit.com/connectors/oauth/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://dust.tt/.well-known/oauth-client.json": {
+      "content_type": "application/json",
+      "body": {
+        "client_id": "https://dust.tt/.well-known/oauth-client.json",
+        "client_name": "Dust",
+        "client_uri": "https://dust.tt",
+        "logo_uri": "https://dust.tt/static/AppIcon.png",
+        "tos_uri": "https://dust.tt/terms",
+        "policy_uri": "https://dust.tt/privacy",
+        "contacts": [
+          "support@dust.com"
+        ],
+        "software_id": "dust",
+        "redirect_uris": [
+          "https://dust.tt/oauth/mcp/finalize"
+        ],
+        "token_endpoint_auth_method": "none",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ]
+      }
+    },
+    "https://eu.dust.tt/.well-known/oauth-client.json": {
+      "content_type": "application/json",
+      "body": {
+        "client_id": "https://eu.dust.tt/.well-known/oauth-client.json",
+        "client_name": "Dust",
+        "client_uri": "https://eu.dust.tt",
+        "logo_uri": "https://dust.tt/static/AppIcon.png",
+        "tos_uri": "https://dust.tt/terms",
+        "policy_uri": "https://dust.tt/privacy",
+        "contacts": [
+          "support@dust.com"
+        ],
+        "software_id": "dust",
+        "redirect_uris": [
+          "https://eu.dust.tt/oauth/mcp/finalize"
+        ],
+        "token_endpoint_auth_method": "none",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ]
+      }
+    },
+    "https://ampcode.com/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600",
+      "body": {
+        "client_id": "https://ampcode.com/oauth/client-metadata.json",
+        "client_name": "Amp",
+        "client_uri": "https://ampcode.com",
+        "redirect_uris": [
+          "https://ampcode.com/auth/mcp/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://www.postman.com/.well-known/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "body": {
+        "client_id": "https://www.postman.com/.well-known/oauth/client-metadata.json",
+        "client_name": "Postman",
+        "client_uri": "https://www.postman.com",
+        "redirect_uris": [
+          "https://oauth.pstmn.io/v1/callback",
+          "https://oauth.pstmn.io/v1/browser-callback",
+          "https://oauth.pstmn-beta.io/v1/callback",
+          "https://oauth.pstmn-stage.io/v1/callback",
+          "https://oauth-dev.pstmn-beta.io/v1/callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    "https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json": {
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "max-age=600",
+      "body": {
+        "client_id": "https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json",
+        "client_name": "Hermes Agent",
+        "client_uri": "https://hermes-agent.nousresearch.com",
+        "logo_uri": "https://nousresearch.github.io/hermes-agent/docs/img/logo.png",
+        "application_type": "native",
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none",
+        "redirect_uris": [
+          "http://127.0.0.1:27890/callback",
+          "http://localhost:27890/callback",
+          "http://127.0.0.1:27891/callback",
+          "http://localhost:27891/callback",
+          "http://127.0.0.1:27892/callback",
+          "http://localhost:27892/callback",
+          "http://127.0.0.1:27893/callback",
+          "http://localhost:27893/callback",
+          "http://127.0.0.1:27894/callback",
+          "http://localhost:27894/callback"
+        ]
+      }
     }
   }
 }

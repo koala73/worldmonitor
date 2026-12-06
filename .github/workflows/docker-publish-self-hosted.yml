@@ -112,6 +112,15 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # A release tag is an immutable tree that can be published days after it
+      # was cut, and it never receives a newer snapshot (v2.11.9: tagged
+      # 2026-11-26, published 2026-12-05, both images refused). Judge its
+      # snapshots as of the tagged commit's UTC date. main, the cron and
+      # dispatches against main still measure against today.
+      - name: Pin snapshot freshness to the release commit
+        if: github.ref_type == 'tag' && matrix.image == 'worldmonitor-selfhosted'
+        run: echo "SNAPSHOT_FRESHNESS_AS_OF=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%d --format=%cd HEAD)" >> "$GITHUB_ENV"
+
       # Only the app image builds the crawlable corpus and /pro. Run outside
       # Docker so the wall-clock checks cannot reuse a cached layer.
       - name: Check the crawlable live pulse before publishing

@@ -12,6 +12,7 @@ import {
   parseContentAttribution,
   withContentAttribution,
 } from '../shared/content-attribution.ts';
+import { resolveLandingPageFamilyForEvent } from '../shared/conversion-attribution.ts';
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();
@@ -143,7 +144,53 @@ describe('content attribution contract', () => {
     assert.equal(inferLandingPageFamily('/docs/api-reference'), 'documentation');
     assert.equal(inferLandingPageFamily('/use-cases'), 'use-cases');
     assert.equal(inferLandingPageFamily('/use-cases/monitor-country-risk/'), 'use-cases');
+    assert.equal(inferLandingPageFamily('/tools/fear-and-greed-index/'), 'tools');
+    assert.equal(inferLandingPageFamily('/crises/ukraine-war/'), 'crises');
+    assert.equal(inferLandingPageFamily('/monitor-the-situation/'), 'crises');
+    assert.equal(inferLandingPageFamily('/chokepoints/strait-of-hormuz/'), 'chokepoints');
+    assert.equal(inferLandingPageFamily('/countries/indonesia/'), 'country_pages');
+    assert.equal(inferLandingPageFamily('/country-instability-index/'), 'country_pages');
+    assert.equal(inferLandingPageFamily('/compare/liveuamap-alternatives/'), 'compare');
+    assert.equal(inferLandingPageFamily('/blog/glossary/pentagon-pizza-index/'), 'blog');
+    assert.equal(inferLandingPageFamily('/sources/news/'), 'sources');
+    assert.equal(inferLandingPageFamily('/research/strait-of-hormuz-transit-report-2026-07/'), 'research');
+    assert.equal(inferLandingPageFamily('/accuracy/'), 'research');
+    assert.equal(inferLandingPageFamily('/docs/zh/about'), 'docs_zh');
+    assert.equal(inferLandingPageFamily('/fr/'), 'homepage');
     assert.equal(inferLandingPageFamily('/crafted-by-a-user'), 'unknown');
+  });
+
+  it('resolves canonical landingPageFamily preferring first-touch acquisition over destination path', () => {
+    const attribution = normalizeContentAttribution({
+      source: 'worldmonitor-tools',
+      medium: 'owned-content',
+      campaign: 'fear-and-greed-index',
+      destination: 'dashboard',
+      placement: 'tool-cta-dashboard',
+      landingPageFamily: 'dashboard',
+    });
+    assert.equal(resolveLandingPageFamilyForEvent({
+      acquisition: { landing: 'tools', path: '/tools/fear-and-greed-index/' },
+      contentAttribution: attribution,
+      pathname: '/dashboard',
+    }), 'tools');
+    assert.equal(resolveLandingPageFamilyForEvent({
+      acquisition: { landing: 'countries', path: '/countries/indonesia/' },
+      pathname: '/pro',
+    }), 'country_pages');
+    assert.equal(resolveLandingPageFamilyForEvent({
+      acquisition: { landing: 'use-cases' },
+      pathname: '/pro',
+    }), 'use_cases');
+    assert.equal(resolveLandingPageFamilyForEvent({
+      contentAttribution: attribution,
+      pathname: '/dashboard',
+    }), 'dashboard');
+    assert.equal(resolveLandingPageFamilyForEvent({
+      acquisition: { landing: 'constructor' },
+      pathname: '/pro',
+    }), 'pricing');
+    assert.equal(resolveLandingPageFamilyForEvent({ pathname: '/unknown-path' }), undefined);
   });
 
   it('accepts the bounded use-cases attribution identity', () => {

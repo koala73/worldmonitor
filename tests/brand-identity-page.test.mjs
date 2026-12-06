@@ -142,6 +142,26 @@ describe('Organization JSON-LD NAP alignment', () => {
     ]) {
       assert.ok(org.sameAs.includes(edge), `Organization sameAs must include ${edge}`);
     }
+    // Claimed review-platform profiles: the Organization node and the brand
+    // page must name the same URLs.
+    const brand = read('public/world-monitor.md');
+    for (const review of [
+      'https://www.trustpilot.com/review/worldmonitor.app',
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+    ]) {
+      assert.ok(org.sameAs.includes(review), `Organization sameAs must include ${review}`);
+      assert.ok(brand.includes(review), `world-monitor.md must list ${review}`);
+    }
+    // The owned YouTube channel is @WorldMonitorai. UCqMywHwOgtoP2y0kNPesyNQ
+    // is an unrelated channel that was listed by mistake.
+    const youtube = 'https://www.youtube.com/@WorldMonitorai';
+    assert.ok(org.sameAs.includes(youtube), 'Organization sameAs must name the owned YouTube channel');
+    for (const file of ['pro-test/welcome.html', 'public/world-monitor.md', 'public/llms.txt']) {
+      assert.ok(read(file).includes(youtube), `${file} must link the owned YouTube channel`);
+      assert.ok(!read(file).includes('UCqMywHwOgtoP2y0kNPesyNQ'), `${file} must not link the unrelated YouTube channel`);
+    }
     assert.doesNotMatch(
       read('pro-test/welcome.html'),
       /pypi\.org\/project\/worldmonitor\//,
@@ -155,6 +175,40 @@ describe('Organization JSON-LD NAP alignment', () => {
       false,
       'the web-application item must not be attached to the Organization node',
     );
+  });
+
+  it('names the product review listings on every SoftwareApplication node', () => {
+    // G2, Capterra, GetApp, Software Advice, AlternativeTo, Product Hunt,
+    // SourceForge and Slashdot list the product, so the #software node claims them on each page that
+    // declares it, and the brand page lists the same URLs. Trustpilot reviews
+    // the company and stays on the Organization node only.
+    const listings = [
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://www.getapp.com/all-software/a/world-monitor/',
+      'https://www.softwareadvice.com/product/811884-World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+      'https://www.producthunt.com/products/world-monitor',
+      'https://sourceforge.net/software/product/World-Monitor/',
+      'https://slashdot.org/software/p/World-Monitor/',
+    ];
+    const brand = read('public/world-monitor.md');
+    for (const file of ['index.html', 'pro-test/index.html', 'pro-test/welcome.html']) {
+      const apps = [...read(file).matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+        .map((match) => JSON.parse(match[1]))
+        .filter((block) => block['@type'] === 'SoftwareApplication');
+      assert.equal(apps.length, 1, `${file} must declare one SoftwareApplication node`);
+      for (const listing of listings) {
+        assert.ok(apps[0].sameAs.includes(listing), `${file} SoftwareApplication sameAs must include ${listing}`);
+      }
+      assert.ok(
+        !apps[0].sameAs.includes('https://www.trustpilot.com/review/worldmonitor.app'),
+        `${file} SoftwareApplication sameAs must not claim the company Trustpilot profile`,
+      );
+    }
+    for (const listing of listings) {
+      assert.ok(brand.includes(listing), `world-monitor.md must list ${listing}`);
+    }
   });
 
   it('names each Wikidata item only on the node it identifies (#8699)', () => {

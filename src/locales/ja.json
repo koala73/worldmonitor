@@ -1291,7 +1291,15 @@
         "conflict": "紛争地帯",
         "diseaseAlert": "疾病警報",
         "diseaseWarning": "疾病警告",
-        "diseaseWatch": "疾病監視"
+        "diseaseWatch": "疾病監視",
+        "resilienceVeryLow": "レジリエンス: 非常に低い",
+        "resilienceLow": "レジリエンス: 低い",
+        "resilienceModerate": "レジリエンス: 中程度",
+        "resilienceHigh": "レジリエンス: 高い",
+        "resilienceVeryHigh": "レジリエンス: 非常に高い",
+        "breakthrough": "ブレークスルー",
+        "happyCountry": "幸福度の高い国",
+        "instabilityScale": "不安定性スケール"
       },
       "layerGuide": "レイヤーガイド",
       "layerWarningTitle": "パフォーマンスに関するお知らせ",
@@ -1363,7 +1371,21 @@
         "canadaAlerts": "カナダ警報",
         "notamAirspace": "NOTAM飛行制限空域",
         "no2Activity": "産業活動",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "放射線監視",
+        "aircraftEmergencies": "航空機緊急事態",
+        "resilienceScore": "国家レジリエンス",
+        "sanctions": "制裁",
+        "miningSites": "鉱山",
+        "processingPlants": "加工施設",
+        "commodityPorts": "コモディティ港",
+        "webcams": "ライブウェブカメラ",
+        "diseaseOutbreaks": "感染症の流行",
+        "storageFacilities": "保管施設",
+        "fuelShortages": "燃料不足",
+        "liveTankers": "タンカーのライブ位置情報",
+        "hormuzBypass": "ホルムズ迂回・瀬取り",
+        "aiLabs": "AI研究ラボ"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1397,7 +1419,81 @@
         "lastMonth": "先月",
         "sourceUnhcrOdp": "出典：UNHCR運用データポータル",
         "displaced": "避難民",
-        "sourceIdmc": "出典: IDMC"
+        "sourceIdmc": "出典: IDMC",
+        "forecastTrack": "予想進路",
+        "pastTrack": "過去の進路",
+        "forecastCone": "予想誤差円錐",
+        "notObservedFootprint": "観測された暴風域ではありません",
+        "imdCyclone": "IMDサイクロン",
+        "forecastWindRadii": "予想風速半径 {{threshold}} kt",
+        "imdSource": "インド気象局 · 観測された範囲ではありません",
+        "vsBaseline": "基準値比 {{delta}}",
+        "notamClosure": "NOTAM閉鎖",
+        "noNo2Region": "NO2活動地域外",
+        "plantTypes": {
+          "smelter": "製錬所",
+          "refinery": "精製所",
+          "separation": "分離プラント",
+          "processing": "処理プラント"
+        },
+        "gpsJamming": "GPSジャミング",
+        "trafficAnomaly": "トラフィック異常",
+        "positiveEvent": "ポジティブイベント",
+        "happiness": "幸福度",
+        "noCiiData": "国情勢不安定性データなし",
+        "noResilienceData": "レジリエンスデータなし",
+        "insufficientData": "データ不足",
+        "lowConfidence": "信頼度低",
+        "outsideHeadlineRanking": "主要ランキング外",
+        "visualBand": "視覚レベル",
+        "apiLevel": "APIレベル",
+        "renewable": "再生可能",
+        "resolution": "解像度",
+        "webcam": "ウェブカメラ",
+        "parties": "勢力",
+        "casualties": "死傷者",
+        "escalation": "エスカレーション: {{score}}/5",
+        "usniInPort": "港内、USNI情報",
+        "usniApprox": "概略値、USNI情報",
+        "activity": "活動",
+        "ddosTarget": "DDoS標的: {{country}}",
+        "attackTrafficShare": "攻撃トラフィックの{{share}}",
+        "wildfire": "山火事",
+        "fire": "火災",
+        "brightness": "輝度",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "避難民",
+        "refugees": "難民",
+        "level": "レベル",
+        "launchFrequency": "発射頻度",
+        "avgDelay": "平均 {{minutes}} 分",
+        "noUcdpData": "UCDP データが見つかりません。",
+        "historyLoadFailed": "履歴を読み込めませんでした。",
+        "namedFinancialCenter": "{{name}} 金融センター",
+        "basesCount_other": "{{value}} 個の拠点",
+        "cases_other": "{{value}} 件",
+        "sourcesReporting_other": "{{value}} 件の情報源が報道",
+        "webcamsCount_other": "{{value}} 台のウェブカム",
+        "conflictEventsCount_other": "{{value}} 件の紛争事象",
+        "fatalitiesCount_other": "{{value}} 人の死者",
+        "climateTypes": {
+          "warm": "温暖異常",
+          "cold": "寒冷異常",
+          "wet": "湿潤異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽光",
+          "wind": "風力",
+          "hydro": "水力",
+          "geothermal": "地熱"
+        },
+        "recoveryStatus": {
+          "recovered": "回復済み",
+          "recovering": "回復中",
+          "stabilized": "安定"
+        }
       },
       "layerHelp": {
         "title": "マップレイヤーガイド",
@@ -1481,7 +1577,8 @@
           "canadaAlerts": "Alberta Emergency Alert、B.C. Evacuation Orders and Alerts、SaskAlert による州の公共安全警報",
           "notamAirspace": "FAA NOTAMの一時的飛行制限および制限空域、危険空域、禁止空域。現在有効、または24時間以内に開始予定",
           "no2Activity": "Sentinel-5P の NO2 活動の方向（167 か国と 32 の工業クラスター）: 直近 56 日間のウィンドウを過去数年の同じ日付と比較し、10% のデッドバンドを適用。改変された Copernicus Sentinel データを含みます。",
-          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。"
+          "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。",
+          "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ"
         },
         "notes": {
           "timeAffects": "影響: 地震、気象、抗議活動、障害"
@@ -1500,6 +1597,69 @@
         "exitShort": "終了",
         "reset": "測定をリセット",
         "exit": "測定を終了"
+      },
+      "explainLayer": "{{layer}} レイヤーを説明",
+      "timeRange": "時間範囲",
+      "markerBudget": "{{shown}}/{{total}} マーカー",
+      "markerBudgetHint": "{{total}} 個中 {{shown}} 個のマーカーを表示しています。重要度の高いマーカーと現在のビューに近いマーカーを優先しています。操作の応答性を保つため、マップはレイヤーごとのマーカー数を制限しています。パンまたはズームすると他のマーカーを表示できます。",
+      "webcamMarker": "マーカー",
+      "webcamModeToggle": "ウェブカム マーカー スタイルを切り替え",
+      "webcamIconMode": "アイコン モード",
+      "webcamEmojiMode": "絵文字 モード",
+      "webcam": {
+        "openOnWindy": "Windy で開く ↗",
+        "poweredByWindy": "提供: Windy",
+        "previewUnavailable": "プレビューは利用できません",
+        "loadingPreview": "プレビュー読み込み中…",
+        "loadingList": "リスト読み込み中…",
+        "listFailed": "ウェブカム リストの読み込みに失敗しました",
+        "countLoading_other": "{{value}} 台のウェブカム — 読み込み中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域閉鎖",
+          "tfr": "一時飛行制限",
+          "prohibited": "禁止区域",
+          "restricted": "制限区域",
+          "danger": "危険区域",
+          "military": "軍事運用区域",
+          "reserved": "空域予約",
+          "overflight": "飛行通過制限"
+        },
+        "feet": "{{value}} フィート",
+        "feetAboveGround": "地上から{{value}} フィート",
+        "anyAltitude": "任意の高度",
+        "andHigher": "{{from}} 以上",
+        "upTo": "{{to}} まで",
+        "groundTo": "地上～{{to}}",
+        "range": "{{from}}～{{to}}",
+        "at": "{{at}}",
+        "startsToday": "本日{{time}}開始",
+        "startsOn": "{{date}} {{time}}開始",
+        "permanent": "常設",
+        "todayAt": "本日{{time}}",
+        "setTimesUntil": "指定時刻で{{until}}まで",
+        "until": "{{until}}まで"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "増加",
+          "weakening": "減少",
+          "unchanged": "変化なし",
+          "pending": "ベースライン保留中",
+          "excluded": "測定値なし"
+        },
+        "exclusions": {
+          "requestFailed": "ソースリクエスト失敗",
+          "baselineBackfillPending": "ベースラインバックフィル保留中",
+          "insufficientValidDays": "有効日数不足",
+          "insufficientBaselineYears": "ベースラインの年数不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（過去数年比）",
+        "industrialCluster": "産業クラスター",
+        "country": "国",
+        "kindLine": "{{kind}}・NO2活動",
+        "window": "{{start}}～{{end}}・有効日数{{days}}日"
       }
     },
     "cii": {
@@ -2086,9 +2246,6 @@
       "addPanel": "パネルを追加",
       "addPanelsMore": "パネルを追加（他{{count}}件）"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "ベトナム語の地図ラベルは現在英語にフォールバックされます。"
-    },
     "serviceStatus": {
       "checkingServices": "サービスを確認中...",
       "allOperational": "すべてのサービスが正常に稼働中",
@@ -2605,6 +2762,7 @@
       "infoTooltip": "<strong>セクターヒートマップ</strong> S&P 500 セクターのパフォーマンスが一目でわかります。色の濃淡は日次変動の大きさを反映しています。緑 = 上昇、赤 = 下落。"
     },
     "fuelPrices": {
+      "unit": "米ドル/L",
       "infoTooltip": "<strong>燃料価格</strong> 30以上の国でのガソリンとディーゼル燃料の小売ポンプ価格（比較のためUSD/リットルに統一）。価格は政府公開データプログラムから取得され、週単位で更新されます。最も安い国と最も高い国がハイライトされています。前週のデータが利用可能な場合、週間変動が表示されます。",
       "countries": "か国",
       "observedStale": "{{date}}（{{days}}日前）",
@@ -2664,7 +2822,7 @@
       "tagline": "WM Analyst、アラートルール、Claude向けMCP付き",
       "cta": "Pro にアップグレード →",
       "dismiss": "閉じる",
-      "promoBadge": "ブラックフライデー",
+      "promoBadge": "ブラックフライデー延長",
       "promoHeadline": "初年度Pro料金が{{savings}}%オフ",
       "promoTagline": "{{perMonth}}/月（年間課金）- 通常{{monthly}}/月。いつでもキャンセル可能。{{date}}まで。",
       "promoHeadlineYearlyOnly": "初年度Pro年間プランが{{percent}}%オフ",
@@ -3936,13 +4094,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCIランク",
-      "specialties": "専門分野"
+      "specialties": "専門分野",
+      "types": {
+        "global": "グローバル",
+        "regional": "地域",
+        "offshore": "オフショア"
+      }
     },
     "centralBank": {
       "currency": "通貨"
     },
     "commodityHub": {
-      "commodities": "コモディティ"
+      "commodities": "コモディティ",
+      "types": {
+        "exchange": "取引所",
+        "port": "港湾",
+        "refinery": "製油所"
+      }
     },
     "iranEvent": {
       "relatedEvents": "関連イベント"
@@ -3989,13 +4157,16 @@
       "unknown": "不明",
       "critical": "重大",
       "high": "高",
+      "veryHigh": "非常に高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常に低",
       "elevated": "やや高",
       "normal": "通常",
       "spike": "急増",
       "watch": "注視",
-      "stable": "安定"
+      "stable": "安定",
+      "confirmed": "確認済み"
     },
     "statusValues": {
       "active": "稼働中",
@@ -4027,7 +4198,10 @@
       "operational": "稼働中",
       "reduced": "縮小",
       "offline": "停止中",
-      "disputed": "係争中"
+      "disputed": "係争中",
+      "flowing": "フロー稼働中",
+      "cancelled": "中止",
+      "closed": "閉鎖"
     },
     "aptTactics": {
       "reconnaissance": "偵察",
@@ -4407,6 +4581,26 @@
         "death": "死亡",
         "encounter": "遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "速報",
+      "high": "活発な動き",
+      "elevated": "動きの高まり",
+      "recent": "最近の言及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企業",
+        "academic": "学術",
+        "government": "政府",
+        "nonprofit": "非営利団体",
+        "industry": "産業",
+        "researchInstitute": "研究機関"
+      },
+      "founded": "設立年",
+      "parent": "親組織",
+      "focusAreas": "重点分野",
+      "labsCount": "{{count}} ラボ"
     }
   },
   "signals": {
@@ -4657,7 +4851,9 @@
         "lapsed": "アカウントの Pro プランが無効です。",
         "unavailable": "World Monitor に接続してこのキーを確認できませんでした。後でもう一度試してください。"
       }
-    }
+    },
+    "productAnalytics": "プロダクト分析",
+    "productAnalyticsDesc": "ページビューと機能使用状況を記録して、何が機能しているかを把握できるようにします。サインイン時、イベントにはアカウントIDとプランが含まれます。これをオフにするとすべてのプロダクト分析が停止します。サインイン済みアカウントはすべてのデバイスでこの設定を保持します。"
   },
   "contextMenu": {
     "openCountryBrief": "国の概要を開く",
@@ -5423,7 +5619,8 @@
       "agoHours": "{{count}}時間前",
       "agoDays": "{{count}}日前",
       "clear": "晴天",
-      "clouded": "雲 {{pct}}%",
+      "cloudAtPoint": "地点に雲あり",
+      "sceneCloud": "シーンの雲量 {{pct}}%",
       "tabImage": "シーン",
       "tabChange": "比較",
       "metaAcquired": "撮影",
@@ -5563,7 +5760,7 @@
       "change": "場所を変更",
       "showUtc": "UTC",
       "showLocal": "現地時間",
-      "alert": "オープンデータ衛星が上空を通過する前と、雲のない新しい画像が出るたびに通知します。",
+      "alert": "撮像ウィンドウと確認済みの変化を通知します。",
       "alertCta": "アラートを設定 · Pro",
       "height": {
         "collapsed": "シートが折りたたまれています。半分の高さまで展開",
@@ -5647,7 +5844,7 @@
       "clouded": "地点に雲あり · {{pct}}%",
       "cloudShadow": "地点に影あり",
       "spotNotChecked": "地点の雲は不明",
-      "sceneCloud": "シーン{{pct}}%雲 · 地点不明",
+      "sceneCloud": "シーンの雲量 {{pct}}% · 地点の雲は不明",
       "radar": "レーダー · 雲の影響なし"
     },
     "tile": {
@@ -5930,6 +6127,13 @@
         "accountChangedTitle": "アカウントが変更されました",
         "accountChangedBody": "お見積もりの取得後にアカウントが切り替えられました。Pro 年間プランに移行したいアカウントで、もう一度切り替えを開始してください。",
         "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。"
+      },
+      "dataExport": {
+        "heading": "あなたのデータ",
+        "desc": "このアカウントが保存するデータのJSONコピーをダウンロードします：プロフィール、設定、アラート、キー（シークレットを除く）、請求記録、メール履歴。",
+        "button": "データをダウンロード",
+        "preparing": "ダウンロードを準備中…",
+        "failed": "ダウンロードに失敗しました。もう一度試すか、アカウントメールからサポートに連絡してください。"
       }
     },
     "keywords": {

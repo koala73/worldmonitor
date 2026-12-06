@@ -70,11 +70,22 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Setup bundled Node.js runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version-file: scripts/bundled-node-version
+          architecture: x64
+
       - name: Bundle Node.js runtime
         shell: bash
         env:
           NODE_TARGET: 'x86_64-unknown-linux-gnu'
-        run: bash scripts/download-node.sh --target "$NODE_TARGET"
+        run: node scripts/bundle-node-runtime.mjs --target "$NODE_TARGET"
+
+      - name: Restore build Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version-file: .nvmrc
 
       - name: Client env preflight (#5905)
         # The canary must not qualify an AppImage built without the client

@@ -2,6 +2,7 @@ import { httpAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireEnv } from "../lib/env";
 import { verifySvixSignature } from "../lib/svixVerify";
+import { extractClerkPrimaryEmail, type ClerkUserPayloadLike } from "../users";
 
 /**
  * Replay window for a Svix delivery. This is the only defense against
@@ -16,18 +17,33 @@ export const CLERK_SKEW_SECONDS = 300;
  */
 export { MAX_SIGNATURE_CANDIDATES } from "../lib/svixVerify";
 
-function readClerkUserId(event: unknown): string | null {
+function readClerkEventData(event: unknown): ClerkUserPayloadLike | null {
   if (!event || typeof event !== "object") return null;
   const data = (event as { data?: unknown }).data;
-  if (!data || typeof data !== "object") return null;
-  const id = (data as { id?: unknown }).id;
+  return data && typeof data === "object" ? (data as ClerkUserPayloadLike) : null;
+}
+
+function readClerkUserId(data: ClerkUserPayloadLike | null): string | null {
+  if (!data) return null;
+  const id = data.id;
   return typeof id === "string" && id.trim().length > 0 ? id.trim() : null;
+}
+
+function readOptionalFiniteMs(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
 }
 
 function readClerkType(event: unknown): string | null {
   if (!event || typeof event !== "object") return null;
   const type = (event as { type?: unknown }).type;
   return typeof type === "string" ? type : null;
+}
+
+function readClerkTimestamp(event: unknown): number | undefined {
+  if (!event || typeof event !== "object") return undefined;
+  return readOptionalFiniteMs((event as { timestamp?: unknown }).timestamp);
 }
 
 export const clerkWebhookHandler = httpAction(async (ctx, request) => {
@@ -54,11 +70,39 @@ export const clerkWebhookHandler = httpAction(async (ctx, request) => {
   }
 
   const type = readClerkType(event);
+  if (type === "user.created" || type === "user.updated") {
+    const data = readClerkEventData(event);
+    const userId = readClerkUserId(data);
+    if (!userId) {
+      return new Response("Missing user id", { status: 400 });
+    }
+    const { email, emailVerified } = extractClerkPrimaryEmail(data);
+    const createdAt = readOptionalFiniteMs(data?.created_at);
+    const updatedAt = readOptionalFiniteMs(data?.updated_at);
+    const envelopeTs = readClerkTimestamp(event);
+    // Use the event's own freshness timestamp (not delivery time) so delayed
+    // webhook retries cannot overwrite a newer primary email saved later.
+    const eventTimestampMs =
+      type === "user.created"
+        ? (createdAt ?? envelopeTs ?? updatedAt)
+        : (updatedAt ?? envelopeTs ?? createdAt);
+    await ctx.runMutation(internal.users.syncFromClerkWebhook, {
+      userId,
+      email,
+      emailVerified,
+      createdAt,
+      lastSignInAt: readOptionalFiniteMs(data?.last_sign_in_at),
+      eventTimestampMs,
+      eventType: type,
+    });
+    return new Response("OK", { status: 200 });
+  }
+
   if (type !== "user.deleted") {
     return new Response("OK", { status: 200 });
   }
 
-  const userId = readClerkUserId(event);
+  const userId = readClerkUserId(readClerkEventData(event));
   if (!userId) {
     return new Response("Missing user id", { status: 400 });
   }

@@ -40,11 +40,17 @@ export function buildPanelNames() {
   ]));
 }
 
-/** Layer key -> its registry label, then its English UI label when that differs. */
+/** Legacy layer names kept so existing WM Analyst commands still resolve after label alignment. */
+const LAYER_LABEL_ALIASES = {
+  gpsJamming: ['GPS Jamming'],
+};
+
+/** Layer key -> its registry label, then its English UI label and any legacy aliases. */
 export function buildLayerLabels() {
   return Object.fromEntries(Object.keys(LAYER_REGISTRY).sort().map((key) => {
     const def = LAYER_REGISTRY[key];
-    return [key, [...new Set([def.fallbackLabel, resolveLayerLabel(def, translateEnglish)].map((label) => label.trim()))]];
+    const aliases = LAYER_LABEL_ALIASES[key] ?? [];
+    return [key, [...new Set([def.fallbackLabel, resolveLayerLabel(def, translateEnglish), ...aliases].map((label) => label.trim()))]];
   }));
 }
 

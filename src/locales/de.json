@@ -1148,7 +1148,15 @@
         "conflict": "Konfliktzone",
         "diseaseAlert": "Krankheitsalarm",
         "diseaseWarning": "Krankheitswarnung",
-        "diseaseWatch": "Krankheitsbeobachtung"
+        "diseaseWatch": "Krankheitsbeobachtung",
+        "resilienceVeryLow": "Resilienz: Sehr niedrig",
+        "resilienceLow": "Resilienz: Niedrig",
+        "resilienceModerate": "Resilienz: Mittel",
+        "resilienceHigh": "Resilienz: Hoch",
+        "resilienceVeryHigh": "Resilienz: Sehr hoch",
+        "breakthrough": "Durchbruch",
+        "happyCountry": "Zufriedenes Land",
+        "instabilityScale": "Instabilitätsskala"
       },
       "timeAll": "Alle",
       "layers": {
@@ -1203,7 +1211,21 @@
         "canadaAlerts": "Kanada-Warnungen",
         "notamAirspace": "NOTAM-Luftraumbeschränkungen",
         "no2Activity": "Industrielle Aktivität",
-        "reservoirLevels": "Wasserstände"
+        "reservoirLevels": "Wasserstände",
+        "radiationWatch": "Strahlungsüberwachung",
+        "aircraftEmergencies": "Flugzeugnotfälle",
+        "resilienceScore": "Länderresilienz",
+        "sanctions": "Sanktionen",
+        "miningSites": "Bergbaustandorte",
+        "processingPlants": "Verarbeitungsanlagen",
+        "commodityPorts": "Rohstoffhäfen",
+        "webcams": "Live-Webcams",
+        "diseaseOutbreaks": "Krankheitsausbrüche",
+        "storageFacilities": "Speicheranlagen",
+        "fuelShortages": "Treibstoffmangel",
+        "liveTankers": "Live-Tankerpositionen",
+        "hormuzBypass": "Hormus-Umgehung STS",
+        "aiLabs": "AI-Forschungslabore"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1244,7 +1266,87 @@
         "lastMonth": "letzten Monat",
         "sourceUnhcrOdp": "Quelle: UNHCR Operational Data Portal",
         "displaced": "Vertriebene",
-        "sourceIdmc": "Quelle: IDMC"
+        "sourceIdmc": "Quelle: IDMC",
+        "forecastTrack": "Prognostizierte Bahn",
+        "pastTrack": "Vergangene Bahn",
+        "forecastCone": "Prognostizierter Unsicherheitskegel",
+        "notObservedFootprint": "Kein beobachteter Sturmfußabdruck",
+        "imdCyclone": "IMD-Zyklon",
+        "forecastWindRadii": "Prognostizierte Windradien {{threshold}} kt",
+        "imdSource": "India Meteorological Department · kein beobachteter Fußabdruck",
+        "vsBaseline": "{{delta}} gegenüber Basiswert",
+        "notamClosure": "NOTAM-SPERRUNG",
+        "noNo2Region": "Keine NO2-Aktivitätsregion",
+        "plantTypes": {
+          "smelter": "Schmelzwerk",
+          "refinery": "Raffinerie",
+          "separation": "Trennanlage",
+          "processing": "Verarbeitungsanlage"
+        },
+        "gpsJamming": "GPS-Störung",
+        "trafficAnomaly": "Verkehrsanomalie",
+        "positiveEvent": "Positives Ereignis",
+        "happiness": "Zufriedenheit",
+        "noCiiData": "Keine Daten zur Landesinstabilität",
+        "noResilienceData": "Keine Resilienz-Daten",
+        "insufficientData": "Unzureichende Daten",
+        "lowConfidence": "Geringe Konfidenz",
+        "outsideHeadlineRanking": "Außerhalb der Hauptrangliste",
+        "visualBand": "Visuelle Stufe",
+        "apiLevel": "API-Stufe",
+        "renewable": "Erneuerbar",
+        "resolution": "Auflösung",
+        "webcam": "Webcam",
+        "parties": "Parteien",
+        "casualties": "Opfer",
+        "escalation": "Eskalation: {{score}}/5",
+        "usniInPort": "im Hafen, laut USNI",
+        "usniApprox": "ungefähr, laut USNI",
+        "activity": "Aktivität",
+        "ddosTarget": "DDoS-Ziel: {{country}}",
+        "attackTrafficShare": "{{share}} des Angriffsverkehrs",
+        "wildfire": "Waldbrand",
+        "fire": "Brand",
+        "brightness": "Helligkeit",
+        "versus": "{{a}} gegen {{b}}",
+        "displacement": "Vertreibung",
+        "refugees": "Flüchtlinge",
+        "level": "Stufe",
+        "launchFrequency": "Startfrequenz",
+        "avgDelay": "durchschn. {{minutes}} min",
+        "noUcdpData": "Keine UCDP-Daten gefunden.",
+        "historyLoadFailed": "Verlauf konnte nicht geladen werden.",
+        "namedFinancialCenter": "Finanzzentrum {{name}}",
+        "basesCount_one": "{{value}} Stützpunkt",
+        "basesCount_other": "{{value}} Stützpunkte",
+        "cases_one": "{{value}} Fall",
+        "cases_other": "{{value}} Fälle",
+        "sourcesReporting_one": "{{value}} Quelle meldet",
+        "sourcesReporting_other": "{{value}} Quellen melden",
+        "webcamsCount_one": "{{value}} Webcam",
+        "webcamsCount_other": "{{value}} Webcams",
+        "conflictEventsCount_one": "{{value}} Konfliktereignis",
+        "conflictEventsCount_other": "{{value}} Konfliktereignisse",
+        "fatalitiesCount_one": "{{value}} Todesfall",
+        "fatalitiesCount_other": "{{value}} Todesfälle",
+        "climateTypes": {
+          "warm": "Wärmeanomalie",
+          "cold": "Kälteanomalie",
+          "wet": "Nassanomalie",
+          "dry": "Trockenheitsanomalie",
+          "mixed": "Gemischte Anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Solarenergie",
+          "wind": "Windkraft",
+          "hydro": "Wasserkraft",
+          "geothermal": "Geothermie"
+        },
+        "recoveryStatus": {
+          "recovered": "Erholt",
+          "recovering": "In Erholung",
+          "stabilized": "Stabilisiert"
+        }
       },
       "layerHelp": {
         "title": "Leitfaden zu Kartenebenen",
@@ -1328,11 +1430,76 @@
           "canadaAlerts": "Provinzielle öffentliche Sicherheitswarnungen von Alberta Emergency Alert, B.C. Evacuation Orders and Alerts und SaskAlert",
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
-          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung."
+          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore"
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
         }
+      },
+      "explainLayer": "Ebene {{layer}} erklären",
+      "timeRange": "Zeitraum",
+      "markerBudget": "{{shown}}/{{total}} Marker",
+      "markerBudgetHint": "Es werden {{shown}} von {{total}} Markern angezeigt – die bedeutendsten und die nächsten zur aktuellen Ansicht. Die Karte begrenzt Marker pro Ebene, um die Interaktivität zu bewahren; verschieben oder zoomen Sie, um weitere anzuzeigen.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Webcam-Markerstil umschalten",
+      "webcamIconMode": "Symbol-Modus",
+      "webcamEmojiMode": "Emoji-Modus",
+      "webcam": {
+        "openOnWindy": "Auf Windy öffnen ↗",
+        "poweredByWindy": "Bereitgestellt von Windy",
+        "previewUnavailable": "Vorschau nicht verfügbar",
+        "loadingPreview": "Vorschau wird geladen…",
+        "loadingList": "Liste wird geladen…",
+        "listFailed": "Webcam-Liste konnte nicht geladen werden",
+        "countLoading_one": "{{value}} Webcam – wird geladen…",
+        "countLoading_other": "{{value}} Webcams – werden geladen…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftraum gesperrt",
+          "tfr": "Temporäre Flugbeschränkung",
+          "prohibited": "Sperrgebiet",
+          "restricted": "Beschränktes Gebiet",
+          "danger": "Gefahrenzone",
+          "military": "Militärisches Operationsgebiet",
+          "reserved": "Luftraumreservierung",
+          "overflight": "Überflugbeschränkung"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft über Grund",
+        "anyAltitude": "Beliebige Höhe",
+        "andHigher": "{{from}} und höher",
+        "upTo": "Bis {{to}}",
+        "groundTo": "Boden bis {{to}}",
+        "range": "{{from}} bis {{to}}",
+        "at": "Auf {{at}}",
+        "startsToday": "Beginnt heute um {{time}}",
+        "startsOn": "Beginnt {{date}}, {{time}}",
+        "permanent": "Dauerhaft",
+        "todayAt": "heute um {{time}}",
+        "setTimesUntil": "Zu festgelegten Zeiten bis {{until}}",
+        "until": "Bis {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Verstärkung",
+          "weakening": "Abschwächung",
+          "unchanged": "Unverändert",
+          "pending": "Basislinie ausstehend",
+          "excluded": "Kein Messwert"
+        },
+        "exclusions": {
+          "requestFailed": "Quellanfrage fehlgeschlagen",
+          "baselineBackfillPending": "Nachladen der Basislinie ausstehend",
+          "insufficientValidDays": "Zu wenige gültige Tage",
+          "insufficientBaselineYears": "Zu wenige Basisjahre"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs. Vorjahre",
+        "industrialCluster": "Industriecluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-Aktivität",
+        "window": "{{start}} bis {{end}} · {{days}} gültige Tage"
       }
     },
     "climate": {
@@ -2039,9 +2206,6 @@
       "addPanel": "Panel hinzufügen",
       "addPanelsMore": "Panels hinzufügen ({{count}} weitere)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartenbeschriftungen verwenden derzeit Englisch als Ersatz für Vietnamesisch."
-    },
     "serviceStatus": {
       "checkingServices": "Dienste werden geprüft...",
       "allOperational": "Alle Dienste betriebsbereit",
@@ -2617,6 +2781,7 @@
       "infoTooltip": "<strong>Sektor-Heatmap</strong> S&P 500 Sektorenleistung auf einen Blick. Die Farbintensität spiegelt die Größe der täglichen Veränderung wider. Grün = Gewinne, Rot = Verluste."
     },
     "fuelPrices": {
+      "unit": "US-$/l",
       "infoTooltip": "<strong>Kraftstoffpreise</strong> Einzelhandelstankstellen-Preise für Benzin und Diesel in über 30 Ländern, normalisiert auf USD/Liter zum Vergleich. Die Preise stammen aus offiziellen staatlichen Open-Data-Programmen und werden wöchentlich aktualisiert. Billigste und teuerste Länder sind hervorgehoben. Veränderung Woche-für-Woche wird angezeigt, wenn Daten der Vorwoche verfügbar sind.",
       "countries": "Länder",
       "observedStale": "{{date}}, {{days}} Tage alt",
@@ -2676,7 +2841,7 @@
       "tagline": "plus WM Analyst, Alert-Regeln und MCP für Claude",
       "cta": "Upgrade auf Pro →",
       "dismiss": "Ausblenden",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday verlängert",
       "promoHeadline": "{{savings}}% Rabatt auf Pro im ersten Jahr",
       "promoTagline": "{{perMonth}} pro Monat statt {{monthly}}, jährliche Abrechnung. Jederzeit kündbar. Endet {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% Rabatt auf Pro Yearly im ersten Jahr",
@@ -3950,13 +4115,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANG",
-      "specialties": "SCHWERPUNKTE"
+      "specialties": "SCHWERPUNKTE",
+      "types": {
+        "global": "Weltweites Zentrum",
+        "regional": "Regionales Zentrum",
+        "offshore": "Offshore-Zentrum"
+      }
     },
     "centralBank": {
       "currency": "WÄHRUNG"
     },
     "commodityHub": {
-      "commodities": "ROHSTOFFE"
+      "commodities": "ROHSTOFFE",
+      "types": {
+        "exchange": "Börse",
+        "port": "Hafen",
+        "refinery": "Raffinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Verwandte Ereignisse"
@@ -4011,13 +4186,16 @@
       "unknown": "Unbekannt",
       "critical": "Kritisch",
       "high": "Hoch",
+      "veryHigh": "Sehr hoch",
       "medium": "Mittel",
       "low": "Niedrig",
+      "veryLow": "Sehr niedrig",
       "elevated": "Erhöht",
       "normal": "Normal",
       "spike": "Spitze",
       "watch": "Beobachtung",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bestätigt"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -4049,7 +4227,10 @@
       "operational": "In Betrieb",
       "reduced": "Reduziert",
       "offline": "Außer Betrieb",
-      "disputed": "Umstritten"
+      "disputed": "Umstritten",
+      "flowing": "Fluss aktiv",
+      "cancelled": "Annulliert",
+      "closed": "Geschlossen"
     },
     "aptTactics": {
       "reconnaissance": "Aufklärung",
@@ -4430,6 +4611,26 @@
         "death": "Todesfälle",
         "encounter": "Grenzkontakte"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Eilmeldungen",
+      "high": "Hohe Aktivität",
+      "elevated": "Erhöhte Aktivität",
+      "recent": "Aktuelle Erwähnungen"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "UNTERNEHMEN",
+        "academic": "AKADEMISCH",
+        "government": "REGIERUNG",
+        "nonprofit": "GEMEINNÜTZIG",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "FORSCHUNGSINSTITUT"
+      },
+      "founded": "GEGRÜNDET",
+      "parent": "ÜBERGEORDNET",
+      "focusAreas": "SCHWERPUNKTBEREICHE",
+      "labsCount": "{{count}} LABORE"
     }
   },
   "signals": {
@@ -4680,7 +4881,9 @@
         "lapsed": "Der Pro-Plan des Kontos ist nicht aktiv.",
         "unavailable": "Konnte World Monitor nicht erreichen, um diesen Schlüssel zu überprüfen. Versuchen Sie es später erneut."
       }
-    }
+    },
+    "productAnalytics": "Produktanalysen",
+    "productAnalyticsDesc": "Erfasst Seitenaufrufe und Funktionsnutzung, damit wir sehen können, was funktioniert. Bei angemeldeten Konten enthalten Events Ihre Konto-ID und Plan. Deaktivieren Sie dies, um alle Produktanalysen zu stoppen. Ein angemeldetes Konto behält die Einstellung auf allen Geräten bei."
   },
   "contextMenu": {
     "openCountryBrief": "Länderübersicht öffnen",
@@ -5452,7 +5655,8 @@
       "agoHours": "vor {{count}} Std.",
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
-      "clouded": "Bewölkung {{pct}}%",
+      "cloudAtPoint": "Wolken am Punkt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}%",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",
@@ -5596,7 +5800,7 @@
       "change": "Ort ändern",
       "showUtc": "UTC",
       "showLocal": "Ortszeit",
-      "alert": "Warnung vor jedem offenen Überflug über dem Punkt und bei jeder neuen wolkenfreien Aufnahme.",
+      "alert": "Warnung bei Aufnahmefenstern und bestätigten Veränderungen.",
       "alertCta": "Warnung aktivieren · Pro",
       "height": {
         "collapsed": "Panel eingeklappt. Auf halbe Höhe ausklappen",
@@ -5684,7 +5888,7 @@
       "clouded": "Wolken am Punkt · {{pct}}%",
       "cloudShadow": "Schatten am Punkt",
       "spotNotChecked": "Bewölkung am Punkt unbekannt",
-      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung · Punkt unbekannt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}% · Punkt unbekannt",
       "radar": "Radar · unbeeinflusst durch Wolken"
     },
     "tile": {
@@ -5967,6 +6171,13 @@
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
         "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Ihre Daten",
+        "desc": "Laden Sie eine JSON-Kopie der Daten herunter, die dieses Konto speichert: Profil, Einstellungen, Benachrichtigungen, Schlüssel (ohne Geheimnisse), Abrechnungsunterlagen und E-Mail-Verlauf.",
+        "button": "Meine Daten herunterladen",
+        "preparing": "Download wird vorbereitet …",
+        "failed": "Download fehlgeschlagen. Versuchen Sie es erneut, oder kontaktieren Sie den Support von Ihrer Konto-E-Mail aus."
       }
     },
     "keywords": {

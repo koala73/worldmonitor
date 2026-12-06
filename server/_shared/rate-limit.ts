@@ -108,6 +108,7 @@ function getRatelimit(): Ratelimit | null {
     prefix: GLOBAL_RATE_PREFIX,
     analytics: false,
     ephemeralCache: globalBlockedUntil,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   return ratelimit;
 }
@@ -681,6 +682,8 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   '/api/news/v1/search-fact-checks': { limit: 20, window: '60 s' },
   // /verify claim search: public; a cache miss reads every feed cache.
   '/api/news/v1/search-claim-headlines': { limit: 30, window: '60 s' },
+  // #11763 /verify physical sensor verification: public alongside /verify, strictly bounded per IP.
+  '/api/news/v1/verify-claim-physical': { limit: 15, window: '60 s' },
   // Cmd+K headline search: one request per typing pause. A memo miss reads up
   // to eight day buckets (about 4 MB) from Redis, so misses have their own
   // per-caller budget in the handler (_headline-history.ts).
@@ -1122,6 +1125,9 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   '/api/news/v1/search-claim-headlines': {
     reason: 'Public claim search reads every full-variant RSS feed cache on a pool miss.',
   },
+  '/api/news/v1/verify-claim-physical': {
+    reason: 'Public physical claim verification fans out across cached sensor feeds and can trigger bounded Nominatim geocoding or STAC archive lookups on cache misses (#11763).',
+  },
   '/api/leads/v1/submit-contact': {
     reason: 'Lead capture writes to Convex and sends email.',
   },
@@ -1405,6 +1411,7 @@ function getScopedRatelimit(scope: string, limit: number, window: Duration): Rat
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: 'rl:scope',
     analytics: false,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   scopedLimiters.set(cacheKey, rl);
   return rl;

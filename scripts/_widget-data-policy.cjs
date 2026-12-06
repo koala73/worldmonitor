@@ -228,6 +228,7 @@ const EXCLUDED_BOOTSTRAP_KEYS = {
 const EXCLUDED_RPC_ROUTES = {
   '/api/cyber/v1/get-network-info': 'Opt-in passive lookup for an arbitrary public IP; requires provider authorization and attribution in the Cyber Threat popup',
   '/api/maritime/v1/list-ukmto-incidents': 'Publisher claims requiring source attribution and freshness; use the UKMTO panel',
+  '/api/supply-chain/v1/get-hormuz-monitor': 'Hormuz bypass and Gulf of Oman STS overlay requiring CC BY 4.0 attribution; use the Hormuz Tracker panel or Energy Atlas map',
   "/api/displacement/v1/get-cross-border-movements": "Requires source attribution and per-source freshness; use the cross-border displacement panel",
   "/api/intelligence/v1/get-country-history": "Daily archive is planned and activation-gated; use the country history panel after activation",
   "/api/intelligence/v1/get-country-signal-observations": "Requires an authenticated country panel; unavailable to the anonymous widget session",
@@ -333,7 +334,7 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/market/v1/get-sector-summary": "Same data as bootstrap key sectors (period param ignored)",
   "/api/market/v1/get-stock-analysis-history": "Pro-only (401 for the anonymous widget session)",
   "/api/market/v1/list-ai-tokens": "Same data as bootstrap key aiTokens",
-  "/api/market/v1/list-commodity-quotes": "Same data as bootstrap key commodityQuotes",
+  "/api/market/v1/list-commodity-quotes": "Same quotes as bootstrap key commodityQuotes (uncapped 5-minute intraday sparklines; bootstrap caps sparklines at 96 points)",
   "/api/market/v1/list-crypto-sectors": "Same data as bootstrap key cryptoSectors",
   "/api/market/v1/list-defi-tokens": "Same data as bootstrap key defiTokens",
   "/api/market/v1/list-etf-flows": "Same data as bootstrap key etfFlows",
@@ -426,7 +427,7 @@ const byGroup = (entries, line) => GROUPS
 const WIDGET_DATA_CATALOG = `## Option 1 — Bootstrap (pre-seeded, instant, matches dashboard panels exactly)
 Use: /api/bootstrap?keys=<key> (comma-separate several keys) — response shape: { data: { <key>: <array or object> } }
 PREFER this over RPCs whenever a key matches the user's topic.
-Quote keys (marketQuotes, commodityQuotes, cryptoQuotes, gulfQuotes) hold the current price, change % and a sparkline of recent prices with no dates; its interval varies by source (today's intraday ticks or the last few daily closes), so it is not a dated history; for dated daily closes use /api/market/v1/get-price-history (not crypto). commodityQuotes also carries sparklineStartAt, the first bar's time, and sparklineIntervalSeconds: 300 for the last 24 hours in 5-minute bars, 86400 for daily closes. Add params.symbols (comma-separated) to return only those quotes. commodityQuotes symbols: GC=F gold, SI=F silver, HG=F copper, PL=F platinum, PA=F palladium, CL=F WTI, BZ=F Brent, NG=F natural gas, TTF=F EU gas, ZW=F wheat, ZC=F corn, KC=F coffee, plus FX pairs such as EURUSD=X and USDJPY=X.
+Quote keys (marketQuotes, commodityQuotes, cryptoQuotes, gulfQuotes) hold the current price, change % and a sparkline of recent prices with no dates; its interval varies by source (today's intraday ticks or the last few daily closes), so it is not a dated history; for dated daily closes use /api/market/v1/get-price-history (not crypto). commodityQuotes also carries sparklineStartAt, the first bar's time, and sparklineIntervalSeconds: on /api/bootstrap intraday sparklines are capped at up to 96 points with sparklineIntervalSeconds scaled accordingly (e.g. 900 for 15-minute bars over 24 hours, 300 or 600 for shorter sessions, 86400 for daily closes). Add params.symbols (comma-separated) to return only those quotes. commodityQuotes symbols: GC=F gold, SI=F silver, HG=F copper, PL=F platinum, PA=F palladium, CL=F WTI, BZ=F Brent, NG=F natural gas, TTF=F EU gas, ZW=F wheat, ZC=F corn, KC=F coffee, plus FX pairs such as EURUSD=X and USDJPY=X.
 
 ${byGroup(BOOTSTRAP, entry => `- ${entry.key}: ${entry.holds}`)}
 

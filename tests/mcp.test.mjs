@@ -3013,8 +3013,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(body.result?.content, 'result.content must be present');
     const payload = JSON.parse(body.result.content[0].text);
     assert.equal(payload.stale, false, 'all 6 metas within their per-key budgets must yield stale=false');
-    // chokepoint-baselines is the oldest valid fetchedAt (60d) → anchors cached_at
-    assert.equal(payload.cached_at, new Date(chokepointBaselinesFetchedAt).toISOString(), 'cached_at reflects oldest valid fetchedAt (chokepoint-baselines)');
+    // chokepoint-baselines (60d) and the PortWatch ref (7d) are reference
+    // tables: they count toward stale but do not set cached_at. The oldest
+    // live seed, portwatch-ports (12h), anchors it.
+    assert.equal(payload.cached_at, new Date(portwatchPortsFetchedAt).toISOString(), 'cached_at reflects the oldest live fetchedAt (portwatch-ports), not the reference tables');
     // Label-walk: trailing non-(v\d+|\d+|stale|sebuf) segment.
     // supply_chain:transit-summaries:v1 → "transit-summaries"
     // supply_chain:chokepoint_transits:v1 → "chokepoint_transits"
@@ -3354,9 +3356,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['shipping_stress'], shippingStressPayload, 'get_supply_chain_data._cacheKeys must still include supply_chain:shipping_stress:v1');
     assert.deepEqual(payload.data['customs-revenue'], customsRevenuePayload, 'get_supply_chain_data._cacheKeys must still include trade:customs-revenue:v1');
     assert.deepEqual(payload.data['flows'], comtradeFlowsPayload, 'get_supply_chain_data._cacheKeys must still include comtrade:flows:v1');
-    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'shipping_stress']);
+    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor', 'shipping_stress']);
     assert.equal(payload.data['freight-rates'], null, 'missing freight seed remains null');
     assert.equal(payload.data.gscpi, null, 'missing GSCPI seed remains null');
+    assert.equal(payload.data.hormuz_monitor, null, 'missing hormuz_monitor seed remains null');
   });
 
   // --- get_airspace ---

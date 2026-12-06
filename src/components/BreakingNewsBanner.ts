@@ -1,6 +1,13 @@
 import type { BreakingAlert } from '@/services/breaking-news-alerts';
 import { getAlertSettings } from '@/services/breaking-news-alerts';
-import { getSourcePanelId } from '@/config/feeds';
+import {
+  describePhysicalBadge,
+  fetchBreakingPhysicalVerdict,
+  hasExplicitAlertCoords,
+  isPhysicalEnrichmentEligible,
+  type PhysicalBadgeVerdict,
+} from '@/services/physical-verdict-badge';
+import { getSourcePanelId } from '@/config/feeds-meta';
 import { t } from '@/services/i18n';
 import { isMobileDevice } from '@/utils';
 import { rawHtml, trustedHtml } from '@/utils/dom-utils';
@@ -19,6 +26,7 @@ interface ActiveAlert {
   timer: ReturnType<typeof setTimeout> | null;
   remainingMs: number;
   timerStartedAt: number;
+  physicalController: AbortController | null;
 }
 
 export class BreakingNewsBanner {
@@ -78,9 +86,9 @@ export class BreakingNewsBanner {
         return;
       }
 
-      // Let the headline anchor keep its native navigation behavior instead of
+      // Let headline and physical verification links keep native navigation instead of
       // also triggering the row's panel-scroll action.
-      if (target.closest('.breaking-alert-headline-link')) return;
+      if (target.closest('.breaking-alert-headline-link, .physical-corroboration-badge')) return;
 
       const panelId = alertEl.getAttribute('data-target-panel');
       if (panelId) this.scrollToPanel(panelId);
@@ -145,7 +153,10 @@ export class BreakingNewsBanner {
       '--breaking-alert-offset',
       height > 0 ? `${height}px` : '0px'
     );
-    document.body?.classList.toggle('has-breaking-alert', this.activeAlerts.length > 0);
+    const hasAlert = this.activeAlerts.length > 0;
+    if (document.body && document.body.classList.contains('has-breaking-alert') !== hasAlert) {
+      document.body.classList.toggle('has-breaking-alert', hasAlert);
+    }
   }
 
   private isDismissedRecently(id: string): boolean {
@@ -156,6 +167,10 @@ export class BreakingNewsBanner {
       return false;
     }
     return true;
+  }
+
+  public deliverAlert(alert: BreakingAlert): void {
+    this.handleAlert(alert);
   }
 
   private handleAlert(alert: BreakingAlert): void {
@@ -189,6 +204,7 @@ export class BreakingNewsBanner {
       timer: null,
       remainingMs: dismissMs,
       timerStartedAt: now,
+      physicalController: null,
     };
 
     if (!document.hidden) {
@@ -198,6 +214,9 @@ export class BreakingNewsBanner {
     this.activeAlerts.push(active);
     this.playSound();
     this.updateOffset();
+    if (isPhysicalEnrichmentEligible(alert)) {
+      void this.enrichAlertPhysicalBadge(active);
+    }
   }
 
   private resolveTargetPanel(alert: BreakingAlert): string {
@@ -288,6 +307,9 @@ export class BreakingNewsBanner {
       pill.textContent = flag.text;
       provenance.appendChild(pill);
     }
+    if (alert.physicalVerdict) {
+      this.appendPhysicalBadge(provenance, alert, alert.physicalVerdict);
+    }
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'breaking-alert-time';
@@ -322,6 +344,52 @@ export class BreakingNewsBanner {
     return el;
   }
 
+  private appendPhysicalBadge(
+    provenance: HTMLElement,
+    alert: BreakingAlert,
+    verdict: PhysicalBadgeVerdict,
+  ): boolean {
+    if (provenance.querySelector('.physical-corroboration-badge')) return false;
+    const coords = hasExplicitAlertCoords(alert) ? { lat: alert.lat, lon: alert.lon } : {};
+    const claimedAtMs = alert.timestamp instanceof Date ? alert.timestamp.getTime() : undefined;
+    const display = describePhysicalBadge(verdict, alert.headline, {
+      ...coords,
+      ...(claimedAtMs !== undefined ? { claimedAtMs } : {}),
+    });
+    if (!display) return false;
+
+    const badge = document.createElement('a');
+    badge.className = `physical-corroboration-badge physical-corroboration-badge--${display.tone}`;
+    badge.href = display.href;
+    badge.target = '_blank';
+    badge.rel = 'noopener';
+    badge.title = display.title;
+    badge.textContent = display.label;
+    badge.dataset.physicalState = verdict.state;
+    provenance.appendChild(badge);
+    return true;
+  }
+
+  private async enrichAlertPhysicalBadge(active: ActiveAlert): Promise<void> {
+    const controller = new AbortController();
+    active.physicalController = controller;
+    try {
+      const verdict = await fetchBreakingPhysicalVerdict(active.alert, controller.signal);
+      if (controller.signal.aborted || !this.activeAlerts.includes(active)) return;
+      active.element.dataset.physicalEnriched = verdict ? verdict.state : 'error';
+      if (!verdict) return;
+      const provenance = active.element.querySelector('.breaking-alert-provenance') as HTMLElement | null;
+      if (!provenance) return;
+      if (this.appendPhysicalBadge(provenance, active.alert, verdict)) {
+        this.updateOffset();
+      }
+    } finally {
+      if (active.physicalController === controller) {
+        active.physicalController = null;
+      }
+    }
+  }
+
   private appendProvenanceBadge(parent: HTMLElement, html: string, reason: string): void {
     if (!html) return;
     parent.appendChild(rawHtml(trustedHtml(html, reason)));
@@ -346,6 +414,10 @@ export class BreakingNewsBanner {
 
   private removeAlert(active: ActiveAlert): void {
     if (active.timer) clearTimeout(active.timer);
+    if (active.physicalController) {
+      active.physicalController.abort();
+      active.physicalController = null;
+    }
     active.element.remove();
   }
 
@@ -383,6 +455,10 @@ export class BreakingNewsBanner {
 
     for (const active of this.activeAlerts) {
       if (active.timer) clearTimeout(active.timer);
+      if (active.physicalController) {
+        active.physicalController.abort();
+        active.physicalController = null;
+      }
     }
     this.activeAlerts = [];
     this.container.remove();

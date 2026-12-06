@@ -32,7 +32,7 @@ export { parseRetryAfterMs, retryAfterExceedsCap, MAX_RETRY_AFTER_MS };
 import {
   PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
 } from './shared/yahoo-closed-session.cjs';
-import { crudeOilQuoteProvenance } from './shared/oil-quote-provenance.cjs';
+import { energyQuoteProvenance } from './shared/oil-quote-provenance.cjs';
 import { SPARKLINE_HISTORY_QUERY, SPARKLINE_HISTORY_RETRY_SECONDS, buildQuoteSparkline } from './shared/quote-sparkline.cjs';
 
 const RETRYABLE_STATUSES = new Set([429, 503]);
@@ -277,5 +277,5 @@ export async function fetchYahooQuoteChart(symbol, {
     const { sparkline: values, ...labels } = buildQuoteSparkline(chart, history);
     sparkline = { sparkline: roundSparkline(values), ...labels };
   }
-  return { ...quote, ...sparkline, ...crudeOilQuoteProvenance(symbol, 'Yahoo Finance', 'futures', lastTradeAt * 1000) };
+  return { ...quote, ...sparkline, ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', lastTradeAt * 1000) };
 }

@@ -205,7 +205,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const tradeUrl = [...tradePage.matchAll(/href="([^"]+)"/g)].find(m => /\/ie\/derivados\/importacoes-exportacoes-derivados-[^/]+\.csv$/.test(m[1]))?.[1];
     if (!tradeUrl) throw new Error('Missing ANP petroleum trade CSV');
     const trade = parseAnpTrade(await read(tradeUrl));
-    const pricePage = await read('https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas');
+    const pricePage = await read('https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas');
     const priceUrl = [...pricePage.matchAll(/href="([^"]+)"/g)].find(m => /\/resumo[_-]semanal[_-]lpc[_-].+\.xlsx$/.test(m[1]))?.[1];
     if (!priceUrl) throw new Error('Missing ANP weekly price workbook');
     const sheetRows = await readSheetRows(await read(priceUrl, 'bytes'), 'BRASIL', 'ANP');
@@ -228,7 +228,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     if (!url) throw new Error('Missing MEM daily price workbook');
     points = parseMemPriceRows(await readSheetRows(await read(url, 'bytes'), 'PUBLICACIÓN WEB', 'MEM'));
   }
-  if (id === 'evn') points = parseEvn(await read(discoverEvnPost(await read(feed.sourceUrl))));
+  if (id === 'evn') {
+    const postUrl = discoverEvnPost(await read(feed.sourceUrl));
+    // Keep dry-run stdout as JSON; log before the post fetch so failures retain discovery evidence.
+    console.error(`[evn] Discovered bulletin: ${postUrl}`);
+    points = parseEvn(await read(postUrl));
+  }
   if (id === 'korem') {
     const summary = await read(KOREM_FIXED_URLS.summary, 'json');
     const maxConsumption = await read(KOREM_FIXED_URLS.maxConsumption, 'json');

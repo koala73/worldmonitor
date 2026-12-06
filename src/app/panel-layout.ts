@@ -1,13 +1,13 @@
 import { readChunkModule } from '@/bootstrap/chunk-reload';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
-import { clearTelegramIntelCache } from '@/services/telegram-intel';
+import { clearTelegramIntelCache } from '@/services/telegram-intel-generation';
 import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import type { AppContext, AppModule } from '@/app/app-context';
 import type { LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { CORRELATION_DOMAINS } from '@/types/correlation';
 import type { CorrelationPanel } from '@/components/CorrelationPanel';
-import { normalizeExclusiveChoropleths } from '@/components/resilience-choropleth-utils';
+import { normalizeExclusiveChoropleths } from '@/components/exclusive-choropleths';
 import { replayPendingCalls, clearAllPendingCalls } from '@/app/pending-panel-data';
 import { hasPanelSettingEntry, newsPanelKeyForCategory, newsPanelKeyLookupsFor } from '@/app/news-panel-keys';
 import {
@@ -28,7 +28,7 @@ import {
   removeResponsiveZoneListener,
   type ResponsiveZoneListener,
 } from '@/app/responsive-zone-listener';
-import { getAlertsNearLocation } from '@/services/geo-convergence';
+import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { effectivePubDateMs } from '@/services/feed-date';
 import type { ClusteredEvent, MapLayers, PanelConfig } from '@/types';
 import type { RelatedAsset } from '@/types';
@@ -36,7 +36,7 @@ import type { TheaterPostureSummary } from '@/services/military-surge';
 import type { NewsPanel } from '@/components/NewsPanel';
 import type { AviationCommandBar } from '@/components/AviationCommandBar';
 import { MobilePanelNav } from '@/components/MobilePanelNav';
-import { AnalystFloatingHud, type AnalystPanelHandle } from '@/components/AnalystFloatingHud';
+import type { AnalystFloatingHud, AnalystPanelHandle } from '@/components/AnalystFloatingHud';
 import { debounce, loadFromStorage, saveToStorage } from '@/utils';
 import { escapeHtml } from '@/utils/sanitize';
 import { renderExpandIconSvg } from '@/utils/ui-icons';
@@ -48,7 +48,6 @@ import {
 import { dashboardReferenceAnchorsHtml } from '@/utils/dashboard-site-links';
 import { safeStorageGet } from '@/utils/safe-storage';
 import {
-  CANONICAL_FEEDS,
   STORAGE_KEYS,
   SITE_VARIANT,
   ALL_PANELS,
@@ -59,6 +58,7 @@ import {
   countAvailableHiddenPanels,
   enforceFreePanelLimit,
 } from '@/config';
+import { CANONICAL_FEEDS_META as CANONICAL_FEEDS } from '@/config/feeds-meta';
 import { BETA_MODE } from '@/config/beta';
 import {
   DYNAMIC_PANEL_NATURAL_FOOTPRINTS,
@@ -69,8 +69,8 @@ import { t } from '@/services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
 import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
-import { ProPreviewSection } from '@/components/ProPreviewSection';
-import { syncPanelPreview } from '@/services/mission-preview-registry';
+import type { ProPreviewSection } from '@/components/ProPreviewSection';
+import { resolveMissionPreview, syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
 import { peekPendingMissionAttribution } from '@/services/analytics';
 import { getStoredMapModePreference } from '@/services/map-mode-preference';
@@ -83,20 +83,25 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, onSubscriptionChange } from '@/services/billing';
-import { initPaymentFailureBanner } from '@/components/payment-failure-banner';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
+import {
+  BILLING_BANNER_DISMISS_KEYS,
+  deriveBillingUxState,
+  getBillingBannerVariant,
+} from '@/services/billing-state';
 import {
   handleCheckoutReturn,
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
-import { showCheckoutSuccess, consumePostCheckoutFlag, clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout';
+import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
+import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
+import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
-  ProActivationController,
-} from '@/app/pro-activation-controller';
+  ProActivationBoot,
+} from '@/app/pro-activation-boot';
 import { PasskeyOfferBoot } from '@/app/passkey-offer-boot';
 import { bootGitHubStarPrompt } from '@/app/github-star-prompt-boot';
-import { showCheckoutFailureBanner } from '@/components/checkout-failure-banner';
 import { PanelTabBar, tabCapGateCopy } from '@/components/PanelTabBar';
 import type { FocusBar } from '@/components/FocusBar';
 import { FocusMapSync } from '@/app/focus-map-sync';
@@ -201,7 +206,7 @@ import {
   settleCheckoutReturnFocus,
 } from '@/services/checkout-return-state';
 import { resolveCheckoutContext, type CheckoutContext } from '../../shared/checkout-attribution';
-import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync';
+import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
 
 /** Every tab save is a possible edit to push to the account's synced tabs (#11141). */
 function saveTabsState(state: TabsState): TabsPersistReceipt {
@@ -538,6 +543,11 @@ export class PanelLayoutManager implements AppModule {
   private addPanelLabelEl: HTMLSpanElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
+  private analystMobileStripPlaceholder: HTMLElement | null = null;
+  private analystHudInitGeneration = 0;
+  private analystHudOpenEpoch = 0;
+  private analystHudReadyPromise: Promise<AnalystFloatingHud | null> | null = null;
+  private loadAnalystFloatingHud: (() => Promise<AnalystFloatingHud | null>) | null = null;
   private restoreInvestigationReveal: { sessionToken: number; restore: () => void } | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
   private boundRevealPanelHandler: ((e: Event) => void) | null = null;
@@ -585,7 +595,7 @@ export class PanelLayoutManager implements AppModule {
   private scheduledLoadAllRaf: number | null = null;
   private scheduledLoadAllIdle: number | null = null;
   private responsiveZoneListener: ResponsiveZoneListener | null = null;
-  private readonly proActivationController: ProActivationController;
+  private readonly proActivationController: ProActivationBoot;
   private readonly passkeyOfferController: PasskeyOfferBoot;
   private destroyGitHubStarPrompt: (() => void) | null = null;
   private readonly checkoutReturnFocusController = new AbortController();
@@ -621,7 +631,7 @@ export class PanelLayoutManager implements AppModule {
     const returnedFromDesktopBrowser = routing.kind === 'desktop';
     const returnedFromCheckout = routing.kind !== 'none';
     const returnedFromAccountCheckout = routing.kind === 'overlay' || routing.kind === 'account';
-    this.proActivationController = new ProActivationController(ctx, {
+    this.proActivationController = new ProActivationBoot(ctx, {
       reloadPending: returnedFromAccountCheckout,
       openAiAnalyst: () => this.revealAnalystPanel(),
       openSearch: callbacks.openSearch,
@@ -688,18 +698,25 @@ export class PanelLayoutManager implements AppModule {
       // CTA. `email` is read from auth-state (authoritative on the main
       // app) and masked in the banner before rendering to keep the raw
       // address out of screenshots / screen-shares of the banner.
-      showCheckoutSuccess({
-        // The desktop marker acknowledges payment in an arbitrary browser;
-        // it cannot prove that browser is signed into the purchasing Clerk
-        // account. Keep that path informational instead of waiting on (or
-        // displaying) another browser identity's entitlement.
-        waitForEntitlement: !returnedFromDesktopBrowser,
-        accountAgnostic: returnedFromDesktopBrowser,
-        email: returnedFromDesktopBrowser ? null : getAuthState().user?.email ?? null,
+      const currentEmail = getAuthState().user?.email ?? null;
+      void showCheckoutSuccessSafely({
+        checkoutSuccess: {
+          // The desktop marker acknowledges payment in an arbitrary browser;
+          // it cannot prove that browser is signed into the purchasing Clerk
+          // account. Keep that path informational instead of waiting on (or
+          // displaying) another browser identity's entitlement.
+          waitForEntitlement: !returnedFromDesktopBrowser,
+          accountAgnostic: returnedFromDesktopBrowser,
+          email: returnedFromDesktopBrowser ? null : currentEmail,
+        },
+        isDestroyed: () => this.ctx.isDestroyed,
+        showFallbackToast: (message) => showToast(message),
       });
     } else if (returnResult.kind === 'failed') {
       trackCheckoutFailed(returnResult.rawStatus);
-      showCheckoutFailureBanner(returnResult.rawStatus);
+      void import('@/components/checkout-failure-banner')
+        .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
+        .catch(() => {});
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the
@@ -724,10 +741,9 @@ export class PanelLayoutManager implements AppModule {
     // Always register the payment-failure-banner listener — onSubscriptionChange
     // is an in-memory listener registry, doesn't open any network connection,
     // and survives the destroy/reinit cycle on auth transitions (see
-    // billing.ts:124-126). Registering once here means the banner reacts when
-    // a user signs in mid-session and the App.ts auth-state subscription
-    // (App.ts:995-1006) starts the Convex subscription watch.
-    this.unsubscribePaymentFailureBanner = initPaymentFailureBanner();
+    // billing.ts:124-126). Load the banner component lazily only once a billing
+    // state actually requires a banner so healthy/anonymous loads skip it.
+    this.unsubscribePaymentFailureBanner = this.installLazyPaymentFailureBanner();
 
     // Defer Convex subscriptions until a real Clerk identity exists.
     //
@@ -891,7 +907,8 @@ export class PanelLayoutManager implements AppModule {
 
   /**
    * Open WM Analyst (chat-analyst) in place via the floating HUD window/sheet,
-   * falling back to scrolling the grid slot when the HUD is not mounted.
+   * awaiting or retrying the lazy HUD chunk when needed, and falling back to
+   * scrolling the grid slot when the HUD cannot mount.
    */
   private revealAnalystPanel(
     attemptsLeft = 12,
@@ -902,6 +919,26 @@ export class PanelLayoutManager implements AppModule {
       void this.analystFloatingHud.open({ surface, angle: 'open' });
       return;
     }
+    const hudLoader = this.analystHudReadyPromise
+      ?? (this.loadAnalystFloatingHud ? this.loadAnalystFloatingHud() : null);
+    if (hudLoader) {
+      const initGen = this.analystHudInitGeneration;
+      const openEpoch = this.analystHudOpenEpoch;
+      void hudLoader.then((hud) => {
+        if (this.ctx.isDestroyed || initGen !== this.analystHudInitGeneration || openEpoch !== this.analystHudOpenEpoch) return;
+        if (hud) {
+          void hud.open({ surface, angle: 'open' });
+          return;
+        }
+        this.scrollToAnalystGridSlot(attemptsLeft);
+      });
+      return;
+    }
+    this.scrollToAnalystGridSlot(attemptsLeft);
+  }
+
+  private scrollToAnalystGridSlot(attemptsLeft: number): void {
+    if (this.ctx.isDestroyed || typeof document === 'undefined') return;
     const key = 'chat-analyst';
     this.ctx.panels[key]?.show();
     const el = document.querySelector(`[data-panel="${key}"]`);
@@ -910,7 +947,7 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
     if (attemptsLeft <= 0) return;
-    window.setTimeout(() => this.revealAnalystPanel(attemptsLeft - 1, surface), 80);
+    window.setTimeout(() => this.scrollToAnalystGridSlot(attemptsLeft - 1), 80);
   }
 
   private async ensureAnalystPanelInstance(): Promise<AnalystPanelHandle | null> {
@@ -951,65 +988,132 @@ export class PanelLayoutManager implements AppModule {
 
   private setupAnalystFloatingHud(): void {
     if (this.ctx.isDestroyed || typeof document === 'undefined') return;
+    const generation = ++this.analystHudInitGeneration;
+    this.analystHudOpenEpoch += 1;
+    this.analystHudReadyPromise = null;
+    this.analystMobileStripPlaceholder?.remove();
+    this.analystMobileStripPlaceholder = null;
     this.analystFloatingHud?.destroy();
+    this.analystFloatingHud = null;
     if (this.boundOpenAnalystHandler) {
       window.removeEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
       this.boundOpenAnalystHandler = null;
     }
 
-    const hud = new AnalystFloatingHud({
-      getVariant: () => SITE_VARIANT,
-      isPro: () => hasPremiumAccess(getAuthState()),
-      getTier: () => {
-        const auth = getAuthState();
-        const entitlement = getEntitlementState();
-        return bucketAnalystTier({
-          planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
-          accessGrant: readPremiumAccessGrant(auth),
-          hasUser: Boolean(auth.user),
-        });
-      },
-      resolvePanel: () => this.ensureAnalystPanelInstance(),
-      onBeforeOpen: () => {
-        const mapSection = document.getElementById('mapSection');
-        if (mapSection?.classList.contains('live-news-fullscreen')) {
-          document.getElementById('mapFullscreenBtn')?.click();
-        }
-        // Exit any other fullscreen panel (Live News / Live Webcams) so the floating window is never hidden behind it.
-        document.querySelectorAll<HTMLElement>('.panel.live-news-fullscreen').forEach((fsPanel) => {
-          const fsBtn = fsPanel.querySelector<HTMLButtonElement>(
-            '.live-news-fullscreen-btn, .webcam-fullscreen-btn, [data-action="fullscreen"]',
-          );
-          if (fsBtn) {
-            fsBtn.click();
-          } else {
-            fsPanel.classList.remove('live-news-fullscreen');
-            document.body.classList.remove('live-news-fullscreen-active');
-          }
-        });
-      },
-      onAfterRestore: (panelEl) => {
-        const enabled = Boolean(this.ctx.panelSettings['chat-analyst']?.enabled);
-        this.ctx.panels['chat-analyst']?.toggle(enabled);
-        this.mobilePanelNav?.applyToNewPanel(panelEl);
-      },
-    });
-    this.analystFloatingHud = hud;
-
-    const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
-    const header = this.ctx.container.querySelector('.header');
-    if (panelsGrid) {
-      // Mount directly below #mapSection on phones so the live map and first-visit
-      // mobile mission sheet keep their exact vertical geometry without overlap.
-      panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
-    } else if (header) {
-      header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+    // Reserve the 45px mobile briefing strip slot before first paint so
+    // lazy-loading AnalystFloatingHud never shifts #panelsGrid on mobile
+    // (CLS budget < 0.01). On desktop (> 768px) .analyst-mobile-strip is
+    // display:none so the reservation takes zero layout space.
+    const placeholder = document.createElement('div');
+    placeholder.className = 'analyst-mobile-strip';
+    placeholder.setAttribute('aria-hidden', 'true');
+    placeholder.dataset.analystMobileStripPlaceholder = 'true';
+    const placeholderInner = document.createElement('div');
+    placeholderInner.className = 'analyst-mobile-strip-btn';
+    placeholderInner.setAttribute('aria-hidden', 'true');
+    placeholder.appendChild(placeholderInner);
+    const initialPanelsGrid = this.ctx.container.querySelector('#panelsGrid');
+    const initialHeader = this.ctx.container.querySelector('.header');
+    if (initialPanelsGrid) {
+      initialPanelsGrid.insertAdjacentElement('beforebegin', placeholder);
+      this.analystMobileStripPlaceholder = placeholder;
+    } else if (initialHeader) {
+      initialHeader.insertAdjacentElement('afterend', placeholder);
+      this.analystMobileStripPlaceholder = placeholder;
     }
-    this.ctx.container.append(
-      hud.getDockElement(),
-      hud.getBackdropElement(),
-      hud.getWindowElement(),
-    );
+
+    const clearPlaceholder = (): void => {
+      placeholder.remove();
+      if (this.analystMobileStripPlaceholder === placeholder) {
+        this.analystMobileStripPlaceholder = null;
+      }
+    };
+
+    const loadHud = (): Promise<AnalystFloatingHud | null> => {
+      if (this.analystFloatingHud) return Promise.resolve(this.analystFloatingHud);
+      if (this.analystHudReadyPromise) return this.analystHudReadyPromise;
+      const loadPromise = import('@/components/AnalystFloatingHud')
+        .then(({ AnalystFloatingHud }) => {
+          if (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration) {
+            clearPlaceholder();
+            return null;
+          }
+          const hud = new AnalystFloatingHud({
+            getVariant: () => SITE_VARIANT,
+            isPro: () => hasPremiumAccess(getAuthState()),
+            getTier: () => {
+              const auth = getAuthState();
+              const entitlement = getEntitlementState();
+              return bucketAnalystTier({
+                planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
+                accessGrant: readPremiumAccessGrant(auth),
+                hasUser: Boolean(auth.user),
+              });
+            },
+            resolvePanel: () => this.ensureAnalystPanelInstance(),
+            onBeforeOpen: () => {
+              const mapSection = document.getElementById('mapSection');
+              if (mapSection?.classList.contains('live-news-fullscreen')) {
+                document.getElementById('mapFullscreenBtn')?.click();
+              }
+              // Exit any other fullscreen panel (Live News / Live Webcams) so the floating window is never hidden behind it.
+              document.querySelectorAll<HTMLElement>('.panel.live-news-fullscreen').forEach((fsPanel) => {
+                const fsBtn = fsPanel.querySelector<HTMLButtonElement>(
+                  '.live-news-fullscreen-btn, .webcam-fullscreen-btn, [data-action="fullscreen"]',
+                );
+                if (fsBtn) {
+                  fsBtn.click();
+                } else {
+                  fsPanel.classList.remove('live-news-fullscreen');
+                  document.body.classList.remove('live-news-fullscreen-active');
+                }
+              });
+            },
+            onAfterRestore: (panelEl) => {
+              const enabled = Boolean(this.ctx.panelSettings['chat-analyst']?.enabled);
+              this.ctx.panels['chat-analyst']?.toggle(enabled);
+              this.mobilePanelNav?.applyToNewPanel(panelEl);
+            },
+          });
+          this.analystFloatingHud = hud;
+
+          if (placeholder.isConnected) {
+            placeholder.replaceWith(hud.getMobileStripElement());
+            if (this.analystMobileStripPlaceholder === placeholder) {
+              this.analystMobileStripPlaceholder = null;
+            }
+          } else {
+            const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
+            const header = this.ctx.container.querySelector('.header');
+            if (panelsGrid) {
+              // Mount directly below #mapSection on phones so the live map and first-visit
+              // mobile mission sheet keep their exact vertical geometry without overlap.
+              panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
+            } else if (header) {
+              header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+            }
+          }
+          this.ctx.container.append(
+            hud.getDockElement(),
+            hud.getBackdropElement(),
+            hud.getWindowElement(),
+          );
+          return hud;
+        })
+        .catch((err) => {
+          clearPlaceholder();
+          if (this.analystHudReadyPromise === loadPromise) {
+            this.analystHudReadyPromise = null;
+          }
+          console.warn('[AnalystFloatingHud] Failed to initialize:', err);
+          return null;
+        });
+      this.analystHudReadyPromise = loadPromise;
+      return loadPromise;
+    };
+    this.loadAnalystFloatingHud = loadHud;
+
+    void loadHud();
 
     this.boundOpenAnalystHandler = (event: Event) => {
       event.preventDefault();
@@ -1019,9 +1123,17 @@ export class PanelLayoutManager implements AppModule {
         presentation?: Promise<boolean>;
       }>).detail;
       const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
+      const openEpoch = this.analystHudOpenEpoch;
+      const ready = this.analystFloatingHud
+        ? null
+        : (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration ? null : loadHud());
       const presentation = this.analystFloatingHud
         ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
-        : Promise.resolve(false);
+        : (ready?.then((hud) => (
+            hud && !this.ctx.isDestroyed && generation === this.analystHudInitGeneration && openEpoch === this.analystHudOpenEpoch
+              ? hud.open({ surface, angle: 'open', signal: detail?.signal })
+              : false
+          )) ?? Promise.resolve(false));
       if (detail) {
         detail.presentation = presentation;
       }
@@ -1402,6 +1514,12 @@ export class PanelLayoutManager implements AppModule {
       window.removeEventListener('wm:reveal-panel', this.boundRevealPanelHandler);
       this.boundRevealPanelHandler = null;
     }
+    this.analystHudInitGeneration += 1;
+    this.analystHudOpenEpoch += 1;
+    this.analystHudReadyPromise = null;
+    this.loadAnalystFloatingHud = null;
+    this.analystMobileStripPlaceholder?.remove();
+    this.analystMobileStripPlaceholder = null;
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
     this.mobileMapCollapseBtn = null;
@@ -3322,6 +3440,7 @@ export class PanelLayoutManager implements AppModule {
     panelOrder: string[],
     bottomSet: string[],
   ): boolean {
+    this.analystHudOpenEpoch += 1;
     this.analystFloatingHud?.close('control');
     const isDynamicPanel = (k: string) =>
       !ALL_PANELS[k] && (k === 'runtime-config' || k.startsWith('cw-') || k.startsWith('mcp-'));
@@ -3726,7 +3845,7 @@ export class PanelLayoutManager implements AppModule {
     const severity = (levelScore[cluster.threat.level] ?? 10) * (cluster.threat.confidence ?? 1);
 
     const geoAlert = (cluster.lat != null && cluster.lon != null)
-      ? getAlertsNearLocation(cluster.lat, cluster.lon, 500)
+      ? getLoadedAlertsNearLocation(cluster.lat, cluster.lon, 500)
       : null;
     const geoScore = geoAlert?.score ?? 0;
 
@@ -3779,6 +3898,60 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private missionPreviews = new Map<string, ProPreviewSection>();
+  private missionPreviewGeneration = 0;
+
+  private installLazyPaymentFailureBanner(): () => void {
+    let disposed = false;
+    let loading = false;
+    let realUnsub: (() => void) | null = null;
+    let subUnsub: (() => void) | null = null;
+    let entUnsub: (() => void) | null = null;
+
+    const check = (): void => {
+      if (disposed || loading || realUnsub) return;
+      const sub = getSubscription();
+      const state = deriveBillingUxState(sub, getEntitlementState(), Date.now());
+      if (!getBillingBannerVariant(state, sub?.billingEmailBounced === true)) {
+        // Mirror initPaymentFailureBanner(): clear session dismissal flags when
+        // billing is confirmed healthy so a future billing episode in this tab
+        // still shows. Wait until the subscription watch has settled so an early
+        // entitlement event on reload cannot wipe a dismissal before an on_hold
+        // or bounced-email subscription snapshot arrives.
+        if (isSubscriptionLoaded()) {
+          try {
+            for (const key of BILLING_BANNER_DISMISS_KEYS) sessionStorage.removeItem(key);
+          } catch { /* noop */ }
+        }
+        return;
+      }
+      loading = true;
+      void import('@/components/payment-failure-banner')
+        .then(({ initPaymentFailureBanner }) => {
+          if (disposed || this.ctx.isDestroyed) return;
+          realUnsub = initPaymentFailureBanner();
+          subUnsub?.();
+          entUnsub?.();
+          subUnsub = null;
+          entUnsub = null;
+        })
+        .catch(() => {
+          loading = false;
+        });
+    };
+
+    subUnsub = onSubscriptionChange(() => check());
+    entUnsub = onEntitlementChange(() => check());
+
+    return () => {
+      disposed = true;
+      subUnsub?.();
+      entUnsub?.();
+      subUnsub = null;
+      entUnsub = null;
+      realUnsub?.();
+      realUnsub = null;
+    };
+  }
 
   /**
    * Keep each mounted panel's Pro preview in sync with the ACTIVE mission
@@ -3790,16 +3963,37 @@ export class PanelLayoutManager implements AppModule {
    */
   private syncMissionPreview(key: string, panel: Panel, activeMissionId?: string | null): void {
     const missionId = activeMissionId !== undefined ? activeMissionId : (loadStoredMissionPreset()?.id ?? null);
-    syncPanelPreview(
-      this.missionPreviews,
-      key,
-      panel.getElement(),
-      missionId,
-      (spec) => new ProPreviewSection(spec),
-    );
+    const spec = resolveMissionPreview(missionId, key);
+    if (!spec) {
+      const existing = this.missionPreviews.get(key);
+      if (existing) {
+        existing.destroy();
+        this.missionPreviews.delete(key);
+      }
+      return;
+    }
+    const existing = this.missionPreviews.get(key);
+    if (existing && existing.getPreviewId() === spec.previewId) return;
+    const gen = this.missionPreviewGeneration;
+    void import('@/components/ProPreviewSection')
+      .then(({ ProPreviewSection }) => {
+        if (this.ctx.isDestroyed || gen !== this.missionPreviewGeneration) return;
+        if (this.ctx.panels[key] !== panel || !panel.getElement().isConnected) return;
+        const currentMissionId = loadStoredMissionPreset()?.id ?? null;
+        if (currentMissionId !== missionId) return;
+        syncPanelPreview(
+          this.missionPreviews,
+          key,
+          panel.getElement(),
+          missionId,
+          (s) => new ProPreviewSection(s),
+        );
+      })
+      .catch(() => {});
   }
 
   private syncAllMissionPreviews(): void {
+    this.missionPreviewGeneration += 1;
     // One preset read for the whole board — this runs on every
     // applyPanelSettings call, mission or not (hot-path rule).
     const missionId = loadStoredMissionPreset()?.id ?? null;
@@ -4098,6 +4292,8 @@ export class PanelLayoutManager implements AppModule {
     // after the registration block (just before the onTimeRangeChanged wiring).
     // Failed-fetch reload guard: src/main.ts:285-290 (installChunkReloadGuard).
     const mapModulePromise = readChunkModule(import('@/components/MapContainer'));
+    // Suppress unhandled rejection if panel registration throws before awaiting mapModulePromise.
+    mapModulePromise.catch(() => {});
 
     this.createNewsPanel('politics', 'panels.politics');
     this.createNewsPanel('tech', 'panels.tech');
@@ -4599,8 +4795,10 @@ export class PanelLayoutManager implements AppModule {
     this.lazyImportedPanel('geo-hubs', () => import('@/components/GeoHubsPanel'), 'GeoHubsPanel', (GeoHubsPanel) => {
       const p = new GeoHubsPanel();
       p.setOnHubClick((hub) => { this.ctx.map?.setCenter(hub.lat, hub.lon, 4); });
-      hydrateGeoHubPanelFromClusters(p, this.ctx.latestClusters, {
+      void hydrateGeoHubPanelFromClusters(p, this.ctx.latestClusters, {
         allowEmpty: this.ctx.clustersSettled,
+      }).catch((err) => {
+        console.error('[App] geo-hub activity hydration failed:', err);
       });
       return p;
     });
@@ -5131,7 +5329,10 @@ export class PanelLayoutManager implements AppModule {
         });
       },
     }, () => this.ctx.authModal?.open(), {
-      onBeforeOpen: () => this.analystFloatingHud?.close('control'),
+      onBeforeOpen: () => {
+        this.analystHudOpenEpoch += 1;
+        this.analystFloatingHud?.close('control');
+      },
       shouldOpen: () => !this.ctx.isDestroyed,
     });
   }
@@ -5366,9 +5567,8 @@ export class PanelLayoutManager implements AppModule {
 
   private insertByOrder(grid: HTMLElement, el: HTMLElement, key: string): void {
     const idx = this.resolvedPanelOrder.indexOf(key);
-    if (idx === -1) { grid.appendChild(el); return; }
-    for (let i = idx + 1; i < this.resolvedPanelOrder.length; i++) {
-      const nextKey = this.resolvedPanelOrder[i]!;
+    const laterKeys = idx === -1 ? [] : this.resolvedPanelOrder.slice(idx + 1);
+    for (const nextKey of laterKeys) {
       const nextEl = grid.querySelector(`[data-panel="${CSS.escape(nextKey)}"]`);
       // `parentNode === grid` guard: querySelector returns nodes that match
       // ANY descendant, but a concurrent DOM mutation (browser extension,
@@ -5377,10 +5577,10 @@ export class PanelLayoutManager implements AppModule {
       // insertBefore throws `NotFoundError: The node before which the new
       // node is to be inserted is not a child of this node.`
       // (WORLDMONITOR-Q6). If the reference moved, fall through to the
-      // appendChild path so the panel still lands in the grid.
+      // end-of-grid path so the panel still lands in the grid.
       if (nextEl && nextEl.parentNode === grid) { grid.insertBefore(el, nextEl); return; }
     }
-    grid.appendChild(el);
+    grid.insertBefore(el, grid.querySelector(':scope > .add-panel-block'));
   }
 
   private wasUltraWide = false;

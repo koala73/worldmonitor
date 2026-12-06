@@ -207,6 +207,8 @@ describe('API User-Agent denial', () => {
       }));
       assert.equal(response?.status, 403);
       assert.match(response!.headers.get('content-type')!, /application\/json/);
+      assert.equal(response!.headers.get('ratelimit-policy'), '"default";q=600;w=60');
+      assert.equal(response!.headers.get('ratelimit-limit'), '600');
       const body = await response!.json();
       assert.equal(body.error, 'Forbidden');
       assert.equal(body.code, 'agent_request_blocked');

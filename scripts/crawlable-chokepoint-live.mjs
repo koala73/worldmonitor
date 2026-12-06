@@ -11,6 +11,7 @@ import {
   OBSERVED_EVIDENCE,
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
+  chokepointLiveMonitorMetrics,
   chokepointOfficialMetrics,
   formatScoreNumber,
   hasObservedValue,
@@ -133,6 +134,7 @@ export function chokepointPulseRecord(view) {
     weekMovement: view.weekMovement,
     partial: view.partial === true,
     asOf: new Date(view.fetchedAt).toISOString(),
+    ...(view.liveMonitor ? { liveMonitor: view.liveMonitor } : {}),
   };
 }
 
@@ -210,6 +212,13 @@ export function renderChokepointLiveSection({ chokepoint, pulse, live = false, a
 ${narrative !== null
     ? `        <p data-chokepoint-score-driver>${escapeHtml(narrative.scoreDriver)}</p>`
     : '        <p data-chokepoint-score-driver hidden></p>'}`;
+  const liveMonitorMetrics = hasPulse
+    ? chokepointLiveMonitorMetrics(chokepoint.id, pulse?.liveMonitor)
+    : { crossings: null, oilFlow: null, note: null };
+  const liveMonitorNoteHtml = liveMonitorMetrics.note
+    ? `        <p class="tool-note" data-chokepoint-live-monitor-note>${escapeHtml(liveMonitorMetrics.note)}</p>`
+    : '        <p class="tool-note" data-chokepoint-live-monitor-note hidden></p>';
+
   const liveGrid = hasPulse
     ? `        <div class="grid" data-live-grid aria-label="Current chokepoint status" aria-busy="false">
           <div class="metric"><span>Disruption score</span><strong><span data-chokepoint-score>${escapeHtml(formatScore(pulse.disruptionScore, { coverage: hasPulse }))}</span><small data-chokepoint-band>${escapeHtml(pulse.status)}</small></strong></div>
@@ -218,7 +227,10 @@ ${optionalChokepointMetric('AIS disruptions', 'data-chokepoint-ais-disruptions',
 ${optionalChokepointMetric('AIS congestion', 'data-chokepoint-congestion', coverageMetrics.congestion, coverageMetrics.congestion !== null)}
 ${officialMetricCells(official)}
           <div class="metric"><span>Week-over-week movement</span><strong data-chokepoint-movement>${escapeHtml(coverageMetrics.weekMovement ?? (officialWithheld ? '—' : 'Unavailable'))}</strong></div>
+${optionalChokepointMetric('Live AIS crossings (24h)', 'data-chokepoint-live-crossings', liveMonitorMetrics.crossings, liveMonitorMetrics.crossings !== null)}
+${optionalChokepointMetric('Live AIS oil flow (7d avg)', 'data-chokepoint-live-oil', liveMonitorMetrics.oilFlow, liveMonitorMetrics.oilFlow !== null)}
         </div>
+${liveMonitorNoteHtml}
 ${chokepointDescriptionParagraph(pulse.description)}`
     : `        <p class="tool-note" data-live-fallback>Current disruption metrics load after page enhancement. The static waterway and route context below remains the dated crawlable reference.</p>
         <div class="grid" data-live-grid hidden aria-label="Current chokepoint status" aria-busy="true">
@@ -229,7 +241,10 @@ ${optionalChokepointMetric('AIS congestion', 'data-chokepoint-congestion', '', f
           <div class="metric"><span>Latest daily transits (IMF PortWatch)</span><strong><span data-chokepoint-official-transits></span><small data-chokepoint-official-date></small></strong></div>
           <div class="metric"><span>7-day average vs year-earlier</span><strong data-chokepoint-official-average></strong></div>
           <div class="metric"><span>Week-over-week movement</span><strong data-chokepoint-movement></strong></div>
+${optionalChokepointMetric('Live AIS crossings (24h)', 'data-chokepoint-live-crossings', '', false)}
+${optionalChokepointMetric('Live AIS oil flow (7d avg)', 'data-chokepoint-live-oil', '', false)}
         </div>
+        <p class="tool-note" data-chokepoint-live-monitor-note hidden></p>
         <p data-chokepoint-description hidden></p>`;
 
   const lagNote = portwatchLagNote(hasPulse ? pulse.officialLatestDate : null, hasPulse ? pulse.asOf : null);

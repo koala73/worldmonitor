@@ -27,6 +27,7 @@ import {
   ACTIVATION_MIN_FORWARD_DOMAIN_FAMILIES,
   ACTIVATION_MIN_FORWARD_FAMILIES,
   pairedBootstrap,
+  summarizeCalibrationShadow,
   wilsonInterval,
 } from '../scripts/_forecast-scorecard.mjs';
 import {
@@ -535,6 +536,78 @@ describe('family-counted activation gate (#9034)', () => {
 
   it('refuses rows without a family key', () => {
     assert.throws(() => pairedBootstrap([{ y: 1, raw: 0.5, calibrated: 0.5 }], { n: (sample) => sample.length }), TypeError);
+  });
+
+  it('summarizeCalibrationShadow matches row-based pairedBootstrap on unequal multi-row families', () => {
+    const brier = (row, field) => (row[field] - row.y) ** 2;
+    const ece = (sample, field) => {
+      const bins = Array.from({ length: 10 }, () => ({ n: 0, p: 0, y: 0 }));
+      for (const row of sample) {
+        const b = bins[Math.min(9, Math.max(0, Math.floor(row[field] * 10)))];
+        b.n += 1; b.p += row[field]; b.y += row.y;
+      }
+      return bins.reduce((sum, b) => sum + (b.n ? (b.n / sample.length) * Math.abs(b.p / b.n - b.y / b.n) : 0), 0);
+    };
+    const rows = [
+      // Unequal family sizes (1, 3, 2, 5, 1, 4 rows) across two domains and multiple bins,
+      // with both present and missing pre-blend (`internal`) values.
+      { family: 'f1', domain: 'cyber', y: 1, raw: 0.82, calibrated: 0.75, internal: 0.90 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.65, calibrated: 0.42, internal: 0.72 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.58, calibrated: 0.39, internal: 0.61 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.44, calibrated: 0.31, internal: 0.50 },
+      { family: 'f3', domain: 'cyber', y: 1, raw: 0.25, calibrated: 0.38 },
+      { family: 'f3', domain: 'cyber', y: 1, raw: 0.33, calibrated: 0.45 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.74, calibrated: 0.55, internal: 0.80 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.68, calibrated: 0.51, internal: 0.70 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.52, calibrated: 0.40, internal: 0.55 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.37, calibrated: 0.28, internal: 0.40 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.19, calibrated: 0.15, internal: 0.22 },
+      { family: 'f5', domain: 'conflict', y: 1, raw: 0.91, calibrated: 0.88, internal: 0.95 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.48, calibrated: 0.62, internal: 0.42 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.53, calibrated: 0.66, internal: 0.49 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.61, calibrated: 0.71 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.77, calibrated: 0.83, internal: 0.73 },
+    ];
+    const summary = summarizeCalibrationShadow(rows, { cyber: 'isotonic', conflict: 'isotonic' }, { resamples: 400 });
+    const refOverall = pairedBootstrap(rows, {
+      brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'calibrated') - brier(r, 'raw')), 0) / s.length,
+      rawEce: (s) => ece(s, 'raw'),
+      calibratedEce: (s) => ece(s, 'calibrated'),
+    }, { scope: 'overall', resamples: 400 });
+    assert.deepEqual(summary.brierDelta.ci95, refOverall.brierDelta);
+    assert.deepEqual(summary.raw.eceCi95, refOverall.rawEce);
+    assert.deepEqual(summary.calibrated.eceCi95, refOverall.calibratedEce);
+
+    const internalRows = rows.filter((r) => Number.isFinite(r.internal));
+    const refInternal = pairedBootstrap(internalRows, {
+      brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'internal') - brier(r, 'raw')), 0) / s.length,
+      ece: (s) => ece(s, 'internal'),
+    }, { scope: 'overall:internal', resamples: 400 });
+    assert.deepEqual(summary.internal.brierDelta.ci95, refInternal.brierDelta);
+    assert.deepEqual(summary.internal.eceCi95, refInternal.ece);
+
+    const noEce = summarizeCalibrationShadow(rows, { cyber: 'isotonic', conflict: 'isotonic' }, { resamples: 400, eceIntervals: false, preBlendStage: false });
+    assert.deepEqual(noEce.brierDelta.ci95, refOverall.brierDelta);
+    assert.equal(noEce.raw.eceCi95, null);
+    assert.equal(noEce.calibrated.eceCi95, null);
+    for (const domain of ['cyber', 'conflict']) {
+      const domainRows = rows.filter((r) => r.domain === domain);
+      const refDomain = pairedBootstrap(domainRows, {
+        brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'calibrated') - brier(r, 'raw')), 0) / s.length,
+      }, { scope: `domain:${domain}`, resamples: 400 });
+      const actual = summary.byDomain.find((d) => d.domain === domain);
+      assert.deepEqual(actual.brierDelta.ci95, refDomain.brierDelta);
+      const domainInternalRows = domainRows.filter((r) => Number.isFinite(r.internal));
+      const refDomainInternal = pairedBootstrap(domainInternalRows, {
+        brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'internal') - brier(r, 'raw')), 0) / s.length,
+        ece: (s) => ece(s, 'internal'),
+      }, { scope: `domain:${domain}:internal`, resamples: 400 });
+      assert.deepEqual(actual.internal.brierDelta.ci95, refDomainInternal.brierDelta);
+      assert.deepEqual(actual.internal.eceCi95, refDomainInternal.ece);
+      const actualNoEce = noEce.byDomain.find((d) => d.domain === domain);
+      assert.deepEqual(actualNoEce.brierDelta.ci95, refDomain.brierDelta);
+      assert.equal(actualNoEce.internal, undefined);
+    }
   });
 
   it('labels each shadow row with the forecast id that names its family', () => {

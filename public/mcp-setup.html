@@ -49,15 +49,15 @@
   <main>
     <a class="brand" href="https://www.worldmonitor.app/">World Monitor</a>
     <h1>Connect your AI assistant to World Monitor.</h1>
-    <p>Bring global intelligence on countries, markets, conflicts, and supply chains into your conversations using the Model Context Protocol (MCP).</p>
+    <p>Bring live global intelligence on armed conflicts, sanctions, maritime chokepoints, military flights, countries, markets, and supply chains into Claude, ChatGPT, Cursor, or Codex using the hosted Model Context Protocol (MCP) server.</p>
     <h2>Server URL</h2>
     <pre><code class="endpoint">https://worldmonitor.app/mcp</code></pre>
     <ol>
       <li><strong>Add the server.</strong> Open your assistant’s MCP or custom connector settings and paste the URL above. Choose OAuth if asked.</li>
-      <li><strong>Sign in.</strong> Use your World Monitor account and authorize the connection. A free account works; access and daily allowances depend on your plan.</li>
-      <li><strong>Ask a question.</strong> Try “What are the biggest global risks today?”</li>
+      <li><strong>Sign in.</strong> Use your World Monitor account and authorize the connection. A free account includes up to 5 cached-data calls/day across at most 3 request windows per UTC day (a new window opens after 15 minutes idle; <code>get_sources</code> works with no account). Paid plans unlock additional tools by tier and raise daily limits: Pro ($39.99/mo, 50/day), Pro Business ($49.99/mo, 250/day), API Starter ($99.99/mo, 1,000 units/day shared with REST; live MCP calls cost 2–5 units, including 5 for <code>get_airspace</code>), and API Business ($299.99/mo, 10,000 units/day shared with REST). Some tools (such as <code>prepare_travel_risk_assessment</code>) require Pro Business, API Business, or Enterprise.</li>
+      <li><strong>Ask a question.</strong> Try “What are the biggest global risks today?” or “What is the live disruption status of the Strait of Hormuz?”</li>
     </ol>
-    <p><a href="https://www.worldmonitor.app/docs/mcp-quickstart">Setup guide for Claude, ChatGPT, Codex, and Cursor →</a></p>
+    <p><a href="https://www.worldmonitor.app/docs/mcp-quickstart">Setup guide for Claude, ChatGPT, Codex, and Cursor →</a> · <a href="https://www.worldmonitor.app/agent/">Per-client setup &amp; agent skills →</a></p>
     <h2>Terminal setup</h2>
     <p><strong>Codex</strong></p>
     <pre><code>codex mcp add worldmonitor --url https://worldmonitor.app/mcp
@@ -65,7 +65,7 @@ codex mcp login worldmonitor</code></pre>
     <p><strong>Claude Code</strong></p>
     <pre><code>claude mcp add --transport http worldmonitor https://worldmonitor.app/mcp</code></pre>
     <p>Then run <code>/mcp</code>, select <strong>worldmonitor</strong>, and choose <strong>Authenticate</strong>.</p>
-    <p class="note">This address is also the live MCP endpoint using Streamable HTTP. MCP clients connect to the same URL. See the <a href="https://www.worldmonitor.app/docs/mcp-overview">MCP overview</a> or <a href="https://www.worldmonitor.app/mcp-server.md">Markdown server guide</a> for more details.</p>
+    <p class="note">This address is also the live MCP endpoint using Streamable HTTP. MCP clients connect to the same URL. See the <a href="https://www.worldmonitor.app/docs/mcp-overview">MCP overview</a>, <a href="https://www.worldmonitor.app/mcp-server.md">Markdown server guide</a>, <a href="https://www.worldmonitor.app/compare/mcp-servers-for-geopolitical-data/">geopolitical MCP server comparison</a>, or <a href="https://www.worldmonitor.app/pricing.md">published plan limits</a> for more details.</p>
   </main>
 </body>
 </html>

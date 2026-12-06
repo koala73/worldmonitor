@@ -290,10 +290,10 @@
           "Uključena puna Pro nadzorna ploča (1 imenovani korisnik)",
           "REST API + službeni SDKs (npm, PyPI, RubyGems, Go)",
           "Uključena licenca / API ključ",
-          "Tokovi podataka u realnom vremenu",
+          "Webhook događaji i zakazani upozori",
           "60 zahtjeva/minuta",
           "1.000 zahtjeva/dan uključeno (REST + MCP kombinirano; jedan MCP poziv uživo računa se kao 2-3)",
-          "Obavijesti putem webhooks"
+          "5 webhook pretplata · 500 dostava/dan"
         ],
         "highlightFeatures": [
           "Komercijalna upotreba — samo interno, ne za klijente"
@@ -304,7 +304,7 @@
         "features": [
           "Sve iz Pro + API",
           "Zajedničke nadzorne ploče tima",
-          "10 000 API zahtjeva dnevno, više prema ugovoru",
+          "10.000 API zahtjeva dnevno & prilagođeni webhook/feed limitima (više prema ugovoru)",
           "Namjenska podrška",
           "Prilagođene integracije",
           "SLA jamstvo (ugovorom)",
@@ -323,7 +323,7 @@
         "features": [
           "Sve iz API Startera",
           "R1–R3 prava redistribucije za proizvode usmjerene prema kupcima",
-          "300 zahtjeva/minutu",
+          "300 zahtjeva/minuta · 25 webhook pretplata (5.000 dostava/dan)",
           "10.000 zahtjeva/dan uključeno (REST + MCP kombinovano; live MCP poziv broji kao 2-3)",
           "5 Pro licenci — pozovite korisnike s bilo kojom poslovnom domenom e-pošte",
           "Zajedničke nadzorne ploče tima",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Crni petak: {{percent}}% popusta na godišnji Pro",
       "srReferencePrice": "Uspoređeno s:",
       "srOfferPrice": "Cijena ponude:",
-      "stripEnds": "Završava {{date}}.",
+      "stripEnds": "Produljeno — završava {{date}}.",
       "cancelNote": "Otkaži bilo kada. Ako otkažeš prije nego što se tvoja prva godina završi, neće te se više naplaćivati.",
       "annualNoteShort": "{{perMonth}}/mj, naplaćeno godišnje. Zatim {{listPrice}}/god.",
       "annualNoteShortYearlyOnly": "Zatim {{listPrice}}/god."
@@ -384,6 +384,10 @@
       "title": "Pokreni sam, besplatno",
       "body": "World Monitor je open source (AGPL-3.0). Samohostaj dashboard bez troškova i poveži svoju AI: tvoj OpenAI API, OpenRouter, lokalnu Ollamu ili bilo koju OpenAI-kompatibilnu krajnju točku. Nije potreban račun niti plan. Pro značajke iz naše cloud infrastrukture i dalje zahtijevaju Pro ključ za desktop.",
       "link": "Vodič za samohosting"
+    },
+    "wechatPass": {
+      "cta": "Platite putem WeChat Pay",
+      "note": "¥199 u kontinentalnoj Kini za 30 dana Pro pristupa, plaćeno jednom. Ne obnavlja se."
     }
   },
   "welcome": {
@@ -669,14 +673,14 @@
     "title": "Što je novo u World Monitoru",
     "subtitle": "Nove funkcije iz posljednjih 30 dana — ispravke i tehnički rad nisu uključeni.",
     "proTag": "Pro",
-    "m1": "Medijska perspektiva — kako mediji iz svake zemlje izvještavaju o bilo kojoj zemlji, za AI agente i API",
-    "m2": "Strateški vodostaji — satelitska lidarska mjerenja razine za 50 akumulacija i jezera, na karti i za AI agente",
-    "m3": "Broj potvrđujućih izvora u upozorenjima, sažecima i skočnim prozorima karte, uz javnu stranicu /trust",
-    "m4": "Automatsko praćenje napada — rizik zemlje raste pod napadom i oporavlja se kad napadi prestanu",
-    "m5": "Zatvaranja zračnog prostora iz FAA NOTAM-ova i sloj karte s prijavljenim izvanrednim situacijama zrakoplova",
-    "m6": "Karta industrijske aktivnosti iz satelitskih podataka o NO2 sa Sentinel-5P",
-    "m7": "Tokovi kapitala za 230 gospodarstava i bilo koji par zemalja, za AI agente i API",
-    "m8": "Nadzorna ploča u terminalu i CLI karta sa zumiranjem — brew install worldmonitor"
+    "m1": "Aplikacija za ChatGPT — World Monitor u ChatGPT-u s prikazima vijesti i zemalja preko cijelog zaslona, uz prikaze u bočnom panelu za Claude i dodatak Antigravity",
+    "m2": "Orbital Watch — preleti satelita za snimanje iznad bilo koje točke, s arhivskim snimkama, usporedbom prije i poslije te putanjama preleta na karti",
+    "m3": "AIS nadzor Hormuškog tjesnaca i Bab el-Mandeba uživo — prolazi tankera, obilazni tokovi preko Fudžaire i sloj na karti za pretovar s broda na brod u Omanskom zaljevu",
+    "m4": "Plutajući AI analitičar — uvijek uz kartu, otvara panele, prebacuje slojeve i zumira zemlje s ugrađenom opcijom Poništi, uz besplatni pregled",
+    "m5": "Upozorenja o obavještajnim nalazima — automatska upozorenja za konvergenciju signala, nagle skokove tempa i nagle poraste vojne aktivnosti na svim kanalima upozorenja",
+    "m6": "Panel medijske perspektive — kako mediji u svakoj zemlji uokviruju vijest i kako se o bilo kojoj zemlji izvještava u inozemstvu",
+    "m7": "Povijesna obavještajna memorija — analize zemalja i AI analitičar prisjećaju se sličnih prošlih događaja",
+    "m8": "Upozorenja o kolapsu nacionalnog zračnog prometa — upozorenja u stvarnom vremenu kada se polasci zrakoplovnih kompanija uruše u SAD-u, Ujedinjenom Kraljevstvu, Francuskoj, Njemačkoj, Španjolskoj ili Italiji"
   },
   "sourceMarquee": {
     "label": "Izvori koje pratimo"

@@ -12,6 +12,11 @@ import type {
   CheckoutSubscriptionsWindowSummary,
 } from "./ledger";
 import {
+  CHECKOUT_AVAILABILITY_EVENTS,
+  CHECKOUT_AVAILABILITY_PROPERTY_SPLITS,
+  type CheckoutSessionsWindowSummary,
+} from "./specs/checkoutAvailability";
+import {
   LIVE_VIDEO_FAILURE_EVENTS,
   LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
 } from "./specs/liveNewsBloombergHls";
@@ -49,6 +54,7 @@ export const CLOSED_METRIC_IDS = [
   "seo_weekly_snapshots",
   "investigations_shadow_status",
   "pro_checkout_funnel",
+  "checkout_availability",
   "analyst_usage_window",
   "live_video_failures",
 ] as const;
@@ -252,6 +258,7 @@ export function validateClosedMetricArgs(args: {
     args.metric === "umami_daily_events" ||
     args.metric === "clerk_daily_signups" ||
     args.metric === "pro_checkout_funnel" ||
+    args.metric === "checkout_availability" ||
     args.metric === "analyst_usage_window" ||
     args.metric === "live_video_failures"
       ? 7
@@ -501,6 +508,58 @@ export const runClosedMetricQuery = internalAction({
             truncated: umami.coverage.truncated || activePayingSubscribers.truncated,
           },
           value: { umami: umami.value, activePayingSubscribers },
+        });
+      }
+
+      case "checkout_availability": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const [umami, sessionsResult] = await Promise.all([
+          fetchUmamiDailyEvents({
+            windowStartMs: startMs,
+            windowEndMs: endMs,
+            eventNames: CHECKOUT_AVAILABILITY_EVENTS,
+            propertySplits: CHECKOUT_AVAILABILITY_PROPERTY_SPLITS,
+            budgetMs,
+            now,
+          }),
+          (
+            ctx.runQuery(
+              internal.payments.checkoutSessionLog.countCheckoutSessions as never,
+              { sinceMs: startMs, untilMs: endMs } as never,
+            ) as Promise<CheckoutSessionsWindowSummary>
+          )
+            .then((val) =>
+              okAdapterResult(
+                "convex-table",
+                val,
+                { complete: !val.truncated, partial: val.truncated, truncated: val.truncated, notes: [] },
+                { asOfMs: now, ageMs: 0, stale: false },
+              ),
+            )
+            .catch((err) =>
+              errorAdapterResult<CheckoutSessionsWindowSummary>(
+                "convex-table",
+                toAdapterError(err, "convex-table"),
+              ),
+            ),
+        ]);
+        if (umami.error || !umami.value) {
+          return wrapMetricAdapterResult(args.metric, umami);
+        }
+        if (sessionsResult.error || !sessionsResult.value) {
+          return wrapMetricAdapterResult(args.metric, sessionsResult);
+        }
+        const sessions = sessionsResult.value;
+        return wrapMetricAdapterResult(args.metric, {
+          ...umami,
+          coverage: {
+            ...umami.coverage,
+            complete: umami.coverage.complete && !sessions.truncated,
+            partial: umami.coverage.partial || sessions.truncated,
+            truncated: umami.coverage.truncated || sessions.truncated,
+          },
+          value: { umami: umami.value, sessions },
         });
       }
 

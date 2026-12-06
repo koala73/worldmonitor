@@ -29,6 +29,16 @@ function selectedRows(value: Record<string, unknown>, params: Record<string, unk
   return pickMapKeysLike(value, argStr(params.chokepoint)) as Record<string, unknown>;
 }
 
+// get_chokepoint_status `dataset` value -> the freshness check that dates it.
+export const CHOKEPOINT_DATASET_FRESHNESS_KEYS: Readonly<Record<string, string>> = {
+  'transit-summaries': 'seed-meta:supply_chain:transit-summaries',
+  chokepoint_transits: 'seed-meta:supply_chain:chokepoint_transits',
+  _countries: 'seed-meta:supply_chain:portwatch-ports',
+  'chokepoint-baselines': 'seed-meta:energy:chokepoint-baselines',
+  ref: 'seed-meta:portwatch:chokepoints-ref',
+  'chokepoint-flows': 'seed-meta:energy:chokepoint-flows',
+};
+
 export function chokepointCacheIdentity(params: Record<string, unknown>): { dataset: string[]; chokepoint: string } {
   const requested = argStrList(params.dataset);
   const known = CHOKEPOINT_DATASETS.filter(label => requested.includes(label));
