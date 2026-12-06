@@ -31,3 +31,9 @@ describe('overlays opened from the fullscreen map', () => {
     });
   }
 });
+
+it('the context menu paints above a Country Brief docked over the fullscreen map', () => {
+  const menuZ = zIndexOf(read('src/styles/map-context-menu.css'), '.map-context-menu');
+  const briefZ = zIndexOf(read('src/styles/country-deep-dive.css'), 'body.map-fullscreen-active .country-deep-dive');
+  assert.ok(menuZ > briefZ, `menu z-index ${menuZ} must exceed fullscreen brief z-index ${briefZ}`);
+});
