@@ -154,16 +154,45 @@ test('a page of future flights almost all cancelled is still a closure', async (
   assert.equal(alert.totalFlights, 100);
 });
 
-test('a delay alert from a page of future flights carries no cancellations', async () => {
-  // get-airport-ops-summary rebuilds the cancellation rate from these fields.
+test('a page with too few due flights raises no delay alert even when future rows carry delays', async () => {
+  // Night curfew / early morning: AviationStack populates departure.delay on
+  // future scheduled rows even when estimated === scheduled and no flights have
+  // departed yet (#11890). Too few due flights must not fall back to the future
+  // page for delay alerts or partial cancellations.
   const rows = [
     ...Array.from({ length: 6 }, (_, i) => flight('active', -10 * 60_000, { delay: i === 0 ? 20 : null })),
     ...Array.from({ length: 60 }, (_, i) => flight('cancelled', HOUR + i * 60_000)),
-    ...Array.from({ length: 34 }, (_, i) => flight('scheduled', HOUR + i * 60_000)),
+    ...Array.from({ length: 34 }, (_, i) => flight('scheduled', HOUR + i * 60_000, { delay: 18 })),
   ];
-  const alert = await classify(rows);
-  assert.ok(alert, 'the delay still raises an alert');
-  assert.equal(alert.cancelledFlights, 0);
+  assert.equal(await classify(rows), null);
+});
+
+test('a night-curfew page of future scheduled flights with predicted delays is normal (#11890)', async () => {
+  // Live 2026-12-06 03:04 UTC (04:04 CET): FRA/MUC/ZRH had 0 departed flights
+  // and 40-50% of future morning scheduled rows carrying departure.delay 14-18.
+  const rows = [
+    ...Array.from({ length: 25 }, (_, i) => flight('scheduled', 5 * HOUR + i * 5 * 60_000, { delay: 18 })),
+    ...Array.from({ length: 25 }, (_, i) => flight('scheduled', 5 * HOUR + i * 5 * 60_000, { delay: 0 })),
+  ];
+  assert.equal(await classify(rows), null);
+});
+
+test('sub-15-minute departures are on-time and not counted as delayed (#11890)', async () => {
+  // Standard aviation 15-minute delay threshold: normal 1-14 min pushback/taxi
+  // variances must not inflate delayedFlightsPct or trigger alerts.
+  const onTimeOnly = Array.from({ length: 20 }, (_, i) => flight('active', -(i + 1) * 5 * 60_000, { delay: (i % 14) + 1 }));
+  assert.equal(await classify(onTimeOnly), null);
+
+  const mixed = [
+    ...Array.from({ length: 15 }, (_, i) => flight('active', -(i + 1) * 5 * 60_000, { delay: 10 })),
+    ...Array.from({ length: 5 }, (_, i) => flight('active', -(i + 1) * 5 * 60_000, { delay: 25 })),
+  ];
+  const alert = await classify(mixed);
+  assert.ok(alert);
+  assert.equal(alert.delayedFlightsPct, 25);
+  assert.equal(alert.avgDelayMinutes, 25);
+  assert.equal(alert.totalFlights, 20);
+  assert.equal(alert.reason, 'Avg 25min delay, 25% delayed');
 });
 
 test('a page of only codeshare rows counts the flights they name', async () => {
