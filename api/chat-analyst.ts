@@ -37,7 +37,9 @@ import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
 
 const MAX_QUERY_LEN = 500;
 const MAX_HISTORY_MESSAGES = 20;
-const MAX_MESSAGE_CHARS = 800;
+// A 350-word analyst brief is ~1,800-2,200 chars; 800 chars chopped the prior
+// assistant turn mid-sentence and nudged non-reasoning follow-ups to re-emit it.
+const MAX_MESSAGE_CHARS = 2400;
 const MAX_GEO_LEN = 2;
 const VALID_DOMAINS = new Set(['all', 'geo', 'market', 'military', 'economic']);
 
