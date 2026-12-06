@@ -98,7 +98,8 @@ function ownWords(siteName: string, countryCode: string): string[] {
 
 /**
  * Whether the question names this site: all of its own words, in order ("Kadena",
- * "Tel Aviv", "Fukushima Daiichi"), a lone word needing five letters or more. Its own
+ * "Tel Aviv", "Fukushima Daiichi"), with only generic words between them, a lone
+ * word needing five letters or more. Its own
  * words leave out generic ones and its country's name, so "TAIWAN STRAIT" and "Sudan
  * Civil War" are named by no country question, and "Dead" Sea or "Fuji" by no
  * ordinary sentence. Every word must match because site names carry ordinary words
@@ -111,7 +112,9 @@ export function namesSite(siteName: string, countryCode: string, question: strin
   if (asked.length === 0 || own.length === 0) return false;
   if (loose) return own.some((word) => word.length >= 5 && asked.includes(word));
   if (own.length === 1 && own[0]!.length < 5) return false;
-  return ` ${asked.join(' ')} `.includes(` ${own.join(' ')} `);
+  // Generic words may sit between them: "Cape of Good Hope" is "cape good hope".
+  const askedOwn = asked.filter((word) => !GENERIC_SITE_WORDS.has(word));
+  return ` ${askedOwn.join(' ')} `.includes(` ${own.join(' ')} `);
 }
 
 export interface SiteImageryBlock {

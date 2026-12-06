@@ -362,6 +362,9 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
     assert.equal(formatSiteImagery(one('US', 'Joint Intelligence Training Center'), 'What does US intelligence say?', false), null, 'every own word must match');
     assert.match(formatSiteImagery(one('IL', 'Tel Aviv'), 'Strikes on Tel Aviv overnight', false)?.text ?? '', /- Tel Aviv:/);
     assert.equal(formatSiteImagery(one('IL', 'Dead Sea'), 'How many dead in Israel this week?', false), null);
+    // Generic words may sit between a site's own words: "Cape of Good Hope" is "cape good hope".
+    assert.match(formatSiteImagery(one('ZA', 'CAPE OF GOOD HOPE'), 'Any news from the Cape of Good Hope in South Africa?', false)?.text ?? '', /- CAPE OF GOOD HOPE:/);
+    assert.equal(formatSiteImagery(one('ZA', 'CAPE OF GOOD HOPE'), 'Is there good hope for the cape economy?', false), null, 'own words out of order name no site');
     assert.match(formatSiteImagery(jp, 'Fukushima Daiichi water release', false)?.text ?? '', /- Fukushima Daiichi Nuclear Power Plant:/);
   });
 

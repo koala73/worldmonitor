@@ -121,6 +121,26 @@ describe('ChatAnalystPanel imagery credit (#12020)', () => {
     panel.destroy();
   });
 
+  it('disconnects the chip resize observer of a rebuilt panel', () => {
+    const observers: { disconnected: boolean }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      disconnected = false;
+      constructor() { observers.push(this); }
+      observe() {}
+      disconnect() { this.disconnected = true; }
+    });
+    const panel = new ChatAnalystPanel();
+    document.body.append(panel.getElement());
+    // Signing out drops the saved conversation, so unlocking builds the chat again.
+    panel.showLocked();
+    panel.clearSensitiveContent();
+    panel.unlockPanel();
+    expect(observers.length).toBe(2);
+    expect(observers[0]!.disconnected, 'the replaced observer is released at rebuild').toBe(true);
+    panel.destroy();
+    expect(observers.every((o) => o.disconnected)).toBe(true);
+  });
+
   it('shows no credit line when the answer used no imagery', async () => {
     const { panel, bubble } = await ask({ sources: ['Risk'], degraded: false });
     expect(bubble.querySelector('.chat-imagery-credit')).toBeNull();

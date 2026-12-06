@@ -331,6 +331,9 @@ export class ChatAnalystPanel extends Panel {
     // Messages container (holds empty welcome state + starter prompts when empty)
     const messages = h('div', { className: 'chat-analyst-messages' });
     this.messagesEl = messages;
+    // unlockPanel() can rebuild the chat; release the observer of the old message list.
+    this.chipResizeObserver?.disconnect();
+    this.chipResizeObserver = null;
     if (typeof ResizeObserver !== 'undefined') {
       let lastWidth = -1;
       this.chipResizeObserver = new ResizeObserver((entries) => {
