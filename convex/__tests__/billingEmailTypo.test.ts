@@ -969,7 +969,15 @@ describe("backfillTypoBillingEmails", () => {
     mockDodo(TYPO);
     const t = convexTest(schema, modules);
     await seedSubscription(t);
-    await seedSubscription(t, { subId: "sub_typo_002", customerId: "cus_typo_002", userId: "user_typo_002", login: null });
+    // Active subscriptions are listed before on_hold ones, so the failing one
+    // runs first and the repair after it proves the sweep kept going.
+    await seedSubscription(t, {
+      subId: "sub_typo_002",
+      customerId: "cus_typo_002",
+      userId: "user_typo_002",
+      login: null,
+      status: "active",
+    });
     await t.run((ctx) =>
       ctx.db.insert("users", {
         userId: "user_typo_002",
@@ -990,9 +998,10 @@ describe("backfillTypoBillingEmails", () => {
 
     expect(result.dryRun).toBe(false);
     const results = (result as { results: Array<{ dodoSubscriptionId: string; repaired: boolean; reason?: string }> }).results;
-    expect(results).toHaveLength(2);
-    expect(results).toContainEqual({ dodoSubscriptionId: "sub_typo_002", repaired: false, reason: "error" });
-    expect(results).toContainEqual({ dodoSubscriptionId: SUB_ID, repaired: true });
+    expect(results).toEqual([
+      { dodoSubscriptionId: "sub_typo_002", repaired: false, reason: "error" },
+      { dodoSubscriptionId: SUB_ID, repaired: true },
+    ]);
     // The failure is Dodo's, not an earlier lookup's.
     expect(dodoCustomerRetrieveMock).toHaveBeenCalledWith("cus_typo_002");
   });
