@@ -73,6 +73,7 @@ import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
 import { installLongPressContextMenu } from '@/utils/long-press';
+import { sharedPathCoverCounts } from '@/utils/shared-path-cover';
 import { TIME_RANGE_MS, parseTimestamp, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import {
@@ -301,6 +302,18 @@ const VIEWPORT_MOVEMENT_EVENT_KEY = 'worldMonitorViewportGeneration';
 const FOCUS_CHOSEN_FILL_LAYER = 'country-focus-chosen-fill';
 const FOCUS_CHOSEN_BORDER_LAYER = 'country-focus-chosen-border';
 const FOCUS_NEIGHBOUR_BORDER_LAYER = 'country-focus-neighbour-border';
+
+// Worse statuses draw later, so a shared corridor shows them on top.
+const BADGE_DRAW_ORDER: Record<PipelinePublicBadge, number> = {
+  cancelled: 0,
+  closed: 0,
+  flowing: 1,
+  reduced: 2,
+  disputed: 3,
+  offline: 4,
+};
+const SHARED_PATH_CASING_PX = 3;
+
 const FOCUS_OUTLINE_COLOR = { dark: '#44ff88', light: '#16a34a' } as const;
 const FOCUS_OUTLINE_STYLE = {
   chosen: { width: 2, opacity: 0.95, fillOpacity: 0.06 },
@@ -2875,6 +2888,7 @@ export class DeckGLMap {
       commodityType: string;
       points: Array<[number, number]>;
       badge: PipelinePublicBadge;
+      coveredBy: number;
     }
 
     // Read through the shared store instead of getHydratedData directly —
@@ -2894,7 +2908,7 @@ export class DeckGLMap {
     // map always has some representation of the pipelines toggle.
     if (rawEntries.length === 0) return this.createPipelinesLayer();
 
-    const data: EnergyPipeline[] = rawEntries
+    const pipelines = rawEntries
       .map(raw => {
         const id = typeof raw.id === 'string' ? raw.id : '';
         if (!id) return null;
@@ -2918,9 +2932,14 @@ export class DeckGLMap {
           commodityType: raw.commodityType || 'gas',
           points,
           badge: derivePipelinePublicBadge(raw.evidence),
-        } as EnergyPipeline;
+        };
       })
-      .filter((p): p is EnergyPipeline => p != null);
+      .filter((p) => p != null);
+    pipelines.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
+    const coverCounts = sharedPathCoverCounts(pipelines.map(p => p.points));
+    const data: EnergyPipeline[] = pipelines.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
+    // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
+    data.sort((a, b) => b.coveredBy - a.coveredBy);
 
     const HIGHLIGHT_COLOR: [number, number, number, number] = [255, 100, 100, 240];
     const badgeColor = (b: PipelinePublicBadge): [number, number, number, number] => {
@@ -2940,11 +2959,10 @@ export class DeckGLMap {
       getPath: d => d.points,
       getColor: d => highlightedPipelines.has(d.id) ? HIGHLIGHT_COLOR : badgeColor(d.badge),
       getWidth: d => {
-        if (highlightedPipelines.has(d.id)) return 4;
-        return (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
+        const base = highlightedPipelines.has(d.id) ? 4 : (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
+        return base + d.coveredBy * SHARED_PATH_CASING_PX;
       },
-      widthMinPixels: 1.5,
-      widthMaxPixels: 6,
+      widthUnits: 'pixels',
       pickable: true,
       // updateTriggers make DeckGL recompute per-path getColor/getWidth
       // when the highlight set changes; without this, flashAssets() /
