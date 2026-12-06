@@ -158,7 +158,7 @@ const FUEL_PRICE_SCHEMA = {
     localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
     grade: { type: 'string' },
     observedAt: { type: 'string' },
-    wowPct: { type: 'number', description: 'Percent change in usdPrice since the previous seeded snapshot, which is at least six days old.' },
+    wowPct: { type: 'number', description: 'Percent change in usdPrice versus the stored comparison snapshot, which is at least six days old and not necessarily the latest seed.' },
   },
 };
 
