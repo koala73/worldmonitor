@@ -706,7 +706,6 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
 // ── Focal points and converging signals ──────────────────────────────────────
 
 const m49 = (id: string): string[] => unM49RegionCountries(id) ?? [];
-const EASTERN_EUROPE = [...m49('eastern-europe'), 'EE', 'LT', 'LV'];
 
 /**
  * Member countries of the sub-region theaters `seed-cross-source-signals.mjs`
@@ -714,17 +713,13 @@ const EASTERN_EUROPE = [...m49('eastern-europe'), 'EE', 'LT', 'LV'];
  * ("Eastern Europe" as all of Europe, "North Africa" as all of Africa) or not
  * at all ("Levant"), so they are listed. Eastern Europe is the UN sub-region
  * plus the Baltic states, whose military theater the seeder files there.
- * Western Europe is every European country except the three the seeder sends
- * east by name: it files a country's own signals there, Poland's and
- * Estonia's included, so the two lists overlap. Sudan is filed under
- * Sub-Saharan Africa.
+ * Sudan is filed under Sub-Saharan Africa.
  */
 const THEATER_MEMBERS: Record<string, readonly string[]> = {
-  'eastern europe': EASTERN_EUROPE,
-  'western europe': m49('europe').filter((code) => !['BY', 'RU', 'UA'].includes(code)),
+  'eastern europe': [...m49('eastern-europe'), 'EE', 'LT', 'LV'],
   'north africa': m49('northern-africa').filter((code) => code !== 'SD'),
   'southeast asia': m49('south-eastern-asia'),
-  'north america': ['CA', 'MX', 'US'],
+  'north america': ['BM', 'CA', 'MX', 'US'],
   levant: ['IL', 'JO', 'LB', 'PS', 'SY'],
   'persian gulf': ['AE', 'BH', 'IQ', 'IR', 'KW', 'OM', 'QA', 'SA'],
   'red sea': ['DJ', 'EG', 'ER', 'SA', 'SD', 'SO', 'YE'],
@@ -737,9 +732,13 @@ const THEATER_MEMBERS: Record<string, readonly string[]> = {
  * counts only when the whole name is that region.
  */
 function theaterCodes(theater: string): Set<string> {
-  const listed = THEATER_MEMBERS[theater.toLowerCase()];
+  const key = theater.toLowerCase();
+  const listed = THEATER_MEMBERS[key];
   if (listed) return new Set(listed);
-  const scope = resolveGeoScope(theater);
+  // "Western Europe" is the seeder's name for its whole Europe region: weather
+  // and displacement signals from any European country are filed there,
+  // Ukraine's and Russia's included, so it overlaps Eastern Europe.
+  const scope = resolveGeoScope(key === 'western europe' ? 'Europe' : theater);
   const wholeName = scope.residualQuery.trim() === '';
   return scopeCodes({ ...scope, regions: wholeName ? scope.regions : [] });
 }

@@ -488,10 +488,13 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(build('Focal points in Ukraine'), /- Eastern Europe: critical, 4 signals/);
     const cases: Array<[theater: string, inside: string, outside: string]> = [
       ['Eastern Europe', 'Estonia', 'Germany'],
-      ['Western Europe', 'France', 'Ukraine'],
-      // The seeder files a European country's own signals under Western Europe unless its name sends them east.
-      ['Western Europe', 'Poland', 'Russia'],
-      ['Western Europe', 'Estonia', 'Belarus'],
+      // The seeder files every European country's weather and displacement signals under
+      // Western Europe, Ukraine's and Russia's included, so the row reaches all of Europe.
+      ['Western Europe', 'France', 'Turkey'],
+      ['Western Europe', 'Ukraine', 'Egypt'],
+      ['Western Europe', 'Russia', 'Israel'],
+      ['Western Europe', 'Poland', 'Japan'],
+      ['Western Europe', 'Estonia', 'Iran'],
       ['North Africa', 'Egypt', 'South Africa'],
       ['Southeast Asia', 'Vietnam', 'Japan'],
       ['Persian Gulf', 'Iran', 'Israel'],
@@ -513,6 +516,9 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.equal(lists('Eastern Europe', 'Focal points in Europe'), true);
     assert.equal(lists('Persian Gulf', 'Focal points in the Middle East'), true);
     assert.equal(lists('North Africa', 'Focal points in Sub-Saharan Africa'), false);
+    assert.equal(lists('Western Europe', 'Focal points in Asia'), false);
+    assert.equal(lists('Middle East', 'Focal points in Europe'), false);
+    assert.equal(lists('North America', 'Focal points in the United States'), true);
   });
 });
 
