@@ -2149,7 +2149,7 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
       strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
       metaValues: {
         'seed-meta:digest:last-run': seedMeta({
-          fetchedAt: NOW - 120 * ONE_MIN_MS,
+          fetchedAt: NOW - 180 * ONE_MIN_MS,
           sentCount: 0,
         }),
       },
@@ -2157,8 +2157,21 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
 
   assert.equal(STANDALONE_KEYS.digestNotifications, 'digest:last-run');
   assert.equal(entry.status, 'STALE_SEED');
-  assert.equal(entry.maxStaleMin, 90);
+  assert.equal(entry.maxStaleMin, 120);
   assert.equal(STATUS_COUNTS[entry.status], 'warn');
+});
+
+// Heartbeats land about hourly. A deploy that stops one run before its
+// heartbeat leaves a ~2h gap, which must not alarm (#11970, WORLDMONITOR-1FD).
+test('classifyKey: digestNotifications tolerates one run stopped before its heartbeat', () => {
+  const entry = classifyKey('digestNotifications', STANDALONE_KEYS.digestNotifications, { allowOnDemand: true },
+    makeCtx({
+      strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
+      metaValues: {
+        'seed-meta:digest:last-run': seedMeta({ fetchedAt: NOW - 118 * ONE_MIN_MS, sentCount: 5 }),
+      },
+    }));
+  assert.equal(entry.status, 'OK');
 });
 
 test('classifyKey: expired transitional producers fail closed when missing or empty', () => {
