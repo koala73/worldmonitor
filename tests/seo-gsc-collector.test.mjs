@@ -13,7 +13,10 @@ import {
   createServiceAccountAssertion,
   decodeServiceAccount,
   buildNonBrandQueries,
+  buildPositionBuckets,
   buildQueryPages,
+  classifyPositionBucket,
+  computeMixAdjustedCtr,
   describeDisagreement,
   buildInventory,
   buildWatchedPages,
@@ -1371,5 +1374,112 @@ describe('watched pages', () => {
   it('keeps the committed watch list valid', () => {
     const committed = parseWatchList(JSON.parse(readFileSync(repoPath('docs/research/seo-ai-visibility/watched-pages.json'), 'utf8')));
     assert.ok(committed.length > 0);
+  });
+});
+
+describe('non-brand position buckets and mix-adjusted CTR', () => {
+  it('groups queries by position bucket while separating automated desktop rows', async () => {
+    assert.equal(classifyPositionBucket(1)?.id, 'pos_1_3');
+    assert.equal(classifyPositionBucket(3)?.id, 'pos_1_3');
+    assert.equal(classifyPositionBucket(4.2)?.id, 'pos_3_5');
+    assert.equal(classifyPositionBucket(8.7)?.id, 'pos_5_10');
+    assert.equal(classifyPositionBucket(15)?.id, 'pos_10_20');
+    assert.equal(classifyPositionBucket(24)?.id, 'pos_20_plus');
+
+    const { snapshot, markdown } = await collect();
+    const pb = snapshot.performance.nonBrandQueries.positionBuckets;
+    assert.equal(pb.totalQueries, 4);
+    assert.equal(pb.humanQueries, 3);
+    assert.equal(pb.totalImpressions, 2155);
+    assert.equal(pb.humanImpressions, 1155);
+    const pos5to10 = pb.buckets.find((bucket) => bucket.id === 'pos_5_10');
+    assert.equal(pos5to10.queries, 3);
+    assert.equal(pos5to10.humanQueries, 2);
+    assert.equal(pos5to10.impressions, 2150);
+    assert.equal(pos5to10.humanImpressions, 1150);
+    assert.equal(pos5to10.humanClicks, 13);
+    assert.equal(pos5to10.humanCtr, 0.0113);
+    assert.match(markdown, /### Non-brand position buckets \(28d\)/);
+    assert.match(markdown, /\| 5-10 \| 3 \| 2150 \| 13 \| 0\.6% \| 1150 \| 13 \| 1\.1% \| 8\.05 \|/);
+  });
+
+  it('separates pure impression-mix shift from within-bucket CTR changes', () => {
+    const reference = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+    ]);
+    // Pure mix shift: Pos 5-10 impressions explode 10x while within-bucket CTRs stay 10% and 1%.
+    const pureMixShift = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 100, impressions: 10000, position: 8.0, likelyAutomated: false },
+    ]);
+    const mix = computeMixAdjustedCtr(pureMixShift.buckets, reference.buckets);
+    assert.equal(mix.referenceCtr, 0.055);
+    assert.equal(mix.currentUnadjustedCtr, 0.0182);
+    assert.equal(mix.mixAdjustedCtr, 0.055);
+    assert.equal(mix.withinBucketDelta, 0);
+    assert.equal(mix.mixShiftDelta, -0.0368);
+
+    // True CTR drop inside Pos 1-3 (10% -> 5%) with identical weights.
+    const trueCtrDrop = buildPositionBuckets([
+      { query: 'a', clicks: 50, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+    ]);
+    const drop = computeMixAdjustedCtr(trueCtrDrop.buckets, reference.buckets);
+    assert.equal(drop.mixAdjustedCtr, 0.03);
+    assert.equal(drop.withinBucketDelta, -0.025);
+    assert.equal(drop.mixShiftDelta, 0);
+
+    // Partial coverage: new Pos 20+ search traffic appears while Pos 1-3 is unchanged.
+    const withNewBucket = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+      { query: 'c', clicks: 5, impressions: 8000, position: 24.0, likelyAutomated: false },
+    ]);
+    const partial = computeMixAdjustedCtr(withNewBucket.buckets, reference.buckets);
+    assert.equal(partial.matchedBuckets, 2);
+    assert.equal(partial.matchedCurrentImpressionShare, 0.2);
+    assert.equal(partial.matchedReferenceImpressionShare, 1);
+    assert.equal(partial.overallReferenceCtr, 0.055);
+    assert.equal(partial.overallCurrentCtr, 0.0115);
+  });
+
+  it('renders mix-adjusted CTR comparison when previousSnapshot is supplied', async () => {
+    const { snapshot } = await collect();
+    const previous = structuredClone(snapshot);
+    previous.observedAt = '2026-09-17T00:00:00Z';
+    const md = renderGscMarkdown(snapshot, { previousSnapshot: previous });
+    assert.match(md, /Mix-adjusted human CTR vs `2026-09-17` \(2 matched buckets\):/);
+
+    const partialPrevious = structuredClone(snapshot);
+    partialPrevious.observedAt = '2026-09-17T00:00:00Z';
+    partialPrevious.performance.nonBrandQueries.positionBuckets = buildPositionBuckets([
+      { query: 'q1', clicks: 13, impressions: 1150, position: 8.0, likelyAutomated: false },
+    ]);
+    const partialMd = renderGscMarkdown(snapshot, { previousSnapshot: partialPrevious });
+    assert.match(partialMd, /covering 99\.6% of current \/ 100\.0% of prior impressions\): matched-only/);
+  });
+
+  it('uses unrounded average position for bucket selection when rounded position hits boundary', () => {
+    const res = buildNonBrandQueries({
+      window: { label: '28d' },
+      device: {
+        recorded: true,
+        truncationReason: null,
+        rows: [
+          { key: 'exact three', secondKey: 'DESKTOP', clicks: 5, impressions: 100, position: 3 },
+          { key: 'slightly above three', secondKey: 'DESKTOP', clicks: 2, impressions: 249, position: 3 },
+          { key: 'slightly above three', secondKey: 'MOBILE', clicks: 0, impressions: 1, position: 4 },
+        ],
+      },
+      page: { recorded: true, truncationReason: null, rows: [] },
+    });
+    const pos1to3 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_1_3');
+    const pos3to5 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_3_5');
+    assert.equal(pos1to3.queries, 1);
+    assert.equal(pos1to3.impressions, 100);
+    assert.equal(pos3to5.queries, 1);
+    assert.equal(pos3to5.impressions, 250);
+    assert.equal(res.rows.every((row) => !('rawPosition' in row)), true);
   });
 });

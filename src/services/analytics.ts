@@ -53,8 +53,12 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  withContentAttribution,
+  type ContentLandingPageFamily,
 } from '../../shared/content-attribution';
+import {
+  canonicalizeLandingPageFamily,
+  withFunnelLandingPageFamily,
+} from '../../shared/conversion-attribution';
 import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
 import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
@@ -833,7 +837,7 @@ export function track(event: UmamiEvent, data?: Record<string, unknown>): void {
       : viewportAnalyticsFields();
     data = { ...data, ...viewport };
   }
-  const enrichedData = withContentAttribution(data, getContentAttributionForAnalytics());
+  const enrichedData = withFunnelLandingPageFamily(event, data);
   if (!sendUmamiCall({ kind: 'track', event, data: enrichedData })) {
     queueUmamiCall({ kind: 'track', event, data: enrichedData });
   }
@@ -1564,8 +1568,10 @@ function writePendingConversions(items: PendingConversion[]): void {
 }
 
 function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
+  const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
+  const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
-  items.push({ event, data });
+  items.push({ event, data: stored });
   writePendingConversions(items.slice(-CONVERSION_PENDING_LIMIT));
 }
 
@@ -1601,10 +1607,12 @@ function sanitizePendingConversionData(
   if (event === 'country-history-upsell-click') {
     return { allowedDays: data.allowedDays === 90 ? 90 : 7 };
   }
+  const landingFamily = canonicalizeLandingPageFamily(data.landingPageFamily);
   if (event === 'checkout-failed') {
     const status = data.status;
     return {
       status: typeof status === 'string' && CHECKOUT_FAILED_STATUSES.has(status) ? status : 'other',
+      ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
     };
   }
   const out: Record<string, unknown> = {
@@ -1619,6 +1627,7 @@ function sanitizePendingConversionData(
   if (typeof data.variant === 'string' && isSiteVariant(data.variant)) out.variant = data.variant;
   if (data.deviceClass === 'mobile' || data.deviceClass === 'desktop') out.deviceClass = data.deviceClass;
   if (isViewportBand(data.vw)) out.vw = data.vw;
+  if (landingFamily !== 'unknown') out.landingPageFamily = landingFamily;
   return out;
 }
 
@@ -1845,6 +1854,7 @@ export function replayPendingProFunnelEvents(): void {
     authed: boolean;
     newAccount?: boolean;
     vw?: ViewportBand;
+    landingPageFamily?: ContentLandingPageFamily;
   }> = [];
   try {
     const items: unknown = JSON.parse(raw);
@@ -1854,12 +1864,14 @@ export function replayPendingProFunnelEvents(): void {
         const { event, data } = item as { event?: unknown; data?: unknown };
         if (event !== 'checkout-start' || !data || typeof data !== 'object') continue;
         const d = data as Record<string, unknown>;
+        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
         sanitized.push({
           productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
           surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
           authed: Boolean(d.authed),
           ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
           ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
+          ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
         });
       }
     }

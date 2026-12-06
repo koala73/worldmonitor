@@ -26,21 +26,29 @@ const PATH_PATTERN = /^\/[A-Za-z0-9/._~%-]*$/;
 const DIRECT = 'direct';
 const HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const LOCALIZED_HOME_PATHS = new Set(['/es', '/pt', '/ru', '/fr', '/de', '/ar', '/id', '/ja']);
 const LANDING_PREFIXES: readonly (readonly [prefix: string, family: string])[] = [
   ['/dashboard', 'dashboard'],
   ['/pro', 'pricing'],
   ['/mcp', 'developer_mcp'],
   ['/api', 'developer_mcp'],
+  ['/reference', 'developer_mcp'],
+  ['/docs/zh', 'docs_zh'],
   ['/docs', 'documentation'],
   ['/use-cases', 'use-cases'],
   ['/chokepoints', 'chokepoints'],
   ['/countries', 'countries'],
+  ['/country-instability-index', 'countries'],
   ['/crises', 'crises'],
+  ['/monitor-the-situation', 'crises'],
   ['/compare', 'compare'],
   ['/tools', 'tools'],
   ['/research', 'research'],
+  ['/accuracy', 'research'],
+  ['/trust', 'research'],
   ['/agent', 'agent'],
   ['/blog', 'blog'],
+  ['/sources', 'sources'],
 ];
 const LANDING_FAMILIES = new Set(['homepage', ...LANDING_PREFIXES.map(([, family]) => family)]);
 
@@ -86,7 +94,7 @@ function normalizeToken(value: unknown): string | undefined {
 /** Page family of the landing path, or undefined for an unlisted page. */
 function landingFamily(pathname: string): string | undefined {
   const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  if (path === '/') return 'homepage';
+  if (path === '/' || LOCALIZED_HOME_PATHS.has(path)) return 'homepage';
   return LANDING_PREFIXES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1];
 }
 

@@ -113,10 +113,8 @@ import {
 import { DASHBOARD_CHECKOUT_RETURN_URL } from '../routes';
 import fallbackTiers from '../generated/tiers.json';
 import passProducts from '../generated/pass-products.json';
-import {
-  getContentAttributionForAnalytics,
-  withContentAttribution,
-} from '../../../shared/content-attribution';
+import { getContentAttributionForAnalytics } from '../../../shared/content-attribution';
+import { withFunnelLandingPageFamily } from '../../../shared/conversion-attribution';
 import {
   CHECKOUT_ATTEMPT_STORAGE_KEY,
   CHECKOUT_RETURN_SOURCE_PARAM,
@@ -208,7 +206,7 @@ function flushPendingFunnelEvents(): boolean {
 
 function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
   if (event === 'checkout-start') data = { ...data, ...viewportAnalyticsFields() };
-  const enrichedData = withContentAttribution(data, getContentAttributionForAnalytics());
+  const enrichedData = withFunnelLandingPageFamily(event, data);
   try {
     const umami = getUmami();
     if (umami) {

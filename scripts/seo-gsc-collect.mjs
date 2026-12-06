@@ -60,7 +60,7 @@
 
 import { createSign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1183,6 +1183,194 @@ function topCoverageReasons(records) {
  * A device view cut short leaves desktop shares and totals wrong rather than
  * merely incomplete, so it reports nothing instead of a smaller list.
  */
+export const POSITION_BUCKETS = Object.freeze([
+  { id: 'pos_1_3', label: '1-3', minExclusive: -Infinity, maxInclusive: 3 },
+  { id: 'pos_3_5', label: '3-5', minExclusive: 3, maxInclusive: 5 },
+  { id: 'pos_5_10', label: '5-10', minExclusive: 5, maxInclusive: 10 },
+  { id: 'pos_10_20', label: '10-20', minExclusive: 10, maxInclusive: 20 },
+  { id: 'pos_20_plus', label: '20+', minExclusive: 20, maxInclusive: Infinity },
+]);
+
+export function classifyPositionBucket(position) {
+  if (typeof position !== 'number' || !Number.isFinite(position) || position <= 0) return null;
+  return POSITION_BUCKETS.find(
+    (bucket) => position > bucket.minExclusive && position <= bucket.maxInclusive,
+  ) ?? null;
+}
+
+const newBucketStats = () => ({
+  queries: 0,
+  impressions: 0,
+  clicks: 0,
+  weighted: 0,
+  positioned: 0,
+  humanQueries: 0,
+  humanImpressions: 0,
+  humanClicks: 0,
+  humanWeighted: 0,
+  humanPositioned: 0,
+});
+
+export function buildPositionBuckets(queries) {
+  const byId = new Map(POSITION_BUCKETS.map((bucket) => [bucket.id, newBucketStats()]));
+  let totalQueries = 0;
+  let totalImpressions = 0;
+  let totalClicks = 0;
+  let humanQueries = 0;
+  let humanImpressions = 0;
+  let humanClicks = 0;
+
+  for (const row of queries) {
+    const position = row.rawPosition ?? row.position;
+    const bucket = classifyPositionBucket(position);
+    if (!bucket) continue;
+    const acc = byId.get(bucket.id);
+    acc.queries += 1;
+    acc.impressions += row.impressions;
+    acc.clicks += row.clicks;
+    if (position !== null && row.impressions > 0) {
+      acc.weighted += position * row.impressions;
+      acc.positioned += row.impressions;
+    }
+    totalQueries += 1;
+    totalImpressions += row.impressions;
+    totalClicks += row.clicks;
+    if (!row.likelyAutomated) {
+      acc.humanQueries += 1;
+      acc.humanImpressions += row.impressions;
+      acc.humanClicks += row.clicks;
+      if (position !== null && row.impressions > 0) {
+        acc.humanWeighted += position * row.impressions;
+        acc.humanPositioned += row.impressions;
+      }
+      humanQueries += 1;
+      humanImpressions += row.impressions;
+      humanClicks += row.clicks;
+    }
+  }
+
+  const buckets = POSITION_BUCKETS.map((bucket) => {
+    const acc = byId.get(bucket.id);
+    return {
+      id: bucket.id,
+      label: bucket.label,
+      queries: acc.queries,
+      impressions: acc.impressions,
+      clicks: acc.clicks,
+      ctr: acc.impressions > 0 ? roundTo(acc.clicks / acc.impressions, 4) : null,
+      averagePosition: acc.positioned > 0 ? roundTo(acc.weighted / acc.positioned, 2) : null,
+      impressionShare: totalImpressions > 0 ? roundTo(acc.impressions / totalImpressions, 4) : null,
+      humanQueries: acc.humanQueries,
+      humanImpressions: acc.humanImpressions,
+      humanClicks: acc.humanClicks,
+      humanCtr: acc.humanImpressions > 0 ? roundTo(acc.humanClicks / acc.humanImpressions, 4) : null,
+      humanAveragePosition: acc.humanPositioned > 0 ? roundTo(acc.humanWeighted / acc.humanPositioned, 2) : null,
+      humanImpressionShare: humanImpressions > 0 ? roundTo(acc.humanImpressions / humanImpressions, 4) : null,
+    };
+  });
+
+  const meanCtr = (values) => (values.length > 0
+    ? roundTo(values.reduce((sum, value) => sum + value, 0) / values.length, 4)
+    : null);
+  const top10 = buckets.filter((bucket) => bucket.id === 'pos_1_3' || bucket.id === 'pos_3_5' || bucket.id === 'pos_5_10');
+
+  return {
+    basis: 'query-nonbrand-device',
+    totalQueries,
+    totalImpressions,
+    totalClicks,
+    blendedCtr: totalImpressions > 0 ? roundTo(totalClicks / totalImpressions, 4) : null,
+    humanQueries,
+    humanImpressions,
+    humanClicks,
+    humanBlendedCtr: humanImpressions > 0 ? roundTo(humanClicks / humanImpressions, 4) : null,
+    top10EqualBucketCtr: meanCtr(top10.map((bucket) => bucket.ctr).filter((value) => value !== null)),
+    humanTop10EqualBucketCtr: meanCtr(top10.map((bucket) => bucket.humanCtr).filter((value) => value !== null)),
+    buckets,
+  };
+}
+
+/**
+ * Laspeyres mix-adjusted CTR comparing `currentBuckets` against
+ * `referenceBuckets`: holds the reference snapshot's impression distribution
+ * across position buckets fixed to separate true within-bucket CTR movement
+ * from impression-mix shifts (e.g., new Page-1 bottom impressions diluting CTR).
+ */
+export function computeMixAdjustedCtr(
+  currentBuckets,
+  referenceBuckets,
+  { excludeLikelyAutomated = true } = {},
+) {
+  if (!Array.isArray(currentBuckets) || !Array.isArray(referenceBuckets)) return null;
+  const impKey = excludeLikelyAutomated ? 'humanImpressions' : 'impressions';
+  const clkKey = excludeLikelyAutomated ? 'humanClicks' : 'clicks';
+  const refById = new Map(referenceBuckets.map((bucket) => [bucket.id, bucket]));
+  const matched = [];
+  let allCurrImp = 0;
+  let allCurrClk = 0;
+  for (const curr of currentBuckets) {
+    const currImp = curr[impKey] ?? 0;
+    const currClk = curr[clkKey] ?? 0;
+    if (currImp > 0) {
+      allCurrImp += currImp;
+      allCurrClk += currClk;
+    }
+    const ref = refById.get(curr.id);
+    if (!ref) continue;
+    const refImp = ref[impKey] ?? 0;
+    if (currImp > 0 && refImp > 0) {
+      matched.push({
+        id: curr.id,
+        currImp,
+        currClk,
+        refImp,
+        refClk: ref[clkKey] ?? 0,
+      });
+    }
+  }
+  let allRefImp = 0;
+  let allRefClk = 0;
+  for (const ref of referenceBuckets) {
+    const refImp = ref[impKey] ?? 0;
+    if (refImp > 0) {
+      allRefImp += refImp;
+      allRefClk += ref[clkKey] ?? 0;
+    }
+  }
+  if (matched.length === 0) return null;
+  const totalRefImp = matched.reduce((sum, entry) => sum + entry.refImp, 0);
+  const totalRefClk = matched.reduce((sum, entry) => sum + entry.refClk, 0);
+  const totalCurrImp = matched.reduce((sum, entry) => sum + entry.currImp, 0);
+  const totalCurrClk = matched.reduce((sum, entry) => sum + entry.currClk, 0);
+  if (totalRefImp <= 0 || totalCurrImp <= 0 || allRefImp <= 0 || allCurrImp <= 0) return null;
+
+  const referenceCtr = totalRefClk / totalRefImp;
+  const currentUnadjustedCtr = totalCurrClk / totalCurrImp;
+  const overallReferenceCtr = allRefClk / allRefImp;
+  const overallCurrentCtr = allCurrClk / allCurrImp;
+  const mixAdjustedCtr = matched.reduce(
+    (sum, entry) => sum + (entry.refImp / totalRefImp) * (entry.currClk / entry.currImp),
+    0,
+  );
+  return {
+    referenceBasis: excludeLikelyAutomated ? 'excludingLikelyAutomated' : 'all',
+    matchedBuckets: matched.length,
+    matchedCurrentImpressions: totalCurrImp,
+    totalCurrentImpressions: allCurrImp,
+    matchedCurrentImpressionShare: roundTo(totalCurrImp / allCurrImp, 4) || 0,
+    matchedReferenceImpressions: totalRefImp,
+    totalReferenceImpressions: allRefImp,
+    matchedReferenceImpressionShare: roundTo(totalRefImp / allRefImp, 4) || 0,
+    referenceCtr: roundTo(referenceCtr, 4) || 0,
+    currentUnadjustedCtr: roundTo(currentUnadjustedCtr, 4) || 0,
+    overallReferenceCtr: roundTo(overallReferenceCtr, 4) || 0,
+    overallCurrentCtr: roundTo(overallCurrentCtr, 4) || 0,
+    mixAdjustedCtr: roundTo(mixAdjustedCtr, 4) || 0,
+    withinBucketDelta: roundTo(mixAdjustedCtr - referenceCtr, 4) || 0,
+    mixShiftDelta: roundTo(currentUnadjustedCtr - mixAdjustedCtr, 4) || 0,
+  };
+}
+
 export function buildNonBrandQueries(raw) {
   const unavailable = (reason, window = null) => ({
     status: 'unavailable',
@@ -1190,6 +1378,7 @@ export function buildNonBrandQueries(raw) {
     window,
     method: null,
     summary: null,
+    positionBuckets: null,
     rows: [],
   });
   if (!raw) return unavailable('no window was requested');
@@ -1220,13 +1409,15 @@ export function buildNonBrandQueries(raw) {
     : `the ${QUERY_PAGE_VIEW} view was not collected`;
   const queries = [...byQuery].map(([query, entry]) => {
     const desktopShare = entry.impressions > 0 ? entry.desktop / entry.impressions : null;
+    const rawPosition = entry.positioned > 0 ? entry.weighted / entry.positioned : null;
     return {
       query,
       // The true top page may be in rows the cut-short view never returned.
       page: pageGap ? null : (topPage.get(query)?.secondKey ?? null),
       clicks: entry.clicks,
       impressions: entry.impressions,
-      position: entry.positioned > 0 ? roundTo(entry.weighted / entry.positioned, 2) : null,
+      rawPosition,
+      position: rawPosition === null ? null : roundTo(rawPosition, 2),
       desktopShare: desktopShare === null ? null : roundTo(desktopShare, 3),
       likelyAutomated: entry.clicks === LIKELY_AUTOMATED.clicks
         && entry.impressions >= LIKELY_AUTOMATED.minImpressions
@@ -1257,9 +1448,11 @@ export function buildNonBrandQueries(raw) {
       likelyAutomatedImpressions,
       nonBrandImpressionsExcludingLikelyAutomated: nonBrandImpressions - likelyAutomatedImpressions,
     },
+    positionBuckets: buildPositionBuckets(queries),
     rows: queries
       .filter((row) => row.impressions >= MIN_LISTED_QUERY_IMPRESSIONS)
-      .slice(0, MAX_NON_BRAND_QUERIES),
+      .slice(0, MAX_NON_BRAND_QUERIES)
+      .map(({ rawPosition: _rawPosition, ...row }) => row),
   };
 }
 
@@ -1861,7 +2054,49 @@ export function weeklyTotals(rows) {
     });
 }
 
-function renderSearchTotals(performance) {
+function formatSignedPp(delta) {
+  if (delta === null || delta === undefined) return 'n/a';
+  const pp = delta * 100;
+  return `${pp >= 0 ? '+' : ''}${pp.toFixed(2)} pp`;
+}
+
+function renderPositionBuckets(list, previousSnapshot) {
+  const pb = list?.positionBuckets;
+  if (!pb || !Array.isArray(pb.buckets)) return [];
+  const lines = [`### Non-brand position buckets (${list.window})`, ''];
+  lines.push(`All ${pb.totalQueries} non-brand queries grouped by 28d average position. Blended CTR: ${percent(pb.blendedCtr)} all / ${percent(pb.humanBlendedCtr)} excluding likely automated; equal-weighted Pos 1-10 CTR: ${percent(pb.top10EqualBucketCtr)} all / ${percent(pb.humanTop10EqualBucketCtr)} human.`);
+  const prevPb = previousSnapshot?.performance?.nonBrandQueries?.positionBuckets;
+  const mix = prevPb?.buckets ? computeMixAdjustedCtr(pb.buckets, prevPb.buckets, { excludeLikelyAutomated: true }) : null;
+  if (mix) {
+    const prevDate = previousSnapshot.observedAt?.slice(0, 10) ?? 'previous';
+    const fullCoverage = mix.matchedCurrentImpressionShare === 1 && mix.matchedReferenceImpressionShare === 1;
+    if (fullCoverage) {
+      lines.push(`Mix-adjusted human CTR vs \`${prevDate}\` (${mix.matchedBuckets} matched buckets): ${percent(mix.referenceCtr)} -> ${percent(mix.currentUnadjustedCtr)} unadjusted; **${percent(mix.mixAdjustedCtr)}** at \`${prevDate}\` position weights (within-bucket change ${formatSignedPp(mix.withinBucketDelta)}, position-mix shift ${formatSignedPp(mix.mixShiftDelta)}).`);
+    } else {
+      lines.push(`Mix-adjusted human CTR vs \`${prevDate}\` (${mix.matchedBuckets} matched buckets covering ${percent(mix.matchedCurrentImpressionShare)} of current / ${percent(mix.matchedReferenceImpressionShare)} of prior impressions): matched-only ${percent(mix.referenceCtr)} -> ${percent(mix.currentUnadjustedCtr)} unadjusted (overall ${percent(mix.overallReferenceCtr)} -> ${percent(mix.overallCurrentCtr)}); **${percent(mix.mixAdjustedCtr)}** matched-only at \`${prevDate}\` position weights (matched within-bucket ${formatSignedPp(mix.withinBucketDelta)}, matched mix shift ${formatSignedPp(mix.mixShiftDelta)}).`);
+    }
+  }
+  lines.push('');
+  lines.push('| Position bucket | Queries | Impressions | Clicks | CTR | Human imp (excl. auto) | Human clicks | Human CTR | Avg pos |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+  for (const bucket of pb.buckets) {
+    lines.push([
+      `| ${bucket.label}`,
+      bucket.queries,
+      bucket.impressions,
+      bucket.clicks,
+      percent(bucket.ctr),
+      bucket.humanImpressions,
+      bucket.humanClicks,
+      percent(bucket.humanCtr),
+      `${bucket.averagePosition === null ? 'n/a' : bucket.averagePosition.toFixed(2)} |`,
+    ].join(' | '));
+  }
+  lines.push('');
+  return lines;
+}
+
+function renderSearchTotals(performance, { previousSnapshot = null } = {}) {
   const lines = ['## Search totals', ''];
   lines.push('Counted by property: one search is one impression however many of our');
   lines.push('URLs it shows, as in the Search Console performance chart. The page-row');
@@ -1946,6 +2181,7 @@ function renderSearchTotals(performance) {
     lines.push(`| ${queryCell(row.query)} | ${page} | ${row.impressions} | ${row.clicks} | ${percent(row.clicks / row.impressions)} | ${row.position === null ? 'n/a' : row.position.toFixed(1)} | ${desktop} | ${row.likelyAutomated ? 'yes' : 'no'} |`);
   }
   lines.push('');
+  lines.push(...renderPositionBuckets(list, previousSnapshot));
   return lines;
 }
 
@@ -2001,7 +2237,7 @@ const urlList = (entries) => (
     : entries.map((entry) => `${entry.url} (${entry.impressions})`).join('<br>')
 );
 
-export function renderGscMarkdown(snapshot) {
+export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
   const primary = snapshot.performance.windows[0] ?? null;
   const lines = [];
   lines.push(`# Search Console snapshot ${snapshot.observedAt.slice(0, 10)}`);
@@ -2032,7 +2268,7 @@ export function renderGscMarkdown(snapshot) {
   lines.push('docs build renames a chunk rather than when a page changes.');
   lines.push('');
 
-  lines.push(...renderSearchTotals(snapshot.performance));
+  lines.push(...renderSearchTotals(snapshot.performance, { previousSnapshot }));
   lines.push(...renderReviewedQueries(snapshot.reviewedQueries));
 
   lines.push('## By page family');
@@ -2314,6 +2550,7 @@ export function parseArgs(argv) {
     live: false,
     outDir: 'docs/research/seo-ai-visibility/gsc',
     date: null,
+    previous: null,
     searchExport: null,
     querySet: DEFAULT_QUERY_SET,
     sampleCap: DEFAULT_SAMPLE_CAP,
@@ -2333,6 +2570,7 @@ export function parseArgs(argv) {
       case '--live': options.live = true; break;
       case '--out-dir': options.outDir = next(); break;
       case '--date': options.date = next(); break;
+      case '--previous': options.previous = next(); break;
       case '--search-export': options.searchExport = next(); break;
       case '--query-set': options.querySet = next(); break;
       case '--sample-cap': options.sampleCap = Number.parseInt(next(), 10); break;
@@ -2368,6 +2606,23 @@ const LIVE_SITEMAPS = Object.freeze([
   'https://www.worldmonitor.app/blog/sitemap-index.xml',
   'https://www.worldmonitor.app/docs/sitemap.xml',
 ]);
+
+function findPreviousGscSnapshot(outDir, date) {
+  if (!existsSync(outDir)) return null;
+  const candidates = readdirSync(outDir)
+    .filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name) && name.slice(0, 10) < date)
+    .sort()
+    .reverse();
+  for (const name of candidates) {
+    try {
+      const parsed = readJson(join(outDir, name));
+      if (parsed?.performance?.nonBrandQueries?.positionBuckets?.buckets) return parsed;
+    } catch {
+      // Ignore unreadable historical files and keep looking.
+    }
+  }
+  return null;
+}
 
 export async function runCli(argv, { env = process.env, log = console.log, now = Date.now } = {}) {
   const options = parseArgs(argv);
@@ -2428,15 +2683,18 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
   });
 
   const date = options.date ?? observedAt.slice(0, 10);
+  const outDir = resolve(REPO_ROOT, options.outDir);
+  const previousSnapshot = options.previous
+    ? readJson(resolve(REPO_ROOT, options.previous))
+    : (options.live ? findPreviousGscSnapshot(outDir, date) : null);
   const json = assertNoSecrets(`${JSON.stringify(snapshot, null, 2)}\n`, { property });
-  const markdown = assertNoSecrets(renderGscMarkdown(snapshot), { property });
+  const markdown = assertNoSecrets(renderGscMarkdown(snapshot, { previousSnapshot }), { property });
 
   if (options.stdout) {
     log(json);
     return { snapshot, markdown, written: [] };
   }
 
-  const outDir = resolve(REPO_ROOT, options.outDir);
   mkdirSync(outDir, { recursive: true });
   const jsonPath = join(outDir, `${date}.json`);
   const markdownPath = join(outDir, `${date}.md`);
