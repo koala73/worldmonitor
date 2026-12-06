@@ -69,6 +69,7 @@ import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVessel
 import type { Earthquake } from '@/services/earthquakes';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { MapPopup } from './MapPopup';
+import { formatSceneTime } from './map-popup-imagery';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
 import type { MapContainerState, MapView, TimeRange } from './MapContainer';
@@ -1137,7 +1138,7 @@ export class GlobeMap {
         }
         if (d._kind === 'imageryFootprint') {
           let label = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${escapeHtml(d.satellite ?? '')}</span>`;
-          if (d.datetime) label += `<br><span style="opacity:.7;">${escapeHtml(d.datetime)}</span>`;
+          if (d.datetime) label += `<br><span style="opacity:.7;">${escapeHtml(formatSceneTime(d.datetime))}</span>`;
           if (d.resolutionM != null || d.mode) {
             const parts: string[] = [];
             if (d.resolutionM != null) parts.push(`${Number.isFinite(Number(d.resolutionM)) ? Number(d.resolutionM) : '—'}m`);
@@ -1502,7 +1503,7 @@ export class GlobeMap {
       el.style.pointerEvents = 'none';
     } else if (d._kind === 'imageryScene') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#00b4ff;text-shadow:0 0 4px #00b4ff88;">&#128752;</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.satellite} ${d.datetime}`;
+      el.title = `${d.satellite} ${formatSceneTime(d.datetime)}`;
     } else if (d._kind === 'webcam') {
       const style = getCategoryStyle(d.category);
       const emoji = this.webcamMarkerMode === 'emoji' ? style.emoji : '\u{1F4F7}';
@@ -1987,7 +1988,7 @@ export class GlobeMap {
         `</div></div>`;
     } else if (d._kind === 'imageryScene') {
       html = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${esc(d.satellite)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.datetime)}</span>`;
+             `<br><span style="opacity:.7;">${esc(formatSceneTime(d.datetime))}</span>`;
       if (d.resolutionM != null || d.mode) {
         const rp: string[] = [];
         if (d.resolutionM != null) rp.push(`${d.resolutionM}m`);

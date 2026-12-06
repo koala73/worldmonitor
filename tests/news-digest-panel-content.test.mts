@@ -5,6 +5,8 @@ import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
 import { classifyByKeyword as classifyInBrowser } from '../shared/threat-keyword-classifier';
+import { countryMentionTerms } from '../shared/country-mention.js';
+import { getRegionCountries } from '../shared/geography.js';
 
 const { parseRssXml, isCategoryEligible } = __testing__;
 
@@ -196,6 +198,123 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
         'Platinum Price Forecast: XPT/USD Holds Above $1,500 - FXEmpire',
       ],
     },
+    {
+      category: 'latam', feed: 'Reuters LatAm', source: 'Reuters',
+      offTopic: [
+        'Hezbollah chief vows more protests against Lebanese government - Reuters',
+        "Tanker struck by unidentified projectile off UAE's Fujairah, UKMTO says - Reuters",
+        "South Korea court reduces Yoon's jail sentence in North Korea drone case to 23 years - Reuters",
+        'New Mexico wildfire forces evacuations near Santa Fe - Reuters',
+        'PetroChina signs gas supply deal with Turkmenistan - Reuters',
+        'UK petrol prices hit two-year high - Reuters',
+      ],
+      onTopic: [
+        'Mexico arrests four mayors as cartel probe extends to wealthy resort town - Reuters',
+        "Lula warns South America's Mercosur at 'red line' as trade rift deepens - Reuters",
+        'Shipwreck off Cuban coast kicks off treasure hunt - Reuters',
+        'Former opposition presidential candidate Gonzalez returns to Venezuela - Reuters',
+        'Gangs attack police station in Port-au-Prince - Reuters',
+      ],
+    },
+    {
+      category: 'latam', feed: 'AP Mexico', source: 'AP News',
+      offTopic: [
+        'Hail and tornadoes could hit Texas, and heavy snow is expected in Colorado as storms march east - AP News',
+        'The top photos of the day by AP’s photojournalists - AP News',
+      ],
+      onTopic: [
+        'Mexico in talks with Russia over citizens recruited for Ukraine war, president says - AP News',
+        'Sheinbaum says tariff talks with Washington are advancing - AP News',
+        'Mass trial for 564 alleged Barrio 18 gang members begins - AP News',
+        'Dominican president announces cabinet reshuffle - AP News',
+        'Dominicans vote in municipal elections - AP News',
+      ],
+    },
+    {
+      category: 'latam', feed: 'Latin America', source: 'Example News',
+      offTopic: [
+        'EU Releases $1.9 Billion for Ukraine Drones, SAMP/T Air Defense - Example News',
+        "Amazon's UK boss John Boumphrey to step down in January - Example News",
+      ],
+      onTopic: [
+        'Floods in Latin America - Example News',
+        'South America eyes $18 billion gas, power integration plan - Example News',
+        'El Niño fuels Amazon wildfires as offenders replace chainsaws with flames - Example News',
+        'Pope Leo helps Argentines embrace Francis - Example News',
+        'Mercury contamination found at more ancient Maya sites - Example News',
+      ],
+    },
+    {
+      category: 'middleeast', feed: 'Reuters — Jordan', source: 'Reuters',
+      offTopic: [
+        "Malaysia's king orders ex-transport minister's return to cabinet, PM says - Reuters",
+        'Fort Hood shooter asks US Supreme Court to halt execution - Reuters',
+        "Spain's Sanchez quits as Socialist Party leader after election loss - Reuters",
+      ],
+      onTopic: [
+        'Most Gulf bourses end higher, buoyed by diplomatic momentum - Reuters',
+        "Houthi strike damages Riyadh's tallest skyscraper - Reuters",
+        "Jordan's King Abdullah meets Egyptian president in Amman - Reuters",
+        'Gazans camp by rubble of their homes - Reuters',
+        '40 years of Gaddafi - Reuters',
+      ],
+    },
+    {
+      category: 'africa', feed: 'Sahel Crisis', source: 'Example News',
+      offTopic: [
+        'Bobby Wagner gives credit to a surprising source for selling him on Lions - Example News',
+        'Al-Sahel Standings 2026/27: Kuwaiti Premier League Position, Points & Next Match - Example News',
+        'Spain election winner Feijoo pledges support to Ukraine in call with Zelenskiy - Example News',
+      ],
+      onTopic: [
+        "Congo's Ebola cases exceed 12,000 as responders struggle to contain outbreak - Example News",
+        'Rebels take key town in eastern Congo in renewed push against army - Example News',
+        'Malian junta extends transition by five years - Example News',
+        'Wagner Group fighters pull out of central Sahel base - Example News',
+        'Springboks make seven changes for Nations Championship final - Example News',
+      ],
+    },
+    {
+      category: 'asia', feed: 'Reuters Asia', source: 'Reuters',
+      offTopic: [
+        'Kenyan starvation cult leader guilty of manslaughter for 123 deaths in latest conviction - Reuters',
+        "Erdogan completes Turkey's ratification of Mecca defence pact - Reuters",
+      ],
+      onTopic: [
+        'TSMC to invest additional $100 billion in US - Reuters',
+        'BOJ sees rising inflation risks, but no wage-price spiral, sources say - Reuters',
+        'Rupee ends choppy day flat, all eyes turn to RBI policy outcome - Reuters',
+        'Fire in Phuket shophouse kills 11 injures 16, police say - Reuters',
+        'Taiwan\'s ruling party makes nationwide gains while opposition holds Taipei - Reuters',
+      ],
+    },
+    {
+      category: 'europe', feed: 'AP — Montenegro', source: 'AP News',
+      offTopic: [
+        'Fort Hood families and survivors meet Nidal Hasan’s execution with anguish and relief - AP News',
+        'Cuba condemns airspace violation after plane drops leaflets over Havana - AP News',
+        'Wedding party bus falls into India river, killing at least 24 - AP News',
+      ],
+      onTopic: [
+        'Hundreds of roaming cows wreak havoc in North Macedonian town, frustrating farmers - AP News',
+        'Scottish Gossip: Balogun, Coulibaly, Forrest, Ralston, Sterling, Wilson - AP News',
+        'St. Peter’s Basilica marks 400 years at the heart of Roman Catholicism - AP News',
+        "Montenegro's parliament elects new speaker - AP News",
+        'Kremlin says Europe hindering Ukraine peace prospects - AP News',
+      ],
+    },
+    {
+      category: 'europe', feed: 'AP — Vatican City', source: 'AP News',
+      offTopic: [
+        'No. 1 Georgia beats No. 5 Texas 34-17 to close out SEC title game era with 3rd straight championship - AP News',
+        'Georgia joins Wake Forest and Utah as CFP auto qualifiers; Texas awaits word on bye or home game - AP News',
+        'Arch Manning hit hard by Georgia in SEC title game loss. ‘He battled,’ Sarkisian says - AP News',
+      ],
+      onTopic: [
+        'Georgia opposition rallies after Georgian Dream wins disputed vote - AP News',
+        'Jennifer Hudson wows Vatican at Christmas concert with songs popularized by Aretha Franklin - AP News',
+      ],
+    },
   ];
 
   for (const { category, feed, source, offTopic, onTopic } of cases) {
@@ -215,6 +334,75 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       feedNamed('crypto', 'Coinbase Blog'),
     ]) {
       const parsed = parseRssXml(googleNewsXml([{ title, source: 'CoinDesk' }]), feed, 'finance');
+      assert.deepEqual(parsed?.items.map(item => item.title), [title], feed.name);
+    }
+  });
+
+  it('keeps a headline naming any country or territory of the panel\'s region by name or demonym', () => {
+    const panels: Array<[category: string, codes: string[]]> = [
+      ['latam', [...getRegionCountries('latam'), 'MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK']],
+      ['africa', [...getRegionCountries('sub-saharan-africa'), 'DZ', 'EG', 'LY', 'MA', 'TN', 'EH', 'RE', 'YT', 'SH']],
+      ['middleeast', getRegionCountries('mena')],
+      ['asia', [...getRegionCountries('east-asia'), ...getRegionCountries('south-asia'), 'KZ', 'KG', 'TJ', 'TM', 'UZ']],
+      ['europe', [...getRegionCountries('europe'), 'TR']],
+    ];
+    for (const [category, codes] of panels) {
+      for (const code of codes) {
+        const { names, demonyms } = countryMentionTerms(code);
+        for (const term of [...names, ...demonyms]) {
+          const headline = `${term[0]!.toUpperCase()}${term.slice(1)} holds talks on trade${code === 'GE' ? ' in Batumi' : ''}`;
+          assert.equal(isCategoryEligible(category, headline), true, `${category} ${code} (${term})`);
+        }
+      }
+    }
+  });
+
+  it('does not take a common word for a region term', () => {
+    const cases: Array<[category: string, headline: string, kept: boolean]> = [
+      ['africa', 'El Chapo son sentenced in Chicago', false],
+      ['africa', 'AES shares jump on data center deal', false],
+      ['africa', 'RSF says journalist killings hit record in Mexico', false],
+      ['europe', 'Costa Rica election goes to runoff', false],
+      ['europe', 'Sanchez leads Ohio State to win', false],
+      ['europe', 'Cardinals beat Rams 24-17', false],
+      ['europe', 'New South Wales floods force evacuations', false],
+      ['europe', 'Wales name squad for autumn tests', true],
+      ['middleeast', 'Gulf of Mexico storm threatens Texas', false],
+      ['middleeast', 'Most Gulf bourses end higher', true],
+      ['asia', 'Oli Sykes announces tour', false],
+      ['asia', 'Marcos Rojo joins Boca', false],
+      ['asia', 'Lee Jae Myung meets Trump', true],
+      ['latam', 'Diaz Canel blames US for blackout', true],
+      ['europe', 'Von der Leyen announces new sanctions package', true],
+      ['middleeast', 'Bin Zayed meets Trump in Washington', true],
+      ['middleeast', 'King Abdullah holds talks in Washington', true],
+      ['middleeast', 'Abdullah scores twice in derby', false],
+      ['asia', 'Korean voters head to polls', true],
+      ['asia', 'Koreans rally against tariffs', true],
+      ['africa', 'Guinean election results delayed amid protests', true],
+      ['africa', 'Papua New Guinean miners strike', false],
+      ['middleeast', 'Russian tanker detained in Gulf of Finland after cable damage', false],
+      ['middleeast', 'Gulf Coast refinery fire halts output', false],
+      ['middleeast', 'Gulf of Aden shipping attacked', true],
+      ['middleeast', 'Tanker seized in the Persian Gulf', true],
+      ['middleeast', 'Oil spill threatens Persian Gulf coast', true],
+      ['middleeast', 'Storm batters Arabian Gulf coast', true],
+    ];
+    for (const [category, headline, kept] of cases) {
+      assert.equal(isCategoryEligible(category, headline), kept, `${category}: ${headline}`);
+    }
+  });
+
+  it('leaves a keyword search for a regional publisher\'s own name alone', () => {
+    const title = 'Cabinet to consider revised solar rooftop scheme criteria on Tuesday - Thai PBS World';
+    const parsed = parseRssXml(googleNewsXml([{ title, source: 'Thai PBS World' }]), feedNamed('asia', 'Thai PBS'), 'full');
+    assert.deepEqual(parsed?.items.map(item => item.title), [title]);
+  });
+
+  it('leaves site: searches of regional publishers alone', () => {
+    const title = 'Krisla administre des « prisons » à Carrefour et à Fontamara - AyiboPost';
+    for (const feed of [feedNamed('latam', 'AyiboPost'), feedNamed('latam', 'La Hora'), feedNamed('latam', 'The Gleaner')]) {
+      const parsed = parseRssXml(googleNewsXml([{ title, source: 'AyiboPost' }]), feed, 'full');
       assert.deepEqual(parsed?.items.map(item => item.title), [title], feed.name);
     }
   });
