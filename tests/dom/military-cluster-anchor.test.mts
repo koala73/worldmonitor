@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MilitaryFlight, MilitaryVessel } from '@/types';
+import type { MilitaryFlight, MilitaryVessel, USNIFleetReport } from '@/types';
 import { clusterFlights } from '@/services/military-flights';
-import { clusterVessels } from '@/services/military-vessels';
+import { clusterVessels, limitVesselSnapshot } from '@/services/military-vessels';
+import { mergeUSNIWithAIS } from '@/services/usni-fleet';
 
 function makeFlight(id: string, lat: number, lon: number): MilitaryFlight {
   return {
@@ -25,7 +26,7 @@ function makeFlight(id: string, lat: number, lon: number): MilitaryFlight {
   };
 }
 
-function makeVessel(id: string, lat: number, lon: number): MilitaryVessel {
+function makeVessel(id: string, lat: number, lon: number, overrides: Partial<MilitaryVessel> = {}): MilitaryVessel {
   return {
     id,
     mmsi: `33800000${id}`,
@@ -43,6 +44,7 @@ function makeVessel(id: string, lat: number, lon: number): MilitaryVessel {
     usniSource: false,
     confidence: 'high',
     isInteresting: false,
+    ...overrides,
   };
 }
 
@@ -77,5 +79,63 @@ describe('military cluster anchoring', () => {
     const c = clusters[0]!;
     expect([north, south].some((v) => v.lat === c.lat && v.lon === c.lon)).toBe(true);
     expect(c.lat).not.toBe(26.5);
+  });
+
+  it('keeps member-anchored cluster positions after limitVesselSnapshot prunes a >500 vessel snapshot', () => {
+    const north = makeVessel('keep-1', 27.5, 56.0, { hullNumber: 'DDG-51' });
+    const south = makeVessel('keep-2', 25.5, 56.0, { hullNumber: 'DDG-52' });
+    const fillers = Array.from({ length: 505 }, (_, i) => makeVessel(`filler-${i}`, 0, i * 0.01));
+    const snapshot = limitVesselSnapshot({
+      vessels: [north, south, ...fillers],
+      clusters: clusterVessels([north, south]),
+    });
+    expect(snapshot.vessels).toHaveLength(500);
+    expect(snapshot.clusters).toHaveLength(1);
+    const c = snapshot.clusters[0]!;
+    expect([north, south].some((v) => v.lat === c.lat && v.lon === c.lon)).toBe(true);
+    expect(c.lat).not.toBe(26.5);
+  });
+
+  it('anchors USNI fleet-report clusters on a member vessel instead of the midpoint', () => {
+    const report: USNIFleetReport = {
+      articleUrl: 'https://news.usni.org/test',
+      articleDate: '2026-12-05',
+      articleTitle: 'Test Fleet',
+      battleForceSummary: { totalShips: 2, deployed: 2, underway: 2 },
+      vessels: [
+        {
+          name: 'USS Alpha',
+          hullNumber: 'CVN-78',
+          vesselType: 'carrier',
+          region: 'Mediterranean Sea',
+          regionLat: 35.0,
+          regionLon: 14.0,
+          deploymentStatus: 'deployed',
+          strikeGroup: 'CSG-12',
+          activityDescription: 'Operating',
+          usniArticleUrl: 'https://news.usni.org/test',
+          usniArticleDate: '2026-12-05',
+        },
+        {
+          name: 'USS Beta',
+          hullNumber: 'DDG-79',
+          vesselType: 'destroyer',
+          region: 'Mediterranean Sea',
+          regionLat: 35.0,
+          regionLon: 26.0,
+          deploymentStatus: 'deployed',
+          strikeGroup: 'CSG-12',
+          activityDescription: 'Operating',
+          usniArticleUrl: 'https://news.usni.org/test',
+          usniArticleDate: '2026-12-05',
+        },
+      ],
+      parsingWarnings: [],
+      timestamp: new Date().toISOString(),
+    };
+    const merged = mergeUSNIWithAIS([], report, []);
+    expect(merged.clusters).toHaveLength(1);
+    const c = merged.clusters[0]!;
+    expect(c.vessels.some((v) => v.lat === c.lat && v.lon === c.lon)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import type { MilitaryVessel, MilitaryVesselCluster, MilitaryVesselType } from '@/types';
 import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { createCircuitBreaker } from '@/utils';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import {
   KNOWN_NAVAL_VESSELS,
   MILITARY_VESSEL_PATTERNS,
@@ -40,7 +41,7 @@ function compareVesselPriority(a: MilitaryVessel, b: MilitaryVessel): number {
     || a.id.localeCompare(b.id);
 }
 
-function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
+export function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
   if (data.vessels.length <= MAX_MILITARY_VESSELS) return data;
 
   const vessels = [...data.vessels].sort(compareVesselPriority).slice(0, MAX_MILITARY_VESSELS);
@@ -48,12 +49,13 @@ function limitVesselSnapshot(data: VesselSnapshot): VesselSnapshot {
   const clusters = data.clusters.flatMap(cluster => {
     const members = cluster.vessels.flatMap(v => retained.get(v.id) ?? []);
     if (members.length < 2) return [];
+    const anchor = pickClusterAnchor(members);
     return [{
       ...cluster,
       vessels: members,
       vesselCount: members.length,
-      lat: members.reduce((sum, v) => sum + v.lat, 0) / members.length,
-      lon: members.reduce((sum, v) => sum + v.lon, 0) / members.length,
+      lat: anchor.lat,
+      lon: anchor.lon,
     }];
   });
   return { vessels, clusters };
@@ -515,20 +517,7 @@ export function clusterVessels(vessels: MilitaryVessel[]): MilitaryVesselCluster
     if (nearbyVessels.length >= 2) {
       nearbyVessels.forEach((v) => processed.add(v.id));
 
-      const avgLat = nearbyVessels.reduce((sum, v) => sum + v.lat, 0) / nearbyVessels.length;
-      const avgLon = nearbyVessels.reduce((sum, v) => sum + v.lon, 0) / nearbyVessels.length;
-      const cosLat = Math.cos((avgLat * Math.PI) / 180);
-      let anchor = nearbyVessels[0]!;
-      let minDistSq = Infinity;
-      for (const v of nearbyVessels) {
-        const dLat = v.lat - avgLat;
-        const dLon = (v.lon - avgLon) * cosLat;
-        const distSq = dLat * dLat + dLon * dLon;
-        if (distSq < minDistSq) {
-          minDistSq = distSq;
-          anchor = v;
-        }
-      }
+      const anchor = pickClusterAnchor(nearbyVessels);
 
       // Determine activity type
       const hasCarrier = nearbyVessels.some((v) => v.vesselType === 'carrier');

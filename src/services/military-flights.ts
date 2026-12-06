@@ -1,6 +1,7 @@
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import type { MilitaryFlight, MilitaryFlightCluster, MilitaryAircraftType, MilitaryOperator } from '@/types';
 import { createCircuitBreaker, toUniqueSortedLowercase } from '@/utils';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import {
   identifyByCallsign,
   identifyByAircraftType,
@@ -486,20 +487,7 @@ export function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster
       // Mark as processed
       nearbyFlights.forEach((f) => processed.add(f.id));
 
-      const avgLat = nearbyFlights.reduce((sum, f) => sum + f.lat, 0) / nearbyFlights.length;
-      const avgLon = nearbyFlights.reduce((sum, f) => sum + f.lon, 0) / nearbyFlights.length;
-      const cosLat = Math.cos((avgLat * Math.PI) / 180);
-      let anchor = nearbyFlights[0]!;
-      let minDistSq = Infinity;
-      for (const f of nearbyFlights) {
-        const dLat = f.lat - avgLat;
-        const dLon = (f.lon - avgLon) * cosLat;
-        const distSq = dLat * dLat + dLon * dLon;
-        if (distSq < minDistSq) {
-          minDistSq = distSq;
-          anchor = f;
-        }
-      }
+      const anchor = pickClusterAnchor(nearbyFlights);
 
       // Determine dominant operator
       const operatorCounts = new Map<MilitaryOperator, number>();
