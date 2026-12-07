@@ -2,6 +2,7 @@ import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
 import { isAcceptedInsightsSnapshot } from '../../shared/insights-snapshot.js';
 import { reportFirstData } from './first-data-mark';
+import { shellHeadlinesExpected } from './shell-headlines';
 
 /**
  * Paints the server World Brief into the static boot skeleton as soon as the
@@ -70,7 +71,13 @@ function insightsPanelDisabled(): boolean {
 }
 
 export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolean {
-  const panel = root.querySelector<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel');
+  // World News is the first dashboard panel and AI Insights the second. The
+  // brief takes the first skeleton panel only when no headlines are coming for
+  // it (shell-headlines.ts), so a failed headline request still leaves real
+  // content at the top.
+  const panels = root.querySelectorAll<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel');
+  const first = panels[0];
+  const panel = first && (shellHeadlinesExpected() || first.dataset.shellHeadlines !== undefined) ? panels[1] : first;
   if (!panel || panel.dataset.shellBrief !== undefined) return false;
   const text = shellBriefText(rawBrief);
   if (!text) return false;

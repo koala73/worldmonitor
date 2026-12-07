@@ -3422,6 +3422,11 @@ body.panel-resize-active iframe {
   overflow: hidden;
 }
 
+/* Headlines carried over from the boot skeleton (shell-headlines.ts). */
+.panel-deferred-content[data-shell-headlines] {
+  display: block;
+}
+
 .panel-deferred-skeleton {
   display: block;
   height: 8px;
