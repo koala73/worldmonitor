@@ -217,11 +217,14 @@ function baseHeaders(apiKey) {
 // collected --key value params, with bare boolean flags kept as true.
 function collectArgs(parsed) {
   if (parsed.options.args !== undefined) {
+    let args;
     try {
-      return JSON.parse(parsed.options.args);
+      args = JSON.parse(parsed.options.args);
     } catch (err) {
       throw new UsageError(`--args must be valid JSON: ${err.message}`);
     }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new UsageError('--args must be a JSON object');
+    return args;
   }
   const args = {};
   for (const [k, v] of Object.entries(parsed.params)) args[k] = v === true ? true : String(v);

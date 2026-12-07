@@ -103,6 +103,10 @@ describe('planRequest — MCP curated commands', () => {
     assert.deepEqual(rpcOf(plan).params.arguments, { symbols: ['AAPL', 'MSFT'] });
   });
 
+  it('throws UsageError when --args is not a JSON object', () => {
+    assert.throws(() => planRequest(parseArgs(['risk', 'IR', '--args', 'null'])), UsageError);
+  });
+
   it('sets the User-Agent and (when present) the API key header', () => {
     const plan = planRequest(parseArgs(['world', '--api-key', 'wm_key']));
     assert.equal(plan.headers['user-agent'], USER_AGENT);
