@@ -239,17 +239,21 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     return lines.join('\n');
   }
   const newest = Math.max(0, ...satellite.map((d) => num(d.detectedAt) ?? 0));
-  lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. By region (detections, strongest fire radiative power):`);
-  const byRegion = new Map<string, { count: number; maxFrp: number }>();
-  for (const d of satellite) {
-    const region = clean(d.region, 40) || 'Unnamed region';
-    const entry = byRegion.get(region) ?? { count: 0, maxFrp: 0 };
-    entry.count += 1;
-    entry.maxFrp = Math.max(entry.maxFrp, num(d.frp) ?? 0);
-    byRegion.set(region, entry);
-  }
-  for (const [region, { count, maxFrp }] of [...byRegion.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8)) {
-    lines.push(`- ${region}: ${int(count)}, max ${maxFrp.toFixed(0)} MW`);
+  if (satellite.length > 0) {
+    lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. By region (detections, strongest fire radiative power):`);
+    const byRegion = new Map<string, { count: number; maxFrp: number }>();
+    for (const d of satellite) {
+      const region = clean(d.region, 40) || 'Unnamed region';
+      const entry = byRegion.get(region) ?? { count: 0, maxFrp: 0 };
+      entry.count += 1;
+      entry.maxFrp = Math.max(entry.maxFrp, num(d.frp) ?? 0);
+      byRegion.set(region, entry);
+    }
+    for (const [region, { count, maxFrp }] of [...byRegion.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8)) {
+      lines.push(`- ${region}: ${int(count)}, max ${maxFrp.toFixed(0)} MW`);
+    }
+  } else {
+    lines.push(`0 satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}.`);
   }
   if (agency.length) {
     lines.push('Canada, agency-reported active wildfires, largest by area:');
@@ -308,23 +312,32 @@ const AIRCRAFT_TYPES: ReadonlyArray<[string, string]> = [
   ['reconnaissance', 'reconnaissance'], ['transport', 'transport'], ['drones', 'drones'],
 ];
 
-/** `data` is the theater posture payload; `activity` the optional per-type breakdown. */
+/** `data` is the theater posture payload; `activity` the optional per-type breakdown. Either may be missing. */
 export function buildMilitaryPosture(data: unknown, activity: unknown, input: DatasetBuildInput): string | null {
-  if (!isRow(data) || !Array.isArray(data.theaters)) return null;
-  const theaters = rows(data.theaters);
-  const breakdown = new Map(rows(isRow(activity) ? activity.theaterActivity : null).map((t) => [clean(t.theaterId, 40), t]));
-  const assessedAt = Math.max(0, ...theaters.map((t) => num(t.assessedAt) ?? 0)) || input.fetchedAt;
+  const hasPosture = isRow(data) && Array.isArray(data.theaters);
+  const hasActivity = isRow(activity)
+    && (isRow(activity.stats) || Array.isArray(activity.surges) || Array.isArray(activity.theaterActivity));
+  if (!hasPosture && !hasActivity) return null;
 
-  const above = theaters.filter((t) => ['elevated', 'critical'].includes(clean(t.postureLevel, 12)));
-  const lines = [
-    `Posture per watched theater, from military aircraft seen broadcasting a transponder signal and vessels tracked inside its bounds. Assessed ${utcMinute(assessedAt)}.`,
-    // Without this a zero read as "the operation is over" in a real answer.
-    'Aircraft flying without a transponder are not counted: a low count shows what is visible, not that nothing is flying.',
-    above.length
-      ? `${above.length} of ${theaters.length} theaters are above normal posture.`
-      : `All ${theaters.length} theaters are at normal posture: no theater is elevated or critical.`,
-  ];
-  if (isRow(activity)) {
+  const theaters = hasPosture ? rows(data.theaters) : [];
+  const breakdown = new Map(rows(isRow(activity) ? activity.theaterActivity : null).map((t) => [clean(t.theaterId, 40), t]));
+  const lines: string[] = [];
+
+  if (hasPosture) {
+    const assessedAt = Math.max(0, ...theaters.map((t) => num(t.assessedAt) ?? 0)) || input.fetchedAt;
+    const above = theaters.filter((t) => ['elevated', 'critical'].includes(clean(t.postureLevel, 12)));
+    lines.push(
+      `Posture per watched theater, from military aircraft seen broadcasting a transponder signal and vessels tracked inside its bounds. Assessed ${utcMinute(assessedAt)}.`,
+      // Without this a zero read as "the operation is over" in a real answer.
+      'Aircraft flying without a transponder are not counted: a low count shows what is visible, not that nothing is flying.',
+      above.length
+        ? `${above.length} of ${theaters.length} theaters are above normal posture.`
+        : `All ${theaters.length} theaters are at normal posture: no theater is elevated or critical.`,
+    );
+  } else {
+    lines.push('Aircraft flying without a transponder are not counted: a low count shows what is visible, not that nothing is flying.');
+  }
+  if (hasActivity) {
     const stats = isRow(activity.stats) ? activity.stats : {};
     const total = num(stats.totalFlights);
     const surges = rows(activity.surges);
@@ -344,8 +357,8 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
   // The type mix comes from a second payload on its own clock. Equal counts do
   // not make it the same observation, so it never sits on a posture line: it
   // is its own block, with its own time and its own totals.
-  const mixes = theaters.flatMap((t) => {
-    const id = clean(t.theater, 40);
+  const mixIds = hasPosture ? theaters.map((t) => clean(t.theater, 40)) : [...breakdown.keys()];
+  const mixes = mixIds.flatMap((id) => {
     const mix = breakdown.get(id);
     const typed = mix ? AIRCRAFT_TYPES.flatMap(([key, label]) => ((num(mix[key]) ?? 0) > 0 ? [`${num(mix[key])} ${label}`] : [])) : [];
     if (!mix || typed.length === 0) return [];
@@ -356,7 +369,7 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
     const countedAt = Math.max(0, ...[...breakdown.values()].map((t) => num(t.assessedAt) ?? 0)) || (isRow(activity) ? num(activity.fetchedAt) : null);
     lines.push(`Aircraft types, from a separate count of the same theaters taken at ${utcMinute(countedAt)}. Its totals can differ from the flight counts above, and neither count replaces the other:`, ...mixes);
   }
-  return lines.join('\n');
+  return lines.length ? lines.join('\n') : null;
 }
 
 // ── Chokepoints ──────────────────────────────────────────────────────────────
@@ -474,31 +487,38 @@ export function buildCyberThreats(data: unknown, input: DatasetBuildInput): stri
 
 // ── Internet outages ─────────────────────────────────────────────────────────
 
-/** `outages` is the outage list; `anomalies` and `ddos` are optional companions. */
+/** `outages` is the outage list; `anomalies` and `ddos` are companions. Any of the three may be missing. */
 export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos: unknown, input: DatasetBuildInput): string | null {
-  if (!isRow(outages) || !Array.isArray(outages.outages)) return null;
-  const all = rows(outages.outages).sort((a, b) => (num(b.detectedAt) ?? 0) - (num(a.detectedAt) ?? 0));
-  const ongoing = (o: Row) => (num(o.endedAt) ?? 0) === 0 || num(o.endedAt)! > input.nowMs;
-  const listed = input.scope ? all.filter((o) => textInScope(input.scope!, `${clean(o.country, 60)} ${clean(o.title, 120)}`)) : all;
+  const hasOutages = isRow(outages) && Array.isArray(outages.outages);
+  const hasAnomalies = isRow(anomalies) && Array.isArray(anomalies.anomalies);
+  const hasDdos = isRow(ddos) && (Array.isArray(ddos.vector) || Array.isArray(ddos.topTargetLocations));
+  if (!hasOutages && !hasAnomalies && !hasDdos) return null;
 
-  const lines = [
-    `Confirmed internet outages in the past 28 days: ${all.length}; ongoing now: ${all.filter(ongoing).length || 'none'}. ${snapshotLine(input.fetchedAt)}`.trim(),
-  ];
-  if (input.scope && listed.length === 0) lines.push(`None of them is in ${scopeLabel(input.scope)}.`);
-  for (const o of listed.slice(0, 6)) {
-    const ended = num(o.endedAt);
-    const cause = enumWord(o.cause, '');
-    lines.push(`- ${clean(o.country, 50) || clean(o.title, 80)}: ${enumWord(o.severity, 'OUTAGE_SEVERITY_')} ${enumWord(o.outageType, '')} outage`.replace(/\s+/g, ' ')
-      + `${cause ? `, cause ${cause}` : ''}, began ${utcMinute(num(o.detectedAt))}, ${ongoing(o) ? 'ongoing' : `ended ${utcMinute(ended)}`}`
-      + `${clean(o.description, 160) ? `. ${clean(o.description, 160)}` : ''}`);
+  const lines: string[] = [];
+  if (hasOutages) {
+    const all = rows(outages.outages).sort((a, b) => (num(b.detectedAt) ?? 0) - (num(a.detectedAt) ?? 0));
+    const ongoing = (o: Row) => (num(o.endedAt) ?? 0) === 0 || num(o.endedAt)! > input.nowMs;
+    const listed = input.scope ? all.filter((o) => textInScope(input.scope!, `${clean(o.country, 60)} ${clean(o.title, 120)}`)) : all;
+
+    lines.push(
+      `Confirmed internet outages in the past 28 days: ${all.length}; ongoing now: ${all.filter(ongoing).length || 'none'}. ${snapshotLine(input.fetchedAt)}`.trim(),
+    );
+    if (input.scope && listed.length === 0) lines.push(`None of them is in ${scopeLabel(input.scope)}.`);
+    for (const o of listed.slice(0, 6)) {
+      const ended = num(o.endedAt);
+      const cause = enumWord(o.cause, '');
+      lines.push(`- ${clean(o.country, 50) || clean(o.title, 80)}: ${enumWord(o.severity, 'OUTAGE_SEVERITY_')} ${enumWord(o.outageType, '')} outage`.replace(/\s+/g, ' ')
+        + `${cause ? `, cause ${cause}` : ''}, began ${utcMinute(num(o.detectedAt))}, ${ongoing(o) ? 'ongoing' : `ended ${utcMinute(ended)}`}`
+        + `${clean(o.description, 160) ? `. ${clean(o.description, 160)}` : ''}`);
+    }
   }
-  if (isRow(anomalies) && Array.isArray(anomalies.anomalies)) {
+  if (hasAnomalies) {
     const list = rows(anomalies.anomalies);
     const live = list.filter((a) => (num(a.endDate) ?? 0) === 0);
     const where = [...new Set(list.map((a) => clean(a.locationName, 40) || clean(a.asnName, 40)).filter(Boolean))].slice(0, 6);
     lines.push(`Traffic anomalies in the past week: ${list.length}; still open: ${live.length || 'none'}${where.length ? `. Networks and locations: ${where.join(', ')}` : ''}.`);
   }
-  if (isRow(ddos) && !input.scope) {
+  if (hasDdos && !input.scope) {
     const top = (list: unknown, name: string) => rows(list).slice(0, 3)
       .flatMap((r) => (clean(r[name], 40) && num(r.percentage) !== null ? [`${clean(r[name], 40)} ${num(r.percentage)!.toFixed(0)}%`] : []));
     const vectors = top(ddos.vector, 'label');
@@ -506,7 +526,7 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
     if (vectors.length || targets.length) {
       lines.push(`DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}${targets.length ? `; most-targeted countries: ${targets.join(', ')}` : ''}.`);
     }
-  } else if (isRow(ddos) && input.scope) {
+  } else if (hasDdos && input.scope) {
     // The ranking is short: a named place either holds a rank in it or is outside it.
     const ranked = rows(ddos.topTargetLocations);
     const codes = scopeCodes(input.scope);
@@ -515,7 +535,7 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
     if (mine.length) lines.push(`DDoS attacks over the past 7 days, share aimed at ${scopeLabel(input.scope)}: ${mine.join(', ')}.`);
     else if (ranked.length) lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the ${ranked.length} most-targeted countries.`);
   }
-  return lines.join('\n');
+  return lines.length ? lines.join('\n') : null;
 }
 
 // ── Sanctions ────────────────────────────────────────────────────────────────

@@ -285,7 +285,7 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(text, /Canada, agency-reported active wildfires, largest by area:\n- British Columbia: 165,909 ha, under control/);
     assert.match(buildWildfires(data, input('wildfires in Japan'))!, /None of the strongest detections is filed under Japan\./);
     // Canadian agency fires are filed by province.
-    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /0 satellite fire detections in Canada\. .+\nCanada, agency-reported active wildfires, largest by area:\n- British Columbia: 165,909 ha/);
+    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /0 satellite fire detections in Canada\.\nCanada, agency-reported active wildfires, largest by area:\n- British Columbia: 165,909 ha/);
     assert.match(buildWildfires({ fireDetections: [{ source: 'cwfis', kind: 'prescribed', region: 'Alberta', fireSize: 900 }] }, input('wildfires'))!, /Active detections tracked: 1\.\n0 satellite fire detections/);
   });
 
@@ -780,5 +780,50 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     } finally {
       harness.restore();
     }
+  });
+
+  it('militaryPosture and internetOutages still render surviving payloads when their primary key fails', async () => {
+    const restoreConsole = silenceConsole();
+    try {
+      const milHarness = withStubbedRedis(snapshot.keys, ['theater_posture:sebuf:stale:v1']);
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'military', 'What are the main military developments?', 'What are the main military developments?');
+        const turn = buildAnalystUserTurn(ctx, 'military', 'What are the main military developments?');
+        assert.match(turn, /Not loaded for this answer: theater posture levels\./, turn);
+        assert.match(turn, /Military flights tracked worldwide:|Aircraft types, from a separate count/, turn);
+      } finally {
+        milHarness.restore();
+      }
+
+      const ddosHarness = withStubbedRedis(snapshot.keys, ['infra:outages:v1']);
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', 'What DDoS attacks are active right now?', 'What DDoS attacks are active right now?');
+        const turn = buildAnalystUserTurn(ctx, 'all', 'What DDoS attacks are active right now?');
+        assert.match(turn, /Not loaded for this answer: the outage list\./, turn);
+        assert.match(turn, /Traffic anomalies in the past week:|DDoS attacks over the past 7 days/, turn);
+      } finally {
+        ddosHarness.restore();
+      }
+    } finally {
+      restoreConsole();
+    }
+  });
+
+  it('buildWildfires omits the "By region" heading when only agency wildfires are present', () => {
+    const out = buildWildfires({
+      fireDetections: [
+        { source: 'cwfis', kind: 'wildfire', region: 'Alberta', fireSize: 1200, stageOfControl: 'OC', detectedAt: snapshot.capturedAt },
+      ],
+      pagination: { totalCount: 1 },
+    }, {
+      scope: resolveQuestionScope('wildfires in Canada', 'wildfires in Canada').scope,
+      question: ' wildfires in canada ',
+      nowMs: snapshot.capturedAt,
+      fetchedAt: snapshot.capturedAt,
+    });
+    assert.ok(out, 'expected wildfire output');
+    assert.match(out, /0 satellite fire detections in Canada\./);
+    assert.doesNotMatch(out, /By region/);
+    assert.match(out, /Alberta: 1,200 ha, out of control/);
   });
 });
