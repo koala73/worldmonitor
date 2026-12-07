@@ -637,7 +637,7 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
 
   it('natural events: says what the events cover, so no row for a place is not read as no weather alerts there', () => {
     const text = buildNaturalEvents(hazards(), input('Are there any severe weather alerts in the US right now?'))!;
-    assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as tropical cyclones, eruptions, floods and droughts\. They are not weather alerts: no warning or watch a national weather service issues is among them\./);
+    assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as severe storms \(tropical cyclones count as severe storms\), volcanoes, floods and droughts\. They are not weather alerts: no warning or watch a national weather service issues is among them\./);
     assert.match(text, /\nNone of them names United States\. Whether any weather warning or watch is in force in United States is unknown from these events\./);
     assert.match(buildNaturalEvents(hazards(), input('any natural disasters?'))!, /\nHighest alert level first, 8 of 14 \(the other 6 are not itemized: a missing one is not evidence of absence\):\n- drought: Drought in Brazil, orange alert/);
   });

@@ -311,7 +311,7 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
   // the block says these events are not national weather warnings.
   const lines = [
     `Open natural hazard events tracked worldwide: ${open.length}${open.length ? ` (${countBy(open, hazardCategory).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}.`
-    + ` These are major hazards such as tropical cyclones, eruptions, floods and droughts. They are not weather alerts: no warning or watch a national weather service issues is among them. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trimEnd(),
+    + ` These are major hazards such as severe storms (tropical cyclones count as severe storms), volcanoes, floods and droughts. They are not weather alerts: no warning or watch a national weather service issues is among them. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trimEnd(),
   ];
   if (input.scope && selected.length === 0) {
     const where = scopeLabel(input.scope);
