@@ -623,4 +623,69 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       droppedCountryEnv.restore();
     }
   });
+
+  it('keeps live dataset blocks on place-only follow-ups, translates German "Was ist mit…" follow-ups, and isolates translation cache by routing policy', async () => {
+    // 1. French earthquake question -> "Et au Japon ?" preserves the earthquakes dataset via translated priorUserTurns.
+    const frQuake = 'Quels sont les derniers tremblements de terre ?';
+    const frJapan = 'Et au Japon ?';
+    const dsEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === frQuake ? 'What are the latest earthquakes?' : q === frJapan ? 'And in Japan?' : '',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${frJapan} ${frQuake}`,
+        frJapan,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frQuake] },
+      );
+      assert.ok(
+        ctx.datasetBlocks?.some((b) => b.id === 'earthquakes'),
+        `expected earthquakes dataset block on place-only follow-up, got ${JSON.stringify(ctx.datasetBlocks?.map((b) => b.id))}`,
+      );
+    } finally {
+      dsEnv.restore();
+    }
+
+    // 2. German follow-up "Was ist mit Erdbeben?" after a German turn is translated (not mistaken for English via "was").
+    const deTurn1 = 'Wie ist die Lage heute im Libanon?';
+    const deTurn2 = 'Was ist mit Erdbeben?';
+    const deEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === deTurn1 ? 'What is the situation in Lebanon today?' : q === deTurn2 ? 'What about earthquakes?' : '',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${deTurn2} ${deTurn1}`,
+        deTurn2,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [deTurn1] },
+      );
+      const titles = ctx.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(QUAKE), `expected earthquake headline for German follow-up, got ${JSON.stringify(titles)}`);
+    } finally {
+      deEnv.restore();
+    }
+
+    // 3. Restricted AI routing policy does not reuse a default-chain cached translation.
+    const restrictedRouting: Promise<AiRoutingDecision> = Promise.resolve({
+      kind: 'restricted',
+      allowedProviders: ['openrouter'],
+    });
+    const policyEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(policyEnv.llmCalls.length, 1);
+
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: restrictedRouting });
+      assert.equal(policyEnv.llmCalls.length, 2, 'restricted routing must not reuse default-policy cached translation');
+
+      const keys = policyEnv.writtenKeys.filter((k) => k.startsWith('chat-analyst:translate-en:v1:'));
+      assert.equal(keys.length, 2);
+      assert.match(keys[0]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}$/);
+      assert.match(keys[1]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}:ai=openrouter$/);
+    } finally {
+      policyEnv.restore();
+    }
+  });
 });

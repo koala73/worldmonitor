@@ -2262,7 +2262,7 @@ export async function assembleAnalystContext(
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
 
-  const { effectiveQuery, effectiveCurrentTurn } = await resolveRetrievalQueries(
+  const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
     userQuery,
     currentTurn,
     options?.routingDecisionPromise,
@@ -2361,7 +2361,7 @@ export async function assembleAnalystContext(
       needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
       retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
       loadAnalystDatasetBlocks({
-        ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, options?.priorUserTurns),
+        ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         scope: question?.scope ?? null,
         question: effectiveCurrentTurn ?? effectiveQuery ?? '',
       }),

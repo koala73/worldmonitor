@@ -17,7 +17,7 @@
 
 import { getCachedJson, setCachedJson } from '../../../_shared/redis';
 import { callLlm } from '../../../_shared/llm';
-import { toLlmRoutingPolicy, type AiRoutingDecision } from '../../../_shared/ai-routing-policy';
+import { aiRoutingCacheSuffix, toLlmRoutingPolicy, type AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { isNonEnglishQuestion } from './chat-analyst-reply-style';
 import { resolveGeoScope } from './chat-analyst-geo-scope';
@@ -36,15 +36,26 @@ const TRANSLATE_SYSTEM_PROMPT =
 
 const ASCII_LETTER_RE = /[A-Za-z]/;
 const SURROUNDING_QUOTES_RE = /^(?:"(.*)"|'(.*)'|«(.*)»|“(.*)”)$/s;
+// Unambiguous English function words (excluding cross-language homographs such
+// as German "was" or Scandinavian "for"). A follow-up in a non-English thread
+// must carry at least two distinct hits to skip translation.
 const ENGLISH_FOLLOWUP_WORDS = new Set([
-  'the', 'is', 'are', 'was', 'were', 'what', 'why', 'how', 'who', 'when', 'where', 'which',
-  'about', 'and', 'or', 'for', 'with', 'from', 'this', 'that', 'their', 'there', 'have', 'has',
+  'the', 'are', 'were', 'what', 'why', 'how', 'who', 'when', 'where', 'which',
+  'about', 'with', 'from', 'this', 'that', 'their', 'there', 'have', 'has',
+  'does', 'did', 'could', 'would', 'should',
 ]);
 
 function looksEnglishFollowup(text: string): boolean {
   if (/[^\p{ASCII}]/u.test(text)) return false;
-  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  return words.some((w) => ENGLISH_FOLLOWUP_WORDS.has(w));
+  const words = new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
+  let hits = 0;
+  for (const w of words) {
+    if (ENGLISH_FOLLOWUP_WORDS.has(w)) {
+      hits += 1;
+      if (hits >= 2) return true;
+    }
+  }
+  return false;
 }
 
 async function hashCacheInput(input: string): Promise<string> {
@@ -110,7 +121,7 @@ export async function translateQueryForRetrieval(
   }
   if (!routingDecision || routingDecision.kind === 'unavailable') return null;
 
-  const cacheKey = `${TRANSLATE_CACHE_PREFIX}${await hashCacheInput(normalized)}`;
+  const cacheKey = `${TRANSLATE_CACHE_PREFIX}${await hashCacheInput(normalized)}${aiRoutingCacheSuffix(routingDecision)}`;
   try {
     const cached = await getCachedJson(cacheKey);
     if (typeof cached === 'string') {
@@ -153,39 +164,80 @@ export async function resolveRetrievalQueries(
   currentTurn: string | undefined,
   routingDecisionPromise?: Promise<AiRoutingDecision>,
   priorUserTurns?: readonly string[],
-): Promise<{ effectiveQuery: string | undefined; effectiveCurrentTurn: string | undefined }> {
+): Promise<{
+  effectiveQuery: string | undefined;
+  effectiveCurrentTurn: string | undefined;
+  effectivePriorUserTurns: readonly string[] | undefined;
+}> {
   if (!routingDecisionPromise || (!userQuery && !currentTurn)) {
-    return { effectiveQuery: userQuery, effectiveCurrentTurn: currentTurn };
+    return {
+      effectiveQuery: userQuery,
+      effectiveCurrentTurn: currentTurn,
+      effectivePriorUserTurns: priorUserTurns,
+    };
   }
 
   const curr = currentTurn ?? userQuery ?? '';
-  let prev = priorUserTurns && priorUserTurns.length > 0
-    ? (priorUserTurns[priorUserTurns.length - 1] ?? '')
-    : '';
-  if (!prev && currentTurn && userQuery && userQuery.startsWith(currentTurn) && userQuery.length > currentTurn.length) {
-    prev = userQuery.slice(currentTurn.length).trim();
+  const hasPriorArray = priorUserTurns !== undefined && priorUserTurns.length > 0;
+  let fallbackPrev = '';
+  if (!hasPriorArray && currentTurn && userQuery && userQuery.startsWith(currentTurn) && userQuery.length > currentTurn.length) {
+    fallbackPrev = userQuery.slice(currentTurn.length).trim();
   }
 
-  const prevNeedsTranslate = prev.length > 0 && isNonEnglishQuestion(prev);
-  const currIsNonEnglish = curr.length > 0 && isNonEnglishQuestion(curr);
-  const currNeedsTranslate = currIsNonEnglish || (curr.length > 0 && prevNeedsTranslate && !looksEnglishFollowup(curr));
-  if (!currNeedsTranslate && !prevNeedsTranslate) {
-    return { effectiveQuery: userQuery, effectiveCurrentTurn: currentTurn };
+  const priorPlan = (priorUserTurns ?? []).reduce<Array<{ text: string; isNonEn: boolean; translate: boolean }>>(
+    (acc, text) => {
+      const prevWasNonEn = acc.length > 0 ? acc[acc.length - 1]!.translate : false;
+      const isNonEn = text.length > 0 && isNonEnglishQuestion(text);
+      const translate = isNonEn || (text.length > 0 && prevWasNonEn && !looksEnglishFollowup(text));
+      acc.push({ text, isNonEn, translate });
+      return acc;
+    },
+    [],
+  );
+
+  const prevWasNonEn = hasPriorArray
+    ? priorPlan[priorPlan.length - 1]!.translate
+    : fallbackPrev.length > 0 && isNonEnglishQuestion(fallbackPrev);
+  const currIsNonEn = curr.length > 0 && isNonEnglishQuestion(curr);
+  const currNeedsTranslate = currIsNonEn || (curr.length > 0 && prevWasNonEn && !looksEnglishFollowup(curr));
+  const anyPriorNeedsTranslate = priorPlan.some((p) => p.translate) || (!hasPriorArray && prevWasNonEn);
+
+  if (!currNeedsTranslate && !anyPriorNeedsTranslate) {
+    return {
+      effectiveQuery: userQuery,
+      effectiveCurrentTurn: currentTurn,
+      effectivePriorUserTurns: priorUserTurns,
+    };
   }
 
-  const [translatedCurr, translatedPrev] = await Promise.all([
-    currNeedsTranslate ? translateQueryForRetrieval(curr, routingDecisionPromise, !currIsNonEnglish) : Promise.resolve(null),
-    prevNeedsTranslate ? translateQueryForRetrieval(prev, routingDecisionPromise) : Promise.resolve(null),
+  const [translatedCurr, translatedFallbackPrev, ...translatedPriors] = await Promise.all([
+    currNeedsTranslate ? translateQueryForRetrieval(curr, routingDecisionPromise, !currIsNonEn) : Promise.resolve(null),
+    !hasPriorArray && prevWasNonEn ? translateQueryForRetrieval(fallbackPrev, routingDecisionPromise) : Promise.resolve(null),
+    ...priorPlan.map((p) => (p.translate ? translateQueryForRetrieval(p.text, routingDecisionPromise, !p.isNonEn) : Promise.resolve(null))),
   ]);
 
-  if (!translatedCurr && !translatedPrev) {
-    return { effectiveQuery: userQuery, effectiveCurrentTurn: currentTurn };
+  const anyTranslated = Boolean(translatedCurr || translatedFallbackPrev || translatedPriors.some(Boolean));
+  if (!anyTranslated) {
+    return {
+      effectiveQuery: userQuery,
+      effectiveCurrentTurn: currentTurn,
+      effectivePriorUserTurns: priorUserTurns,
+    };
   }
 
+  const effectivePriorUserTurns = priorUserTurns
+    ? priorUserTurns.map((t, i) => translatedPriors[i] ?? t)
+    : undefined;
   const nextCurr = translatedCurr ?? curr;
-  const nextPrev = prev ? (translatedPrev ?? prev) : '';
+  const nextPrev = effectivePriorUserTurns && effectivePriorUserTurns.length > 0
+    ? (effectivePriorUserTurns[effectivePriorUserTurns.length - 1] ?? '')
+    : fallbackPrev
+      ? (translatedFallbackPrev ?? fallbackPrev)
+      : '';
+
   return {
     effectiveQuery: nextPrev ? `${nextCurr} ${nextPrev}` : nextCurr,
     effectiveCurrentTurn: currentTurn !== undefined ? nextCurr : undefined,
+    effectivePriorUserTurns,
   };
 }
