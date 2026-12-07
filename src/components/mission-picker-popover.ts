@@ -335,6 +335,11 @@ export function createMissionPickerPopover(
     popover.classList.remove('mission-preset-popover--mobile-collapsed');
     bodyEl.hidden = false;
     expandBtn.setAttribute('aria-expanded', 'true');
+    if (document.activeElement === expandBtn) {
+      const nextFocus = bodyEl.querySelector<HTMLElement>('button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ?? popover.querySelector<HTMLElement>('[data-mission-close]');
+      nextFocus?.focus();
+    }
     expandBtn.hidden = true;
     onLayoutChange?.();
   });

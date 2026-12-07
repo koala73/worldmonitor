@@ -164,6 +164,7 @@ describe('createMissionPickerPopover (DOM)', () => {
     const groups = getMissionPickerGroups({ variant: 'full', includeFocusLocked: false });
     const countryJump = getMissionCountryJumpOptions();
     const onLayoutChange = vi.fn();
+    const onDismiss = vi.fn();
 
     const handle = createMissionPickerPopover({
       activePreset: null,
@@ -174,7 +175,7 @@ describe('createMissionPickerPopover (DOM)', () => {
       onSelectPreset: vi.fn(),
       onSelectCountry: vi.fn(),
       onReset: vi.fn(),
-      onDismiss: vi.fn(),
+      onDismiss,
       onLayoutChange,
     });
     document.body.appendChild(handle.element);
@@ -186,12 +187,18 @@ describe('createMissionPickerPopover (DOM)', () => {
     expect(expandBtn?.getAttribute('aria-expanded')).toBe('false');
     expect(body?.hidden).toBe(true);
 
+    expandBtn?.focus();
     expandBtn?.click();
     expect(handle.element.classList.contains('mission-preset-popover--mobile-collapsed')).toBe(false);
     expect(expandBtn?.getAttribute('aria-expanded')).toBe('true');
     expect(expandBtn?.hidden).toBe(true);
     expect(body?.hidden).toBe(false);
+    expect(handle.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(expandBtn);
     expect(onLayoutChange).toHaveBeenCalledTimes(1);
+
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onDismiss).toHaveBeenCalledWith('escape');
 
     handle.destroy();
   });
