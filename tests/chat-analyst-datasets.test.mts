@@ -336,7 +336,7 @@ describe('analyst dataset blocks from a production snapshot', () => {
       input("What's the status of shipping through the Red Sea and the Strait of Hormuz right now?"),
     )!;
     assert.match(text, /Oil-flow estimates mark 4 of 7 measured chokepoints disrupted: Strait of Hormuz, Bab el-Mandeb, Suez Canal, Bosphorus\./);
-    assert.match(text, /Chokepoints the question names:\n- Strait of Hormuz: 3 transits on 2026-11-29; 7-day average 1\.7\/day, 98% below the one-year baseline of 86\.6\/day; last 7 days down 36\.8% on the 7 days before; risk critical, 457 incidents in 7 days\n- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d, 99% below its 21 mb\/d baseline, disrupted, hazard alert red\n- Bab el-Mandeb: /);
+    assert.match(text, /Chokepoints the question names:\n- Strait of Hormuz: 3 transits on 2026-11-29; 7-day average 1\.7\/day is 98% below the one-year baseline of 86\.6\/day; last 7 days down 36\.8% on the 7 days before; risk critical, 457 incidents in 7 days\n- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d, 99% below its 21 mb\/d baseline, disrupted, hazard alert red\n- Bab el-Mandeb: /);
     // The full block fits under the cap: the quiet chokepoints line survives.
     assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
     assert.match(text, /\nNeither disrupted nor at critical risk: Strait of Malacca/);
@@ -543,14 +543,14 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
 
   it('chokepoints: transits say which way and how far they sit from baseline, oil flow on its own line', () => {
     const text = chokepoints(suez, suezFlow);
-    assert.match(text, /^- Suez Canal: 41 transits on 2026-11-29; 7-day average 42\.1\/day, 10% above the one-year baseline of 38\.3\/day; last 7 days down 7\.5% on the 7 days before; risk critical, 6 incidents in 7 days$/m);
+    assert.match(text, /^- Suez Canal: 41 transits on 2026-11-29; 7-day average 42\.1\/day is 10% above the one-year baseline of 38\.3\/day; last 7 days down 7\.5% on the 7 days before; risk critical, 6 incidents in 7 days$/m);
     assert.match(text, /^- Suez Canal oil flow on 2026-11-29: 6\.2 mb\/d, 18% below its 7\.6 mb\/d baseline, disrupted$/m);
     assert.doesNotMatch(text, /Suez Canal: [^\n]*oil flow/);
   });
 
   it('chokepoints: below and level readings, and no comparison without a baseline', () => {
-    assert.match(chokepoints({ ...suez, officialAvg7d: 1.7, baselineAvgDaily: 86.6 }), /7-day average 1\.7\/day, 98% below the one-year baseline of 86\.6\/day/);
-    assert.match(chokepoints({ ...suez, officialAvg7d: 38.4 }), /7-day average 38\.4\/day, level with the one-year baseline of 38\.3\/day/);
+    assert.match(chokepoints({ ...suez, officialAvg7d: 1.7, baselineAvgDaily: 86.6 }), /7-day average 1\.7\/day is 98% below the one-year baseline of 86\.6\/day/);
+    assert.match(chokepoints({ ...suez, officialAvg7d: 38.4 }), /7-day average 38\.4\/day is level with the one-year baseline of 38\.3\/day/);
     const noBaseline = chokepoints({ ...suez, baselineAvgDaily: 0, wowChangePct: 0 });
     assert.match(noBaseline, /- Suez Canal: 41 transits on 2026-11-29; 7-day average 42\.1\/day; risk critical/);
     // A zero week-on-week change is the seeder's "not enough history" value.

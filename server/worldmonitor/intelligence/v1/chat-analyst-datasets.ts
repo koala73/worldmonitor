@@ -461,7 +461,8 @@ function chokepointLines(name: string, summary: Row | undefined, flow: Row | und
     if (latest !== null) {
       parts.push(`${plural(latest, 'transit')} on ${clean(summary.officialLatestDate, 10) || 'the latest counted day'}`);
       if (avg !== null) {
-        parts.push(`7-day average ${avg.toFixed(1)}/day${baseline ? `, ${againstBaseline(avg, baseline)} the one-year baseline of ${baseline.toFixed(1)}/day` : ''}`);
+        // "is" binds the percent to the average: after a comma it was read as the day's count's.
+        parts.push(`7-day average ${avg.toFixed(1)}/day${baseline ? ` is ${againstBaseline(avg, baseline)} the one-year baseline of ${baseline.toFixed(1)}/day` : ''}`);
       }
       // "Down", not "below": "below" is the word for the baseline comparison.
       if (wow && named) parts.push(`last 7 days ${wow > 0 ? 'up' : 'down'} ${Math.abs(wow).toFixed(1)}% on the 7 days before`);
