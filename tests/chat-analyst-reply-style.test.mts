@@ -607,10 +607,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   });
 
   // The block is a selection, and it is empty when a read fails, so a gap is
-  // what is available right now. Told to say "there is no current reporting",
-  // 17 of 36 battery answers stated absence as a fact (2026-12-06).
-  it('words a gap as what is available right now, not as a fact about the world', () => {
-    assert.match(VOICE_REMINDER, /say once that no current reporting on it is available right now/);
+  // what the model cannot confirm. Told to say "there is no current
+  // reporting", 17 of 36 battery answers stated absence as a fact (2026-12-06).
+  it('treats a gap as unconfirmed, never as an absence, and only when the question is not answered', () => {
+    assert.match(VOICE_REMINDER, /nor claim it did not happen/);
+    assert.match(VOICE_REMINDER, /When the question is answered, end with the answer/);
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
   });
 
@@ -672,7 +673,8 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
-    assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
+    // +200 for the #12103 gap rule, which describes the behaviour instead of handing over a sentence.
+    assert.ok(between.length < 79 + 720, `notes beside the question grew to ${between.length} characters`);
   });
 });
 
@@ -781,7 +783,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
     ]) {
       const note = analystTickerNote(query);
       assert.match(note, /stable reference identifiers/i, query);
-      assert.match(note, /never reply "no current reporting"/i, query);
+      assert.match(note, /never say a ticker or exchange symbol is unavailable/i, query);
       const userNotes = notes(turn(query, [
         { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
         { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
@@ -803,7 +805,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
   it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
     const system = buildAnalystSystemPrompt(ctx(), 'all');
     assert.match(system, /Stable background knowledge[^.]*tickers/i);
-    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
+    assert.match(system, /stable reference identifiers such as stock tickers can still be given when asked/i);
   });
 
   it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {

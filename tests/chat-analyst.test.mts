@@ -166,7 +166,7 @@ describe('buildAnalystLiveContext — domain filtering', () => {
   it('empty context produces no-live-data fallback', () => {
     assert.equal(buildAnalystLiveContext(emptyCtx(), 'all'), NO_LIVE_CONTEXT);
     const system = buildAnalystSystemPrompt(emptyCtx(), 'all');
-    assert.ok(system.includes(NO_LIVE_CONTEXT) && /no current reporting is available right now/i.test(system),
+    assert.ok(system.includes(NO_LIVE_CONTEXT) && /do not present inference or training knowledge as current intelligence/i.test(system),
       'the system prompt must tell the model how to treat the fallback marker');
   });
 

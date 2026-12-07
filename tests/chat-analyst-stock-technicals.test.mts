@@ -233,7 +233,7 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       query,
     });
     assert.match(messages[0]!.content, /Stock Analysis panel/);
-    assert.match(messages[0]!.content, /cannot be computed rather than saying "no current reporting"/i);
+    assert.match(messages[0]!.content, /state plainly which specific indicators or tickers cannot be computed/i);
     assert.ok(messages[messages.length - 1]!.content.includes('## World Monitor Data: Stock Technicals'));
 
     const groundText = buildAnalystPriceGroundText({
