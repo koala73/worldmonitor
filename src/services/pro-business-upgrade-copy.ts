@@ -145,8 +145,6 @@ export function switchCopy(t: SwitchTranslate) {
   };
 }
 
-export type SwitchCopy = ReturnType<typeof switchCopy>;
-
 /** Joins translated sentences: a space after Latin punctuation, none after a CJK full stop. */
 export function joinSentences(sentences: readonly string[]): string {
   return sentences.reduce((out, sentence) => {

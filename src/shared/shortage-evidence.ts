@@ -13,8 +13,6 @@
 // drift without breaking.
 
 export const SHORTAGE_EVIDENCE_VERSION = 'shortage-evidence-v1';
-
-export type ShortageSeverity = 'confirmed' | 'watch';
 export type EvidenceQuality = 'strong' | 'moderate' | 'thin';
 
 export interface ShortageEvidenceSourceInput {
