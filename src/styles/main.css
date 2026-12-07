@@ -6293,7 +6293,7 @@ body.playback-mode .status-dot {
   width: 100%;
   height: 100%;
   position: relative;
-  overflow: clip;
+  overflow: hidden;
   background: var(--map-bg);
   contain: layout paint;
   /* Let the map library handle all touch gestures (pinch-zoom, pan)
@@ -25903,7 +25903,7 @@ body.map-width-resizing {
 
 .globe-mode {
   background: #000 !important;
-  overflow: clip;
+  overflow: hidden;
 }
 
 /* Isolate globe.gl's WebGL canvas and CSS2DRenderer marker z-indexes below map UI chrome. */
