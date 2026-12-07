@@ -29,6 +29,13 @@
 // @ts-expect-error — JS generated module with @ts-check, no .d.ts file
 import { PUBLIC_PRODUCT_FACTS } from '../../../../api/_product-catalog.generated.js';
 import { TERMS_PATH } from '../../../../shared/legal';
+import {
+  ALL_ALERT_CHANNELS,
+  FREE_ALERT_CHANNELS,
+  FREE_ALERT_MAX_COUNTRIES,
+  PAID_ALERT_MAX_COUNTRIES,
+} from '../../../../shared/alert-capabilities';
+import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
 
 export type ProductHelpTopic = 'billing' | 'settings' | 'panels';
 
@@ -118,6 +125,62 @@ const BILLING_TOPIC_RE = new RegExp(
 const SETTINGS_TOPIC_RE =
   /\b(settings?|preferences?|notifications?\s+settings?|alert\s+(?:settings?|preferences?|rules?)|dark\s+mode|light\s+mode|theme|display\s+settings?|api\s+keys?|news\s+sources?\s+settings?|mcp\s+clients?|ai\s+agents?\s+settings?)\b/i;
 
+// Asking to be alerted (#12019): "alert me", "how do I get notified", "set up
+// an alert for Taiwan". The setup must be the user's own request: a command
+// opening the sentence, "can you ...", "help me ...", or "I"/"we" bound to it
+// ("I want to", "how do I", "can we"). So "Did Israel get an alert?", "Will
+// Congress be notified?", "I think Japan will get an alert" and "Can we
+// confirm whether Israel did get an alert?" stay analysis. "Turn on the
+// Weather Alerts and Fires layers" names map layers, not an alert rule.
+// Creating a rule is a request whoever asks it; receiving one ("get alerts",
+// "get notified") is a request only after a request lead, since "Would I get
+// an alert before a strike?" asks about the event.
+const ACTIVE_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|subscribe\s+to)`;
+const RECEIVE_VERB = '(?:get|receive)';
+// A map layer, overlay or panel named after the alert word, possibly after a
+// list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
+// ("add Weather Alerts to the map"). A list word is never "and", "or" or
+// "the", and the list is capped, so the check cannot split one stretch of
+// text across items in many ways: it runs in linear time (ReDoS).
+const LIST_WORD = String.raw`(?!(?:and|or|the)\b)[\w-]+`;
+const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,\s*(?:and|or)\b|,|\band\b|\bor\b|&)\s*(?:the\s+)?${LIST_WORD}(?:\s+${LIST_WORD}){0,2}?){0,8}\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
+const alertObject = (verb: string): string =>
+  String.raw`${verb}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}`;
+const ACTIVE_OBJECT = `(?:${alertObject(ACTIVE_VERB)})`;
+const ANY_OBJECT = String.raw`(?:${alertObject(`(?:${ACTIVE_VERB}|${RECEIVE_VERB})`)}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
+const FIRST_PERSON = '(?:i|we)';
+/** Leads after which getting or creating alerts is a request: "how do I", "can I", "I want to", "help me". */
+const REQUEST_LEAD = [
+  String.raw`\b(?:how|where)\s+(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
+  String.raw`\b(?:can|could|may)\s+${FIRST_PERSON}`,
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:want|need|wish|(?:would|['’]d)\s+(?:like|love)|(?:am|are)\s+trying)|['’](?:d\s+(?:like|love)|m\s+trying|re\s+trying))\s+to`,
+  String.raw`\b${FIRST_PERSON}\s+wanna`,
+  String.raw`\bhelp\s+(?:me|us)(?:\s+to)?`,
+].join('|');
+/** Leads after which only creating a rule is a request: "should I enable alerts", "can you set up". */
+const CREATE_LEAD = [
+  String.raw`\b(?:do|should|would)\s+${FIRST_PERSON}`,
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:can|could|should|will|must)|['’]ll)`,
+  String.raw`\b(?:can|could|would|will)\s+you`,
+].join('|');
+/**
+ * "us" the pronoun, not "US" the country: the next word must be one that can
+ * follow a pronoun ("notify us when", "alert us about"), so "notify US
+ * officials" and "alert US forces" stay analysis.
+ */
+const US_PRONOUN = String.raw`us(?=\s*(?:$|[.,;:!?)])|\s+(?:when|whenever|if|once|as|about|of|on|for|before|after|by|via|in|at|to|the|any|and|or|too|also|please|immediately|right|asap)\b)`;
+const ALERT_SETUP_RE = new RegExp([
+  // "Alert me about Iran" is a request; "Did the embassy notify me?" is not.
+  String.raw`(?:^\s*|[.?!]\s+|(?:${REQUEST_LEAD}|${CREATE_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+(?:me\b|${US_PRONOUN})`,
+  String.raw`(?:${REQUEST_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ANY_OBJECT}`,
+  String.raw`(?:${CREATE_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ACTIVE_OBJECT}`,
+  String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ANY_OBJECT}`,
+].join('|'), 'i');
+
+export function isAlertSetupRequest(query: string): boolean {
+  return ALERT_SETUP_RE.test(query);
+}
+
 const PANELS_TOPIC_RE =
   /\b((?:add|enable|turn\s+on|restore|hide|disable|remove|customi[sz]e|configure|manage)\s+(?:a\s+|the\s+|my\s+)?(?:\w+\s+){0,2}panels?|dashboard\s+layout|missing\s+panel|panel\s+settings?)\b/i;
 
@@ -131,7 +194,7 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   if (PANELS_TOPIC_RE.test(trimmed)) {
     return 'panels';
   }
-  if (SETTINGS_TOPIC_RE.test(trimmed)) {
+  if (SETTINGS_TOPIC_RE.test(trimmed) || isAlertSetupRequest(trimmed)) {
     return 'settings';
   }
   return null;
@@ -204,6 +267,34 @@ function planComparisonLines(plans: readonly PublicProductPlan[]): string[] {
   return lines;
 }
 
+const ALERT_CHANNEL_NAMES: Record<(typeof ALL_ALERT_CHANNELS)[number], string> = {
+  web_push: 'browser push',
+  email: 'email',
+  slack: 'Slack',
+  discord: 'Discord',
+  telegram: 'Telegram',
+  teams: 'Microsoft Teams',
+  webhook: 'webhooks',
+};
+
+function channelList(channels: readonly (typeof ALL_ALERT_CHANNELS)[number][]): string {
+  const names = channels.map((channel) => ALERT_CHANNEL_NAMES[channel]);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+}
+
+// What an alert rule can follow (alertRules in convex/schema.ts, set up in
+// src/services/notifications-settings.ts), so "set up an alert for Taiwan"
+// gets the country scope rather than "Taiwan cannot be tracked" (#12019).
+const ALERT_GUIDE_LINES: readonly string[] = [
+  'Alerts are set up in Settings -> Notifications (WM Analyst cannot create or change an alert rule itself):',
+  `- Country scope: pick up to ${PAID_ALERT_MAX_COUNTRIES} countries (Pro), and local events there (severe weather, airport disruption, sirens, conflict) reach you in real time. With no country picked, Pro real-time alerts still cover global critical events such as a market crash, a shipping shock or a national airspace shutdown.`,
+  '- Opt-in alert types: watchlist story alerts (high-importance stories about companies on your market watchlist), chokepoint disruption alerts (chosen shipping chokepoints, or all of them), satellite imaging windows at your watched sites, intelligence findings, and Strategic Water Levels for reservoirs you follow. Confirmed imagery-change alerts at watched sites are held while change detection is under review: say they are not sent yet.',
+  `- Chokepoints an alert can follow: ${CHOKEPOINT_REGISTRY.map((chokepoint) => chokepoint.displayName).join(', ')}.`,
+  `- Delivery: real time (Critical events only, except watched-site and reservoir alerts, and the notice that a country's air traffic recovered after a collapse, which arrive in real time at their own severity, still subject to quiet hours) or a daily, twice-daily or weekly digest (High & critical, or All events), with quiet hours. Channels: ${channelList(ALL_ALERT_CHANNELS)}.`,
+  `- Free plan: Critical alerts for up to ${FREE_ALERT_MAX_COUNTRIES} countries over ${channelList(FREE_ALERT_CHANNELS)}. Pro adds the other channels, all sensitivities, digests and worldwide scope.`,
+  '- Alerts on a keyword or free-text topic (such as "anything mentioning a company or a person") are not available yet. Scope an alert by country, chokepoint, watchlist company, watched site or reservoir instead. For an alert about a country ("anything about Taiwan"), lead with its country scope and what that covers.',
+];
+
 export function buildProductHelpContext(
   topic: ProductHelpTopic,
   facts: PublicProductFactsShape = PUBLIC_PRODUCT_FACTS as PublicProductFactsShape,
@@ -252,5 +343,6 @@ export function buildProductHelpContext(
     'WORLD MONITOR SETTINGS GUIDE:',
     '- Available Settings sections: Account (plan & billing), Panels, Sources, Notifications (alerts & digests), Display (theme & appearance), Map, AI, Video, API Keys, AI Agents (MCP clients), Sync, and About.',
     '- WM Analyst can offer a 1-click button below your reply that opens Settings to the relevant section; it never opens Settings on its own. Persistent preference changes are made inside Settings.',
+    ...ALERT_GUIDE_LINES,
   ].join('\n');
 }
