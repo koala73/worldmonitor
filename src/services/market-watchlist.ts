@@ -211,6 +211,38 @@ export interface MarketWatchlistPreferences {
   entries: readonly MarketWatchlistEntry[];
 }
 
+// Match the supported ticker shapes and limit in convex/alertRules.ts.
+const WATCHLIST_ALERT_TICKERS_MAX = 50;
+const WATCHLIST_ALERT_TICKER_RE = /^[A-Z][A-Z0-9&-]{0,11}(\.[A-Z]{1,3})?$/;
+
+export function normalizeWatchlistAlertTickers(input: readonly string[] | undefined): string[] {
+  const tickers = new Set<string>();
+  for (const raw of input ?? []) {
+    if (typeof raw !== 'string') continue;
+    const ticker = raw.trim().toUpperCase();
+    if (!WATCHLIST_ALERT_TICKER_RE.test(ticker)) continue;
+    tickers.add(ticker);
+  }
+  return [...tickers];
+}
+
+export function getWatchlistAlertScope(
+  { catalogSelection, entries }: MarketWatchlistPreferences = {
+    catalogSelection: getCatalogSelection(),
+    entries: getMarketWatchlistEntries(),
+  },
+) {
+  // Preserve custom tickers' priority at the alert scope limit.
+  const eligible = normalizeWatchlistAlertTickers([
+    ...entries.map((entry) => entry.symbol),
+    ...(catalogSelection ?? []),
+  ]);
+  return {
+    tickers: eligible.slice(0, WATCHLIST_ALERT_TICKERS_MAX),
+    excludedTickers: eligible.slice(WATCHLIST_ALERT_TICKERS_MAX),
+  };
+}
+
 /** Persist both preference layers coherently and emit exactly one change event. */
 export function setMarketWatchlistPreferences(preferences: MarketWatchlistPreferences): void {
   const entries = normalizeWatchlistEntries(preferences.entries);

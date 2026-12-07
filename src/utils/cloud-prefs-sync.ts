@@ -401,6 +401,7 @@ let _retryTimer: ReturnType<typeof setTimeout> | null = null;
 let _signInRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let _pendingSignInRetryGeneration: number | null = null;
 let _authGeneration = 0;
+let _reconciledAuthGeneration = -1;
 const _syncOperations = new SerializedAsyncQueue();
 let _activeUploadPromise: Promise<void> | null = null;
 let _queuedUploadVariant = 'full';
@@ -443,6 +444,12 @@ function isEnabled(): boolean {
 
 export function isCloudSyncEnabled(): boolean {
   return isEnabled();
+}
+
+/** Local prefs can drive an account write once this sign-in has reconciled. */
+export function cloudPrefsReadyForAccount(userId: string): boolean {
+  return !isEnabled() || (_pendingSignInMetadataUserId === null
+    && _dirtyKeysUserId === userId && _reconciledAuthGeneration === _authGeneration);
 }
 
 // ── State helpers ─────────────────────────────────────────────────────────────
@@ -1165,6 +1172,7 @@ function completeSignInAttempt(
   outcome: CloudPrefsSignInTerminalDetail['outcome'],
 ): void {
   if (_authGeneration !== attempt.authGeneration) return;
+  if (outcome === 'synced') _reconciledAuthGeneration = attempt.authGeneration;
   if (_pendingSignInRetryGeneration === attempt.authGeneration) {
     _pendingSignInRetryGeneration = null;
   }

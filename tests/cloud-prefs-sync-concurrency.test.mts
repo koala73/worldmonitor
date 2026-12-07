@@ -928,6 +928,23 @@ describe('cloud preference write serialization', () => {
     });
   });
 
+  it('exposes reconciled preferences only for the current completed sign-in', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const held = controls.holdNextPost();
+      const signIn = cloudPrefs.onSignIn('user-1', 'full', { handoffGeneration: 88 });
+      await held.started;
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), false);
+
+      held.release();
+      await signIn;
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), true);
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('another-user'), false);
+
+      cloudPrefs.onSignOut();
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), false);
+    });
+  });
+
   it('releases the scoped handoff immediately when cloud sync is disabled', async () => {
     const result = await runHarness(async (cloudPrefs, controls) => {
       await cloudPrefs.onSignIn('user-1', 'full', { handoffGeneration: 89 });

@@ -1353,6 +1353,7 @@ http.route({
       aiDigestEnabled?: boolean;
       countries?: string[];
       tickers?: string[];
+      expectedWatchlistTickers?: string[];
       chokepoints?: string[];
       orbitalSites?: string[];
       reservoirAlert?: unknown;
@@ -1619,6 +1620,23 @@ http.route({
           throw err;
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "sync-watchlist-tickers") {
+        const { variant, tickers, expectedWatchlistTickers } = body;
+        if (typeof variant !== "string" || !Array.isArray(tickers) || tickers.some((ticker) => typeof ticker !== "string")
+          || (expectedWatchlistTickers !== undefined && (!Array.isArray(expectedWatchlistTickers)
+            || expectedWatchlistTickers.some((ticker) => typeof ticker !== "string")))) {
+          return Response.json({ error: "WATCHLIST_TICKER_SYNC_INVALID" }, { status: 400 });
+        }
+        try {
+          await ctx.runMutation(internal.alertRules.syncWatchlistTickersForUser, { userId, variant, tickers, expectedWatchlistTickers });
+        } catch (err: unknown) {
+          const validation = alertRuleValidationResponse(err, ["INCOMPATIBLE_DELIVERY", "TICKERS_LIMIT_EXCEEDED"]);
+          if (validation) return validation;
+          throw err;
+        }
+        return Response.json({ ok: true });
       }
 
       // Atomic update of (digestMode, sensitivity) and any subset of the alert-rule /

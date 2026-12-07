@@ -125,6 +125,26 @@ describe('/api/notification-channels alert-rule shape bounds', () => {
     assert.deepEqual(relayBodies[0]!.channels, ['email', 'telegram', 'web_push']);
   });
 
+  it('forwards a guarded ticker-only repair under the current account', async () => {
+    const { mod, relayBodies } = await installDeps();
+    const update = { action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [] };
+    const response = await mod.default(makeRequest(update), ctx);
+    assert.equal(response.status, 200);
+    assert.deepEqual(relayBodies, [{ ...update, userId: 'user_shape' }]);
+  });
+
+  for (const expectedWatchlistTickers of ['AAPL', [7]]) {
+    it(`rejects expected ticker input ${JSON.stringify(expectedWatchlistTickers)} before contacting the relay`, async () => {
+      const { mod, relayBodies } = await installDeps();
+      const response = await mod.default(makeRequest({
+        action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers,
+      }), ctx);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: 'WATCHLIST_TICKER_SYNC_INVALID' });
+      assert.deepEqual(relayBodies, []);
+    });
+  }
+
   for (const action of ['set-alert-rules', 'set-notification-config', 'set-digest-settings', 'set-quiet-hours']) {
     it(`${action}: the relay's per-account row cap 400 passes through with its body`, async () => {
       const { mod } = await installDeps({ status: 400, body: { error: 'RULE_LIMIT_EXCEEDED', message: 'an account holds at most 6 alert rules (one per variant)' } });

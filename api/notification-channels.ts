@@ -388,6 +388,7 @@ interface PostBody {
   countries?: string[];
   // Optional watchlist ticker-scope (#4922 U3); relay re-validates + normalizes.
   tickers?: string[];
+  expectedWatchlistTickers?: string[];
   // Optional chokepoint-scope (#9217); Convex re-validates + normalizes.
   chokepoints?: string[];
   // Watched-site ids for the opt-in watched-site alerts; bounded by the shared rule shape.
@@ -938,6 +939,23 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           if (passthrough) return finish(passthrough);
           console.error('[notification-channels] POST set-digest-settings relay error:', resp.status);
           return finish(json({ error: 'Operation failed' }, 500, corsHeaders));
+        }
+        return finish(json({ ok: true }, 200, corsHeaders));
+      }
+
+      if (action === 'sync-watchlist-tickers') {
+        const { variant, tickers, expectedWatchlistTickers } = body;
+        if (!variant) return finish(json({ error: 'variant required' }, 400, corsHeaders));
+        const shapeError = alertRuleShapeError({ variant }, corsHeaders);
+        if (shapeError) return finish(shapeError);
+        if (!Array.isArray(tickers) || tickers.some((ticker) => typeof ticker !== 'string')
+          || (expectedWatchlistTickers !== undefined && (!Array.isArray(expectedWatchlistTickers)
+            || expectedWatchlistTickers.some((ticker) => typeof ticker !== 'string')))) {
+          return finish(json({ error: 'WATCHLIST_TICKER_SYNC_INVALID' }, 400, corsHeaders));
+        }
+        const resp = await convexRelay({ action, userId: session.userId, variant, tickers, expectedWatchlistTickers });
+        if (!resp.ok) {
+          return finish(await relayValidationPassthrough(resp, corsHeaders) ?? json({ error: 'Operation failed' }, 500, corsHeaders));
         }
         return finish(json({ ok: true }, 200, corsHeaders));
       }

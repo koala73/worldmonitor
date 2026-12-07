@@ -28,6 +28,7 @@ const SEARCH_DEBOUNCE_MS = 280;
 export interface WatchlistEditorOptions {
   /** The user's current watchlist — seeds the chips. */
   initial: MarketWatchlistEntry[];
+  onChange: () => void;
 }
 
 export class WatchlistEditor {
@@ -37,6 +38,7 @@ export class WatchlistEditor {
   private chipsEl: HTMLDivElement;
   private statusEl: HTMLDivElement;
   private entries: MarketWatchlistEntry[];
+  private readonly onChange: () => void;
   private results: SymbolSearchResult[] = [];
   private highlight = -1;
   private loading = false;
@@ -45,6 +47,7 @@ export class WatchlistEditor {
 
   constructor(opts: WatchlistEditorOptions) {
     this.entries = normalizeWatchlistEntries(opts.initial);
+    this.onChange = opts.onChange;
 
     this.element = document.createElement('div');
     this.element.style.cssText = 'display:flex;flex-direction:column;gap:10px';
@@ -107,6 +110,7 @@ export class WatchlistEditor {
     this.highlight = -1;
     this.hideDropdown();
     this.renderChips();
+    this.onChange();
   }
 
   public focus(): void {
@@ -184,12 +188,14 @@ export class WatchlistEditor {
     this.highlight = -1;
     this.hideDropdown();
     this.renderChips();
+    this.onChange();
     this.input.focus();
   }
 
   private removeEntry(symbol: string): void {
     this.entries = this.entries.filter((e) => e.symbol !== symbol);
     this.renderChips();
+    this.onChange();
   }
 
   // ── rendering ───────────────────────────────────────────────────────────

@@ -743,6 +743,39 @@ export const setQuietHoursForUser = internalMutation({
   },
 });
 
+/** Update only the ticker scope of a rule that is still enabled and opted in. */
+export const syncWatchlistTickersForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    variant: v.string(),
+    tickers: v.array(v.string()),
+    expectedWatchlistTickers: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { userId, variant, tickers, expectedWatchlistTickers }) => {
+    await assertAccountWritable(ctx, userId);
+    assertRuleShape({ variant });
+    const existing = await ctx.db.query("alertRules")
+      .withIndex("by_user_variant", (q) => q.eq("userId", userId).eq("variant", variant))
+      .unique();
+    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return;
+
+    if (expectedWatchlistTickers !== undefined) {
+      const expected = normalizeTickers(expectedWatchlistTickers);
+      const stored = new Set(normalizeTickers(existing.tickers ?? []));
+      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) return;
+    }
+
+    const pair = resolveEffectivePair({ existing });
+    assertCompatibleDeliveryMode(pair);
+    await assertAlertCapabilitiesFor(ctx, userId, {
+      enabled: true,
+      effectiveCountriesCount: existing.countries?.length ?? 0,
+      effectiveDigestMode: pair.digestMode,
+    });
+    await ctx.db.patch(existing._id, { tickers: normalizeTickers(tickers), updatedAt: Date.now() });
+  },
+});
+
 /**
  * Atomic internal mutation that updates BOTH digestMode and sensitivity together
  * (plus optional alert-rule + digest-schedule fields). Used by the settings UI's

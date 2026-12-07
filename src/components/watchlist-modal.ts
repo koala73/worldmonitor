@@ -11,20 +11,24 @@
 import {
   getCatalogSelection,
   getMarketWatchlistEntries,
+  getWatchlistAlertScope,
   resolveEffectiveMarketWatchlist,
   setMarketWatchlistPreferences,
 } from '@/services/market-watchlist';
+import { getCurrentClerkUser } from '@/services/clerk';
 import { MARKET_SYMBOLS, REGION_LABELS, STOCK_CATALOG } from '@/config/markets';
 import { WatchlistEditor } from './WatchlistEditor';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
+import { showToast } from '@/utils/toast';
 
 
 let activeOverlay: HTMLElement | null = null;
 
 export function openWatchlistModal(): void {
   if (activeOverlay) return;
+  const expectedUserId = getCurrentClerkUser()?.id;
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay active';
@@ -34,7 +38,7 @@ export function openWatchlistModal(): void {
   declareOverlay(overlay, { reload: 'blocking' });
   overlay.setAttribute('aria-labelledby', 'wmMarketWatchlistTitle');
 
-  const editor = new WatchlistEditor({ initial: getMarketWatchlistEntries() });
+  const editor = new WatchlistEditor({ initial: getMarketWatchlistEntries(), onChange: renderAlertLimit });
   const resolvedInitial = resolveEffectiveMarketWatchlist(
     STOCK_CATALOG,
     MARKET_SYMBOLS,
@@ -89,6 +93,7 @@ export function openWatchlistModal(): void {
       </section>
       <div class="wl-section-heading">Searchable additions</div>
       <div id="wmWatchlistEditorMount"></div>
+      <div class="wl-counter" id="wmWatchlistAlertLimit" role="status" hidden></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
         <button type="button" class="panels-reset-layout" id="wmMarketResetBtn">Reset</button>
         <button type="button" class="panels-reset-layout" id="wmMarketCancelBtn">Cancel</button>
@@ -99,6 +104,24 @@ export function openWatchlistModal(): void {
 
   modal.querySelector('.modal-close')?.addEventListener('click', close);
   modal.querySelector<HTMLDivElement>('#wmWatchlistEditorMount')?.append(editor.element);
+  const alertLimit = modal.querySelector<HTMLElement>('#wmWatchlistAlertLimit')!;
+
+  function readPreferences() {
+    const orderedCatalog = STOCK_CATALOG.filter((entry) => selected.has(entry.symbol)).map((entry) => entry.symbol);
+    const defaults = MARKET_SYMBOLS.map((entry) => entry.symbol);
+    const catalogSelection = orderedCatalog.length > 0
+      && (orderedCatalog.length !== defaults.length || orderedCatalog.some((symbol, index) => symbol !== defaults[index]))
+      ? orderedCatalog
+      : null;
+    return { catalogSelection, entries: editor.getEntries() };
+  }
+
+  function renderAlertLimit(): void {
+    const { tickers, excludedTickers } = getWatchlistAlertScope(readPreferences());
+    alertLimit.hidden = excludedTickers.length === 0;
+    alertLimit.textContent = alertLimit.hidden ? ''
+      : `Story alerts cover ${tickers.length} tickers. Remove covered tickers to make room for ${excludedTickers.join(', ')}.`;
+  }
 
   const renderCounter = () => {
     const counter = modal.querySelector<HTMLElement>('.wl-counter');
@@ -139,6 +162,7 @@ export function openWatchlistModal(): void {
         if (selected.has(symbol.symbol)) selected.delete(symbol.symbol);
         else selected.add(symbol.symbol);
         renderCatalog();
+        renderAlertLimit();
       });
       grid.append(button);
     }
@@ -176,6 +200,7 @@ export function openWatchlistModal(): void {
   document.addEventListener('keydown', onDocumentKeydown);
   renderRegions();
   renderCatalog();
+  renderAlertLimit();
   // Capture the opener for focus restore; the editor then takes initial focus.
   focusTrap.activate();
   editor.focus();
@@ -185,9 +210,9 @@ export function openWatchlistModal(): void {
     // Clear in place — the user still confirms with Save (or backs out with
     // Cancel). The old modal reset-and-closed in one click, which committed
     // a destructive change with no confirmation step.
-    editor.clear();
     selected.clear();
     for (const symbol of MARKET_SYMBOLS) selected.add(symbol.symbol);
+    editor.clear();
     filterText = '';
     const search = modal.querySelector<HTMLInputElement>('#wmCatalogSearch');
     if (search) search.value = '';
@@ -196,37 +221,18 @@ export function openWatchlistModal(): void {
     renderCatalog();
   });
   modal.querySelector<HTMLButtonElement>('#wmMarketSaveBtn')?.addEventListener('click', () => {
-    const entries = editor.getEntries();
-    const orderedCatalog = STOCK_CATALOG.filter((symbol) => selected.has(symbol.symbol)).map((symbol) => symbol.symbol);
-    const defaults = MARKET_SYMBOLS.map((symbol) => symbol.symbol);
-    const catalogSelection = orderedCatalog.length > 0
-      && (orderedCatalog.length !== defaults.length || orderedCatalog.some((symbol, index) => symbol !== defaults[index]))
-      ? orderedCatalog
-      : null;
-    setMarketWatchlistPreferences({ catalogSelection, entries });
-    // Watchlist story alerts (#4922 U3): if the user's alert rule opted into
-    // watchlist_story_alert, re-sync its server-side ticker-scope to the
-    // just-saved list. Fire-and-forget + dynamically imported so the modal
-    // stays dependency-light; gated on signed-in PRO before any network call
-    // (the notification-channels endpoint 403s free users — avoid the
-    // client-side 4xx flood class). The helper itself additionally no-ops
-    // when the rule is disabled or never opted in.
-    void (async () => {
-      try {
-        const [{ hasTier }, { getCurrentClerkUser }] = await Promise.all([
-          import('@/services/entitlements'),
-          import('@/services/clerk'),
-        ]);
-        if (!getCurrentClerkUser() || !hasTier(1)) return;
-        const { syncWatchlistTickersToAlertRule } = await import('@/services/notification-channels');
-        await syncWatchlistTickersToAlertRule([
-          ...entries.map((entry) => entry.symbol),
-          ...(catalogSelection ?? []),
-        ]);
-      } catch (err) {
-        console.warn('[watchlist] alert-rule ticker re-sync failed (not saved):', err);
-      }
-    })();
+    if (expectedUserId !== getCurrentClerkUser()?.id) {
+      close();
+      showToast('Your account changed. Reopen the watchlist to make changes.');
+      return;
+    }
+    const preferences = readPreferences();
+    setMarketWatchlistPreferences(preferences);
+    if (expectedUserId) {
+      void import('@/services/notification-channels')
+        .then(({ syncWatchlistTickersToAlertRule }) => syncWatchlistTickersToAlertRule(preferences, expectedUserId))
+        .catch((err) => console.warn('[watchlist] alert ticker sync failed:', err));
+    }
     close();
   });
 }

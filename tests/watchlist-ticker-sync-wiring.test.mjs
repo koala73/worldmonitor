@@ -8,9 +8,7 @@
  *   - `syncWatchlistTickersToAlertRule` in notification-channels.ts talks to
  *     the notification API, and its gating lives inside that network call
  *     path, so exercising it means a full API client harness; and
- *   - watchlist-modal.ts is a long inline-render function with no exported
- *     seam, and the re-sync must be gated on `hasTier(1)` BEFORE the request
- *     so a free or anonymous save does not flood the API with 4xx.
+ *   - the watchlist modal's standalone wiring preserves catalog controls and teardown.
  * If either file grows a harness, move the matching check into it and delete
  * it here.
  */
@@ -53,17 +51,7 @@ describe('watchlist tickers — client save + re-sync plumbing (#4922 U3)', () =
     );
   });
 
-  it('watchlist-modal save path re-syncs tickers, gated on PRO tier (no anon/free 4xx flood)', () => {
-    assert.match(
-      watchlistModalSrc,
-      /syncWatchlistTickersToAlertRule/,
-      'watchlist-modal save must trigger the ticker re-sync',
-    );
-    assert.match(
-      watchlistModalSrc,
-      /hasTier\(1\)/,
-      're-sync must be gated on PRO tier client-side before hitting the API',
-    );
+  it('watchlist-modal saves both layers and keeps keyboard controls and teardown', () => {
     assert.match(watchlistModalSrc, /setMarketWatchlistPreferences/, 'catalog and custom layers must save atomically');
     assert.match(watchlistModalSrc, /setAttribute\('role', 'checkbox'\)/, 'catalog items must be keyboard-operable controls');
     assert.match(watchlistModalSrc, /document\.removeEventListener\('keydown'/, 'modal teardown must remove Escape handling');

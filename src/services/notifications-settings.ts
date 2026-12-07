@@ -22,7 +22,9 @@ import {
   setQuietHours,
   setDigestSettings,
   setNotificationConfig,
+  saveWatchlistAlertScope,
   IncompatibleDeliveryError,
+  type AlertRule,
   type NotificationChannel,
   type ChannelType,
   type QuietHoursOverride,
@@ -40,11 +42,18 @@ import {
 import { resolveAlertCapabilities } from '../../shared/alert-capabilities';
 import { LANGUAGES, t } from '@/services/i18n';
 import { loadBriefLanguage, saveBriefLanguage } from '@/services/brief-language';
-import { getMarketWatchlistEntries } from '@/services/market-watchlist';
+import {
+  getCatalogSelection,
+  getMarketWatchlistEntries,
+  getWatchlistAlertScope,
+  normalizeWatchlistAlertTickers,
+} from '@/services/market-watchlist';
 import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
 import { mountCountryChipPicker, loadFollowedCountriesSafe, type CountryChipPickerHandle } from '@/utils/country-chip-picker';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import { cloudPrefsReadyForAccount } from '@/utils/cloud-prefs-sync';
 import {
   ORBITAL_ALERT_SITES_MAX,
   RESERVOIR_ALERT_BELOW_PERCENT_MAX,
@@ -746,9 +755,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       function renderNotifContent(
         data: Awaited<ReturnType<typeof getChannelsData>>,
         webPushState: WebPushSettingsState,
+        alertRule: AlertRule | null,
       ): string {
         const channelTypes: ChannelType[] = ['telegram', 'email', 'slack', 'discord', 'teams', 'webhook', 'web_push'];
-        const alertRule = data.alertRules?.[0] ?? null;
         const sensitivity = alertRule?.sensitivity ?? 'all';
         legacyDigestPending = DIGEST_CRON_ENABLED && !caps.digestModes.has('daily')
           && alertRule !== null && (alertRule.digestMode ?? 'realtime') !== 'realtime';
@@ -1213,6 +1222,26 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         for (const run of onRenderedQueue.splice(0)) run();
       }
 
+      let watchlistRule: AlertRule | null = null;
+      function repairWatchlistScope(): void {
+        if (signal.aborted || !renderedUserId || !watchlistRule?.enabled
+          || !watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE)
+          || !cloudPrefsReadyForAccount(renderedUserId)) return;
+        const catalogSelection = getCatalogSelection();
+        if (!catalogSelection) return;
+        const entries = getMarketWatchlistEntries();
+        const { tickers } = getWatchlistAlertScope({ catalogSelection, entries });
+        const custom = new Set(getWatchlistAlertScope({ catalogSelection: null, entries }).tickers);
+        const saved = normalizeWatchlistAlertTickers(watchlistRule.tickers);
+        // Repair the empty or custom-only scope written before catalog picks were included.
+        if (tickers.length === custom.size
+          || (saved.length > 0 && (saved.length !== custom.size || !saved.every((ticker) => custom.has(ticker))))) return;
+        fireForgetSave(saveWatchlistAlertScope({
+          variant: watchlistRule.variant, tickers, expectedWatchlistTickers: saved,
+        }, renderedUserId, signal), 'repair watchlist alert scope');
+      }
+      window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, repairWatchlistScope, { signal });
+
       // The webhook signing secret is shown once, so a reload the user did not
       // ask for (keepWebhookSecret) leaves it on screen; Done reloads.
       function reloadNotifSection(opts: { keepWebhookSecret?: boolean; onRendered?: () => void } = {}): void {
@@ -1231,7 +1260,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         contentEl.style.display = 'none';
         if (signal.aborted) return;
         Promise.all([
-          getChannelsData(undefined, signal),
+          getChannelsData(renderedUserId ?? undefined, signal),
           readWebPushSettingsState(),
         ]).then(([data, webPushState]) => {
           if (signal.aborted || generation !== notifReloadGeneration) return;
@@ -1242,11 +1271,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             runOnRendered();
             return;
           }
+          const existingRule = data.alertRules?.find((rule) => rule.variant === SITE_VARIANT) ?? null;
           renderedWebPushState = webPushState;
           requestedWebPushState = null;
-          setTrustedHtml(contentEl, trustedHtml(renderNotifContent(data, webPushState), "legacy direct innerHTML migration"));
+          setTrustedHtml(contentEl, trustedHtml(renderNotifContent(data, webPushState, existingRule), "legacy direct innerHTML migration"));
           loadingEl.style.display = 'none';
           contentEl.style.display = 'block';
+          watchlistRule = existingRule;
+          repairWatchlistScope();
           mountOrbitalSitePicker();
           mountReservoirPicker();
           mountBriefLanguage();
@@ -1262,7 +1294,6 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const pickerRoot = contentEl.querySelector<HTMLElement>('#usNotifCountryPicker');
           if (!pickerRoot) return;
 
-          const existingRule = data.alertRules?.[0] ?? null;
           const existingCountries = Array.isArray(existingRule?.countries) ? existingRule!.countries! : [];
           // Smart-default ONLY on NEW-rule create — when there's no existing
           // alertRules row at all. If the user already has a row (even with
@@ -1462,7 +1493,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // opt-out of the AI summary once the account upgrades.
           aiDigestEnabled: caps.aiDigestAccess ? (aiDigestEl?.checked ?? true) : undefined,
           countries: alertRuleCountries,
-          tickers: watchlistOn ? getMarketWatchlistEntries().map((e) => e.symbol) : [],
+          tickers: watchlistOn ? getWatchlistAlertScope().tickers : [],
           chokepoints: chokepointOn
             ? Array.from(container.querySelectorAll<HTMLElement>('#usChokepointScope .us-notif-country-chip-on'))
               .map((el) => el.dataset.chokepointId ?? '')
