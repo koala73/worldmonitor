@@ -751,6 +751,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
       'What are their tickers?',
       'Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days',
       'What are the stock symbols for those companies?',
+      'What are the symbols for those companies?',
       'Symbols?',
       'What is CrowdStrike ticker symbol?',
     ]) {
@@ -778,6 +779,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
   it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
     const system = buildAnalystSystemPrompt(ctx(), 'all');
     assert.match(system, /Stable background knowledge[^.]*tickers/i);
+    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
   });
 
   it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {

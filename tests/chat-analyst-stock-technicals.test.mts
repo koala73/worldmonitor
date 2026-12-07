@@ -127,11 +127,11 @@ describe('#12097 — derived moving-average distance and z-score calculation', (
   it('parses moving-average period, type, and z-score lookback from natural questions', () => {
     assert.deepEqual(
       parseDerivedMetricSpec('Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days'),
-      { maType: 'ema', maPeriod: 200, zLookback: 21 },
+      { maType: 'ema', maPeriod: 200, zLookback: 21, zSeries: 'ma_distance' },
     );
     assert.deepEqual(
       parseDerivedMetricSpec('What is AAPL 50-day SMA distance with a 60d z-score?'),
-      { maType: 'sma', maPeriod: 50, zLookback: 60 },
+      { maType: 'sma', maPeriod: 50, zLookback: 60, zSeries: 'ma_distance' },
     );
     assert.deepEqual(
       parseDerivedMetricSpec('How far is MSFT from its 200d EMA?'),
@@ -139,7 +139,15 @@ describe('#12097 — derived moving-average distance and z-score calculation', (
     );
     assert.deepEqual(
       parseDerivedMetricSpec('Give me the 21-day z-score for NVDA'),
-      { maType: null, maPeriod: null, zLookback: 21 },
+      { maType: null, maPeriod: null, zLookback: 21, zSeries: 'price' },
+    );
+    assert.deepEqual(
+      parseDerivedMetricSpec("Give me AAPL's 21-day z-score of daily returns"),
+      { maType: null, maPeriod: null, zLookback: 21, zSeries: 'returns' },
+    );
+    assert.deepEqual(
+      parseDerivedMetricSpec("Give me AAPL's 21-day z-score of implied volatility"),
+      { maType: null, maPeriod: null, zLookback: 21, zSeries: 'unsupported', unsupportedSeries: 'implied volatility' },
     );
   });
 
@@ -334,7 +342,7 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
 
   it('parses MA and spelled-out moving averages, supports multi-hop ticker follow-ups, and reports insufficient bars for z-score-only queries', async () => {
     assert.deepEqual(parseDerivedMetricSpec('What is NVDA 50d MA distance?'), { maType: 'sma', maPeriod: 50, zLookback: null });
-    assert.deepEqual(parseDerivedMetricSpec('Distance from 200-day exponential moving average with 21d z-score'), { maType: 'ema', maPeriod: 200, zLookback: 21 });
+    assert.deepEqual(parseDerivedMetricSpec('Distance from 200-day exponential moving average with 21d z-score'), { maType: 'ema', maPeriod: 200, zLookback: 21, zSeries: 'ma_distance' });
 
     const shortCandles = makeCandles(Array.from({ length: 40 }, (_, i) => 100 + i));
     const shortBlock = await loadAnalystStockTechnicals({
@@ -342,7 +350,8 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       fetchHistory: async () => ({ candles: shortCandles, currency: 'USD' }),
     });
     assert.ok(shortBlock);
-    assert.match(shortBlock.text, /100d z-score unavailable \(only 40 daily bars available; need at least 100\)/);
+    assert.match(shortBlock.text, /MA60 unavailable \(<60 daily bars\)/);
+    assert.match(shortBlock.text, /100d closing-price z-score unavailable \(only 40 daily bars available; need at least 100\)/);
 
     const longCandles = makeCandles(Array.from({ length: 260 }, (_, i) => 100 + i * 0.2 + Math.sin(i / 4) * 2));
     const hop3 = await loadAnalystStockTechnicals({
@@ -360,7 +369,71 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     assert.match(hop3.text, /21d z-score of % distance from 200d EMA/);
   });
 
-  it('classifies Yahoo 429/5xx as transient request-failed and passes range=2y + AbortSignal', async () => {
+  it('rejects dollar prices, preserves M&M.NS, accepts company single-letter tickers, and avoids duplicate listings when an explicit ticker is given', () => {
+    const prevWithPrices = [
+      'Oil traded at $82.45, gold at $2,650.00, silver at $31.20, copper at $4.15, WTI at $78.90, Brent at $83.10.',
+      'Relevant names: CrowdStrike (CRWD), Visa (V), SentinelOne (S), Alibaba (NYSE: BABA).',
+      'Option (B) and Section (C) are not tickers.',
+    ].join('\n');
+    assert.deepEqual(
+      extractStockSymbols('Give me their 200d EMA z-score', prevWithPrices),
+      ['CRWD', 'V', 'S', 'BABA'],
+    );
+    assert.deepEqual(extractStockSymbols('Give me M&M.NS RSI'), ['M&M.NS']);
+  });
+
+  it('carries prior MA settings onto distance/lookback follow-ups, distinguishes daily-return vs unsupported z-scores, and refuses out-of-range periods without clamping', async () => {
+    const closes = Array.from({ length: 260 }, (_, i) => 100 + i * 0.25 + Math.sin(i / 4) * 3);
+    const candles = makeCandles(closes);
+
+    const distanceFollowUp = await loadAnalystStockTechnicals({
+      currentTurn: 'What is the 21-day z-score of that distance?',
+      prevUserTurn: 'Give me AAPL distance from its 50d EMA',
+      priorUserTurns: ['Give me AAPL distance from its 50d EMA'],
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(distanceFollowUp);
+    assert.match(distanceFollowUp.text, /21d z-score of % distance from 50d EMA/);
+
+    const lookbackAdjust = await loadAnalystStockTechnicals({
+      currentTurn: 'Use a 30-day z-score instead',
+      prevUserTurn: 'Give me AAPL 21-day z-score of distance from its 200d EMA',
+      priorUserTurns: ['Give me AAPL 21-day z-score of distance from its 200d EMA'],
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(lookbackAdjust);
+    assert.match(lookbackAdjust.text, /30d z-score of % distance from 200d EMA/);
+
+    const returnsBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of daily returns",
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(returnsBlock);
+    assert.match(returnsBlock.text, /21d daily-return z-score = /);
+
+    const unsupportedBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of implied volatility",
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(unsupportedBlock);
+    assert.match(unsupportedBlock.text, /21d z-score of implied volatility: unavailable/);
+
+    const outOfRangeMa = await loadAnalystStockTechnicals({
+      currentTurn: 'What is AAPL 400d SMA?',
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(outOfRangeMa);
+    assert.match(outOfRangeMa.text, /Requested 400d SMA: unavailable \(supported period range is 2-300 trading days\)/);
+
+    const outOfRangeZ = await loadAnalystStockTechnicals({
+      currentTurn: 'What is AAPL 300-day z-score from 200d EMA?',
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(outOfRangeZ);
+    assert.match(outOfRangeZ.text, /300d z-score unavailable \(supported lookback range is 2-252 trading days\)/);
+  });
+
+  it('classifies Yahoo 429, 5xx, in-flight fetch abort, and body-read abort as transient request-failed', async () => {
     const origFetch = globalThis.fetch;
     let requestedUrl = '';
     try {
@@ -372,12 +445,62 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       assert.equal(rateLimited.status, 'request-failed');
       assert.match(requestedUrl, /range=2y/);
 
-      const ac = new AbortController();
-      ac.abort();
-      const aborted = await fetchYahooHistoryOutcome('NVDA', '2y', ac.signal);
-      assert.equal(aborted.status, 'request-failed');
+      globalThis.fetch = (async () => new Response('upstream error', { status: 503 })) as typeof fetch;
+      const serverErr = await fetchYahooHistoryOutcome('NVDA', '2y');
+      assert.equal(serverErr.status, 'request-failed');
+
+      const acFetch = new AbortController();
+      globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+        assert.ok(init?.signal, 'signal must reach fetch');
+        acFetch.abort();
+        assert.equal(init.signal.aborted, true);
+        throw new DOMException('Aborted', 'AbortError');
+      }) as typeof fetch;
+      const abortedInFetch = await fetchYahooHistoryOutcome('NVDA', '2y', acFetch.signal);
+      assert.equal(abortedInFetch.status, 'request-failed');
+
+      const acBody = new AbortController();
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          acBody.abort();
+          throw new DOMException('Aborted during body read', 'AbortError');
+        },
+      }) as unknown as Response) as typeof fetch;
+      const abortedInBody = await fetchYahooHistoryOutcome('NVDA', '2y', acBody.signal);
+      assert.equal(abortedInBody.status, 'request-failed');
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('cancelling one caller stops that caller waiting without cancelling the underlying shared fetch', async () => {
+    const ac = new AbortController();
+    let resolveShared!: (v: StockHistoryResult | null) => void;
+    const sharedPromise = new Promise<StockHistoryResult | null>((resolve) => { resolveShared = resolve; });
+    let fetchCalls = 0;
+
+    const callerA = loadAnalystStockTechnicals({
+      currentTurn: 'Give me NVDA RSI',
+      signal: ac.signal,
+      fetchHistory: async () => {
+        fetchCalls += 1;
+        return sharedPromise;
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    ac.abort();
+    const resA = await callerA;
+    assert.ok(resA);
+    assert.equal(resA.loaded, false);
+    assert.equal(fetchCalls, 1);
+
+    const candles = makeCandles(Array.from({ length: 220 }, (_, i) => 100 + i * 0.2));
+    resolveShared({ candles, currency: 'USD' });
+    const resolved = await sharedPromise;
+    assert.ok(resolved);
+    assert.equal(resolved.candles.length, 220);
   });
 });

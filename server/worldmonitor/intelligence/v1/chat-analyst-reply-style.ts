@@ -131,9 +131,10 @@ const BENEFICIARY_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winn
 const DOWNSIDE_CUE_RE = /\b(?:hurt|lose|losers?|vulnerable|at risk|harmed|damaged|victims?|downside|headwinds?|underperform)\b/i;
 const TICKER_REQUEST_RE = /\b(?:tickers?(?:\s+symbols?)?|stock\s+symbols?|share\s+symbols?|trading\s+symbols?)\b/i;
 const BARE_SYMBOL_FOLLOWUP_RE = /^\s*(?:what(?:'s|’s| is| are)\s+(?:the(?:ir)?\s+)?)?symbols?\??\s*$/i;
+const COMPANY_SYMBOL_FOLLOWUP_RE = /\bsymbols?\s+(?:for|of)\s+(?:those|these|the(?:\s+(?:listed|named|mentioned|above|earlier))?)\s+(?:compan(?:y|ies)|firms?|stocks?|names?|winners?|beneficiar(?:y|ies)|vendors?|contractors?)\b/i;
 
 export function asksForTickers(query: string): boolean {
-  return TICKER_REQUEST_RE.test(query) || BARE_SYMBOL_FOLLOWUP_RE.test(query);
+  return TICKER_REQUEST_RE.test(query) || BARE_SYMBOL_FOLLOWUP_RE.test(query) || COMPANY_SYMBOL_FOLLOWUP_RE.test(query);
 }
 
 /**
@@ -144,7 +145,7 @@ export function asksForTickers(query: string): boolean {
  */
 export function analystTickerNote(query: string): string {
   if (!asksForTickers(query)) return '';
-  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) for each public company asked about or named in earlier turns, mark private companies as private/unlisted, and never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) for each public company asked about or named in earlier turns, mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
 }
 
 /**

@@ -464,4 +464,28 @@ describe("api/chat-analyst desktop-key meter", () => {
     const body = await response.text();
     expect(body).toContain(JSON.stringify({ action: emitted[0] }));
   });
+
+  test("forwards the most recent assistant turn as prevAssistantTurn into assembleAnalystContext", async () => {
+    assembleAnalystContext.mockClear();
+
+    const response = await handler(analystRequest(JSON.stringify({
+      query: "Give me their 200d EMA z-score",
+      history: [
+        { role: "user", content: "First question" },
+        { role: "assistant", content: "Older answer naming Exxon (XOM)." },
+        { role: "user", content: "Cyber beneficiaries?" },
+        { role: "assistant", content: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW)." },
+      ],
+    })));
+    expect(response.status).toBe(200);
+    expect(assembleAnalystContext).toHaveBeenCalledWith(
+      undefined,
+      "all",
+      expect.any(String),
+      "Give me their 200d EMA z-score",
+      expect.objectContaining({
+        prevAssistantTurn: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW).",
+      }),
+    );
+  });
 });

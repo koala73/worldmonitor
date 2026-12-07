@@ -997,7 +997,16 @@ export async function fetchYahooHistoryOutcome(
     return { status: 'request-failed' };
   }
   if (response.status === 429 || response.status >= 500) return { status: 'request-failed' };
-  const data = await response.json().catch(() => null) as YahooChartResponse | null;
+  let data: YahooChartResponse | null;
+  try {
+    data = await response.json() as YahooChartResponse;
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (signal?.aborted || name === 'AbortError' || name === 'TimeoutError') {
+      return { status: 'request-failed' };
+    }
+    data = null;
+  }
   if (isDefinitiveYahooInvalidSymbol(response.status, data)) return { status: 'invalid-symbol' };
   if (!response.ok || !data) return { status: 'unavailable' };
 
