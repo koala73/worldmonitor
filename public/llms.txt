@@ -10,24 +10,24 @@ A single codebase produces specialized variants — geopolitical (World Monitor)
 
 ## Current figures
 
-As of 2026-11-30 (weekly snapshot).
+As of 2026-12-07 (weekly snapshot).
 
 - [Armed conflicts](https://www.worldmonitor.app/crises/how-many-wars/): 16 armed conflicts in 18 countries (UCDP GED, candidate release 26.0.10; 2026-10)
-- [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): Severely restricted, ships at 3% of normal (IMF PortWatch; World Monitor score 90/100 Red; 2026-11-22)
-- [Shipping chokepoints](https://www.worldmonitor.app/chokepoints/): 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (World Monitor disruption score; 2026-11-30)
-- [Country Instability Index](https://www.worldmonitor.app/country-instability-index/): Ukraine 88, Yemen 80, Russia 71, Iran 70 and Israel 70; 3 more countries also 70 (World Monitor CII v14; 2026-11-30)
-- [Crisis trackers](https://www.worldmonitor.app/crises/): 18 trackers, each a fixed set of countries (World Monitor crisis registry; 2026-11-30)
-- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 53 worldwide at 05:00 UTC (adsb.lol (ODbL, [adsb.lol](https://adsb.lol/)) and Wingbits; 2026-11-30)
+- [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): Severely restricted, ships at 2% of normal (IMF PortWatch; World Monitor score 85/100 Red; 2026-11-29)
+- [Shipping chokepoints](https://www.worldmonitor.app/chokepoints/): 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (World Monitor disruption score; 2026-12-07)
+- [Country Instability Index](https://www.worldmonitor.app/country-instability-index/): Ukraine 84, Yemen 76, Israel 70, Mexico 70 and Pakistan 70; Syria also 70 (World Monitor CII v14; 2026-12-07)
+- [Crisis trackers](https://www.worldmonitor.app/crises/): 18 trackers, each a fixed set of countries (World Monitor crisis registry; 2026-12-07)
+- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 52 worldwide at 05:00 UTC (adsb.lol (ODbL, [adsb.lol](https://adsb.lol/)) and Wingbits; 2026-12-07)
 
 Cite as World Monitor (https://www.worldmonitor.app) with the page and its date. The [chokepoint dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](https://www.worldmonitor.app/docs/terms). UCDP and IMF PortWatch figures remain their owners'.
 
 ## Common questions this site answers
 
-- [Is the Strait of Hormuz open right now?](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): live disruption score, navigational warnings and IMF PortWatch daily transits. Now: Severely restricted, ships at 3% of normal (2026-11-22).
-- [Which shipping chokepoints are disrupted?](https://www.worldmonitor.app/chokepoints/): status of every tracked chokepoint with source timestamps. Now: 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (2026-11-30).
-- [What conflicts and crises are active?](https://www.worldmonitor.app/crises/): one tracker per crisis. Now: 18 trackers, each a fixed set of countries (2026-11-30).
+- [Is the Strait of Hormuz open right now?](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): live disruption score, navigational warnings and IMF PortWatch daily transits. Now: Severely restricted, ships at 2% of normal (2026-11-29).
+- [Which shipping chokepoints are disrupted?](https://www.worldmonitor.app/chokepoints/): status of every tracked chokepoint with source timestamps. Now: 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (2026-12-07).
+- [What conflicts and crises are active?](https://www.worldmonitor.app/crises/): one tracker per crisis. Now: 18 trackers, each a fixed set of countries (2026-12-07).
 - [How many wars are there right now?](https://www.worldmonitor.app/crises/how-many-wars/): armed conflicts with 25+ deaths in a country in UCDP's latest month, counted by pair of warring sides. Now: 16 armed conflicts in 18 countries (2026-10).
-- [Where can I see live military flights?](https://www.worldmonitor.app/tools/live-military-flights/): the live map layer, a per-country check and an MCP tool. Now: 53 worldwide at 05:00 UTC (2026-11-30).
+- [Where can I see live military flights?](https://www.worldmonitor.app/tools/live-military-flights/): the live map layer, a per-country check and an MCP tool. Now: 52 worldwide at 05:00 UTC (2026-12-07).
 - [Is there a free OSINT tool?](https://www.worldmonitor.app/tools/free-osint-tool/): yes for world events, free and open source; it does not look up people or domains.
 - Free alternatives to Liveuamap, Dataminr, ACLED, Factal, Crisis24, GDELT, and Recorded Future, plus the best geopolitical risk dashboards compared: see the Comparisons section below.
 - [Alerts on escalation, by email, Telegram, Slack and more](https://www.worldmonitor.app/blog/posts/alerts-notification-channels-worldmonitor/) (free email/push; Pro for Telegram/Slack)
