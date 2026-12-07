@@ -850,10 +850,17 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
         candles: makeCandles(sampleCloses),
         currency: 'USD',
       };
-      globalThis.fetch = (async (input: string | URL | Request) => {
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.startsWith('https://redis.example.test/pipeline')) {
-          return new Response(JSON.stringify([{ result: JSON.stringify(cachedHistory) }]), { status: 200 });
+          const cmds = JSON.parse(String(init?.body ?? '[]')) as string[][];
+          const encoded = JSON.stringify(cachedHistory);
+          const replies = cmds.map((cmd) => (
+            cmd[0] === 'MGET'
+              ? { result: cmd.slice(1).map(() => encoded) }
+              : { result: encoded }
+          ));
+          return new Response(JSON.stringify(replies), { status: 200 });
         }
         yahooCalls += 1;
         return new Response('unexpected yahoo call', { status: 500 });
@@ -974,7 +981,13 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.startsWith('https://redis.example.test/pipeline')) {
-          return new Response(JSON.stringify([{ result: null }]), { status: 200 });
+          const cmds = JSON.parse(String(init?.body ?? '[]')) as string[][];
+          const replies = cmds.map((cmd) => (
+            cmd[0] === 'MGET'
+              ? { result: cmd.slice(1).map(() => null) }
+              : { result: null }
+          ));
+          return new Response(JSON.stringify(replies), { status: 200 });
         }
         if (url.startsWith('https://redis.example.test/get/')) {
           return new Response(JSON.stringify({ result: null }), { status: 200 });
