@@ -253,3 +253,7 @@ See our [Security Policy](./SECURITY.md) for responsible disclosure guidelines.
    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=koala73/worldmonitor&type=Date" />
  </picture>
 </a>
+
+## Related MCP resources
+
+- [URLScan Web Threat Intel MCP](https://mcpstamp.com/free-servers/urlscan-web-threat-intel-mcp/) provides zero-key access to public URLScan threat verdicts, page indicators, and domain intelligence for MCP clients.
