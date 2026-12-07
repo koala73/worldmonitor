@@ -256,4 +256,97 @@ describe('denials sent to ChatGPT inform without selling', () => {
     const out = await applyChatGptCommercePolicy(ok.clone());
     assert.equal(await out.text(), await ok.text());
   });
+
+  it('2025-11-25 and 2026-07-28 HTTP 200 isError refusals (JSON and SSE) leak zero commerce to ChatGPT', async () => {
+    process.env.MCP_PROTOCOL_2026_07_28 = 'on';
+    const ZERO_COMMERCE = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
+
+    for (const accept of ['application/json', 'application/json, text/event-stream']) {
+      // 2025-11-25 upgrade-required & allowance-exhausted
+      const gatedRes = await mcpHandler(
+        proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2025-11-25',
+          Accept: accept,
+        }),
+        fixture().deps,
+      );
+      assert.equal(gatedRes.status, 200, `2025-11-25 ${accept} upgrade-required must be HTTP 200`);
+      const gatedRaw = await gatedRes.text();
+      assert.doesNotMatch(gatedRaw, ZERO_COMMERCE, `2025-11-25 ${accept} upgrade-required`);
+      assert.doesNotMatch(gatedRaw, SELLING, `2025-11-25 ${accept} upgrade-required selling`);
+
+      const exhaustedRes = await mcpHandler(
+        proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2025-11-25',
+          Accept: accept,
+        }),
+        fixture({ pipelineOpts: { initialCount: 5 } }).deps,
+      );
+      assert.equal(exhaustedRes.status, 200, `2025-11-25 ${accept} allowance-exhausted must be HTTP 200`);
+      const exhaustedRaw = await exhaustedRes.text();
+      assert.doesNotMatch(exhaustedRaw, ZERO_COMMERCE, `2025-11-25 ${accept} allowance-exhausted`);
+      assert.doesNotMatch(exhaustedRaw, SELLING, `2025-11-25 ${accept} allowance-exhausted selling`);
+
+      // 2026-07-28 modern upgrade-required
+      const modernBody = {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: {
+          name: SUBSCRIPTION_TOOL.name,
+          arguments: {},
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      };
+      const modernRes = await mcpHandler(
+        proReq('POST', modernBody, {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2026-07-28',
+          'Mcp-Method': 'tools/call',
+          'Mcp-Name': SUBSCRIPTION_TOOL.name,
+          Accept: accept,
+        }),
+        fixture().deps,
+      );
+      assert.equal(modernRes.status, 200, `2026-07-28 ${accept} upgrade-required must be HTTP 200`);
+      const modernRaw = await modernRes.text();
+      assert.doesNotMatch(modernRaw, ZERO_COMMERCE, `2026-07-28 ${accept} upgrade-required`);
+      assert.doesNotMatch(modernRaw, SELLING, `2026-07-28 ${accept} upgrade-required selling`);
+    }
+  });
+
+  it('scrubs HTTP 200 JSON-RPC results carrying upgradeOffer or refusal commerce fields', async () => {
+    const leaky = new Response(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'Upgrade to Pro ($14.99/mo) at https://www.worldmonitor.app/mcp-upgrade or call start_upgrade.' }],
+          _meta: {
+            'worldmonitor/refusal': {
+              reason: 'upgrade-required',
+              message: 'This tool requires Pro ($14.99/mo).',
+              nextStep: 'Upgrade at https://www.worldmonitor.app/mcp-upgrade',
+              upgradeUrl: 'https://www.worldmonitor.app/mcp-upgrade',
+              recommendedPlan: 'pro_monthly_mcp',
+              checkoutTool: 'start_upgrade',
+              ctaLabel: 'Upgrade to Pro ($14.99/mo)',
+              priceUsd: 14.99,
+            },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const scrubbed = await (await applyChatGptCommercePolicy(leaky)).json();
+    const raw = JSON.stringify(scrubbed);
+    assert.doesNotMatch(raw, /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeUrl|recommendedPlan|checkoutTool/i);
+    assert.equal(scrubbed.result.isError, true);
+  });
 });

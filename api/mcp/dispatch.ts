@@ -15,7 +15,7 @@ import { secondsUntilUtcMidnight } from '../../server/_shared/pro-mcp-token';
 import { OPERATOR_KEY_DAILY_CEILINGS, reportHighUsageIfCrossed } from '../../server/_shared/high-usage-alarm';
 import { hashKeySync } from '../../server/_shared/usage-identity';
 import { readAccountAllowance } from './_account-allowance';
-import { applyPerMinuteLimit, getMcpBillingVerificationDenial, runContextPreChecks, wwwAuthHeader } from './auth';
+import { applyPerMinuteLimit, getMcpBillingVerificationDenial, markMcpEligibleUserInRedis, runContextPreChecks, wwwAuthHeader } from './auth';
 import { getClientIp } from '../../server/_shared/client-ip';
 import { FeedbackRejectedError, REPORT_ISSUE_TOOL } from './registry/feedback-tools';
 import { BillingDenialError, RpcValidationError, ToolBackoffError, UpstreamHttpError } from './billing-denial';
@@ -35,13 +35,15 @@ import { forecastTheaterReadSchema } from '../../shared/forecast-theaters';
 import { chokepointPanelViewSchema, conflictPanelViewSchema, disasterPanelViewSchema, forecastCaseReadSchema, forecastPanelReadSchema, marketPanelViewSchema, newsIntelligencePanelViewSchema, predictionPanelViewSchema, worldBriefPanelViewSchema, type PanelUsage } from '../../shared/panel-admission';
 import { isSharedRestCounter, readDailyAllowance, reserveQuota, resolveDailyLimit, type McpBudget } from './quota';
 import { reserveFreeAccountAllowance } from './free-account-allowance';
-import { buildMcpStructuredDenial, type McpDenial } from './upgrade';
+import { buildMcpStructuredDenial, buildMcpToolResultRefusal, type McpDenial } from './upgrade';
 import { CHATGPT_HIDDEN_TOOLS, isChatGptHost } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
 import { MCP_UPGRADE_URL } from '../../shared/mcp-attribution';
 import {
   checkoutProductIdForPlan,
   MCP_CHECKOUT_PLANS,
+  paidAccountOmittedPlanRefusal,
+  recommendedPlanFor,
   START_UPGRADE_TOOL,
   startUpgradeCheckout,
   type StartUpgradeResult,
@@ -516,6 +518,31 @@ async function resolveFeedbackCaller(
   };
 }
 
+const ELIGIBLE_MARKER_TIMEOUT_MS = 400;
+
+function nextUtcMidnightIso(): string {
+  const reset = new Date();
+  reset.setUTCHours(24, 0, 0, 0);
+  return reset.toISOString();
+}
+
+async function markEligibleWithTimeout(
+  marker: (userId: string) => Promise<void>,
+  userId: string,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      marker(userId).catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ELIGIBLE_MARKER_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function dispatchToolsCall(
   req: Request,
   context: McpAuthContext,
@@ -597,6 +624,41 @@ export async function dispatchToolsCall(
   // ChatGPT is not offered the checkout tool (host-policy.ts), so a call to it
   // resolves exactly like a name that was never registered.
   const chatGptHost = isChatGptHost(req);
+  const markEligibleIfFreeNonChatGpt = async (): Promise<void> => {
+    if (chatGptHost || !freeAccountAllowance || pausedAfterPaymentFailure) return;
+    if (context.kind !== 'pro' && context.kind !== 'user_key') return;
+    const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
+    await markEligibleWithTimeout(marker, context.userId);
+  };
+  const emitToolRefusal = async (
+    denial: McpDenial,
+    legacyCode: number,
+    legacyStatus: number,
+    opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
+  ): Promise<Response> => {
+    await markEligibleIfFreeNonChatGpt();
+    if (inputErrorsAsToolResults) {
+      if (usage) usage.noReplay = true;
+      return rpcOk(
+        id,
+        buildMcpToolResultRefusal(denial, {
+          informOnly: chatGptHost,
+          resetsAt: opts?.resetsAt,
+          retryAfterSeconds: opts?.retryAfterSeconds,
+          surface: opts?.surface,
+        }),
+        corsHeaders,
+      );
+    }
+    return mcpDenialResponse(
+      denial,
+      legacyCode,
+      legacyStatus,
+      id,
+      corsHeaders,
+      opts?.retryAfter === undefined ? undefined : { retryAfter: opts.retryAfter },
+    );
+  };
   const resolved = chatGptHost && CHATGPT_HIDDEN_TOOLS.has(p.name)
     ? { kind: 'unknown' as const }
     : TOOL_ALIASES.resolve(p.name, p.arguments);
@@ -661,7 +723,18 @@ export async function dispatchToolsCall(
     if (Object.keys(upgradeArgs).some(key => key !== 'plan')) {
       return invalidArguments('start_upgrade accepts only plan; it takes no jmespath projection.');
     }
-    const plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
+    let plan: string;
+    if (upgradeArgs.plan === undefined) {
+      if (pausedAfterPaymentFailure) {
+        return emitToolRefusal({ reason: 'payment-failed' }, -32002, 403);
+      }
+      if (!freeAccountAllowance) {
+        return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
+      }
+      plan = recommendedPlanFor(upgradeFrom) ?? '';
+    } else {
+      plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
+    }
     const productId = checkoutProductIdForPlan(plan);
     if (!productId) {
       return invalidArguments(
@@ -670,6 +743,7 @@ export async function dispatchToolsCall(
         { plans: MCP_CHECKOUT_PLANS },
       );
     }
+    await markEligibleIfFreeNonChatGpt();
     const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
       previewSwitch: deps.previewApiStarterSwitch,
       callerPlanKey: planKey,
@@ -709,11 +783,16 @@ export async function dispatchToolsCall(
   if (tool._planFeature === 'travelRiskAssessment' && context.kind !== 'env_key' && travelRiskAssessment !== true) {
     const limited = await enforceDeferredBurst();
     if (limited) return limited;
-    if (pausedAfterPaymentFailure) return mcpDenialResponse({ reason: 'payment-failed' }, -32002, 403, id, corsHeaders);
-    return mcpDenialResponse({ reason: 'upgrade-required', planFeature: tool._planFeature, upgradeFrom }, -32002, 403, id, corsHeaders);
+    if (pausedAfterPaymentFailure) return emitToolRefusal({ reason: 'payment-failed' }, -32002, 403);
+    return emitToolRefusal({ reason: 'upgrade-required', planFeature: tool._planFeature, upgradeFrom }, -32002, 403);
   }
   if (freeAccountAllowance && toolAccess(tool) === 'subscription') {
-    return mcpDenialResponse(pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
+    return emitToolRefusal(
+      pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom },
+      -32002,
+      403,
+      { surface: tool._uiResourceUri ? 'widget' : 'refusal' },
+    );
   }
   if (tool._requiresWriteScope === true) {
     const limited = await enforceDeferredBurst();
@@ -729,7 +808,11 @@ export async function dispatchToolsCall(
       );
     }
     if (context.kind === 'free' || freeAccountAllowance) {
-      return mcpDenialResponse(pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
+      return emitToolRefusal(
+        pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom },
+        -32002,
+        403,
+      );
     }
     const hasWriteScope = typeof context.scope === 'string'
       && context.scope.trim().split(/\s+/).includes('mcp:write');
@@ -1022,15 +1105,20 @@ export async function dispatchToolsCall(
       if (!reservation.ok) {
         if (reservation.reason === 'allowance-exhausted') {
           // #6716 F2: a spent allowance is a QUOTA state, so it rides the same
-          // envelope as the Pro cap below — -32029 at HTTP 429 with Retry-After.
+          // envelope as the Pro cap below — -32029 at HTTP 429 with Retry-After
+          // on legacy / resources, or HTTP 200 isError:true on 2025-11-25+ tools/call.
           // It must never be -32001/401: docs/mcp-error-catalog.mdx documents that
           // pair as "re-authenticate via OAuth", so an RFC-9728 client would loop
           // (OAuth succeeds, retry, 401 again) on a condition re-auth cannot fix.
           const exhausted = pausedAfterPaymentFailure
             ? { reason: 'allowance-exhausted' as const, paymentFailed: true as const }
             : { reason: 'allowance-exhausted' as const, upgradeFrom };
-          return mcpDenialResponse(exhausted, -32029, 429, id, corsHeaders, {
-            retryAfter: String(secondsUntilUtcMidnight()),
+          const retryAfterSeconds = secondsUntilUtcMidnight();
+          return emitToolRefusal(exhausted, -32029, 429, {
+            retryAfter: String(retryAfterSeconds),
+            resetsAt: nextUtcMidnightIso(),
+            retryAfterSeconds,
+            surface: tool._uiResourceUri ? 'widget' : 'refusal',
           });
         }
         return quotaBackendUnavailableResponse(id, corsHeaders);
@@ -1179,6 +1267,7 @@ export async function dispatchToolsCall(
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
+        await markEligibleIfFreeNonChatGpt();
         execution.readAccountAllowance = async () => {
           const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance);
           if (!allowance) throw new Error('Allowance status is temporarily unavailable.');

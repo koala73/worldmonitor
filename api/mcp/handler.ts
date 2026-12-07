@@ -60,6 +60,8 @@ import { buildUiResourceRead, isUiResourceUri, UI_RESOURCE_LIST_RESPONSE } from 
 import { emitTelemetry, principalIdForLog } from './telemetry';
 import { classifyAgentClientHints, sanitizeClientName } from '../../shared/agent-client-source';
 import { hashKeySync } from '../../server/_shared/usage-identity';
+import { buildMcpToolResultRefusal } from './upgrade';
+import { START_UPGRADE_TOOL } from './checkout';
 import { deriveRequestId } from '../../server/_shared/usage';
 import { attachRequestIdToErrors } from './request-id';
 import {
@@ -1237,9 +1239,12 @@ async function mcpHandlerInner(
   // call and a static `ui://` app-shell read. The aliases stay anonymous.
   const challengeAnonymous = (method === 'initialize' && (modernEra || !isGenericHttpClient(req)))
     || (modernEra && !isFreeTierToolCall && uiResourceReadUri === null);
+  const startUpgradeCall = method === 'tools/call' && toolCallName === START_UPGRADE_TOOL;
+  const inputErrorsAsToolResults = modernEra || (protocolVersion !== null && protocolVersion >= '2025-11-25');
   if (challengeAnonymous && !hasCredentials(req) && !WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
     const denied = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id, {
       handshake: method === 'initialize',
+      startUpgrade: startUpgradeCall,
     });
     if (!denied.ok) {
       usage.phase = 'auth';
@@ -1314,7 +1319,9 @@ async function mcpHandlerInner(
       }
     }
   } else {
-    const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id);
+    const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id, {
+      startUpgrade: startUpgradeCall,
+    });
     if (!auth.ok) {
       usage.phase = 'auth';
       return auth.response;
@@ -1331,6 +1338,20 @@ async function mcpHandlerInner(
     );
     if (!preCheck.ok) {
       usage.phase = preCheck.response.headers.get('X-Billing-Verification') ? 'billing' : 'precheck';
+      if (method === 'tools/call' && preCheck.apiPlanRequired && inputErrorsAsToolResults) {
+        usage.noReplay = true;
+        let refusalRes = rpcOk(
+          id,
+          buildMcpToolResultRefusal(
+            { reason: 'upgrade-required', apiPlanRequired: true, hasProMcpAccess: preCheck.hasProMcpAccess },
+            { informOnly: isChatGptHost(req) },
+          ),
+          corsHeaders,
+        );
+        refusalRes = await attachRequestIdToErrors(refusalRes, deriveRequestId(req));
+        if (isChatGptHost(req)) refusalRes = await applyChatGptCommercePolicy(refusalRes);
+        return modernEra ? refusalRes : maybeStreamJsonRpcResponse(req, null, refusalRes);
+      }
       return preCheck.response;
     }
     budget = preCheck.budget;
@@ -1364,8 +1385,15 @@ async function mcpHandlerInner(
   const noReplay = method === 'tools/call'
     && TRAVEL_RISK_TOOL_NAMES.has((body.params as { name?: unknown } | undefined)?.name as string);
   const respond = async (response: Response): Promise<Response> => {
-    const shaped = await applyViewDomainPolicy(req, method, response, body);
-    return modernEra ? shaped : maybeStreamJsonRpcResponse(req, noReplay ? null : sseOwner, shaped);
+    let shaped = await applyViewDomainPolicy(req, method, response, body);
+    // Run error-requestId and ChatGPT commerce scrubbing BEFORE legacy SSE
+    // framing so HTTP 200 JSON-RPC results (including isError: true refusals)
+    // are scrubbed while still application/json.
+    shaped = await attachRequestIdToErrors(shaped, deriveRequestId(req));
+    if (isChatGptHost(req)) shaped = await applyChatGptCommercePolicy(shaped);
+    return modernEra
+      ? shaped
+      : maybeStreamJsonRpcResponse(req, (noReplay || usage.noReplay) ? null : sseOwner, shaped);
   };
 
   if (['tools/list', 'prompts/list', 'resources/list', 'resources/templates/list'].includes(method)) {
@@ -1454,8 +1482,7 @@ async function mcpHandlerInner(
         burstPerMinute ?? MCP_DEFAULT_BURST_PER_MINUTE,
         planKey,
         usage,
-        // Supported versions are YYYY-MM-DD, so string order is date order.
-        protocolVersion !== null && protocolVersion >= '2025-11-25',
+        inputErrorsAsToolResults,
         travelRiskAssessment,
         paymentFailed,
       );

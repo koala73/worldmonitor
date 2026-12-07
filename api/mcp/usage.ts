@@ -128,6 +128,8 @@ export interface McpUsage {
   accountId?: string | null;
   /** That charge fell past the contract allowance (overage); set by dispatch. */
   overage?: boolean | null;
+  /** Set true on refusal responses so legacy SSE streams never store them for Last-Event-ID replay. */
+  noReplay?: boolean;
 }
 
 /** Protocol era of a request: initialize-based legacy, or 2026-07-28 modern. */
