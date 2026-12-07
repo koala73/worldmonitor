@@ -31,6 +31,10 @@ it('required red: absent cache must render unavailable and unknown',()=>{
  expect(value).toMatchObject({ownFlights:null,foreignFlights:null,nearbyVessels:null,foreignPresence:null});
  expect(render(value)).toContain('Foreign PresenceUnknown');
 });
+it('required red: missing signal input must preserve null',async()=>{
+ const value=await manager().getCountrySignals('CA','Canada');
+ expect(value).toMatchObject({militaryFlights:null,militaryVessels:null});
+});
 it('required red: disabled flight service must return unavailable result state',async()=>{
  vi.spyOn(runtimeConfig,'isFeatureAvailable').mockReturnValue(false);
  const {fetchMilitaryFlights}=await import('@/services/military-flights');const value=await fetchMilitaryFlights();
@@ -41,6 +45,10 @@ it('required red: failed flight service fallback must return unavailable state',
  rpc.flight.mockRejectedValue(Error('Controlled transport failure'));
  const {fetchMilitaryFlights}=await import('@/services/military-flights');const value=await fetchMilitaryFlights();
  expect(fetch).not.toHaveBeenCalled();expect(value).toMatchObject({dataState:{mode:'unavailable'}});
+});
+it('required red: cached empty inputs cannot assert current zero or No',()=>{
+ const value=summary(empty(cached,cached,false));
+ expect(value).toMatchObject({ownFlights:null,foreignFlights:null,nearbyVessels:null,foreignPresence:null});
 });
 it('positive control: confirmed supplied empty sample remains zero and No',()=>{
  const value=summary(empty());

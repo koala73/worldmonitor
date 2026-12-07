@@ -9,6 +9,12 @@
 // handler is driven with real Events; the lazy vessel runtime is driven
 // through its public functions with the heavy module mocked.
 //
+// One text check stays, with its reason: src/main.ts calls app.destroy() in
+// the boot .catch, and main.ts cannot be imported (it boots the dashboard on
+// evaluation), so that wiring is pinned by text.
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const spies = vi.hoisted(() => ({
@@ -472,5 +478,22 @@ describe('lazy vessel runtime lifecycle', () => {
       vi.doUnmock('@/services/military-vessels');
       vi.resetModules();
     }
+  });
+});
+
+describe('boot failure teardown (text, see header)', () => {
+  it('main.ts destroys a partially initialised App when init rejects', () => {
+    const main = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    const boot = main.slice(main.indexOf("const app = new App('app');"), main.indexOf('// Debug helpers for geo-convergence testing'));
+    expect(boot).toMatch(/\.catch\(\(error: unknown\) => \{[\s\S]*?\n\s*app\.destroy\(\);[\s\S]*?\} catch \(cleanupError\)/);
+  });
+
+  it('main.ts renders the boot-failure screen after teardown, inside its own try', () => {
+    const main = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    const boot = main.slice(main.indexOf("const app = new App('app');"), main.indexOf('// Debug helpers for geo-convergence testing'));
+    // Each call must start its own line, so commenting it out fails the check.
+    // After destroy (teardown cannot paint over it) and wrapped in try/catch
+    // (a render failure must not mask the boot error).
+    expect(boot).toMatch(/\} catch \(cleanupError\)[\s\S]*?try \{[\s\S]*?\n\s*renderBootFailureScreen\(error\);[\s\S]*?\} catch \(renderError\)/);
   });
 });

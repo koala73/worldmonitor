@@ -106,3 +106,44 @@ describe('sign-in code card escape to sign-up', () => {
   });
 
 });
+
+describe('switching from sign-in to sign-up', () => {
+  const FRAME_MS = 16;
+
+  function harness() {
+    const log: string[] = [];
+    const frames: Array<() => void> = [];
+    let clock = 0;
+    const state = { mounted: true, signUp: false };
+    const deps = {
+      authSurfaceMounted: () => state.mounted,
+      signUpMounted: () => state.signUp,
+      now: () => clock,
+      nextFrame: (cb: () => void) => { frames.push(cb); },
+    };
+    const runFrame = () => { clock += FRAME_MS; frames.shift()?.(); };
+    const clerk = { closeSignUp: () => log.push('closeSignUp'), closeSignIn: () => log.push('closeSignIn') };
+    return { log, frames, deps, clerk, state, runFrame };
+  }
+
+  it('opens sign-up only after Clerk has unmounted sign-in, and stays in flight until sign-up is on screen', async () => {
+    const { createSignInToSignUpSwitch } = await import('../../shared/clerk-sign-up-escape');
+    const h = harness();
+    const sw = createSignInToSignUpSwitch(h.clerk, h.deps);
+    sw.run(() => h.log.push('open'));
+    expect(h.log).toEqual(['closeSignUp', 'closeSignIn']);
+    h.runFrame();
+    expect(h.log).not.toContain('open');
+    h.state.mounted = false;
+    h.runFrame();
+    expect(h.log).toEqual(['closeSignUp', 'closeSignIn', 'open']);
+    sw.run(() => h.log.push('second'));
+    h.runFrame();
+    expect(sw.inFlight()).toBe(true);
+    h.state.signUp = true;
+    h.runFrame();
+    expect(sw.inFlight()).toBe(false);
+    expect(h.log).not.toContain('second');
+    expect(h.frames.length).toBe(0);
+  });
+});

@@ -162,6 +162,26 @@ describe('GlobeMap premium layer initial state', () => {
     expect(labelText.textContent).toBe('GPS Jamming');
   });
 
+  it('unlocks for a Convex entitlement while Clerk still reports free', () => {
+    session = {
+      user: {
+        id: 'clerk-free',
+        name: 'Free User',
+        email: 'free@example.com',
+        role: 'free',
+      },
+      isPending: false,
+    };
+    entitlementTier = 1;
+    const { label, input } = makeLayerRow();
+
+    const presentation = getPremiumLayerPresentation('locked', session);
+    applyPremiumLayerPresentation(label, presentation);
+
+    expect(session.user?.role).toBe('free');
+    expect(presentation.locked).toBe(false);
+    expect(input.disabled).toBe(false);
+  });
 });
 
 describe('GlobeMap premium layer lifecycle', () => {
