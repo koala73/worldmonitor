@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 import { requireUserId, resolveUserId } from "./lib/auth";
 import { rowFeatures } from "./lib/entitlements";
-import { mcpGrantClientSource } from "../shared/agent-client-source";
+import { isChatGptRedirectHost, mcpGrantClientSource } from "../shared/agent-client-source";
 
 /**
  * Pro MCP token (non-key) identity rows.
@@ -247,17 +247,6 @@ export const touchProMcpTokenLastUsed = internalMutation({
 
 const CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
 
-function isChatGptHost(host: string | undefined): boolean {
-  if (!host) return false;
-  const normalized = host.trim().toLowerCase();
-  return (
-    normalized === "chatgpt.com"
-    || normalized.endsWith(".chatgpt.com")
-    || normalized === "chat.openai.com"
-    || normalized.endsWith(".chat.openai.com")
-  );
-}
-
 function isNonChatGptGrantRow(row: {
   isChatGpt?: boolean;
   redirectHost?: string;
@@ -267,11 +256,8 @@ function isNonChatGptGrantRow(row: {
 }): boolean {
   if (row.isChatGpt === true) return false;
   if (row.isChatGpt === false) return true;
-  if (row.redirectHost) return !isChatGptHost(row.redirectHost);
+  if (row.redirectHost) return !isChatGptRedirectHost(row.redirectHost);
   if (row.clientId === CHATGPT_CLIENT_ID) return false;
-  // Legacy rows written before redirectHost/isChatGpt existed: re-classify
-  // `name` first so historical Codex rows previously bucketed under `chatgpt`
-  // resolve to `codex`, while unknown or unattributed rows stay excluded.
   const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
   return source !== null && source !== "chatgpt";
 }

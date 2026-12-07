@@ -31,7 +31,6 @@ export const AGENT_CLIENT_SOURCES = Object.freeze([
 /**
  * Matchers, checked in order against a lowercased client name, User-Agent or
  * ref. First match wins, so the more specific product names come first.
- * Codex must precede ChatGPT because Codex clients often include "openai".
  * Grok Bot and grok.com connectors both land in `grok-bot`.
  */
 const CLIENT_MATCHERS = Object.freeze([
@@ -68,6 +67,18 @@ export function mcpGrantClientSource(grantName) {
     ? grantName.slice(MCP_GRANT_NAME_PREFIX.length)
     : grantName;
   return classifyAgentClient(clientName);
+}
+
+/** True when a redirect host belongs to ChatGPT's OAuth callback domains. */
+export function isChatGptRedirectHost(host) {
+  if (typeof host !== 'string') return false;
+  const normalized = host.trim().toLowerCase();
+  return (
+    normalized === 'chatgpt.com'
+    || normalized.endsWith('.chatgpt.com')
+    || normalized === 'chat.openai.com'
+    || normalized.endsWith('.chat.openai.com')
+  );
 }
 
 /** Prefix that marks an inbound agent link: `?ref=agent-claude`. */

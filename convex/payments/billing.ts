@@ -3247,7 +3247,7 @@ export const getCheckoutBlockingSubscription = internalQuery({
     if (!targetCatalogEntry) return null;
 
     const now = Date.now();
-    const isMcpDiscountOffer = targetPlanKey === "pro_monthly_mcp";
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blockingSubs = (await ctx.db
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
@@ -3319,7 +3319,6 @@ export const getCheckoutBlockingPaidEntitlement = internalQuery({
     return {
       planKey: entitlement.planKey,
       displayName: PRODUCT_CATALOG[entitlement.planKey]?.displayName ?? entitlement.planKey,
-      validUntil: entitlement.validUntil,
     };
   },
 });
@@ -3556,7 +3555,7 @@ export const getBlockingPendingPayment = internalQuery({
       }
     }
 
-    const isMcpDiscountOffer = targetPlanKey === "pro_monthly_mcp";
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blocking = recent
       .filter((ev) => {
         if (ev.type !== "charge") return false;

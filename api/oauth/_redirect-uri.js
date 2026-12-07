@@ -137,14 +137,3 @@ export function redirectDisplayHost(uri) {
   const u = new URL(uri);
   return u.protocol === 'https:' || u.protocol === 'http:' ? u.hostname : `${u.protocol}//${u.hostname}`;
 }
-
-export function isChatGptRedirectHost(host) {
-  if (typeof host !== 'string') return false;
-  const normalized = host.trim().toLowerCase();
-  return (
-    normalized === 'chatgpt.com'
-    || normalized.endsWith('.chatgpt.com')
-    || normalized === 'chat.openai.com'
-    || normalized.endsWith('.chat.openai.com')
-  );
-}

@@ -30,3 +30,4 @@ export function agentRefCookieStorage(
 export function agentRefColumns(raw: unknown): { ref: string; source: AgentClientSource } | null;
 export function mcpGrantName(clientName: unknown): string;
 export function mcpGrantClientSource(grantName: unknown): AgentClientSource | null;
+export function isChatGptRedirectHost(host: unknown): boolean;

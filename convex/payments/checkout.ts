@@ -214,7 +214,6 @@ interface CheckoutArgs {
   referralCode?: string;
   /** MCP paid-funnel attribution (#6716). Parallel to referralCode. */
   attributionSource?: string;
-  /** Trusted server-side checkout channel (e.g., "mcp"). */
   checkoutChannel?: "mcp";
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
@@ -262,7 +261,6 @@ function buildBlockedCheckoutResponse(
 interface BlockingPaidEntitlementInfo {
   planKey: string;
   displayName: string;
-  validUntil: number;
 }
 
 function buildBlockedPaidEntitlementResponse(entitlement: BlockingPaidEntitlementInfo) {
@@ -671,12 +669,9 @@ export const internalCreateCheckout = internalAction({
       // incident was undetected stacked payments).
       console.info(`[checkout] pending-payment guard bypassed user=${args.userId} product=${args.productId}`);
     }
-    // Run guards concurrently (no shared data); subscription block wins, then
-    // subscription-less paid entitlement for MCP-exclusive Pro, then pending
-    // payment (bypass skips only the pending query).
     const [blocking, blockingEntitlement, pending] = await Promise.all([
       getCheckoutBlockingSubscription(ctx, args.userId, args.productId),
-      targetPlanKey === "pro_monthly_mcp"
+      targetPlanKey && PRODUCT_CATALOG[targetPlanKey]?.offerChannel === "mcp"
         ? getCheckoutBlockingPaidEntitlement(ctx, args.userId)
         : Promise.resolve(null),
       args.bypassPendingGuard

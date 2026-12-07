@@ -2566,8 +2566,6 @@ http.route({
   }),
 });
 
-// Service-to-service: Vercel edge gateway checks whether a user holds an active
-// non-ChatGPT MCP OAuth grant (without duplicating billing classification).
 http.route({
   path: "/relay/mcp-grant-status",
   method: "POST",
@@ -2577,16 +2575,13 @@ http.route({
 
     const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
     if (!body) {
-      return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json({ error: "INVALID_JSON" }, { status: 400 });
     }
 
     if (typeof body.userId !== "string" || body.userId.length === 0) {
-      return new Response(
-        JSON.stringify({ error: "MISSING_FIELDS", required: ["userId"] }),
-        { status: 400, headers: { "Content-Type": "application/json" } },
+      return Response.json(
+        { error: "MISSING_FIELDS", required: ["userId"] },
+        { status: 400 },
       );
     }
 
@@ -2594,10 +2589,7 @@ http.route({
       internal.mcpProTokens.hasNonChatGptMcpGrant,
       { userId: body.userId },
     );
-    return new Response(JSON.stringify(result), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    return Response.json(result, { status: 200 });
   }),
 });
 
