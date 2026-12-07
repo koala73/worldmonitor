@@ -27,6 +27,8 @@ import { isCountryGeometryLoaded, preloadCountryGeometry } from '@/services/coun
 import { getCountryMapFocus, type CountryMapFocus } from './country-map-focus';
 import { applyVisibleMapDimension } from './map-dimension-control';
 import type { SettingsSectionId } from '@/config/settings-sections';
+import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { openExternalUrl, type ExternalNavOutcome } from '@/services/external-navigation';
 import type { SetPanelEnabledResult } from '@/config/panel-enablement';
 import { getActiveInvestigationSnapshot, getInvestigationOpenRequestCount } from '@/services/investigation-state';
 import type { DashboardBillingIntent } from '../../shared/agent-bus-contract';
@@ -102,6 +104,8 @@ export interface AgentBusApplierOptions {
   waitForPanelLive?: (panelId: string) => Promise<unknown>;
   openSettings?: (section?: SettingsSectionId) => boolean | void | Promise<boolean | void>;
   closeSettings?: () => void;
+  /** Opens a web-app page outside the desktop WebView. Defaults to openExternalUrl. */
+  openExternalUrl?: (url: string) => Promise<ExternalNavOutcome>;
   openBilling?: (intent?: DashboardBillingIntent) => boolean | void | Promise<boolean | void>;
   getActiveTabId?: () => string | null;
   getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
@@ -653,6 +657,10 @@ async function applyEnablePanel(
   );
 }
 
+function isWebOnlySettings(ctx: AppContext, section: SettingsSectionId | undefined): boolean {
+  return section === 'notifications' && ctx.isDesktopApp;
+}
+
 async function applyOpenSettings(
   ctx: AppContext,
   action: Extract<AgentBusAction, { type: 'open_settings' }>,
@@ -660,6 +668,15 @@ async function applyOpenSettings(
 ): Promise<AgentBusApplyResult> {
   if (ctx.isDestroyed) {
     return denied('Dashboard is no longer available.', 'app_destroyed', [], action);
+  }
+  if (isWebOnlySettings(ctx, action.section)) {
+    // The desktop app has no Notifications section (settings-sections.ts), so
+    // the button opens it on the web app, which reads ?settings=notifications.
+    const outcome = await (options.openExternalUrl ?? openExternalUrl)(`${WEB_APP_ORIGIN}/dashboard?settings=notifications`);
+    if (outcome === 'failed') {
+      return denied('Notification settings could not be opened on the web.', 'settings_unavailable', [], action);
+    }
+    return applied(action, 'Opened Notification settings on the web.', [{ target: 'notifications', status: 'applied' }]);
   }
   const opener = options.openSettings
     ?? (ctx.unifiedSettings ? (section?: SettingsSectionId) => ctx.unifiedSettings?.open(section) : undefined);
@@ -1032,7 +1049,7 @@ export async function applyAnalystActionWithUndo(
         return true;
       },
     };
-  } else if (action.type === 'open_settings') {
+  } else if (action.type === 'open_settings' && !isWebOnlySettings(ctx, action.section)) {
     const closeSettings = options.closeSettings
       ?? (ctx.unifiedSettings ? () => ctx.unifiedSettings?.close() : undefined);
     if (closeSettings) {

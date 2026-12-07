@@ -54,11 +54,12 @@ const analystMarked = new Marked({
 });
 
 export function renderAnalystMarkdown(raw: string): TrustedHtml {
-  const sanitized = DOMPurify.sanitize(analystMarked.parse(raw) as string, ANALYST_PURIFY_CONFIG);
-  return trustedHtml(
-    postProcessAnalystHtml(sanitized as string),
-    'Chat analyst markdown is sanitized by DOMPurify before insertion',
-  );
+  // Post-process before sanitizing, never after: a regex over serialized HTML
+  // can match text inside an attribute value (a browser that leaves `<`
+  // unescaped there serializes class="<table>" as is), and the tag it inserts
+  // ends the attribute. Sanitizing last means DOMPurify has the final say.
+  const sanitized = DOMPurify.sanitize(postProcessAnalystHtml(analystMarked.parse(raw) as string), ANALYST_PURIFY_CONFIG);
+  return trustedHtml(sanitized as string, 'Chat analyst markdown is sanitized by DOMPurify before insertion');
 }
 
 function externalLink(url: string, className: string, label: string): HTMLElement {
@@ -140,7 +141,8 @@ export function buildCitationList(citations: readonly AnalystCitation[], cited: 
         return h('li', { className: 'chat-citation' },
           h('span', { className: 'chat-citation-num' }, `${c.n}`),
           h('span', { className: 'chat-citation-body' },
-            externalLink(c.url, 'chat-citation-link', c.title),
+            // A title keeps its own script's direction inside the list (#12017).
+            Object.assign(externalLink(c.url, 'chat-citation-link', c.title), { dir: 'auto' }),
             meta ? h('span', { className: 'chat-citation-meta' }, meta) : null,
           ),
         );
