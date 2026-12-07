@@ -52,6 +52,11 @@ describe('decodeXmlEntities: one pass must decode exactly one level', () => {
     assert.equal(decodeXmlEntities('5 &lt; 6 &amp; 7 &gt; 2'), '5 < 6 & 7 > 2');
     assert.equal(decodeXmlEntities('&quot;quoted&quot; &apos;single&apos;'), '"quoted" \'single\'');
   });
+
+  it('decodes &nbsp; to a plain space without breaking single-pass decoding', () => {
+    assert.equal(decodeXmlEntities('Geneva&nbsp;today&NBSP;talks'), 'Geneva today talks');
+    assert.equal(decodeXmlEntities('literal &amp;nbsp; entity'), 'literal &nbsp; entity');
+  });
 });
 
 describe('extractDescription: escaped markup survives the tag strip', () => {
@@ -62,6 +67,26 @@ describe('extractDescription: escaped markup survives the tag strip', () => {
     // deleted along with the surrounding words.
     assert.match(description, /&lt;script&gt;/);
     assert.match(description, /tags in user-supplied profile bios/);
+  });
+
+  it('decodes &nbsp; in both CDATA and XML-escaped HTML descriptions (#12091)', () => {
+    const googleNewsBlock = `<item><description>&lt;a href="https://news.google.com/rss/articles/1"&gt;Tesla, SpaceX end merger talks over valuation deadlock&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Reuters&lt;/font&gt;</description></item>`;
+    const googleDesc = extractDescription(googleNewsBlock, false, 'Unrelated headline');
+    assert.equal(googleDesc, 'Tesla, SpaceX end merger talks over valuation deadlock Reuters');
+
+    const cdataBlock = `<item><description><![CDATA[<p>Officials met in Geneva&nbsp;today to discuss the new trade agreement and tariff schedule.</p>]]></description></item>`;
+    const cdataDesc = extractDescription(cdataBlock, false, 'Unrelated headline');
+    assert.equal(cdataDesc, 'Officials met in Geneva today to discuss the new trade agreement and tariff schedule.');
+
+    const numericNbspBlock = `<item><description>&lt;p&gt;Officials met in Geneva&amp;#160;today to discuss the new trade agreement and tariff schedule.&lt;/p&gt;</description></item>`;
+    const numericDesc = extractDescription(numericNbspBlock, false, 'Unrelated headline');
+    assert.equal(numericDesc, 'Officials met in Geneva today to discuss the new trade agreement and tariff schedule.');
+
+    const dupBlock = `<item><description>&lt;p&gt;Officials met in Geneva&amp;nbsp;today to discuss the new trade agreement.&lt;/p&gt;</description></item>`;
+    assert.equal(
+      extractDescription(dupBlock, false, 'Officials met in Geneva&nbsp;today to discuss the new trade agreement.'),
+      '',
+    );
   });
 });
 
