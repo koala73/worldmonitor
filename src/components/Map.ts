@@ -1659,6 +1659,7 @@ export class MapComponent {
   private makeInteractiveMarker(el: HTMLElement, label: string, focusKey?: string): void {
     el.setAttribute('role', 'button');
     el.tabIndex = 0;
+    el.dataset.interactiveMarker = '1';
     el.setAttribute('aria-label', label);
     el.title = label;
     if (focusKey) el.dataset.overlayFocusKey = focusKey;
@@ -1682,20 +1683,35 @@ export class MapComponent {
     });
   }
 
+  private updateInteractiveMarkerTabIndex(el: HTMLElement, width: number, height: number, tx: number, ty: number, zoom: number): void {
+    if (width <= 0 || height <= 0) return;
+    const x = Number.parseFloat(el.style.left);
+    const y = Number.parseFloat(el.style.top);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const sx = tx + x * zoom;
+    const sy = ty + y * zoom;
+    el.tabIndex = sx >= 0 && sx <= width && sy >= 0 && sy <= height ? 0 : -1;
+  }
+
+  private syncInteractiveMarkerTabIndexes(width: number, height: number, tx: number, ty: number, zoom: number): void {
+    if (!this.overlays || width <= 0 || height <= 0) return;
+    const markers = this.overlays.querySelectorAll<HTMLElement>('[data-interactive-marker="1"]');
+    for (const el of markers) {
+      this.updateInteractiveMarkerTabIndex(el, width, height, tx, ty, zoom);
+    }
+  }
+
   private appendOverlay(node: Node): void {
     if (node instanceof HTMLElement) {
       if (!node.hasAttribute('aria-label') && node.title) {
         node.setAttribute('aria-label', node.title);
       }
-      if (node.tabIndex === 0) {
+      if (node.dataset.interactiveMarker === '1') {
         const { width, height } = this.getKnownContainerSize();
-        const x = Number.parseFloat(node.style.left);
-        const y = Number.parseFloat(node.style.top);
-        if (width > 0 && height > 0 && Number.isFinite(x) && Number.isFinite(y)) {
-          if (x < 0 || x > width || y < 0 || y > height) {
-            node.tabIndex = -1;
-          }
-        }
+        const zoom = this.state.zoom;
+        const tx = (width / 2) * (1 - zoom) + this.state.pan.x * zoom;
+        const ty = (height / 2) * (1 - zoom) + this.state.pan.y * zoom;
+        this.updateInteractiveMarkerTabIndex(node, width, height, tx, ty, zoom);
       }
     }
     (this.overlayAppendTarget ?? this.overlays).appendChild(node);
@@ -5283,6 +5299,7 @@ export class MapComponent {
     const ty = centerOffsetY + this.state.pan.y * zoom;
 
     this.wrapper.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+    this.syncInteractiveMarkerTabIndexes(width, height, tx, ty, zoom);
 
     // Set CSS variable for counter-scaling labels/markers
     // Labels: max 1.5x scale, so counter-scale = min(1.5, zoom) / zoom

@@ -11652,9 +11652,9 @@ button.popup-link {
 }
 
 .legend-dot.fire {
-  background: #ff5722;
-  box-shadow: 0 0 4px #ff5722;
-  border: 1px solid #ffcc80;
+  background: var(--semantic-critical);
+  box-shadow: 0 0 4px var(--semantic-elevated);
+  border: 1px solid var(--semantic-elevated);
 }
 
 .conflict-click-area {
