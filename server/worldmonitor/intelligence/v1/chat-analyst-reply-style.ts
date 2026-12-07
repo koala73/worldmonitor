@@ -274,6 +274,10 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
   two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20,
 };
 const TOP_COUNT_RE = /\btop (\d{1,3}|three|five|ten|twenty)\b/;
+const LIST_FORM_COUNT_RE = new RegExp([
+  String.raw`^(?:please )?(?:list|enumerate|rank) (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
+  String.raw`\b(?:list|ranking) of (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
+].join('|'));
 
 function parseListCount(token: string | undefined): number {
   if (!token) return 0;
@@ -284,8 +288,13 @@ function requestedListCount(query: string): number {
   if (analystReplyShape(query) !== 'list') return 0;
   const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
   const counted = COUNTED_LIST_RE.exec(text);
+  const listForm = LIST_FORM_COUNT_RE.exec(text);
   const top = TOP_COUNT_RE.exec(text);
-  return Math.max(parseListCount(counted?.[1] ?? counted?.[2]), parseListCount(top?.[1]));
+  return Math.max(
+    parseListCount(counted?.[1] ?? counted?.[2]),
+    parseListCount(listForm?.[1] ?? listForm?.[2]),
+    parseListCount(top?.[1]),
+  );
 }
 
 /**

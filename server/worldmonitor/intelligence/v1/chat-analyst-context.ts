@@ -1555,7 +1555,16 @@ function composeLiveHeadlines(
     : sanitizeForPromptLine(safeStr(value)));
 
   // `dated`: `at` is the article's own seendate, not a fetch-time fallback.
-  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number; raw: SeededGdeltArticle }> = [];
+  const candidates: Array<{
+    title: string;
+    source: string;
+    topic: string;
+    at: number;
+    dated: boolean;
+    titleScore: number;
+    topicMatch: boolean;
+    raw: SeededGdeltArticle;
+  }> = [];
   for (const rawTopic of rawTopics as SeededGdeltTopic[]) {
     if (!rawTopic || typeof rawTopic !== 'object') continue;
     const topicId = safeStr(rawTopic.id);
@@ -1585,7 +1594,8 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        score: (keywords.length > 0 ? scoreArticle(title, keywords, true) : 0) + (requestedTopics.has(topicId) ? 1 : 0),
+        titleScore: keywords.length > 0 ? scoreArticle(title, keywords, true) : 0,
+        topicMatch: requestedTopics.has(topicId),
         raw: rawArticle,
       });
     }
@@ -1598,28 +1608,28 @@ function composeLiveHeadlines(
   // title, keeping the best-scored then newest copy, so one story cannot fill
   // the 5-slot cap and read as multiple corroborating reports (#5856 review).
   const byTitle = new Map<string, (typeof candidates)[number]>();
+  const rankDiff = (a: (typeof candidates)[number], b: (typeof candidates)[number]) =>
+    (b.titleScore - a.titleScore) || (Number(b.topicMatch) - Number(a.topicMatch)) || (b.at - a.at);
   for (const candidate of candidates) {
     const titleKey = candidate.title.toLowerCase();
     const prev = byTitle.get(titleKey);
-    if (
-      !prev
-      || candidate.score > prev.score
-      || (candidate.score === prev.score && candidate.at > prev.at)
-    ) {
+    if (!prev || rankDiff(prev, candidate) > 0) {
       byTitle.set(titleKey, candidate);
     }
   }
   const deduped = [...byTitle.values()];
 
-  // Keyword matches lead. When nothing matches, fall back to the most recent
-  // articles in scope rather than emptying the block: this section is ambient
-  // context, not a search result — `relevantArticles` is the keyword-search
-  // surface — and the old DOC query returned topic articles too.
-  const matched = deduped.filter((c) => c.score > 0);
-  const pool = matched.length > 0 ? matched : deduped;
+  // Keyword matches lead; topic preference breaks ties and never makes an
+  // unrelated headline (e.g. a "cyber grooming" crime story in the cyber GDELT
+  // bucket) qualify alongside keyword-matched cybersecurity headlines. When no
+  // headline matches by keyword, fall back to the requested topic before
+  // falling back to all recent articles in scope.
+  const keywordMatched = deduped.filter((c) => c.titleScore > 0);
+  const topicMatched = keywordMatched.length === 0 ? deduped.filter((c) => c.topicMatch) : [];
+  const pool = keywordMatched.length > 0 ? keywordMatched : topicMatched.length > 0 ? topicMatched : deduped;
 
   const selected = pool
-    .sort((a, b) => (b.score - a.score) || (b.at - a.at))
+    .sort(rankDiff)
     .slice(0, MAX_LIVE_HEADLINES);
 
   const citations: AnalystCitation[] = [];

@@ -854,5 +854,24 @@ describe('cyber and company-beneficiary retrieval', () => {
     assert.ok(out.includes('NATO Simulates Europe-Wide Cyberattack'), out);
     assert.ok(!out.includes('Foreign Companies Doing Business in Cuba'), 'sanctions story must not outrank cyber topic');
     assert.ok(!out.includes('cyber grooming'), 'real cybersecurity/cyberattack headlines must outrank unrelated cyber grooming story');
+
+    // Even with fewer than 5 matching cybersecurity headlines, the topic preference
+    // must not qualify an unrelated "cyber grooming" crime story alongside them.
+    const sparse = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'cyber',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'GITEX 2026: UAE Leads Quantum-Proof Cybersecurity Amid Rising AI Threats', source: 'gulfnews.com', date: '20261207T123000Z' },
+          { title: "Japan's biggest IPO of 2026 suspended after cyberattack", source: 'aljazeera.com', date: '20261207T123000Z' },
+          { title: 'Key member of online network sentenced in cyber grooming case', source: 'cedarnews.net', date: '20261207T123000Z' },
+        ],
+      }],
+    };
+    const sparseOut = buildHeadlinesFromGdeltIntel(sparse, 'all', ['cybersecurity'], Date.UTC(2026, 11, 7, 12, 40));
+    assert.ok(sparseOut.includes('UAE Leads Quantum-Proof Cybersecurity'), sparseOut);
+    assert.ok(sparseOut.includes("Japan's biggest IPO of 2026 suspended after cyberattack"), sparseOut);
+    assert.ok(!sparseOut.includes('cyber grooming'), 'topic preference must not pull unrelated cyber-grooming headline into a sparse keyword-matched result');
   });
 });

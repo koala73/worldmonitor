@@ -653,8 +653,11 @@ describe('counted list requests and company-beneficiary guidance', () => {
   it('gives lists of 5 or more items the larger output token cap', () => {
     assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
     assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
+    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
     assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
     assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
+    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);
   });
 
   it('adds targeted company guidance beside beneficiary and exposure questions only', () => {
