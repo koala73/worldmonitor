@@ -32,7 +32,7 @@ PR #12096 removed code no production entry point reaches. Knip 6.53 in productio
 - **esbuild minified hashes change from renaming alone.** Removing an export elsewhere shifts the minifier's identifier choices. 37 of 40 changed server bundles were byte-identical when built unminified with `// path` comments stripped. Compare unminified.
 - **Rollup keeps every export of a dynamically imported module.** `correlation.ts` is loaded with `await import(...)`, so its never-called `analyzeCorrelations` shipped in production. A pruned export can shrink the bundle even though nothing called it. That is a real change in what ships, but not in runtime behavior.
 - **Normalize Vite output before diffing.** Strip content hashes from file names and references, and strip Sentry debug-ID UUIDs. Those IDs are derived from chunk content, so one changed byte rewrites them in every chunk. Without both steps, 347 of 897 files looked changed; after them, only the intended CSS, locale and dead-export differences remained. Same-named chunks (several `index-*.js`) must be compared as content sets.
-- **Rebuild the baseline from a HEAD checkout and confirm it reproduces the recorded hashes** before trusting a comparison. The Vite build here is deterministic. Give the checkout a copy-on-write clone of `node_modules` (`cp -cR`), not a symlink.
+- **Record the commit the baseline snapshot was taken at, rebuild the baseline from a checkout of that commit, and confirm it reproduces the recorded hashes** before trusting a comparison. A checkout of the current `HEAD` already contains the deletions. The Vite build here is deterministic. Give the checkout a copy-on-write clone of `node_modules` (`cp -cR`), not a symlink.
 
 ## Applicability
 
