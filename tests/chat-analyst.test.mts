@@ -2502,17 +2502,24 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
             timeline: async (params) => {
               calls.push(params);
               const day = new Date(params.from!).toISOString().slice(0, 10);
+              // Seven consecutive days get seven different places, so each day's stories are its own.
+              const place = ['Rafah', 'Khan Younis', 'Deir al-Balah', 'Jabalia', 'Beit Hanoun', 'Nuseirat', 'Gaza City'][Math.floor(params.from! / DAY) % 7]!;
               const at = (hours: number) => params.from! + hours * 3_600_000;
+              const rec = (id: string, title: string, url: string, hours: number) =>
+                historyRecord({ id: `${day}-${id}`, country: 'PS', title, summary: '', sourceUrl: `https://example.com/${day}/${url}`, occurredAt: at(hours) });
               return {
                 partial: false,
                 nextCursor: '',
                 records: [
-                  historyRecord({ id: `${day}-code`, country: 'PS', category: 'GDELT 190', title: 'GDELT 190 — in Palestinian Territories', summary: 'source: example.com', occurredAt: at(20) }),
-                  historyRecord({ id: `${day}-a`, country: 'PS', title: `Gaza strike ${day} A`, summary: '', sourceUrl: `https://example.com/${day}/a`, occurredAt: at(18) }),
-                  historyRecord({ id: `${day}-a2`, country: 'PS', title: `Gaza strike ${day} A`, summary: '', sourceUrl: `https://example.com/${day}/a`, occurredAt: at(17) }),
-                  historyRecord({ id: `${day}-b`, country: 'PS', title: `Gaza aid ${day} B`, summary: '', sourceUrl: `https://example.com/${day}/b`, occurredAt: at(12) }),
-                  historyRecord({ id: `${day}-c`, country: 'PS', title: `Gaza talks ${day} C`, summary: '', sourceUrl: `https://example.com/${day}/c`, occurredAt: at(8) }),
-                  historyRecord({ id: `${day}-d`, country: 'PS', title: `Gaza fourth ${day} D`, summary: '', sourceUrl: `https://example.com/${day}/d`, occurredAt: at(2) }),
+                  historyRecord({ id: `${day}-code`, country: 'PS', category: 'GDELT 190', title: 'GDELT 190 — in Palestinian Territories', summary: 'source: example.com', occurredAt: at(22) }),
+                  // One article GDELT files again every day: it belongs on the day it was first reported.
+                  historyRecord({ id: `${day}-again`, country: 'PS', title: 'Israeli fire kills five in Gaza despite deal to send in foreign peacekeepers', summary: '', sourceUrl: 'https://example.com/again', occurredAt: at(21) }),
+                  rec('a', `Israeli airstrike kills six people in ${place} apartment, medics say`, 'a', 18),
+                  rec('a-same-url', `Israeli airstrike kills six people in ${place} apartment, medics say`, 'a', 17),
+                  rec('a-reworded', `Six people killed as Israeli airstrike hits ${place} apartment, medics say`, 'a-reworded', 16),
+                  rec('b', `Aid convoy reaches ${place} after crossing reopens`, 'b', 12),
+                  rec('c', `Ceasefire talks resume as fighting continues near ${place}`, 'c', 8),
+                  rec('d', `Hospital in ${place} runs out of fuel`, 'd', 2),
                 ],
               };
             },
@@ -2534,9 +2541,13 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
       assert.ok(!ctx.intelHistory!.includes('GDELT 190'), `code-only rows are dropped; got:\n${ctx.intelHistory}`);
       assert.equal(lines.length, 21, `three distinct events per day; got:\n${ctx.intelHistory}`);
       assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 21, 'one line per source article');
+      assert.ok(!ctx.intelHistory!.includes('hits'), `a reworded copy of a kept story is dropped; got:\n${ctx.intelHistory}`);
       const dates = lines.map((line) => line.slice(3, 13));
       assert.deepEqual(dates, [...dates].sort(), 'oldest first');
       assert.equal(new Set(dates).size, 7, 'every day of the window is represented');
+      const again = lines.filter((line) => line.includes('despite deal'));
+      assert.equal(again.length, 1, 'an article filed on several days appears once');
+      assert.equal(again[0]!.slice(3, 13), dates[0], 'on the day it was first reported');
       assert.ok(ctx.activeSources.includes('History'));
     } finally {
       harness.restore();

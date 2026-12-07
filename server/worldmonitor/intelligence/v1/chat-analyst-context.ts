@@ -2118,16 +2118,29 @@ function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: 
 // only that something happened somewhere in the country.
 const CODE_ONLY_TITLE_RE = /^GDELT \d+(?:\s|$)/;
 
-function distinctTimelineEvents(records: readonly IntelHistoryRecordView[], seen: Set<string>): IntelHistoryRecordView[] {
+// One event is filed once per GDELT event code and once per outlet, so a
+// slice repeats a story under several URLs and wordings. An article is kept
+// once across the window, and a slice keeps one wording of each story (the
+// digest's same-story test), so its few slots go to different events. Story
+// matching stays inside a slice: across days it would merge recurring but
+// separate events ("aid convoy reaches Nuseirat" and, days later, "aid convoy
+// reaches Gaza City" score as one story).
+function distinctTimelineEvents(
+  records: readonly IntelHistoryRecordView[],
+  seenUrls: Set<string>,
+): IntelHistoryRecordView[] {
   const kept: IntelHistoryRecordView[] = [];
+  const seenStories: Story[] = [];
   for (const rec of records) {
     if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
     const title = safeStr(rec?.title).trim();
     if (!title || CODE_ONLY_TITLE_RE.test(title)) continue;
-    const identity = safeStr(rec.sourceUrl) || title.toLowerCase();
-    if (seen.has(identity) || seen.has(title.toLowerCase())) continue;
-    seen.add(identity);
-    seen.add(title.toLowerCase());
+    const url = safeStr(rec.sourceUrl);
+    if (url && seenUrls.has(url)) continue;
+    const story = toStory(stripSourceSuffix(title));
+    if (seenStories.some((seen) => seen.title === story.title || isSameStory(seen, story))) continue;
+    if (url) seenUrls.add(url);
+    seenStories.push(story);
     kept.push(rec);
   }
   return kept;
@@ -2148,9 +2161,10 @@ async function retrieveTimelineHistory(
           () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' }),
         )
   )));
-  const seen = new Set<string>();
-  const events = pages.flatMap((page) => (
-    page.status === 'fulfilled' && page.value ? distinctTimelineEvents(page.value.records, seen) : []
+  // Oldest slice first, so an article filed again on a later day keeps the day it was first reported.
+  const seenUrls = new Set<string>();
+  const events = [...pages].reverse().flatMap((page) => (
+    page.status === 'fulfilled' && page.value ? distinctTimelineEvents(page.value.records, seenUrls) : []
   ));
   if (events.length === 0) return undefined;
   events.sort((a, b) => safeNum(a.occurredAt) - safeNum(b.occurredAt));
