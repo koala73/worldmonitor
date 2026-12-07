@@ -703,12 +703,14 @@ const NORMALIZED_TITLE_SCAN = 2_000;
 // Question marks across scripts, Greek ';' (U+037E) included. A false match
 // only gives a headline its own label; a miss merges a question into the report.
 const CLASSIFY_QUESTION_RE = /[\u003F\u003B\u037E\u055E\u061F\u0705\u1367\u203D\u2047\u2048\u2049\u2753\u2E2E\uA60F\uFE16\uFE56\uFF1F][^\p{L}\p{N}]*(?:[-–—|][^?\u061F\uFF1F]*)?$/u;
-// U.S. and U.K. are one word, as US and UK are.
-const DOTTED_ABBREVIATION_RE = /(?<![\p{L}\p{N}])(?:\p{L}\.){2,}/gu;
+// U.S. and U.K. are one word, as US and UK are. No pattern here may use
+// lookbehind: the dashboard imports this module, and Safari before 16.4 rejects
+// it. Each one captures the character it would have looked behind at instead.
+const DOTTED_ABBREVIATION_RE = /(^|[^\p{L}\p{N}])((?:\p{L}\.){2,})/gu;
 // Anything between letters that is not a letter, number, space or apostrophe
 // is a word break (re-sign, re\u00adsign, re/sign are not resign). Enumerating
 // separators always misses one; an apostrophe stays inside its word (UAE's).
-const IN_WORD_HYPHEN_RE = /(?<=[\p{L}\p{N}])[^\p{L}\p{N}\s'\u2018\u2019\u02BC]+(?=[\p{L}\p{N}])/gu;
+const IN_WORD_HYPHEN_RE = /([\p{L}\p{N}])[^\p{L}\p{N}\s'\u2018\u2019\u02BC]+(?=[\p{L}\p{N}])/gu;
 // A credit is a bare outlet host: name.tld, www.name.tld, or name under a
 // country second level (bbc.co.uk). Any other dotted or underscored run
 // (mines.confirmed.com) is headline text.
@@ -757,8 +759,8 @@ export function classifyCacheIdentity(title) {
   // tail, so a padded question would take the report's label: keep the title.
   if (rest.length > NORMALIZED_TITLE_SCAN) return lower;
   // Split in-word dashes after the credits are gone, so "Hormuz—Reuters" still strips.
-  const words = rest.replace(DOTTED_ABBREVIATION_RE, (run) => run.replaceAll('.', ''));
-  const story = normalizeNewsStoryTitle(words.replace(IN_WORD_HYPHEN_RE, ' '));
+  const words = rest.replace(DOTTED_ABBREVIATION_RE, (_, before, run) => before + run.replaceAll('.', ''));
+  const story = normalizeNewsStoryTitle(words.replace(IN_WORD_HYPHEN_RE, '$1 '));
   if (story.split(' ').length < 4) return lower;
   // The question test reads the same credit-stripped text the key does, bounded
   // above, so stripped whitespace cannot move the '?' out of its window.
@@ -773,7 +775,7 @@ export function normalizeNewsStoryTitle(title) {
     // Story tracking drops all punctuation, which makes "1.5 million" and
     // "15 million" one headline. Held for a day, that would silence the
     // second, so punctuation inside a number becomes a space instead.
-    .replace(/(?<=\p{N})[^\p{L}\p{N}\s]+(?=\p{N})/gu, ' ')
+    .replace(/(\p{N})[^\p{L}\p{N}\s]+(?=\p{N})/gu, '$1 ')
     .replace(/[^\p{L}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
