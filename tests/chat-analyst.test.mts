@@ -3943,7 +3943,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     });
   }
 
-  for (const followUp of ['What about Japan?', 'Are there other countries rising this fast?', 'Which countries have the most active forecasts this week and what drives them?']) {
+  for (const followUp of ['What about Japan?', 'Are there other countries rising this fast?', 'Why are oil prices rising?', 'Which countries have the most active forecasts this week and what drives them?']) {
     it(`"${followUp}" takes no country from the previous answer`, async () => {
       const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
       try {
@@ -3952,6 +3952,27 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
           prevAssistantTurn: LED_WITH_UKRAINE,
         });
         assert.match(ctx.riskScores, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  // Review on #12107: the geo resolver appends names in another language after
+  // the English ones, so its first country is not the answer's first.
+  for (const [answer, led, expected] of [
+    ['Syrien hat den höchsten Instabilitätswert, vor Iran und Israel.', 'Syria', /^- Syria: 86\.0 .*; drivers: /m],
+    ['La Russie a le score le plus élevé, devant l’Iran.', 'Russia', /^- Russia: 89\.0 .*; drivers: /m],
+  ] as const) {
+    it(`"Why?" after an answer in another language that leads with ${led} is scoped to ${led}`, async () => {
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `Why? ${PRIOR_QUESTION}`, 'Why?', {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: answer,
+        });
+        assert.match(ctx.riskScores, expected, `got:\n${ctx.riskScores}`);
+        assert.match(ctx.riskScores, /^- Iran: 87\.0 \(stable, 0 vs 24h ago\)$/m, 'Iran is only mentioned');
       } finally {
         harness.restore();
       }
@@ -4012,7 +4033,10 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   // reporting explains…", applying the quotes' after-close rule to the score.
   it('the system prompt says a score is explained from its drivers, and the after-close rule is for quotes', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.match(prompt, /Asked why a score is high or moving, name its largest drivers with their values; each runs 0 to 100, and they do not sum to the score\. Close-time rules are for quotes\./);
+    assert.match(prompt, /Asked why a score is high, name its largest drivers with their values/);
+    assert.match(prompt, /they do not sum to the score/);
+    assert.match(prompt, /current values, so they do not show what moved it/);
+    assert.match(prompt, /Close-time rules are for quotes\./);
   });
 
   // A market-focus question drops the score block, and a failed read leaves
