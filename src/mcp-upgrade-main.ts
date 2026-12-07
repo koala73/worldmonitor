@@ -474,6 +474,14 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
           });
           return;
         }
+        if (payload.status === 'payment_failed' || payload.status === 'ineligible_billing_state') {
+          const checkoutUserId = getStoredCheckoutUserId();
+          if (checkoutUserId !== null && expectedUserId !== null && checkoutUserId === expectedUserId) {
+            clearStoredCheckoutUserId();
+          }
+          applyContextVerdict(payload, { fromCheckoutReturn: true, hadStoredNonce });
+          return;
+        }
       }
       // Transient 503 or still-free while webhook settles: keep polling until deadline.
     } catch {
@@ -719,8 +727,9 @@ async function handleSwitchAccount(): Promise<void> {
   activeGeneration += 1;
   stopPollTimer();
   stopCooldownTimer();
+  signInPrompted = true;
   try {
-    await signOut();
+    await signOut({ stayOnPage: true });
   } catch {
     // Proceed to sign-in prompt even if signOut reports already signed out.
   }

@@ -33,7 +33,13 @@ async function stubClerkModule(page: Page, opts: { signedOut?: boolean } = {}): 
         let user = ${initialUser};
         let cb = null;
         window.__signOutCount = 0;
+        window.__signOutOptions = [];
         window.__openSignInCount = 0;
+        window.__stubSignInAs = (nextUser) => {
+          user = nextUser;
+          document.querySelectorAll('.cl-modalBackdrop').forEach((el) => el.remove());
+          cb?.();
+        };
         export async function initClerk() {}
         export function getCurrentClerkUser() { return user; }
         export async function getClerkSessionToken() { return user ? 'stub-clerk-jwt' : null; }
@@ -44,9 +50,14 @@ async function stubClerkModule(page: Page, opts: { signedOut?: boolean } = {}): 
           el.className = 'cl-modalBackdrop';
           document.body.appendChild(el);
         }
-        export async function signOut() {
+        export async function signOut(options) {
           window.__signOutCount += 1;
+          window.__signOutOptions.push(options ?? null);
           user = null;
+          if (!options?.stayOnPage) {
+            window.location.assign(options?.redirectUrl || '/');
+            return;
+          }
           cb?.();
         }
         export function subscribeClerk(fn) {
@@ -325,5 +336,74 @@ test.describe('/mcp-upgrade page', () => {
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[1]);
     expect(nonces).toEqual(['in-memory-nonce', 'in-memory-nonce', 'in-memory-nonce']);
+  });
+
+  test('stops activation polling on payment_failed and switches account in-place on ?checkout=success', async ({ page }) => {
+    await stubClerkModule(page);
+    let pollCalls = 0;
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      pollCalls += 1;
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('fresh')).toBe('1');
+      if (pollCalls === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            status: 'payment_failed',
+            billingPortalUrl: 'https://www.worldmonitor.app/dashboard?billing=portal',
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'already_active',
+          planKey: 'pro_monthly_mcp',
+          tier: 1,
+        }),
+      });
+    });
+
+    await page.addInitScript(() => {
+      window.sessionStorage.setItem('wm_mcp_upgrade_checkout_user', 'user-switched');
+    });
+    await page.goto('/mcp-upgrade?checkout=success');
+
+    // Terminal billing verdict during polling immediately routes to billing portal action.
+    await expect(page.locator('#ineligibleView')).toBeVisible();
+    await expect(page.locator('#ineligibleTitle')).toHaveText('Update your payment method');
+    await expect(page.locator('#ineligiblePrimaryLink')).toHaveAttribute(
+      'href',
+      'https://www.worldmonitor.app/dashboard?billing=portal',
+    );
+    expect(pollCalls).toBe(1);
+
+    // Clicking Switch account stays on /mcp-upgrade?checkout=success via stayOnPage: true
+    // and resumes ?fresh=1 activation polling once the next account signs in.
+    await page.locator('#ineligibleView [data-switch-account]').click();
+    await expect(page).toHaveURL(/\/mcp-upgrade\?checkout=success$/);
+    const signOutState = await page.evaluate(() => ({
+      count: (window as unknown as { __signOutCount: number }).__signOutCount,
+      options: (window as unknown as { __signOutOptions: Array<{ stayOnPage?: boolean } | null> }).__signOutOptions,
+      openSignInCount: (window as unknown as { __openSignInCount: number }).__openSignInCount,
+    }));
+    expect(signOutState.count).toBe(1);
+    expect(signOutState.options[0]).toEqual({ stayOnPage: true });
+    expect(signOutState.openSignInCount).toBe(1);
+
+    await page.evaluate(() => {
+      (window as unknown as { __stubSignInAs: (u: { id: string; email: string }) => void }).__stubSignInAs({
+        id: 'user-switched',
+        email: 'switched@worldmonitor.app',
+      });
+    });
+
+    await expect(page.locator('#activeView')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#activeTitle')).toHaveText('WorldMonitor Pro is unlocked');
+    await expect(page.locator('#activeEmail')).toHaveText('switched@worldmonitor.app');
+    expect(pollCalls).toBe(2);
   });
 });
