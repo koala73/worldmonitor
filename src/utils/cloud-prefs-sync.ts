@@ -659,10 +659,9 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   const watchlistKeys: CloudSyncKey[] = [MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY];
   const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
   if (!dirty.ok) return false;
-  // This account's unsynced edits stay: removing them would leave dirty
-  // markers that reconcile as deletions from its cloud row.
   const owned = new Set(parsePersistedDirtyKeys(dirty.value, watchlistKeys, userId));
-  const accountKeys = watchlistKeys.filter((key) => !owned.has(key));
+  // With no prior account recorded, this account's unsynced edits stay.
+  const accountKeys = lastSignedInAs === null ? watchlistKeys.filter((key) => !owned.has(key)) : [...watchlistKeys];
   const local = new Map<CloudSyncKey, string | null>();
   for (const key of accountKeys) {
     const value = safeStorageGetChecked(key);
@@ -685,6 +684,17 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
       }))) return false;
     }
   } else {
+    // Another account's picks are in storage, so a marker this account left
+    // cannot mark its own edit: kept, it would upload those picks into this
+    // account's row, and with the value cleared it would delete the row's
+    // watchlist. The cloud row decides.
+    if (owned.size > 0) {
+      const remaining = withoutPersistedDirtyKeys(dirty.value, CLOUD_SYNC_KEYS, userId, owned);
+      if (!(remaining.keys.length > 0
+        ? safeStorageSetChecked(KEY_DIRTY_KEYS, JSON.stringify(remaining))
+        : safeStorageRemoveChecked(KEY_DIRTY_KEYS))) return false;
+    }
+    if (_dirtyKeysUserId === userId) for (const key of owned) _dirtyKeys.delete(key as CloudSyncKey);
     if (accountWatchlists) {
       delete accountWatchlists[lastSignedInAs];
       if (catalog !== null || entries !== null) accountWatchlists[lastSignedInAs] = { catalog, entries };

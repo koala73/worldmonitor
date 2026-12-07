@@ -1228,6 +1228,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let watchlistScopeNeedsInitialization = false;
       let watchlistScopeSaving = false;
       let watchlistScopeActivation = 0;
+      let watchlistScopeInitRetried = false;
       let watchlistScopeReadyWaitUserId: string | null = null;
       function readAccountWatchlistScope(): ReturnType<typeof getWatchlistAlertScope> | undefined {
         if (!renderedUserId || getCurrentClerkUser()?.id !== renderedUserId
@@ -1272,6 +1273,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         }
         watchlistScopeSaving = true;
         const activation = watchlistScopeActivation;
+        let retry = false;
         fireForgetSave(saveWatchlistAlertScope({
           variant: watchlistRule.variant, tickers, expectedWatchlistTickers: saved,
         }, userId, initialize ? undefined : signal).then((stored) => {
@@ -1279,8 +1281,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // kept, so the next compare-and-set expects what is stored.
           if (stored && watchlistRule) watchlistRule = { ...watchlistRule, tickers: stored };
           // A re-enable during the save needs its own initialization.
-          if (initialize && activation === watchlistScopeActivation) watchlistScopeNeedsInitialization = false;
-        }).finally(() => { watchlistScopeSaving = false; }), 'sync watchlist alert scope');
+          if (!initialize || activation !== watchlistScopeActivation) return;
+          if (stored === null || sameWatchlistAlertTickers(stored, tickers)) {
+            watchlistScopeNeedsInitialization = false;
+            watchlistScopeInitRetried = false;
+          } else if (!watchlistScopeInitRetried) {
+            // The stored scope changed after this panel read it. Compare the
+            // current watchlist against it once more.
+            watchlistScopeInitRetried = retry = true;
+          }
+        }).finally(() => {
+          watchlistScopeSaving = false;
+          if (retry) repairWatchlistScope();
+        }), 'sync watchlist alert scope');
       }
       window.addEventListener(CLOUD_PREFS_READY_EVENT, repairWatchlistScope, { signal });
 
@@ -1678,7 +1691,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           eventTypes: state.eventTypes,
           tickers: state.tickers ?? watchlistRule?.tickers,
         };
-        if (isActive && !wasActive) watchlistScopeActivation += 1;
+        if (isActive && !wasActive) {
+          watchlistScopeActivation += 1;
+          watchlistScopeInitRetried = false;
+        }
         watchlistScopeNeedsInitialization = isActive && (!wasActive || watchlistScopeNeedsInitialization);
         // An opt-in can finish after a Markets edit or after this panel closes.
         if (watchlistScopeNeedsInitialization) repairWatchlistScope();

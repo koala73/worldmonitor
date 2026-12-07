@@ -467,6 +467,24 @@ describe('notification settings delivery mode and sensitivity', () => {
     ]);
   });
 
+  it('retries an opt-in once against a scope that changed before its save', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    channelMocks.saveWatchlistAlertScope.mockResolvedValueOnce(['MSFT']).mockResolvedValueOnce(['NVDA']);
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    await vi.waitFor(() => expect(channelMocks.saveWatchlistAlertScope.mock.calls).toEqual([
+      [{ variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [] }, 'user_mode', undefined],
+      [{ variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: ['MSFT'] }, 'user_mode', undefined],
+    ]));
+  });
+
   it('expects the repaired scope when alerts are turned off and back on', async () => {
     setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
     channelMocks.saveWatchlistAlertScope.mockResolvedValueOnce(['NVDA']);

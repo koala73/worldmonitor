@@ -1021,19 +1021,20 @@ describe('cloud preference write serialization', () => {
     });
   }
 
-  it("keeps the incoming account's unsynced watchlist edit when another account signed in last", async () => {
+  it("lets the cloud row decide a watchlist marker left while another account signed in last", async () => {
     const key = 'wm-market-watchlist-v1';
     const result = await runHarness(async (cloudPrefs, controls) => {
       controls.seedRow('b-token', { [key]: '[{"symbol":"MSFT"}]' }, 3);
       localStorage.setItem('wm-last-signed-in-as', 'user-a');
       localStorage.setItem('wm-cloud-prefs-dirty-keys', JSON.stringify({ userId: 'user-b', keys: [key] }));
+      // A's picks, with a marker a stale tab of B's account persisted.
       localStorage.setItem(key, '[{"symbol":"PLTR"}]');
       controls.setToken('b-token');
       await cloudPrefs.onSignIn('user-b', 'full');
-      assert.equal(localStorage.getItem(key), '[{"symbol":"PLTR"}]');
+      assert.equal(localStorage.getItem(key), '[{"symbol":"MSFT"}]');
       await cloudPrefs.syncNow();
     });
-    assert.equal(result.acceptedDataByToken['b-token']?.[key], '[{"symbol":"PLTR"}]');
+    assert.equal(result.acceptedDataByToken['b-token']?.[key], '[{"symbol":"MSFT"}]');
   });
 
   it('ignores a late watchlist download after another tab changes the stored account', async () => {
