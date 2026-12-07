@@ -66,6 +66,8 @@ import { EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
 import { clientDisplayInfo, resolveOAuthClient } from '../oauth/_client-metadata.js';
+import { getMcpProOfferPlan, isChatGptOAuthGrant } from './_mcp-oauth-nonce';
+import { mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
 
 const NO_STORE_JSON: Record<string, string> = {
   'Content-Type': 'application/json',
@@ -220,8 +222,33 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
     }
     emaSetup = { requests_ema_setup: true, workspace_name: ema.accountName };
   }
+  const isChatGptGrant = isChatGptOAuthGrant({
+    redirectHost: shown.redirect_host,
+    clientName: shown.client_name,
+    clientId: nonceData.client_id,
+  });
+  const accountTier = gate?.kind === 'free_account' ? 'free' : 'paid';
+  const offerPlan = getMcpProOfferPlan();
+  const mcpOfferEligible = Boolean(
+    gate?.kind === 'free_account'
+    && !gate.paymentFailed
+    && !isChatGptGrant
+    && !emaSetup
+    && offerPlan,
+  );
   const body = {
     ...shown,
+    account_tier: accountTier,
+    mcp_offer_eligible: mcpOfferEligible,
+    ...(isChatGptGrant ? { is_chatgpt_surface: true } : {}),
+    ...(mcpOfferEligible && offerPlan
+      ? {
+          mcp_offer: {
+            label: `Unlock Pro at $${offerPlan.priceFormatted}/mo MCP rate →`,
+            url: mcpFreeUpgradeUrl('mcp-grant', { medium: 'oauth', nonce }),
+          },
+        }
+      : {}),
     ...(requestsWriteScope ? { requests_write_scope: true } : {}),
     ...(emaSetup ?? {}),
   };
@@ -308,7 +335,15 @@ async function previewContext(req: Request, nonce: string, deps: ContextDeps): P
   if (!nonce) return jsonError('INVALID_REQUEST', 'Missing `nonce` query parameter.', 400);
   const bound = await readBoundClient(req, nonce, deps);
   if (bound instanceof Response) return bound;
-  return new Response(JSON.stringify(bound.display), { status: 200, headers: NO_STORE_JSON });
+  const isChatGptGrant = isChatGptOAuthGrant({
+    redirectHost: bound.display.redirect_host,
+    clientName: bound.display.client_name,
+    clientId: bound.nonceData.client_id,
+  });
+  const body = isChatGptGrant
+    ? { ...bound.display, is_chatgpt_surface: true }
+    : bound.display;
+  return new Response(JSON.stringify(body), { status: 200, headers: NO_STORE_JSON });
 }
 
 /**

@@ -56,7 +56,16 @@
       .about-you .about-you-option:focus-visible,.about-you .about-you-not-now:focus-visible{outline:2px solid #2d8a6e;outline-offset:2px}
       .about-you .about-you-not-now{margin-top:16px;padding:0;min-height:24px;border-color:transparent;background:transparent;color:#666}
       .about-you .about-you-not-now:hover{background:transparent;color:#e8e8e8}
-      @media (pointer:coarse){.about-you .about-you-option{min-height:44px}}
+      .free-tier-box{margin-top:1rem;padding:.9rem 1rem;background:#161616;border:1px solid #262626}
+      .free-tier-hd{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.45rem}
+      .free-tier-badge{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.15rem .45rem}
+      .free-tier-limit{font-size:.72rem;color:#b5b5b5;font-variant-numeric:tabular-nums}
+      .free-tier-copy{font-size:.76rem;color:#d4d4d4;line-height:1.5}
+      .free-tier-offer{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.75rem;padding:.6rem .75rem;background:#0e241d;border:1px solid #2d8a6e;color:#6ee7b7;font-size:.78rem;font-weight:600;text-decoration:none;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+      .free-tier-offer[hidden]{display:none}
+      .free-tier-offer:hover{background:#14332a;border-color:#3fb894;color:#a7f3d0}
+      .free-tier-offer:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+      @media (pointer:coarse){.about-you .about-you-option{min-height:44px}.free-tier-offer{min-height:44px}}
     </style>
     <!-- No inline scripts — global CSP at vercel.json:92 is hash-based and we
          don't allowlist this page's hashes individually. The bundled module
@@ -101,6 +110,14 @@
             <input type="checkbox" id="approveWriteScope" />
             <span><strong>Also allow actions (optional).</strong> Let this client pin investigations, follow their tripwire alerts, and vote Signal or Slop for you. Leave unticked for read-only access.</span>
           </label>
+        </div>
+        <div class="free-tier-box" id="freeTierBox" hidden>
+          <div class="free-tier-hd">
+            <span class="free-tier-badge">Free Account</span>
+            <span class="free-tier-limit">5 cached calls / day</span>
+          </div>
+          <p class="free-tier-copy" id="freeTierCopy">Free account: 5 cached-data calls/day; live &amp; interactive tools require a paid plan.</p>
+          <a class="free-tier-offer" id="freeTierOfferLink" href="#" target="_blank" rel="noopener" hidden></a>
         </div>
         <hr>
         <p style="font-size:.72rem;color:#444;line-height:1.5">Signed in as <span id="userEmail" style="color:#666"></span>. <a href="/settings" style="color:#2d8a6e;text-decoration:none">Manage connected MCP clients →</a></p>

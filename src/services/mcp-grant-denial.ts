@@ -222,6 +222,17 @@ export interface GrantClientContext {
   requests_ema_setup?: boolean;
   /** With `requests_ema_setup`: the Enterprise account the admin is approving for. */
   workspace_name?: string;
+  /** Server-classified account tier for truthful scope disclosure. */
+  account_tier?: 'free' | 'paid';
+  /** True only for confirmed free non-ChatGPT accounts without payment failure. */
+  mcp_offer_eligible?: boolean;
+  /** True when the server classified this OAuth grant as ChatGPT (inform-only). */
+  is_chatgpt_surface?: boolean;
+  /** Dynamic offer CTA returned only when `mcp_offer_eligible === true`. */
+  mcp_offer?: {
+    label: string;
+    url: string;
+  };
 }
 
 /**
