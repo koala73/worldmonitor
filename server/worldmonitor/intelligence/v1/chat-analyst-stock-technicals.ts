@@ -241,11 +241,13 @@ const PROSE_SINGLE_LETTER_PREDECESSORS = new Set([
   'option', 'part', 'section', 'item', 'category', 'grade', 'class', 'series', 'tier', 'group',
   'point', 'step', 'phase', 'stage', 'case', 'type', 'appendix', 'exhibit', 'table', 'figure',
   'annex', 'schedule', 'column', 'row', 'list', 'vitamin', 'hepatitis', 'plan', 'model', 'track',
-  'zone', 'sector', 'block', 'level', 'line', 'rating', 'class', 'tranche', 'scenario',
+  'zone', 'sector', 'block', 'level', 'line', 'rating', 'tranche', 'scenario',
+  'article', 'clause', 'paragraph', 'rule', 'subparagraph', 'choice', 'alternative', 'answer',
+  'variant', 'version', 'note', 'footnote', 'box', 'panel', 'chart', 'map', 'rank',
 ]);
 
 function isSingleLetterCompanyTicker(text: string, matchIndex: number, rawTicker: string): boolean {
-  if (rawTicker.length !== 1 || rawTicker === 'A' || rawTicker === 'I') return false;
+  if (rawTicker.length !== 1 || rawTicker === 'I') return false;
   const before = text.slice(Math.max(0, matchIndex - 48), matchIndex);
   const prevWord = /\b([A-Z][A-Za-z0-9&.'-]{1,})\s+$/.exec(before)?.[1];
   if (!prevWord) return false;
@@ -365,9 +367,12 @@ const Z_LOG_RETURNS_CUE_RE = /\blog(?:arithmic)?\s+(?:daily\s+)?returns?\b/i;
 const Z_RETURNS_CUE_RE = /\b(?:daily\s+|simple\s+)?returns?\b/i;
 const Z_DISTANCE_CUE_RE = /\b(?:distance|deviation|spread|gap|bias)\b/i;
 const Z_PRICE_CUE_RE = /\b(?:closing[\s-]+prices?|close[\s-]+prices?|prices?)\b/i;
-const Z_INDICATOR_OPERAND_RE = /^(?:atr|rsi|macd|vwap|adx|obv|ema|sma|ma|iv|hv|vol|volume|beta|pe|p\/e|eps|ebitda|roe|roa|fcf|roc|cci|mfi|std|stddev|stdev|volatility|drawdown|yield)$/i;
-const Z_UNSUPPORTED_SERIES_RE = /\bz[\s-]?scores?\s+of\s+(?:(?:its|their|the|a|an)\s+)?([a-z][a-z0-9\s/-]{1,32}?)(?:\s+(?:with|over|for|using|on|in|instead)\b|[?.!,;]|$)/i;
-const Z_SUPPORTED_SERIES_HEAD_RE = /^(?:(?:percentage|pct|%)\s+)?(?:distance|deviation)\b|^(?:closing[\s-]+|close[\s-]+)?prices?\b|^(?:(?:daily|simple|log(?:arithmic)?)\s+)?returns?\b|^that\s+(?:distance|deviation)\b/i;
+const Z_INDICATOR_OPERAND_RE = /^(?:atr|rsi|macd|vwap|adx|obv|ema|sma|ma|iv|hv|vol|volume|beta|pe|p\/e|eps|ebitda|roe|roa|fcf|roc|cci|mfi|std|stddev|stdev|volatility|drawdown|yield)\b/i;
+const Z_OPERAND_LOG_RETURNS_RE = /^log(?:arithmic)?\s+(?:daily\s+)?returns?\b/i;
+const Z_OPERAND_RETURNS_RE = /^(?:daily\s+|simple\s+)?returns?\b/i;
+const Z_OPERAND_DISTANCE_RE = /^(?:(?:percentage|pct|%)\s+)?(?:distance|deviation|spread|gap|bias)\b|^that\s+(?:distance|deviation)\b/i;
+const Z_OPERAND_PRICE_RE = /^(?:closing[\s-]+|close[\s-]+)?prices?\b/i;
+const Z_UNSUPPORTED_SERIES_RE = /\bz[\s-]?scores?\s+of\s+(?:(?:its|their|the|a|an)\s+)?([a-z][a-z0-9\s/-]{1,48}?)(?:\s+(?:with|over|for|using|on|in|instead)\b|[?.!,;]|$)/i;
 const Z_LOOKBACK_RES: readonly RegExp[] = [
   /\b(?:z[\s-]?score\s+)?(?:lookback|window)\s+(?:of\s+)?(\d{1,4})\s*(?:trading\s+)?(?:d|days?)?\b/i,
   /\b(\d{1,4})\s*[-]?\s*(?:d|day)\s+(?:rolling\s+)?(?:lookback|window|z[\s-]?score)\b/i,
@@ -417,20 +422,33 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
   let unsupportedSeries: string | null = null;
   if (zLookback !== null) {
     const seriesMatch = Z_UNSUPPORTED_SERIES_RE.exec(query)?.[1]?.trim();
-    if (Z_LOG_RETURNS_CUE_RE.test(query)) {
-      zSeries = 'log_returns';
-    } else if (Z_RETURNS_CUE_RE.test(query)) {
-      zSeries = 'returns';
-    } else if (Z_DISTANCE_CUE_RE.test(query)) {
-      zSeries = 'ma_distance';
-    } else if (seriesMatch) {
+    // Inspect the explicit "z-score of <operand>" phrase FIRST so nested
+    // cues like "z-score of volatility of daily returns" classify by their
+    // head operand ("volatility" -> unsupported) rather than the nested cue.
+    if (seriesMatch) {
       const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(seriesMatch);
-      // Ignore ticker/company target phrases like "z-score of AAPL", but never
-      // treat known indicator acronyms like "ATR" or "RSI" as symbols.
       const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(seriesMatch);
-      if (isIndicatorOperand || (!looksLikeSymbolTarget && !Z_SUPPORTED_SERIES_HEAD_RE.test(seriesMatch))) {
+      if (Z_OPERAND_LOG_RETURNS_RE.test(seriesMatch)) {
+        zSeries = 'log_returns';
+      } else if (Z_OPERAND_RETURNS_RE.test(seriesMatch)) {
+        zSeries = 'returns';
+      } else if (Z_OPERAND_DISTANCE_RE.test(seriesMatch)) {
+        zSeries = 'ma_distance';
+      } else if (Z_OPERAND_PRICE_RE.test(seriesMatch)) {
+        zSeries = 'price';
+      } else if (isIndicatorOperand || !looksLikeSymbolTarget) {
         zSeries = 'unsupported';
-        unsupportedSeries = sanitizeForPromptLine(seriesMatch).slice(0, 32);
+        unsupportedSeries = sanitizeForPromptLine(seriesMatch).slice(0, 40);
+      }
+    }
+
+    if (zSeries === null) {
+      if (Z_LOG_RETURNS_CUE_RE.test(query)) {
+        zSeries = 'log_returns';
+      } else if (Z_RETURNS_CUE_RE.test(query)) {
+        zSeries = 'returns';
+      } else if (Z_DISTANCE_CUE_RE.test(query)) {
+        zSeries = 'ma_distance';
       } else if (Z_PRICE_CUE_RE.test(query)) {
         zSeries = 'price';
       } else if (maType && maPeriod !== null) {
@@ -438,12 +456,6 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
       } else {
         zSeries = 'price';
       }
-    } else if (Z_PRICE_CUE_RE.test(query)) {
-      zSeries = 'price';
-    } else if (maType && maPeriod !== null) {
-      zSeries = 'ma_distance';
-    } else {
-      zSeries = 'price';
     }
   }
 
@@ -578,6 +590,15 @@ class StockHistoryFetchError extends Error {
   }
 }
 
+class StockHistoryAdmissionError extends Error {
+  readonly skippedReason: SymbolFetchSkipReason;
+  constructor(skippedReason: SymbolFetchSkipReason) {
+    super(`Stock technicals admission skipped (${skippedReason ?? 'aborted'})`);
+    this.name = 'StockHistoryAdmissionError';
+    this.skippedReason = skippedReason;
+  }
+}
+
 type SymbolFetchSkipReason = 'cap-exceeded' | 'quota-unavailable' | null;
 
 interface SymbolHistoryOutcome {
@@ -604,56 +625,76 @@ function isValidStockHistory(value: unknown): value is StockHistoryResult {
   return Array.isArray(candidate.candles) && typeof candidate.currency === 'string';
 }
 
-// Shared cache loader runs under Yahoo's service-owned UPSTREAM_TIMEOUT_MS,
-// NEVER a single caller's AbortSignal: cancelling or timing out one chat must
-// not fail coalesced followers or write a 30s negative sentinel for other users.
-// Provider-work admission runs in `shouldFetch` AFTER Redis cache and in-flight
-// coalescing checks so cache hits and followers consume zero daily budget.
+// Shared cache loader runs under the cache helper's service-owned `cacheSignal`
+// (and Yahoo's UPSTREAM_TIMEOUT_MS), NEVER a single caller's AbortSignal:
+// cancelling or timing out one chat must not fail coalesced followers or write
+// a negative sentinel for other users. Provider-work admission runs inside the
+// leader fetcher with `isCallerLocalError` so cache hits and coalesced
+// followers never spend quota, and only the single fetch leader is charged.
 async function fetchCachedDailyHistory(
   symbol: string,
   gate: CachedHistoryGate,
 ): Promise<{ history: StockHistoryResult | null; skippedReason: SymbolFetchSkipReason }> {
-  let skippedReason: SymbolFetchSkipReason = null;
-  const result = await cachedFetchJsonWithMeta<StockHistoryResult>(
-    stockCandlesCacheKey(symbol),
-    HISTORY_CACHE_TTL_SECONDS,
-    async () => {
-      const outcome = await fetchYahooHistoryOutcome(symbol, '2y');
-      if (outcome.status === 'request-failed') {
-        throw new StockHistoryFetchError(`Yahoo 2y history failed for ${symbol}`);
-      }
-      return outcome.status === 'success' ? outcome.history : null;
-    },
-    CACHED_FETCH_NEGATIVE_TTL_SECONDS,
-    {
-      usage: {
-        provider: 'yahoo-finance',
-        operation: 'analyst-stock-history',
-        host: 'query1.finance.yahoo.com',
-      },
-      cacheFetcherErrors: false,
-      shouldFetch: async () => {
-        if (gate.signal?.aborted || gate.isBudgetExpired()) return false;
+  try {
+    const result = await cachedFetchJsonWithMeta<StockHistoryResult>(
+      stockCandlesCacheKey(symbol),
+      HISTORY_CACHE_TTL_SECONDS,
+      async (cacheSignal) => {
+        if (gate.signal?.aborted || gate.isBudgetExpired()) {
+          throw new StockHistoryAdmissionError(null);
+        }
         if (!gate.hasTurnSlot()) {
-          skippedReason = 'cap-exceeded';
-          return false;
+          throw new StockHistoryAdmissionError('cap-exceeded');
         }
         const reservation = await gate.reserveProviderSlot();
         if (!reservation.ok) {
-          skippedReason = reservation.reason === 'cap-exceeded'
-            ? 'cap-exceeded'
-            : 'quota-unavailable';
-          return false;
+          throw new StockHistoryAdmissionError(
+            reservation.reason === 'cap-exceeded' ? 'cap-exceeded' : 'quota-unavailable',
+          );
+        }
+        // Re-check abort/budget after awaiting Redis quota so a turn that ended
+        // mid-await refunds its slot and never starts an orphaned Yahoo fetch.
+        if (gate.signal?.aborted || gate.isBudgetExpired()) {
+          await reservation.rollback();
+          throw new StockHistoryAdmissionError(null);
         }
         gate.consumeTurnSlot();
-        return true;
+        const outcome = await fetchYahooHistoryOutcome(symbol, '2y', cacheSignal);
+        if (outcome.status === 'request-failed') {
+          throw new StockHistoryFetchError(`Yahoo 2y history failed for ${symbol}`);
+        }
+        if (outcome.status !== 'success') return null;
+        // Strip any in-progress intraday bar before writing to Redis so a
+        // pre-close fetch can never serve an intraday bar as the day's final
+        // close after `regularSessionEndMs`.
+        const settled = settledDailyCandles(outcome.history, Date.now());
+        if (settled.length < 30) return null;
+        return {
+          candles: settled,
+          currency: outcome.history.currency,
+        };
       },
-    },
-  );
-  return {
-    history: isValidStockHistory(result.data) ? result.data : null,
-    skippedReason: result.source === 'skipped' ? skippedReason : null,
-  };
+      CACHED_FETCH_NEGATIVE_TTL_SECONDS,
+      {
+        usage: {
+          provider: 'yahoo-finance',
+          operation: 'analyst-stock-history',
+          host: 'query1.finance.yahoo.com',
+        },
+        cacheFetcherErrors: false,
+        isCallerLocalError: (err) => err instanceof StockHistoryAdmissionError,
+      },
+    );
+    return {
+      history: isValidStockHistory(result.data) ? result.data : null,
+      skippedReason: null,
+    };
+  } catch (err) {
+    if (err instanceof StockHistoryAdmissionError) {
+      return { history: null, skippedReason: err.skippedReason };
+    }
+    throw err;
+  }
 }
 
 // ── Formatting ───────────────────────────────────────────────────────────────
@@ -732,6 +773,9 @@ function formatIndependentZScore(
   lookback: number,
   zOutOfRange: boolean,
 ): string {
+  if (derived.zSeries === 'ma_distance') {
+    return `Requested: ${lookback}d moving-average distance z-score unavailable (specify a moving-average period and type, e.g. 200-day EMA or 50-day SMA)`;
+  }
   if (derived.zSeries === 'unsupported') {
     const seriesName = derived.unsupportedSeries || 'requested series';
     return `Requested: ${lookback}d z-score of ${seriesName}: unavailable (only moving-average distance, daily-return, log-return, and closing-price z-scores are computed)`;
@@ -881,9 +925,15 @@ function formatSymbolTechnicals(
     `Support: ${tech.supportLevels.length ? tech.supportLevels.map((v) => fmtPrice(sign, v)).join(', ') : 'none near price'}; Resistance: ${tech.resistanceLevels.length ? tech.resistanceLevels.map((v) => fmtPrice(sign, v)).join(', ') : 'at 20d high'}`,
   );
   parts.push(`Volume: ${tech.volumeStatus} (${tech.volumeRatio5d}x 5d avg)`);
-  parts.push(
-    `Risk (6m): ATR ${fmtPrice(sign, tech.atr)}, realized vol ${(tech.realizedVolatility * 100).toFixed(1)}%, max drawdown ${(tech.maxDrawdown * 100).toFixed(1)}%`,
-  );
+  if (sixMonthSlice.length >= 30) {
+    parts.push(
+      `Risk (6m): ATR ${fmtPrice(sign, tech.atr)}, realized vol ${(tech.realizedVolatility * 100).toFixed(1)}%, max drawdown ${(tech.maxDrawdown * 100).toFixed(1)}%`,
+    );
+  } else {
+    parts.push(
+      `Risk (6m): unavailable (only ${sixMonthSlice.length} daily bars in last 6 months; need at least 30)`,
+    );
+  }
 
   return `- ${parts.join('; ')}.`;
 }

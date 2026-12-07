@@ -537,9 +537,13 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
   });
 
   it('handles exchange-qualified $tickers once, separates MA from independent z-scores, computes log returns, rejects ATR z-scores, inherits latest series, drops intraday bars, and anchors 6m risk to nowMs', async () => {
-    // 1. (LSE: $BA) resolves once to BA.L; standalone $BA stays BA.
+    // 1. (LSE: $BA) resolves once to BA.L; standalone $BA stays BA; Agilent (A) resolves while prose Option (A) stays ignored.
     assert.deepStrictEqual(extractStockSymbols('Analyze (LSE: $BA) RSI'), ['BA.L']);
     assert.deepStrictEqual(extractStockSymbols('Analyze $BA RSI'), ['BA']);
+    assert.deepStrictEqual(
+      extractStockSymbols('Give me technicals', 'Agilent (A) vs Option (A) and Section (A).'),
+      ['A'],
+    );
 
     const closes = Array.from({ length: 260 }, (_, i) => 100 + i * 0.25 + Math.sin(i * 0.2) * 3);
     const candles = makeCandles(closes);
@@ -565,7 +569,8 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     assert.ok(logRetBlock);
     assert.match(logRetBlock.text, /Requested: 21d log-return z-score = /);
 
-    // 4. Indicator operands like ATR report unavailable rather than substituting closing price.
+    // 4. Indicator operands like ATR and nested-cue operands like "volatility of daily returns"
+    // report unavailable rather than substituting closing price or daily returns.
     const atrZBlock = await loadAnalystStockTechnicals({
       currentTurn: "What is AAPL's 21-day z-score of ATR?",
       nowMs: latestTs + 86_400_000,
@@ -574,6 +579,25 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     assert.ok(atrZBlock);
     assert.match(atrZBlock.text, /21d z-score of ATR: unavailable/i);
     assert.doesNotMatch(atrZBlock.text, /closing-price z-score = /);
+
+    const volOfRetBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of volatility of daily returns",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(volOfRetBlock);
+    assert.match(volOfRetBlock.text, /21d z-score of volatility of daily returns: unavailable/i);
+    assert.doesNotMatch(volOfRetBlock.text, /daily-return z-score = /);
+
+    // 4b. MA-distance z-score without an MA specification reports unavailable instead of closing-price z-score.
+    const unspecifiedMaDist = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of distance from its moving average",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(unspecifiedMaDist);
+    assert.match(unspecifiedMaDist.text, /21d moving-average distance z-score unavailable \(specify a moving-average period and type/i);
+    assert.doesNotMatch(unspecifiedMaDist.text, /closing-price z-score = /);
 
     // Preserve closing-price default for "z-score of AAPL".
     const aaplZBlock = await loadAnalystStockTechnicals({
@@ -635,6 +659,18 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       haltedBlock.text,
       new RegExp(`max drawdown ${(expectedSnap.maxDrawdown * 100).toFixed(1)}%`),
     );
+
+    // 8. Long-halted listing with <30 bars in last 6 months reports Risk (6m) unavailable instead of
+    // labeling 2-year full-history risk as "Risk (6m)", while still keeping EMA200.
+    const longHaltedNowMs = haltedLatestTs + 163 * 86_400_000; // leaves ~20 bars inside last 183d
+    const longHaltedBlock = await loadAnalystStockTechnicals({
+      currentTurn: 'Give me AAPL 200d EMA',
+      nowMs: longHaltedNowMs,
+      fetchHistory: async () => ({ candles: haltedCandles, currency: 'USD' }),
+    });
+    assert.ok(longHaltedBlock);
+    assert.match(longHaltedBlock.text, /Long MAs: EMA200 \$/);
+    assert.match(longHaltedBlock.text, /Risk \(6m\): unavailable \(only \d+ daily bars in last 6 months; need at least 30\)/);
   });
 
   it('enforces per-user daily Yahoo provider-work quota (fail-closed, rolls back on cap/EXPIRE failure)', async () => {
@@ -812,6 +848,133 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       releaseFirst();
       assert.ok(abortedRun);
       assert.equal(quotaStarted, 1, 'second uncached symbol must not reserve quota or enter yahooGate after caller abort');
+
+      // 5. Two concurrent cold requests for the same symbol charge quota ONCE (coalesced follower pays 0).
+      let concurrentQuotaCalls = 0;
+      let concurrentYahooCalls = 0;
+      let releaseConcurrent!: () => void;
+      const concurrentGate = new Promise<void>((resolve) => { releaseConcurrent = resolve; });
+      globalThis.fetch = (async () => {
+        concurrentYahooCalls += 1;
+        await concurrentGate;
+        return new Response(JSON.stringify(yahooPayload(sampleCloses)), { status: 200 });
+      }) as typeof fetch;
+
+      const req1 = loadAnalystStockTechnicals({
+        currentTurn: 'Give me RSI for $QCOAL',
+        budgetMs: 5_000,
+        reserveProviderQuota: async () => {
+          concurrentQuotaCalls += 1;
+          await new Promise((r) => setTimeout(r, 15));
+          return { ok: true, newCount: concurrentQuotaCalls, rollback: async () => {} };
+        },
+      });
+      const req2 = loadAnalystStockTechnicals({
+        currentTurn: 'Give me RSI for $QCOAL',
+        budgetMs: 5_000,
+        reserveProviderQuota: async () => {
+          concurrentQuotaCalls += 1;
+          return { ok: true, newCount: concurrentQuotaCalls, rollback: async () => {} };
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      releaseConcurrent();
+      const [res1, res2] = await Promise.all([req1, req2]);
+      assert.equal(res1?.loaded, true);
+      assert.equal(res2?.loaded, true);
+      assert.equal(concurrentQuotaCalls, 1, 'concurrent follower must not reserve a second quota slot');
+      assert.equal(concurrentYahooCalls, 1, 'concurrent requests must share one Yahoo fetch');
+
+      // 6. Aborting while reserveProviderQuota() is pending refunds the reservation and skips Yahoo.
+      const lateAbortAc = new AbortController();
+      let lateRollbacks = 0;
+      let lateYahooCalls = 0;
+      globalThis.fetch = (async () => {
+        lateYahooCalls += 1;
+        return new Response(JSON.stringify(yahooPayload(sampleCloses)), { status: 200 });
+      }) as typeof fetch;
+      const lateAbortRes = await loadAnalystStockTechnicals({
+        currentTurn: 'Give me RSI for $QLATE',
+        signal: lateAbortAc.signal,
+        budgetMs: 5_000,
+        reserveProviderQuota: async () => {
+          lateAbortAc.abort();
+          return {
+            ok: true,
+            newCount: 1,
+            rollback: async () => { lateRollbacks += 1; },
+          };
+        },
+      });
+      assert.ok(lateAbortRes);
+      assert.equal(lateAbortRes.loaded, false);
+      assert.equal(lateRollbacks, 1, 'aborted caller during quota await must roll back its reservation');
+      assert.equal(lateYahooCalls, 0, 'aborted caller during quota await must not call Yahoo');
+
+      // 7. Pre-close Yahoo fetch strips the in-progress intraday bar BEFORE writing to Redis,
+      // so a post-close reader never serves that intraday bar as the day's final close.
+      process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+      const nowSec = Math.floor(Date.now() / 1000);
+      const intradayCloses = Array.from({ length: 60 }, (_, i) => 100 + i);
+      const intradayTimestamps = intradayCloses.map((_, i) => (
+        i === intradayCloses.length - 1
+          ? nowSec - 600 // current open session bar
+          : nowSec - (intradayCloses.length - i) * 86_400
+      ));
+      let writtenCachePayload: StockHistoryResult | null = null;
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith('https://redis.example.test/pipeline')) {
+          return new Response(JSON.stringify([{ result: null }]), { status: 200 });
+        }
+        if (url.startsWith('https://redis.example.test/get/')) {
+          return new Response(JSON.stringify({ result: null }), { status: 200 });
+        }
+        if (url === 'https://redis.example.test/' && init?.method === 'POST') {
+          const cmd = JSON.parse(String(init.body)) as string[];
+          if (cmd[0] === 'SET' && cmd[2]) {
+            writtenCachePayload = JSON.parse(cmd[2]) as StockHistoryResult;
+          }
+          return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          chart: {
+            result: [{
+              meta: {
+                currency: 'USD',
+                currentTradingPeriod: {
+                  regular: { start: nowSec - 3_600, end: nowSec + 3_600 },
+                },
+              },
+              timestamp: intradayTimestamps,
+              indicators: {
+                quote: [{
+                  open: intradayCloses,
+                  high: intradayCloses.map((c) => c + 1),
+                  low: intradayCloses.map((c) => c - 1),
+                  close: intradayCloses,
+                  volume: intradayCloses.map(() => 1_000_000),
+                }],
+              },
+            }],
+          },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      const preCloseRes = await loadAnalystStockTechnicals({
+        currentTurn: 'Give me RSI for $QINTR',
+        budgetMs: 5_000,
+        reserveProviderQuota: async () => ({ ok: true, newCount: 1, rollback: async () => {} }),
+      });
+      assert.ok(preCloseRes);
+      assert.equal(preCloseRes.loaded, true);
+      assert.ok(writtenCachePayload, 'settled history must be cached in Redis');
+      assert.equal(
+        (writtenCachePayload as StockHistoryResult).candles.length,
+        intradayCloses.length - 1,
+        'in-progress intraday bar must be stripped before writing to Redis',
+      );
     } finally {
       globalThis.fetch = origFetch;
       if (origRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
