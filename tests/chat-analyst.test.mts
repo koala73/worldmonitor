@@ -2623,6 +2623,8 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
         intelHistoryFetcher: {
           embedQueryText: async () => null,
           timeline: async (params) => {
+            // Only yesterday has events, so the 48-hour cutoff never reaches them.
+            if (params.from! < today - DAY) return { partial: false, nextCursor: '', records: [] };
             const yesterday = params.from! < today;
             const titles = yesterday
               ? ['Strike hits Khan Younis clinic', 'Aid trucks cross at Kerem Shalom', 'Rafah crossing reopens for evacuations', 'Desalination plant restarts in Deir al-Balah']
@@ -2750,8 +2752,19 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     ]);
     assert.ok(sameSlice.history.includes('Famine declared'), `an earlier code-only copy on the same day does not hide the titled one; got:\n${sameSlice.history}`);
 
-    const military = await run('Sudan timeline, past 48 hours', 'military', () => [sudan('m', 'Army shells RSF positions', now - HOUR)]);
-    assert.ok(military.calls.length > 0 && military.calls.every((c) => c.domain === 'military'), 'a military focus keeps its domain filter');
+    // A domain-scoped read scans every country's military records first, so a busy
+    // day elsewhere would use up its page budget before reaching Sudan.
+    const military = await run('Sudan timeline, past 48 hours', 'military', (params) => (
+      (params as { domain?: string }).domain
+        ? []
+        : [
+            historyRecord({ id: 'm', domain: 'military', country: 'SD', title: 'Army shells RSF positions', summary: '', sourceUrl: 'https://example.com/m', occurredAt: now - HOUR }),
+            historyRecord({ id: 'e', domain: 'economic', country: 'SD', title: 'Grain prices rise in Khartoum', summary: '', sourceUrl: 'https://example.com/e', occurredAt: now - 2 * HOUR }),
+          ]
+    ));
+    assert.ok(military.calls.length > 0 && military.calls.every((c) => c.domain === undefined), 'timeline pages are read by country');
+    assert.ok(military.history.includes('Army shells'), `a military focus keeps the country's military events; got:\n${military.history}`);
+    assert.ok(!military.history.includes('Grain prices'), 'a military focus drops other domains');
 
     const table = await run('Give me a timeline of Sudan over the past week in a table', 'all', () => [sudan('t', 'Ceasefire talks open in Jeddah', now - HOUR)]);
     assert.equal(table.searchCalls, 0, 'a timeline asked for as a table still reads its dated window');

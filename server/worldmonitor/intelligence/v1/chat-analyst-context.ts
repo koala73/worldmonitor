@@ -2172,13 +2172,16 @@ async function readTimelineSlice(
   to: number,
   fetcher: IntelHistoryFetcher | undefined,
 ): Promise<IntelHistoryRecordView[]> {
-  const scope = { ...(domain ? { domain } : {}), country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT };
+  // Pages are read by country and narrowed to the domain here: a domain-scoped
+  // read scans that domain across every country before filtering by country,
+  // so a busy day elsewhere could use up the page budget.
+  const scope = { country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT };
   const readPage = (cursor: string) => (
     fetcher
       ? (fetcher.timeline ?? intelHistoryTimeline)({ ...scope, ...(cursor ? { cursor } : {}) })
       : cacheSuccessfulHistoryRead(
           'timeline-page',
-          { domain: domain ?? '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor },
+          { domain: '', ...scope, cursor },
           () => intelHistoryTimeline({ ...scope, cursor }),
         )
   );
@@ -2187,7 +2190,7 @@ async function readTimelineSlice(
   for (let page = 0; page < TIMELINE_PAGES_PER_SLICE; page += 1) {
     const result = await readPage(cursor);
     if (!result) break;
-    records.push(...result.records);
+    records.push(...(domain ? result.records.filter((rec) => rec?.domain === domain) : result.records));
     if (!result.nextCursor || records.filter(isTitledEvent).length >= TIMELINE_EVENTS_PER_SLICE) break;
     cursor = result.nextCursor;
   }
