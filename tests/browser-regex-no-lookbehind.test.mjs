@@ -10,7 +10,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +19,8 @@ const SHARED = join(ROOT, 'shared');
 const SOURCE_EXT = /\.(?:ts|tsx|mts|js|mjs)$/;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const LOOKBEHIND = /\(\?<[=!]/;
+// Repository-relative path with forward slashes on every platform.
+const repoPath = (file) => relative(ROOT, file).split(sep).join('/');
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g;
 
 function walk(dir) {
@@ -51,7 +53,7 @@ function browserReachableFiles() {
     for (const [, specifier] of readFileSync(file, 'utf8').matchAll(IMPORT_SPECIFIER)) {
       const target = resolveImport(file, specifier);
       if (!target || seen.has(target)) continue;
-      if (!target.startsWith(`${SRC}/`) && !target.startsWith(`${SHARED}/`)) continue;
+      if (!target.startsWith(`${SRC}${sep}`) && !target.startsWith(`${SHARED}${sep}`)) continue;
       seen.add(target);
       queue.push(target);
     }
@@ -63,7 +65,7 @@ describe('browser regexes', () => {
   const files = browserReachableFiles();
 
   it('reaches the shared modules the dashboard imports', () => {
-    const reached = new Set(files.map((file) => relative(ROOT, file)));
+    const reached = new Set(files.map(repoPath));
     assert.ok(reached.has('shared/running-tally.js'), 'the import walk no longer follows src/ into shared/');
     assert.ok(reached.has('src/services/orbital/place-search.ts'));
   });
@@ -72,7 +74,7 @@ describe('browser regexes', () => {
     const offenders = [];
     for (const file of files) {
       readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-        if (LOOKBEHIND.test(line)) offenders.push(`${relative(ROOT, file)}:${index + 1}`);
+        if (LOOKBEHIND.test(line)) offenders.push(`${repoPath(file)}:${index + 1}`);
       });
     }
     assert.deepEqual(offenders, [], `lookbehind in browser code (rewrite without (?<= or (?<!):\n${offenders.join('\n')}`);
