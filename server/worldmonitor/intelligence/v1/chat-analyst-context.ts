@@ -1868,10 +1868,28 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
-// "Why?", "there", "that country", "it", but not the "there" of "Are there
-// other countries…", which asks beyond the answer.
-const REFERS_BACK = /^(?:and |so |but )?(?:why|how come)\b|(?<!\b(?:is|are|was|were) )\bthere\b|\b(?:that|this|the same) (?:country|place|nation)\b|\bits?\b/i;
+// A bare "Why?", "there", "that country", "it". Not the "there" of "Are there
+// other countries…", and not "Why are oil prices rising?", which names its own topic.
+const REFERS_BACK = /^(?:and |so |but )?(?:why|how come)(?: is that| so)?\W*$|(?<!\b(?:is|are|was|were) )\bthere\b|\b(?:that|this|the same) (?:country|place|nation)\b|\bits?\b/i;
 const MAX_REFER_BACK_WORDS = 12;
+/** Longest country name, in words ("Bosnia and Herzegovina", "Trinidad and Tobago"). */
+const MAX_COUNTRY_NAME_WORDS = 4;
+
+/**
+ * The country a text names first. The geo resolver lists names in another
+ * language after the English ones, so its first country is not always the
+ * text's first: each name is resolved at its own position instead.
+ */
+function firstCountryNamed(text: string): string | null {
+  const words = text.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    for (let n = 1; n <= MAX_COUNTRY_NAME_WORDS && i + n <= words.length; n += 1) {
+      const country = resolveGeoScope(words.slice(i, i + n).join(' ')).countries[0];
+      if (country) return country.label;
+    }
+  }
+  return null;
+}
 
 /**
  * "Which country has the highest instability score?" then "Why?": the
@@ -1881,9 +1899,9 @@ const MAX_REFER_BACK_WORDS = 12;
  */
 function countryAnswerLedWith(currentTurn: string, query: string, prevAssistantTurn: string | undefined): string | null {
   if (!prevAssistantTurn) return null;
-  if (currentTurn.trim().split(/\s+/).length > MAX_REFER_BACK_WORDS || !REFERS_BACK.test(currentTurn)) return null;
+  if (currentTurn.trim().split(/\s+/).length > MAX_REFER_BACK_WORDS || !REFERS_BACK.test(currentTurn.trim())) return null;
   if (hasGeoScope(resolveGeoScope(query))) return null;
-  return resolveGeoScope(prevAssistantTurn).countries[0]?.label ?? null;
+  return firstCountryNamed(prevAssistantTurn);
 }
 
 export function selectRelevantArticles(
