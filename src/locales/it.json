@@ -5404,6 +5404,22 @@
           "2": "Freschezza dati",
           "3": "Rapporto di intelligence"
         }
+      },
+      "fires": {
+        "category": "Eventi naturali",
+        "purpose": "Mostra anomalie termiche satellitari attive e rilevamenti di incendi per individuare grandi roghi, torce industriali e incendi vicino a zone di conflitto.",
+        "source": "Rilevamenti termici satellitari NASA FIRMS combinati con i feed canadesi CWFIS e BC tramite il servizio seed-fire-detections.",
+        "freshness": "Aggiornato ogni 10 minuti da NASA FIRMS e agenzie antincendio; i singoli passaggi satellitari hanno un ritardo da pochi minuti ad alcune ore.",
+        "confidence": "I rilevamenti con FRP elevato sono segnali termici affidabili, ma i satelliti non distinguono incendi boschivi da roghi agricoli o torce industriali senza contesto locale.",
+        "limitations": {
+          "0": "La mappa limita i rilevamenti visualizzati a 500 per aggiornamento; la riga del livello mostra visualizzati/totale quando troncati.",
+          "1": "Nuvolosità densa, fumo o intervalli tra i passaggi orbitali possono ritardare o nascondere incendi attivi."
+        },
+        "related": {
+          "0": "Livello Eventi naturali",
+          "1": "Livello Allerte meteo",
+          "2": "Livello Anomalie climatiche"
+        }
       }
     },
     "fallback": {

@@ -207,6 +207,7 @@ describe('layer explanation metadata', () => {
       'hotspots',
       'no2Activity',
       'reservoirLevels',
+      'fires',
     ]);
 
     assert.deepEqual(new Set(V1_LAYER_EXPLANATION_KEYS), expected);

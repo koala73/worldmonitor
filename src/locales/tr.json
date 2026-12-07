@@ -5374,6 +5374,22 @@
           "2": "Data Freshness durumu",
           "3": "Ülke özeti"
         }
+      },
+      "fires": {
+        "category": "Doğal Olaylar",
+        "purpose": "Büyük yangınları, endüstriyel meşaleleri ve çatışma bölgelerine yakın yangınları belirlemek için aktif uydu termal anomalilerini ve yangın tespitlerini gösterir.",
+        "source": "seed-fire-detections hizmeti üzerinden Kanada CWFIS ve BC yangın verileriyle birleştirilmiş NASA FIRMS uydu termal tespitleri.",
+        "freshness": "NASA FIRMS ve yangın kurumlarından her 10 dakikada bir güncellenir; uydu geçişleri gerçek zamana göre dakikalardan birkaç saate kadar gecikebilir.",
+        "confidence": "Yüksek FRP tespitleri güvenilir termal sinyallerdir ancak uydular yerel bağlam olmadan orman yangınını tarımsal yakma veya endüstriyel meşaleden ayıramaz.",
+        "limitations": {
+          "0": "Harita her yenilemede en fazla 500 tespit gösterir; kırpıldığında katman satırında gösterilen/toplam bilgisi yer alır.",
+          "1": "Yoğun bulut örtüsü, duman veya yörünge geçişleri arasındaki boşluklar aktif yangınları geciktirebilir veya gizleyebilir."
+        },
+        "related": {
+          "0": "Doğal Olaylar katmanı",
+          "1": "Hava Durumu Uyarıları katmanı",
+          "2": "İklim Anomalileri katmanı"
+        }
       }
     },
     "fallback": {

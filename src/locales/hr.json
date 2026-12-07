@@ -5414,6 +5414,22 @@
           "2": "Status ažurnosti podataka",
           "3": "Obavještajni pregled"
         }
+      },
+      "fires": {
+        "category": "Prirodni događaji",
+        "purpose": "Prikazuje aktivne satelitske toplinske anomalije i detekcije požara za uočavanje velikih požara, industrijskih baklji i požara u blizini sukoba.",
+        "source": "Satelitske toplinske detekcije NASA FIRMS u kombinaciji s kanadskim podacima CWFIS i BC o požarima putem servisa seed-fire-detections.",
+        "freshness": "Ažurira se svakih 10 minuta iz NASA FIRMS i vatrogasnih agencija; pojedinačni preleti satelita kasne od nekoliko minuta do nekoliko sati.",
+        "confidence": "Detekcije s visokim FRP-om pouzdani su toplinski signali, ali sateliti bez lokalnog konteksta ne razlikuju šumske požare od poljoprivrednog spaljivanja ili industrijskih baklji.",
+        "limitations": {
+          "0": "Karta ograničava prikazane detekcije na 500 po osvježavanju; redak sloja prikazuje prikazano/ukupno pri skraćivanju.",
+          "1": "Gusta naoblaka, dim ili razmaci između satelitskih preleta mogu odgoditi ili prikriti aktivne požare."
+        },
+        "related": {
+          "0": "Sloj Prirodni događaji",
+          "1": "Sloj Vremenska upozorenja",
+          "2": "Sloj Klimatske anomalije"
+        }
       }
     },
     "fallback": {
