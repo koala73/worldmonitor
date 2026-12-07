@@ -120,7 +120,7 @@ describe('buildAnalystLiveContext — forecasts and prediction markets say what 
     assert.match(forecasts[1]!, /World Monitor's own forecasts/);
     assert.match(forecasts[1]!, /not prediction-market prices or betting odds/);
     assert.match(markets[1]!, /prediction-market contract/);
-    assert.match(markets[1]!, /only the event its title names/);
+    assert.match(markets[1]!, /only the event its title names: when no title names the event asked about, no market prices that event right now/);
     assert.doesNotMatch(`${forecasts[1]}${markets[1]}`, /\d|%/);
   });
 });
