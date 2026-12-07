@@ -1187,7 +1187,7 @@ export class MapComponent {
         items.push(`<div class="map-legend-item"><span class="map-legend-icon">📢</span>${escapeHtml(t('components.deckgl.layers.protests'))}</div>`);
       }
       if (this.state.layers.fires) {
-        items.push(`<div class="map-legend-item"><span class="map-legend-icon">🔥</span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
+        items.push(`<div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
       }
       if (this.state.layers.cyberThreats) {
         items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>`);
@@ -1656,11 +1656,12 @@ export class MapComponent {
     }
   }
 
-  private makeInteractiveMarker(el: HTMLElement, label: string): void {
+  private makeInteractiveMarker(el: HTMLElement, label: string, focusKey?: string): void {
     el.setAttribute('role', 'button');
     el.tabIndex = 0;
     el.setAttribute('aria-label', label);
     el.title = label;
+    if (focusKey) el.dataset.overlayFocusKey = focusKey;
     el.addEventListener('focus', () => {
       if (this.container.scrollLeft !== 0 || this.container.scrollTop !== 0) {
         this.container.scrollLeft = 0;
@@ -2917,7 +2918,7 @@ export class MapComponent {
 
         const clickArea = document.createElement('div');
         clickArea.className = 'conflict-click-area';
-        this.makeInteractiveMarker(clickArea, zone.name);
+        this.makeInteractiveMarker(clickArea, zone.name, `conflict:${zone.id}`);
         clickArea.style.left = `${centerPos[0] - 40}px`;
         clickArea.style.top = `${centerPos[1] - 20}px`;
         clickArea.style.width = '80px';
@@ -2984,7 +2985,7 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = 'hotspot';
-        this.makeInteractiveMarker(div, spot.name);
+        this.makeInteractiveMarker(div, spot.name, `hotspot:${spot.id}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -3021,7 +3022,7 @@ export class MapComponent {
         const div = document.createElement('div');
         const isHighlighted = this.highlightedAssets.base.has(base.id);
         div.className = `base-marker ${base.type}${isHighlighted ? ' asset-highlight asset-highlight-base' : ''}`;
-        this.makeInteractiveMarker(div, base.name);
+        this.makeInteractiveMarker(div, base.name, `base:${base.id}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -3064,7 +3065,7 @@ export class MapComponent {
         const div = document.createElement('div');
         div.className = 'earthquake-marker';
         div.dataset.magnitude = String(eq.magnitude);
-        this.makeInteractiveMarker(div, `M${eq.magnitude.toFixed(1)} - ${eq.place}`);
+        this.makeInteractiveMarker(div, `M${eq.magnitude.toFixed(1)} - ${eq.place}`, `eq:${eq.id}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.width = `${size}px`;
@@ -3136,7 +3137,7 @@ export class MapComponent {
         const div = document.createElement('div');
         div.className = `weather-marker ${alert.severity.toLowerCase()}`;
         const weatherLabel = alert.areaDesc ? `${alert.event} - ${alert.areaDesc}` : alert.event;
-        this.makeInteractiveMarker(div, weatherLabel);
+        this.makeInteractiveMarker(div, weatherLabel, `weather:${alert.id}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.borderColor = getSeverityColor(alert.severity);

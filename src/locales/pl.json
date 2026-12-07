@@ -5446,9 +5446,9 @@
           "1": "Gęste zachmurzenie, dym lub przerwy między przelotami satelitów mogą opóźnić lub ukryć aktywne pożary."
         },
         "related": {
-          "0": "Warstwa Zjawiska naturalne",
-          "1": "Warstwa Alerty pogodowe",
-          "2": "Warstwa Anomalie klimatyczne"
+          "0": "Zdarzenia naturalne",
+          "1": "Ostrzeżenia pogodowe",
+          "2": "Anomalie klimatyczne"
         }
       }
     },

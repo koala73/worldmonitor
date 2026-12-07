@@ -5386,9 +5386,9 @@
           "1": "Dichte bewolking, rook of tijd tussen satellietpassages kunnen actieve branden vertragen of verbergen."
         },
         "related": {
-          "0": "Laag Natuurverschijnselen",
-          "1": "Laag Weerwaarschuwingen",
-          "2": "Laag Klimaatanomalieën"
+          "0": "Natuurlijke gebeurtenissen",
+          "1": "Weerwaarschuwingen",
+          "2": "Klimaatafwijkingen"
         }
       }
     },

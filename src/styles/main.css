@@ -25907,7 +25907,7 @@ body.map-width-resizing {
 }
 
 /* Isolate globe.gl's WebGL canvas and CSS2DRenderer marker z-indexes below map UI chrome. */
-.globe-mode > .scene-container {
+.globe-mode .scene-container {
   position: relative;
   z-index: 0;
   isolation: isolate;
