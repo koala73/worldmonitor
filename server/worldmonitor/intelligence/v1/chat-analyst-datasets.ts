@@ -514,10 +514,28 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   if (measured.length) {
     lines.push(`Oil-flow estimates mark ${disrupted.length} of ${measured.length} measured chokepoints disrupted${disrupted.length ? `: ${disrupted.map((c) => c.name).join(', ')}` : ''}.`);
   }
-  if (named.length) lines.push('Chokepoints the question names:', ...named.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), true)));
-  if (flagged.length) lines.push(named.length ? 'Other chokepoints disrupted or at critical risk:' : 'Disrupted or at critical risk:', ...flagged.slice(0, named.length ? 4 : 8).flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), false)));
-  if (quiet.length) lines.push(`Neither disrupted nor at critical risk: ${quiet.map((c) => c.name).join(', ')}.`);
-  return lines.join('\n');
+  // Every named reading must survive the block cap (#12115 review): the other
+  // flagged chokepoints lose their detail lines first, keeping their names,
+  // then the named ones lose their week-on-week trend, then the quiet list goes.
+  const label = named.length ? 'Other chokepoints disrupted or at critical risk' : 'Disrupted or at critical risk';
+  const render = (detailed: number, trend: boolean, quietLine: boolean): string => {
+    const out = [...lines];
+    if (named.length) out.push('Chokepoints the question names:', ...named.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), trend)));
+    const withDetail = flagged.slice(0, detailed);
+    const byName = flagged.slice(detailed);
+    if (withDetail.length) out.push(`${label}:`, ...withDetail.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), false)));
+    if (byName.length) out.push(`${withDetail.length ? 'Also disrupted or at critical risk' : label}: ${byName.map((c) => c.name).join(', ')}.`);
+    if (quietLine && quiet.length) out.push(`Neither disrupted nor at critical risk: ${quiet.map((c) => c.name).join(', ')}.`);
+    return out.join('\n');
+  };
+  const most = Math.min(flagged.length, named.length ? 4 : 8);
+  for (const [trend, quietLine] of [[true, true], [false, true], [false, false]] as const) {
+    for (let detailed = most; detailed >= 0; detailed -= 1) {
+      const body = render(detailed, trend, quietLine);
+      if (body.length <= MAX_DATASET_BLOCK_CHARS) return body;
+    }
+  }
+  return render(0, false, false);
 }
 
 // ── Cyber threat indicators ──────────────────────────────────────────────────

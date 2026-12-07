@@ -342,6 +342,13 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(text, /\nNeither disrupted nor at critical risk: Strait of Malacca/);
     // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
     assert.match(text, /^Transit counts are official daily vessel counts, which trail by about a week: no day after 2026-11-29 has a count yet\. /);
+    // Every named reading survives the cap: optional detail on other chokepoints goes first (#12115 review).
+    const five = buildChokepoints(snapshot.keys['supply_chain:transit-summaries:v1'], snapshot.keys['energy:chokepoint-flows:v1'], input('Compare shipping through Hormuz, the Red Sea, the Taiwan Strait, the Panama Canal and the Bosphorus'))!;
+    assert.ok(five.length <= MAX_DATASET_BLOCK_CHARS, `${five.length} chars`);
+    for (const name of ['Strait of Hormuz', 'Bab el-Mandeb', 'Suez Canal', 'Taiwan Strait', 'Panama Canal', 'Bosphorus']) {
+      assert.match(five, new RegExp(`\\n- ${name}: \\d+ transits? on `), name);
+    }
+    assert.match(five, /\n- Bosphorus oil flow on /);
     // A question naming no chokepoint lists up to 8 flagged ones, two lines each: still under the cap.
     const unnamed = buildChokepoints(snapshot.keys['supply_chain:transit-summaries:v1'], snapshot.keys['energy:chokepoint-flows:v1'], input('Which shipping routes are disrupted right now?'))!;
     assert.ok(unnamed.length <= MAX_DATASET_BLOCK_CHARS, `${unnamed.length} chars`);
