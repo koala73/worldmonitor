@@ -1325,7 +1325,7 @@ function numberLiveHeadline(
     numbering.revokedUrls,
   );
   if (!citation || citation.n > MAX_ANALYST_CITATIONS) return null;
-  if ((numbering.shown ?? numbering.numbered).some((c) => c.url === citation.url)) return null;
+  if ([...(numbering.shown ?? numbering.numbered), ...citations].some((c) => c.url === citation.url)) return null;
   citations.push(citation);
   return citation.n;
 }

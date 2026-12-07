@@ -459,6 +459,28 @@ describe('#12013 — live headlines carry numbers the answer can cite', () => {
     assert.match(live.text, /^- Russian strikes wound 24 in Zaporizhzhia/m);
   });
 
+  it('fits 8 matched articles, 12 Top Events and 5 live headlines under the cap, and deduplicates duplicate live-headline URLs', () => {
+    assert.ok(MAX_ANALYST_CITATIONS >= 25, `expected cap >= 25, got ${MAX_ANALYST_CITATIONS}`);
+    const twenty = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, title: `Item ${i + 1}`, url: `https://example.com/${i + 1}` }));
+    const fiveLive = liveHeadlinesPayload([
+      { title: 'Headline one in region', url: 'https://example.com/live-1' },
+      { title: 'Headline two in region', url: 'https://example.com/live-2' },
+      { title: 'Headline three in region', url: 'https://example.com/live-3' },
+      { title: 'Headline four in region', url: 'https://example.com/live-4' },
+      { title: 'Headline five in region', url: 'https://example.com/live-5' },
+    ]);
+    const live = buildCitableLiveHeadlines(fiveLive, 'all', [], HEADLINES_NOW, twenty, NONE_REVOKED);
+    assert.deepEqual(live.citations.map((c) => c.n), [21, 22, 23, 24, 25]);
+
+    const dupUrl = liveHeadlinesPayload([
+      { title: 'First title for shared wire story', url: 'https://example.com/shared' },
+      { title: 'Second title for shared wire story', url: 'https://example.com/shared' },
+    ]);
+    const deduped = buildCitableLiveHeadlines(dupUrl, 'all', [], HEADLINES_NOW, ARTICLES, NONE_REVOKED);
+    assert.deepEqual(deduped.citations.map((c) => [c.n, c.url]), [[3, 'https://example.com/shared']]);
+    assert.equal(deduped.text.split('\n').filter((line) => line.startsWith('[')).length, 1);
+  });
+
   it('buildHeadlinesFromGdeltIntel is unchanged', () => {
     assert.equal(buildHeadlinesFromGdeltIntel(payload, 'all', [], HEADLINES_NOW), [
       'Latest Headlines:',

@@ -23,7 +23,8 @@ export interface AnalystCitation {
   publishedAt?: number;
 }
 
-export const MAX_ANALYST_CITATIONS = 20;
+// 8 matched articles + 12 World Brief Top Events + 5 Live Headlines.
+export const MAX_ANALYST_CITATIONS = 25;
 const MAX_CITATION_NUMBER = 99;
 const MAX_URL_LENGTH = 2048;
 const MAX_TITLE_LENGTH = 300;
