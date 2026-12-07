@@ -5404,6 +5404,22 @@
           "2": "Data Freshness",
           "3": "Resumo de Inteligência"
         }
+      },
+      "fires": {
+        "category": "Eventos naturais",
+        "purpose": "Exibe anomalias térmicas ativas por satélite e detecções de incêndios para identificar grandes queimadas, flares industriais e focos próximos a conflitos.",
+        "source": "Detecções térmicas por satélite da NASA FIRMS combinadas com dados canadenses do CWFIS e BC via serviço seed-fire-detections.",
+        "freshness": "Atualizado a cada 10 minutos a partir da NASA FIRMS e agências de incêndio; cada passagem de satélite atrasa de minutos a algumas horas.",
+        "confidence": "Detecções com alto FRP são sinais térmicos confiáveis, mas satélites não distinguem incêndios florestais de queimadas agrícolas ou flares industriais sem contexto local.",
+        "limitations": {
+          "0": "O mapa limita as detecções exibidas a 500 por atualização; a linha da camada exibe exibidas/total quando truncado.",
+          "1": "Nuvens densas, fumaça ou intervalos entre passagens orbitais podem atrasar ou ocultar incêndios ativos."
+        },
+        "related": {
+          "0": "Camada Eventos naturais",
+          "1": "Camada Alertas meteorológicos",
+          "2": "Camada Anomalias climáticas"
+        }
       }
     },
     "fallback": {

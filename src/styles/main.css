@@ -3422,6 +3422,11 @@ body.panel-resize-active iframe {
   overflow: hidden;
 }
 
+/* Headlines carried over from the boot skeleton (shell-headlines.ts). */
+.panel-deferred-content[data-shell-headlines] {
+  display: block;
+}
+
 .panel-deferred-skeleton {
   display: block;
   height: 8px;
@@ -11649,6 +11654,12 @@ button.popup-link {
 
 .legend-dot.low {
   background: var(--status-live);
+}
+
+.legend-dot.fire {
+  background: var(--semantic-critical);
+  box-shadow: 0 0 4px var(--semantic-elevated);
+  border: 1px solid var(--semantic-elevated);
 }
 
 .conflict-click-area {
@@ -25904,6 +25915,13 @@ body.map-width-resizing {
 .globe-mode {
   background: #000 !important;
   overflow: hidden;
+}
+
+/* Isolate globe.gl's WebGL canvas and CSS2DRenderer marker z-indexes below map UI chrome. */
+.globe-mode .scene-container {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
 }
 
 /* The canvas is positioned above the default polygon tooltip in globe.gl. */

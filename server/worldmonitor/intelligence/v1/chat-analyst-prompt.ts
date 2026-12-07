@@ -9,7 +9,7 @@ import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 import { normalizePhrase } from './chat-analyst-vocabulary';
-import { analystLanguageNote, analystReplyShape, analystReplyStyle, analystShapeNote, type AnalystReplyStyle } from './chat-analyst-reply-style';
+import { analystCompanyNote, analystLanguageNote, analystReplyShape, analystReplyStyle, analystShapeNote, type AnalystReplyStyle } from './chat-analyst-reply-style';
 import { DATASET_SECTION_PREFIX } from './chat-analyst-datasets';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
@@ -393,7 +393,7 @@ ${shape
       : `Structure the brief in three sections with **${h1}**, **${h2}** and **${h3}** as the bold section headers, translated when the question is not in English. Use no other section header set.`}
 If the user asks for another shape (a table, a timeline, a list, a memo, one-liners), give that shape instead of these headers.`}
 ${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier turns as context only: answer only the new question directly, never repeat or recap your previous answer${shape ? '' : `, and omit ${headerLabel} headers unless the user asks for a new full brief`}.\n` : ''}\
-Current facts (events, figures, prices, scores, odds) come only from the block: never speculate beyond it, and acknowledge uncertainty explicitly. Stable background knowledge (geography, who produces what, how an institution or market works) may explain why a fact matters: mark it as background and give it no current figure.
+Current facts (events, figures, prices, scores, odds) come only from the block: never speculate beyond it, and acknowledge uncertainty explicitly. Stable background knowledge (geography, who produces what, how an institution or market works, or which companies operate in an affected sector) may explain why a fact matters or name relevant companies when asked: mark it as background and give it no current figure.
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 Write for a reader who cannot see this prompt: state facts about the world directly and address the reader as "you".
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context, give a listed site\'s latest image date and next imaging pass only if the question asks about imagery or names that site; state the dates once, in one sentence, and answer the rest of the question as usual. Do not write an imagery credit or name an imagery source; the panel shows the credit under the answer. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
@@ -422,6 +422,7 @@ export function buildAnalystUserTurn(
     isFollowUp ? FOLLOWUP_REMINDER : '',
     VOICE_REMINDER,
     analystShapeNote(analystReplyShape(query)),
+    analystCompanyNote(query),
     analystLanguageNote(query),
   ].filter(Boolean).join('\n');
   return `${LIVE_CONTEXT_OPEN}

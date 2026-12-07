@@ -909,7 +909,12 @@ export class MapContainer {
       this.useDeckGL = this.shouldUseDeckGL();
       const layers = sanitizeResilienceScoreForRenderer(snapshot.layers, this.useDeckGL);
       this.initialState = layers === snapshot.layers ? snapshot : { ...snapshot, layers };
-      this.pendingCenter = center ? { ...center, zoom: snapshot.zoom } : null;
+      this.pendingCenter = center
+        ? {
+            ...center,
+            zoom: snapshot.zoom <= 1.05 && snapshot.view === 'global' ? 1.5 : snapshot.zoom,
+          }
+        : null;
       // Cancel any pending deck demand gate from a prior flat init before
       // re-initializing, mirroring destroyFlatMap(), so a stale gate can't abort
       // the new init during the afterFirstPaint() window.

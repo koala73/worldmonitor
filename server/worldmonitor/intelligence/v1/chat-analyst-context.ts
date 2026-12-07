@@ -45,7 +45,7 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
-import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
+import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -1435,6 +1435,34 @@ const DOMAIN_TOPIC_IDS: Record<string, readonly string[]> = {
   all: ALL_TOPIC_IDS,
 };
 
+// Keywords that explicitly ask about one of the materialized GDELT topics.
+// When a question names a topic directly (e.g. "cyber" under Market focus),
+// that topic joins the scope and its headlines receive a topic-match boost so
+// curated topic articles are not crowded out by stray word matches elsewhere.
+const GDELT_TOPIC_KEYWORDS: Readonly<Record<(typeof ALL_TOPIC_IDS)[number], ReadonlySet<string>>> = {
+  cyber: new Set([
+    'cyber', 'cybersecurity', 'cyberattack', 'cyberattacks', 'cyberthreat', 'cyberthreats',
+    'cybercrime', 'cyberwarfare', 'cyberdefense', 'cyberespionage',
+    'ransomware', 'malware', 'phishing', 'botnet', 'botnets', 'ddos',
+  ]),
+  sanctions: new Set(['sanction', 'sanctions', 'sanctioned', 'ofac', 'embargo', 'embargoes']),
+  nuclear: new Set(['nuclear', 'uranium', 'enrichment', 'warhead', 'warheads']),
+  maritime: new Set(['maritime', 'shipping', 'tanker', 'tankers', 'chokepoint', 'chokepoints', 'vessel', 'vessels']),
+  military: new Set(['military', 'troops', 'airstrike', 'airstrikes', 'missile', 'missiles', 'warship', 'warships']),
+  intelligence: new Set(['espionage', 'intelligence']),
+};
+
+function requestedGdeltTopics(keywords: readonly string[]): Set<string> {
+  const topics = new Set<string>();
+  for (const kw of keywords) {
+    const lower = kw.toLowerCase();
+    for (const topicId of ALL_TOPIC_IDS) {
+      if (GDELT_TOPIC_KEYWORDS[topicId].has(lower)) topics.add(topicId);
+    }
+  }
+  return topics;
+}
+
 interface SeededGdeltArticle {
   title?: unknown;
   url?: unknown;
@@ -1474,8 +1502,10 @@ export function buildHeadlinesFromGdeltIntel(
   nowMs: number,
   /** Set on a market question outside a US session: newer lines are tagged (#12014). */
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): string {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs).text;
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs, names, scope).text;
 }
 
 export interface LiveHeadlines {
@@ -1499,8 +1529,10 @@ export function buildCitableLiveHeadlines(
   numbered: readonly AnalystCitation[],
   revokedUrls: ReadonlySet<string>,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs);
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs, names, scope);
 }
 
 function composeLiveHeadlines(
@@ -1510,6 +1542,8 @@ function composeLiveHeadlines(
   nowMs: number,
   numbering?: LiveHeadlineNumbering,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   const none: LiveHeadlines = { text: '', citations: [] };
   if (!payload || typeof payload !== 'object') return none;
@@ -1517,7 +1551,8 @@ function composeLiveHeadlines(
   if (!Array.isArray(rawTopics)) return none;
 
   const snapshotFetchedAt = Date.parse(safeStr((payload as { fetchedAt?: unknown }).fetchedAt));
-  const inScope = new Set<string>(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS);
+  const requestedTopics = requestedGdeltTopics(keywords);
+  const inScope = new Set<string>([...(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS), ...requestedTopics]);
 
   // As for a matched article: when lines are numbered, a `[n]` in feed text
   // becomes `(n)`, so only the prefix below reads as a number.
@@ -1526,7 +1561,16 @@ function composeLiveHeadlines(
     : sanitizeForPromptLine(safeStr(value)));
 
   // `dated`: `at` is the article's own seendate, not a fetch-time fallback.
-  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number; raw: SeededGdeltArticle }> = [];
+  const candidates: Array<{
+    title: string;
+    source: string;
+    topic: string;
+    at: number;
+    dated: boolean;
+    titleScore: number;
+    topicMatch: boolean;
+    raw: SeededGdeltArticle;
+  }> = [];
   for (const rawTopic of rawTopics as SeededGdeltTopic[]) {
     if (!rawTopic || typeof rawTopic !== 'object') continue;
     const topicId = safeStr(rawTopic.id);
@@ -1546,6 +1590,9 @@ function composeLiveHeadlines(
       const at = Number.isFinite(seenAt)
         ? seenAt
         : Number.isFinite(topicFetchedAt) ? topicFetchedAt : snapshotFetchedAt;
+      const scoringTitle = stripSourceSuffix(title);
+      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true, names) : 0;
+      const placeScore = scope && hasGeoScope(scope) ? matchPlaces(scope, scoringTitle, undefined).score : 0;
       candidates.push({
         title,
         // Sanitized like the title: the #3724 policy at the top of this file is
@@ -1556,7 +1603,8 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        score: keywords.length > 0 ? scoreArticle(title, keywords) : 0,
+        titleScore: kwScore + placeScore,
+        topicMatch: requestedTopics.has(topicId),
         raw: rawArticle,
       });
     }
@@ -1569,28 +1617,28 @@ function composeLiveHeadlines(
   // title, keeping the best-scored then newest copy, so one story cannot fill
   // the 5-slot cap and read as multiple corroborating reports (#5856 review).
   const byTitle = new Map<string, (typeof candidates)[number]>();
+  const rankDiff = (a: (typeof candidates)[number], b: (typeof candidates)[number]) =>
+    (b.titleScore - a.titleScore) || (Number(b.topicMatch) - Number(a.topicMatch)) || (b.at - a.at);
   for (const candidate of candidates) {
     const titleKey = candidate.title.toLowerCase();
     const prev = byTitle.get(titleKey);
-    if (
-      !prev
-      || candidate.score > prev.score
-      || (candidate.score === prev.score && candidate.at > prev.at)
-    ) {
+    if (!prev || rankDiff(prev, candidate) > 0) {
       byTitle.set(titleKey, candidate);
     }
   }
   const deduped = [...byTitle.values()];
 
-  // Keyword matches lead. When nothing matches, fall back to the most recent
-  // articles in scope rather than emptying the block: this section is ambient
-  // context, not a search result — `relevantArticles` is the keyword-search
-  // surface — and the old DOC query returned topic articles too.
-  const matched = deduped.filter((c) => c.score > 0);
-  const pool = matched.length > 0 ? matched : deduped;
+  // Keyword matches lead; topic preference breaks ties and never makes an
+  // unrelated headline (e.g. a "cyber grooming" crime story in the cyber GDELT
+  // bucket) qualify alongside keyword-matched cybersecurity headlines. When no
+  // headline matches by keyword, fall back to the requested topic before
+  // falling back to all recent articles in scope.
+  const keywordMatched = deduped.filter((c) => c.titleScore > 0);
+  const topicMatched = keywordMatched.length === 0 ? deduped.filter((c) => c.topicMatch) : [];
+  const pool = keywordMatched.length > 0 ? keywordMatched : topicMatched.length > 0 ? topicMatched : deduped;
 
   const selected = pool
-    .sort((a, b) => (b.score - a.score) || (b.at - a.at))
+    .sort(rankDiff)
     .slice(0, MAX_LIVE_HEADLINES);
 
   const citations: AnalystCitation[] = [];
@@ -1670,9 +1718,11 @@ function buildLiveHeadlines(
   nowMs: number,
   lastCloseMs: number | null,
   numbering?: LiveHeadlineNumbering,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   try {
-    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs);
+    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs, names, scope);
   } catch (err) {
     console.warn(
       `[chat-analyst] ${GDELT_INTEL_KEY} payload unusable, dropping live headlines: `,
@@ -1725,13 +1775,13 @@ export function flattenDigest(digest: unknown): DigestItem[] {
 function scoreArticle(title: string, keywords: string[], matchSingular = false, names: ReadonlySet<string> = new Set()): number {
   const tokens = tokenizeForMatch(title);
   // For article retrieval a plural question word also matches its singular in
-  // the headline (#12012). Forecast and market rows keep the exact word: with
-  // it, "electricity prices" would pull in "Oil price impact from … Hormuz".
+  // the headline (#12012), and cyber/cybersecurity terms match the security
+  // compound family. Forecast and market rows keep the exact word: with
+  // expansion, "electricity prices" would pull in "Oil price impact from … Hormuz".
   // A name is not a plural: "Hamas" is not "Hama", "Texas" not "Texan".
-  const hits = keywords.filter((keyword) => {
-    const singular = matchSingular && !names.has(keyword) ? singularKeyword(keyword) : null;
-    return findMatchingKeywords(tokens, singular ? [keyword, singular] : [keyword]).length > 0;
-  }).length;
+  const hits = keywords.filter((keyword) => (
+    findMatchingKeywords(tokens, [...retrievalKeywordVariants(keyword, matchSingular, names)]).length > 0
+  )).length;
   if (hits === 0) return 0;
   // Boost when any two adjacent keywords co-occur consecutively in the title.
   // Using raw substring on lowercased title for the pair check is intentional:
@@ -1802,7 +1852,9 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   // instruments a question asks about.
   // Before the cap: eight framing words would otherwise use every slot and
   // cut the topic off a long question.
-  const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
+  const terms = dropGenericQuestionWords(
+    extractKeywords(normalizeRetrievalQuery(scoped ? fullScope.residualQuery : query), Number.POSITIVE_INFINITY),
+  );
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
@@ -2274,7 +2326,6 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  const keywords = effectiveQuery ? extractKeywords(effectiveQuery) : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
@@ -2296,6 +2347,8 @@ export async function assembleAnalystContext(
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
   const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  const headlineKeywords = question?.keywords ?? [];
+  const headlineScope = question?.scoped ? question.scope : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
   const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
@@ -2410,7 +2463,7 @@ export async function assembleAnalystContext(
   const liveHeadlines = buildLiveHeadlines(
     get(headlinesResult),
     resolvedDomain,
-    keywords,
+    headlineKeywords,
     nowMs,
     lastCloseMs,
     revoked?.readable
@@ -2420,6 +2473,8 @@ export async function assembleAnalystContext(
           revokedUrls: revoked.urls,
         }
       : undefined,
+    question?.names,
+    headlineScope,
   );
 
   const ctx: AnalystContext = {

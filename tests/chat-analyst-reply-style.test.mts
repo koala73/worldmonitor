@@ -21,6 +21,7 @@ import {
   buildAnalystUserTurn,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import {
+  analystCompanyNote,
   analystLanguageNote,
   analystMaxTokens,
   analystReplyShape,
@@ -629,5 +630,65 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
     assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
     assert.ok(between.length < 79 + 400, `notes beside the question grew to ${between.length} characters`);
+  });
+});
+
+describe('counted list requests and company-beneficiary guidance', () => {
+  it('recognises counted item requests as lists while excluding length and time units', () => {
+    for (const query of [
+      'Give me 10 companies that will benefit from what is happening with cyber.',
+      'Give me 5 companies that will benefit from what is happening in cyber security now.',
+      'Name 5 defense stocks exposed to Middle East escalation',
+      'Give me 5 points on Iran',
+      'What are 5 companies benefiting from rising oil prices?',
+      'Suggest ten cybersecurity firms to watch',
+    ]) assert.equal(analystReplyShape(query), 'list', query);
+
+    for (const nonList of [
+      'Give me 2 sentences on Lebanon',
+      'Give me 5 short sentences on Lebanon',
+      'Give me 3 brief paragraphs on Iran',
+      'Give me 24 hours of Ukraine news',
+      'Give me 7 days of Gaza events',
+    ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
+  });
+
+  it('gives lists of 5 or more items the larger output token cap', () => {
+    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
+    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 900);
+    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
+    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
+    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);
+  });
+
+  it('adds targeted company guidance beside beneficiary and exposure questions only', () => {
+    const ben = analystCompanyNote('Give me 10 companies that will benefit from what is happening with cyber.');
+    assert.match(ben, /Name distinct, real, specific companies/);
+    assert.match(ben, /never repeat the same company/);
+    assert.match(ben, /never victims/);
+    assert.match(ben, /never generic categories/);
+
+    const exp = analystCompanyNote('Which companies are hurt by recent cyber attacks?');
+    assert.match(exp, /Name distinct, real, specific companies directly affected/);
+    assert.match(exp, /never default to unrelated big-tech/);
+    assert.doesNotMatch(exp, /never victims/);
+
+    for (const nonCompany of [
+      'How is Japan doing right now? Give me the risk picture.',
+      'What is moving stocks today?',
+      'What are stocks?',
+      'What are equities?',
+      'Why are stocks down today?',
+      'Is Rosneft on the sanctions list?',
+      TIMELINE_Q,
+      TABLE_Q,
+    ]) assert.equal(analystCompanyNote(nonCompany), '', nonCompany);
+
+    const userNotes = notes(turn('Give me 10 companies that will benefit from what is happening with cyber.').user);
+    assert.ok(userNotes.includes(ben));
+    assert.equal(userNotes.at(-1), analystLanguageNote('Give me 10 companies that will benefit from what is happening with cyber.'));
   });
 });

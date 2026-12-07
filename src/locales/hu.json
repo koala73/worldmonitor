@@ -5374,6 +5374,22 @@
           "2": "Az adatfrissesség állapota",
           "3": "Hírszerzési összefoglaló"
         }
+      },
+      "fires": {
+        "category": "Természeti események",
+        "purpose": "Aktív műholdas hőanomáliákat és tűzészleléseket jelenít meg a nagyobb tüzek, ipari fáklyák és konfliktusok közeli tüzek azonosításához.",
+        "source": "NASA FIRMS műholdas hőészlelések a kanadai CWFIS és BC tűzvédelmi adatokkal egyesítve a seed-fire-detections szolgáltatáson keresztül.",
+        "freshness": "10 percenként frissül a NASA FIRMS és a tűzvédelmi ügynökségek adataiból; az egyes műholdátvonulások percektől néhány óráig késhetnek.",
+        "confidence": "A magas FRP értékű észlelések megbízható hőjelek, de a műholdak helyi kontextus nélkül nem különböztetik meg az erdőtüzet a mezőgazdasági égetéstől vagy ipari fáklyától.",
+        "limitations": {
+          "0": "A térkép frissítésenként legfeljebb 500 észlelést jelenít meg; vágás esetén a rétegsor a megjelenített/összes arányt mutatja.",
+          "1": "A sűrű felhőzet, füst vagy az átvonulások közötti szünetek késleltethetik vagy elfedhetik az aktív tüzeket."
+        },
+        "related": {
+          "0": "Természeti események réteg",
+          "1": "Időjárási riasztások réteg",
+          "2": "Éghajlati anomáliák réteg"
+        }
       }
     },
     "fallback": {

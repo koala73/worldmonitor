@@ -39,11 +39,72 @@ const GENERIC_QUESTION_WORDS = new Set([
   'going', 'doing', 'done', 'know', 'think', 'say', 'says', 'said', 'see', 'look', 'looking',
   'want', 'need', 'get', 'make', 'use', 'set', 'matter', 'matters', 'likely', 'please', 'help',
   'people', 'country', 'countries', 'world', 'global',
+  // Entity-class and impact-framing stand-ins ("10 companies that will benefit from X").
+  'company', 'companies', 'firm', 'firms', 'business', 'businesses', 'name', 'names',
+  'benefit', 'benefits', 'benefiting', 'benefitting', 'beneficiary', 'beneficiaries',
+  'winner', 'winners', 'loser', 'losers', 'affected', 'impacted', 'exposed',
+  'hurt', 'harmed', 'damaged', 'vulnerable', 'disrupted',
+  'impact', 'impacts', 'effect', 'effects',
 ]);
 
 /** A question's retrieval words, without the ones that only frame it. */
 export function dropGenericQuestionWords(keywords: readonly string[]): string[] {
   return keywords.filter((keyword) => !GENERIC_QUESTION_WORDS.has(keyword));
+}
+
+// Spaced spellings of cyber compounds whose second word ("security", "attack",
+// "threat", "war", "crime", "defense") would otherwise match unrelated military,
+// homeland-security or general-crime headlines on its own.
+
+/**
+ * Fold spaced cyber compounds into single tokens before keyword extraction so
+ * "cyber security" searches for cybersecurity rather than unrelated "security"
+ * headlines (homeland security, security forces, security guarantees).
+ */
+export function normalizeRetrievalQuery(query: string): string {
+  return query
+    .replace(/\bcyber[\s-]+security\b/gi, 'cybersecurity')
+    .replace(/\bcyber[\s-]+(attack|threat)(s?)\b/gi, (_m, noun: string, plural: string) => `cyber${noun.toLowerCase()}${plural.toLowerCase()}`)
+    .replace(/\bcyber[\s-]+war(?:fare)?\b/gi, 'cyberwarfare')
+    .replace(/\bcyber[\s-]+crimes?\b/gi, 'cybercrime')
+    .replace(/\bcyber[\s-]+defen[cs]e\b/gi, 'cyberdefense')
+    .replace(/\bcyber[\s-]+espionage\b/gi, 'cyberespionage');
+}
+
+const CYBER_RETRIEVAL_KEYWORDS = new Set([
+  'cyber', 'cybersecurity', 'cyberattack', 'cyberattacks', 'cyberthreat', 'cyberthreats',
+  'cybercrime', 'cyberwarfare', 'cyberdefense', 'cyberespionage',
+]);
+
+// Security-relevant cyber forms a cyber/cybersecurity question should match,
+// whether written solid or spaced. Bare "cyber" stays out so unrelated crime
+// headlines ("cyber grooming") do not match a cybersecurity question.
+const CYBER_MATCH_TERMS: readonly string[] = [
+  'cybersecurity', 'cyber security',
+  'cyberattack', 'cyber attack',
+  'cyberthreat', 'cyber threat',
+  'cybercrime', 'cyber crime',
+  'cyberwarfare', 'cyber warfare', 'cyber war',
+  'cyberdefense', 'cyber defense', 'cyber defence',
+  'cyberespionage', 'cyber espionage',
+  'cyber breach', 'cyber incident', 'cyber resilience', 'cyber command', 'cyber operation', 'cyber risk',
+  'ransomware', 'malware', 'phishing', 'botnet', 'ddos',
+];
+
+/**
+ * Headline matching forms for one retrieval keyword: its singular when plural
+ * (and not a proper name), or the cybersecurity term family when the keyword
+ * asks about cyber/cybersecurity.
+ */
+export function retrievalKeywordVariants(
+  keyword: string,
+  allowSingular: boolean,
+  names: ReadonlySet<string> = new Set(),
+): readonly string[] {
+  if (CYBER_RETRIEVAL_KEYWORDS.has(keyword)) return CYBER_MATCH_TERMS;
+  if (!allowSingular) return [keyword];
+  const singular = !names.has(keyword) ? singularKeyword(keyword) : null;
+  return singular ? [keyword, singular] : [keyword];
 }
 
 /**
