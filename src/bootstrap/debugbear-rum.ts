@@ -189,7 +189,7 @@ export function reportBootstrapTransferRum(sample: BootstrapTransferRumSample): 
 /**
  * The north-star timing from first-data-mark.ts: `metric4` is ms from
  * navigation start to the first real data painted, `tag5` names what painted
- * it (`shell-brief` or a panel id).
+ * it (`shell-brief`, `shell-headlines` or a panel id).
  */
 export function reportFirstDataRum(ms: number, source: string): void {
   if (!debugBearRumStarted || typeof window === 'undefined' || !window.dbbRum) return;

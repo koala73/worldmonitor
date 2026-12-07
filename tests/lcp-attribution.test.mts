@@ -104,6 +104,8 @@ describe('lcp attribution helpers', () => {
     assert.equal(__testing__.closestAttributionLabel(inside('#mapContainer')), 'map-container');
     assert.equal(__testing__.closestAttributionLabel(inside('.skeleton-shell')), 'shell');
     assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-brief]', '.skeleton-shell')), 'shell-brief');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-headlines]', '.skeleton-shell')), 'shell-headlines');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-headlines]', '[data-panel-id]', '.panel')), 'shell-headlines');
     assert.equal(__testing__.closestAttributionLabel(inside('.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.site-footer', '.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.nothing-known')), '');

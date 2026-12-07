@@ -2887,7 +2887,41 @@ export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): Proto
   };
 }
 
+const DIGEST_CATEGORY_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
+
+/**
+ * One category of a served digest (`?category=`), for a caller that paints a
+ * single panel before it can afford the whole body: the dashboard's first
+ * panel asks for ~5 KB in place of ~72 KB.
+ *
+ * Applied to the response only. The request runs the same pipeline as an
+ * unfiltered one, so the digest cache, the last-good snapshot and story
+ * tracking are always written from the whole digest, never from a slice.
+ * `coverage` still describes the whole digest; `feedStatuses` is per feed,
+ * not per category, and is left out.
+ */
+export function sliceDigestCategory(digest: ListFeedDigestResponse, category: string): ListFeedDigestResponse {
+  const bucket = Object.prototype.hasOwnProperty.call(digest.categories, category) ? digest.categories[category] : undefined;
+  return {
+    ...digest,
+    categories: bucket ? { [category]: bucket } : {},
+    feedStatuses: {},
+  };
+}
+
 export async function listFeedDigest(
+  ctx: ServerContext,
+  req: ListFeedDigestRequest,
+): Promise<ListFeedDigestResponse> {
+  const category = req.category ?? '';
+  if (category !== '' && (typeof category !== 'string' || !DIGEST_CATEGORY_PATTERN.test(category))) {
+    throw new ValidationError([{ field: 'category', description: 'must be a digest category name' }]);
+  }
+  const digest = await listWholeFeedDigest(ctx, req);
+  return category ? sliceDigestCategory(digest, category) : digest;
+}
+
+async function listWholeFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
 ): Promise<ListFeedDigestResponse> {

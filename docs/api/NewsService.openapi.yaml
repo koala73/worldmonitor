@@ -339,6 +339,13 @@ paths:
                   example: "en"
                   schema:
                     type: string
+                - name: category
+                  in: query
+                  description: Optional. Return this one category bucket only (e.g. politics), a few KB in place of the whole digest. The response then has an empty feed_statuses map, coverage still describes the whole digest, and an unknown category returns no buckets.
+                  required: false
+                  example: "cs.AI"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -2555,6 +2562,9 @@ components:
                 lang:
                     type: string
                     description: ISO 639-1 language code of a supported digest language (en, fr, ar, etc.). Unsupported codes are rejected with 400.
+                category:
+                    type: string
+                    description: Optional. Return this one category bucket only (e.g. politics), a few KB in place of the whole digest. The response then has an empty feed_statuses map, coverage still describes the whole digest, and an unknown category returns no buckets.
         ListFeedDigestResponse:
             type: object
             properties:
