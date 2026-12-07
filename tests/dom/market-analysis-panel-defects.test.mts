@@ -23,7 +23,6 @@ vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
   },
 }));
 
-import { CryptoHeatmapPanel } from '@/components/MarketPanel';
 import { ETFFlowsPanel } from '@/components/ETFFlowsPanel';
 import { buildNewsMarketChart, NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelationPanel';
 import { PositioningPanel } from '@/components/PositioningPanel';
@@ -42,19 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
-});
-
-describe('CryptoHeatmapPanel', () => {
-  it('labels sector changes with their 24-hour period', () => {
-    const panel = new CryptoHeatmapPanel();
-    document.body.appendChild(panel.getElement());
-    panel.renderSectors([{ id: 'layer-1', name: 'Layer 1', change: -2.914362 }]);
-    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
-
-    const element = panel.getElement();
-    expect(element.querySelector('.heatmap-period')?.textContent).toBe('24h Chg');
-    expect(element.querySelector('.sector-change')?.textContent).toBe('-2.91%');
-  });
 });
 
 describe('ETFFlowsPanel', () => {

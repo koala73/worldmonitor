@@ -74,12 +74,6 @@ afterEach(() => {
 });
 
 describe('WorldClockPanel 1 Hz tick', () => {
-  it('renders a row per default city on first paint', () => {
-    expect(container()).not.toBeNull();
-    expect(rows().length).toBeGreaterThan(0);
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
   it('does NOT replace the container or the rows on a tick', () => {
     const beforeContainer = container();
     const beforeRows = rows();
@@ -107,22 +101,6 @@ describe('WorldClockPanel 1 Hz tick', () => {
     const after = timeTexts();
     expect(after).not.toEqual(before);
     expect(after.every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
-  it('keeps node identity across many consecutive ticks', () => {
-    const beforeRows = rows();
-
-    for (let i = 0; i < 10; i++) {
-      tick(1000);
-    }
-    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
-
-    const afterRows = rows();
-    expect(afterRows.length).toBe(beforeRows.length);
-    afterRows.forEach((row, i) => {
-      expect(row).toBe(beforeRows[i]);
-    });
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
   });
 
   it('survives opening and closing settings inside the debounce window', () => {

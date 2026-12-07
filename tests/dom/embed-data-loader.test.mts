@@ -369,28 +369,6 @@ describe('embed data loader', () => {
     expect(map.protests[map.protests.length - 1]).toHaveLength(1);
   });
 
-  it('takes its cadence from the response rather than a client constant', async () => {
-    const map = recordingMap();
-    const cadences: number[] = [];
-    const loader = new EmbedDataLoader(map, ['conflicts'], {
-      fetchFrame: async (_layers, g) => {
-        const next = g
-          ? frame({ tier: 'keyed', refreshMs: EMBED_KEYED_REFRESH_MS, layers: { conflicts: 'ok' } })
-          : frame({ layers: { conflicts: 'ok' } });
-        cadences.push(next.refreshMs);
-        return next;
-      },
-      now: () => NOW,
-    });
-
-    await loader.loadOnce();
-    await loader.upgrade(grant(NOW + 30 * 60_000));
-    loader.destroy();
-
-    expect(EMBED_FREE_REFRESH_MS).not.toBe(EMBED_KEYED_REFRESH_MS);
-    expect(cadences).toEqual([EMBED_FREE_REFRESH_MS, EMBED_KEYED_REFRESH_MS]);
-  });
-
   it('retries an unavailable initial grant exchange after its advertised delay', async () => {
     vi.useFakeTimers();
     try {

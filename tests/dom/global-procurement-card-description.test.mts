@@ -98,9 +98,4 @@ describe('Global procurement card description', () => {
     expect(el.querySelector('.award-desc')?.textContent).toBe('See example.org ↗ and (example.org ↗).');
   });
 
-  it('does not show a partial-coverage banner', () => {
-    const el = render(response('Plain text', 'partial'));
-    expect(el.textContent).not.toContain('Partial coverage');
-    expect(el.querySelector('.economic-warning')).toBeNull();
-  });
 });

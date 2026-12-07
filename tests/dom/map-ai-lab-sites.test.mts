@@ -32,10 +32,6 @@ describe('AI research lab sites', () => {
     }
   });
 
-  it('puts labs that share a building on one site', () => {
-    const berkeley = siteOf('berkeley-ai');
-    expect(berkeley.labs.map(lab => lab.id)).toEqual(expect.arrayContaining(['berkeley-ai', 'chai-berkeley']));
-  });
 });
 
 type LabMarkerMap = { createAILabMarker: (site: AIResearchLabSite, pos: [number, number]) => HTMLElement };

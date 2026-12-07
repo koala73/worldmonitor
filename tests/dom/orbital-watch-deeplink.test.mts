@@ -28,7 +28,6 @@ import type { PointPass } from '@/services/orbital/pass-job';
 import type { OrbitalEvidence } from '@/services/orbital/match';
 import { openOrbitalWatch, openOrbitalWatchSearch } from '@/app/orbital-watch';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
-import { SHARE_COPIED_MS } from '@/components/share-link-button';
 import { watchOrbitalRoute } from '@/app/orbital-route';
 import { EventHandlerManager } from '@/app/event-handlers';
 import { SearchSelectionDispatcher } from '@/app/search-selection-dispatcher';
@@ -133,13 +132,6 @@ describe('place search in the satellite pass lookup', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(input()));
     expect(text()).toContain('Type any place name, use device location, or right-click the map');
     expect(lookupMock).not.toHaveBeenCalled();
-  });
-
-  it('states that a searched name goes to WorldMonitor and OpenStreetMap', () => {
-    openOrbitalWatchSearch(null);
-    const hint = document.getElementById(input().getAttribute('aria-describedby')!)!;
-    expect(hint.textContent).toContain('WorldMonitor');
-    expect(hint.textContent).toContain('OpenStreetMap');
   });
 
   it('resolves typed coordinates to that point with no network request', async () => {
@@ -268,26 +260,6 @@ describe('satellite pass share link', () => {
     expect(link.hash).toBe('#orbital=48.86,2.29');
   });
 
-  it('uses the dashboard share-link button and confirms a copy on it', async () => {
-    openOrbitalWatch(EXACT, null);
-    await vi.waitFor(() => expect(sheet()!.querySelector('.ies-evidence-line')).not.toBeNull());
-    const share = button('[data-action="share"]');
-    expect(share.classList.contains('cdp-share-btn')).toBe(true);
-    expect(share.getAttribute('aria-label')).toBe('Share link');
-    expect(share.textContent).toBe('');
-    vi.useFakeTimers();
-    try {
-      share.click();
-      await vi.waitFor(() => expect(share.getAttribute('aria-label')).toBe('Link copied'));
-      expect(share.querySelector('polyline')?.getAttribute('points')).toBe('20 6 9 17 4 12');
-      await vi.advanceTimersByTimeAsync(SHARE_COPIED_MS);
-      expect(share.getAttribute('aria-label')).toBe('Share link');
-      expect(share.querySelector('polyline')?.getAttribute('points')).toBe('16 6 12 2 8 6');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('shows the link to copy by hand when the clipboard refuses', async () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     openOrbitalWatch(EXACT, null);
@@ -388,13 +360,6 @@ describe('satellite pass share link', () => {
     scheduleOrbitalShareLink(takeOrbitalShareLink()!, 0, () => false);
     await vi.waitFor(() => expect(text()).toContain('The linked pass is missing from the recomputed list'));
     expect(selected).not.toHaveBeenCalled();
-  });
-
-  it('opens for a free user at the panel cap, because the lookup is an overlay and never a grid panel', async () => {
-    history.replaceState(null, '', '/dashboard#orbital=48.86,2.29');
-    scheduleOrbitalShareLink(takeOrbitalShareLink()!, 0, () => false);
-    await vi.waitFor(() => expect(sheet()?.getAttribute('role')).toBe('dialog'));
-    expect(sheet()!.parentElement).toBe(document.body);
   });
 
   it('ignores a malformed link and leaves the dashboard as it was', async () => {

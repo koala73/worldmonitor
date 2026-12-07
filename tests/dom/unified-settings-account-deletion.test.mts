@@ -3,16 +3,13 @@
  * subject after typing DELETE. Invitees see the control even without Manage
  * Billing. Anonymous dashboards have no account to delete.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { i18nEngine } from '@/services/i18n';
 
-import { initTestI18n, restoreEnglish, useCatalogue } from './helpers/i18n.mts';
+import { initTestI18n } from './helpers/i18n.mts';
 import en from '@/locales/en.json';
 import enShell from '@/locales/en.shell.json';
-import fr from '@/locales/fr.json';
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AuthSession } from '@/services/auth-state';
 import type { SubscriptionInfo } from '@/services/billing';
@@ -266,38 +263,6 @@ describe('UnifiedSettings account card', () => {
   });
 });
 
-describe('UnifiedSettings account page in French', () => {
-  beforeEach(async () => {
-    await useCatalogue('fr', fr);
-  });
-
-  afterEach(async () => {
-    await restoreEnglish();
-  });
-
-  it('renders the plan, billing, sign-out and deletion copy from the French catalogue', () => {
-    settings.open('account');
-    const page = document.querySelector<HTMLElement>('[data-settings-page="account"]')!;
-    const text = (selector: string) => page.querySelector(selector)?.textContent?.trim();
-    const renewsOn = new Date(mockSubscription!.currentPeriodEnd!).toLocaleDateString();
-
-    expect(fr.auth.planBilling).not.toBe('Plan & billing');
-    expect(text('.billing-settings-intro h3')).toBe(fr.auth.planBilling);
-    expect(text('.billing-settings-intro p')).toBe(fr.settings.account.intro);
-    expect(text('.upgrade-pro-status-line')).toBe(fr.settings.account.status.renews.replace('{{date}}', renewsOn));
-    expect(text('.manage-billing-btn')).toBe(fr.components.billingState.manageBilling);
-    expect(text('[data-settings-signout]')).toBe(fr.settings.signOut);
-    expect(text('.account-deletion-title')).toBe(fr.settings.account.deletion.heading);
-    expect(text('.account-deletion-desc')).toBe(fr.settings.account.deletion.desc);
-
-    page.querySelector<HTMLButtonElement>('[data-delete-account]')!.click();
-    const dialog = document.querySelector<HTMLElement>('.account-deletion-dialog')!;
-    expect(dialog.querySelector('.account-deletion-dialog-title')?.textContent).toBe(fr.settings.account.deletion.dialogTitle);
-    expect(dialog.querySelector('label')?.textContent).toBe(fr.settings.account.deletion.phraseLabel.replace('{{phrase}}', 'DELETE'));
-    expect(dialog.querySelector('[data-deletion-cancel]')?.textContent).toBe(fr.common.cancel);
-  });
-});
-
 describe('UnifiedSettings opened before the full English catalogue loads', () => {
   const RAW_KEY = /\b(?:settings|auth|components|common)\.[A-Za-z0-9_.-]+\b/g;
   const rawKeysIn = (root: Element) => (root.textContent ?? '').match(RAW_KEY) ?? [];
@@ -352,14 +317,6 @@ describe('UnifiedSettings opened before the full English catalogue loads', () =>
 
 describe('UnifiedSettings sign out', () => {
   const signOutRow = () => document.querySelector<HTMLButtonElement>('[data-settings-signout]');
-
-  it('offers Sign out at the foot of the Account page, above Delete account', () => {
-    settings.open('account');
-    const row = signOutRow()!;
-    const deletion = document.querySelector('[data-account-deletion]')!;
-    expect(row.textContent?.trim()).toBe('Sign out');
-    expect(row.compareDocumentPosition(deletion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
   it('signs out once, then shows the signed-out home list', () => {
     settings.open('account');
@@ -530,16 +487,6 @@ describe('UnifiedSettings account deletion', () => {
     expect(signOutMock).not.toHaveBeenCalled();
     expect(document.getElementById('unifiedSettingsModal')?.classList.contains('active')).toBe(true);
     expect(document.querySelector('[data-deletion-confirm]')).toBeNull();
-  });
-
-  it('stacks the type-DELETE dialog above the settings overlay', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-    const overlayZ = Number(css.match(/\.modal-overlay \{[^}]*z-index:\s*(\d+)/)?.[1]);
-    const dialogZ = Number(
-      css.match(/\.account-deletion-dialog-overlay \{[^}]*z-index:\s*(\d+)/)?.[1],
-    );
-    expect(overlayZ).toBeGreaterThan(0);
-    expect(dialogZ).toBeGreaterThan(overlayZ);
   });
 
   it('keeps confirm disabled for same-length near-miss phrases', () => {

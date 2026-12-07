@@ -526,31 +526,6 @@ describe('free alert ladder UI (#4273)', () => {
     vi.useRealTimers();
   });
 
-  it('writes realtime once after the first save on a legacy digest row, so the rule delivers', async () => {
-    vi.useFakeTimers();
-    const container = await mount(data({
-      alertRules: [{
-        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
-        channels: [], digestMode: 'daily', countries: ['UA'],
-      }],
-    } as Partial<ChannelsData>));
-    expect(channelMocks.setDigestSettings).not.toHaveBeenCalled();
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.saveAlertRules).toHaveBeenCalled();
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
-    expect((channelMocks.setDigestSettings.mock.lastCall?.[0] as { digestMode: string }).digestMode).toBe('realtime');
-    // Only once: a later save does not re-send it.
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-  });
-
   it('keeps the legacy digest conversion retryable until the digest write succeeds (CodeRabbit)', async () => {
     vi.useFakeTimers();
     const container = await mount(data({

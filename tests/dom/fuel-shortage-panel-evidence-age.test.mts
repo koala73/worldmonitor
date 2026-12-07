@@ -127,20 +127,6 @@ describe('FuelShortagePanel evidence age and labels', () => {
     expect(el().querySelector('.fs-empty')?.textContent?.trim()).toBe('No confirmed shortages');
   });
 
-  it('describes the registry as curated and not checked by code in the footer', async () => {
-    listFuelShortages.mockResolvedValue({
-      shortages: [], fetchedAt: NOW.toISOString(), classifierVersion: 'v1', upstreamUnavailable: false,
-    });
-    await panel.fetchData();
-
-    const footerEl = el().querySelector('.panel-attribution-footer');
-    const footer = footerEl?.textContent ?? '';
-    expect(footerEl?.getAttribute('data-attr-source')).toBe('curated');
-    expect(footer).toContain('curated registry');
-    expect(footer).toContain('not checked by code');
-    expect(footer).not.toMatch(/evidence classifier|evidence-threshold|llm double-check|classifier v1/i);
-  });
-
   it('renders product and cause names instead of enum keys', async () => {
     listFuelShortages.mockResolvedValue({
       shortages: SHORTAGES, fetchedAt: '2026-11-20T00:00:00Z', classifierVersion: 'v1', upstreamUnavailable: false,

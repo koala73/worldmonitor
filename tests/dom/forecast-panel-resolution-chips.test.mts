@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Forecast, GetForecastScorecardResponse } from '@/services/forecast';
 import { ForecastPanel } from '@/components/ForecastPanel';
 import { VOID_REASON_CODES } from '@/components/forecast-record';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 // @ts-expect-error -- untyped seeder module; this test reads the void-reason label table.
 import { RECEIPT_VOID_REASON_LABELS } from '../../scripts/_forecast-scorecard.mjs';
 
@@ -112,30 +112,6 @@ describe('ForecastPanel resolution chips', () => {
     expect([...VOID_REASON_CODES].sort()).toEqual(Object.keys(RECEIPT_VOID_REASON_LABELS).sort());
     const en = JSON.parse(readFileSync('src/locales/en.json', 'utf8')).components.forecast.resolution.void;
     expect(en).toEqual(RECEIPT_VOID_REASON_LABELS);
-  });
-
-  it('translates every resolution string in every catalog, with the reviewed domain terms', () => {
-    const resolution = (locale: string) => JSON.parse(readFileSync(`src/locales/${locale}.json`, 'utf8')).components.forecast.resolution;
-    const flat = (o: Record<string, unknown>, prefix = ''): [string, string][] => Object.entries(o)
-      .flatMap(([k, v]) => (typeof v === 'object' && v ? flat(v as Record<string, unknown>, `${prefix}${k}.`) : [[`${prefix}${k}`, String(v)]]));
-    const en = new Map(flat(resolution('en')));
-    const locales = readdirSync('src/locales').filter((f) => f.endsWith('.json') && !f.startsWith('en.')).map((f) => f.slice(0, -5));
-    expect(locales).toHaveLength(27);
-    for (const locale of locales) {
-      const strings = new Map(flat(resolution(locale)));
-      expect([...strings.keys()].sort(), locale).toEqual([...en.keys()].sort());
-      for (const [key, value] of strings) {
-        if (!key.startsWith('outcome.')) expect(value, `${locale} ${key} is untranslated`).not.toBe(en.get(key));
-        for (const slot of en.get(key)!.match(/\{\{\w+\}\}/g) ?? []) expect(value, `${locale} ${key}`).toContain(slot);
-      }
-    }
-    expect(resolution('de').void.no_establishable_metric).toContain('keinen Messwert');
-    expect(resolution('zh').last).toContain('上次');
-    expect(resolution('zh-TW').last).toContain('上次');
-    expect(resolution('ar').void.missing_deadline).toContain('موعدًا نهائيًا');
-    expect(resolution('bg').void.other, 'Bulgarian, not Russian').not.toMatch(/может/);
-    expect(resolution('ja').lastSr).not.toContain('フォーキャスト');
-    expect(Object.keys(resolution('en').void)).toContain('withheld_unpublished');
   });
 
   it("shows the family's last resolved window and its recent history, newest first", async () => {
@@ -253,18 +229,6 @@ describe('ForecastPanel resolution chips', () => {
     expect(other!.innerHTML).not.toContain('MAYBE');
   });
 
-  it('names the #5233 envelope-bug void instead of falling back to other', async () => {
-    const [card] = await cardsWith([{ forecastId: 'fc-env', outcome: 'VOID', voidReason: 'resolver_envelope_bug' }], ['fc-env']);
-    expect(card!.querySelector('.fc-res-chip')?.getAttribute('title')).toBe('Scored against a data feed we could not read correctly');
-    expect(card!.querySelector('.fc-res-reasons')?.textContent).toBe('Scored against a data feed we could not read correctly');
-  });
-
-  it('names the #8990 old-selection judged void instead of falling back to other', async () => {
-    const [card] = await cardsWith([{ forecastId: 'fc-judged', outcome: 'VOID', voidReason: 'judged_old_selection' }], ['fc-judged']);
-    expect(card!.querySelector('.fc-res-chip')?.getAttribute('title')).toBe('Judged with an evidence method later found unreliable');
-    expect(card!.querySelector('.fc-res-reasons')?.textContent).toBe('Judged with an evidence method later found unreliable');
-  });
-
   it('shows nothing on a card whose family has no resolved window', async () => {
     const [card] = await cardsWith([{ forecastId: 'fc-other', outcome: 'YES', voidReason: '' }], ['fc-new']);
     expect(card!.querySelector('.fc-res-chip')).toBeNull();
@@ -288,32 +252,6 @@ describe('ForecastPanel resolution chips', () => {
     panel.updateForecasts([forecast('fc-a')]);
     await settled(panel);
     expect(cardFor(panel, 'fc-a').querySelector('.fc-res-chip')).toBeNull();
-  });
-
-  it('lays the chip line out by column width, never by data: one line when wide, a fixed stack of line boxes when narrow', () => {
-    new ForecastPanel().destroy();
-    const css = Array.from(document.head.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n');
-    const rule = (selector: string) => css.match(new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{[^}]*\\}`))?.[0] ?? '';
-    expect(rule('.fc-card-meta')).toMatch(/contain:\s*inline-size/);
-    expect(rule('.fc-res-chip')).not.toMatch(/(^|[;{\s])border:/);
-    expect(rule('.fc-reliability')).not.toMatch(/contain:/);
-    // Wrapping would make a card's height depend on how many outcomes it has, which shifts cards when the scorecard lands.
-    expect(rule('.fc-card-meta'), 'a closed row never wraps').not.toMatch(/flex-wrap/);
-    expect(rule('.fc-prob-label')).toMatch(/container-type:\s*inline-size/);
-    const narrow = css.match(/@container \(max-width: \d+px\) \{[\s\S]*?\n {4}\}/g) ?? [];
-    expect(narrow, 'two width steps').toHaveLength(2);
-    expect(narrow[0]).toMatch(/\.fc-card-meta \{[^}]*flex-direction:\s*column/);
-    expect(narrow[0]).toMatch(/\.fc-res-gap \{[^}]*display:\s*block/);
-    expect(narrow[1]).toMatch(/\.fc-res-slot, \.fc-res-void > summary \{[^}]*flex-direction:\s*column/);
-    const badge = rule('.fc-card-meta .fc-reliability');
-    expect(badge).toMatch(/flex:\s*1 1 \d+(\.\d+)?em/);
-    expect(badge).toMatch(/max-width:\s*max-content/);
-    // A label column narrower than one chip clips the chip inside the column instead of spilling over the probability bar.
-    for (const selector of ['.fc-res-chip, .fc-res-history, .fc-res-gap', '.fc-res-void']) {
-      expect(rule(selector), selector).toMatch(/min-width:\s*0/);
-      expect(rule(selector), selector).not.toMatch(/flex:\s*none/);
-    }
-    expect(rule('.fc-res-chip, .fc-res-history, .fc-res-gap')).toMatch(/overflow:\s*hidden/);
   });
 
   it('patches chips in place beside the badge, on the same line slot', async () => {

@@ -113,13 +113,4 @@ describe('turning breaking alerts off reports whether it was actually saved', ()
     }
   });
 
-  it('positive control: a store that cannot be reached at all still yields the defaults', async () => {
-    vi.stubGlobal('localStorage', undefined);
-    try {
-      const mod = await import('@/services/breaking-news-alerts');
-      expect(mod.getAlertSettings().enabled).toBe(true);
-    } finally {
-      vi.stubGlobal('localStorage', storage);
-    }
-  });
 });

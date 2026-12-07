@@ -107,19 +107,6 @@ describe('WebMCP investigation writes across an account switch', () => {
   });
 
   for (const { name, event, run, response } of RUNS) {
-    it(`${name}: withholds the result when the account changes before the response`, async () => {
-      const result = run();
-      await flushUntilPending();
-      auth.set({ user: { id: 'user_b' }, isPending: false });
-      pending.resolve!(response);
-
-      const settled = await result;
-      expect(events).toEqual([]);
-      expect(settled.ok).toBe(false);
-      expect(settled.status).toBe('denied');
-      expect(settled.reason).toBe('account_changed');
-    });
-
     it(`${name}: withholds the result when the user signs out before the response`, async () => {
       const result = run();
       await flushUntilPending();

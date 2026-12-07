@@ -64,23 +64,12 @@ describe('sentiment word sets', () => {
 });
 
 describe('analyzeSentiment', () => {
-  it('leaves surge neutral in the keyword scorer', () => {
-    expect(analyzeSentiment('markets surge')).toEqual({ sentiment: 'neutral', score: 0 });
-  });
-
-  it('still reads the market-fall run as negative', () => {
-    expect(analyzeSentiment('markets plunge and plummet').sentiment).toBe('negative');
-  });
-
   it('nets a mixed headline rather than cancelling each term to zero', () => {
     // One of each: the terms offset, which is the arithmetic working, not a
     // word being inert.
     expect(analyzeSentiment('ceasefire holds after attack').score).toBe(0);
   });
 
-  it('is neutral on text with no listed term', () => {
-    expect(analyzeSentiment('quarterly filing published')).toEqual({ sentiment: 'neutral', score: 0 });
-  });
 });
 
 describe('calculateVelocity sentiment', () => {

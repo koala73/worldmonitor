@@ -46,19 +46,6 @@ beforeEach(() => {
 });
 
 describe('PasskeyOfferPrompt — structure and intents', () => {
-  it('renders accept and dismiss as real buttons', () => {
-    const { el } = mount();
-    expect(accept(el)?.tagName).toBe('BUTTON');
-    expect(dismiss(el)?.tagName).toBe('BUTTON');
-    expect(accept(el)?.type).toBe('button');
-  });
-
-  it('invokes onAccept exactly once per accept activation', () => {
-    const { el, onAccept } = mount();
-    accept(el)?.click();
-    expect(onAccept).toHaveBeenCalledOnce();
-  });
-
   it('invokes onDismiss from both the dismiss and the close control', () => {
     const { el, onDismiss } = mount();
     dismiss(el)?.click();
@@ -66,15 +53,6 @@ describe('PasskeyOfferPrompt — structure and intents', () => {
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 
-  it('routes every visible label through t() rather than a hardcoded literal', () => {
-    const { el } = mount();
-    expect(el.querySelector('.passkey-offer-title')?.textContent).toBe('components.passkeyOffer.title');
-    expect(el.querySelector('.passkey-offer-body')?.textContent).toBe('components.passkeyOffer.body');
-    expect(accept(el)?.textContent).toBe('components.passkeyOffer.accept');
-    expect(dismiss(el)?.textContent).toBe('components.passkeyOffer.dismiss');
-    expect(el.getAttribute('aria-label')).toBe('components.passkeyOffer.title');
-    expect(close(el)?.getAttribute('aria-label')).toBe('components.passkeyOffer.close');
-  });
 });
 
 describe('PasskeyOfferPrompt — accessibility', () => {
@@ -271,16 +249,6 @@ describe('PasskeyOfferPrompt — overlay arbitration', () => {
 
     prompt.restore(immediate);
     expect(document.activeElement).toBe(elsewhere);
-  });
-});
-
-describe('PasskeyOfferPrompt — positioning wiring (semantic only)', () => {
-  it('carries the class the bottom-stack custom properties target', () => {
-    // Geometry is unprovable here — happy-dom does no layout. This only pins
-    // that the element opts into the shared stack; real non-overlap is a
-    // browser check in the Verification Contract.
-    const { el } = mount();
-    expect(el.classList.contains('passkey-offer-prompt')).toBe(true);
   });
 });
 

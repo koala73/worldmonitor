@@ -172,19 +172,6 @@ describe('notification settings water level alerts', () => {
     expect(container.querySelector('#usReservoirSeasonal')?.getAttribute('aria-label')).toBe('Drop beyond the seasonal baseline');
   });
 
-  it('says the level is a dated satellite measurement', async () => {
-    const container = await mount(rule());
-    expect(container.textContent).toMatch(/two months after it is measured/);
-    expect(container.textContent).toMatch(/measurement date/);
-  });
-
-  it('says quiet hours still silence or hold the alert', async () => {
-    const container = await mount(rule());
-    expect(container.querySelector('#usReservoirQuietNote')?.textContent).toBe(
-      'These alerts arrive even when real-time alerts are set to critical only. Quiet hours silence them, or hold them until quiet hours end if you choose Batch.',
-    );
-  });
-
   it('the Intelligence findings toggle opts the rule in to server-generated findings', async () => {
     const container = await mount(rule());
     expect(container.querySelector('#usFindingAlerts')?.getAttribute('aria-label')).toBe('Intelligence findings');

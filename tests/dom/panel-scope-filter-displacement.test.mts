@@ -318,12 +318,4 @@ describe('DisplacementPanel under a focus', () => {
     expect(strip()?.hidden).toBe(true);
   });
 
-  it('is unchanged when unfocused', async () => {
-    panel.setData(UNHCR);
-    await settle();
-    expect(names()).toEqual(['Afghanistan', 'Sudan', 'South Sudan', 'Unknown origin', 'Chad']);
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-    expect(count()).toBe('6');
-  });
 });

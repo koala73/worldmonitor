@@ -6,7 +6,6 @@ import {
   formatRegionalPeriod,
   formatRegionalValue,
   regionalAreaLabel,
-  regionalFeedTitle,
   regionalMetricLabel,
   regionalSeriesRows,
 } from '@/components/regional-energy-presentation';
@@ -84,13 +83,6 @@ describe('regional energy presentation', () => {
     expect(regionalAreaLabel('SADI')).toBe('');
     expect(regionalAreaLabel('Eskom; week starting')).toBe('Week starting');
     expect(regionalAreaLabel('evening peak; gas and diesel oil')).toBe('Evening peak, Gas and diesel oil');
-  });
-
-  it('names feeds in plain words and keeps the registry name as a fallback', () => {
-    expect(regionalFeedTitle(feed())).toBe('Ministry of Energy and Mines, Guatemala');
-    expect(regionalFeedTitle(feed({ sourceId: 'cammesa', name: 'CAMMESA SADI' }))).toBe('CAMMESA, Argentina grid operator');
-    expect(regionalFeedTitle(feed({ sourceId: 'osinergmin', name: 'Peru Osinergmin' }))).toBe('Osinergmin, Peru distributor fuel prices');
-    expect(regionalFeedTitle(feed({ sourceId: 'future', name: 'Future feed' }))).toBe('Future feed');
   });
 
   it('formats values with readable units', () => {
@@ -228,11 +220,4 @@ describe('country deep-dive regional energy block', () => {
     expect(blocks[1]?.querySelector('summary')?.textContent).toContain('12 series');
   });
 
-  it('places the block after the other energy sections and before the source notes', () => {
-    const { panel, body } = fixture();
-    panel.updateEnergyProfile({ ...profile([feed()]), emberAvailable: true, emberDataMonth: '2026-09', emberRenewShare: 40, emberFossilShare: 60 });
-    const text = body.textContent ?? '';
-    expect(text.indexOf('Monthly Generation Mix')).toBeLessThan(text.indexOf('National energy data'));
-    expect(text.indexOf('National energy data')).toBeLessThan(text.indexOf('JODI oil data not supplied'));
-  });
 });

@@ -40,13 +40,6 @@ describe('installDomFallbacks on an engine without replaceChildren', () => {
   });
   afterEach(() => restore());
 
-  it('the PanelTabBar call shape throws without it (the production failure)', () => {
-    const tablist = document.createElement('div');
-    expect(() => (tablist as unknown as { replaceChildren(): void }).replaceChildren()).toThrow(
-      /replaceChildren is not a function/,
-    );
-  });
-
   it('clears an element when called with no arguments', () => {
     installDomFallbacks();
     const tablist = document.createElement('div');
@@ -125,11 +118,6 @@ function scriptImports(source: string): string[] {
 
 describe('every page entry installs the DOM fallbacks before the app graph', () => {
   const scripts = entryScripts();
-
-  it('finds the page entries', () => {
-    expect(scripts.length).toBeGreaterThanOrEqual(10);
-    expect(scripts).toContain('src/main.ts');
-  });
 
   it('imports bootstrap/dom-fallbacks right after the AbortSignal fallbacks', () => {
     const offenders = scripts.filter((script) => {

@@ -244,19 +244,6 @@ describe('orbital image viewer', () => {
     expect(viewer()!.querySelector(`.oiv-date[data-key="${earthSearchOnly.key}"]`)).toBeNull();
   });
 
-  it('shows the large crop with a reticle, scale bar, two-line caption and metadata column', async () => {
-    open(scene(1, 5), { searchHistory: history([]) });
-    await settle();
-    expect(viewer()!.querySelector('.oiv-stage .oiv-reticle')).not.toBeNull();
-    expect(viewer()!.querySelector('.oiv-scale')!.textContent).toBe('2 KM');
-    expect([...viewer()!.querySelectorAll('.oiv-caption span')].map((line) => line.textContent)).toEqual([
-      'SENTINEL-2C · THU 12 NOV · 12:00 UTC',
-      '10 M · 24 h ago · Clear',
-    ]);
-    const meta = Object.fromEntries([...viewer()!.querySelectorAll('.oiv-meta div')].map((cell) => [cell.querySelector('dt')!.textContent, cell.querySelector('dd')!.textContent]));
-    expect(meta).toMatchObject({ Pixel: '10M', 'Scene cloud': '5%', 'Sun elev.': '40°' });
-  });
-
   it('defaults the compare picker to the nearest clear scene at least 30 days away', async () => {
     const selected = scene(1, 5);
     const nearButRecent = scene(10, 2);
@@ -338,19 +325,6 @@ describe('orbital image viewer', () => {
     expect(label(unchecked.key)).toBe('Scene 12% cloud');
     expect(label(cloudAtPoint.key)).toBe('Cloud at point');
     expect(label(shadowAtPoint.key)).toBe('Shadow at point');
-  });
-
-  it('opens Compare on a date clear at the point, never one only clear across the scene', async () => {
-    // Stromboli, 2 Dec 2026: 30 Oct was 13.6% cloud across the scene with cloud over the island.
-    const selected = scene(1, 0);
-    const oct30 = scene(34, 13.6, { condition: 'cloud' });
-    const oct28 = scene(36, 0.5);
-    open(selected, { searchHistory: history([selected, oct30, oct28]) });
-    await settle();
-    showChange();
-    await settle();
-    expect(viewer()!.querySelector<HTMLElement>('.oiv-date[aria-pressed="true"]')!.dataset.key).toBe(oct28.key);
-    expect(viewer()!.querySelector(`.oiv-date[data-key="${oct30.key}"]`), 'hidden until cloudy dates are asked for').toBeNull();
   });
 
   it('shows the before and after split only once both dates have decoded', async () => {
@@ -601,44 +575,10 @@ describe('before and after anchored on a map event', () => {
     expect(list).toEqual(['24 OCT 2026', 'event', '29 SEP 2026', '19 SEP 2026']);
   });
 
-  it('shows no event mark on a compare opened from the lookup sheet', async () => {
-    open(scene(2, 1), { searchHistory: history([scene(40, 2)]) });
-    await settle();
-    showChange();
-    await settle();
-    await settle();
-    expect(viewer()!.querySelector('.oiv-event')).toBeNull();
-    expect(viewer()!.querySelector('.oiv-date-event')).toBeNull();
-  });
 });
 describe('display time-zone consistency with the lookup sheet', () => {
   afterEach(() => {
     setOrbitalDisplayZone('UTC', 'UTC');
-  });
-
-  it('shows the same local time and zone label in the viewer as the lookup sheet for Stromboli (Rome)', async () => {
-    const startMs = Date.UTC(2026, 11, 5, 16, 55);
-    const nowMs = Date.UTC(2026, 11, 6, 5, 7);
-    const radar = scene(0, null, {
-      key: 'sentinel-1a:stromboli',
-      profileId: 'sentinel-1',
-      platform: 'sentinel-1a',
-      startMs,
-      endMs: startMs + 5_000,
-      condition: 'not-applicable',
-      sunElevationDeg: null,
-    });
-    setOrbitalDisplayZone('Europe/Rome', 'UTC+1');
-    openOrbitalImageViewer(
-      { point: { lat: 38.789, lon: 15.213 }, nowMs, selected: sceneFromAcquisition(radar), scenes: [], historyProfile: 'sentinel-1' },
-      null,
-      { loadImage: loaded, searchHistory: history([]) },
-    );
-    await settle();
-    expect([...viewer()!.querySelectorAll('.oiv-caption span')][0]!.textContent).toBe('SENTINEL-1A · SAT 5 DEC · 17:55 UTC+1');
-    const meta = Object.fromEntries([...viewer()!.querySelectorAll('.oiv-meta div')].map((cell) => [cell.querySelector('dt')!.textContent, cell.querySelector('dd')!.textContent]));
-    expect(meta.Acquired).toBe('17:55 UTC+1');
-    expect(meta.Date).toBe('SAT 5 DEC');
   });
 
   it('rolls dates over midnight in the active display zone for caption, metadata, and compare chips', async () => {

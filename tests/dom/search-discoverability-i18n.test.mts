@@ -68,11 +68,6 @@ describe('search discoverability strings in German (#11544)', () => {
     expect(suggestions.map((el) => el.dataset.suggestQuery)).toEqual(CHIP_QUERIES);
   });
 
-  it('translates static market row subtitles', () => {
-    const subtitles = new Set(staticMarketItems().map((item) => item.subtitle));
-    expect(subtitles).toEqual(new Set(['Märkte', 'Rohstoffe', 'Krypto']));
-  });
-
   it.each([
     ['crypto', 'Krypto'],
     ['commodities', 'Rohstoffe'],

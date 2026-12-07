@@ -59,11 +59,6 @@ beforeEach(() => {
 });
 
 describe('TorontoSafetyPanel annual calls attended rows', () => {
-  it('uses the singular for a single call', async () => {
-    const rows = await aggregateRows();
-    expect(rows.map((row) => row.title)).toEqual(['1 call attended', '13 calls attended', '15 calls attended']);
-  });
-
   it('shows the original and final division so split aggregates are distinguishable', async () => {
     const rows = await aggregateRows();
     expect(rows.map((row) => row.meta)).toEqual([

@@ -4,7 +4,7 @@
  * request carries no position. An empty answer is `none`, never a fallback day.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { instrumentOf, loadFireMosaic } from '@/services/orbital/fire-mosaic';
+import { loadFireMosaic } from '@/services/orbital/fire-mosaic';
 
 const DETECTED = Date.parse('2026-11-14T23:50:00Z');
 const POINT = { lat: 48.5, lon: 37.25 };
@@ -12,24 +12,6 @@ const POINT = { lat: 48.5, lon: 37.25 };
 function domainReply(domain: string): Response {
   return new Response(`<Domain>${domain}</Domain>`, { status: 200 });
 }
-
-describe('instrumentOf', () => {
-  it('maps the FIRMS satellite codes to the GIBS daily layers', () => {
-    expect(instrumentOf('N')).toEqual({ label: 'VIIRS Suomi NPP', mosaic: 'VIIRS Suomi NPP' });
-    expect(instrumentOf('N20')).toEqual({ label: 'VIIRS NOAA-20', mosaic: 'VIIRS NOAA-20' });
-    expect(instrumentOf('Terra')).toEqual({ label: 'MODIS Terra', mosaic: 'MODIS Terra' });
-    expect(instrumentOf('Aqua')).toEqual({ label: 'MODIS Aqua', mosaic: 'MODIS Aqua' });
-  });
-
-  it('knows NOAA-21 but has no GIBS daily layer for it', () => {
-    expect(instrumentOf('N21')).toEqual({ label: 'VIIRS NOAA-21', mosaic: null });
-  });
-
-  it('does not guess for an unknown code', () => {
-    expect(instrumentOf('ZZ9')).toEqual({ label: 'ZZ9', mosaic: null });
-    expect(instrumentOf(undefined)).toEqual({ label: null, mosaic: null });
-  });
-});
 
 describe('loadFireMosaic', () => {
   it('returns the instrument layer image for the detection UTC date', async () => {

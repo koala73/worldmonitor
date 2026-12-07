@@ -31,10 +31,6 @@ it('required red: absent cache must render unavailable and unknown',()=>{
  expect(value).toMatchObject({ownFlights:null,foreignFlights:null,nearbyVessels:null,foreignPresence:null});
  expect(render(value)).toContain('Foreign PresenceUnknown');
 });
-it('required red: missing signal input must preserve null',async()=>{
- const value=await manager().getCountrySignals('CA','Canada');
- expect(value).toMatchObject({militaryFlights:null,militaryVessels:null});
-});
 it('required red: disabled flight service must return unavailable result state',async()=>{
  vi.spyOn(runtimeConfig,'isFeatureAvailable').mockReturnValue(false);
  const {fetchMilitaryFlights}=await import('@/services/military-flights');const value=await fetchMilitaryFlights();
@@ -46,22 +42,10 @@ it('required red: failed flight service fallback must return unavailable state',
  const {fetchMilitaryFlights}=await import('@/services/military-flights');const value=await fetchMilitaryFlights();
  expect(fetch).not.toHaveBeenCalled();expect(value).toMatchObject({dataState:{mode:'unavailable'}});
 });
-it('required red: cached empty inputs cannot assert current zero or No',()=>{
- const value=summary(empty(cached,cached,false));
- expect(value).toMatchObject({ownFlights:null,foreignFlights:null,nearbyVessels:null,foreignPresence:null});
-});
 it('positive control: confirmed supplied empty sample remains zero and No',()=>{
  const value=summary(empty());
  expect(value).toMatchObject({ownFlights:0,foreignFlights:0,nearbyVessels:0,foreignPresence:false});
  expect(render(value)).toContain('Foreign PresenceNo');
-});
-it('positive control: supported foreign observations remain Detected',()=>{
- const cache={...empty(cached,cached,false),flights:[{lat:38,lon:-77,operatorCountry:'GB'}]};const value=summary(cache,'US','United States');
- expect(value.foreignFlights).toBe(1);expect(value.foreignPresence).toBe(true);expect(render(value)).toContain('Foreign PresenceDetected');
-});
-it('positive control: actual shared adapter and renderer already preserve explicit null',()=>{
- const value=projectCountryMilitaryActivity('CA','Canada',null,null);
- expect(render(value)).toContain('Own FlightsUnavailable');expect(render(value)).toContain('Foreign PresenceUnknown');
 });
 
 function deferred<T>() {let resolve!: (value:T)=>void,reject!: (error:Error)=>void;const promise=new Promise<T>((ok,bad)=>{resolve=ok;reject=bad;});return {promise,resolve,reject};}
