@@ -474,11 +474,12 @@ export function buildCyberThreats(data: unknown, input: DatasetBuildInput): stri
   lines.push(`By severity: ${mix(countBy(threats, severity), 4)}.`);
   // Severity and type as two separate tallies left the model to guess which type was critical.
   const type = (t: Row) => enumWord(t.type, 'CYBER_THREAT_TYPE_');
-  const typeSplit = (name: string) => {
+  const typeSplit = (name: string, count: number) => {
     const levels = countBy(threats.filter((t) => type(t) === name), severity);
-    return levels.length === 1 ? `all ${levels[0]![0]}` : mix(levels, 4);
+    if (levels.length === 0) return '';
+    return ` (${levels.length === 1 && levels[0]![1] === count ? `all ${levels[0]![0]}` : mix(levels, 4)})`;
   };
-  lines.push(`By type: ${countBy(threats, type).slice(0, 5).map(([k, n]) => `${int(n)} ${k} (${typeSplit(k)})`).join(', ')}.`);
+  lines.push(`By type: ${countBy(threats, type).slice(0, 5).map(([k, n]) => `${int(n)} ${k}${typeSplit(k, n)}`).join(', ')}.`);
   const hosts = countBy(critical.filter((t) => clean(t.country, 2)), (t) => countryName(t.country));
   if (hosts.length) lines.push(`Critical-severity indicators by hosting country: ${mix(hosts.map(([k, n]) => [`in ${k}`, n]), 8)}.`);
   // A family name is one or two words; the feed also files network notes there.

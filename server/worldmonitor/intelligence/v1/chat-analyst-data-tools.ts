@@ -137,7 +137,10 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
     lines.push(`None of the alerts listed is in ${where}. The list is capped, so that does not show no alert is in force there.`);
     return lines.join('\n');
   }
-  if (codes) lines.push(`In ${where}: ${listed.length} (${tally(countBy(listed, severity), 4)}). By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
+  if (codes) {
+    const split = tally(countBy(listed, severity), 4);
+    lines.push(`In ${where}: ${listed.length}${split ? ` (${split})` : ''}. By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
+  }
   const alertLines = listed.map((a) => {
     const event = clean(a.event, 40) || 'Alert';
     // An NWS headline opens by repeating the event name; what follows is the timing.
@@ -188,9 +191,9 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
   // Some operators name a sensor after its country. Bare, that row reads as the national figure.
   const stationName = (s: Row) => {
     const name = clean(s.city, 60);
-    return name.toLowerCase() === countryName(s.country_code).toLowerCase() ? `One station labelled "${name}", not a national figure` : name || 'Unnamed station';
+    return name && name.toLowerCase() === countryName(s.country_code).toLowerCase() ? `One station labelled "${name}", not a national figure` : name || 'Unnamed station';
   };
-  const stationLine = (s: Row) => `- ${stationName(s)}${codes && codes.size === 1 ? '' : `, ${countryName(s.country_code)}`}: `
+  const stationLine = (s: Row) => `- ${stationName(s)}${(codes && codes.size === 1) || !countryName(s.country_code) ? '' : `, ${countryName(s.country_code)}`}: `
     + `AQI ${int(num(s.aqi)!)}${num(s.pm25) !== null ? `, PM2.5 ${num(s.pm25)} µg/m³` : ''}, ${risk(s) || 'unrated'}`;
 
   const lines = [

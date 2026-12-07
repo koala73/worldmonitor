@@ -487,6 +487,9 @@ describe('router-only blocks from a production snapshot', () => {
     const nws = buildWeatherAlerts(payload('weather:alerts:v1'), input('Is the National Weather Service warning about anything dangerous tonight?'))!;
     assert.match(nws, /\nIn the United States: 8 \([^)]+\)\. By type: /);
     assert.ok(nws.split('\n').filter((line) => line.startsWith('- ')).every((line) => /by NWS /.test(line)), 'an NWS question lists only US rows');
+    // No alert carries a severity: the country line gives its count and no empty brackets.
+    const unrated = buildWeatherAlerts({ alerts: [{ event: 'Flood Warning', countryCode: 'US', areaDesc: 'A' }] }, input('Is the National Weather Service warning about anything?'))!;
+    assert.match(unrated, /\nIn the United States: 1\. By type: Flood Warning 1\.\n/);
     const canada = buildWeatherAlerts(payload('weather:alerts:v1'), input('What has Environment Canada issued today?'))!;
     assert.match(canada, /\nIn Canada: 3 \([^)]+\)\. By type: /);
 
@@ -523,6 +526,9 @@ describe('router-only blocks from a production snapshot', () => {
     const labelled = buildAirQuality({ stations: [station('India', 185), station('Anand Lok', 182), station(' india ', 178)] }, input('How bad is the smog in India today?'))!;
     assert.match(labelled, /\n- One station labelled "India", not a national figure: AQI 185, PM2\.5 125 µg\/m³, unhealthy\n- Anand Lok: AQI 182, /);
     assert.match(labelled, /\n- One station labelled "india", not a national figure: AQI 178, /);
+    // A row with no name and no country is not a station named after its country.
+    const bare = buildAirQuality({ stations: [{ city: '', country_code: '', aqi: 140, pm25: 50, risk_level: 'unhealthy' }] }, input('Which cities have the worst air quality?'))!;
+    assert.match(bare, /\n- Unnamed station: AQI 140, /);
   });
 
   it('reservoir levels: named and in-scope reservoirs first, and a country with none says so', () => {
