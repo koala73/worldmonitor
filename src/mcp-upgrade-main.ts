@@ -480,13 +480,14 @@ function showCheckoutAlert(message: string, portalLink?: string): void {
   el.hidden = false;
 }
 
-function startCheckoutCooldown(seconds: number, defaultLabel: string): void {
+function startCheckoutCooldown(seconds: number, defaultLabel: string, generation: number): void {
   stopCooldownTimer();
   const btn = $('checkoutBtn') as HTMLButtonElement;
   if (seconds <= 10) {
     let remaining = seconds;
     btn.disabled = true;
     const step = (): void => {
+      if (generation !== activeGeneration) return;
       if (remaining <= 0) {
         btn.disabled = false;
         btn.textContent = defaultLabel;
@@ -505,6 +506,9 @@ function startCheckoutCooldown(seconds: number, defaultLabel: string): void {
 
 async function startCheckout(): Promise<void> {
   if (checkoutInFlight) return;
+  const generation = activeGeneration;
+  const expectedUserId = getCurrentClerkUser()?.id ?? null;
+  const isStale = (): boolean => generation !== activeGeneration || (getCurrentClerkUser()?.id ?? null) !== expectedUserId;
   const btn = $('checkoutBtn') as HTMLButtonElement;
   const defaultLabel = btn.textContent || 'Continue to checkout';
   checkoutInFlight = true;
@@ -530,14 +534,22 @@ async function startCheckout(): Promise<void> {
       body: JSON.stringify(nonce ? { nonce } : {}),
     });
 
+    if (isStale()) return;
+
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (isStale()) return;
+
     if (res.ok && isSafeHttpsUrl(data.checkout_url)) {
       window.location.assign(data.checkout_url);
       return;
     }
 
-    // Rotate idempotency key after a terminal error so a fixed retry gets a fresh key.
-    currentIdempotencyKey = null;
+    // Rotate idempotency key only on definitive client/business rejections (4xx).
+    // Keep the key intact on 5xx / uncertain outcomes so retries recover the
+    // existing checkout session instead of consuming another attempt.
+    if (res.status >= 400 && res.status < 500) {
+      currentIdempotencyKey = null;
+    }
 
     if (res.status === 401) {
       showSignInView('Your session expired. Sign in again to start checkout.');
@@ -546,7 +558,7 @@ async function startCheckout(): Promise<void> {
     if (res.status === 429) {
       const wait = parseRetryAfterSeconds(res, 10);
       showCheckoutAlert(`Checkout is temporarily rate limited. Please wait ${wait} seconds and try again.`);
-      startCheckoutCooldown(wait, defaultLabel);
+      startCheckoutCooldown(wait, defaultLabel, generation);
       return;
     }
     if (res.status === 409) {
@@ -588,12 +600,16 @@ async function startCheckout(): Promise<void> {
     btn.disabled = false;
     btn.textContent = defaultLabel;
   } catch {
-    currentIdempotencyKey = null;
+    if (isStale()) return;
+    // Keep currentIdempotencyKey across network/timeout failures so retrying
+    // recovers an already-created checkout session instead of spending another attempt.
     showCheckoutAlert('Network error while starting checkout. Please check your connection and try again.');
     btn.disabled = false;
     btn.textContent = defaultLabel;
   } finally {
-    checkoutInFlight = false;
+    if (generation === activeGeneration) {
+      checkoutInFlight = false;
+    }
   }
 }
 
@@ -603,6 +619,8 @@ async function reactToAuth(): Promise<void> {
   const user = getCurrentClerkUser();
   if (!user) {
     lastUserId = null;
+    currentIdempotencyKey = null;
+    checkoutInFlight = false;
     activeGeneration += 1;
     syncAccountEmails('');
     if (!signInPrompted) promptSignIn();
@@ -616,6 +634,7 @@ async function reactToAuth(): Promise<void> {
   if (user.id === lastUserId) return;
   lastUserId = user.id;
   currentIdempotencyKey = null;
+  checkoutInFlight = false;
   const generation = ++activeGeneration;
 
   if (isCheckoutSuccessReturn()) {
@@ -628,6 +647,7 @@ async function reactToAuth(): Promise<void> {
 async function handleSwitchAccount(): Promise<void> {
   clearStoredNonce();
   currentIdempotencyKey = null;
+  checkoutInFlight = false;
   lastUserId = null;
   activeGeneration += 1;
   stopPollTimer();

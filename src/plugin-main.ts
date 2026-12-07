@@ -131,7 +131,7 @@ function mountPlugin(): void {
       })!;
       lastRefusalMessage = refusal.message;
       const hasLoaded = Boolean(digest);
-      document.body.classList.toggle('wm-refusal-only', !hasLoaded);
+      document.body.classList.toggle('wm-refusal-only', !hasLoaded && refusal.terminal);
       const card = renderMcpRefusalCard(refusal, {
         openLinks,
         asBanner: hasLoaded,

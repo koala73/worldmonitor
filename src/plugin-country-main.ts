@@ -463,7 +463,7 @@ async function mountPlugin(): Promise<void> {
         ? parseMcpToolRefusal(result, { fallbackMessage: 'WorldMonitor could not open this country brief.' })
         : null;
       const denied = Boolean(refusal?.terminal) || /subscription|billing|entitlement|scope|unauthoriz|forbidden/i.test(JSON.stringify(result));
-      if (refusal) {
+      if (refusal && (refusal.structured || refusal.terminal || refusal.upgradeUrl)) {
         throw new CountrySectionError(denied ? 'locked' : 'unavailable', refusal.message, refusal);
       }
       throw new CountrySectionError(denied ? 'locked' : 'unavailable', denied ? 'This connection is not authorized for this section.' : result.content?.find(item => item.text)?.text ?? 'The source is unavailable.');
