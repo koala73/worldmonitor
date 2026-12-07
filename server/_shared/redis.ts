@@ -660,8 +660,11 @@ export async function getCachedJsonBatchWithStatus(
   }
 
   const batchTimeoutMs = resolvePipelineTimeoutMs(options?.timeoutMs);
-  const deadlineAt = performance.now() + batchTimeoutMs;
   const callerSignal = options?.signal;
+  const batchTimeoutSignal = AbortSignal.timeout(batchTimeoutMs);
+  const fetchSignal = callerSignal
+    ? AbortSignal.any([batchTimeoutSignal, callerSignal])
+    : batchTimeoutSignal;
 
   const chunks: string[][] = [];
   for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
@@ -669,13 +672,8 @@ export async function getCachedJsonBatchWithStatus(
   }
 
   const fetchChunk = async (chunk: string[]): Promise<void> => {
-    if (callerSignal?.aborted) return;
-    const remainingMs = Math.ceil(deadlineAt - performance.now());
-    if (remainingMs <= 0) return;
+    if (fetchSignal.aborted) return;
 
-    const chunkTimeoutMs = Math.min(REDIS_PIPELINE_TIMEOUT_MS, remainingMs);
-    const timeoutSignal = AbortSignal.timeout(chunkTimeoutMs);
-    const fetchSignal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
     const pipeline = [['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]];
     try {
       const resp = await fetch(`${url}/pipeline`, {
@@ -726,7 +724,7 @@ export async function getCachedJsonBatchWithStatus(
       // callers fall back to per-key reads without silently treating them as absent.
       const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       if (isTimeout) {
-        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${chunkTimeoutMs}`);
+        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${batchTimeoutMs}`);
       } else {
         console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
       }
@@ -740,7 +738,7 @@ export async function getCachedJsonBatchWithStatus(
     const workerCount = Math.min(MGET_MAX_CONCURRENCY, chunks.length);
     await Promise.all(Array.from({ length: workerCount }, async () => {
       while (nextChunk < chunks.length) {
-        if (callerSignal?.aborted || performance.now() >= deadlineAt) break;
+        if (fetchSignal.aborted) break;
         const chunk = chunks[nextChunk++]!;
         await fetchChunk(chunk);
       }
