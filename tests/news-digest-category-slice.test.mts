@@ -18,6 +18,20 @@ const digest = {
   coverage: { state: 'ok' },
 } as unknown as ListFeedDigestResponse;
 
+describe('documented category example', () => {
+  it('is a value the handler accepts, in both OpenAPI formats', async () => {
+    const { readFileSync } = await import('node:fs');
+    const spec = JSON.parse(readFileSync(new URL('../docs/api/NewsService.openapi.json', import.meta.url), 'utf8'));
+    const param = spec.paths['/api/news/v1/list-feed-digest'].get.parameters.find((p: { name: string }) => p.name === 'category');
+    assert.equal(param.example, 'politics');
+    for (const file of ['NewsService.openapi.yaml', 'worldmonitor.openapi.yaml']) {
+      const yaml = readFileSync(new URL(`../docs/api/${file}`, import.meta.url), 'utf8');
+      const block = yaml.slice(yaml.indexOf('Return this one category bucket only'));
+      assert.match(block.slice(0, 400), /example: "?politics"?/, file);
+    }
+  });
+});
+
 describe('sliceDigestCategory', () => {
   it('keeps the one category, the timestamp and the coverage, and drops per-feed statuses', () => {
     const sliced = sliceDigestCategory(digest, 'politics');

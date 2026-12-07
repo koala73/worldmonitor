@@ -269,6 +269,27 @@ describe('World Brief placement beside the headlines', () => {
     expect(second!.hasAttribute('data-shell-brief')).toBe(true);
   });
 
+  it('moves an already-painted brief up to the first panel when the headlines then fail', () => {
+    setShellHeadlinesExpected(true);
+    expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
+    expect(skeletonPanels()[1]!.hasAttribute('data-shell-brief')).toBe(true);
+    setShellHeadlinesExpected(false);
+    const panels = skeletonPanels();
+    expect(panels[0]!.querySelector('.skeleton-panel-copy')?.textContent).toBe('Markets fell.');
+    expect(panels[0]!.parentElement!.firstElementChild).toBe(panels[0]);
+    expect(panels.filter((panel) => panel.hasAttribute('data-shell-brief'))).toHaveLength(1);
+  });
+
+  it('leaves the brief below the headlines when they are painted', () => {
+    setShellHeadlinesExpected(true);
+    paintShellWorldBrief(document, 'Markets fell.');
+    paintShellHeadlines(document, shellHeadlinesFromDigest(SAMPLE, 'politics'), 'politics');
+    setShellHeadlinesExpected(false);
+    const [first, second] = skeletonPanels();
+    expect(first!.hasAttribute('data-shell-headlines')).toBe(true);
+    expect(second!.hasAttribute('data-shell-brief')).toBe(true);
+  });
+
   it('keeps the first panel when no headlines are coming', () => {
     expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
     expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
@@ -390,6 +411,15 @@ describe('primeFirstHeadlines', () => {
     expect(primedFirstHeadlines('full', 'en')).toBeNull();
     expect(skeletonPanels()[0]!.hasAttribute('data-shell-headlines')).toBe(false);
     expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
+    expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
+  });
+
+  it('moves a brief that arrived first up to the first panel when the request then fails', async () => {
+    respondWith({ error: 'unauthorized' }, 401);
+    primeFirstHeadlines();
+    expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
+    expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(false);
+    await settle();
     expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
   });
 
