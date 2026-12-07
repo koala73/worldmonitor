@@ -173,6 +173,26 @@ describe('postCreateApiKey failover and retry transport', () => {
       assert.equal(calls.length, 1);
       assert.deepEqual(delays, []);
     });
+
+    it(`does not retry when reading a 502 response body rejects with ${name}`, async () => {
+      const { deps, calls, delays } = makeDeps(async () => ({
+        ok: false,
+        status: 502,
+        headers: new Headers(),
+        json: async () => {
+          const err = new Error('body read aborted');
+          err.name = name;
+          throw err;
+        },
+      } as unknown as Response));
+
+      await assert.rejects(
+        postCreateApiKey(deps, { url: primary, fallbackUrl: fallback, token: 'tok', payload }),
+        (err: unknown) => (err as Error)?.name === name,
+      );
+      assert.equal(calls.length, 1);
+      assert.deepEqual(delays, []);
+    });
   }
 
   it('aborts retry when beforeRetry rejects (account switched mid-operation)', async () => {

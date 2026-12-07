@@ -63,7 +63,10 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const API_KEY_CREATE_ATTEMPT_TIMEOUT_MS = 20_000;
+// Exceeds the full edge route budget (5s rate-limit + 3s Clerk liveness +
+// 15s Convex relay = 23s) plus cold-start JWKS headroom, so the browser does
+// not abort a valid in-flight key creation and lose the plaintext key.
+export const API_KEY_CREATE_ATTEMPT_TIMEOUT_MS = 30_000;
 export const API_KEY_CREATE_RETRY_DELAY_MS = 1_500;
 export const API_KEY_CREATE_MAX_RETRY_DELAY_MS = 5_000;
 
@@ -126,7 +129,10 @@ export async function postCreateApiKey(
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${args.token}` },
       body: serializedBody,
     });
-    const raw = await response.json().catch(() => null);
+    const raw = await response.json().catch((err: unknown) => {
+      if (isTimeoutOrAbort(err)) throw err;
+      return null;
+    });
     const result = raw && typeof raw === 'object' && !Array.isArray(raw)
       ? raw as Record<string, unknown>
       : null;
