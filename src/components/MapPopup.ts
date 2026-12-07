@@ -779,6 +779,7 @@ export class MapPopup {
     // Sub-pixel and single-line differences are not worth a visible move.
     if (positionedWith !== null && Math.abs(measured - positionedWith) > MapPopup.HEIGHT_DRIFT_PX) {
       this.applyDesktopPosition(data, containerRect, measured);
+      this.clampPopupToViewport();
       return;
     }
     this.clampPopupToViewport();
@@ -790,7 +791,9 @@ export class MapPopup {
 
     const popupWidth = 380;
     const bottomBuffer = 50; // Buffer from viewport bottom
-    const topBuffer = Math.max(60, Math.round(containerRect.top) + 8); // Keep clear of app & map header
+    const preferredTopBuffer = Math.max(60, Math.round(containerRect.top) + 8); // Keep clear of app & map header
+    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
+    const topBuffer = maxTop >= preferredTopBuffer ? preferredTopBuffer : Math.max(60, maxTop);
 
     // Convert container-relative coords to viewport coords
     const viewportX = containerRect.left + data.x;
@@ -826,7 +829,6 @@ export class MapPopup {
 
     // CRITICAL: Ensure popup stays within viewport vertically
     top = Math.max(topBuffer, top);
-    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
     if (maxTop > topBuffer) {
       top = Math.min(top, maxTop);
     }
