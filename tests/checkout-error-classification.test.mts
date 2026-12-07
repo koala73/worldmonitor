@@ -44,6 +44,17 @@ describe('classifyHttpCheckoutError', () => {
     assert.notEqual(err.userMessage, err.serverMessage);
   });
 
+  it('maps 409 with ACCOUNT_DELETION_IN_PROGRESS to account_deletion_in_progress', () => {
+    const err = classifyHttpCheckoutError(409, {
+      error: 'ACCOUNT_DELETION_IN_PROGRESS',
+      message: 'Account deletion pending for user_123',
+    });
+    assert.equal(err.code, 'account_deletion_in_progress');
+    assert.equal(err.retryable, false);
+    assert.match(err.userMessage, /deletion/i);
+    assert.notEqual(err.userMessage, err.serverMessage);
+  });
+
   it('maps 409 without known error code to invalid_product (4xx)', () => {
     const err = classifyHttpCheckoutError(409, { error: 'SOMETHING_ELSE' });
     assert.equal(err.code, 'invalid_product');

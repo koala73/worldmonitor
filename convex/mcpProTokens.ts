@@ -5,7 +5,12 @@ import type { Id } from "./_generated/dataModel";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 import { requireUserId, resolveUserId } from "./lib/auth";
 import { rowFeatures } from "./lib/entitlements";
-import { mcpGrantClientSource } from "../shared/agent-client-source";
+import {
+  CHATGPT_OAUTH_CLIENT_ID,
+  NON_CHATGPT_CLIENT_SOURCES,
+  isChatGptRedirectHost,
+  mcpGrantClientSource,
+} from "../shared/agent-client-source";
 
 /**
  * Pro MCP token (non-key) identity rows.
@@ -45,6 +50,8 @@ export const issueProMcpToken = internalMutation({
     userId: v.string(),
     clientId: v.optional(v.string()),
     name: v.optional(v.string()),
+    redirectHost: v.optional(v.string()),
+    isChatGpt: v.optional(v.boolean()),
   },
   handler: (ctx, args) => issueProMcpTokenRow(ctx, args),
 });
@@ -56,7 +63,14 @@ export const issueProMcpToken = internalMutation({
  */
 export async function issueProMcpTokenRow(
   ctx: MutationCtx,
-  args: { userId: string; clientId?: string; name?: string; emaAccountId?: Id<"enterpriseAccounts"> },
+  args: {
+    userId: string;
+    clientId?: string;
+    name?: string;
+    redirectHost?: string;
+    isChatGpt?: boolean;
+    emaAccountId?: Id<"enterpriseAccounts">;
+  },
 ): Promise<{ tokenId: Id<"mcpProTokens"> }> {
   if (!args.userId) {
     throw new ConvexError("INVALID_USER_ID");
@@ -157,11 +171,16 @@ export async function issueProMcpTokenRow(
   // The edge names the row with mcpGrantName(client_name), so the bucket is
   // read back from that name rather than from a second edge field.
   const clientSource = mcpGrantClientSource(args.name);
+  const redirectHost = typeof args.redirectHost === "string"
+    ? args.redirectHost.trim().toLowerCase().slice(0, 255)
+    : "";
   const tokenId = await ctx.db.insert("mcpProTokens", {
     userId: args.userId,
     clientId: args.clientId,
     name: args.name,
     ...(clientSource ? { clientSource } : {}),
+    ...(redirectHost ? { redirectHost } : {}),
+    ...(typeof args.isChatGpt === "boolean" ? { isChatGpt: args.isChatGpt } : {}),
     ...(args.emaAccountId ? { emaAccountId: args.emaAccountId } : {}),
     createdAt: Date.now(),
   });
@@ -228,6 +247,40 @@ export const touchProMcpTokenLastUsed = internalMutation({
     if (!row || row.revokedAt) return;
     if (row.lastUsedAt && row.lastUsedAt > Date.now() - TOUCH_DEBOUNCE_MS) return;
     await ctx.db.patch(args.tokenId, { lastUsedAt: Date.now() });
+  },
+});
+
+function isNonChatGptGrantRow(row: {
+  isChatGpt?: boolean;
+  redirectHost?: string;
+  clientId?: string;
+  name?: string;
+  clientSource?: string;
+}): boolean {
+  if (row.isChatGpt === true) return false;
+  if (row.clientId === CHATGPT_OAUTH_CLIENT_ID) return false;
+  if (row.isChatGpt === false) return true;
+  if (row.redirectHost) return !isChatGptRedirectHost(row.redirectHost);
+  // Legacy rows carry only a client-supplied name: admit only a name that
+  // positively identifies a non-ChatGPT client. `other` and unknown fail closed.
+  const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
+  return source !== null && (NON_CHATGPT_CLIENT_SOURCES as readonly string[]).includes(source);
+}
+
+/**
+ * Returns whether the user has at least one active (non-revoked) MCP OAuth
+ * grant issued to a non-ChatGPT client. Bounded to the active set (cap 5).
+ */
+export const hasNonChatGptMcpGrant = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args) => {
+    const active = await ctx.db
+      .query("mcpProTokens")
+      .withIndex("by_userId_revokedAt_createdAt", (q) => q
+        .eq("userId", args.userId)
+        .eq("revokedAt", undefined))
+      .collect();
+    return { hasNonChatGptMcpGrant: active.some(isNonChatGptGrantRow) };
   },
 });
 

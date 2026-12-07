@@ -243,8 +243,9 @@ Content-Type: application/json
 
 **`start_upgrade` refusals.** The tool creates no checkout session in these cases. All are `-32002` inside **HTTP 200** with `data.reason` and `data.nextStep`:
 
-- `reason: "already-subscribed"` — the account already holds a plan in the same family. `data.subscription` gives `{planKey, displayName, status, currentPeriodEnd}`. Pro to Pro Business is a prorated in-place upgrade the user confirms on worldmonitor.app/pro; API Starter to API Business is a prorated change in the billing portal.
-- `reason: "payment-in-progress"` — a payment for the same tier group is still pending. Finish it in the browser, or call again later: this one clears on its own.
+- `reason: "already-subscribed"` — the account already holds a plan in the same family. An MCP-only plan (`pro_monthly_mcp`) is refused for any active paid plan in any family. `data.subscription` gives `{planKey, displayName, status, currentPeriodEnd}`, or is `null` when the paid access has no self-serve subscription (a pass, a team seat, Enterprise or complimentary access). In that case `data.entitlementPlanKey` names the plan and `data.hasBillingPortal` is `false`: the user contacts support or their team administrator instead of the billing portal. Pro to Pro Business is a prorated in-place upgrade the user confirms on worldmonitor.app/pro; API Starter to API Business is a prorated change in the billing portal.
+- `reason: "payment-in-progress"` — a payment for the same tier group is still pending (for an MCP-only plan, a pending payment for any paid plan). Finish it in the browser, or call again later: this one clears on its own.
+- `reason: "account-deletion-in-progress"` — the account is scheduled for deletion. This is terminal: do not retry.
 - `reason: "switch-in-place"` — the account holds an individual Pro plan and asked for API Starter. Pro moves to API Starter as a prorated change on the same subscription, so no checkout is created and nothing is charged. The user opens `data.switchUrl` (`https://www.worldmonitor.app/dashboard?settings=account`, which opens Settings, Account), chooses **Switch to API Starter**, and confirms the prorated charge there.
 - `reason: "pro-cancel-scheduled"` — as above, but that Pro subscription is set to cancel. The user resumes it in the billing portal first, then switches.
 

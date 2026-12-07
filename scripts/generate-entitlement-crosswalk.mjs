@@ -367,7 +367,7 @@ const SITE_BASELINE = {
   "convex/investigations.ts::tier": 2,
   "convex/mcpProTokens.ts::tier": 1,
   "convex/payments/billing.ts::apiAccess": 1,
-  "convex/payments/billing.ts::tier": 1,
+  "convex/payments/billing.ts::tier": 3,
   "convex/teamDashboards.ts::tabFocus": 2,
   "convex/userPreferences.ts::tier": 1,
   "server/_shared/country-history-access.ts::tier": 1,

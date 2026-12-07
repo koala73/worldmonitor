@@ -22,6 +22,7 @@ import {
   MCP_ATTRIBUTION_SOURCE,
   normalizeCheckoutAttributionSource,
 } from '../api/mcp/upgrade.ts';
+import { readMcpAttributionFromSearch } from '../shared/mcp-attribution.ts';
 import { HMAC_SECRET, PRO_USER_ID, PRO_TOKEN_ID, makeProDeps } from './helpers/mcp-pro-deps.mjs';
 
 const RESOURCE_META_URL = 'https://worldmonitor.app/.well-known/oauth-protected-resource';
@@ -66,10 +67,19 @@ describe('MCP upgrade attribution constants', () => {
     assert.match(MCP_UPGRADE_URL, /utm_campaign=mcp-paid-funnel/);
   });
 
-  it('normalizeCheckoutAttributionSource allowlists only the MCP marker', () => {
+  it('normalizeCheckoutAttributionSource allowlists only the MCP markers', () => {
     assert.equal(normalizeCheckoutAttributionSource(MCP_ATTRIBUTION_SOURCE), MCP_ATTRIBUTION_SOURCE);
+    assert.equal(normalizeCheckoutAttributionSource('mcp-upgrade-web'), 'mcp-upgrade-web');
     assert.equal(normalizeCheckoutAttributionSource('welcome-hero'), undefined);
     assert.equal(normalizeCheckoutAttributionSource('seo-country'), undefined);
+  });
+
+  it('readMcpAttributionFromSearch accepts only mcp-paid-funnel and rejects mcp-upgrade-web', () => {
+    assert.equal(readMcpAttributionFromSearch('?utm_campaign=mcp-paid-funnel'), MCP_ATTRIBUTION_SOURCE);
+    assert.equal(readMcpAttributionFromSearch('#utm_campaign=mcp-paid-funnel'), MCP_ATTRIBUTION_SOURCE);
+    assert.equal(readMcpAttributionFromSearch('?utm_campaign=mcp-upgrade-web'), undefined);
+    assert.equal(readMcpAttributionFromSearch('#utm_campaign=mcp-upgrade-web'), undefined);
+    assert.equal(readMcpAttributionFromSearch('?utm_campaign=welcome-hero'), undefined);
   });
 
   it('structured denials expose reason + nextStep + upgradeUrl', () => {

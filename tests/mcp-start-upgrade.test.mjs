@@ -280,6 +280,19 @@ describe('start_upgrade tool', () => {
     const plain = await invoke(same.deps, upgrade({ plan: 'pro_monthly' }));
     assert.equal(plain.body.error.data.subscription, null);
     assert.match(plain.body.error.data.nextStep, /already has this subscription/);
+
+    const samePlan = fixture({ outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const repeat = await invoke(samePlan.deps, upgrade({ plan: 'pro_monthly' }));
+    assert.match(repeat.body.error.data.nextStep, /already has this subscription/);
+  });
+
+  it('names the covering plan when an MCP-only offer is refused across families', async () => {
+    const subscription = { planKey: 'api_starter', displayName: 'API Starter', status: 'active', currentPeriodEnd: 1_800_000_000_000 };
+    const { deps } = fixture({ planKey: 'free', outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.body.error.data.reason, 'already-subscribed');
+    assert.match(called.body.error.data.nextStep, /existing API Starter subscription already covers it/);
+    assert.doesNotMatch(called.body.error.data.nextStep, /already has this subscription/);
   });
 
   it('answers a product the relay no longer sells with the accepted plan list', async () => {
@@ -424,7 +437,9 @@ describe('production checkout relay', () => {
   it('classifies every relay answer', async () => {
     const cases = [
       [Response.json({ error: 'ACTIVE_SUBSCRIPTION_EXISTS', message: 'exists', subscription: { planKey: 'pro_monthly', displayName: 'Pro Monthly', status: 'active', currentPeriodEnd: 1 } }, { status: 409 }), 'already-subscribed'],
+      [Response.json({ error: 'ACTIVE_SUBSCRIPTION_EXISTS', message: 'paid access', subscription: null, entitlementPlanKey: 'pro_pass_30d', hasBillingPortal: false }, { status: 409 }), 'already-subscribed'],
       [Response.json({ error: 'PAYMENT_IN_PROGRESS', message: 'pending' }, { status: 409 }), 'payment-in-progress'],
+      [Response.json({ error: 'ACCOUNT_DELETION_IN_PROGRESS', message: 'deleting' }, { status: 409 }), 'account-deletion-in-progress'],
       [Response.json({ error: 'CHECKOUT_RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': '42' } }), 'rate-limited'],
       [Response.json({ error: 'INVALID_CHECKOUT_PRODUCT' }, { status: 400 }), 'invalid-product'],
       [Response.json({ error: 'Operation failed' }, { status: 500 }), 'unavailable'],
@@ -439,8 +454,48 @@ describe('production checkout relay', () => {
       const outcome = await relayMcpCheckout({ userId: 'u', productId: 'p' }, fetchImpl);
       assert.equal(outcome.kind, kind, JSON.stringify(outcome));
       if (kind === 'rate-limited') assert.equal(outcome.retryAfterSeconds, 42);
-      if (kind === 'already-subscribed') assert.equal(outcome.subscription.planKey, 'pro_monthly');
+      if (kind === 'already-subscribed' && outcome.subscription) assert.equal(outcome.subscription.planKey, 'pro_monthly');
+      if (kind === 'already-subscribed' && outcome.subscription === null) {
+        assert.equal(outcome.entitlementPlanKey, 'pro_pass_30d');
+        assert.equal(outcome.hasBillingPortal, false);
+      }
     }
+  });
+
+  it('refuses subscription-less paid entitlements without pointing at a billing portal', async () => {
+    const { deps } = fixture({
+      planKey: 'free',
+      outcome: {
+        kind: 'already-subscribed',
+        message: 'This account already has active paid access.',
+        subscription: null,
+        entitlementPlanKey: 'pro_pass_30d',
+        hasBillingPortal: false,
+      },
+    });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.body.error.code, -32002);
+    assert.equal(called.body.error.data.reason, 'already-subscribed');
+    assert.equal(called.body.error.data.subscription, null);
+    assert.equal(called.body.error.data.entitlementPlanKey, 'pro_pass_30d');
+    assert.equal(called.body.error.data.hasBillingPortal, false);
+    assert.doesNotMatch(called.body.error.data.nextStep, /Manage Billing/i);
+  });
+
+  it('refuses account-deletion-in-progress as terminal -32002 rather than retryable 503', async () => {
+    const { deps } = fixture({
+      planKey: 'free',
+      outcome: {
+        kind: 'account-deletion-in-progress',
+        message: 'This account is scheduled for deletion and cannot start a new checkout.',
+      },
+    });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.response.headers.get('Retry-After'), null);
+    assert.equal(called.body.error.code, -32002);
+    assert.equal(called.body.error.data.reason, 'account-deletion-in-progress');
   });
 
   it('does not call out when the relay is unconfigured', async () => {

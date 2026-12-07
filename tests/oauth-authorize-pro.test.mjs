@@ -104,8 +104,8 @@ async function makeDeps(overrides = {}) {
       return verifyGrant(token, SECRET, now);
     },
     getEntitlements: async () => PRO_ENT,
-    issueProMcpTokenForUser: async (userId, clientId, name) => {
-      issueCalls.push({ userId, clientId, name });
+    issueProMcpTokenForUser: async (userId, clientId, name, meta) => {
+      issueCalls.push({ userId, clientId, name, ...(meta ? { meta } : {}) });
       return { tokenId: 'token_id_xyz' };
     },
     revokeProMcpToken: async (userId, tokenId) => {
@@ -148,12 +148,13 @@ describe('authorizeProHandler — happy path', () => {
     assert.equal(loc.searchParams.get('code'), FIXED_CODE);
     assert.equal(loc.searchParams.get('state'), 'state_round_trip_value');
 
-    // issueProMcpTokenForUser was called with userId, clientId, "Connected via <name>"
+    // issueProMcpTokenForUser was called with userId, clientId, "Connected via <name>", and redirect metadata
     assert.equal(issueCalls.length, 1);
     assert.deepEqual(issueCalls[0], {
       userId: USER_ID,
       clientId: CLIENT_ID,
       name: 'Connected via Claude Desktop',
+      meta: { redirectHost: 'claude.ai', isChatGpt: false },
     });
 
     // oauth:code shape is the exact contract U6 reads.
@@ -169,6 +170,41 @@ describe('authorizeProHandler — happy path', () => {
       code_challenge: CODE_CHALLENGE,
       scope: 'mcp_pro',
     });
+  });
+
+  it('persists isChatGpt: true for chatgpt.com and isChatGpt: false for localhost redirects', async () => {
+    const cases = [
+      {
+        label: 'ChatGPT',
+        redirectUri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+        clientName: 'ChatGPT',
+        expected: { redirectHost: 'chatgpt.com', isChatGpt: true },
+      },
+      {
+        label: 'Codex localhost',
+        redirectUri: 'http://localhost:1455/auth/callback',
+        clientName: 'OpenAI Codex CLI',
+        expected: { redirectHost: 'localhost', isChatGpt: false },
+      },
+    ];
+
+    for (const c of cases) {
+      const grant = await makeGrantToken();
+      const { deps, grantRedis, issueCalls } = await makeDeps();
+      grantRedis.set(`oauth:nonce:${NONCE}`, {
+        ...BASE_NONCE_REDIS,
+        redirect_uri: c.redirectUri,
+      });
+      grantRedis.set(`oauth:client:${CLIENT_ID}`, {
+        ...BASE_CLIENT_REDIS,
+        client_name: c.clientName,
+        redirect_uris: [c.redirectUri],
+      });
+      const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+      assert.equal(res.status, 302, c.label);
+      assert.equal(issueCalls.length, 1, c.label);
+      assert.deepEqual(issueCalls[0].meta, c.expected, c.label);
+    }
   });
 
   it('happy path with empty state → redirect URL has NO state query param (no empty &state=)', async () => {

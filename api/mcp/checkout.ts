@@ -137,8 +137,15 @@ export interface McpCheckoutSubscription {
 
 export type McpCheckoutOutcome =
   | { kind: 'created'; checkoutUrl: string }
-  | { kind: 'already-subscribed'; message: string; subscription: McpCheckoutSubscription | null }
+  | {
+      kind: 'already-subscribed';
+      message: string;
+      subscription: McpCheckoutSubscription | null;
+      entitlementPlanKey?: string;
+      hasBillingPortal?: boolean;
+    }
   | { kind: 'payment-in-progress'; message: string }
+  | { kind: 'account-deletion-in-progress'; message: string }
   | { kind: 'rate-limited'; retryAfterSeconds: number }
   | { kind: 'invalid-product' }
   | { kind: 'unavailable'; cause: string };
@@ -234,12 +241,20 @@ export async function relayMcpCheckout(
       kind: 'already-subscribed',
       message: readString(data.message) ?? 'A subscription already exists for this account.',
       subscription: readSubscription(data.subscription),
+      entitlementPlanKey: readString(data.entitlementPlanKey),
+      hasBillingPortal: typeof data.hasBillingPortal === 'boolean' ? data.hasBillingPortal : undefined,
     };
   }
   if (response.status === 409 && data.error === 'PAYMENT_IN_PROGRESS') {
     return {
       kind: 'payment-in-progress',
       message: readString(data.message) ?? 'A payment is already in progress for this account.',
+    };
+  }
+  if (response.status === 409 && data.error === 'ACCOUNT_DELETION_IN_PROGRESS') {
+    return {
+      kind: 'account-deletion-in-progress',
+      message: readString(data.message) ?? 'This account is scheduled for deletion and cannot start a new checkout.',
     };
   }
   if (response.status === 429) {
@@ -354,7 +369,15 @@ async function apiStarterSwitchRefusal(
   }
 }
 
-function alreadySubscribedNextStep(subscription: McpCheckoutSubscription | null, plan: string): string {
+function alreadySubscribedNextStep(
+  subscription: McpCheckoutSubscription | null,
+  plan: string,
+  hasBillingPortal?: boolean,
+): string {
+  if (hasBillingPortal === false) {
+    return 'This account already has paid access without a self-serve billing portal subscription. '
+      + 'Contact support or your team administrator if you need to change plans.';
+  }
   const target = plan.startsWith('pro_business') ? 'pro_business' : plan.startsWith('api_business') ? 'api_business' : null;
   const existing = subscription?.planKey ?? '';
   if (target === 'pro_business' && (existing === 'pro_monthly' || existing === 'pro_monthly_mcp' || existing === 'pro_annual')) {
@@ -363,6 +386,10 @@ function alreadySubscribedNextStep(subscription: McpCheckoutSubscription | null,
   }
   if (target === 'api_business' && existing.startsWith('api_starter')) {
     return `API Starter moves to API Business as a prorated plan change in the billing portal (${BILLING_PORTAL_HINT}), not through a new checkout.`;
+  }
+  if (subscription && subscription.planKey !== plan) {
+    return `This account's existing ${subscription.displayName} subscription already covers it, so a separate ${plan} checkout is not needed. `
+      + `Manage or change it in the billing portal (${BILLING_PORTAL_HINT}).`;
   }
   return `This account already has this subscription. Manage or change it in the billing portal (${BILLING_PORTAL_HINT}).`;
 }
@@ -411,13 +438,20 @@ export async function startUpgradeCheckout(
       return rpcError(id, -32002, outcome.message, corsHeaders, {
         reason: 'already-subscribed',
         subscription: outcome.subscription,
-        nextStep: alreadySubscribedNextStep(outcome.subscription, plan),
+        ...(outcome.entitlementPlanKey ? { entitlementPlanKey: outcome.entitlementPlanKey } : {}),
+        ...(outcome.hasBillingPortal === false ? { hasBillingPortal: false } : {}),
+        nextStep: alreadySubscribedNextStep(outcome.subscription, plan, outcome.hasBillingPortal),
       });
     case 'payment-in-progress':
       return rpcError(id, -32002, outcome.message, corsHeaders, {
         reason: 'payment-in-progress',
         nextStep: 'Finish the checkout already open in the browser, or call start_upgrade again later; '
           + 'a pending payment stops blocking new checkouts 15 minutes after it started.',
+      });
+    case 'account-deletion-in-progress':
+      return rpcError(id, -32002, outcome.message, corsHeaders, {
+        reason: 'account-deletion-in-progress',
+        nextStep: 'This account is scheduled for deletion and cannot start a new checkout.',
       });
     case 'rate-limited':
       return rpcError(

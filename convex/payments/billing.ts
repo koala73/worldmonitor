@@ -3247,6 +3247,7 @@ export const getCheckoutBlockingSubscription = internalQuery({
     if (!targetCatalogEntry) return null;
 
     const now = Date.now();
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blockingSubs = (await ctx.db
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
@@ -3255,6 +3256,7 @@ export const getCheckoutBlockingSubscription = internalQuery({
         const existingCatalogEntry = PRODUCT_CATALOG[sub.planKey];
         if (!existingCatalogEntry) return false;
         if (
+          !isMcpDiscountOffer &&
           checkoutBillingFamily(existingCatalogEntry.tierGroup) !==
           checkoutBillingFamily(targetCatalogEntry.tierGroup)
         ) return false;
@@ -3291,6 +3293,32 @@ export const getCheckoutBlockingSubscription = internalQuery({
       status: blocking.status,
       currentPeriodEnd: blocking.currentPeriodEnd,
       dodoSubscriptionId: blocking.dodoSubscriptionId,
+    };
+  },
+});
+
+/**
+ * Checks whether the user currently holds an active paid entitlement (tier >= 1)
+ * regardless of whether a covering Dodo subscription exists (covers one-time
+ * passes, accepted Business seat grants, Enterprise seats, and comp grants).
+ * Used as a defense-in-depth guard for MCP-exclusive Pro checkouts.
+ */
+export const getCheckoutBlockingPaidEntitlement = internalQuery({
+  args: {
+    userId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const entitlement = await ctx.db
+      .query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (!entitlement || entitlement.validUntil < now) return null;
+    const merged = rowFeatures(entitlement, now);
+    if (merged.tier < 1) return null;
+    return {
+      planKey: entitlement.planKey,
+      displayName: PRODUCT_CATALOG[entitlement.planKey]?.displayName ?? entitlement.planKey,
     };
   },
 });
@@ -3527,6 +3555,7 @@ export const getBlockingPendingPayment = internalQuery({
       }
     }
 
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blocking = recent
       .filter((ev) => {
         if (ev.type !== "charge") return false;
@@ -3536,6 +3565,9 @@ export const getBlockingPendingPayment = internalQuery({
         if (!ev.planKey) return false;
         const entry = PRODUCT_CATALOG[ev.planKey];
         if (!entry) return false;
+        if (isMcpDiscountOffer) {
+          return entry.features.tier >= 1;
+        }
         // Same family scoping as the subscription guard: a pending Starter
         // payment blocks a Business checkout (and vice versa), while a
         // pending Pro payment never blocks an API purchase.

@@ -55,6 +55,32 @@ describe("checkout session log", () => {
         anonymous: false,
       }),
     ]);
+    const [recorded] = await rows(t);
+    expect(recorded?.checkoutChannel).toBeUndefined();
+    expect(recorded?.attributionSource).toBeUndefined();
+  });
+
+  test("records checkoutChannel and attributionSource on MCP checkout sessions", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const t = setup();
+    const mcpProductId = PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId!;
+    const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID,
+      productId: mcpProductId,
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    });
+    expect(result).toEqual({ checkout_url: SESSION.checkout_url });
+    expect(await rows(t)).toEqual([
+      expect.objectContaining({
+        userId: USER_ID,
+        productId: mcpProductId,
+        sessionId: "cks_funnel",
+        anonymous: false,
+        checkoutChannel: "mcp",
+        attributionSource: "mcp-upgrade-web",
+      }),
+    ]);
   });
 
   test("marks an anonymous buyer's session", async () => {
