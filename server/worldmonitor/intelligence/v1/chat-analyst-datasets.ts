@@ -20,6 +20,7 @@
  */
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
+import { isAppOwnedRedisKey } from '../../../../api/_redis-key-ownership.js';
 import { logCacheReadError, readCachedEnvelopeJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
@@ -53,7 +54,8 @@ export type AnalystDatasetId =
   | 'diseaseOutbreaks';
 
 export interface AnalystDatasetBlock {
-  id: AnalystDatasetId;
+  /** An `AnalystDatasetId`, or the id of a block only the data router loads. */
+  id: string;
   /** Source chip shown under the answer. */
   label: string;
   /** False when the payload could not be read: the block then says so. */
@@ -72,23 +74,23 @@ const DAY_MS = 86_400_000;
 
 // ── Small readers ────────────────────────────────────────────────────────────
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
-function isRow(v: unknown): v is Row {
+export function isRow(v: unknown): v is Row {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function rows(v: unknown): Row[] {
+export function rows(v: unknown): Row[] {
   return Array.isArray(v) ? v.filter(isRow) : [];
 }
 
 /** Feed text, line-collapsed and capped. */
-function clean(v: unknown, max = 80): string {
+export function clean(v: unknown, max = 80): string {
   return typeof v === 'string' ? sanitizeForPromptLine(v).slice(0, max).trim() : '';
 }
 
 /** A finite number from a number or a numeric string (seeders write both). */
-function num(v: unknown): number | null {
+export function num(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   if (typeof v === 'string' && v.trim() !== '') {
     const n = Number(v);
@@ -97,42 +99,42 @@ function num(v: unknown): number | null {
   return null;
 }
 
-function int(n: number): string {
+export function int(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
 
 /** `1 transit`, `3 transits`. */
-function plural(n: number, noun: string, many = `${noun}s`): string {
+export function plural(n: number, noun: string, many = `${noun}s`): string {
   return `${int(n)} ${Math.round(n) === 1 ? noun : many}`;
 }
 
 /** The text cut at a line end, so a block never stops mid-figure. */
-function capLines(text: string, max: number): string {
+export function capLines(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.lastIndexOf('\n', max);
   return cut > 0 ? text.slice(0, cut) : text.slice(0, max);
 }
 
-function utcMinute(ms: number | null): string {
+export function utcMinute(ms: number | null): string {
   if (ms === null || ms <= 0) return 'time unknown';
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? 'time unknown' : `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-function utcDay(ms: number | null): string {
+export function utcDay(ms: number | null): string {
   if (ms === null || ms <= 0) return 'date unknown';
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? 'date unknown' : d.toISOString().slice(0, 10);
 }
 
 /** `SOME_ENUM_PREFIX_MAJOR` → `major`. */
-function enumWord(v: unknown, prefix: string): string {
+export function enumWord(v: unknown, prefix: string): string {
   const s = typeof v === 'string' ? v : '';
   const tail = s.startsWith(prefix) ? s.slice(prefix.length) : s;
   return clean(tail.toLowerCase().replace(/_/g, ' '), 40);
 }
 
-function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[string, number]> {
+export function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[string, number]> {
   const counts = new Map<string, number>();
   for (const item of items) {
     const k = key(item);
@@ -141,7 +143,7 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-function snapshotLine(fetchedAt: number | null): string {
+export function snapshotLine(fetchedAt: number | null): string {
   return fetchedAt ? `Snapshot ${utcMinute(fetchedAt)}.` : '';
 }
 
@@ -157,23 +159,23 @@ export interface DatasetBuildInput {
   fetchedAt: number | null;
 }
 
-function scopeLabel(scope: GeoScope): string {
+export function scopeLabel(scope: GeoScope): string {
   return [...scope.countries.map((c) => c.label), ...scope.regions.map((r) => r.label)].join(', ');
 }
 
 /** ISO2 codes the scope covers: named countries and each named region's members. */
-function scopeCodes(scope: GeoScope): Set<string> {
+export function scopeCodes(scope: GeoScope): Set<string> {
   return new Set([
     ...scope.countries.map((c) => c.code),
     ...scope.regions.flatMap((r) => r.members.map((m) => m.code)),
   ]);
 }
 
-function textInScope(scope: GeoScope, text: string): boolean {
+export function textInScope(scope: GeoScope, text: string): boolean {
   return text !== '' && matchPlaces(scope, text, undefined).score > 0;
 }
 
-function countryName(code: unknown): string {
+export function countryName(code: unknown): string {
   return clean(displayNameForIso2(code) ?? (typeof code === 'string' ? code : ''), 40);
 }
 
@@ -908,18 +910,14 @@ export interface DatasetRead {
 
 export type DatasetReader = (key: string) => Promise<DatasetRead>;
 
-interface DatasetDefinition {
-  id: AnalystDatasetId;
+/** One block: the payloads it reads and the section it renders from them. */
+export interface DatasetBlockDefinition {
+  id: string;
   label: string;
   title: string;
   /** Dashboard panels and map layers that show the dataset. */
   panels: readonly string[];
   layers: readonly string[];
-  /**
-   * Normalized whole phrases that route a question here. Closed lists: a bare
-   * word with a common other sense ("fire", "strike", "delay") is left out.
-   */
-  phrases: readonly string[];
   /**
    * One entry per payload `build` receives. An entry that is a list is read
    * in order and stops at the first key that exists, so a fallback costs a
@@ -934,6 +932,15 @@ interface DatasetDefinition {
   build: (payloads: readonly unknown[], input: DatasetBuildInput) => string | null;
   /** Skip the block when the question's places make it beside the point. */
   applies?: (scope: GeoScope | null) => boolean;
+}
+
+interface DatasetDefinition extends DatasetBlockDefinition {
+  id: AnalystDatasetId;
+  /**
+   * Normalized whole phrases that route a question here. Closed lists: a bare
+   * word with a common other sense ("fire", "strike", "delay") is left out.
+   */
+  phrases: readonly string[];
 }
 
 export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
@@ -1137,13 +1144,13 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
   },
 ];
 
-const DATASET_BY_ID = new Map(ANALYST_DATASETS.map((d) => [d.id, d]));
+export const DATASET_BY_ID: ReadonlyMap<AnalystDatasetId, DatasetBlockDefinition> = new Map(ANALYST_DATASETS.map((d) => [d.id, d]));
 
 /** Datasets a focus loads whatever the question says. */
 const FOCUS_DATASETS: Readonly<Record<string, readonly AnalystDatasetId[]>> = { military: ['militaryPosture'] };
 
 /** "the Fires panel and the Fires map layer", from the dashboard's own catalog names. */
-export function datasetLocation(def: Pick<DatasetDefinition, 'panels' | 'layers'>): string {
+export function datasetLocation(def: Pick<DatasetBlockDefinition, 'panels' | 'layers'>): string {
   // A catalog lists a name's variants; the first that starts with a letter is the plain one.
   const plain = (names: readonly string[] | undefined) => names?.find((name) => /^\p{L}/u.test(name));
   const panels = def.panels.flatMap((id) => (plain(DASHBOARD_PANEL_NAMES[id]) ? [`the ${plain(DASHBOARD_PANEL_NAMES[id])} panel`] : []));
@@ -1172,7 +1179,7 @@ const FOLLOW_UP_WORDS = new Set([
 ]);
 
 /** A turn that names a place and nothing else: it continues the prior turn's subject. */
-function isPlaceOnlyFollowUp(turn: string): boolean {
+export function isPlaceOnlyFollowUp(turn: string): boolean {
   const scope = resolveGeoScope(turn);
   if (!hasGeoScope(scope)) return false;
   return normalizePhrase(scope.residualQuery).split(' ').every((word) => !word || FOLLOW_UP_WORDS.has(word) || /^\d+$/.test(word));
@@ -1217,10 +1224,36 @@ export function resolveDatasetIntents(
   return [...named.filter((id) => kept.has(id)), ...focus.filter((id) => !named.includes(id))];
 }
 
+/**
+ * The text the data router reads for a turn: the turn itself, or for a turn
+ * that names only a place ("What about Japan?") the turn that set the subject
+ * followed by it, the same reach-back `resolveDatasetIntents` does.
+ */
+export function routingQuestion(
+  query: string | undefined,
+  currentTurn?: string,
+  priorUserTurns?: readonly string[],
+): string {
+  const current = (currentTurn ?? query ?? '').trim();
+  if (!currentTurn || !isPlaceOnlyFollowUp(currentTurn)) return current;
+  let subject = '';
+  if (priorUserTurns) {
+    for (let i = priorUserTurns.length - 1; i >= 0; i -= 1) {
+      if (isPlaceOnlyFollowUp(priorUserTurns[i]!)) continue;
+      subject = priorUserTurns[i]!.trim();
+      break;
+    }
+  } else if (query && query.startsWith(currentTurn)) {
+    subject = query.slice(currentTurn.length).trim();
+  }
+  return subject ? `${subject} ${current}` : current;
+}
+
 // ── Loading ──────────────────────────────────────────────────────────────────
 
 async function readDataset(key: string): Promise<DatasetRead> {
-  const read = await readCachedEnvelopeJson(key, true);
+  // Seeder-written keys are read raw; a key a Vercel route writes rides the deployment prefix.
+  const read = await readCachedEnvelopeJson(key, !isAppOwnedRedisKey(key));
   // A timed-out read of a large payload must show up in the logs: the user
   // sees a "did not load" notice, and the timeout is the reason.
   if (read.status === 'error') logCacheReadError(key, read.error);
@@ -1239,13 +1272,16 @@ async function readFirst(read: DatasetReader, chain: readonly string[]): Promise
   return last;
 }
 
-function section(def: DatasetDefinition, body: string): string {
+function section(def: DatasetBlockDefinition, body: string): string {
   const where = datasetLocation(def);
   return `${DATASET_SECTION_PREFIX}${def.title}\n${body}${where ? `\nIn World Monitor: ${where}.` : ''}`;
 }
 
 export interface LoadDatasetBlocksInput {
-  ids: readonly AnalystDatasetId[];
+  /** Phrase-routed datasets, by id. */
+  ids?: readonly AnalystDatasetId[];
+  /** Blocks the data router picked. One that `ids` already names loads once. */
+  defs?: readonly DatasetBlockDefinition[];
   /** The places the question names. */
   scope: GeoScope | null;
   /** The question whose named chokepoints lead their block. */
@@ -1266,7 +1302,8 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
   const scope = input.scope && hasGeoScope(input.scope) ? input.scope : null;
   const question = ` ${normalizePhrase(input.question)} `;
 
-  const defs = input.ids.flatMap((id) => DATASET_BY_ID.get(id) ?? []).filter((def) => !def.applies || def.applies(scope));
+  const requested = [...(input.ids ?? []).flatMap((id) => DATASET_BY_ID.get(id) ?? []), ...(input.defs ?? [])];
+  const defs = [...new Map(requested.map((def) => [def.id, def])).values()].filter((def) => !def.applies || def.applies(scope));
   return Promise.all(defs.map(async (def): Promise<AnalystDatasetBlock> => {
     let body: string | null = null;
     try {

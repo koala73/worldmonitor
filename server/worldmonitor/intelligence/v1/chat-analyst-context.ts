@@ -47,7 +47,8 @@ import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-s
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
 import { asksForTimeline } from './chat-analyst-reply-style';
@@ -124,6 +125,8 @@ export interface AnalystContext {
    * for a question that names none of them.
    */
   datasetBlocks?: AnalystDatasetBlock[];
+  /** What the data router did for this question (#12102): whether it ran and the tools it picked. */
+  dataRoute?: DataRoute;
   /** Per-stock technicals and derived indicators loaded when the question asks for them (#12097). */
   stockTechnicals?: string;
   /** True when at least one requested ticker's daily history loaded. */
@@ -2498,6 +2501,14 @@ export async function assembleAnalystContext(
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
 
+  // The data router reads the turn as typed and runs beside the core reads
+  // and the translation (#12102). It resolves to no picks on any failure.
+  const dataRoutePromise = routeDataTools(
+    routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
+    options?.routingDecisionPromise,
+    { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
+  );
+
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
     userQuery,
     currentTurn,
@@ -2599,8 +2610,9 @@ export async function assembleAnalystContext(
       needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
       needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
       retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
-      loadAnalystDatasetBlocks({
+      loadDatasetBlocksWithRoute({
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
+        route: dataRoutePromise,
         scope: question?.scope ?? null,
         question: effectiveCurrentTurn ?? effectiveQuery ?? '',
       }),
@@ -2702,6 +2714,7 @@ export async function assembleAnalystContext(
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
     datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
+    dataRoute: await dataRoutePromise,
     stockTechnicals: stockTechnicalsResult.status === 'fulfilled' ? stockTechnicalsResult.value?.text : undefined,
     stockTechnicalsLoaded: stockTechnicalsResult.status === 'fulfilled' ? Boolean(stockTechnicalsResult.value?.loaded) : false,
   };
