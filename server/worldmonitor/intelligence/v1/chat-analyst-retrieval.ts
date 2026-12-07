@@ -43,6 +43,7 @@ const GENERIC_QUESTION_WORDS = new Set([
   'company', 'companies', 'firm', 'firms', 'business', 'businesses', 'name', 'names',
   'benefit', 'benefits', 'benefiting', 'benefitting', 'beneficiary', 'beneficiaries',
   'winner', 'winners', 'loser', 'losers', 'affected', 'impacted', 'exposed',
+  'hurt', 'harmed', 'damaged', 'vulnerable', 'disrupted',
   'impact', 'impacts', 'effect', 'effects',
 ]);
 
