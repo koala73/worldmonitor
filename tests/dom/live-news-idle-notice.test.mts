@@ -204,7 +204,7 @@ describe('Live News idle stop', () => {
     expect(notice()).toBeNull();
   });
 
-  it.each([true])('keeps the notice after a channel switch with auto-play %s', (alwaysOn) => {
+  it.each([false, true])('keeps the notice after a channel switch with auto-play %s', (alwaysOn) => {
     localStorage.setItem('wm-live-streams-always-on', String(alwaysOn));
     localStorage.setItem('wm-live-media-idle-stop', '60');
     mount();

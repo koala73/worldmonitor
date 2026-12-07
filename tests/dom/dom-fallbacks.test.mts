@@ -119,6 +119,11 @@ function scriptImports(source: string): string[] {
 describe('every page entry installs the DOM fallbacks before the app graph', () => {
   const scripts = entryScripts();
 
+  it('finds the page entries', () => {
+    expect(scripts.length).toBeGreaterThanOrEqual(10);
+    expect(scripts).toContain('src/main.ts');
+  });
+
   it('imports bootstrap/dom-fallbacks right after the AbortSignal fallbacks', () => {
     const offenders = scripts.filter((script) => {
       const [first, second] = scriptImports(readFileSync(resolve(root, script), 'utf-8'));

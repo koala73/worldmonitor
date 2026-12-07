@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  FACT_CHECK_LABEL,
   isSpacetimePinned,
   renderClaimCardHtml,
   renderFactChecksHtml,
@@ -31,7 +32,7 @@ import {
 } from '@/services/verify-claim';
 import { PHYSICAL_VERDICT_CAVEAT as SHARED_PHYSICAL_VERDICT_CAVEAT } from '../../shared/physical-corroboration';
 import { MIN_UNSEEN_LOCATION_CONFIDENCE as SERVER_MIN_UNSEEN_LOCATION_CONFIDENCE } from '../../server/_shared/media-provenance';
-import { FACT_CHECK_CAVEAT } from '../../server/_shared/fact-checks';
+import { FACT_CHECK_CAVEAT, FACT_CHECK_LABEL as SERVER_FACT_CHECK_LABEL } from '../../server/_shared/fact-checks';
 import { buildClaimCard, claimCandidates } from '../../server/_shared/claim-match';
 
 const NOW = Date.parse('2026-10-09T21:00:00Z');
@@ -147,6 +148,10 @@ describe('published fact-checks on /verify (#9094)', () => {
     host.innerHTML = renderFactChecksHtml(result);
     return host;
   };
+
+  it('uses the server wording for the similar-claim label', () => {
+    expect(FACT_CHECK_LABEL).toBe(SERVER_FACT_CHECK_LABEL);
+  });
 
   it('quotes each rating with the fact-checker, date and link, as a similar claim', () => {
     const host = render(FACT_CHECKS);

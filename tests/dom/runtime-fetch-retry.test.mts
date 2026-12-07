@@ -48,7 +48,7 @@ async function web(failure: number | 'network', abort?: AbortController) {
 
 describe('web generic fallback', () => {
   for (const form of ['relative', 'absolute', 'url', 'request', 'api-url', 'api-request'] as const) {
-    for (const failure of [502, 'network'] as const) {
+    for (const failure of [502, 503, 'network'] as const) {
       it(`does not replay POST ${form} after ${failure}`, async () => {
         const native = await web(failure);
         const [input, init] = inputFor(form, 'POST');

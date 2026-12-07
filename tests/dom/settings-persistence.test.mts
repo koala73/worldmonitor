@@ -190,7 +190,7 @@ describe('dashboard tabs in the settings backup (#9372)', () => {
   });
 
   it.each([
-    'not JSON', '[]', '{"tabs":[]}', '{"tabs":{}}',
+    'not JSON', 'null', '[]', '{"tabs":[]}', '{"tabs":{}}',
     JSON.stringify({ activeTabId: 'tab-a-1', tabs: [{ id: 'tab-a-1', name: 'x', panelSettings: null, panelOrder: [], bottomSet: [] }] }),
     JSON.stringify({ activeTabId: 'tab-a-1', tabs: [{ id: 'tab-a-1', name: 'x', panelSettings: {}, panelOrder: 'news', bottomSet: [] }] }),
   ])('skips unusable tab state %s without failing the rest of the import', async value => {

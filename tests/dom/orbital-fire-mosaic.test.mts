@@ -4,7 +4,7 @@
  * request carries no position. An empty answer is `none`, never a fallback day.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { loadFireMosaic } from '@/services/orbital/fire-mosaic';
+import { instrumentOf, loadFireMosaic } from '@/services/orbital/fire-mosaic';
 
 const DETECTED = Date.parse('2026-11-14T23:50:00Z');
 const POINT = { lat: 48.5, lon: 37.25 };
@@ -12,6 +12,15 @@ const POINT = { lat: 48.5, lon: 37.25 };
 function domainReply(domain: string): Response {
   return new Response(`<Domain>${domain}</Domain>`, { status: 200 });
 }
+
+describe('instrumentOf', () => {
+  it('maps the FIRMS satellite codes to the GIBS daily layers', () => {
+    expect(instrumentOf('N')).toEqual({ label: 'VIIRS Suomi NPP', mosaic: 'VIIRS Suomi NPP' });
+    expect(instrumentOf('N20')).toEqual({ label: 'VIIRS NOAA-20', mosaic: 'VIIRS NOAA-20' });
+    expect(instrumentOf('Terra')).toEqual({ label: 'MODIS Terra', mosaic: 'MODIS Terra' });
+    expect(instrumentOf('Aqua')).toEqual({ label: 'MODIS Aqua', mosaic: 'MODIS Aqua' });
+  });
+});
 
 describe('loadFireMosaic', () => {
   it('returns the instrument layer image for the detection UTC date', async () => {

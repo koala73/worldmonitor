@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Forecast, GetForecastScorecardResponse } from '@/services/forecast';
 import { ForecastPanel } from '@/components/ForecastPanel';
 import { VOID_REASON_CODES } from '@/components/forecast-record';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 // @ts-expect-error -- untyped seeder module; this test reads the void-reason label table.
 import { RECEIPT_VOID_REASON_LABELS } from '../../scripts/_forecast-scorecard.mjs';
 
@@ -112,6 +112,30 @@ describe('ForecastPanel resolution chips', () => {
     expect([...VOID_REASON_CODES].sort()).toEqual(Object.keys(RECEIPT_VOID_REASON_LABELS).sort());
     const en = JSON.parse(readFileSync('src/locales/en.json', 'utf8')).components.forecast.resolution.void;
     expect(en).toEqual(RECEIPT_VOID_REASON_LABELS);
+  });
+
+  it('translates every resolution string in every catalog, with the reviewed domain terms', () => {
+    const resolution = (locale: string) => JSON.parse(readFileSync(`src/locales/${locale}.json`, 'utf8')).components.forecast.resolution;
+    const flat = (o: Record<string, unknown>, prefix = ''): [string, string][] => Object.entries(o)
+      .flatMap(([k, v]) => (typeof v === 'object' && v ? flat(v as Record<string, unknown>, `${prefix}${k}.`) : [[`${prefix}${k}`, String(v)]]));
+    const en = new Map(flat(resolution('en')));
+    const locales = readdirSync('src/locales').filter((f) => f.endsWith('.json') && !f.startsWith('en.')).map((f) => f.slice(0, -5));
+    expect(locales).toHaveLength(27);
+    for (const locale of locales) {
+      const strings = new Map(flat(resolution(locale)));
+      expect([...strings.keys()].sort(), locale).toEqual([...en.keys()].sort());
+      for (const [key, value] of strings) {
+        if (!key.startsWith('outcome.')) expect(value, `${locale} ${key} is untranslated`).not.toBe(en.get(key));
+        for (const slot of en.get(key)!.match(/\{\{\w+\}\}/g) ?? []) expect(value, `${locale} ${key}`).toContain(slot);
+      }
+    }
+    expect(resolution('de').void.no_establishable_metric).toContain('keinen Messwert');
+    expect(resolution('zh').last).toContain('上次');
+    expect(resolution('zh-TW').last).toContain('上次');
+    expect(resolution('ar').void.missing_deadline).toContain('موعدًا نهائيًا');
+    expect(resolution('bg').void.other, 'Bulgarian, not Russian').not.toMatch(/может/);
+    expect(resolution('ja').lastSr).not.toContain('フォーキャスト');
+    expect(Object.keys(resolution('en').void)).toContain('withheld_unpublished');
   });
 
   it("shows the family's last resolved window and its recent history, newest first", async () => {
