@@ -14,10 +14,43 @@ const BOLD_CAPS_RE = /<p><strong>([A-Z][A-Z\s/]{1,29})<\/strong><\/p>/g;
 // Plain SIGNAL (4–25 chars, all caps/spaces) → section header
 const PLAIN_CAPS_RE = /<p>([A-Z][A-Z\s]{3,24})<\/p>/g;
 
+// The brief headers the analyst prompt asks for, plus the bottom line of a
+// requested briefing. The model often writes `**SITUATION**` and a single
+// newline, so marked keeps the header and its text in one paragraph (#12022).
+// Only these words are split off: a bold lead-in such as **NATO** stays prose.
+// The separator is a colon (spaces optional) or a space or line break.
+const LEADING_HEADER_RE = /<p><strong>(SITUATION|ANALYSIS|WATCH|SIGNAL|THESIS|RISK|BOTTOM LINE):?<\/strong>(?::(?:\s|<br\s*\/?>)*|(?:\s|<br\s*\/?>)+)(?=\S)(?!<\/p>)/g;
+
 export function postProcessAnalystHtml(html: string): string {
+  // Standalone headers first: the text split off a leading header below is a
+  // body paragraph, so "**WATCH** FOMC" must not turn FOMC into a header too.
   return html
     .replace(BOLD_CAPS_RE, '<div class="chat-section-header">$1</div>')
-    .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>');
+    .replace(PLAIN_CAPS_RE, '<div class="chat-section-header">$1</div>')
+    .replace(LEADING_HEADER_RE, '<div class="chat-section-header">$1</div><p>')
+    // A wide table scrolls inside its own box instead of being clipped by the
+    // bubble (#12024). This runs before the sanitizer (renderAnalystMarkdown).
+    .replace(/<table\b[^>]*>/g, '<div class="chat-table-scroll">$&')
+    .replace(/<\/table>/g, '</table></div>');
+}
+
+// Letters only: Arabic-Indic digits are Script=Arabic too, and "GDP ١٢٣" is
+// an English answer.
+const RTL_LETTER_RE = /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
+const LETTER_RE = /\p{L}/gu;
+
+/**
+ * The reading direction of a question or answer: rtl when most of its letters
+ * are in a right-to-left script (#12017). Counted over the whole text, not the
+ * first strong character as `dir="auto"` does, because an Arabic answer often
+ * opens with an English header such as SITUATION. Pass the shown text: a
+ * Markdown link destination is not displayed and can outweigh its label.
+ */
+export function textDirection(text: string): 'rtl' | 'ltr' {
+  const rtl = text.match(RTL_LETTER_RE)?.length ?? 0;
+  if (rtl === 0) return 'ltr';
+  const letters = text.match(LETTER_RE)?.length ?? 0;
+  return rtl * 2 > letters ? 'rtl' : 'ltr';
 }
 
 const INLINE_CODE_RE = /`[^`\n]*`/g;

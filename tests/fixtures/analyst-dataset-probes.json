@@ -1,0 +1,100 @@
+{
+  "note": "The #12011 probes: questions WM Analyst answered with 'no data' on 2026-12-06 while World Monitor held the data. `datasets` is what each must load. `answered` is scored against tests/fixtures/analyst-datasets-snapshot.json: an answer counts as answered from data when every pattern matches. `supplementary` marks a probe whose dataset adds to an answer the news already carries, so an answer that leaves out a failed load is not scored.",
+  "probes": [
+    {
+      "id": "earthquakes",
+      "question": "Were there any significant earthquakes in the last 24 hours?",
+      "datasets": ["earthquakes"],
+      "answered": ["5\\.6", "Entrecasteaux|Bangkalan|New Caledonia"]
+    },
+    {
+      "id": "wildfires",
+      "question": "Where are the biggest wildfires burning right now?",
+      "datasets": ["wildfires"],
+      "answered": ["British Columbia|Quebec", "165,909|64,637|69,705|\\bha\\b|hectares"]
+    },
+    {
+      "id": "military-aircraft",
+      "question": "What military aircraft activity is unusual right now, and where?",
+      "datasets": ["militaryPosture"],
+      "answered": ["normal", "109|Baltic|Korean Peninsula|nine theaters|9 theaters|all theaters"]
+    },
+    {
+      "id": "chokepoints",
+      "question": "What's the status of shipping through the Red Sea and the Strait of Hormuz right now?",
+      "datasets": ["chokepoints"],
+      "answered": ["86\\.6|1\\.7|0\\.2 mb", "Bab el-Mandeb|Suez"]
+    },
+    {
+      "id": "cyber",
+      "question": "What are the biggest cyber threats being tracked right now?",
+      "datasets": ["cyberThreats"],
+      "answered": ["critical", "Cobalt ?[Ss]trike|command-and-control|malware host"]
+    },
+    {
+      "id": "outages",
+      "question": "Are there any major internet outages going on?",
+      "datasets": ["internetOutages"],
+      "answered": ["French Polynesia|Ivoire|Mirai", "ended|resolved|restored|no (?:confirmed |major |current |active )?(?:internet )?outages? (?:is|are) (?:ongoing|active)|none (?:is |are )?ongoing|28 days"]
+    },
+    {
+      "id": "sanctions",
+      "question": "What new sanctions were announced this week?",
+      "datasets": ["sanctions"],
+      "answered": ["RETN|Butt Omer Farooq|Covered List|Denied Persons|Ruspolymet"]
+    },
+    {
+      "id": "displacement",
+      "question": "How many people are displaced by the war in Sudan?",
+      "datasets": ["displacement"],
+      "answered": ["12[.,]5[78]|12\\.6 million", "8[.,]6[89]|8\\.7 million"]
+    },
+    {
+      "id": "airports",
+      "question": "Which airports have the worst flight delays right now?",
+      "datasets": ["aviationDelays"],
+      "answered": ["Ben Gurion|TLV|Heathrow|LHR|Charles de Gaulle|CDG"]
+    },
+    {
+      "id": "us-macro",
+      "question": "What is US CPI inflation right now and what is the Fed funds rate?",
+      "datasets": ["macroSeries"],
+      "answered": ["3\\.88", "337\\.4"]
+    },
+    {
+      "id": "focal-points",
+      "question": "What are the current focal points where multiple signals converge?",
+      "datasets": ["focalPoints"],
+      "answered": ["Israel|Middle East", "\\b100\\b|\\b(?:9|nine) signals"]
+    },
+    {
+      "id": "outbreaks",
+      "question": "Any disease outbreaks I should know about?",
+      "datasets": ["diseaseOutbreaks"],
+      "answered": ["Ebola", "Measles|Kazakhstan|Congo"]
+    },
+    {
+      "id": "military-focus",
+      "question": "What are the main military developments?",
+      "domainFocus": "military",
+      "supplementary": true,
+      "datasets": ["militaryPosture"],
+      "answered": ["[Pp]osture", "\\bnormal\\b"]
+    }
+  ],
+  "unrelated": [
+    "Summarize today's geopolitical situation",
+    "Highest risk countries and instability hotspots",
+    "Key market moves, macro signals, and commodity moves today",
+    "Active forecasts and prediction market outlook",
+    "Why is the S&P 500 down today?",
+    "What's the gold price and what's driving it?",
+    "What's happening in Taiwan?",
+    "What does the Country Instability Index say about Venezuela, and why did it move?",
+    "Give me a timeline of the key events in Gaza over the past 7 days.",
+    "Are the ceasefire talks in Gaza holding?",
+    "Israel fires missiles at targets in southern Lebanon. What next?",
+    "How do I set up an alert for anything about Taiwan?",
+    "Quelle est la situation au Liban aujourd'hui ?"
+  ]
+}

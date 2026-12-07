@@ -4019,6 +4019,9 @@ async function writeChinaCountryStockIndex() {
 }
 
 async function seedMarketQuotes() {
+  // A row's provider trade time (unix seconds) as `priceAt` in ms (#12039). A
+  // row kept from last-good keeps its own, so a reader can tell it is old.
+  const observedAt = (seconds) => (Number.isFinite(seconds) && seconds > 0 ? { priceAt: seconds * 1000 } : {});
   const previousPayloadPromise = envelopeRead('market:stocks-bootstrap:v1');
   const freshQuotes = [];
   // Last trade (unix seconds) per fresh quote: a move's session key (#10873).
@@ -4033,7 +4036,7 @@ async function seedMarketQuotes() {
       const symbol = finnhubSymbols[i];
       const meta = MARKET_META.get(symbol);
       if (r) {
-        freshQuotes.push({ symbol, name: meta?.name || symbol, display: meta?.display || symbol, price: r.price, change: r.changePercent, sparkline: [] });
+        freshQuotes.push({ symbol, name: meta?.name || symbol, display: meta?.display || symbol, price: r.price, change: r.changePercent, sparkline: [], ...observedAt(r.lastTradeAt) });
         lastTradeAtBySymbol.set(symbol, r.lastTradeAt);
       }
     }
@@ -4059,7 +4062,7 @@ async function seedMarketQuotes() {
     const yahoo = await fetchYahooChartDirect(s);
     const meta = MARKET_META.get(s);
     if (yahoo) {
-      freshQuotes.push({ symbol: s, name: meta?.name || s, display: meta?.display || s, price: yahoo.price, change: yahoo.change, sparkline: yahoo.sparkline });
+      freshQuotes.push({ symbol: s, name: meta?.name || s, display: meta?.display || s, price: yahoo.price, change: yahoo.change, sparkline: yahoo.sparkline, ...observedAt(yahoo.lastTradeAt) });
       lastTradeAtBySymbol.set(s, yahoo.lastTradeAt);
     }
     await sleep(150);

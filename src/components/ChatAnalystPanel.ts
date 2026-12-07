@@ -1,9 +1,11 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
-import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
+import { balanceStreamingMarkdown, textDirection } from '@/utils/analyst-markdown';
+import { markTableOverflow, restoreTableScroll, tableScrollOffsets } from '@/utils/analyst-table-scroll';
 import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
+import { chipsOnOneLine, parseImageryCredits, sourceChipLabel } from '@/utils/analyst-sources';
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
@@ -82,6 +84,8 @@ interface ChatMessage {
   content: string;
   /** Articles the answer's [n] markers link to; kept for export only. */
   citations?: AnalystCitation[];
+  /** Credit lines the answer's imagery owes; kept for export only. */
+  imageryCredits?: string[];
 }
 
 interface MetaEvent {
@@ -89,6 +93,8 @@ interface MetaEvent {
   degraded: boolean;
   /** Untrusted until parseCitations() has checked it (#11958). */
   citations?: unknown;
+  /** Untrusted until parseImageryCredits() has checked it (#12020). */
+  imageryCredits?: unknown;
 }
 
 type DashboardControlStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -199,6 +205,10 @@ export class ChatAnalystPanel extends Panel {
   private readonly answerCitations = new WeakMap<HTMLElement, AnalystCitation[]>();
   /** Per answer body: the Sources list rendered under it. */
   private readonly citationLists = new WeakMap<HTMLElement, HTMLElement>();
+  /** Per answer body: the imagery credit lines shown under it. */
+  private readonly answerImageryCredits = new WeakMap<HTMLElement, string[]>();
+  /** Refits every collapsed source-chip row when the panel width changes. */
+  private chipResizeObserver: ResizeObserver | null = null;
 
   constructor() {
     super({
@@ -322,6 +332,32 @@ export class ChatAnalystPanel extends Panel {
     // Messages container (holds empty welcome state + starter prompts when empty)
     const messages = h('div', { className: 'chat-analyst-messages' });
     this.messagesEl = messages;
+    // unlockPanel() can rebuild the chat; release the observer of the old message list.
+    this.chipResizeObserver?.disconnect();
+    this.chipResizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      let lastWidth = -1;
+      const chipWidths = new WeakMap<Element, number>();
+      this.chipResizeObserver = new ResizeObserver((entries) => {
+        const rows = new Set<HTMLElement>();
+        for (const entry of entries) {
+          const width = Math.round(entry.contentRect.width);
+          if (entry.target === messages) {
+            if (width === lastWidth) continue;
+            lastWidth = width;
+            for (const row of messages.querySelectorAll<HTMLElement>('.chat-source-chips:not(.is-expanded)')) rows.add(row);
+          } else {
+            // A row's first chip changes width with the panel text size, while the list keeps its width.
+            if (width === 0 || chipWidths.get(entry.target) === width) continue;
+            chipWidths.set(entry.target, width);
+            const row = entry.target.closest<HTMLElement>('.chat-source-chips:not(.is-expanded)');
+            if (row) rows.add(row);
+          }
+        }
+        for (const row of rows) this.fitSourceChips(row);
+      });
+      this.chipResizeObserver.observe(messages);
+    }
 
     // Input row (just the composer + Send button)
     const inputRow = h('div', { className: 'chat-analyst-input-row' });
@@ -492,6 +528,11 @@ export class ChatAnalystPanel extends Panel {
     this.emptyStateEl = empty;
     this.hasConversation = false;
     replaceChildren(this.messagesEl, empty);
+    // The cleared answers' chips need no more watching.
+    if (this.chipResizeObserver) {
+      this.chipResizeObserver.disconnect();
+      this.chipResizeObserver.observe(this.messagesEl);
+    }
     this.updateToolbarActions();
   }
 
@@ -508,6 +549,7 @@ export class ChatAnalystPanel extends Panel {
       this.renderMarkdownDeferred(body, content);
     } else {
       body.textContent = content;
+      body.dir = textDirection(content);
     }
     const bubble = h('div', { className: `chat-msg chat-msg-${role}` },
       h('div', { className: 'chat-msg-label' }, label),
@@ -533,24 +575,64 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private renderSourceChips(bubble: HTMLElement, meta: MetaEvent): void {
+    const body = bubble.querySelector<HTMLElement>('.chat-msg-body');
+    const credits = parseImageryCredits(meta.imageryCredits);
+    if (body && credits.length > 0) {
+      this.answerImageryCredits.set(body, credits);
+      // Under the answer, where an image's credit belongs; never in the prose (#12020).
+      body.insertAdjacentElement('afterend', h('p', { className: 'chat-imagery-credit' }, credits.join(' · ')));
+    }
     if (meta.sources.length === 0 && !meta.degraded) return;
-    const chipsRow = document.createElement('div');
-    chipsRow.className = 'chat-source-chips';
-    for (const src of meta.sources) {
-      const chip = document.createElement('span');
-      chip.className = 'chat-source-chip';
-      chip.textContent = src;
-      chipsRow.appendChild(chip);
-    }
+    const chipsRow = h('div', { className: 'chat-source-chips' });
     if (meta.degraded) {
-      const warn = document.createElement('span');
-      warn.className = 'chat-source-chip chat-source-chip--warn';
-      warn.textContent = '⚠ partial';
-      chipsRow.appendChild(warn);
+      // First, so a collapsed row never hides it.
+      chipsRow.appendChild(h('span', { className: 'chat-source-chip chat-source-chip--warn' }, '⚠ partial'));
     }
+    for (const src of meta.sources) {
+      if (typeof src !== 'string') continue;
+      chipsRow.appendChild(h('span', { className: 'chat-source-chip', dataset: { source: src } }, sourceChipLabel(src)));
+    }
+    const more = h('button', { type: 'button', className: 'chat-source-chip chat-source-more', hidden: true }) as HTMLButtonElement;
+    const firstChip = chipsRow.querySelector<HTMLElement>('.chat-source-chip[data-source]');
+    more.addEventListener('click', () => {
+      if (firstChip) this.chipResizeObserver?.unobserve(firstChip);
+      chipsRow.classList.add('is-expanded');
+      for (const chip of chipsRow.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]')) chip.hidden = false;
+      more.remove();
+    });
+    chipsRow.appendChild(more);
     // Insert chips row before the body element inside the bubble
-    const body = bubble.querySelector('.chat-msg-body');
     if (body) bubble.insertBefore(chipsRow, body);
+    this.fitSourceChips(chipsRow);
+    if (firstChip) this.chipResizeObserver?.observe(firstChip);
+  }
+
+  /** One line of chips; the rest go behind a "+N" button that shows them (#12021). */
+  private fitSourceChips(row: HTMLElement): void {
+    const more = row.querySelector<HTMLButtonElement>('.chat-source-more');
+    if (!more || !row.isConnected) return;
+    const chips = [...row.querySelectorAll<HTMLElement>('.chat-source-chip[data-source]')];
+    for (const chip of chips) chip.hidden = false;
+    more.hidden = true;
+    const style = getComputedStyle(row);
+    const gap = parseFloat(style.columnGap) || 0;
+    const fixed = [...row.querySelectorAll<HTMLElement>('.chat-source-chip--warn')]
+      .reduce((sum, chip) => sum + chip.getBoundingClientRect().width + gap, 0);
+    const available = row.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - fixed;
+    // No layout yet (a hidden panel): leave every chip showing.
+    if (available <= 0) return;
+    more.textContent = `+${chips.length}`;
+    more.hidden = false;
+    const moreWidth = more.getBoundingClientRect().width;
+    more.hidden = true;
+    const fit = chipsOnOneLine(chips.map((chip) => chip.getBoundingClientRect().width), available, gap, moreWidth);
+    if (fit >= chips.length) return;
+    for (const chip of chips.slice(fit)) chip.hidden = true;
+    const hidden = chips.length - fit;
+    more.textContent = `+${hidden}`;
+    more.setAttribute('aria-label', `Show ${hidden} more source${hidden === 1 ? '' : 's'}`);
+    more.title = chips.slice(fit).map((chip) => chip.textContent ?? '').join(', ');
+    more.hidden = false;
   }
 
   private insertActionNode(bubble: HTMLElement, node: HTMLElement): void {
@@ -1000,7 +1082,7 @@ export class ChatAnalystPanel extends Panel {
       accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
-        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody));
+        this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody), this.answerImageryCredits.get(streamingBody));
         return;
       }
 
@@ -1039,9 +1121,14 @@ export class ChatAnalystPanel extends Panel {
     }
   }
 
-  private pushHistory(query: string, response: string, citations?: AnalystCitation[]): void {
+  private pushHistory(query: string, response: string, citations?: AnalystCitation[], imageryCredits?: string[]): void {
     this.history.push({ role: 'user', content: query });
-    this.history.push({ role: 'assistant', content: response, ...(citations?.length ? { citations } : {}) });
+    this.history.push({
+      role: 'assistant',
+      content: response,
+      ...(citations?.length ? { citations } : {}),
+      ...(imageryCredits?.length ? { imageryCredits } : {}),
+    });
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY);
     this.updateToolbarActions();
   }
@@ -1120,8 +1207,14 @@ export class ChatAnalystPanel extends Panel {
   private renderStreamingMarkdown(bodyEl: HTMLElement, text: string): void {
     // An unfinished trailing marker ("[1") is held back until it closes, so
     // the frame never shows a half-written citation.
+    const offsets = tableScrollOffsets(bodyEl);
     setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
+    bodyEl.dir = textDirection(bodyEl.textContent ?? '');
+    // Each frame replaces the table boxes, so link citations first, then
+    // restore the reader's scroll place and measure overflow on the final DOM.
     linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
+    restoreTableScroll(bodyEl, offsets);
+    markTableOverflow(bodyEl);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
@@ -1133,8 +1226,12 @@ export class ChatAnalystPanel extends Panel {
   private renderMarkdownDeferred(el: HTMLElement, content: string): void {
     void yieldToMain().then(() => {
       if (!el.isConnected) return;
+      const offsets = tableScrollOffsets(el);
       setTrustedHtml(el, renderAnalystMarkdown(content));
+      el.dir = textDirection(el.textContent ?? '');
       this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
+      restoreTableScroll(el, offsets);
+      markTableOverflow(el);
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
       // fences, lists) is taller than the raw streaming text, so scrolling before
       // this undershoots the true bottom on every completion (#4537 follow-up).
@@ -1185,6 +1282,7 @@ export class ChatAnalystPanel extends Panel {
         lines.push('\nSources:');
         for (const c of cited) lines.push(formatCitationSourceLine(c));
       }
+      if (msg.imageryCredits?.length) lines.push(`\nImagery: ${exportPlainText(msg.imageryCredits.join('; '))}`);
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1368,6 +1466,8 @@ export class ChatAnalystPanel extends Panel {
   }
 
   override destroy(): void {
+    this.chipResizeObserver?.disconnect();
+    this.chipResizeObserver = null;
     this.cancelPendingScrollToBottom();
     this.streamGuard.begin();
     this.streamAbort?.abort();
