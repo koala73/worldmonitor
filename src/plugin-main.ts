@@ -9,6 +9,8 @@ import { clusterNews } from '@/services/clustering';
 import { inferGeoHubsFromTitle } from '@/services/geo-hub-index';
 import { matchKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 import './styles/plugin.css';
+import './styles/plugin-refusal.css';
+import { parseMcpToolRefusal, renderMcpRefusalCard } from '../shared/mcp-refusal-ui';
 import { SearchModal } from '@/components/SearchModal';
 import type { NewsItem } from '@/types';
 import { NewsPanel } from '@/components/NewsPanel';
@@ -82,6 +84,7 @@ function mountPlugin(): void {
   let countryBriefButton: HTMLButtonElement;
   let serverTools = false;
   let openLinks = false;
+  let lastRefusalMessage = '';
   let hazardSnapshot: PluginHazardSnapshot | undefined;
   let mapStatus: HTMLElement;
   let host: PluginHostContext = hostContextFromInitialize(undefined);
@@ -123,8 +126,26 @@ function mountPlugin(): void {
     if (!result || typeof result !== 'object') return false;
     const response = result as { isError?: boolean; content?: Array<{ type?: string; text?: string }>; structuredContent?: DashboardDigest };
     if (response.isError) {
-      status.textContent = response.content?.find(item => item.text)?.text ?? 'News refresh failed. Previously loaded news remains visible.';
-      for (const panel of panels.values()) panel.setRefreshDegraded(true);
+      const refusal = parseMcpToolRefusal(response, {
+        fallbackMessage: digest ? 'News refresh failed. Previously loaded news remains visible.' : 'WorldMonitor could not open this news dashboard.',
+      })!;
+      lastRefusalMessage = refusal.message;
+      const hasLoaded = Boolean(digest);
+      document.body.classList.toggle('wm-refusal-only', !hasLoaded && refusal.terminal);
+      const card = renderMcpRefusalCard(refusal, {
+        openLinks,
+        asBanner: hasLoaded,
+        requestOpenLink: async (url) => {
+          const reply = await request('ui/open-link', { url }) as { isError?: boolean } | undefined;
+          if (reply && typeof reply === 'object' && reply.isError === true) throw new Error('Host refused link');
+        },
+        onLayoutChange: reportSize,
+      });
+      status.replaceChildren(card);
+      if (hasLoaded) {
+        for (const panel of panels.values()) panel.setRefreshDegraded(true);
+      }
+      reportSize();
       return false;
     }
     const data = hasCategories(response.structuredContent) ? response.structuredContent : digestFromText(response.content);
@@ -136,6 +157,8 @@ function mountPlugin(): void {
       status.textContent = 'News data is unavailable. Previously loaded news remains visible.';
       return false;
     }
+    lastRefusalMessage = '';
+    document.body.classList.remove('wm-refusal-only');
     const nextAdmission = data.panelRequest === undefined ? undefined : newsPanelAdmissionSchema.parse(data.panelRequest);
     const generation = ++renderGeneration;
     const requestedView = data.requestedView ?? inputView;
@@ -215,8 +238,9 @@ function mountPlugin(): void {
     if (refreshing) return refreshing;
     if (!refreshAttempt || Date.now() - refreshAttempt.startedAt >= 300_000) refreshAttempt = { id: crypto.randomUUID(), startedAt: Date.now() };
     refreshing = (async () => {
+      lastRefusalMessage = '';
       const result = await request('tools/call', { name: 'open_news_dashboard', arguments: { ...view, refresh: true, request_id: refreshAttempt!.id } });
-      if (!await renderResult(result, true)) throw new Error(status.textContent || 'News refresh failed. Previously loaded news remains visible.');
+      if (!await renderResult(result, true)) throw new Error(lastRefusalMessage || status.textContent || 'News refresh failed. Previously loaded news remains visible.');
       refreshAttempt = undefined;
       applyDeepLink();
     })().finally(() => { refreshing = undefined; });
@@ -575,7 +599,12 @@ function mountPlugin(): void {
   }
 
   function reportSize(): void {
-    if (!layoutFlags(host).fillContainer) send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } });
+    if (!layoutFlags(host).fillContainer) {
+      const height = document.body.classList.contains('wm-refusal-only')
+        ? Math.ceil(document.body.getBoundingClientRect().height)
+        : document.documentElement.scrollHeight;
+      send({ method: 'ui/notifications/size-changed', params: { height } });
+    }
   }
 
   function relayout(): void {
@@ -586,10 +615,10 @@ function mountPlugin(): void {
     const channel = loaderHostChannel();
     if (!channel) window.addEventListener('message', onHostMessage);
     // Handshake before the map: Claude drops views that report initialized late.
-    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } };
-    serverTools = Boolean(initialized.hostCapabilities?.serverTools);
-    modelContext = Boolean(initialized.hostCapabilities?.updateModelContext);
-    openLinks = Boolean(initialized.hostCapabilities?.openLinks);
+    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } } | null | undefined;
+    serverTools = Boolean(initialized?.hostCapabilities?.serverTools);
+    modelContext = Boolean(initialized?.hostCapabilities?.updateModelContext);
+    openLinks = Boolean(initialized?.hostCapabilities?.openLinks);
     host = hostContextFromInitialize(initialized);
     relayout();
     if (channel) channel.adopt(onHostMessage);
@@ -737,7 +766,11 @@ function mountPlugin(): void {
       if (!serverTools) return;
       refresh.disabled = true;
       try { await refreshDashboard(); }
-      catch (error) { status.textContent = error instanceof Error ? error.message : 'News refresh failed. Previously loaded news remains visible.'; }
+      catch (error) {
+        if (!lastRefusalMessage) {
+          status.textContent = error instanceof Error ? error.message : 'News refresh failed. Previously loaded news remains visible.';
+        }
+      }
       finally { refresh.disabled = false; }
     });
     document.getElementById('pluginActions')!.appendChild(refresh);

@@ -1572,3 +1572,17 @@ describe("getEntitlements requireTravelRiskShape (#10451)", () => {
     });
   });
 });
+
+describe("getEntitlements bypassCache", () => {
+  test("reads directly from Convex without writing stale state back into Redis", async () => {
+    const freeRow = makeEntitlements(0, "free");
+    const mockSet = vi.mocked(setCachedJson);
+    mockSet.mockClear();
+    await withCachedEntitlementResponse(makeEntitlements(1, "pro_monthly"), freeRow, async (fetchMock) => {
+      const result = await getEntitlements("bypass-read-only-user", { bypassCache: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result?.planKey).toBe("free");
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+  });
+});

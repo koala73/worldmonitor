@@ -56,15 +56,15 @@ export const MARKET_RADAR_META = {
   ui: { domain: UI_DOMAIN, csp: { connectDomains: [ASSET_ORIGIN], resourceDomains: [ASSET_ORIGIN], frameDomains: [], baseUriDomains: [ASSET_ORIGIN] }, prefersBorder: true },
 };
 
-export async function readNewsDashboard(id: unknown, corsHeaders: Record<string, string>, uri = NEWS_DASHBOARD_UI_URI): Promise<Response> {
-  return readPluginDocument(id, corsHeaders, 'plugin.html', 'pluginRoot', uri);
+export async function readNewsDashboard(id: unknown, corsHeaders: Record<string, string>, uri = NEWS_DASHBOARD_UI_URI, informOnly = false): Promise<Response> {
+  return readPluginDocument(id, corsHeaders, 'plugin.html', 'pluginRoot', uri, informOnly);
 }
 
-export async function readCountryView(id: unknown, corsHeaders: Record<string, string>, uri = COUNTRY_VIEW_UI_URI): Promise<Response> {
-  return readPluginDocument(id, corsHeaders, 'country.html', 'countryRoot', uri);
+export async function readCountryView(id: unknown, corsHeaders: Record<string, string>, uri = COUNTRY_VIEW_UI_URI, informOnly = false): Promise<Response> {
+  return readPluginDocument(id, corsHeaders, 'country.html', 'countryRoot', uri, informOnly);
 }
 
-export async function readPluginDocument(id: unknown, corsHeaders: Record<string, string>, entry: 'plugin.html' | 'country.html' | 'market.html', root: 'pluginRoot' | 'countryRoot' | 'marketRoot', uri: string): Promise<Response> {
+export async function readPluginDocument(id: unknown, corsHeaders: Record<string, string>, entry: 'plugin.html' | 'country.html' | 'market.html', root: 'pluginRoot' | 'countryRoot' | 'marketRoot', uri: string, informOnly = false): Promise<Response> {
   try {
     const response = await fetch(`${ASSET_ORIGIN}/plugin/${entry}`, {
       headers: { 'User-Agent': 'WorldMonitor-MCP/1.0' },
@@ -88,7 +88,7 @@ export async function readPluginDocument(id: unknown, corsHeaders: Record<string
       html += decoder.decode();
     } finally { await reader.cancel(); }
     if (!html.includes(`id="${root}"`) || !html.includes('<head>')) throw new Error('Invalid plugin build');
-    const text = buildPluginShell({ origin: ASSET_ORIGIN, entry, root });
+    const text = buildPluginShell({ origin: ASSET_ORIGIN, entry, root, ...(informOnly ? { informOnly: true } : {}) });
     return rpcOk(id, { contents: [{ uri, mimeType: UI_RESOURCE_MIME_TYPE, text, _meta: root === 'pluginRoot' ? NEWS_DASHBOARD_META : root === 'marketRoot' ? MARKET_RADAR_META : COUNTRY_VIEW_META }] }, corsHeaders);
   } catch {
     return rpcError(id, -32603, 'WorldMonitor dashboard assets are unavailable. Retry after the plugin build is deployed.', corsHeaders);

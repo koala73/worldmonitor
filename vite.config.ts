@@ -1459,6 +1459,7 @@ export default defineConfig(({ mode, command }) => {
           settings: resolve(__dirname, 'settings.html'),
           liveChannels: resolve(__dirname, 'live-channels.html'),
           mcpGrant: resolve(__dirname, 'mcp-grant.html'),
+          mcpUpgrade: resolve(__dirname, 'mcp-upgrade.html'),
           verify: resolve(__dirname, 'verify.html'),
           desktopSignIn: resolve(__dirname, 'desktop-sign-in.html'),
         },

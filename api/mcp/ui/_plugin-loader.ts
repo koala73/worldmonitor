@@ -2,6 +2,7 @@ type PluginDocument = {
   origin: string;
   entry: 'country.html' | 'plugin.html' | 'market.html';
   root: 'countryRoot' | 'pluginRoot' | 'marketRoot';
+  informOnly?: boolean;
 };
 
 const TOOL_PANEL_CAPABILITIES = { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] };
@@ -14,8 +15,10 @@ const PANEL_INITIALIZE: Record<PluginDocument['entry'], object> = {
 };
 
 export function buildPluginShell(config: PluginDocument): string {
-  const args = JSON.stringify({ ...config, initialize: PANEL_INITIALIZE[config.entry] }).replace(/</g, '\\u003c');
-  return `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><base href="${config.origin}/"><title>WorldMonitor</title><style>body:has(#pluginBoot){margin:0;background:#141414;color:#eee;font:16px system-ui}#pluginBoot{padding:24px}#pluginBoot button{font:inherit;padding:8px 16px;background:#222;color:inherit;border:1px solid #555;border-radius:4px}</style></head><body><div id="pluginBoot"><p role="status">Loading WorldMonitor…</p></div><script>(${BOOT_SCRIPT})(${args});</script></body></html>`;
+  const { informOnly, ...clientConfig } = config;
+  const args = JSON.stringify({ ...clientConfig, initialize: PANEL_INITIALIZE[config.entry] }).replace(/</g, '\\u003c');
+  const informAttr = informOnly ? ' data-wm-inform-only="true"' : '';
+  return `<!doctype html><html lang="en" data-theme="dark"${informAttr}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><base href="${config.origin}/"><title>WorldMonitor</title><style>body:has(#pluginBoot){margin:0;background:#141414;color:#eee;font:16px system-ui}#pluginBoot{padding:24px}#pluginBoot button{font:inherit;padding:8px 16px;background:#222;color:inherit;border:1px solid #555;border-radius:4px}</style></head><body><div id="pluginBoot"><p role="status">Loading WorldMonitor…</p></div><script>(${BOOT_SCRIPT})(${args});</script></body></html>`;
 }
 
 const BOOT_SCRIPT = String.raw`async function(config) {

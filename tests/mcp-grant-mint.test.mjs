@@ -580,13 +580,64 @@ describe('mintGrantHandler', () => {
 // =========================================================================
 
 describe('grantContextHandler', () => {
-  it('happy path: returns {client_name, redirect_host} from the registered client metadata', async () => {
+  it('happy path: returns {client_name, redirect_host, account_tier, mcp_offer_eligible} from the registered client metadata', async () => {
     const { deps } = makeContextDeps();
     const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Cache-Control'), 'no-store');
     const body = await res.json();
-    assert.deepEqual(body, { client_name: 'Claude Desktop', redirect_host: 'claude.ai' });
+    assert.deepEqual(body, {
+      client_name: 'Claude Desktop',
+      redirect_host: 'claude.ai',
+      account_tier: 'paid',
+      mcp_offer_eligible: false,
+    });
+  });
+
+  it('free non-ChatGPT account receives account_tier=free, mcp_offer_eligible=true, and dynamic $14.99 offer URL', async () => {
+    const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, true);
+    assert.equal(body.is_chatgpt_surface, undefined);
+    assert.ok(body.mcp_offer);
+    assert.match(body.mcp_offer.label, /\$14\.99\/mo/);
+    assert.equal(
+      body.mcp_offer.url,
+      'https://www.worldmonitor.app/mcp-upgrade?nonce=nonce_xyz&utm_source=mcp&utm_medium=oauth&utm_campaign=mcp-paid-funnel&utm_content=mcp-grant',
+    );
+  });
+
+  it('free ChatGPT grant receives mcp_offer_eligible=false and is_chatgpt_surface=true with no offer', async () => {
+    const { deps, redis } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    redis.set('oauth:nonce:nonce_xyz', {
+      ...BASE_NONCE_DATA,
+      redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, false);
+    assert.equal(body.is_chatgpt_surface, true);
+    assert.equal(body.mcp_offer, undefined);
+  });
+
+  it('paymentFailed free account receives mcp_offer_eligible=false and no offer', async () => {
+    const { deps } = makeContextDeps({
+      getEntitlements: async () => ({
+        ...FREE_ENT,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, false);
+    assert.equal(body.mcp_offer, undefined);
   });
 
   it('a custom-scheme redirect surfaces its scheme, not a bare pseudo-host (cursor:// deeplink)', async () => {

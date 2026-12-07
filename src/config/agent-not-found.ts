@@ -165,6 +165,7 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/map-styles',
   '/mcp',
   '/mcp-grant',
+  '/mcp-upgrade',
   '/monitor-the-situation',
   '/desktop-sign-in',
   '/oauth',

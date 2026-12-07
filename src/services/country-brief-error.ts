@@ -1,5 +1,13 @@
+import type { McpRefusalUiModel } from '../../shared/mcp-refusal-ui';
+
 export class CountrySectionError extends Error {
-  constructor(public readonly state: 'locked' | 'unavailable', message: string) { super(message); }
+  constructor(
+    public readonly state: 'locked' | 'unavailable',
+    message: string,
+    public readonly refusal?: McpRefusalUiModel,
+  ) {
+    super(message);
+  }
 }
 
 // -31002 is -32002 as MCP 2026-07-28 clients receive it.

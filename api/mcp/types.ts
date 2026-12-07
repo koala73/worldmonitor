@@ -60,6 +60,10 @@ export interface McpToolExecutionContext {
   // Set only by dispatch for a signed-in free account on the paid-funnel
   // allowance (#6716). Cache tools then never read their `_subscriptionCacheKeys`.
   freeAccountAllowance?: true;
+  // Set beside `freeAccountAllowance` when paid access is paused after a failed
+  // renewal so locked cache responses point to the billing portal instead of
+  // `/mcp-upgrade`.
+  pausedAfterPaymentFailure?: true;
   // Set only by dispatch, and only for `report_issue` (#8721): who is
   // reporting, derived from the request (the same getClientIp rules
   // applyFreeTierLimit uses) and the auth context, never from `params`.
@@ -98,6 +102,9 @@ export interface BaseToolDef {
     oneOf?: Array<Record<string, unknown>>;
     additionalProperties?: false;
   };
+  // Set true on tools whose output must never be projected (e.g. `start_upgrade`,
+  // where a bad or narrowing expression would discard the only checkoutUrl).
+  _noJmespath?: true;
   // Per-tool output budget. When serialised tool output exceeds this AFTER
   // _postFilter + summary + JMESPath, the server returns a `_budget_exceeded`
   // envelope instead of the oversized payload. Required so a new tool can't
@@ -564,6 +571,9 @@ export interface McpHandlerDeps {
   // `start_upgrade` API Starter switch quote. Optional for the same reason;
   // dispatch falls back to the production Convex relay.
   previewApiStarterSwitch?: import('./checkout').McpPreviewApiStarterSwitch;
+  // Best-effort unprefixed Redis marker (`mcp:eligible-user:<userId>`) written
+  // on confirmed free non-ChatGPT refusal/offer paths for `/mcp-upgrade`.
+  markMcpEligibleUser?: (userId: string) => Promise<void>;
 }
 
 export interface AuthResolution {
@@ -616,6 +626,10 @@ export interface McpPreCheckPassed {
    */
   paymentFailed?: true;
   /**
+   * Numeric entitlement tier from the same read (`0` for free, `>= 1` for paid).
+   */
+  tier?: number;
+  /**
    * The entitlement's plan key, from the same read. Lets a denial recommend
    * the plan one step up (#9144). Omitted when the row carries none.
    */
@@ -635,6 +649,14 @@ export interface McpPreCheckOptions {
 export interface McpPreCheckRejected {
   ok: false;
   response: Response;
+  /** True when a `wm_` API key lacked `apiAccess` (e.g. a Pro desktop key). */
+  apiPlanRequired?: true;
+  /** True when the rejected `wm_` key owner already has active Pro MCP access via OAuth. */
+  hasProMcpAccess?: boolean;
+  /** Numeric entitlement tier from the pre-check read, when resolved. */
+  tier?: number;
+  /** Entitlement plan key from the pre-check read, when resolved. */
+  planKey?: string;
 }
 export type McpPreCheckResult = McpPreCheckPassed | McpPreCheckRejected;
 

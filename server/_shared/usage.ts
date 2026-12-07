@@ -133,7 +133,24 @@ export type RequestReason =
   // entitlement resolution on /mcp: the caller was told 503 + Retry-After.
   // Distinct from auth_401 so a backend outage never reads as a wave of
   // invalid credentials.
-  | 'auth_unavailable';
+  | 'auth_unavailable'
+  // MCP refusal reasons emitted on HTTP 200 isError:true refusals and
+  // start_upgrade HTTP 200 -32002 business refusals so funnel drop-off is never
+  // misclassified as reason:'ok'.
+  | 'mcp_refusal_upgrade_required'
+  | 'mcp_refusal_allowance_exhausted'
+  | 'mcp_refusal_payment_failed'
+  | 'mcp_refusal_quota_exceeded'
+  | 'mcp_refusal_lapsed_subscription'
+  | 'mcp_refusal_start_upgrade'
+  // First-party /mcp-upgrade context verdicts (api/internal/mcp-upgrade-context.ts).
+  | 'mcp_upgrade_eligible'
+  | 'mcp_upgrade_already_active'
+  | 'mcp_upgrade_payment_failed'
+  | 'mcp_upgrade_ineligible_chatgpt'
+  | 'mcp_upgrade_ineligible_no_mcp'
+  | 'mcp_upgrade_ineligible_billing'
+  | 'mcp_upgrade_service_unavailable';
 
 export interface RequestEvent {
   _time: string;
@@ -202,6 +219,15 @@ export interface RequestEvent {
   // Pooled requests only: true when the request was served past the contract
   // allowance and bills as overage. Null when not counted on an account pool.
   overage: boolean | null;
+  // Bounded MCP denial/refusal reason token (e.g. 'upgrade-required',
+  // 'allowance-exhausted', 'already-subscribed'); null on REST and non-refusal rows.
+  denial_reason: string | null;
+  // Bounded upgrade plan offered on a non-ChatGPT MCP refusal (e.g.
+  // 'pro_monthly_mcp'); null on REST, non-refusal, and inform-only ChatGPT rows.
+  offer_plan: string | null;
+  // Bounded upgrade entry surface (e.g. 'refusal', 'allowance', 'mcp-grant',
+  // 'direct') on /api/internal/mcp-upgrade-context rows; null elsewhere.
+  upgrade_surface: string | null;
 }
 
 export interface UpstreamEvent {
@@ -336,6 +362,12 @@ export function buildRequestEvent(p: {
   accountId?: string | null;
   /** Served past the contract allowance (pooled requests only); null otherwise. */
   overage?: boolean | null;
+  /** Bounded MCP denial/refusal reason token; null on REST and non-refusal rows. */
+  denialReason?: string | null;
+  /** Bounded upgrade plan offered on a non-ChatGPT MCP refusal; null otherwise. */
+  offerPlan?: string | null;
+  /** Bounded upgrade entry surface on /api/internal/mcp-upgrade-context; null otherwise. */
+  upgradeSurface?: string | null;
 }): RequestEvent {
   return {
     _time: new Date().toISOString(),
@@ -379,6 +411,9 @@ export function buildRequestEvent(p: {
     mcp_client_name: p.mcpClientName ?? null,
     account_id: p.accountId ?? null,
     overage: p.overage ?? null,
+    denial_reason: p.denialReason ?? null,
+    offer_plan: p.offerPlan ?? null,
+    upgrade_surface: p.upgradeSurface ?? null,
   };
 }
 
