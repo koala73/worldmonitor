@@ -1203,6 +1203,41 @@ test.describe('MCP Grant Consent — single consent screen', () => {
     expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e', approve_write_scope: true });
   });
 
+  test('API-key view: after a rejected key, "sign in instead" carries the fresh nonce', async ({ page }) => {
+    const { consentPage } = await import('../api/oauth/authorize.js');
+    const html = await consentPage(
+      { client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback' },
+      'spent-nonce',
+      '',
+      { apiKeyMode: true },
+    ).text();
+    await page.route(`${KEY_VIEW}`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route('https://api.worldmonitor.app/oauth/authorize', async (route) => {
+      expect(route.request().method()).toBe('POST');
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'invalid_key', message: 'Invalid API key.', nonce: 'fresh-nonce' }),
+      });
+    });
+
+    await page.goto(KEY_VIEW);
+    await expect(page.locator('#pc')).toHaveAttribute('href', 'https://worldmonitor.app/mcp-grant?nonce=spent-nonce');
+    await page.locator('#api_key').fill('wm_wrong');
+    await page.locator('#ab').click();
+    await expect(page.locator('#ke')).toHaveText('Invalid API key.');
+    await expect(page.locator('#nn')).toHaveValue('fresh-nonce');
+    await expect(page.locator('#pc')).toHaveAttribute('href', 'https://worldmonitor.app/mcp-grant?nonce=fresh-nonce');
+  });
+
+  test('a terminal error hides the API-key path', async ({ page }) => {
+    await stubClerkModule(page);
+    await stubContextError(page, 'INVALID_NONCE', 400);
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#errorView')).toBeVisible();
+    await expect(page.locator('#keyAlt')).toBeHidden();
+  });
+
   test('Enterprise Managed Auth setup offers no API-key path', async ({ page }) => {
     await stubClerkModule(page);
     await page.route('**/api/internal/mcp-grant-context*', async (route) => {

@@ -147,6 +147,8 @@ function hide(id: string): void { $(id).hidden = true; }
 function showErrorView(message: string, title: string): void {
   resetMintPhase();
   stopSignInWatch();
+  // A terminal error (expired, another browser, claimed) ends the key path too.
+  hide('keyAlt');
   hide('loading');
   hide('consent');
   hide('signInView');

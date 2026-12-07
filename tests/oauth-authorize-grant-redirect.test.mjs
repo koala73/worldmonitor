@@ -12,7 +12,7 @@
 import { strict as assert } from 'node:assert';
 import { after, afterEach, before, describe, it } from 'node:test';
 
-import { grantContextHandler } from '../api/internal/mcp-grant-context.ts';
+import { contextRateLimitOptions, grantContextHandler } from '../api/internal/mcp-grant-context.ts';
 
 const REDIS_URL = 'https://redis.test';
 const ENTERPRISE_KEY = 'enterprise-test-key';
@@ -180,9 +180,11 @@ describe('GET /oauth/authorize?nonce=<n> is the API-key view', () => {
   });
 
   it('refuses a forwarded link before reading the client, and leaves the nonce for its owner', async () => {
-    for (const cookie of ['', '__Secure-wm_oauth_bind=' + 'B'.repeat(43)]) {
+    // No cookie, and this flow's cookie name carrying another browser's value.
+    for (const cookieFor of [() => '', (nonce) => `__Secure-wm_oauth_bind_${nonce}=${'B'.repeat(43)}`]) {
       installRedisStub();
       const { nonce } = await startFlow();
+      const cookie = cookieFor(nonce);
       const res = await keyView(nonce, cookie);
       assert.equal(res.status, 400);
       const html = await res.text();
@@ -245,9 +247,22 @@ describe('GET /api/internal/mcp-grant-context?preview=1 names the client before 
     installRedisStub();
     const { nonce } = await startFlow();
     globalThis.fetch = originalFetch;
-    const res = await grantContextHandler(previewReq(nonce, ''), deps);
-    assert.equal(res.status, 403);
-    assert.equal((await res.json()).error, 'BROWSER_MISMATCH');
+    for (const cookie of ['', `__Secure-wm_oauth_bind_${nonce}=${'B'.repeat(43)}`]) {
+      const res = await grantContextHandler(previewReq(nonce, cookie), deps);
+      assert.equal(res.status, 403);
+      assert.equal((await res.json()).error, 'BROWSER_MISMATCH');
+    }
+  });
+
+  it('charges a signed-out preview to the caller IP and a signed-in read to the user, failing closed', () => {
+    const preview = contextRateLimitOptions(null);
+    assert.equal(preview.identifier, undefined, 'IP is checkRateLimit\'s default identifier');
+    assert.equal(preview.scope, 'mcp-grant-context-preview');
+    assert.equal(preview.failClosed, true);
+    const signedIn = contextRateLimitOptions('user_1');
+    assert.equal(signedIn.identifier, 'user:user_1');
+    assert.equal(signedIn.scope, 'mcp-grant-context');
+    assert.equal(signedIn.failClosed, true);
   });
 
   it('refuses an expired nonce', async () => {

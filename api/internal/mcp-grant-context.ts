@@ -7,10 +7,12 @@
  * so the user can spot consent-phishing attempts (a malicious client
  * cannot lie about its display name to a Pro user).
  *
- * Validation matches the mint endpoint exactly — a tier-0 caller MUST
- * not receive client metadata they could exfiltrate, and a missing
+ * Validation matches the mint endpoint exactly — a signed-in caller the
+ * entitlement gate refuses receives no client metadata, and a missing
  * nonce MUST return the same INVALID_NONCE shape the mint emits. This
- * keeps the SPA's error handling on a single canonical contract.
+ * keeps the SPA's error handling on a single canonical contract. The
+ * signed-out `preview=1` read below discloses display fields only to the
+ * browser that started the flow.
  *
  * Errors:
  *   - UNAUTHENTICATED              401  no/invalid Clerk JWT
@@ -160,8 +162,9 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
   // here would strand a free account mid-flow on an error page.
   //
   // The client-metadata disclosure this gate was written to prevent is still
-  // bounded: `resolveUserId` above rejects anonymous callers, so registered
-  // client names remain visible only to a Clerk-authenticated session. What
+  // bounded: a signed-in caller must pass this gate, and the signed-out
+  // `preview=1` read answers only the browser holding the flow's binding
+  // cookie, which saw the client name when it started the flow. What
   // changed is that the session no longer has to be a paying one — which the
   // consent card itself requires, since a user cannot meaningfully approve a
   // connection without seeing what they are approving.
@@ -308,14 +311,21 @@ async function previewContext(req: Request, nonce: string, deps: ContextDeps): P
   return new Response(JSON.stringify(bound.display), { status: 200, headers: NO_STORE_JSON });
 }
 
+/**
+ * Rate-limit policy: a signed-in read is charged to the user, a signed-out
+ * preview to the caller IP (checkRateLimit's default identifier). Both fail
+ * closed like api/internal/mcp-grant-mint.ts, the next step of the same page.
+ */
+export function contextRateLimitOptions(userId: string | null): Record<string, unknown> {
+  return userId
+    ? { scope: 'mcp-grant-context', identifier: `user:${userId}`, limit: 60, window: '10 m', failClosed: true }
+    : { scope: 'mcp-grant-context-preview', limit: 30, window: '10 m', failClosed: true };
+}
+
 export default async function handler(req: Request): Promise<Response> {
   return grantContextHandler(req, {
     resolveUserId: resolveVerifiedSessionUserId,
-    // Fail closed like api/internal/mcp-grant-mint.ts, the next step of the same consent page.
-    rateLimit: (request, userId) => checkRateLimit(request, NO_STORE_JSON, userId
-      ? { scope: 'mcp-grant-context', identifier: `user:${userId}`, limit: 60, window: '10 m', failClosed: true }
-      // Signed-out preview: the caller IP, same 10-minute window as the nonce.
-      : { scope: 'mcp-grant-context-preview', limit: 30, window: '10 m', failClosed: true }),
+    rateLimit: (request, userId) => checkRateLimit(request, NO_STORE_JSON, contextRateLimitOptions(userId)),
     redisGet: rawRedisGet,
     getEntitlements: (userId) => getEntitlements(userId),
     now: () => Date.now(),
