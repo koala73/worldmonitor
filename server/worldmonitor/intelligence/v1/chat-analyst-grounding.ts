@@ -441,6 +441,37 @@ function eventWords(text: string): Set<string> {
 
 interface PostCloseEvent { title: string; words: Set<string> }
 
+const MAX_POST_CLOSE_TITLE_CHARS = 512;
+
+/**
+ * Strip trailing publisher segments (" - Reuters", " | BBC News") in a single
+ * right-to-left scan so a long feed title never causes regex backtracking.
+ */
+function stripPublisherSuffix(rawTitle: string): string {
+  let end = rawTitle.length;
+  while (end > 0) {
+    let sep = -1;
+    for (let i = end - 1; i >= 0; i -= 1) {
+      const ch = rawTitle[i];
+      if (ch === '-' || ch === '|') {
+        sep = i;
+        break;
+      }
+    }
+    if (sep <= 0) break;
+    let afterSep = sep + 1;
+    while (afterSep < end && /\s/u.test(rawTitle[afterSep]!)) afterSep += 1;
+    if (afterSep === sep + 1 || afterSep >= end) break;
+    const tailLen = end - afterSep;
+    if (tailLen < 1 || tailLen > 40) break;
+    let beforeSep = sep;
+    while (beforeSep > 0 && /\s/u.test(rawTitle[beforeSep - 1]!)) beforeSep -= 1;
+    if (beforeSep === sep) break;
+    end = beforeSep;
+  }
+  return rawTitle.slice(0, Math.min(end, MAX_POST_CLOSE_TITLE_CHARS));
+}
+
 /** The news lines `groundText` tags as published after the last US close, with the summary sentences that cite them. */
 function readPostCloseEvents(groundText: string): PostCloseEvent[] {
   const events: PostCloseEvent[] = [];
@@ -452,7 +483,7 @@ function readPostCloseEvents(groundText: string): PostCloseEvent[] {
     if (inTopEvents && !/^(?:-|\[\d+\])\s/.test(line)) inTopEvents = false;
     const m = AFTER_CLOSE_LINE_RE.exec(line);
     // A publisher after " - " or " | " names no event.
-    const title = m ? m[1]!.replace(/(?:\s+[-|]\s+[^-|]{1,40})+$/u, '') : '';
+    const title = m ? stripPublisherSuffix(m[1]!) : '';
     const event = m ? { title, words: eventWords(title) } : null;
     if (inTopEvents) {
       topEvents.push(event);

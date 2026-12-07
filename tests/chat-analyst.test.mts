@@ -4095,4 +4095,15 @@ describe('chat-analyst-grounding — post-close news given as a cause (#12035)',
     assert.deepEqual(findPostCloseCauses(answer, numberedParenGround), [HAMAS]);
     assert.deepEqual(findPostCloseCauses(answer, numberedBracketGround), [HAMAS]);
   });
+
+  it('strips publisher suffixes in linear time on adversarial long feed titles', () => {
+    const longTitle = `Missile strike${' - a'.repeat(16_000)} - ${'x'.repeat(50)}`;
+    const adversarialGround = [
+      'As of Sun 6 Dec 2026 19:28 UTC. The last US close was Fri 4 Dec 21:00 UTC, 46h ago.',
+      `- ${longTitle} (4h ago, after the last US close)`,
+    ].join('\n');
+    const t0 = performance.now();
+    findPostCloseCauses('The Friday decline reflects market caution.', adversarialGround);
+    assert.ok(performance.now() - t0 < 200, 'publisher suffix strip should stay linear on 64 KB title');
+  });
 });
