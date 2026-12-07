@@ -38,7 +38,8 @@ import { reserveFreeAccountAllowance } from './free-account-allowance';
 import { buildMcpStructuredDenial, buildMcpToolResultRefusal, type McpDenial } from './upgrade';
 import { CHATGPT_HIDDEN_TOOLS, isChatGptHost } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
-import { MCP_UPGRADE_URL } from '../../shared/mcp-attribution';
+import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
+import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
 import {
   checkoutProductIdForPlan,
   MCP_CHECKOUT_PLANS,
@@ -383,7 +384,18 @@ async function executeCacheTool(
     ...(contentFreshnessPendingUntil === undefined ? {} : { contentFreshnessPendingUntil }),
     // An inform-only host (ChatGPT) gets the locked list without the plans link.
     ...(lockedKeys.length > 0
-      ? { locked: lockedKeys.map(key => cacheKeyLabel(tool, key)), ...(execution?.informOnly ? {} : { upgradeUrl: MCP_UPGRADE_URL }) }
+      ? {
+          locked: lockedKeys.map(key => cacheKeyLabel(tool, key)),
+          ...(execution?.informOnly
+            ? {}
+            : {
+                upgradeUrl: execution?.pausedAfterPaymentFailure
+                  ? BILLING_PORTAL_URL
+                  : execution?.freeAccountAllowance
+                    ? mcpFreeUpgradeUrl('locked-cache')
+                    : MCP_UPGRADE_URL,
+              }),
+        }
       : {}),
     data: result,
   };
@@ -863,6 +875,16 @@ export async function dispatchToolsCall(
 
   let panelRequest: PaidPanelAdmission | undefined;
   let panelUsage: PanelUsage | undefined;
+  let freeAccountUsage: {
+    used: number;
+    limit: number;
+    remaining: number;
+    resetsAt: string;
+    unit: 'calls';
+    windowsUsed: number;
+    windowsLimit: number;
+    windowsRemaining: number;
+  } | undefined;
   let panelRead: Awaited<ReturnType<typeof authorizePanelRead>> | undefined;
   const suppliedPanel = p.arguments?.panel_request;
   // `response_mode` (#9722) only shapes the response after execution, like
@@ -1125,6 +1147,18 @@ export async function dispatchToolsCall(
       }
       // Slot charged for good once dispatch begins (same GHSA-hcq5 posture as
       // reserveQuota). No caller-side rollback after this point.
+      if (typeof reservation.used === 'number' && typeof reservation.windowsUsed === 'number') {
+        freeAccountUsage = {
+          used: reservation.used,
+          limit: reservation.limit,
+          remaining: reservation.remaining ?? Math.max(0, reservation.limit - reservation.used),
+          resetsAt: reservation.resetsAt,
+          unit: 'calls',
+          windowsUsed: reservation.windowsUsed,
+          windowsLimit: reservation.windowsLimit,
+          windowsRemaining: reservation.windowsRemaining ?? Math.max(0, reservation.windowsLimit - reservation.windowsUsed),
+        };
+      }
     } else {
       const reservation = await reserveQuota(
         context.userId,
@@ -1264,12 +1298,20 @@ export async function dispatchToolsCall(
     } else {
       execution = createMcpToolExecutionContext(req.url);
       if (freeAccountAllowance) execution.freeAccountAllowance = true;
+      if (pausedAfterPaymentFailure) execution.pausedAfterPaymentFailure = true;
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
         await markEligibleIfFreeNonChatGpt();
         execution.readAccountAllowance = async () => {
-          const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance);
+          const allowance = await readAccountAllowance(
+            context,
+            deps,
+            budget,
+            freeAccountAllowance,
+            Date.now(),
+            { paymentFailed: pausedAfterPaymentFailure, informOnly: chatGptHost },
+          );
           if (!allowance) throw new Error('Allowance status is temporarily unavailable.');
           return allowance;
         };
@@ -1466,6 +1508,10 @@ export async function dispatchToolsCall(
         budget_exceeded: budgetExceeded,
       });
     }
+    const usageMeta = panelUsage ?? freeAccountUsage;
+    if (freeAccountAllowance && result && typeof result === 'object' && Array.isArray((result as { locked?: unknown }).locked)) {
+      await markEligibleIfFreeNonChatGpt();
+    }
     if (budgetExceeded) {
       // GHSA-hcq5: do NOT refund the Pro daily slot here. `_execute()` already
       // ran its full upstream fetch/compute before we measured the output, so
@@ -1481,11 +1527,11 @@ export async function dispatchToolsCall(
         hint,
         ...(notice ? { deprecation: notice } : {}),
       };
-      return rpcOk(id, { content: [{ type: 'text', text: JSON.stringify(envelope) }], structuredContent: envelope, ...(panelUsage ? { _meta: { 'worldmonitor/usage': panelUsage } } : {}) }, corsHeaders);
+      return rpcOk(id, { content: [{ type: 'text', text: JSON.stringify(envelope) }], structuredContent: envelope, ...(usageMeta ? { _meta: { 'worldmonitor/usage': usageMeta } } : {}) }, corsHeaders);
     }
     if (forecastSnapshotToSave && panelRead) await panelRead.save(forecastSnapshotToSave);
 
-    return rpcOk(id, { content: [{ type: 'text', text }], structuredContent, ...(panelUsage ? { _meta: { 'worldmonitor/usage': panelUsage } } : {}) }, corsHeaders);
+    return rpcOk(id, { content: [{ type: 'text', text }], structuredContent, ...(usageMeta ? { _meta: { 'worldmonitor/usage': usageMeta } } : {}) }, corsHeaders);
   } catch (err: unknown) {
     // `latency_ms` is time-in-tool (from tStart, captured after the quota
     // reservation) so the P95 error-path dashboard isn't skewed by reservation

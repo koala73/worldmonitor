@@ -3792,6 +3792,18 @@ export const RPC_TOOLS: ToolDef[] = [
           required: ['used', 'limit', 'remaining', 'idleGapMs', 'active', 'expiresAt'],
         },
         sharedWithRestApi: { type: 'boolean', description: 'True when used also counts this account\'s REST API requests, which draw on the same daily budget.' },
+        upgradeOffer: {
+          type: 'object',
+          description: 'Present only for eligible signed-in free accounts on supported clients: current MCP Pro upgrade offer details.',
+          properties: {
+            plan: { type: 'string', description: 'Recommended MCP plan key.' },
+            priceUsd: { type: 'number', description: 'Monthly USD price for eligible MCP accounts.' },
+            upgradeUrl: { type: 'string', format: 'uri', description: 'First-party browser upgrade URL for this account.' },
+            checkoutTool: { type: 'string', description: 'Optional MCP tool name for generating a checkout link.' },
+            summary: { type: 'string', description: 'Plain-language summary of the upgrade offer.' },
+          },
+          required: ['plan', 'priceUsd', 'upgradeUrl', 'checkoutTool', 'summary'],
+        },
       },
       required: ['access', 'used', 'limit', 'remaining', 'resetsAt', 'requestWindows', 'sharedWithRestApi'],
     },

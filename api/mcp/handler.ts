@@ -1580,6 +1580,8 @@ async function mcpHandlerInner(
           corsHeaders,
           budget,
           freeAccountAllowance,
+          Date.now(),
+          { paymentFailed, informOnly: isChatGptHost(req) },
         ));
       }
       // A data-bearing TEMPLATE instantiation MUST consume the Pro daily quota

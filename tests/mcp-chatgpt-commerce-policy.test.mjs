@@ -349,4 +349,51 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assert.doesNotMatch(raw, /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeUrl|recommendedPlan|checkoutTool/i);
     assert.equal(scrubbed.result.isError, true);
   });
+
+  it('get_mcp_allowance and worldmonitor://account/mcp-allowance include upgradeOffer for free non-ChatGPT and omit it for ChatGPT, paid, and paymentFailed', async () => {
+    const claudeTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.plan, 'pro_monthly_mcp');
+    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.priceUsd, 14.99);
+    assert.match(claudeTool.body.result.structuredContent.upgradeOffer.upgradeUrl, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+
+    const claudeRes = await invoke(
+      fixture({ planKey: 'free' }).deps,
+      { jsonrpc: '2.0', id: 30, method: 'resources/read', params: { uri: 'worldmonitor://account/mcp-allowance' } },
+      'Claude-User',
+    );
+    const claudeResJson = JSON.parse(claudeRes.body.result.contents[0].text);
+    assert.equal(claudeResJson.upgradeOffer.plan, 'pro_monthly_mcp');
+
+    // ChatGPT: zero upgradeOffer on tool, resource, and tools/list schema.
+    const cgTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), CHATGPT_UA);
+    assert.equal(cgTool.body.result.structuredContent.upgradeOffer, undefined);
+    assert.doesNotMatch(JSON.stringify(cgTool.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
+
+    const cgRes = await invoke(
+      fixture({ planKey: 'free' }).deps,
+      { jsonrpc: '2.0', id: 31, method: 'resources/read', params: { uri: 'worldmonitor://account/mcp-allowance' } },
+      CHATGPT_UA,
+    );
+    assert.doesNotMatch(JSON.stringify(cgRes.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
+
+    const cgAllowanceSchema = CHATGPT_TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
+    assert.doesNotMatch(JSON.stringify(cgAllowanceSchema.outputSchema), /upgradeOffer/);
+    const claudeAllowanceSchema = TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
+    assert.match(JSON.stringify(claudeAllowanceSchema.outputSchema), /upgradeOffer/);
+
+    // Paid subscriber & paymentFailed: zero upgradeOffer even for Claude.
+    const paidTool = await invoke(fixture({ planKey: 'pro_monthly' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(paidTool.body.result.structuredContent.upgradeOffer, undefined);
+
+    const { deps: pausedDeps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: 0,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    const pausedTool = await invoke(pausedDeps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(pausedTool.body.result.structuredContent.upgradeOffer, undefined);
+  });
 });

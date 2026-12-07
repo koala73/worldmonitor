@@ -53,6 +53,7 @@ import type { McpUsage } from '../usage';
 import { evaluateFreshness } from '../freshness';
 import type { McpBudget } from '../quota';
 import { readAccountAllowance } from '../_account-allowance';
+import { markMcpEligibleUserInRedis } from '../auth';
 import { rpcError, rpcOk, withMcpNoStore } from '../rpc';
 import { readJsonFromUpstash } from '../../_upstash-json.js';
 import { isAppOwnedRedisKey } from '../../_redis-key-ownership.js';
@@ -129,6 +130,7 @@ export async function buildAccountAllowanceResourceResponse(
   budget?: McpBudget,
   freeAccountAllowance = false,
   nowMs = Date.now(),
+  opts?: { paymentFailed?: boolean; informOnly?: boolean },
 ): Promise<Response> {
   const id = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -139,8 +141,12 @@ export async function buildAccountAllowanceResourceResponse(
     return rpcError(id, -32002, 'Account allowance status requires a user-bound credential.', corsHeaders);
   }
 
-  const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance, nowMs);
+  const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance, nowMs, opts);
   if (!allowance) return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
+  if (allowance.upgradeOffer) {
+    const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
+    await marker(context.userId).catch(() => undefined);
+  }
   return rpcOk(id, {
     contents: [{ uri: MCP_ALLOWANCE_RESOURCE_URI, mimeType: 'application/json', text: JSON.stringify(allowance) }],
   }, corsHeaders);

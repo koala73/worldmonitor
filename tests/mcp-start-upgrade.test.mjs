@@ -858,4 +858,53 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     assert.doesNotMatch(body.result.content[0].text, /cached-data tools only/i);
     assert.equal(body.result._meta['worldmonitor/refusal'].recommendedPlan, 'api_starter');
   });
+
+  it('emits dual-counter _meta["worldmonitor/usage"] on free cache calls and routes locked cache upgradeUrl to /mcp-upgrade', async () => {
+    const origFetch = globalThis.fetch;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]'));
+        return Response.json(cmds.map((cmd) => {
+          if (cmd[0] === 'GET' && String(cmd[1]).startsWith('seed-meta:')) {
+            return { result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 }) };
+          }
+          if (cmd[0] === 'GET') {
+            return { result: JSON.stringify({ _seed: { fetchedAt: Date.now() }, data: { quotes: [{ symbol: 'SPY', price: 500 }] } }) };
+          }
+          if (cmd[0] === 'SET') return { result: 'OK' };
+          return { result: 1 };
+        }));
+      }
+      if (target.includes('/get/seed-meta')) {
+        return Response.json({ result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 }) });
+      }
+      if (target.includes('/get/')) {
+        return Response.json({ result: JSON.stringify({ _seed: { fetchedAt: Date.now() }, data: { quotes: [{ symbol: 'SPY', price: 500 }] } }) });
+      }
+      // Upstash ratelimit slidingWindow EVAL -> allow (remaining: 59)
+      return Response.json({ result: [1, 59] });
+    };
+    try {
+      const { deps } = fixture({ planKey: 'free', pipelineOpts: { initialCount: 1 } });
+      const res = await mcpHandler(
+        proReq('POST', callBody('get_market_data', {}), { 'User-Agent': 'Claude-User' }),
+        deps,
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      const usageMeta = body.result?._meta?.['worldmonitor/usage'];
+      assert.ok(usageMeta, JSON.stringify(body));
+      assert.equal(usageMeta.used, 2);
+      assert.equal(usageMeta.limit, 5);
+      assert.equal(usageMeta.remaining, 3);
+      assert.equal(usageMeta.windowsLimit, 3);
+      assert.equal(typeof usageMeta.windowsRemaining, 'number');
+      assert.equal(body.result.structuredContent.upgradeUrl, mcpFreeUpgradeUrl('locked-cache'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

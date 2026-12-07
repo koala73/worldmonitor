@@ -60,6 +60,10 @@ export interface McpToolExecutionContext {
   // Set only by dispatch for a signed-in free account on the paid-funnel
   // allowance (#6716). Cache tools then never read their `_subscriptionCacheKeys`.
   freeAccountAllowance?: true;
+  // Set beside `freeAccountAllowance` when paid access is paused after a failed
+  // renewal so locked cache responses point to the billing portal instead of
+  // `/mcp-upgrade`.
+  pausedAfterPaymentFailure?: true;
   // Set only by dispatch, and only for `report_issue` (#8721): who is
   // reporting, derived from the request (the same getClientIp rules
   // applyFreeTierLimit uses) and the auth context, never from `params`.
