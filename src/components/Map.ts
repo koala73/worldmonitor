@@ -362,6 +362,8 @@ export class MapComponent {
   private overlayMarkerCut: Set<unknown> = new Set();
   // Pending settle-debounced budget re-plan; see scheduleOverlayBudgetReplan().
   private overlayBudgetReplanTimer: ReturnType<typeof setTimeout> | null = null;
+  // Pending settle-debounced marker tabIndex sweep; see scheduleInteractiveMarkerTabIndexSync().
+  private markerTabIndexSyncTimer: ReturnType<typeof setTimeout> | null = null;
   // Live news-flash nodes -> their expiry timer, insertion-ordered so the oldest
   // can be evicted when MAX_CONCURRENT_MAP_FLASHES is reached. Also lets destroy()
   // clear timers that would otherwise fire against a torn-down instance.
@@ -620,6 +622,10 @@ export class MapComponent {
       clearTimeout(this.overlayBudgetReplanTimer);
       this.overlayBudgetReplanTimer = null;
     }
+    if (this.markerTabIndexSyncTimer !== null) {
+      clearTimeout(this.markerTabIndexSyncTimer);
+      this.markerTabIndexSyncTimer = null;
+    }
     for (const [flash, timer] of this.activeFlashes) {
       clearTimeout(timer);
       flash.remove();
@@ -825,6 +831,9 @@ export class MapComponent {
         const excess = activeBtns.slice(MAX_SVG_LAYERS);
         for (const btn of excess) {
           btn.classList.remove('active');
+          // toggleLayer() cannot find this chip yet on first load: the rail is
+          // not attached to this.container until createLayerToggles() returns.
+          btn.setAttribute('aria-pressed', 'false');
           const layer = btn.dataset.layer as keyof MapLayers | undefined;
           if (layer) this.toggleLayer(layer);
         }
@@ -1121,10 +1130,18 @@ export class MapComponent {
     });
   }
 
-  private syncZoomOverridesForEnabledLayers(): void {
+  /**
+   * Seed the zoom override for opt-in layers that are on below their min zoom,
+   * so a persisted layer draws at global zoom (#12062). With `prevLayers`, only
+   * layers that newly turn on are seeded: an already-enabled layer keeps the
+   * override state toggleLayer() chose, so a user who enabled it zoomed in and
+   * then zoomed out still sees it auto-hide after an unrelated setLayers().
+   */
+  private syncZoomOverridesForEnabledLayers(prevLayers?: MapLayers): void {
     for (const layer of MapComponent.OPT_IN_ZOOM_LAYERS) {
       const thresholds = MapComponent.LAYER_ZOOM_THRESHOLDS[layer];
       if (!thresholds) continue;
+      if (this.state.layers[layer] && prevLayers?.[layer]) continue;
       if (this.state.layers[layer] && this.state.zoom < thresholds.minZoom) {
         this.layerZoomOverrides[layer] = true;
       } else if (!this.state.layers[layer]) {
@@ -1690,7 +1707,26 @@ export class MapComponent {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const sx = tx + x * zoom;
     const sy = ty + y * zoom;
-    el.tabIndex = sx >= 0 && sx <= width && sy >= 0 && sy <= height ? 0 : -1;
+    const next = sx >= 0 && sx <= width && sy >= 0 && sy <= height ? 0 : -1;
+    if (el.tabIndex !== next) el.tabIndex = next;
+  }
+
+  /**
+   * Coalesce the off-screen tabIndex sweep to the end of a pan/zoom gesture.
+   * applyTransform() runs on every pointermove/wheel/inertia frame, where a pan
+   * must stay a pure CSS transform (see scheduleOverlayBudgetReplan()).
+   */
+  private scheduleInteractiveMarkerTabIndexSync(): void {
+    if (this.markerTabIndexSyncTimer !== null) clearTimeout(this.markerTabIndexSyncTimer);
+    this.markerTabIndexSyncTimer = setTimeout(() => {
+      this.markerTabIndexSyncTimer = null;
+      if (this.destroyed) return;
+      const { width, height } = this.getKnownContainerSize();
+      const zoom = this.state.zoom;
+      const tx = (width / 2) * (1 - zoom) + this.state.pan.x * zoom;
+      const ty = (height / 2) * (1 - zoom) + this.state.pan.y * zoom;
+      this.syncInteractiveMarkerTabIndexes(width, height, tx, ty, zoom);
+    }, MapComponent.OVERLAY_BUDGET_REPLAN_SETTLE_MS);
   }
 
   private syncInteractiveMarkerTabIndexes(width: number, height: number, tx: number, ty: number, zoom: number): void {
@@ -5299,7 +5335,7 @@ export class MapComponent {
     const ty = centerOffsetY + this.state.pan.y * zoom;
 
     this.wrapper.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
-    this.syncInteractiveMarkerTabIndexes(width, height, tx, ty, zoom);
+    this.scheduleInteractiveMarkerTabIndexSync();
 
     // Set CSS variable for counter-scaling labels/markers
     // Labels: max 1.5x scale, so counter-scale = min(1.5, zoom) / zoom
@@ -5949,9 +5985,10 @@ export class MapComponent {
   }
 
   public setLayers(layers: MapLayers): void {
-    const prevCyber = this.state.layers.cyberThreats;
+    const prevLayers = this.state.layers;
+    const prevCyber = prevLayers.cyberThreats;
     this.state.layers = { ...layers };
-    this.syncZoomOverridesForEnabledLayers();
+    this.syncZoomOverridesForEnabledLayers(prevLayers);
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     this.syncLayerButtons();
     this.updateLegend?.();

@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { CountryDeepDivePanel } from '@/components/CountryDeepDivePanel';
 import { MapComponent } from '@/components/Map';
 import { MapPopup } from '@/components/MapPopup';
 import type { MapLayers } from '@/types';
+import { initTestI18n } from './helpers/i18n.mts';
+
+beforeAll(async () => { await initTestI18n(); });
 
 function makeLayers(overrides: Partial<MapLayers> = {}): MapLayers {
   return {
@@ -38,6 +42,12 @@ type TestableMap = {
   state: { zoom: number; pan: { x: number; y: number }; layers: MapLayers };
   layerZoomOverrides: Partial<Record<keyof MapLayers, boolean>>;
   syncZoomOverridesForEnabledLayers: () => void;
+  setLayers: (layers: MapLayers) => void;
+  render: () => void;
+  createLayerToggles: () => HTMLElement;
+  makeInteractiveMarker: (el: HTMLElement, label: string, focusKey?: string) => void;
+  scheduleInteractiveMarkerTabIndexSync: () => void;
+  getKnownContainerSize: () => { width: number; height: number };
   isLayerZoomVisible: (layer: keyof MapLayers) => boolean;
   createLegend: () => HTMLElement;
   updateLegend: () => void;
@@ -61,14 +71,52 @@ function createStubMap(zoom: number, layers: MapLayers): TestableMap {
     controlDisclosureCleanups: [],
     state: { zoom, pan: { x: 0, y: 0 }, layers },
     layerZoomOverrides: {},
+    destroyed: false,
+    markerTabIndexSyncTimer: null,
+    render: vi.fn(),
+    scheduleRender: vi.fn(),
+    canToggleLayer: () => true,
   }) as TestableMap;
 }
 
 describe('Dogfood #12062 map regressions', () => {
-  it('keeps persisted opt-in military bases visible at zoom < 3', () => {
-    const map = createStubMap(1.5, makeLayers({ bases: true }));
-    map.syncZoomOverridesForEnabledLayers();
+  it('setLayers reveals military bases restored at global zoom and clears the override when they turn off', () => {
+    const map = createStubMap(1.5, makeLayers());
+    map.setLayers(makeLayers({ bases: true }));
     expect(map.isLayerZoomVisible('bases')).toBe(true);
+
+    map.setLayers(makeLayers({ bases: false }));
+    expect(map.layerZoomOverrides.bases).toBeUndefined();
+    expect(map.isLayerZoomVisible('bases')).toBe(false);
+  });
+
+  it('setLayers keeps an already-enabled base layer auto-hidden after the user zoomed out', () => {
+    // Bases were turned on at zoom >= 3 (toggleLayer cleared the override), then
+    // the user zoomed out to the global view where they auto-hide.
+    const map = createStubMap(1.5, makeLayers({ bases: true }));
+    expect(map.isLayerZoomVisible('bases')).toBe(false);
+
+    map.setLayers(makeLayers({ bases: true, protests: true }));
+    expect(map.isLayerZoomVisible('bases')).toBe(false);
+  });
+
+  it('marks layer chips trimmed by the 9-layer cap as not pressed on first load', () => {
+    const allOn = makeLayers({
+      bases: true, nuclear: true, cables: true, pipelines: true, outages: true,
+      protests: true, military: true, fires: true, economic: true, waterways: true,
+    });
+    const map = createStubMap(4, allOn);
+    const rail = map.createLayerToggles();
+    const chips = Array.from(rail.querySelectorAll<HTMLButtonElement>('.layer-toggle'));
+    const active = chips.filter((b) => b.classList.contains('active'));
+    expect(active.length).toBeLessThanOrEqual(9);
+    const trimmed = chips.filter((b) => !b.classList.contains('active'));
+    expect(trimmed.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      const layer = chip.dataset.layer as keyof MapLayers;
+      expect(chip.getAttribute('aria-pressed')).toBe(String(Boolean(map.state.layers[layer])));
+      expect(chip.classList.contains('active')).toBe(Boolean(map.state.layers[layer]));
+    }
   });
 
   it('labels weather triangles accurately and updates legend when bases toggle on', () => {
@@ -157,5 +205,91 @@ describe('Dogfood #12062 map regressions', () => {
       vi.stubGlobal('innerHeight', origHeight);
       container.remove();
     }
+  });
+});
+
+describe('Dogfood #12062 keyboard markers', () => {
+  it('activates a marker with Enter and Space via a click at its centre', () => {
+    const map = createStubMap(1, makeLayers());
+    const marker = document.createElement('div');
+    map.makeInteractiveMarker(marker, 'Kyiv', 'hotspot:kyiv');
+    const clicks: MouseEvent[] = [];
+    marker.addEventListener('click', (e) => clicks.push(e));
+
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+    marker.dispatchEvent(enter);
+    marker.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', cancelable: true }));
+    marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', cancelable: true }));
+
+    expect(clicks).toHaveLength(2);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(marker.getAttribute('role')).toBe('button');
+    expect(marker.getAttribute('aria-label')).toBe('Kyiv');
+    expect(marker.dataset.overlayFocusKey).toBe('hotspot:kyiv');
+  });
+
+  it('updates off-screen marker tabIndex once the pan settles, not on every transform frame', () => {
+    vi.useFakeTimers();
+    try {
+      const map = createStubMap(1, makeLayers());
+      map.getKnownContainerSize = () => ({ width: 800, height: 600 });
+      const onScreen = document.createElement('div');
+      map.makeInteractiveMarker(onScreen, 'on');
+      onScreen.style.left = '100px';
+      onScreen.style.top = '100px';
+      const offScreen = document.createElement('div');
+      map.makeInteractiveMarker(offScreen, 'off');
+      offScreen.style.left = '2000px';
+      offScreen.style.top = '100px';
+      map.overlays.append(onScreen, offScreen);
+
+      map.scheduleInteractiveMarkerTabIndexSync();
+      map.scheduleInteractiveMarkerTabIndexSync();
+      expect(offScreen.tabIndex).toBe(0);
+
+      vi.advanceTimersByTime(250);
+      expect(onScreen.tabIndex).toBe(0);
+      expect(offScreen.tabIndex).toBe(-1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Dogfood #12062 Country Brief focus restore', () => {
+  afterEach(() => {
+    document.getElementById('country-deep-dive-panel')?.remove();
+    document.querySelectorAll('.test-focus-host').forEach((el) => el.remove());
+  });
+
+  function restoreFocusFrom(target: HTMLElement): FocusOptions | undefined {
+    target.getBoundingClientRect = () => new DOMRect(-500, -500, 10, 10);
+    target.focus();
+    const focusSpy = vi.spyOn(target, 'focus');
+    const panel = new CountryDeepDivePanel();
+    panel.show('Italy', 'IT', null, null);
+    document.getElementById('deep-dive-close')!.click();
+    expect(panel.isVisible()).toBe(false);
+    const calls = focusSpy.mock.calls;
+    return calls[calls.length - 1]?.[0] as FocusOptions | undefined;
+  }
+
+  it('never scrolls the clipped map container when focus returns to an off-screen marker', () => {
+    const map = document.createElement('div');
+    map.className = 'map-container test-focus-host';
+    const marker = document.createElement('div');
+    marker.tabIndex = 0;
+    map.appendChild(marker);
+    document.body.appendChild(map);
+
+    expect(restoreFocusFrom(marker)).toEqual({ preventScroll: true });
+  });
+
+  it('still scrolls an off-screen control outside the map back into view', () => {
+    const btn = document.createElement('button');
+    btn.className = 'test-focus-host';
+    document.body.appendChild(btn);
+
+    expect(restoreFocusFrom(btn)).toEqual({ preventScroll: false });
   });
 });
