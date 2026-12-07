@@ -80,6 +80,8 @@ interface Harness {
   redisGets: string[];
   /** Reachability probes the provider stub has answered. */
   probesAnswered: number;
+  /** The origin of each reachability probe, in the order they started. */
+  probesStarted: string[];
   restore: () => void;
 }
 
@@ -89,19 +91,29 @@ function withStubs(options: {
   redis?: Record<string, unknown>;
   /** How long the provider's reachability probe takes to answer. */
   probeDelayMs?: number;
+  /** The first provider's probe fails, so the client moves on to the next provider. */
+  probeFails?: boolean;
+  /** A second provider on its own origin, after OpenRouter in the route's provider order. */
+  secondProvider?: boolean;
 }): Harness {
   const originalFetch = globalThis.fetch;
-  const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY'];
+  const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL'];
   const saved = new Map(names.map((name) => [name, process.env[name]]));
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
   process.env.OPENROUTER_API_KEY = 'or-test-key';
-  for (const name of ['VERCEL_ENV', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY']) delete process.env[name];
+  for (const name of ['VERCEL_ENV', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL']) delete process.env[name];
+  if (options.secondProvider) {
+    process.env.LLM_API_URL = 'https://second-provider.test/v1/chat/completions';
+    process.env.LLM_API_KEY = 'second-test-key';
+    process.env.LLM_MODEL = 'second-test-model';
+  }
   const harness: Harness = {
     llmCalls: [],
     redisSets: [],
     redisGets: [],
     probesAnswered: 0,
+    probesStarted: [],
     restore() {
       globalThis.fetch = originalFetch;
       for (const [name, value] of saved) {
@@ -126,11 +138,13 @@ function withStubs(options: {
       if (command[0] === 'SET') harness.redisSets.push({ key: String(command[1]), value: String(command[2]) });
       return json({ result: 'OK' });
     }
-    if (url.includes('openrouter.ai')) {
+    if (url.includes('openrouter.ai') || url.startsWith('https://second-provider.test')) {
       // The provider client probes the host before its first completion.
       if (init?.method !== 'POST') {
+        harness.probesStarted.push(new URL(url).origin);
         if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
         harness.probesAnswered += 1;
+        if (options.probeFails && url.includes('openrouter.ai')) throw new TypeError('fetch failed');
         return new Response('ok', { status: 200 });
       }
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
@@ -262,6 +276,16 @@ describe('parseDataToolPicks', () => {
     assert.deepEqual(parseDataToolPicks(second), [{ tool: 'get_climate_data', datasets: ['weather_alerts'] }]);
   });
 
+  it('keeps a pick of every dataset when the same tool is also named with one of them', () => {
+    const all = { name: 'get_climate_data', datasets: [] };
+    const one = { name: 'get_climate_data', datasets: ['weather_alerts'] };
+    assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [all, one] })), [{ tool: 'get_climate_data', datasets: [] }]);
+    assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [one, all] })), [{ tool: 'get_climate_data', datasets: [] }]);
+    assert.equal(pickedBlockDefinitions(parseDataToolPicks(JSON.stringify({ tools: [all, one] }))!).length, 2, 'both climate blocks load');
+    // A pick with no `datasets` field at all asks for every dataset too.
+    assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [one, { name: 'get_climate_data' }] })), [{ tool: 'get_climate_data', datasets: [] }]);
+  });
+
   it('merges a tool named twice and keeps at most three tools', () => {
     const reply = picks(['get_climate_data', 'weather_alerts'], ['get_climate_data', 'temperature_anomalies'], ['get_capital_flows'], ['get_reservoir_levels'], ['get_aviation_status']);
     const parsed = parseDataToolPicks(reply)!;
@@ -390,6 +414,21 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 320));
     assert.equal(harness.probesAnswered, 1);
     assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
+  });
+
+  it('probes no other provider once its time budget is spent', async () => {
+    const restoreConsole = silenceConsole();
+    try {
+      // The first provider's probe fails after the budget. The client would then try the second provider.
+      harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 150, probeFails: true, secondProvider: true });
+      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      assert.deepEqual(route, { status: 'failed', picks: [] });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the second provider is not probed for a route that already returned');
+      assert.equal(harness.llmCalls.length, 0);
+    } finally {
+      restoreConsole();
+    }
   });
 
   it('does not run without a routing decision, with AI unavailable, when aborted or for an empty question', async () => {

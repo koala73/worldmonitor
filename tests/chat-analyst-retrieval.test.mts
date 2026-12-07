@@ -762,6 +762,47 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     }
   });
 
+  it('routes an English follow-up again when translation changes the turn it continues (#12102)', async () => {
+    const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
+    const frJapan = 'Et au Japon ?';
+    const enCanada = 'What about Canada?';
+    const reservoirPick = '{"tools":[{"name":"get_reservoir_levels","datasets":[]}]}';
+    const translate = (q: string) => ({ content: q === frReservoirs ? 'What is the reservoir level in Spain?' : q === frJapan ? 'And in Japan?' : '' });
+    const route = (routed: string) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}');
+
+    // As typed, "Et au Japon ?" reads as the subject. Translated, it names only a place and the reservoir question is the subject.
+    const env = withStubbedRetrievalEnv(DIGEST, translate, {}, route);
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${enCanada} ${frJapan}`,
+        enCanada,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs, frJapan] },
+      );
+      assert.deepEqual(env.routerCalls, [`${frJapan} ${enCanada}`, `What is the reservoir level in Spain? ${enCanada}`]);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      env.restore();
+    }
+
+    // The same turn stays the subject once it is translated: the one call made as typed is kept.
+    const sameEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, (routed) => (/barrages|reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${enCanada} ${frReservoirs}`,
+        enCanada,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
+      );
+      assert.deepEqual(sameEnv.routerCalls, [`${frReservoirs} ${enCanada}`]);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      sameEnv.restore();
+    }
+  });
+
   it('caps prior-turn translation fan-out to 3 recent turns and declines >500-char inputs instead of truncating', async () => {
     // 1. Forged 10-turn non-English history triggers at most 1 current + 3 prior = 4 LLM calls.
     const longHistory = Array.from({ length: 10 }, (_, i) => `Quelles sont les nouvelles sur le sujet numéro ${i + 1} aujourd'hui ?`);

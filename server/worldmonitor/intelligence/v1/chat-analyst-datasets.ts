@@ -1231,6 +1231,14 @@ export function resolveDatasetIntents(
   return [...named.filter((id) => kept.has(id)), ...focus.filter((id) => !named.includes(id))];
 }
 
+/** Which earlier turn a place-only follow-up continues: the last one with a subject of its own, or -1. */
+export function followUpSubjectIndex(priorUserTurns: readonly string[] | undefined): number {
+  for (let i = (priorUserTurns?.length ?? 0) - 1; i >= 0; i -= 1) {
+    if (!isPlaceOnlyFollowUp(priorUserTurns![i]!)) return i;
+  }
+  return -1;
+}
+
 /**
  * The text the data router reads for a turn: the turn itself, or for a turn
  * that names only a place ("What about Japan?") the turn that set the subject
@@ -1245,11 +1253,7 @@ export function routingQuestion(
   if (!currentTurn || !isPlaceOnlyFollowUp(currentTurn)) return current;
   let subject = '';
   if (priorUserTurns) {
-    for (let i = priorUserTurns.length - 1; i >= 0; i -= 1) {
-      if (isPlaceOnlyFollowUp(priorUserTurns[i]!)) continue;
-      subject = priorUserTurns[i]!.trim();
-      break;
-    }
+    subject = priorUserTurns[followUpSubjectIndex(priorUserTurns)]?.trim() ?? '';
   } else if (query && query.startsWith(currentTurn)) {
     subject = query.slice(currentTurn.length).trim();
   }

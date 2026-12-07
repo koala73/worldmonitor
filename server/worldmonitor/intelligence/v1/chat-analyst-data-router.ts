@@ -118,6 +118,13 @@ export async function routeDataTools(
 
   const timeoutMs = callOptions?.timeoutMs ?? ROUTE_TIMEOUT_MS;
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+  // The route's own signal: the caller's abort reaches it, and so does the
+  // budget. `callLlm` reads it before each provider, so a route that already
+  // returned starts no further probe or completion.
+  const routeAbort = new AbortController();
+  const abortRoute = () => routeAbort.abort();
+  if (callOptions?.signal?.aborted) abortRoute();
+  callOptions?.signal?.addEventListener('abort', abortRoute, { once: true });
   try {
     // `callLlm` checks its budget only once a provider passes its reachability
     // probe, and probing a cold origin can take two seconds. The budget is
@@ -135,12 +142,15 @@ export async function routeDataTools(
         stage: 'chat-analyst-data-route',
         providerOrder: USER_TEXT_ROUTE_PROVIDER_ORDER,
         routingPolicy: toLlmRoutingPolicy(routingDecision),
-        signal: callOptions?.signal,
+        signal: routeAbort.signal,
         onProviderAccepted: callOptions?.onProviderAccepted,
         validate: (content) => parseDataToolPicks(content) !== null,
       }),
       new Promise<null>((resolve) => {
-        budgetTimer = setTimeout(() => resolve(null), timeoutMs);
+        budgetTimer = setTimeout(() => {
+          abortRoute();
+          resolve(null);
+        }, timeoutMs);
       }),
     ]);
     const picks = result?.content ? parseDataToolPicks(result.content) : null;
@@ -162,6 +172,7 @@ export async function routeDataTools(
     return { status: 'failed', picks: [] };
   } finally {
     if (budgetTimer !== undefined) clearTimeout(budgetTimer);
+    callOptions?.signal?.removeEventListener('abort', abortRoute);
   }
 }
 

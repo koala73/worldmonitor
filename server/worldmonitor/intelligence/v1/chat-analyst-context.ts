@@ -47,7 +47,7 @@ import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-s
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { isPlaceOnlyFollowUp, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { followUpSubjectIndex, isPlaceOnlyFollowUp, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -2519,11 +2519,13 @@ export async function assembleAnalystContext(
   );
 
   // "Et au Japon ?" reads as a turn that names only a place once it is
-  // translated. The typed turn went to the router without the subject it
-  // continues, so it is routed again with that subject. An English turn, and
-  // a full question in any language, keep the one call made above.
-  const translatedFollowUp = currentTurn !== undefined && effectiveCurrentTurn !== undefined && effectiveCurrentTurn !== currentTurn
-    && isPlaceOnlyFollowUp(effectiveCurrentTurn) && !isPlaceOnlyFollowUp(currentTurn);
+  // translated. As the current turn it went to the router without the subject
+  // it continues; as an earlier turn it was taken for the subject of "What
+  // about Canada?". Either way the turn is routed again with the subject the
+  // translation gives. A follow-up that continues the same turn in both
+  // readings, and a full question in any language, keep the one call above.
+  const translatedFollowUp = currentTurn !== undefined && effectiveCurrentTurn !== undefined && isPlaceOnlyFollowUp(effectiveCurrentTurn)
+    && (!isPlaceOnlyFollowUp(currentTurn) || followUpSubjectIndex(effectivePriorUserTurns) !== followUpSubjectIndex(options?.priorUserTurns));
   const dataRoutePromise = translatedFollowUp
     ? routeDataTools(routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns), options?.routingDecisionPromise, routeOptions)
     : typedRoutePromise;

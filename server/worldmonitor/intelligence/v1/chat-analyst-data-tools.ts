@@ -939,7 +939,8 @@ export function parseDataToolPicks(reply: unknown): DataToolPick[] | null {
     }
   }
   if (!isRow(parsed) || !Array.isArray(parsed.tools)) return null;
-  const picks = new Map<string, Set<string>>();
+  // A tool maps to the datasets named for it, or to null for all of them.
+  const picks = new Map<string, Set<string> | null>();
   for (const item of parsed.tools) {
     const tool = isRow(item) && typeof item.name === 'string' ? TOOL_BY_NAME.get(item.name.trim()) : undefined;
     if (!tool) continue;
@@ -947,11 +948,17 @@ export function parseDataToolPicks(reply: unknown): DataToolPick[] | null {
     const valid = named.flatMap((name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(tool.datasets, name.trim()) ? [name.trim()] : []));
     // Names were given and none is this tool's: load nothing for it, not every dataset it has.
     if (named.length > 0 && valid.length === 0 && Object.keys(tool.datasets).length > 1) continue;
-    const datasets = picks.get(tool.tool) ?? new Set<string>();
+    const earlier = picks.get(tool.tool);
+    // A pick of every dataset stays one when the reply names the tool again with a single dataset.
+    if (valid.length === 0 || earlier === null) {
+      picks.set(tool.tool, null);
+      continue;
+    }
+    const datasets = earlier ?? new Set<string>();
     for (const name of valid) datasets.add(name);
     picks.set(tool.tool, datasets);
   }
-  return [...picks.entries()].slice(0, MAX_DATA_TOOL_PICKS).map(([tool, datasets]) => ({ tool, datasets: [...datasets] }));
+  return [...picks.entries()].slice(0, MAX_DATA_TOOL_PICKS).map(([tool, datasets]) => ({ tool, datasets: datasets ? [...datasets] : [] }));
 }
 
 /** The blocks the picks load, in pick order, each once. */
