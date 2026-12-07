@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -34,12 +34,15 @@ import {
   buildPredictionMarkets,
   buildRiskScores,
   buildWorldBrief,
+  isMarketQuestion,
+  lastUsCloseMs,
   extractKeywords,
   resolveQuestionScope,
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
 import {
   extractPriceFigures,
+  findUnsupportedFigures,
   findUnsupportedPrices,
   formatPriceCaveat,
   withPriceGrounding,
@@ -1979,7 +1982,7 @@ describe('instrument matching reads the whole question, not the eight-term retri
     const harness = withStubbedRedis({ 'market:commodities-bootstrap:v1': liveCommoditiesFixture() });
     try {
       const ctx = await assembleAnalystContext(undefined, 'market', LONG_BRENT_QUESTION);
-      assert.match(ctx.marketData, /Brent Crude \(BZ=F\) \$110\.89 \(\+1\.35%\)/, `got:\n${ctx.marketData}`);
+      assert.match(ctx.marketData, /Brent Crude \(BZ=F\) \$110\.89 \(\+1\.35%[^)]*\)/, `got:\n${ctx.marketData}`);
     } finally {
       harness.restore();
     }
@@ -1991,7 +1994,7 @@ describe('assembleAnalystContext — the named instrument reaches the Market Dat
     const harness = withStubbedRedis({ 'market:commodities-bootstrap:v1': liveCommoditiesFixture() });
     try {
       const ctx = await assembleAnalystContext(undefined, 'market', 'Why is Brent up today?');
-      assert.match(ctx.marketData, /Brent Crude \(BZ=F\) \$110\.89 \(\+1\.35%\)/, `got:\n${ctx.marketData}`);
+      assert.match(ctx.marketData, /Brent Crude \(BZ=F\) \$110\.89 \(\+1\.35%[^)]*\)/, `got:\n${ctx.marketData}`);
       const turn = buildAnalystUserTurn(ctx, 'market', 'Why is Brent up today?');
       assert.ok(turn.indexOf('BZ=F') < turn.indexOf(LIVE_CONTEXT_CLOSE), 'the quote sits inside the live-context block');
     } finally {
@@ -2145,7 +2148,7 @@ describe('chat-analyst-grounding — withPriceGrounding over the SSE stream', ()
     const out = withPriceGrounding(
       sseStream(['data: {"delta":"Brent is near "}\n\n', 'data: {"delta":"$80 a barrel."}\n\ndata: {"done":true}\n\n']),
       BRENT_GROUND,
-      (prices) => { reported.push(prices); },
+      (figures) => { reported.push(figures.prices); },
     );
     const events = sseEvents(await readAll(out));
     const doneAt = events.findIndex((e) => e.done === true);
@@ -3344,5 +3347,537 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.match(prompt, /marked "not scored" has no instability score/);
     assert.match(prompt, /no listed score at all[^.]*not in the current data/);
     assert.ok(!/no listed score or is marked "not scored", say it has no instability score/.test(prompt));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12014: on Sunday 2026-12-06 "Why is the S&P 500 down today?" was answered
+// "down 1.47% today" and blamed on weekend headlines. The −1.47% was Friday's
+// session, and nothing in the block said so. Every clock below is fixed: the
+// labels depend on the day, so the real clock would make these tests pass or
+// fail by weekday.
+// ---------------------------------------------------------------------------
+
+/** market:stocks-bootstrap:v1 and market:commodities-bootstrap:v1 rows as served on 2026-12-06. */
+function weekendStocksFixture() {
+  return {
+    quotes: [
+      { symbol: '^GSPC', name: 'S&P 500', display: 'SPX', price: 7297.07, change: -1.4705681186820734 },
+      { symbol: 'NVDA', name: 'NVIDIA', display: 'NVDA', price: 138.81, change: -7.8103 },
+      { symbol: '^N225', name: 'Nikkei 225', display: 'N225', price: 50120.5, change: 0.42 },
+      { symbol: '2222.SR', name: 'Saudi Aramco', display: '2222', price: 24.1, change: -0.3 },
+    ],
+  };
+}
+
+function weekendCommoditiesFixture() {
+  return {
+    quotes: [
+      { symbol: 'BZ=F', name: 'Brent Crude', display: 'BRENT', price: 91.63, change: -1.4095115128039621, priceSource: 'Yahoo Finance', priceBasis: 'futures', priceAt: Date.parse('2026-12-04T21:59:30Z') },
+      { symbol: 'GC=F', name: 'Gold', display: 'GOLD', price: 3783.3, change: 0.32883396536636056 },
+      { symbol: 'EURUSD=X', name: 'EURUSD=X', display: 'EUR/USD', price: 1.1125, change: -0.05 },
+    ],
+  };
+}
+
+function marketAt(iso: string): string {
+  return buildMarketData(weekendStocksFixture(), weekendCommoditiesFixture(), ['brent', 'nvda', 'nikkei', 'aramco'], Date.parse(iso));
+}
+
+describe('buildMarketData — each change names its session (#12014)', () => {
+  it('on Sunday the S&P and Brent changes are Friday 4 Dec closes, with the market closed', () => {
+    const block = marketAt('2026-12-06T16:45:00Z');
+    assert.match(block, /^Market Data:\nAs of Sun 6 Dec 2026 16:45 UTC\. The last US close was Fri 4 Dec 21:00 UTC, 43h ago: a headline published under 43h ago, or dated after Fri 4 Dec, came after it\.\n/, block);
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, Fri 4 Dec close; market closed\)/, block);
+    assert.match(block, /NVIDIA \(NVDA\) \$138\.81 \(-7\.81%, Fri 4 Dec close; market closed\)/, block);
+    assert.match(block, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, Fri 4 Dec close; market closed\)/, block);
+    assert.match(block, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%, Fri 4 Dec close; market closed\)/, block);
+    assert.match(block, /EUR\/USD \(EURUSD=X\) 1\.11 \(-0\.05%, Fri 4 Dec close; market closed\)/, block);
+    assert.ok(!/today/.test(block), `nothing on a Sunday is today's move; got:\n${block}`);
+  });
+
+  it('Tadawul trades on Sunday, so Aramco is not labelled closed; Tokyo is already Monday and is not labelled either', () => {
+    const block = marketAt('2026-12-06T16:45:00Z');
+    assert.match(block, /Saudi Aramco \(2222\.SR\) SAR 24\.10 \(-0\.30%\)/, block);
+    assert.match(block, /Nikkei 225 \(\^N225\) 50120\.50 \(\+0\.42%\)/, block);
+  });
+
+  it('a listing outside the US is labelled on its own weekend, without a date it cannot prove', () => {
+    const block = marketAt('2026-12-05T12:00:00Z');
+    assert.match(block, /Nikkei 225 \(\^N225\) 50120\.50 \(\+0\.42%, last session; market closed for the weekend\)/, block);
+    assert.match(block, /Saudi Aramco \(2222\.SR\) SAR 24\.10 \(-0\.30%, last session; market closed for the weekend\)/, block);
+  });
+
+  it('Monday before the open the US quote is still Friday\'s close, and Brent shows its quote time', () => {
+    const block = marketAt('2026-12-07T13:00:00Z');
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, Fri 4 Dec close; pre-market\)/, block);
+    assert.match(block, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, quoted Fri 4 Dec 21:59 UTC\)/, block);
+    assert.match(block, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%\)/, 'a futures quote with no quote time is unlabelled on a weekday');
+  });
+
+  it('during the session the change is today\'s', () => {
+    const block = marketAt('2026-12-08T15:00:00Z');
+    assert.match(block, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47% today; market open\)/, block);
+    assert.match(block, /^Market Data:\nAs of Tue 8 Dec 2026 15:00 UTC\.\n/, 'no close to date while the session runs');
+  });
+
+  it('after the close and overnight the change is that weekday\'s close', () => {
+    assert.match(marketAt('2026-12-08T22:00:00Z'), /\(-1\.47%, Tue 8 Dec close; after hours\)/);
+    assert.match(marketAt('2026-12-09T03:00:00Z'), /\(-1\.47%, Tue 8 Dec close; market closed\)/);
+  });
+
+  it('on an NYSE holiday the close is the last trading day before it', () => {
+    assert.match(marketAt('2026-11-26T15:00:00Z'), /\(-1\.47%, Wed 25 Nov close; market closed\)/, 'Thanksgiving');
+    assert.match(marketAt('2026-11-27T19:00:00Z'), /\(-1\.47%, Fri 27 Nov close; after hours\)/, 'the 13:00 early close');
+    assert.match(marketAt('2026-11-27T19:00:00Z'), /The last US close was Fri 27 Nov 18:00 UTC, 1h ago/, 'the early close is 13:00 ET');
+  });
+
+  it('a seeded futures quote time on the weekend dates the close, even when it is older than Friday', () => {
+    const block = buildMarketData(null, { quotes: [{ symbol: 'BZ=F', price: 91.63, change: -1.41, priceAt: Date.parse('2026-12-03T21:59:00Z') }] }, [], Date.parse('2026-12-06T16:45:00Z'));
+    assert.match(block, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, Thu 3 Dec close; market closed\)/, block);
+  });
+
+  it('assembleAnalystContext labels the block at the same instant as its timestamp', { concurrency: 1 }, async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-06T16:45:00Z') });
+    const harness = withStubbedRedis({
+      'market:stocks-bootstrap:v1': weekendStocksFixture(),
+      'market:commodities-bootstrap:v1': weekendCommoditiesFixture(),
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'market', 'Why is the S&P 500 down today?');
+      assert.equal(ctx.timestamp, 'Sun, 06 Dec 2026 16:45:00 GMT');
+      assert.match(ctx.marketData, /^Market Data:\nAs of Sun 6 Dec 2026 16:45 UTC\. The last US close was Fri 4 Dec 21:00 UTC, 43h ago/, ctx.marketData);
+      assert.match(ctx.marketData, /S&P 500 \(\^GSPC\) 7297\.07 \(-1\.47%, Fri 4 Dec close; market closed\)/, ctx.marketData);
+    } finally {
+      harness.restore();
+      mock.timers.reset();
+    }
+  });
+
+  it('the brief\'s top events carry their age, so a weekend event cannot pass as Friday\'s cause', () => {
+    const now = Date.parse('2026-12-06T19:21:00Z');
+    const brief = buildWorldBrief({
+      worldBrief: 'Israel killed the chief of Hamas\' armed wing.',
+      topStories: [
+        { primaryTitle: "Israeli military kills chief of Hamas' armed wing in Gaza strike", pubDate: Date.parse('2026-12-06T05:07:29Z') },
+        { primaryTitle: 'Undated story' },
+      ],
+    }, now);
+    assert.match(brief, /- Israeli military kills chief of Hamas' armed wing in Gaza strike \(14h ago\)/, brief);
+    assert.match(brief, /- Undated story$/m, 'a story without a publish time is left unaged');
+    assert.ok(!buildWorldBrief({ topStories: [{ primaryTitle: 'A', pubDate: now }] }).includes('ago'), 'no clock, no age');
+  });
+
+  it('on a market question, news published after the last US close says so, on every news block, and only outside a session', () => {
+    const sunday = Date.parse('2026-12-06T19:21:00Z');
+    const friday = Date.parse('2026-12-04T15:00:00Z');
+    const close = lastUsCloseMs(sunday);
+    assert.equal(close, Date.parse('2026-12-04T21:00:00Z'));
+    assert.equal(lastUsCloseMs(friday), null, 'no close while the session is open');
+    const brief = buildWorldBrief({
+      topStories: [
+        { primaryTitle: 'Saturday strike', pubDate: Date.parse('2026-12-05T10:00:00Z') },
+        { primaryTitle: 'Friday afternoon story', pubDate: Date.parse('2026-12-04T20:30:00Z') },
+      ],
+    }, sunday, close);
+    assert.match(brief, /- Saturday strike \(33h ago, after the last US close\)/, brief);
+    assert.match(brief, /- Friday afternoon story \(46h ago\)$/m, 'a story from before the 21:00 UTC close is not tagged');
+
+    const gdelt = {
+      topics: [{ id: 'military', articles: [
+        gdeltArticle('Weekend strike on explosives plant', 'reuters.com', '20261206T090000Z'),
+      ] }],
+    };
+    assert.match(
+      buildHeadlinesFromGdeltIntel(gdelt, 'military', [], sunday, close),
+      /Weekend strike on explosives plant \(reuters\.com, military, 10h ago, after the last US close\)/,
+    );
+    const midSession = buildHeadlinesFromGdeltIntel({
+      topics: [{ id: 'military', articles: [gdeltArticle('Morning strike', 'reuters.com', '20261204T140000Z')] }],
+    }, 'military', [], friday, lastUsCloseMs(friday));
+    assert.ok(!midSession.includes('after the last US close'), `no tag while the session is open: ${midSession}`);
+
+    const articles = selectRelevantArticles([
+      { title: 'Oil climbs as Gaza strike raises supply fears', source: 'Reuters', link: 'https://example.com/a', publishedAt: Date.parse('2026-12-06T05:00:00Z') },
+      { title: 'Oil slips on Friday as inventories rise', source: 'AP', link: 'https://example.com/b', publishedAt: Date.parse('2026-12-04T18:00:00Z') },
+    ], 'Why is oil moving?', undefined, close);
+    assert.match(articles.text, /Oil climbs as Gaza strike raises supply fears \(Reuters, Dec 6, after the last US close\)/, articles.text);
+    assert.match(articles.text, /Oil slips on Friday as inventories rise \(AP, Dec 4\)$/m, articles.text);
+    assert.ok(!selectRelevantArticles([
+      { title: 'Oil climbs on supply fears', source: 'Reuters', link: 'https://example.com/a', publishedAt: Date.parse('2026-12-06T05:00:00Z') },
+    ], 'Why is oil moving?').text.includes('after'), 'no close, no tag');
+    assert.ok(!buildHeadlinesFromGdeltIntel(gdelt, 'military', [], sunday).includes('after'), 'no close, no tag');
+  });
+
+  it('only a market question gets the after-close tag: a Japan risk answer repeated it', () => {
+    for (const q of ['Why is the S&P 500 down today?', 'What is Brent trading at and why did it move today?', 'Why did gold rally?', 'How did markets react?']) {
+      assert.ok(isMarketQuestion(q), q);
+    }
+    for (const q of ['How is Japan doing right now? Give me the risk picture.', 'Write a one-page briefing for my CEO on Middle East risk this week, with sections and a bottom line.', 'Compare Iran, Venezuela and North Korea on instability score, conflict activity and sanctions in a table.']) {
+      assert.ok(!isMarketQuestion(q), q);
+    }
+  });
+
+  it('the prompt says a closed session\'s change is not today\'s and is not explained by later news', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(prompt, /A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves/);
+    assert.match(prompt, /no news line predates that close, say the context does not show what drove that session/);
+    assert.match(prompt, /A quote's percent change is the move of the session named beside it/);
+    assert.match(prompt, /never call it today's move, and never explain it with news published after that session closed/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12023: the grounding check covered currency figures only. Production,
+// 2026-12-06: "Japan faces a moderate risk score of 60.0" (Japan was 23) and
+// "a Top Risk Countries score for Sudan of 85.0" (Sudan is not scored) reached
+// users with no caveat.
+// ---------------------------------------------------------------------------
+
+const SCORE_GROUND = [
+  LIVE_CONTEXT_OPEN,
+  '## Top Risk Countries:',
+  '- Ukraine: 85.0 (stable, 0 vs 24h ago)',
+  '- Iran: 73.0 (rising, +1 vs 24h ago); drivers: unrest 49, conflict 80, security 35, information 18; travel advisory: do-not-travel',
+  '- Saudi Arabia: 61.0 (falling, -8 vs 24h ago)',
+  '- Venezuela: 60.0 (stable, 0 vs 24h ago)',
+  '- North Korea: 60.0 (stable, 0 vs 24h ago)',
+  '',
+  'Countries in the question:',
+  '- Japan: 23.0 (falling, -2 vs 24h ago); drivers: unrest 0, conflict 0, security 15, information 3',
+  '- Sudan: not scored',
+  '',
+  '## Active Forecasts:',
+  '- [conflict] Active armed conflict: Israel — 93%',
+  '- [market] Oil price impact from Strait of Hormuz disruption — 60%',
+  '',
+  '## Market Data:',
+  'As of Sun 6 Dec 2026 16:45 UTC.',
+  'Commodities: Brent Crude (BZ=F) $91.63 (-1.41%, Fri 4 Dec close; market closed)',
+  '',
+  '## Prediction Markets:',
+  '- "US x Iran Effective Ceasefire by December 31" Yes: 85%',
+  LIVE_CONTEXT_CLOSE,
+  CONTEXT_REMINDER,
+  '',
+  QUESTION_MARKER,
+  'How is Japan doing?',
+].join('\n');
+
+describe('chat-analyst-grounding — instability scores (#12023)', () => {
+  it('flags the production Japan answer: 60.0 against a listed 23.0', () => {
+    const { scores } = findUnsupportedFigures('Japan faces a moderate risk score of 60.0, reflecting regional tensions.', SCORE_GROUND);
+    assert.deepEqual(scores, ['Japan score 60.0']);
+  });
+
+  it('flags the production Sudan answer: a score for a country marked "not scored"', () => {
+    const answer = 'The context includes a "Top Risk Countries" score for Sudan of 85.0, the highest among listed nations.';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).scores, ['Sudan score 85.0']);
+  });
+
+  it('flags a score for a country the block does not list at all', () => {
+    assert.deepEqual(findUnsupportedFigures('Chile has an instability score of 41.', SCORE_GROUND).scores, ['Chile score 41']);
+  });
+
+  it('flags a score cell in a comparison table, by the row\'s country', () => {
+    const table = '| Country | Instability Score | Forecast |\n|---|---|---|\n| Iran | **73.0** (rising) | 93% (Israel) |\n| Japan | 60.0 | none |\n| Sudan | 85.0 | none |';
+    assert.deepEqual(findUnsupportedFigures(table, SCORE_GROUND).scores, ['Japan score 60.0', 'Sudan score 85.0']);
+  });
+
+  // Real answers from the 2026-12-06 A/B on production data, all correct.
+  it('passes correct scores as the analyst writes them', () => {
+    for (const answer of [
+      'Iran (risk score 73.0) is under active sanctions pressure. Venezuela (risk score 60.0) shows no current conflict forecast.',
+      'Iran carries the highest instability score of the three (73.0 vs. 60.0 for both Venezuela and North Korea).',
+      'Venezuela and North Korea lack current indicators, but their risk scores (60.0 each) warrant monitoring.',
+      "Iran's risk score is 73.0, Saudi Arabia's is 61.0.",
+      'Japan’s instability score is 23, with score drivers: unrest 0, security 15.',
+      "Iran's instability score rose 1 point to 73.0 while Brent fell 1.41%.",
+      'Japan’s risk score of 23.0 is low. Its security driver score of 15 is unchanged.',
+      '| Country | Instability Score | 24h Change |\n|---|---|---|\n| Iran | 73.0 (rising, +1) | +1 |\n| Venezuela | 60.0 (stable, 0) | 0 |',
+    ]) {
+      assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).scores, [], answer);
+    }
+  });
+
+  it('a score in a sentence naming two countries is left alone rather than guessed', () => {
+    assert.deepEqual(findUnsupportedFigures('Iran and Japan have a risk score of 50 between them.', SCORE_GROUND).scores, []);
+  });
+});
+
+describe('chat-analyst-grounding — forecast and market probabilities (#12023)', () => {
+  it('flags a probability no forecast or prediction-market line carries', () => {
+    assert.deepEqual(findUnsupportedFigures('Prediction markets give a 70% chance of a US-Iran ceasefire.', SCORE_GROUND).probabilities, ['70% probability']);
+    assert.deepEqual(findUnsupportedFigures('The probability of a Hormuz closure is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('Markets price a 85% chance of a cut to 3.5%.', SCORE_GROUND).probabilities, [], 'the rate is not a probability');
+  });
+
+  it('passes probabilities the block carries, however they are worded', () => {
+    for (const answer of [
+      'Recommend scenario planning for a 60% probability of oil price impact.',
+      'The forecast for oil price impact from Hormuz disruption stands at 60%.',
+      'Prediction markets show 85% odds of a US-Iran ceasefire by year-end.',
+      'The active armed conflict forecast for Israel stands at 93%.',
+    ]) {
+      assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, [], answer);
+    }
+  });
+
+  it('checks only the figure tied to the probability wording, never a price move beside it', () => {
+    const answer = 'Brent fell 1.41% as ceasefire odds rose to 85%, after a 3% gain earlier in the week.';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND), { prices: [], scores: [], probabilities: [] });
+  });
+
+  it('a figure the answer labels as its own estimate is not checked', () => {
+    assert.deepEqual(findUnsupportedFigures('There is a 30% probability of escalation (analyst estimate).', SCORE_GROUND).probabilities, []);
+  });
+
+  it('a probability the user introduced is grounded by the question', () => {
+    const ground = `${SCORE_GROUND}\nIs the 40% chance of a strike priced in?`;
+    assert.deepEqual(findUnsupportedFigures('A 40% chance of a strike is not reflected in the forecasts.', ground).probabilities, []);
+  });
+
+  it('the prompt asks for invented magnitudes, probabilities and exposures to be marked as judgment', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /label it "\(analyst estimate\)"/);
+    assert.match(prompt, /Never describe the reader's own company, holdings or exposure unless the question states them/);
+  });
+});
+
+describe('chat-analyst-grounding — one caveat for every kind of figure (#12023)', () => {
+  it('a stream with an unsupported price and score gets one caveat naming both, and the route hears each kind', async () => {
+    const reported: Array<{ prices: string[]; scores: string[]; probabilities: string[] }> = [];
+    const out = withPriceGrounding(
+      sseStream(['data: {"delta":"Japan faces a moderate risk score of 60.0; "}\n\n', 'data: {"delta":"Brent is near $80."}\n\ndata: {"done":true}\n\n']),
+      SCORE_GROUND,
+      (figures) => { reported.push(figures); },
+    );
+    const events = sseEvents(await readAll(out));
+    const doneAt = events.findIndex((e) => e.done === true);
+    assert.equal(events[doneAt - 1]?.delta, formatPriceCaveat(['$80', 'Japan score 60.0']));
+    assert.deepEqual(reported, [{ prices: ['$80'], scores: ['Japan score 60.0'], probabilities: [] }]);
+  });
+
+  it('the route reports each kind under its own Sentry step', () => {
+    const src = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf-8');
+    for (const step of ['price-grounding', 'score-grounding', 'probability-grounding']) {
+      assert.match(src, new RegExp(`step: '${step}'`), step);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12034 review round: Greptile, CodeRabbit and Strix findings on the session
+// labels and the score and probability checks.
+// ---------------------------------------------------------------------------
+
+describe('chat-analyst-grounding — #12034 review round', () => {
+  it('a score is held to the listed score alone, not to a driver, a movement or "24h"', () => {
+    for (const written of ['15', '2', '24', '3']) {
+      assert.deepEqual(
+        findUnsupportedFigures(`Japan has a risk score of ${written}.`, SCORE_GROUND).scores,
+        [`Japan score ${written}`],
+        written,
+      );
+    }
+    assert.deepEqual(findUnsupportedFigures('Japan has a risk score of 23.', SCORE_GROUND).scores, []);
+    // Live answers, 2026-12-06: the movement in brackets is not a score.
+    assert.deepEqual(findUnsupportedFigures("The sharp drop in Saudi Arabia's instability score (-8) may indicate de-escalation.", SCORE_GROUND).scores, []);
+    assert.deepEqual(findUnsupportedFigures("Monitor Iran's falling instability score (+1) against conflict activity.", SCORE_GROUND).scores, []);
+  });
+
+  it('a score table is read by its country column wherever it stands', () => {
+    const answer = '| Instability Score | Country |\n|---|---|\n| 60.0 | Japan |\n| 73.0 | Iran |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).scores, ['Japan score 60.0']);
+  });
+
+  it('a probability in a table is checked, by its column or its wording', () => {
+    const byColumn = '| Event | Probability |\n|---|---|\n| Hormuz disruption | 70% |\n| Israel conflict | 93% |';
+    assert.deepEqual(findUnsupportedFigures(byColumn, SCORE_GROUND).probabilities, ['70% probability']);
+    const byWording = '| Event | Outlook |\n|---|---|\n| Hormuz | 45% chance of closure |';
+    assert.deepEqual(findUnsupportedFigures(byWording, SCORE_GROUND).probabilities, ['45% probability']);
+    const estimate = '| Event | Probability |\n|---|---|\n| Hormuz closure | 20% (analyst estimate) |';
+    assert.deepEqual(findUnsupportedFigures(estimate, SCORE_GROUND).probabilities, []);
+    const notProbability = '| Country | Inflation |\n|---|---|\n| Japan | 3% |';
+    assert.deepEqual(findUnsupportedFigures(notProbability, SCORE_GROUND).probabilities, []);
+  });
+
+  it('an economic forecast is not a probability', () => {
+    for (const answer of ['The GDP growth forecast is 2%.', 'The IMF forecast is 3% growth.', 'The inflation forecast stands at 4%.']) {
+      assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, [], answer);
+    }
+    assert.deepEqual(
+      findUnsupportedFigures('The forecast for a Hormuz closure stands at 45%.', SCORE_GROUND).probabilities,
+      ['45% probability'],
+    );
+  });
+
+  it('a long padding run after a score phrase finishes in linear time', () => {
+    // Before the fix 25 spaces took 142ms and each extra space doubled it; 28
+    // spaces fail this bound before the long runs below could hang the suite.
+    // The trailing "x 5%" makes the match fail late, which is what backtracks.
+    const timed = (pad: string) => {
+      const started = performance.now();
+      findUnsupportedFigures(`Japan risk score${pad}x 5%.`, SCORE_GROUND);
+      return performance.now() - started;
+    };
+    assert.ok(timed(' '.repeat(28)) < 100, '28 spaces');
+    for (const pad of [' '.repeat(50_000), 'A'.repeat(50_000), '- '.repeat(25_000), 'Ab '.repeat(15_000), ' :-'.repeat(15_000)]) {
+      const ms = timed(pad);
+      assert.ok(ms < 500, `took ${ms.toFixed(0)}ms on a ${pad.length}-char run`);
+    }
+  });
+});
+
+describe('quote sessions — #12034 review round', () => {
+  it('Brent trades an hour past the CME close on Friday and reopens at 20:00 ET on Sunday', () => {
+    const fridayEvening = marketAt('2026-12-04T22:30:00Z'); // 17:30 ET
+    assert.match(fridayEvening, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%, Fri 4 Dec close; market closed\)/, fridayEvening);
+    assert.match(fridayEvening, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, quoted Fri 4 Dec 21:59 UTC\)/, fridayEvening);
+    const sundayEvening = marketAt('2026-12-06T22:30:00Z'); // 17:30 ET
+    assert.match(sundayEvening, /EUR\/USD \(EURUSD=X\) 1\.11 \(-0\.05%\)/, 'FX reopens at 17:00 ET Sunday');
+    assert.match(sundayEvening, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%, Fri 4 Dec close; market closed\)/, 'CME reopens at 18:00 ET Sunday');
+    const sundayNight = marketAt('2026-12-07T00:30:00Z'); // 19:30 ET
+    assert.match(sundayNight, /Gold \(GC=F\) \$3783\.30 \(\+0\.33%\)/, sundayNight);
+    assert.match(sundayNight, /Brent Crude \(BZ=F\) \$91\.63 \(-1\.41%, Fri 4 Dec close; market closed\)/, sundayNight);
+  });
+
+  it('a daily spot observation keeps its own date, not the evening before in New York', () => {
+    const spot = { quotes: [{ symbol: 'BZ=F', name: 'Brent Crude', display: 'BRENT', price: 91.1, change: -1.2, priceSource: 'Alpha Vantage', priceBasis: 'spot', priceAt: Date.parse('2026-12-04') }] };
+    const weekend = buildMarketData(null, spot, ['brent'], Date.parse('2026-12-06T16:45:00Z'));
+    assert.match(weekend, /Brent Crude \(BZ=F\) \$91\.10 \(-1\.20%, Fri 4 Dec close; market closed\)/, weekend);
+    const weekday = buildMarketData(null, spot, ['brent'], Date.parse('2026-12-08T15:00:00Z'));
+    assert.match(weekday, /Brent Crude \(BZ=F\) \$91\.10 \(-1\.20%, daily spot for Fri 4 Dec\)/, weekday);
+  });
+
+  it('a ticker question gets the after-close tag; the current turn, not the prior one, decides', () => {
+    assert.ok(isMarketQuestion('Why is NVDA down?'));
+    assert.ok(!isMarketQuestion('Give me Japan\'s risk picture.'));
+  });
+
+  it('a follow-up that leaves markets drops the tag', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-06T19:21:00Z') });
+    const harness = withStubbedRedis({
+      'news:insights:v1': { topStories: [{ primaryTitle: 'Saturday strike on Gaza', pubDate: Date.parse('2026-12-05T10:00:00Z') }] },
+    });
+    try {
+      const prior = 'Why is Brent down?';
+      const japan = 'Give me Japan\'s risk picture.';
+      const followUp = await assembleAnalystContext(undefined, 'all', `${prior}\n${japan}`, japan);
+      assert.match(followUp.worldBrief, /Saturday strike on Gaza \(33h ago\)$/m, followUp.worldBrief);
+      const market = await assembleAnalystContext(undefined, 'all', prior, prior);
+      assert.match(market.worldBrief, /Saturday strike on Gaza \(33h ago, after the last US close\)/, market.worldBrief);
+    } finally {
+      harness.restore();
+      mock.timers.reset();
+    }
+  });
+
+  it('the prompt treats a close dated today as today\'s finished session, and a user\'s own probability as theirs', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
+    assert.match(prompt, /A close dated today is today's finished session/);
+    assert.match(prompt, /A probability the question states is the user's premise: attribute it to them/);
+  });
+});
+
+describe('#12034 review round 2', () => {
+  const sunday = Date.parse('2026-12-06T19:21:00Z');
+
+  it('a top event dated by an ISO string keeps its age and after-close tag', () => {
+    const brief = buildWorldBrief({ topStories: [{ primaryTitle: 'Saturday strike', pubDate: '2026-12-05T10:00:00Z' }, { primaryTitle: 'Bad date', pubDate: 'not a date' }] }, sunday, lastUsCloseMs(sunday));
+    assert.match(brief, /- Saturday strike \(33h ago, after the last US close\)/, brief);
+    assert.match(brief, /- Bad date$/m, brief);
+  });
+
+  it('a headline dated only by the fetch time gets no after-close tag', () => {
+    const out = buildHeadlinesFromGdeltIntel({
+      fetchedAt: '2026-12-06T18:00:00Z',
+      topics: [{ id: 'military', fetchedAt: '2026-12-06T18:00:00Z', articles: [gdeltArticle('Undated wire story', 'reuters.com', 'garbage')] }],
+    }, 'military', [], sunday, lastUsCloseMs(sunday));
+    assert.match(out, /Undated wire story \(reuters\.com, military, fetched 1h ago, publication time unknown\)/, out);
+  });
+
+  it('a follow-up with no place of its own inherits the market question; one that names a place does not', async () => {
+    mock.timers.enable({ apis: ['Date'], now: sunday });
+    const harness = withStubbedRedis({
+      'news:insights:v1': { topStories: [{ primaryTitle: 'Saturday strike on Gaza', pubDate: Date.parse('2026-12-05T10:00:00Z') }] },
+    });
+    try {
+      const prior = 'Why is Brent down?';
+      const followUp = 'What drove that move?';
+      const ctx = await assembleAnalystContext(undefined, 'all', `${prior}\n${followUp}`, followUp);
+      assert.match(ctx.worldBrief, /Saturday strike on Gaza \(33h ago, after the last US close\)/, ctx.worldBrief);
+    } finally {
+      harness.restore();
+      mock.timers.reset();
+    }
+  });
+
+  it('a row labelled as an estimate is exempt in every table pass', () => {
+    const answer = '| Event | Probability | Basis |\n|---|---|---|\n| Hormuz closure | 20% chance | analyst estimate |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, []);
+  });
+
+  it('an event forecast stays checked even when it names a rate', () => {
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The interest rate forecast is 4%.', SCORE_GROUND).probabilities, []);
+  });
+
+  it('a probability-change column is not read as a probability', () => {
+    const answer = '| Event | Probability | Probability change |\n|---|---|---|\n| US x Iran ceasefire | 85% | -5% |';
+    assert.deepEqual(findUnsupportedFigures(answer, SCORE_GROUND).probabilities, []);
+  });
+});
+
+describe('#12034 review round 3', () => {
+  const sunday = Date.parse('2026-12-06T19:21:00Z');
+
+  it('a percentage in a score column is not cut down to a score', () => {
+    const table = '| Country | Score |\n|---|---|\n| Japan | 85% |\n| Iran | 73.0 |';
+    assert.deepEqual(findUnsupportedFigures(table, SCORE_GROUND).scores, []);
+    const wrong = '| Country | Score |\n|---|---|\n| Japan | 60.0 |\n| Iran | 73.0 |';
+    assert.deepEqual(findUnsupportedFigures(wrong, SCORE_GROUND).scores, ['Japan score 60.0']);
+  });
+
+  it('a growth forecast stays a magnitude when the sentence also names an event', () => {
+    assert.deepEqual(findUnsupportedFigures('The GDP growth forecast is 2% after the rate cut.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45%.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% annual GDP growth.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The forecast for a rate cut is 45% after weak jobs data.', SCORE_GROUND).probabilities, ['45% probability']);
+    // The words after the figure stop at a preposition, and only the subject
+    // names the forecast event.
+    assert.deepEqual(findUnsupportedFigures('The forecast for a Hormuz closure is 45% with oil production disrupted.', SCORE_GROUND).probabilities, ['45% probability']);
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% growth in a recession.', SCORE_GROUND).probabilities, []);
+    // The forecast's object may open with "for" or "of".
+    assert.deepEqual(findUnsupportedFigures('The IMF forecast is 3% for GDP growth.', SCORE_GROUND).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The market forecast is 45% for a Fed rate cut.', SCORE_GROUND).probabilities, ['45% probability']);
+  });
+
+  it('a probability column named for a change event is checked; a probability-change column is not', () => {
+    const event = '| Country | Probability of regime change |\n|---|---|\n| Iran | 45% |';
+    assert.deepEqual(findUnsupportedFigures(event, SCORE_GROUND).probabilities, ['45% probability']);
+    const movement = '| Event | Probability change |\n|---|---|\n| US x Iran ceasefire | -5% |';
+    assert.deepEqual(findUnsupportedFigures(movement, SCORE_GROUND).probabilities, []);
+  });
+
+  it('a headline dated only by the fetch time says so, and the close note counts published ages only', () => {
+    const out = buildHeadlinesFromGdeltIntel({
+      fetchedAt: '2026-12-06T18:00:00Z',
+      topics: [{ id: 'military', fetchedAt: '2026-12-06T18:00:00Z', articles: [gdeltArticle('Undated wire story', 'reuters.com', 'garbage')] }],
+    }, 'military', [], sunday, lastUsCloseMs(sunday));
+    assert.match(out, /Undated wire story \(reuters\.com, military, fetched 1h ago, publication time unknown\)/, out);
+    const market = buildMarketData(null, { quotes: [{ symbol: 'BZ=F', price: 91.63, change: -1.41 }] }, [], sunday);
+    assert.match(market, /a headline published under 46h ago, or dated after Fri 4 Dec, came after it\./, market);
+  });
+
+  it('a probability from Active Living Investigations is grounded and not flagged', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Active Living Investigations',
+      '- [inv-1] (active, geo, IR) Strait of Hormuz closure | p=68% vs base=20% | Thesis: Escalation risk.',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 68% versus a 20% base chance.', ground).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 75%.', ground).probabilities, ['75% probability']);
   });
 });
