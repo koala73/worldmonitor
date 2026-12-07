@@ -90,6 +90,10 @@ const LENGTH_RE = new RegExp([
   String.raw`\b(?:no|without|skip the|drop the) (?:section )?(?:headers|headings|sections)\b`,
 ].join('|'));
 
+function normalizeQuery(query: string): string {
+  return query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
 /**
  * The shape the question asks for by name, or null for the standard brief.
  * A closed phrase list with request framing, so a question that only mentions
@@ -97,7 +101,7 @@ const LENGTH_RE = new RegExp([
  * "is Rosneft on the sanctions list?") keeps the brief.
  */
 export function analystReplyShape(query: string): AnalystReplyShape | null {
-  const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const text = normalizeQuery(query);
   if (!text) return null;
   if (DOCUMENT_RE.test(text)) return 'custom';
   if (TABLE_RE.test(text.replace(TABLE_IDIOM_RE, ' '))) return 'table';
@@ -287,7 +291,7 @@ function parseListCount(token: string | undefined): number {
 
 function requestedListCount(query: string): number {
   if (analystReplyShape(query) !== 'list') return 0;
-  const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const text = normalizeQuery(query);
   const counted = COUNTED_LIST_RE.exec(text);
   const listForm = LIST_FORM_COUNT_RE.exec(text);
   const top = TOP_COUNT_RE.exec(text);
@@ -298,9 +302,8 @@ function requestedListCount(query: string): number {
   );
 }
 
-/** Whether the question describes a document of its own (a memo, a one-page brief, sections). */
 function asksForDocument(query: string): boolean {
-  return DOCUMENT_RE.test(query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim());
+  return DOCUMENT_RE.test(normalizeQuery(query));
 }
 
 /**
@@ -309,8 +312,7 @@ function asksForDocument(query: string): boolean {
  * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
  * prompt gives those answers. Counted lists of 5 or more items also get the
  * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
- * document the question describes: a one-page CEO briefing with sections ran
- * to about 390 words and stopped mid-sentence in 1 of 4 runs (2026-12-07).
+ * document the question describes.
  */
 export function analystMaxTokens(query: string): number {
   return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;

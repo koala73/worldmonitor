@@ -2063,13 +2063,6 @@ export function buildIntelHistory(
 }
 
 // ── Timeline questions (#12015) ──────────────────────────────────────────────
-//
-// "A timeline of Gaza over the past 7 days" got five semantic matches, or the
-// five newest records, so the answer had one or two dates to work with. A
-// timeline question instead reads its whole window one slice at a time, so a
-// busy day cannot crowd out the rest, and keeps a few distinct events per
-// slice. Slices are whole UTC days, which also keeps the read cache keys
-// stable across the day.
 
 const DAY_MS = 86_400_000;
 const TIMELINE_DEFAULT_DAYS = 7;
@@ -2087,7 +2080,6 @@ const UNIT_DAYS: Readonly<Record<string, number>> = { hour: 1 / 24, day: 1, week
 const COUNTED_WINDOW_RE = /\b(?:past|last|previous|recent|over the|in the|for the)\s+(?:few\s+)?(\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|thirty)\s+(hour|day|week|fortnight|month)s?\b/;
 const BARE_WINDOW_RE = /\b(?:past|last|previous|this)\s+(day|week|fortnight|month)\b/;
 
-/** Days the question's timeline covers: "past 48 hours" is 2, "last month" 30, default a week. */
 function timelineWindowDays(question: string): number {
   const text = question.toLowerCase();
   const counted = COUNTED_WINDOW_RE.exec(text);
@@ -2102,7 +2094,6 @@ function timelineWindowDays(question: string): number {
   return Math.min(TIMELINE_MAX_DAYS, Math.max(1, days));
 }
 
-/** Whole-UTC-day slices covering the window, newest first, at most TIMELINE_MAX_SLICES. */
 function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: number }> {
   const sliceDays = Math.ceil(days / TIMELINE_MAX_SLICES);
   const slices = Math.ceil(days / sliceDays);
@@ -2113,18 +2104,8 @@ function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: 
   }));
 }
 
-// A GDELT export event whose source article had no usable headline keeps its
-// CAMEO code as its title ("GDELT 190 — in Palestinian Territories"). It says
-// only that something happened somewhere in the country.
 const CODE_ONLY_TITLE_RE = /^GDELT \d+(?:\s|$)/;
 
-// One event is filed once per GDELT event code and once per outlet, so a
-// slice repeats a story under several URLs and wordings. An article is kept
-// once across the window, and a slice keeps one wording of each story (the
-// digest's same-story test), so its few slots go to different events. Story
-// matching stays inside a slice: across days it would merge recurring but
-// separate events ("aid convoy reaches Nuseirat" and, days later, "aid convoy
-// reaches Gaza City" score as one story).
 function distinctTimelineEvents(
   records: readonly IntelHistoryRecordView[],
   seenUrls: Set<string>,
@@ -2161,9 +2142,9 @@ async function retrieveTimelineHistory(
           () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' }),
         )
   )));
-  // Oldest slice first, so an article filed again on a later day keeps the day it was first reported.
   const seenUrls = new Set<string>();
-  const events = [...pages].reverse().flatMap((page) => (
+  const oldestFirst = [...pages].reverse();
+  const events = oldestFirst.flatMap((page) => (
     page.status === 'fulfilled' && page.value ? distinctTimelineEvents(page.value.records, seenUrls) : []
   ));
   if (events.length === 0) return undefined;

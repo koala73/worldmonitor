@@ -2502,7 +2502,6 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
             timeline: async (params) => {
               calls.push(params);
               const day = new Date(params.from!).toISOString().slice(0, 10);
-              // Seven consecutive days get seven different places, so each day's stories are its own.
               const place = ['Rafah', 'Khan Younis', 'Deir al-Balah', 'Jabalia', 'Beit Hanoun', 'Nuseirat', 'Gaza City'][Math.floor(params.from! / DAY) % 7]!;
               const at = (hours: number) => params.from! + hours * 3_600_000;
               const rec = (id: string, title: string, url: string, hours: number) =>
@@ -2512,7 +2511,6 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
                 nextCursor: '',
                 records: [
                   historyRecord({ id: `${day}-code`, country: 'PS', category: 'GDELT 190', title: 'GDELT 190 — in Palestinian Territories', summary: 'source: example.com', occurredAt: at(22) }),
-                  // One article GDELT files again every day: it belongs on the day it was first reported.
                   historyRecord({ id: `${day}-again`, country: 'PS', title: 'Israeli fire kills five in Gaza despite deal to send in foreign peacekeepers', summary: '', sourceUrl: 'https://example.com/again', occurredAt: at(21) }),
                   rec('a', `Israeli airstrike kills six people in ${place} apartment, medics say`, 'a', 18),
                   rec('a-same-url', `Israeli airstrike kills six people in ${place} apartment, medics say`, 'a', 17),

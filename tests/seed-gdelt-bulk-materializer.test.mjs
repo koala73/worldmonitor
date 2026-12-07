@@ -558,7 +558,6 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
           csv: [
             gkgRow({}),
             gkgRow({ id: 'gkg-sudan', url: 'https://example.com/named', title: 'Sudanese army shells RSF positions in El Fasher' }),
-            // GDELT geocoded this event to Sudan; the article is about Ohio.
             gkgRow({ id: 'gkg-ohio', url: 'https://example.com/elsewhere', title: 'Family remembers Springfield father shot outside store' }),
             gkgRow({ id: 'gkg-long', url: 'https://example.com/long', title: `Sudan ceasefire breaks down${longTail}` }),
           ].join('\n'),

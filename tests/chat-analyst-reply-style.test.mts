@@ -206,10 +206,6 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
     assert.match(analystShapeNote('timeline'), /end with one line naming the days they do cover/);
   });
 
-  // The system prompt files history records as precedents, "never as current
-  // live conditions". A timeline's history block is the window's own events:
-  // told nothing more, the model listed one day and called the rest unreported
-  // in 1 of 4 runs with 21 dated records in front of it (#12015).
   it('tells a timeline that the dated history records are events of its window', () => {
     assert.match(analystShapeNote('timeline'), /Historical Intelligence Memory .*events (?:of|in) this window/);
   });
@@ -661,10 +657,6 @@ describe('counted list requests and company-beneficiary guidance', () => {
     ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
   });
 
-  // A one-page CEO briefing with sections and a bottom line ran 358 to 395
-  // words and stopped mid-sentence at the 600-token cap in 1 of 4 runs
-  // (2026-12-07, #12015). A document the question describes gets the larger
-  // cap; a question that asks for something short keeps the smaller one.
   it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
     assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
     assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);

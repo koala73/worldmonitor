@@ -331,13 +331,8 @@ export async function fetchGdeltBulkFiles({
   return downloaded;
 }
 
-// An export event carries a CAMEO code and a source URL, never a headline, so
-// its history record read "GDELT 190 — in Palestinian Territories" (#12015).
-// The GKG file of the same cohort usually holds that URL's page title. It is
-// attached only when it names the event's country: GDELT geocodes by the
-// places an article mentions, and a Springfield shooting filed under Pakistan
-// is worse with its headline than without. Attached once, before the event's
-// first history write, because the history store never updates a record.
+// GDELT geocodes by the places an article mentions, so a headline is attached
+// only when it names the event's country.
 const MAX_CONFLICT_HEADLINE_CHARS = 200;
 const ISO2_BY_CONFLICT_COUNTRY = new Map(
   Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
