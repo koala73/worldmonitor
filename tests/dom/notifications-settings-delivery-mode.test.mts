@@ -11,7 +11,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getCatalogSelection, resetMarketWatchlistPreferences, setMarketWatchlistPreferences } from '@/services/market-watchlist';
+import { getCatalogSelection, setMarketWatchlistPreferences } from '@/services/market-watchlist';
 import type { ChannelsData } from '@/services/notification-channels';
 import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
 
@@ -122,7 +122,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   document.body.replaceChildren();
-  resetMarketWatchlistPreferences();
+  setMarketWatchlistPreferences({ catalogSelection: null, entries: [] });
   localStorage.setItem('wm-last-signed-in-as', 'user_mode');
   localStorage.removeItem('wm-market-device-watchlist-v1');
   gate.tier = true;
@@ -131,7 +131,7 @@ beforeEach(() => {
   channelMocks.getChannelsData.mockReset();
   channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
   channelMocks.setNotificationConfig.mockReset().mockResolvedValue({});
-  channelMocks.saveWatchlistAlertScope.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveWatchlistAlertScope.mockReset().mockResolvedValue(null);
   channelMocks.setDigestSettings.mockReset().mockResolvedValue(undefined);
   channelMocks.syncWatchlistTickersToAlertRule.mockReset().mockResolvedValue(undefined);
 });
