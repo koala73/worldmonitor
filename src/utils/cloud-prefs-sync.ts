@@ -610,20 +610,29 @@ function tokenOwnsSyncState(token: string, accountId?: string): boolean {
   return read.value === owner && tokenSubject(token) === owner;
 }
 
-type AccountWatchlists = Record<string, { catalog: string | null; entries: string | null }>;
+type AccountWatchlist = { catalog: string | null; entries: string | null };
+/**
+ * `leaving` names the account a switch started from. It matches the stored
+ * account only while that switch has not finished: the saved picks of both
+ * accounts stay until it does.
+ */
+type AccountWatchlists = { accounts: Record<string, AccountWatchlist>; leaving: string | null };
 const ACCOUNT_WATCHLISTS_MAX = 5;
 
 /** The stored per-account watchlists, or undefined when they could not be read. */
 function readAccountWatchlists(): AccountWatchlists | undefined {
   const read = safeStorageGetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
   if (!read.ok) return undefined;
-  const watchlists: AccountWatchlists = {};
+  const watchlists: AccountWatchlists = { accounts: {}, leaving: null };
   let parsed: unknown = null;
   try { parsed = read.value === null ? null : JSON.parse(read.value); } catch { /* unreadable: start over */ }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return watchlists;
-  for (const [account, value] of Object.entries(parsed as Record<string, unknown>)) {
+  const { accounts, leaving } = parsed as { accounts?: unknown; leaving?: unknown };
+  if (typeof leaving === 'string') watchlists.leaving = leaving;
+  if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) return watchlists;
+  for (const [account, value] of Object.entries(accounts as Record<string, unknown>)) {
     const { catalog, entries } = (value ?? {}) as { catalog?: unknown; entries?: unknown };
-    watchlists[account] = {
+    watchlists.accounts[account] = {
       catalog: typeof catalog === 'string' ? catalog : null,
       entries: typeof entries === 'string' ? entries : null,
     };
@@ -631,13 +640,14 @@ function readAccountWatchlists(): AccountWatchlists | undefined {
   return watchlists;
 }
 
-function writeAccountWatchlists(watchlists: AccountWatchlists): boolean {
+function writeAccountWatchlists({ accounts, leaving }: AccountWatchlists): boolean {
   // Insertion order is recency: the most recently stored accounts are kept.
-  const accounts = Object.keys(watchlists).slice(-ACCOUNT_WATCHLISTS_MAX);
-  if (accounts.length === 0) return safeStorageRemoveChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
-  return safeStorageSetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY, JSON.stringify(
-    Object.fromEntries(accounts.map((account) => [account, watchlists[account]])),
-  ));
+  const kept = Object.keys(accounts).slice(-ACCOUNT_WATCHLISTS_MAX);
+  if (kept.length === 0 && leaving === null) return safeStorageRemoveChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
+  return safeStorageSetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY, JSON.stringify({
+    accounts: Object.fromEntries(kept.map((account) => [account, accounts[account]])),
+    ...(leaving === null ? {} : { leaving }),
+  }));
 }
 
 /**
@@ -654,7 +664,16 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   const read = safeStorageGetChecked(LAST_SIGNED_IN_AS_KEY);
   if (!read.ok) return false;
   const lastSignedInAs = read.value;
-  if (lastSignedInAs === userId) return true;
+  // Without cloud sync no row restores an account's picks, so the device
+  // keeps each account's watchlist for its return.
+  const accountWatchlists = isEnabled() ? null : readAccountWatchlists();
+  if (accountWatchlists === undefined) return false;
+  // A switch away from the stored account stopped part way: storage can hold
+  // part of the other account's picks, and the stored account's saved picks
+  // are the real ones.
+  const interrupted = lastSignedInAs !== null && accountWatchlists?.leaving === lastSignedInAs;
+  if (lastSignedInAs === userId && !interrupted) return true;
+  const switching = lastSignedInAs !== userId;
 
   const watchlistKeys: CloudSyncKey[] = [MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY];
   const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
@@ -670,10 +689,6 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   }
   const catalog = local.get(MARKET_CATALOG_SELECTION_STORAGE_KEY) ?? null;
   const entries = local.get(MARKET_WATCHLIST_STORAGE_KEY) ?? null;
-  // Without cloud sync no row restores an account's picks, so the device
-  // keeps each account's watchlist for its return.
-  const accountWatchlists = isEnabled() ? null : readAccountWatchlists();
-  if (accountWatchlists === undefined) return false;
   if (lastSignedInAs === null) {
     if (catalog !== null || entries !== null) {
       const draft = safeStorageGetChecked(MARKET_DEVICE_WATCHLIST_KEY);
@@ -683,7 +698,7 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
         catalog, entries,
       }))) return false;
     }
-  } else {
+  } else if (switching) {
     // Another account's picks are in storage, so a marker this account left
     // cannot mark its own edit: kept, it would upload those picks into this
     // account's row, and with the value cleared it would delete the row's
@@ -694,18 +709,28 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
         ? safeStorageSetChecked(KEY_DIRTY_KEYS, JSON.stringify(remaining))
         : safeStorageRemoveChecked(KEY_DIRTY_KEYS))) return false;
     }
-    if (_dirtyKeysUserId === userId) for (const key of owned) _dirtyKeys.delete(key as CloudSyncKey);
-    if (accountWatchlists) {
-      delete accountWatchlists[lastSignedInAs];
-      if (catalog !== null || entries !== null) accountWatchlists[lastSignedInAs] = { catalog, entries };
-    }
+    // The stored record can belong to another tab's account by now, so it
+    // does not list every marker this page holds.
+    if (_dirtyKeysUserId === userId) for (const key of watchlistKeys) _dirtyKeys.delete(key);
     accountKeys.push(...ACCOUNT_PROVENANCE_SYNC_KEYS);
   }
-  const restored = accountWatchlists?.[userId];
-  if (accountWatchlists) {
-    delete accountWatchlists[userId];
+  if (accountWatchlists && lastSignedInAs !== null) {
+    const { accounts } = accountWatchlists;
+    // A resumed switch keeps the picks saved when it started.
+    if (!interrupted) {
+      delete accounts[lastSignedInAs];
+      if (catalog !== null || entries !== null) accounts[lastSignedInAs] = { catalog, entries };
+    }
+    // Both accounts' saved picks stay until the switch finishes.
+    const incoming = accounts[userId];
+    if (incoming) {
+      delete accounts[userId];
+      accounts[userId] = incoming;
+    }
+    accountWatchlists.leaving = lastSignedInAs;
     if (!writeAccountWatchlists(accountWatchlists)) return false;
   }
+  const restored = accountWatchlists?.accounts[userId];
   // Suppress dirty tracking so clearing device or prior-account picks cannot
   // override values from this account's cloud row.
   const changedKeys: CloudSyncKey[] = [];
@@ -733,9 +758,19 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   // older than the marker, or older than recording it at sign-in entry, can
   // hold a version with no marker. Cost of clearing for the same account: one
   // cloud-first reconcile, with its dirty keys merged over the cloud row.
-  if (!safeStorageRemoveChecked(KEY_SYNC_VERSION)) return false;
-  safeStorageRemove(KEY_LAST_SYNC_AT);
-  if (!safeStorageSetChecked(LAST_SIGNED_IN_AS_KEY, userId)) return false;
+  if (switching) {
+    if (!safeStorageRemoveChecked(KEY_SYNC_VERSION)) return false;
+    safeStorageRemove(KEY_LAST_SYNC_AT);
+    if (!safeStorageSetChecked(LAST_SIGNED_IN_AS_KEY, userId)) return false;
+  }
+  if (accountWatchlists) {
+    // The switch is finished once the stored account changes, so a failed
+    // cleanup only leaves this account's saved picks until its next switch
+    // away replaces them.
+    delete accountWatchlists.accounts[userId];
+    accountWatchlists.leaving = null;
+    writeAccountWatchlists(accountWatchlists);
+  }
   dispatchCloudPrefsApplied(changedKeys);
   return true;
 }

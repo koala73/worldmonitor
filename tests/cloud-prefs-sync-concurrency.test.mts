@@ -110,6 +110,8 @@ interface HarnessControls {
   inheritOnFirstRow: (data: Record<string, string>) => void;
   /** Make the backing store REJECT writes to `key`, as a full disk does. */
   rejectWritesTo: (key: string) => void;
+  /** Accept writes to `key` again. */
+  allowWritesTo: (key: string) => void;
   /** Make the backing store THROW when `key` is read. */
   rejectReadsOf: (key: string) => void;
   seedRow: (token: string, data: Record<string, string>, syncVersion: number, schemaVersion?: number) => void;
@@ -428,6 +430,7 @@ async function runHarness(
     },
     events,
     rejectWritesTo: (key: string) => { rejectedWriteKeys.add(key); },
+    allowWritesTo: (key: string) => { rejectedWriteKeys.delete(key); },
     rejectReadsOf: (key: string) => { rejectedReadKeys.add(key); },
     failNextGet: () => { failNextGet = true; },
     failNextGetTemporarily: () => {
@@ -1035,6 +1038,75 @@ describe('cloud preference write serialization', () => {
       await cloudPrefs.syncNow();
     });
     assert.equal(result.acceptedDataByToken['b-token']?.[key], '[{"symbol":"MSFT"}]');
+  });
+
+  it('lets the cloud row decide a watchlist marker held in memory after another tab replaced the stored marker', async () => {
+    const key = 'wm-market-watchlist-v1';
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      controls.seedRow('b-token', { [key]: '[{"symbol":"MSFT"}]' }, 3);
+      localStorage.setItem('wm-last-signed-in-as', 'user-a');
+      localStorage.setItem('wm-cloud-prefs-dirty-keys', JSON.stringify({ userId: 'user-b', keys: [key] }));
+      localStorage.setItem(key, '[{"symbol":"PLTR"}]');
+      controls.setToken('b-token');
+      // B's sign-in claims the marker, then a stale tab of A's account
+      // replaces the stored marker record before the sign-in runs.
+      cloudPrefs.prepareSignInDirtyKeyOwnership('user-b');
+      localStorage.setItem('wm-cloud-prefs-dirty-keys', JSON.stringify({ userId: 'user-a', keys: ['worldmonitor-monitors'] }));
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem(key), '[{"symbol":"MSFT"}]');
+      await cloudPrefs.syncNow();
+    });
+    assert.equal(result.acceptedDataByToken['b-token']?.[key], '[{"symbol":"MSFT"}]');
+  });
+
+  it("keeps both accounts' watchlists when a switch without cloud sync stops part way", async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const catalog = 'wm-market-catalog-selection-v1';
+      const custom = 'wm-market-watchlist-v1';
+      await cloudPrefs.onSignIn('user-b', 'full');
+      localStorage.setItem(catalog, '["NVDA"]');
+      localStorage.setItem(custom, '[{"symbol":"TSLA"}]');
+      await cloudPrefs.onSignIn('user-a', 'full');
+      localStorage.setItem(catalog, '["MSFT"]');
+      localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+
+      // Restoring B's catalog lands, then the custom list write fails.
+      controls.rejectWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem('wm-last-signed-in-as'), 'user-a');
+      controls.allowWritesTo(custom);
+
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem(catalog), '["NVDA"]');
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"TSLA"}]');
+      await cloudPrefs.onSignIn('user-a', 'full');
+      assert.equal(localStorage.getItem(catalog), '["MSFT"]');
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+    }, { enabled: false });
+  });
+
+  it('restores the stored account\'s watchlist when it signs back in after a switch stopped part way', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const catalog = 'wm-market-catalog-selection-v1';
+      const custom = 'wm-market-watchlist-v1';
+      await cloudPrefs.onSignIn('user-b', 'full');
+      localStorage.setItem(catalog, '["NVDA"]');
+      localStorage.setItem(custom, '[{"symbol":"TSLA"}]');
+      await cloudPrefs.onSignIn('user-a', 'full');
+      localStorage.setItem(catalog, '["MSFT"]');
+      localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+
+      controls.rejectWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      controls.allowWritesTo(custom);
+
+      await cloudPrefs.onSignIn('user-a', 'full');
+      assert.equal(localStorage.getItem(catalog), '["MSFT"]');
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem(catalog), '["NVDA"]');
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"TSLA"}]');
+    }, { enabled: false });
   });
 
   it('ignores a late watchlist download after another tab changes the stored account', async () => {

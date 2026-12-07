@@ -1229,6 +1229,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let watchlistScopeSaving = false;
       let watchlistScopeActivation = 0;
       let watchlistScopeInitRetried = false;
+      // Counts rule saves that set the tickers, such as an opt-out's [].
+      let watchlistRuleTickersRevision = 0;
       let watchlistScopeReadyWaitUserId: string | null = null;
       function readAccountWatchlistScope(): ReturnType<typeof getWatchlistAlertScope> | undefined {
         if (!renderedUserId || getCurrentClerkUser()?.id !== renderedUserId
@@ -1273,13 +1275,17 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         }
         watchlistScopeSaving = true;
         const activation = watchlistScopeActivation;
+        const revision = watchlistRuleTickersRevision;
         let retry = false;
         fireForgetSave(saveWatchlistAlertScope({
           variant: watchlistRule.variant, tickers, expectedWatchlistTickers: saved,
         }, userId, initialize ? undefined : signal).then((stored) => {
           // Track the server's scope, including one a skipped compare-and-set
-          // kept, so the next compare-and-set expects what is stored.
-          if (stored && watchlistRule) watchlistRule = { ...watchlistRule, tickers: stored };
+          // kept, so the next compare-and-set expects what is stored, unless
+          // a rule save (an opt-out's []) has set newer tickers since.
+          if (stored && watchlistRule && revision === watchlistRuleTickersRevision) {
+            watchlistRule = { ...watchlistRule, tickers: stored };
+          }
           // A re-enable during the save needs its own initialization.
           if (!initialize || activation !== watchlistScopeActivation) return;
           if (stored === null || sameWatchlistAlertTickers(stored, tickers)) {
@@ -1292,7 +1298,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           }
         }).finally(() => {
           watchlistScopeSaving = false;
-          if (retry) repairWatchlistScope();
+          // An opt-in during this save could not start its own.
+          if (retry || (watchlistScopeNeedsInitialization && activation !== watchlistScopeActivation)) {
+            repairWatchlistScope();
+          }
         }), 'sync watchlist alert scope');
       }
       window.addEventListener(CLOUD_PREFS_READY_EVENT, repairWatchlistScope, { signal });
@@ -1683,6 +1692,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
       function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
         if (result.enabled === undefined) return;
+        if (state.tickers !== undefined) watchlistRuleTickersRevision += 1;
         const wasActive = watchlistRule?.enabled && watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE);
         const isActive = result.enabled && state.eventTypes.includes(WATCHLIST_STORY_EVENT_TYPE);
         watchlistRule = {

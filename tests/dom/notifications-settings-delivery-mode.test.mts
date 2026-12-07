@@ -508,6 +508,43 @@ describe('notification settings delivery mode and sensitivity', () => {
     }, 'user_mode', undefined);
   });
 
+  it.each([
+    ['after the stale scope save settles', true],
+    ['while the stale scope save is still in flight', false],
+  ])('starts a re-enabled scope from the opt-out, not a stale scope save, re-enabled %s', async (_label, settleFirst) => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    let settle!: (stored: string[]) => void;
+    channelMocks.saveWatchlistAlertScope.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve; }));
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: [] }));
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = false;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(channelMocks.saveAlertRules).toHaveBeenLastCalledWith(expect.objectContaining({ tickers: [] }), expect.any(AbortSignal));
+    // The repair reached the server before the opt-out cleared the scope.
+    if (settleFirst) {
+      settle(['NVDA']);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    if (!settleFirst) {
+      settle(['NVDA']);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    vi.useRealTimers();
+
+    await vi.waitFor(() => expect(channelMocks.saveWatchlistAlertScope).toHaveBeenLastCalledWith({
+      variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [],
+    }, 'user_mode', undefined));
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledTimes(2);
+  });
+
   it('fills an opt-in scope when account preferences become ready after the panel closes', async () => {
     gate.cloudPrefsReady = false;
     setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
