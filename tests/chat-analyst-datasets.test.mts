@@ -149,6 +149,7 @@ describe('analyst dataset routing (#12011)', () => {
       'Do the forecasts and the prediction markets converge on Taiwan?',
     ]) assert.deepEqual(resolveDatasetIntents(question), [], question);
     assert.deepEqual(resolveDatasetIntents('Any floods in Pakistan this week?'), ['naturalEvents']);
+    assert.deepEqual(resolveDatasetIntents('Give me 5 companies that will benefit from wildfires and extreme weather.'), ['wildfires', 'naturalEvents']);
     assert.deepEqual(resolveDatasetIntents('Any earthquakes near Japan?'), ['earthquakes']);
   });
 

@@ -1507,8 +1507,9 @@ export function buildHeadlinesFromGdeltIntel(
   /** Set on a market question outside a US session: newer lines are tagged (#12014). */
   lastCloseMs: number | null = null,
   names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): string {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs, names).text;
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs, names, scope).text;
 }
 
 export interface LiveHeadlines {
@@ -1533,8 +1534,9 @@ export function buildCitableLiveHeadlines(
   revokedUrls: ReadonlySet<string>,
   lastCloseMs: number | null = null,
   names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs, names);
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs, names, scope);
 }
 
 function composeLiveHeadlines(
@@ -1545,6 +1547,7 @@ function composeLiveHeadlines(
   numbering?: LiveHeadlineNumbering,
   lastCloseMs: number | null = null,
   names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   const none: LiveHeadlines = { text: '', citations: [] };
   if (!payload || typeof payload !== 'object') return none;
@@ -1591,6 +1594,9 @@ function composeLiveHeadlines(
       const at = Number.isFinite(seenAt)
         ? seenAt
         : Number.isFinite(topicFetchedAt) ? topicFetchedAt : snapshotFetchedAt;
+      const scoringTitle = stripSourceSuffix(title);
+      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true, names) : 0;
+      const placeScore = scope && hasGeoScope(scope) ? matchPlaces(scope, scoringTitle, undefined).score : 0;
       candidates.push({
         title,
         // Sanitized like the title: the #3724 policy at the top of this file is
@@ -1601,7 +1607,7 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        titleScore: keywords.length > 0 ? scoreArticle(title, keywords, true, names) : 0,
+        titleScore: kwScore + placeScore,
         topicMatch: requestedTopics.has(topicId),
         raw: rawArticle,
       });
@@ -1717,9 +1723,10 @@ function buildLiveHeadlines(
   lastCloseMs: number | null,
   numbering?: LiveHeadlineNumbering,
   names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   try {
-    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs, names);
+    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs, names, scope);
   } catch (err) {
     console.warn(
       `[chat-analyst] ${GDELT_INTEL_KEY} payload unusable, dropping live headlines: `,
@@ -2323,9 +2330,6 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  const headlineKeywords = effectiveQuery
-    ? dropGenericQuestionWords(extractKeywords(normalizeRetrievalQuery(effectiveQuery), Number.POSITIVE_INFINITY)).slice(0, MAX_KEYWORDS)
-    : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
@@ -2347,6 +2351,8 @@ export async function assembleAnalystContext(
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
   const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  const headlineKeywords = question?.keywords ?? [];
+  const headlineScope = question?.scoped ? question.scope : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
   const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
@@ -2472,6 +2478,7 @@ export async function assembleAnalystContext(
         }
       : undefined,
     question?.names,
+    headlineScope,
   );
 
   const ctx: AnalystContext = {

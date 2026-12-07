@@ -86,6 +86,10 @@ describe('fast bootstrap tier prefetch', () => {
         selectors.push(selector);
         return selector === '.skeleton-shell' ? {} : null;
       },
+      querySelectorAll: (selector: string) => {
+        selectors.push(selector);
+        return [];
+      },
     };
     const insights = {
       worldBrief: 'Ceasefire holds.',
