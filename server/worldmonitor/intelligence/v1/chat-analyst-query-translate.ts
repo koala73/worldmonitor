@@ -31,6 +31,15 @@ const TRANSLATE_MAX_OUTPUT_CHARS = 600;
 // Cap how many client-supplied prior user turns may trigger translation calls
 // per request so a forged history cannot multiply billable LLM work (CWE-770).
 const MAX_PRIOR_TRANSLATIONS = 3;
+// User text must never fall back to `openrouter-free-backup` (NVIDIA logs
+// prompts sent to the free backup model; #8570). Restricted routing policies
+// still control their own allowed provider list.
+const USER_TEXT_TRANSLATE_PROVIDER_ORDER = ['ollama', 'openrouter', 'openrouter-free', 'generic'];
+
+export interface TranslateQueryCallOptions {
+  signal?: AbortSignal;
+  onProviderAccepted?: () => void;
+}
 
 const TRANSLATE_SYSTEM_PROMPT =
   'Translate the user question into concise English for news search retrieval. ' +
@@ -112,8 +121,9 @@ export async function translateQueryForRetrieval(
   query: string,
   routingDecisionPromise?: Promise<AiRoutingDecision>,
   assumeNonEnglish = false,
+  callOptions?: TranslateQueryCallOptions,
 ): Promise<string | null> {
-  if (!routingDecisionPromise) return null;
+  if (!routingDecisionPromise || callOptions?.signal?.aborted) return null;
   const normalized = normalizeInput(query);
   if (!normalized || normalized.length > TRANSLATE_MAX_INPUT_CHARS) return null;
   if (!assumeNonEnglish && !isNonEnglishQuestion(normalized)) return null;
@@ -148,7 +158,10 @@ export async function translateQueryForRetrieval(
       timeoutMs: TRANSLATE_TIMEOUT_MS,
       enableReasoning: false,
       stage: 'chat-analyst-translate',
+      providerOrder: USER_TEXT_TRANSLATE_PROVIDER_ORDER,
       routingPolicy: toLlmRoutingPolicy(routingDecision),
+      signal: callOptions?.signal,
+      onProviderAccepted: callOptions?.onProviderAccepted,
       validate: (content) => cleanTranslatedQuery(content) !== null,
     });
     const cleaned = result?.content ? cleanTranslatedQuery(result.content) : null;
@@ -181,12 +194,13 @@ export async function resolveRetrievalQueries(
   currentTurn: string | undefined,
   routingDecisionPromise?: Promise<AiRoutingDecision>,
   priorUserTurns?: readonly string[],
+  callOptions?: TranslateQueryCallOptions,
 ): Promise<{
   effectiveQuery: string | undefined;
   effectiveCurrentTurn: string | undefined;
   effectivePriorUserTurns: readonly string[] | undefined;
 }> {
-  if (!routingDecisionPromise || (!userQuery && !currentTurn)) {
+  if (!routingDecisionPromise || callOptions?.signal?.aborted || (!userQuery && !currentTurn)) {
     return {
       effectiveQuery: userQuery,
       effectiveCurrentTurn: currentTurn,
@@ -235,10 +249,10 @@ export async function resolveRetrievalQueries(
   );
 
   const [translatedCurr, translatedFallbackPrev, ...translatedPriors] = await Promise.all([
-    currNeedsTranslate ? translateQueryForRetrieval(curr, routingDecisionPromise, !currIsNonEn) : Promise.resolve(null),
-    !hasPriorArray && prevWasNonEn ? translateQueryForRetrieval(fallbackPrev, routingDecisionPromise) : Promise.resolve(null),
+    currNeedsTranslate ? translateQueryForRetrieval(curr, routingDecisionPromise, !currIsNonEn, callOptions) : Promise.resolve(null),
+    !hasPriorArray && prevWasNonEn ? translateQueryForRetrieval(fallbackPrev, routingDecisionPromise, false, callOptions) : Promise.resolve(null),
     ...priorPlan.map((p, i) => (p.translate && cappedPriorIndexes.has(i)
-      ? translateQueryForRetrieval(p.text, routingDecisionPromise, !p.isNonEn)
+      ? translateQueryForRetrieval(p.text, routingDecisionPromise, !p.isNonEn, callOptions)
       : Promise.resolve(null))),
   ]);
 

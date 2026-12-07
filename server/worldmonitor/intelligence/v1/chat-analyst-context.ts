@@ -1959,6 +1959,10 @@ export interface AssembleAnalystContextOptions {
   intelHistoryFetcher?: IntelHistoryFetcher;
   /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
   priorUserTurns?: readonly string[];
+  /** Caller abort signal for request-scoped retrieval helpers (e.g. non-English query translation). */
+  signal?: AbortSignal;
+  /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
+  onProviderAccepted?: () => void;
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -2267,6 +2271,7 @@ export async function assembleAnalystContext(
     currentTurn,
     options?.routingDecisionPromise,
     options?.priorUserTurns,
+    { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
   const keywords = effectiveQuery ? extractKeywords(effectiveQuery) : [];

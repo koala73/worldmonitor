@@ -403,15 +403,17 @@ function withStubbedRetrievalEnv(
   }));
 
   const llmCalls: string[] = [];
+  const llmModels: string[] = [];
   const writtenKeys: string[] = [];
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
 
     if (url.includes('openrouter.ai') && url.includes('/chat/completions')) {
-      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ role: string; content: string }> };
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string; messages?: Array<{ role: string; content: string }> };
       const userMsg = body.messages?.find((m) => m.role === 'user')?.content ?? '';
       llmCalls.push(userMsg);
+      if (typeof body.model === 'string') llmModels.push(body.model);
       const reply = translateResponse(userMsg);
       if (reply instanceof Error) throw reply;
       const status = reply.status ?? 200;
@@ -464,6 +466,7 @@ function withStubbedRetrievalEnv(
 
   return {
     llmCalls,
+    llmModels,
     writtenKeys,
     restore() {
       globalThis.fetch = originalFetch;
@@ -727,6 +730,57 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       assert.equal(overLimitEnv.llmCalls.length, 1, 'over-limit prior turn must not be sent to translation LLM');
     } finally {
       overLimitEnv.restore();
+    }
+  });
+
+  it('excludes openrouter-free-backup, fires onProviderAccepted only on provider calls (not cache hits), and honors abort signal', async () => {
+    const frQuake = 'Quels sont les derniers tremblements de terre ?';
+
+    // 1. When paid and primary free OpenRouter fail, translation never falls back to openrouter-free-backup (NVIDIA).
+    const backupEnv = withStubbedRetrievalEnv(DIGEST, () => ({ status: 503 }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(backupEnv.llmCalls.length, 2, 'should try openrouter and openrouter-free only, not openrouter-free-backup');
+      assert.ok(
+        backupEnv.llmModels.every((m) => !m.includes('nvidia')),
+        `expected no NVIDIA free-backup model in ${JSON.stringify(backupEnv.llmModels)}`,
+      );
+    } finally {
+      backupEnv.restore();
+    }
+
+    // 2. onProviderAccepted fires on a cache miss that reaches a provider, not on a subsequent cache hit.
+    let accepted = 0;
+    const quotaEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+      assert.equal(accepted, 1);
+
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+      assert.equal(accepted, 1, 'cache hit must not fire onProviderAccepted');
+      assert.equal(quotaEnv.llmCalls.length, 1);
+    } finally {
+      quotaEnv.restore();
+    }
+
+    // 3. An aborted request signal prevents any translation provider call.
+    const abortController = new AbortController();
+    abortController.abort();
+    const abortEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        signal: abortController.signal,
+      });
+      assert.equal(abortEnv.llmCalls.length, 0);
+    } finally {
+      abortEnv.restore();
     }
   });
 });

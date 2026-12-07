@@ -327,7 +327,12 @@ export default async function handler(req: Request): Promise<Response> {
     // adding its round trip before the first streamed token.
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
-      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise, priorUserTurns }),
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
+        routingDecisionPromise,
+        priorUserTurns,
+        signal: req.signal,
+        onProviderAccepted: () => { rollbackQuota = null; },
+      }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
         ? getEntitlements(premiumIdentity.userId).catch(() => null)
