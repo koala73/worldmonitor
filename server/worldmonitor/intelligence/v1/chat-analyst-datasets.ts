@@ -763,7 +763,6 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     || (num(b.avgDelayMinutes) ?? 0) - (num(a.avgDelayMinutes) ?? 0));
   const updatedAt = Math.max(0, ...all.map((a) => num(a.updatedAt) ?? 0)) || input.fetchedAt;
   const tiers = (list: Row[]) => countBy(list, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!);
-  const shown = listed.slice(0, 10);
   const lines = [
     `Airports monitored: ${all.length}; disrupted now: ${disrupted.length}`
     + `${disrupted.length ? ` (${tiers(disrupted).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`
@@ -778,8 +777,6 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     else if (uncovered.length === monitored.length) lines.push(`Delay coverage is unavailable for the ${plural(monitored.length, 'monitored airport')} in ${where} (${codes}): ${monitored.length === 1 ? 'its' : 'their'} status is unknown, not normal.`);
     else if (uncovered.length) lines.push(`No covered airport in ${where} is disrupted. Delay coverage is unavailable for ${uncovered.length} of the ${monitored.length} monitored there (${codes}).`);
     else lines.push(`No monitored airport in ${where} is disrupted.`);
-  } else if (listed.length && listed.length === shown.length) {
-    lines.push('Worst first:');
   }
   const rowLine = (a: Row) => {
     const pct = num(a.delayedFlightsPct) ?? 0;
@@ -794,23 +791,32 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     return `- ${clean(a.iata, 4)} ${clean(a.name, 50)} (${clean(a.country, 30)}): ${severity(a)}${type && type !== 'general' ? `, ${type}` : ''}`
       + `${detail.length ? `, ${detail.join(', ')}` : clean(a.reason, 80) ? `, ${clean(a.reason, 80)}` : ''}`;
   };
-  if (listed.length === shown.length) {
-    lines.push(...shown.map(rowLine));
-    return lines.join('\n');
-  }
-  // A cut list read as the whole tier ("eight major" for 14), so each tier's
-  // rows sit under a heading with the tier's total (#12104).
   const total = new Map(tiers(listed));
-  lines.push(`The ${shown.length} worst of the ${listed.length} disrupted, by tier:`);
-  for (const [tier, n] of tiers(shown)) {
-    const all = total.get(tier)!;
-    lines.push(`${tier[0]!.toUpperCase()}${tier.slice(1)}: ${plural(all, 'airport')} in all${n < all ? `, ${n === 1 ? 'the worst follows' : `the ${n} worst follow`}` : ''}:`);
-    lines.push(...shown.filter((a) => severity(a) === tier).map(rowLine));
+  const render = (k: number): string => {
+    const shown = listed.slice(0, k);
+    if (k === listed.length) {
+      return [...lines, ...(!input.scope && k ? ['Worst first:'] : []), ...shown.map(rowLine)].join('\n');
+    }
+    // A cut list read as the whole tier ("eight major" for 14), so each tier's
+    // rows sit under a heading with the tier's total (#12104).
+    const out = [...lines, `The ${k} worst of the ${listed.length} disrupted, by tier:`];
+    for (const [tier, n] of tiers(shown)) {
+      const all = total.get(tier)!;
+      out.push(`${tier[0]!.toUpperCase()}${tier.slice(1)}: ${plural(all, 'airport')} in all${n < all ? `, ${n === 1 ? 'the worst follows' : `the ${n} worst follow`}` : ''}:`);
+      out.push(...shown.filter((a) => severity(a) === tier).map(rowLine));
+    }
+    const rest = listed.slice(k);
+    const inShown = new Set(shown.map(severity));
+    out.push(`The other ${rest.length} disrupted: ${andList(tiers(rest).map(([t, n]) => `${n} ${inShown.has(t) ? 'more ' : ''}${t}`))}.`);
+    return out.join('\n');
+  };
+  // Only as many rows as fit under the block cap, so every heading counts rows
+  // the model reads (#12115 review).
+  for (let k = Math.min(10, listed.length); k > 1; k -= 1) {
+    const body = render(k);
+    if (body.length <= MAX_DATASET_BLOCK_CHARS) return body;
   }
-  const rest = listed.slice(shown.length);
-  const inShown = new Set(shown.map(severity));
-  lines.push(`The other ${rest.length} disrupted: ${andList(tiers(rest).map(([k, n]) => `${n} ${inShown.has(k) ? 'more ' : ''}${k}`))}.`);
-  return lines.join('\n');
+  return render(Math.min(1, listed.length));
 }
 
 // ── Focal points and converging signals ──────────────────────────────────────
@@ -970,9 +976,9 @@ const OUTBREAK_RANK: Record<string, number> = { alert: 3, warning: 2, watch: 1 }
 const DISEASE_TERMS = ['cholera', 'measles', 'ebola', 'mpox', 'dengue', 'polio', 'marburg', 'avian flu'];
 const DISEASE_ALIASES: Record<string, string> = { 'bird flu': 'avian flu', h5n1: 'avian flu', monkeypox: 'mpox' };
 
-/** A report's diseases: "Measles, Cholera" is two. */
+/** A report's diseases: "Measles, Cholera" is two. "H5n1" is avian flu, as in a question. */
 function diseasesOf(o: Row): string[] {
-  return clean(o.disease, 50).split(',').map((d) => normalizePhrase(d)).filter(Boolean);
+  return clean(o.disease, 50).split(',').map((d) => normalizePhrase(d)).filter(Boolean).map((d) => DISEASE_ALIASES[d] ?? d);
 }
 
 export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): string | null {

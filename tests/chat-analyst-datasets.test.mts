@@ -587,6 +587,25 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.doesNotMatch(few, / of \d+/);
   });
 
+  it('airport delays: the headings count only the rows that fit under the block cap', () => {
+    // The headings were written before the cap cut rows, so they promised rows
+    // the model never saw (#12115 review).
+    const long = delays('Democratic Republic of the Congo');
+    for (const a of long.alerts) Object.assign(a, { name: 'International Airport With A Very Long Official Name Indeed', avgDelayMinutes: 125, cancelledFlights: 1_234 });
+    const text = buildAviationDelays(long, input('Which airports have the worst delays right now?'))!;
+    assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
+    const rows = text.split('\n').filter((l) => l.startsWith('- '));
+    const stated = Number(/\nThe (\d+) worst of the 37 disrupted, by tier:\n/.exec(text)?.[1]);
+    assert.ok(stated > 0 && stated < 10, text);
+    assert.equal(rows.length, stated);
+    // Each tier heading's "the N worst follow" matches the rows under it, and the closing line survives.
+    for (const m of text.matchAll(/\n(Severe|Major|Moderate|Minor): \d+ airports? in all(?:, the (\d+) worst follow|, the worst follows)?:\n((?:- [^\n]+\n?)+)/g)) {
+      const under = m[3]!.trim().split('\n').length;
+      if (m[2]) assert.equal(under, Number(m[2]), m[0]);
+    }
+    assert.match(text, /\nThe other \d+ disrupted: [^\n]+\.$/);
+  });
+
   function outbreaks() {
     const row = (disease: string, alertLevel: string, daysAgo: number, countryCode = 'CD') => ({ disease, alertLevel, countryCode, location: countryCode, publishedAt: now - daysAgo * 86_400_000 });
     return {
@@ -626,6 +645,17 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     const text = buildDiseaseOutbreaks(outbreaks(), input('Any disease outbreaks?'))!;
     assert.doesNotMatch(text, /Reports naming/);
     assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(55 more are tracked: [^;]+; one not named below is not ruled out\):\n- Measles, BD: alert/);
+  });
+
+  it('disease outbreaks: a report filed under an alias counts for the disease asked about', () => {
+    // The producer can file "H5n1" or "Monkeypox"; the question side was mapped, the report side was not (#12115 review).
+    const data = { fetchedAt: now, outbreaks: [
+      { disease: 'H5n1', location: 'Cambodia', countryCode: 'KH', alertLevel: 'watch', publishedAt: now - 60_000 },
+      { disease: 'Monkeypox', location: 'Toronto', countryCode: 'CA', alertLevel: 'alert', publishedAt: now - 120_000 },
+    ] };
+    assert.match(buildDiseaseOutbreaks(data, input('Any H5N1 outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(data, input('Any bird flu outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(data, input('Any mpox outbreaks?'))!, /\nReports naming mpox: 1 \(1 alert\)\.\n/);
   });
 
   it('disease outbreaks: a capped list says how many of each alert level it leaves out', () => {
