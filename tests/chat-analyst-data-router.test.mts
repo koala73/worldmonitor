@@ -482,6 +482,13 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(us, /\n- High Wind Warning \(severe\), North Snowy Range Foothills: issued December 7 at 12:53PM MST until December 9 at 11:00PM MST by NWS Cheyenne WY\n/);
     assert.ok(us.split('\n').filter((line) => line.startsWith('- ')).every((line) => /by NWS /.test(line)), 'only US rows are listed');
 
+    // A question that names the issuing agency and no country is about that agency's country.
+    const nws = buildWeatherAlerts(payload('weather:alerts:v1'), input('Is the National Weather Service warning about anything dangerous tonight?'))!;
+    assert.match(nws, /\nIn the United States: 8\. By type: /);
+    assert.ok(nws.split('\n').filter((line) => line.startsWith('- ')).every((line) => /by NWS /.test(line)), 'an NWS question lists only US rows');
+    const canada = buildWeatherAlerts(payload('weather:alerts:v1'), input('What has Environment Canada issued today?'))!;
+    assert.match(canada, /\nIn Canada: 3\. By type: /);
+
     const france = buildWeatherAlerts(payload('weather:alerts:v1'), input('Any storm warnings in France?'))!;
     assert.match(france, /None of the alerts listed is in France\. The list is capped, so that does not show no alert is in force there\.$/);
 

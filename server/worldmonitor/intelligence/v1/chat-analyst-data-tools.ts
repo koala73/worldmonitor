@@ -113,12 +113,19 @@ function namedFirst<T>(items: readonly T[], question: string, text: (item: T) =>
 // ── Weather alerts ───────────────────────────────────────────────────────────
 
 const ALERT_SEVERITY_RANK: Record<string, number> = { extreme: 3, severe: 2, moderate: 1 };
+const ALERT_AGENCIES = [
+  { phrases: ['national weather service', 'nws'], code: 'US', label: 'the United States' },
+  { phrases: ['environment canada'], code: 'CA', label: 'Canada' },
+];
 
 export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.alerts)) return null;
   const all = rows(data.alerts);
   const severity = (a: Row) => clean(a.severity, 12).toLowerCase();
-  const codes = input.scope ? scopeCodes(input.scope) : null;
+  // A question that names an issuing agency and no place is about that agency's country.
+  const agency = input.scope ? undefined : ALERT_AGENCIES.find((a) => a.phrases.some((phrase) => input.question.includes(` ${phrase} `)));
+  const codes = input.scope ? scopeCodes(input.scope) : agency ? new Set([agency.code]) : null;
+  const where = input.scope ? scopeLabel(input.scope) : agency?.label ?? '';
   const listed = (codes ? all.filter((a) => codes.has(iso2(a.countryCode))) : all)
     .sort((a, b) => (ALERT_SEVERITY_RANK[severity(b)] ?? 0) - (ALERT_SEVERITY_RANK[severity(a)] ?? 0));
 
@@ -127,10 +134,10 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
   ];
   if (all.length) lines.push(`By country: ${tally(countBy(all, (a) => countryName(a.countryCode)), 8)}.`);
   if (codes && listed.length === 0) {
-    lines.push(`None of the alerts listed is in ${scopeLabel(input.scope!)}. The list is capped, so that does not show no alert is in force there.`);
+    lines.push(`None of the alerts listed is in ${where}. The list is capped, so that does not show no alert is in force there.`);
     return lines.join('\n');
   }
-  if (codes) lines.push(`In ${scopeLabel(input.scope!)}: ${listed.length}. By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
+  if (codes) lines.push(`In ${where}: ${listed.length}. By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
   const alertLines = listed.map((a) => {
     const event = clean(a.event, 40) || 'Alert';
     // An NWS headline opens by repeating the event name; what follows is the timing.
@@ -139,7 +146,7 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
     return `- ${event} (${severity(a) || 'severity not given'}), ${clean(a.areaDesc, 70) || 'area not given'}${codes ? '' : `, ${countryName(a.countryCode)}`}`
       + `${detail ? `: ${detail.slice(0, 100)}` : ''}`;
   });
-  return fitRows(lines, alertLines, codes ? `alerts listed for ${scopeLabel(input.scope!)}, strongest first` : 'alerts, strongest first', 9).join('\n');
+  return fitRows(lines, alertLines, codes ? `alerts listed for ${where}, strongest first` : 'alerts, strongest first', 9).join('\n');
 }
 
 // ── Temperature and precipitation anomalies ──────────────────────────────────
