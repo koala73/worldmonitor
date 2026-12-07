@@ -1204,6 +1204,7 @@ test.describe('MCP Grant Consent — single consent screen', () => {
   });
 
   test('API-key view: after a rejected key, "sign in instead" carries the fresh nonce', async ({ page }) => {
+    // @ts-expect-error -- plain-JS edge handler ships no declarations; the test renders its real markup.
     const { consentPage } = await import('../api/oauth/authorize.js');
     const html = await consentPage(
       { client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback' },
