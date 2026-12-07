@@ -2495,6 +2495,10 @@ export const GENERATED_MESSAGE_RULES = {
       "lang": {
         "kind": "string",
         "stringMaxBytes": 65536
+      },
+      "category": {
+        "kind": "string",
+        "stringMaxBytes": 65536
       }
     }
   },

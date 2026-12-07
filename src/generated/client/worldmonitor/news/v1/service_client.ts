@@ -31,6 +31,7 @@ export interface GetSummarizeArticleCacheRequest {
 export interface ListFeedDigestRequest {
   variant: string;
   lang: string;
+  category: string;
 }
 
 export interface ListFeedDigestResponse {
@@ -576,6 +577,7 @@ export class NewsServiceClient {
     const params = new URLSearchParams();
     if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
     if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    if (req.category != null && req.category !== "") params.set("category", String(req.category));
     const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {

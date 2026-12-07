@@ -234,6 +234,9 @@ function overrideStringExample(key, context = {}) {
   if (key === 'countrycode' && (where.includes('getinternaldisplacement') || where.includes('get-internal-displacement'))) {
     return 'SDN';
   }
+  // ListFeedDigest: category is a digest bucket name; the heuristic's arXiv
+  // "cs.AI" has a dot, which the handler rejects with 400.
+  if (key === 'category' && (where.includes('listfeeddigest') || where.includes('list-feed-digest'))) return 'politics';
   if (where.includes('getpricehistory') || where.includes('get-price-history')) {
     if (key === 'symbols') return 'GC=F,SI=F';
     if (key === 'range') return '3mo';

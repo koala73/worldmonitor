@@ -98,6 +98,7 @@ import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
+import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
 import type { GetSectorSummaryResponse, ListMarketQuotesResponse, ListCommodityQuotesResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
 import type {
@@ -211,6 +212,20 @@ export async function loadPhysicalPremiumComparisonIfNeeded(
 interface SelectedNewsDigest {
   digest: ListFeedDigestResponse;
   servedStale: boolean;
+}
+
+/**
+ * The saved digest with the primed first-panel category laid over it. With
+ * nothing saved (a first visit) the preview stands alone, by identity, so the
+ * caller can tell a load that ended on it from one that landed a digest.
+ */
+export function withFirstHeadlinesPreview(
+  saved: ListFeedDigestResponse | null,
+  preview: ListFeedDigestResponse | null,
+): ListFeedDigestResponse | null {
+  if (!preview) return saved;
+  if (!saved) return preview;
+  return { ...saved, categories: { ...saved.categories, ...preview.categories } };
 }
 
 const CYBER_LAYER_ENABLED = import.meta.env.VITE_ENABLE_CYBER_LAYER === 'true';
@@ -2563,7 +2578,15 @@ export class DataLoaderManager implements AppModule {
       return null;
     });
     const fallbackKey = this.digestCacheKey();
-    const fallbackDigest = this.getRetainedDigest(fallbackKey) ?? await this.loadPersistedDigest(fallbackKey);
+    const retainedDigest = this.getRetainedDigest(fallbackKey);
+    const savedDigest = retainedDigest ?? await this.loadPersistedDigest(fallbackKey);
+    // The entry script already fetched the first panel's category on its own
+    // (first-headlines-prefetch.ts). Until this session's first digest lands
+    // it stands in for that category, newer than anything persisted, so the
+    // headlines painted during boot stay on screen once the real panel mounts.
+    // It is served as stale: no alerts, no baseline sample, never persisted.
+    const headlinesPreview = retainedDigest ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
+    const fallbackDigest = withFirstHeadlinesPreview(savedDigest, headlinesPreview);
     const fallbackSelection = fallbackDigest
       ? { digest: fallbackDigest, servedStale: true }
       : null;
@@ -2669,9 +2692,19 @@ export class DataLoaderManager implements AppModule {
     // doesn't force a re-fetch of news that already arrived. The disabled-source set
     // is the one snapshotted at load start, so a source toggled mid-load compares
     // unequal on the next trigger instead of being swallowed.
+    //
+    // The one-category preview is not a load either. When the digest failed
+    // and nothing was saved, the preview is all this run has: its category
+    // came from it directly (digest failed within the grace window) or as the
+    // panel's stale items (failed after). Neither counts, so the next trigger
+    // retries instead of leaving every other panel empty until the 20-minute tick.
+    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
+      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
     const digestCategories = newsPass.finalDigest?.digest.categories ?? {};
-    const digestCovered = categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);
-    const anyItemsCollected = collectedNews.length > 0;
+    const digestCovered = !previewStoodAlone
+      && categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);
+    const previewItemCount = previewStoodAlone ? categoryItemsByKey.get(FIRST_HEADLINES_CATEGORY)?.length ?? 0 : 0;
+    const anyItemsCollected = collectedNews.length - previewItemCount > 0;
     const noCategoriesToLoad = categories.length === 0;
     const landed = (digestCovered || anyItemsCollected || noCategoriesToLoad) && !intelCrossEditionMissed;
     if (landed) this.loadedNewsSignature = newsWorkListSignature(this.newsWorkList(categories, loadsIntel), disabledAtLoadStart);

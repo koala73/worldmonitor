@@ -31,6 +31,7 @@ export interface GetSummarizeArticleCacheRequest {
 export interface ListFeedDigestRequest {
   variant: string;
   lang: string;
+  category: string;
 }
 
 export interface ListFeedDigestResponse {
@@ -644,6 +645,7 @@ export function createNewsServiceRoutes(
           const body: ListFeedDigestRequest = {
             variant: params.get("variant") ?? "",
             lang: params.get("lang") ?? "",
+            category: params.get("category") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("listFeedDigest", body);
