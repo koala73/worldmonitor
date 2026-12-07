@@ -178,7 +178,12 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
   const byAqi = (a: Row, b: Row) => num(b.aqi)! - num(a.aqi)!;
   const listed = (codes ? all.filter((s) => codes.has(iso2(s.country_code))) : all).sort(byAqi);
   const risk = (s: Row) => clean(s.risk_level, 30).toLowerCase();
-  const stationLine = (s: Row) => `- ${clean(s.city, 60) || 'Unnamed station'}${codes && codes.size === 1 ? '' : `, ${countryName(s.country_code)}`}: `
+  // Some operators name a sensor after its country. Bare, that row reads as the national figure.
+  const stationName = (s: Row) => {
+    const name = clean(s.city, 60);
+    return name.toLowerCase() === countryName(s.country_code).toLowerCase() ? `One station labelled "${name}", not a national figure` : name || 'Unnamed station';
+  };
+  const stationLine = (s: Row) => `- ${stationName(s)}${codes && codes.size === 1 ? '' : `, ${countryName(s.country_code)}`}: `
     + `AQI ${int(num(s.aqi)!)}${num(s.pm25) !== null ? `, PM2.5 ${num(s.pm25)} µg/m³` : ''}, ${risk(s) || 'unrated'}`;
 
   const lines = [

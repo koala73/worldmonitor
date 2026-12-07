@@ -510,6 +510,11 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nShows 10 of \d+ stations, highest first\.$/);
     const none = buildAirQuality(payload('health:air-quality:v1'), input('Air quality in Iceland?'))!;
     assert.match(none, /No station in the feed is in Iceland\.$/);
+    // A sensor its operator named after the country sits in a section headed "In India": bare, it reads as the national figure.
+    const station = (city: string, aqi: number) => ({ city, country_code: 'IN', aqi, pm25: aqi - 60, risk_level: 'unhealthy' });
+    const labelled = buildAirQuality({ stations: [station('India', 185), station('Anand Lok', 182), station(' india ', 178)] }, input('How bad is the smog in India today?'))!;
+    assert.match(labelled, /\n- One station labelled "India", not a national figure: AQI 185, PM2\.5 125 µg\/m³, unhealthy\n- Anand Lok: AQI 182, /);
+    assert.match(labelled, /\n- One station labelled "india", not a national figure: AQI 178, /);
   });
 
   it('reservoir levels: named and in-scope reservoirs first, and a country with none says so', () => {
