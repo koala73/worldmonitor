@@ -5,7 +5,12 @@ import type { Id } from "./_generated/dataModel";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 import { requireUserId, resolveUserId } from "./lib/auth";
 import { rowFeatures } from "./lib/entitlements";
-import { isChatGptRedirectHost, mcpGrantClientSource } from "../shared/agent-client-source";
+import {
+  CHATGPT_OAUTH_CLIENT_ID,
+  NON_CHATGPT_CLIENT_SOURCES,
+  isChatGptRedirectHost,
+  mcpGrantClientSource,
+} from "../shared/agent-client-source";
 
 /**
  * Pro MCP token (non-key) identity rows.
@@ -245,8 +250,6 @@ export const touchProMcpTokenLastUsed = internalMutation({
   },
 });
 
-const CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
-
 function isNonChatGptGrantRow(row: {
   isChatGpt?: boolean;
   redirectHost?: string;
@@ -255,11 +258,13 @@ function isNonChatGptGrantRow(row: {
   clientSource?: string;
 }): boolean {
   if (row.isChatGpt === true) return false;
-  if (row.clientId === CHATGPT_CLIENT_ID) return false;
+  if (row.clientId === CHATGPT_OAUTH_CLIENT_ID) return false;
   if (row.isChatGpt === false) return true;
   if (row.redirectHost) return !isChatGptRedirectHost(row.redirectHost);
+  // Legacy rows carry only a client-supplied name: admit only a name that
+  // positively identifies a non-ChatGPT client. `other` and unknown fail closed.
   const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
-  return source !== null && source !== "chatgpt";
+  return source !== null && (NON_CHATGPT_CLIENT_SOURCES as readonly string[]).includes(source);
 }
 
 /**

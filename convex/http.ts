@@ -39,6 +39,7 @@ import {
   isInvalidCursorPage,
   isInvalidPaginationCursorError,
 } from "./paginationCursor";
+import { extractConvexErrorCode, parseConvexErrorData } from "./lib/convexErrorData";
 
 // App-serving hosts only, aligned with api/_cors.js and server/cors.ts.
 const APP_ORIGIN = /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/;
@@ -140,34 +141,6 @@ async function parseJsonObjectBody<T extends object>(request: Request): Promise<
 }
 
 /**
- * Extract a stable error `code` from a thrown ConvexError.
- *
- * Convex's runtime serializes `error.data` to a JSON string before re-throwing
- * across the function boundary (see registration_impl::serializeConvexErrorData),
- * so by the time an http action's catch block sees the error, `err.data` is a
- * JSON-encoded string. Both shapes are handled:
- *   - `throw new ConvexError("PRO_REQUIRED")`  → data = '"PRO_REQUIRED"' → "PRO_REQUIRED"
- *   - `throw new ConvexError({code: "X", ...})` → data = '{"code":"X",…}'  → "X"
- */
-function parseConvexErrorData(err: unknown): unknown {
-  let current: unknown = (err as { data?: unknown } | undefined)?.data;
-  if (typeof current !== "string") return current ?? null;
-  // Unwrap up to two JSON-encoded layers: a ConvexError re-thrown across two
-  // function boundaries (e.g. internalMutation -> internalAction -> httpAction)
-  // is serialized once per hop.
-  for (let depth = 0; depth < 2 && typeof current === "string"; depth++) {
-    try {
-      const parsed = JSON.parse(current);
-      if (parsed === current) break;
-      current = parsed;
-    } catch {
-      break;
-    }
-  }
-  return current;
-}
-
-/**
  * Alert-ladder capability denial (#4273) → 402 with the structured upsell
  * payload (`error` code, message, upgradeUrl, and the limit or value that
  * tripped). The error is the marketing surface: the client and agents route
@@ -190,17 +163,6 @@ function alertCapabilityDenialResponse(err: unknown): Response | null {
     ...(typeof data.limit === "number" ? { limit: data.limit } : {}),
     ...(typeof data.value === "string" ? { value: data.value } : {}),
   }), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function extractConvexErrorCode(err: unknown): string | null {
-  const parsed = parseConvexErrorData(err);
-  if (typeof parsed === "string") return parsed;
-  if (parsed && typeof parsed === "object") {
-    const data = parsed as Record<string, unknown>;
-    const code = data.code ?? data.kind;
-    if (typeof code === "string") return code;
-  }
-  return null;
 }
 
 // Row-shape bounds every alertRules writer enforces (convex/alertRules.ts

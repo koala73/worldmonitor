@@ -1101,6 +1101,19 @@ describe("HTTP route /relay/mcp-grant-status", () => {
         clientSource: "claude",
         createdAt: NOW,
       });
+      // Legacy rows whose name or source only classifies as `other` fail closed:
+      // an unrecognized client_name is no evidence the client is not ChatGPT.
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-other-name",
+        name: "Zed Editor",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-other-source",
+        name: "",
+        clientSource: "other",
+        createdAt: NOW,
+      });
       // Multi-grant: active ChatGPT + active Codex -> true
       await ctx.db.insert("mcpProTokens", {
         userId: "user-multi-eligible",
@@ -1153,6 +1166,8 @@ describe("HTTP route /relay/mcp-grant-status", () => {
     expect(await queryStatus("user-chatgpt-clientid-false")).toEqual({ hasNonChatGptMcpGrant: false });
     expect(await queryStatus("user-legacy-chatgpt-clientid")).toEqual({ hasNonChatGptMcpGrant: false });
     expect(await queryStatus("user-legacy-source-fallback")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-legacy-other-name")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-other-source")).toEqual({ hasNonChatGptMcpGrant: false });
     expect(await queryStatus("user-multi-eligible")).toEqual({ hasNonChatGptMcpGrant: true });
     expect(await queryStatus("user-multi-revoked")).toEqual({ hasNonChatGptMcpGrant: false });
 

@@ -69,6 +69,16 @@ export function mcpGrantClientSource(grantName) {
   return classifyAgentClient(clientName);
 }
 
+/** ChatGPT's published OAuth client metadata document (CIMD client_id). */
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
+
+/**
+ * Buckets that positively name a non-ChatGPT client. `other` is excluded on
+ * purpose: an unrecognized client_name is no evidence the client is not
+ * ChatGPT, so eligibility checks treat it like an unknown name.
+ */
+export const NON_CHATGPT_CLIENT_SOURCES = Object.freeze(['claude', 'codex', 'cursor', 'gemini', 'grok-bot']);
+
 /** True when a redirect host belongs to ChatGPT's OAuth callback domains. */
 export function isChatGptRedirectHost(host) {
   if (typeof host !== 'string') return false;

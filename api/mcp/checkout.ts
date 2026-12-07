@@ -387,6 +387,10 @@ function alreadySubscribedNextStep(
   if (target === 'api_business' && existing.startsWith('api_starter')) {
     return `API Starter moves to API Business as a prorated plan change in the billing portal (${BILLING_PORTAL_HINT}), not through a new checkout.`;
   }
+  if (subscription && subscription.planKey !== plan) {
+    return `This account's existing ${subscription.displayName} subscription already covers it, so a separate ${plan} checkout is not needed. `
+      + `Manage or change it in the billing portal (${BILLING_PORTAL_HINT}).`;
+  }
   return `This account already has this subscription. Manage or change it in the billing portal (${BILLING_PORTAL_HINT}).`;
 }
 

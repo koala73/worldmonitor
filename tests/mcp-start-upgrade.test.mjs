@@ -280,6 +280,19 @@ describe('start_upgrade tool', () => {
     const plain = await invoke(same.deps, upgrade({ plan: 'pro_monthly' }));
     assert.equal(plain.body.error.data.subscription, null);
     assert.match(plain.body.error.data.nextStep, /already has this subscription/);
+
+    const samePlan = fixture({ outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const repeat = await invoke(samePlan.deps, upgrade({ plan: 'pro_monthly' }));
+    assert.match(repeat.body.error.data.nextStep, /already has this subscription/);
+  });
+
+  it('names the covering plan when an MCP-only offer is refused across families', async () => {
+    const subscription = { planKey: 'api_starter', displayName: 'API Starter', status: 'active', currentPeriodEnd: 1_800_000_000_000 };
+    const { deps } = fixture({ planKey: 'free', outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.body.error.data.reason, 'already-subscribed');
+    assert.match(called.body.error.data.nextStep, /existing API Starter subscription already covers it/);
+    assert.doesNotMatch(called.body.error.data.nextStep, /already has this subscription/);
   });
 
   it('answers a product the relay no longer sells with the accepted plan list', async () => {
