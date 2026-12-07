@@ -98,6 +98,7 @@ interface HeldRequest {
 interface HarnessControls {
   dispatchHidden: () => void;
   events: Array<{ detail: unknown; type: string }>;
+  failNextGet: () => void;
   failNextGetTemporarily: () => void;
   rejectNextGetUnauthorized: () => void;
   fireSignInRetry: () => void;
@@ -308,6 +309,7 @@ async function runHarness(
     resolveStarted: () => void;
   } | null = null;
   let timeoutNextRequest = false;
+  let failNextGet = false;
   let failNextGetTemporarily = false;
   let rejectNextGetUnauthorized = false;
   let inheritedOnFirstRow: Record<string, string> = {};
@@ -347,6 +349,10 @@ async function runHarness(
     const token = rowOfBearer(authorization.replace(/^Bearer\s+/, '')) || 'anonymous';
     const row = rows.get(token) ?? { data: {}, schemaVersion: 2, syncVersion: 0 };
     if (method === 'GET') {
+      if (failNextGet) {
+        failNextGet = false;
+        return Response.json({ error: 'PREFS_READ_FAILED' }, { status: 500 });
+      }
       if (rejectNextGetUnauthorized) {
         rejectNextGetUnauthorized = false;
         return Response.json({ error: 'UNAUTHENTICATED' }, { status: 401 });
@@ -423,6 +429,7 @@ async function runHarness(
     events,
     rejectWritesTo: (key: string) => { rejectedWriteKeys.add(key); },
     rejectReadsOf: (key: string) => { rejectedReadKeys.add(key); },
+    failNextGet: () => { failNextGet = true; },
     failNextGetTemporarily: () => {
       failNextGetTemporarily = true;
     },
@@ -945,6 +952,97 @@ describe('cloud preference write serialization', () => {
     });
   });
 
+  it('exposes recovered watchlist preferences after a successful manual sync', async () => {
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      controls.seedRow('test-token', { 'wm-market-catalog-selection-v1': '["NVDA"]' }, 4);
+      controls.failNextGet();
+      await cloudPrefs.onSignIn('user-1', 'full');
+      assert.equal(cloudPrefs.getSyncState(), 'error');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), false);
+
+      controls.failNextGet();
+      await cloudPrefs.syncNow();
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), false);
+
+      await cloudPrefs.syncNow();
+      assert.equal(localStorage.getItem('wm-market-catalog-selection-v1'), '["NVDA"]');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), true);
+    });
+    assert.equal(result.conflictCount, 2);
+  });
+
+  for (const enabled of [true, false]) {
+    it(`keeps an unowned device watchlist out of the account with cloud sync ${enabled ? 'on' : 'off'}`, async () => {
+      const catalog = '["MSFT"]';
+      const entries = '[{"symbol":"PLTR"}]';
+      const result = await runHarness(async (cloudPrefs) => {
+        localStorage.setItem('wm-market-catalog-selection-v1', catalog);
+        localStorage.setItem('wm-market-watchlist-v1', entries);
+
+        await cloudPrefs.onSignIn('user-1', 'full');
+        assert.equal(localStorage.getItem('wm-market-catalog-selection-v1'), null);
+        assert.equal(localStorage.getItem('wm-market-watchlist-v1'), null);
+        assert.deepEqual(JSON.parse(localStorage.getItem('wm-market-device-watchlist-v1')!), { catalog, entries });
+        assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-1'), true);
+      }, { enabled });
+      assert.equal(result.acceptedDataByToken['test-token']?.['wm-market-catalog-selection-v1'], undefined);
+      assert.equal(result.acceptedDataByToken['test-token']?.['wm-market-watchlist-v1'], undefined);
+    });
+
+    it(`keeps each account's watchlist separate with cloud sync ${enabled ? 'on' : 'off'}`, async () => {
+      const result = await runHarness(async (cloudPrefs, controls) => {
+        const catalog = 'wm-market-catalog-selection-v1';
+        const custom = 'wm-market-watchlist-v1';
+        controls.setToken('a-token');
+        await cloudPrefs.onSignIn('user-a', 'full');
+        localStorage.setItem(catalog, '["MSFT"]');
+        localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+        await cloudPrefs.syncNow();
+        cloudPrefs.onSignOut();
+        await cloudPrefs.onSignIn('user-a', 'full');
+        assert.equal(localStorage.getItem(catalog), '["MSFT"]');
+        assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+
+        controls.setToken('b-token');
+        await cloudPrefs.onSignIn('user-b', 'full');
+        assert.equal(localStorage.getItem(catalog), null);
+        assert.equal(localStorage.getItem(custom), null);
+        assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-b'), true);
+
+        if (enabled) {
+          controls.setToken('a-token');
+          await cloudPrefs.onSignIn('user-a', 'full');
+          assert.equal(localStorage.getItem(catalog), '["MSFT"]');
+          assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+        }
+      }, { enabled });
+      assert.equal(result.acceptedDataByToken['b-token']?.['wm-market-catalog-selection-v1'], undefined);
+      assert.equal(result.acceptedDataByToken['b-token']?.['wm-market-watchlist-v1'], undefined);
+    });
+  }
+
+  it('ignores a late watchlist download after another tab changes the stored account', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const key = 'wm-market-catalog-selection-v1';
+      controls.seedRow('a-token', { [key]: '["MSFT"]' }, 2);
+      controls.seedRow('b-token', { [key]: '["NVDA"]' }, 2);
+      controls.setToken('a-token');
+      const held = controls.holdNextGet();
+      const firstSignIn = cloudPrefs.onSignIn('user-a', 'full');
+      await held.started;
+
+      controls.setToken('b-token');
+      const otherTab = await loadCloudPrefsModule();
+      await otherTab.onSignIn('user-b', 'full');
+      held.release();
+      await firstSignIn;
+
+      assert.equal(localStorage.getItem(key), '["NVDA"]');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), false);
+      assert.equal(otherTab.cloudPrefsReadyForAccount('user-b'), true);
+    });
+  });
+
   it('releases the scoped handoff immediately when cloud sync is disabled', async () => {
     const result = await runHarness(async (cloudPrefs, controls) => {
       await cloudPrefs.onSignIn('user-1', 'full', { handoffGeneration: 89 });
@@ -1251,6 +1349,7 @@ describe('cloud prefs fail closed on undeterminable state (#7833 review)', () =>
     let watchlistAfter: string | null = null;
     const result = await runHarness(async (cloudPrefs, controls) => {
       controls.seedRow('test-token', { 'wm-market-watchlist-v1': 'cloud-value' }, 9);
+      localStorage.setItem('wm-last-signed-in-as', 'user-1');
       localStorage.setItem('wm-market-watchlist-v1', 'local-edit');
       controls.rejectReadsOf('wm-cloud-sync-version');
       await cloudPrefs.onSignIn('user-1', 'full');

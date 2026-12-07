@@ -765,13 +765,8 @@ export const syncWatchlistTickersForUser = internalMutation({
       if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) return;
     }
 
-    const pair = resolveEffectivePair({ existing });
-    assertCompatibleDeliveryMode(pair);
-    await assertAlertCapabilitiesFor(ctx, userId, {
-      enabled: true,
-      effectiveCountriesCount: existing.countries?.length ?? 0,
-      effectiveDigestMode: pair.digestMode,
-    });
+    // The rule's country scope and delivery mode can predate today's limits.
+    // The relay still applies delivery limits to those fields.
     await ctx.db.patch(existing._id, { tickers: normalizeTickers(tickers), updatedAt: Date.now() });
   },
 });

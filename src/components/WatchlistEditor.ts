@@ -99,12 +99,16 @@ export class WatchlistEditor {
 
   /** Reset to an empty watchlist (the modal's Reset button). */
   public clear(): void {
-    // Invalidate any in-flight search before wiping state — otherwise a
+    this.replaceEntries([]);
+  }
+
+  public replaceEntries(entries: readonly MarketWatchlistEntry[]): void {
+    // Invalidate any in-flight search before reinitializing — otherwise a
     // debounce timer that has already fired (but whose searchSymbols
     // response is still pending) can repopulate the dropdown after clear.
     // Bumping searchSeq makes the runSearch completion path drop the result.
     this.cancelPendingSearch();
-    this.entries = [];
+    this.entries = normalizeWatchlistEntries(entries);
     this.input.value = '';
     this.results = [];
     this.highlight = -1;

@@ -7,6 +7,16 @@ import {
   ACCOUNT_PROVENANCE_PREFERENCE_KEYS,
   ROLLING_DEPLOYMENT_PREFERENCE_KEYS,
 } from '../../shared/cloud-preferences-contract';
+import { safeStorageGet } from './safe-storage';
+
+export const LAST_SIGNED_IN_AS_KEY = 'wm-last-signed-in-as';
+export const MARKET_WATCHLIST_STORAGE_KEY = 'wm-market-watchlist-v1';
+export const MARKET_CATALOG_SELECTION_STORAGE_KEY = 'wm-market-catalog-selection-v1';
+export const MARKET_DEVICE_WATCHLIST_KEY = 'wm-market-device-watchlist-v1';
+
+export function localPrefsBelongToAccount(userId: string): boolean {
+  return safeStorageGet(LAST_SIGNED_IN_AS_KEY) === userId;
+}
 
 export const CLOUD_SYNC_KEYS = [
   'worldmonitor-panels',
@@ -23,8 +33,8 @@ export const CLOUD_SYNC_KEYS = [
   'worldmonitor-variant',
   'worldmonitor-map-mode',
   'wm-breaking-alerts-v1',
-  'wm-market-watchlist-v1',
-  'wm-market-catalog-selection-v1',
+  MARKET_WATCHLIST_STORAGE_KEY,
+  MARKET_CATALOG_SELECTION_STORAGE_KEY,
   'aviation:watchlist:v1',
   'wm-pinned-webcams',
   'wm-pinned-investigations',

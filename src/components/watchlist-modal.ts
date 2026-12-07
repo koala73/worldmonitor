@@ -10,6 +10,7 @@
 
 import {
   getCatalogSelection,
+  getDeviceWatchlistDraft,
   getMarketWatchlistEntries,
   getWatchlistAlertScope,
   resolveEffectiveMarketWatchlist,
@@ -21,6 +22,7 @@ import { WatchlistEditor } from './WatchlistEditor';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
+import { localPrefsBelongToAccount } from '@/utils/sync-keys';
 import { showToast } from '@/utils/toast';
 
 
@@ -29,6 +31,10 @@ let activeOverlay: HTMLElement | null = null;
 export function openWatchlistModal(): void {
   if (activeOverlay) return;
   const expectedUserId = getCurrentClerkUser()?.id;
+  if (expectedUserId && !localPrefsBelongToAccount(expectedUserId)) {
+    showToast('Your account preferences are still loading. Reopen the watchlist in a moment.');
+    return;
+  }
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay active';
@@ -38,12 +44,15 @@ export function openWatchlistModal(): void {
   declareOverlay(overlay, { reload: 'blocking' });
   overlay.setAttribute('aria-labelledby', 'wmMarketWatchlistTitle');
 
-  const editor = new WatchlistEditor({ initial: getMarketWatchlistEntries(), onChange: renderAlertLimit });
+  const catalogSelection = getCatalogSelection();
+  const entries = getMarketWatchlistEntries();
+  const deviceDraft = expectedUserId && catalogSelection === null && entries.length === 0 ? getDeviceWatchlistDraft() : null;
+  const editor = new WatchlistEditor({ initial: entries, onChange: renderAlertLimit });
   const resolvedInitial = resolveEffectiveMarketWatchlist(
     STOCK_CATALOG,
     MARKET_SYMBOLS,
-    getCatalogSelection(),
-    editor.getEntries(),
+    catalogSelection,
+    entries,
   );
   const selected = new Set(resolvedInitial.baseSymbols.map((symbol) => symbol.symbol));
   let activeRegion = 'all';
@@ -94,7 +103,8 @@ export function openWatchlistModal(): void {
       <div class="wl-section-heading">Searchable additions</div>
       <div id="wmWatchlistEditorMount"></div>
       <div class="wl-counter" id="wmWatchlistAlertLimit" role="status" hidden></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px">
+        ${deviceDraft ? '<button type="button" class="panels-reset-layout" id="wmLoadDeviceWatchlist">Load saved device picks</button>' : ''}
         <button type="button" class="panels-reset-layout" id="wmMarketResetBtn">Reset</button>
         <button type="button" class="panels-reset-layout" id="wmMarketCancelBtn">Cancel</button>
         <button type="button" class="panels-reset-layout" id="wmMarketSaveBtn" style="border-color:var(--text-dim);color:var(--text)">Save</button>
@@ -205,6 +215,15 @@ export function openWatchlistModal(): void {
   focusTrap.activate();
   editor.focus();
 
+  if (deviceDraft) {
+    modal.querySelector<HTMLButtonElement>('#wmLoadDeviceWatchlist')?.addEventListener('click', () => {
+      const draft = resolveEffectiveMarketWatchlist(STOCK_CATALOG, MARKET_SYMBOLS, deviceDraft.catalogSelection, deviceDraft.entries);
+      selected.clear();
+      for (const symbol of draft.baseSymbols) selected.add(symbol.symbol);
+      editor.replaceEntries(draft.customEntries);
+      renderCatalog();
+    });
+  }
   modal.querySelector<HTMLButtonElement>('#wmMarketCancelBtn')?.addEventListener('click', close);
   modal.querySelector<HTMLButtonElement>('#wmMarketResetBtn')?.addEventListener('click', () => {
     // Clear in place — the user still confirms with Save (or backs out with
@@ -221,7 +240,7 @@ export function openWatchlistModal(): void {
     renderCatalog();
   });
   modal.querySelector<HTMLButtonElement>('#wmMarketSaveBtn')?.addEventListener('click', () => {
-    if (expectedUserId !== getCurrentClerkUser()?.id) {
+    if (expectedUserId !== getCurrentClerkUser()?.id || (expectedUserId && !localPrefsBelongToAccount(expectedUserId))) {
       close();
       showToast('Your account changed. Reopen the watchlist to make changes.');
       return;

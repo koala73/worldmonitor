@@ -286,4 +286,26 @@ describe("alertRules.tickers — persistence + normalization", () => {
     await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair);
     expect(await readRow(t)).toMatchObject({ eventTypes: [], tickers: [] });
   });
+
+  test.each([
+    { countries: [], sensitivity: "critical" as const },
+    { countries: ["US", "CA", "MX", "BR"], sensitivity: "critical" as const },
+    { countries: ["US"], sensitivity: "all" as const },
+  ])(
+    "syncs a legacy free rule's tickers with stored scope $countries and sensitivity $sensitivity",
+    async ({ countries, sensitivity }) => {
+      const t = convexTest(schema, modules);
+      const key = { userId: USER.subject, variant: VARIANT };
+      const oldRule = {
+        ...key, enabled: true, eventTypes: ["watchlist_story_alert"],
+        sensitivity, digestMode: "realtime" as const,
+        countries, channels: ["email" as const], tickers: [],
+      };
+      await t.run(async (ctx) => { await ctx.db.insert("alertRules", { ...oldRule, updatedAt: 1 }); });
+
+      await t.mutation(internal.alertRules.syncWatchlistTickersForUser, { ...key, tickers: ["NVDA"] });
+
+      expect(await readRow(t)).toMatchObject({ ...oldRule, tickers: ["NVDA"] });
+    },
+  );
 });

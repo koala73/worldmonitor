@@ -1632,7 +1632,7 @@ http.route({
         try {
           await ctx.runMutation(internal.alertRules.syncWatchlistTickersForUser, { userId, variant, tickers, expectedWatchlistTickers });
         } catch (err: unknown) {
-          const validation = alertRuleValidationResponse(err, ["INCOMPATIBLE_DELIVERY", "TICKERS_LIMIT_EXCEEDED"]);
+          const validation = alertRuleValidationResponse(err, ["TICKERS_LIMIT_EXCEEDED"]);
           if (validation) return validation;
           throw err;
         }

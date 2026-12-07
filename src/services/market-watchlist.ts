@@ -9,6 +9,12 @@
  * Custom entries are always additive on top of whichever base list is active.
  */
 
+import { MARKET_SYMBOLS, STOCK_CATALOG } from '@/config/markets';
+import { safeStorageGet } from '@/utils/safe-storage';
+import { MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_DEVICE_WATCHLIST_KEY, MARKET_WATCHLIST_STORAGE_KEY } from '@/utils/sync-keys';
+
+export { MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY };
+
 export interface MarketWatchlistEntry {
   symbol: string;
   /** Friendly label shown in the UI (maps to MarketData.name). */
@@ -34,8 +40,6 @@ export interface MarketSymbolMeta {
  */
 export const MARKET_WATCHLIST_MAX_ENTRIES = 50;
 
-export const MARKET_WATCHLIST_STORAGE_KEY = 'wm-market-watchlist-v1';
-export const MARKET_CATALOG_SELECTION_STORAGE_KEY = 'wm-market-catalog-selection-v1';
 export const MARKET_WATCHLIST_EVENT = 'wm-market-watchlist-changed';
 
 function safeParseJson<T>(raw: string | null): T | null {
@@ -61,7 +65,8 @@ function coerceEntry(v: unknown): MarketWatchlistEntry | null {
     return { symbol: sym };
   }
   if (v && typeof v === 'object') {
-    const obj = v as any;
+    const obj = v as { symbol?: unknown; name?: unknown; display?: unknown };
+    if (typeof obj.symbol !== 'string' && typeof obj.symbol !== 'number') return null;
     const sym = normalizeSymbol(String(obj.symbol || ''));
     if (!sym) return null;
     const name = normalizeName(typeof obj.name === 'string' ? obj.name : undefined);
@@ -169,46 +174,49 @@ export function resolveEffectiveMarketWatchlist(
 }
 
 export function getMarketWatchlistEntries(): MarketWatchlistEntry[] {
-  try {
-    const parsed = safeParseJson<unknown>(localStorage.getItem(MARKET_WATCHLIST_STORAGE_KEY));
-    if (Array.isArray(parsed)) {
-      const entries: MarketWatchlistEntry[] = [];
-      for (const item of parsed) {
-        const e = coerceEntry(item);
-        if (e) entries.push(e);
-      }
-      return entries;
-    }
-  } catch {
-    // ignore
+  return parseWatchlistEntries(safeStorageGet(MARKET_WATCHLIST_STORAGE_KEY));
+}
+
+function parseWatchlistEntries(value: string | null): MarketWatchlistEntry[] {
+  const parsed = safeParseJson<unknown>(value);
+  if (!Array.isArray(parsed)) return [];
+  const entries: MarketWatchlistEntry[] = [];
+  for (const item of parsed) {
+    const entry = coerceEntry(item);
+    if (entry) entries.push(entry);
   }
-  return [];
+  return entries;
 }
 
 // ---- Catalog selection (visual picker) ----
 
 export function getCatalogSelection(): string[] | null {
-  try {
-    const parsed = safeParseJson<unknown>(localStorage.getItem(MARKET_CATALOG_SELECTION_STORAGE_KEY));
-    if (!Array.isArray(parsed)) return null;
-    const symbols: string[] = [];
-    const seen = new Set<string>();
-    for (const raw of parsed) {
-      if (typeof raw !== 'string') continue;
-      const symbol = normalizeSymbol(raw);
-      if (!symbol || seen.has(symbol)) continue;
-      seen.add(symbol);
-      symbols.push(symbol);
-    }
-    return symbols.length > 0 ? symbols : null;
-  } catch {
-    return null;
+  return parseCatalogSelection(safeStorageGet(MARKET_CATALOG_SELECTION_STORAGE_KEY));
+}
+
+function parseCatalogSelection(value: string | null): string[] | null {
+  const parsed = safeParseJson<unknown>(value);
+  if (!Array.isArray(parsed)) return null;
+  const symbols = new Set<string>();
+  for (const raw of parsed) {
+    if (typeof raw !== 'string') continue;
+    const symbol = normalizeSymbol(raw);
+    if (symbol) symbols.add(symbol);
   }
+  return symbols.size > 0 ? [...symbols] : null;
 }
 
 export interface MarketWatchlistPreferences {
   catalogSelection: readonly string[] | null;
   entries: readonly MarketWatchlistEntry[];
+}
+
+/** A pre-account device watchlist is available only as an explicit editor draft. */
+export function getDeviceWatchlistDraft(): MarketWatchlistPreferences | null {
+  const raw = safeParseJson<{ catalog?: unknown; entries?: unknown }>(safeStorageGet(MARKET_DEVICE_WATCHLIST_KEY));
+  const catalogSelection = parseCatalogSelection(typeof raw?.catalog === 'string' ? raw.catalog : null);
+  const entries = parseWatchlistEntries(typeof raw?.entries === 'string' ? raw.entries : null);
+  return catalogSelection || entries.length > 0 ? { catalogSelection, entries } : null;
 }
 
 // Match the supported ticker shapes and limit in convex/alertRules.ts.
@@ -232,12 +240,15 @@ export function getWatchlistAlertScope(
     entries: getMarketWatchlistEntries(),
   },
 ) {
+  const { baseSymbols, customEntries } = resolveEffectiveMarketWatchlist(STOCK_CATALOG, MARKET_SYMBOLS, catalogSelection, entries);
+  const customTickers = normalizeWatchlistAlertTickers(customEntries.map((entry) => entry.symbol));
   // Preserve custom tickers' priority at the alert scope limit.
   const eligible = normalizeWatchlistAlertTickers([
-    ...entries.map((entry) => entry.symbol),
-    ...(catalogSelection ?? []),
+    ...customTickers,
+    ...baseSymbols.map((entry) => entry.symbol),
   ]);
   return {
+    customTickers,
     tickers: eligible.slice(0, WATCHLIST_ALERT_TICKERS_MAX),
     excludedTickers: eligible.slice(WATCHLIST_ALERT_TICKERS_MAX),
   };

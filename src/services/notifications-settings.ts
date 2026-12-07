@@ -43,8 +43,6 @@ import { resolveAlertCapabilities } from '../../shared/alert-capabilities';
 import { LANGUAGES, t } from '@/services/i18n';
 import { loadBriefLanguage, saveBriefLanguage } from '@/services/brief-language';
 import {
-  getCatalogSelection,
-  getMarketWatchlistEntries,
   getWatchlistAlertScope,
   normalizeWatchlistAlertTickers,
 } from '@/services/market-watchlist';
@@ -52,8 +50,9 @@ import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
 import { mountCountryChipPicker, loadFollowedCountriesSafe, type CountryChipPickerHandle } from '@/utils/country-chip-picker';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
 import { cloudPrefsReadyForAccount } from '@/utils/cloud-prefs-sync';
+import { localPrefsBelongToAccount } from '@/utils/sync-keys';
 import {
   ORBITAL_ALERT_SITES_MAX,
   RESERVOIR_ALERT_BELOW_PERCENT_MAX,
@@ -1222,25 +1221,37 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         for (const run of onRenderedQueue.splice(0)) run();
       }
 
-      let watchlistRule: AlertRule | null = null;
+      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers'> | null = null;
+      let watchlistScopeNeedsInitialization = false;
+      function readAccountWatchlistScope(): ReturnType<typeof getWatchlistAlertScope> | undefined {
+        if (!renderedUserId || getCurrentClerkUser()?.id !== renderedUserId
+          || !localPrefsBelongToAccount(renderedUserId) || !cloudPrefsReadyForAccount(renderedUserId)) return;
+        return getWatchlistAlertScope();
+      }
+
       function repairWatchlistScope(): void {
-        if (signal.aborted || !renderedUserId || !watchlistRule?.enabled
-          || !watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE)
-          || !cloudPrefsReadyForAccount(renderedUserId)) return;
-        const catalogSelection = getCatalogSelection();
-        if (!catalogSelection) return;
-        const entries = getMarketWatchlistEntries();
-        const { tickers } = getWatchlistAlertScope({ catalogSelection, entries });
-        const custom = new Set(getWatchlistAlertScope({ catalogSelection: null, entries }).tickers);
+        const initialize = watchlistScopeNeedsInitialization;
+        if ((!initialize && signal.aborted) || !renderedUserId || !watchlistRule?.enabled
+          || !watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE)) return;
+        const scope = readAccountWatchlistScope();
+        if (!scope) return;
+        watchlistScopeNeedsInitialization = false;
+        const { tickers, customTickers } = scope;
         const saved = normalizeWatchlistAlertTickers(watchlistRule.tickers);
-        // Repair the empty or custom-only scope written before catalog picks were included.
-        if (tickers.length === custom.size
-          || (saved.length > 0 && (saved.length !== custom.size || !saved.every((ticker) => custom.has(ticker))))) return;
+        if (initialize) {
+          const stored = new Set(saved);
+          if (tickers.length === stored.size && tickers.every((ticker) => stored.has(ticker))) return;
+        } else {
+          const custom = new Set(customTickers);
+          // Empty rules can recover even when custom tickers fill the scope.
+          if (tickers.length === 0 || (saved.length > 0 && (tickers.length === custom.size
+            || saved.length !== custom.size || !saved.every((ticker) => custom.has(ticker))))) return;
+        }
         fireForgetSave(saveWatchlistAlertScope({
           variant: watchlistRule.variant, tickers, expectedWatchlistTickers: saved,
-        }, renderedUserId, signal), 'repair watchlist alert scope');
+        }, renderedUserId, initialize ? undefined : signal), 'sync watchlist alert scope');
       }
-      window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, repairWatchlistScope, { signal });
+      window.addEventListener(CLOUD_PREFS_READY_EVENT, repairWatchlistScope, { signal });
 
       // The webhook signing secret is shown once, so a reload the user did not
       // ask for (keepWebhookSecret) leaves it on screen; Done reloads.
@@ -1401,7 +1412,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         channels: ChannelType[];
         aiDigestEnabled: boolean | undefined;
         countries: string[] | undefined;
-        tickers: string[];
+        tickers: string[] | undefined;
         chokepoints: string[];
         orbitalSites: string[] | undefined;
         reservoirAlert: ReservoirAlertSettings | undefined;
@@ -1493,7 +1504,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // opt-out of the AI summary once the account upgrades.
           aiDigestEnabled: caps.aiDigestAccess ? (aiDigestEl?.checked ?? true) : undefined,
           countries: alertRuleCountries,
-          tickers: watchlistOn ? getWatchlistAlertScope().tickers : [],
+          // Clear scope on opt-out. A normal save can race a newer watchlist edit.
+          tickers: !watchlistOn && watchlistRule?.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE) ? [] : undefined,
           chokepoints: chokepointOn
             ? Array.from(container.querySelectorAll<HTMLElement>('#usChokepointScope .us-notif-country-chip-on'))
               .map((el) => el.dataset.chokepointId ?? '')
@@ -1622,11 +1634,27 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         fireForgetSave(afterRuleSave(saveAlertRules({
           variant: SITE_VARIANT,
           ...state,
-        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then(showRuleSaveResult), 'save alert rules');
+        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then((result) => showRuleSaveResult(result, state)), 'save alert rules');
+      }
+
+      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+        if (result.enabled === undefined) return;
+        const wasActive = watchlistRule?.enabled && watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE);
+        const isActive = result.enabled && state.eventTypes.includes(WATCHLIST_STORY_EVENT_TYPE);
+        watchlistRule = {
+          variant: SITE_VARIANT,
+          enabled: result.enabled,
+          eventTypes: state.eventTypes,
+          tickers: state.tickers ?? watchlistRule?.tickers,
+        };
+        watchlistScopeNeedsInitialization = isActive && (!wasActive || watchlistScopeNeedsInitialization);
+        // An opt-in can finish after a Markets edit or after this panel closes.
+        if (watchlistScopeNeedsInitialization) repairWatchlistScope();
       }
 
       // The server decided `enabled` for the rule's first channel (#10976).
-      function showRuleSaveResult(result: Partial<RuleSaveResult>): void {
+      function showRuleSaveResult(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+        rememberWatchlistRule(result, state);
         if (signal.aborted) return;
         if (result.firstChannel === 'on') reloadNotifSection({ keepWebhookSecret: true });
         else if (result.firstChannel === 'held') showEnabledNote(result.reason);
@@ -1701,7 +1729,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         }, signal));
         fireForgetSave(save, 'save alert rules');
         void save.then((result) => result, () => null).then((result) => {
-          if (result) pendingConnects.delete(newChannel);
+          if (result) {
+            pendingConnects.delete(newChannel);
+            rememberWatchlistRule(result, state);
+          }
           if (signal.aborted) return;
           const show = (): void => {
             if (!result) showChannelRuleSaveFailure(newChannel, opts);
@@ -1932,7 +1963,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   digestHour: hourEl ? Number(hourEl.value) : 8,
                   digestTimezone: tzEl?.value || detectedTz,
                   ...(snappedSensitivity ? { sensitivity: snappedSensitivity } : {}),
-                }, undefined, flush ? undefined : signal));
+                }, undefined, flush ? undefined : signal), state);
               } catch (err) {
                 if (err instanceof IncompatibleDeliveryError) {
                   const hint = container.querySelector<HTMLElement>('#usSensitivityHint');
@@ -1995,7 +2026,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
               variant: SITE_VARIANT,
               ...state,
               aiDigestEnabled: target.checked,
-            }, signal)).then(showRuleSaveResult), 'save alert rules');
+            }, signal)).then((result) => showRuleSaveResult(result, state)), 'save alert rules');
           }, 500);
           return;
         }
@@ -2033,7 +2064,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             fireForgetSave(afterRuleSave(saveAlertRules({
               variant: SITE_VARIANT,
               ...state,
-            }, signal)).then(showRuleSaveResult), 'save alert rules');
+            }, signal)).then((result) => showRuleSaveResult(result, state)), 'save alert rules');
           }, 1000);
         }
       }, { signal });

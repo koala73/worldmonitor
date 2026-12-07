@@ -13,7 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { getCatalogSelection, resetMarketWatchlistPreferences, setMarketWatchlistPreferences } from '@/services/market-watchlist';
 import type { ChannelsData } from '@/services/notification-channels';
-import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -122,6 +122,8 @@ beforeEach(() => {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   document.body.replaceChildren();
   resetMarketWatchlistPreferences();
+  localStorage.setItem('wm-last-signed-in-as', 'user_mode');
+  localStorage.removeItem('wm-market-device-watchlist-v1');
   gate.tier = true;
   gate.cloudPrefsReady = true;
   channelMocks.getChannelsData.mockReset();
@@ -239,7 +241,7 @@ describe('notification settings delivery mode and sensitivity', () => {
 
   it.each([
     { scope: 'catalog picks', catalogSelection: ['NVDA'], entries: [], tickers: ['NVDA'] },
-    { scope: 'custom entries', catalogSelection: null, entries: [{ symbol: 'AAPL' }, { symbol: 'MSFT' }], tickers: ['AAPL', 'MSFT'] },
+    { scope: 'custom entries with no eligible catalog picks', catalogSelection: ['^GSPC'], entries: [{ symbol: 'AAPL' }, { symbol: 'MSFT' }], tickers: ['AAPL', 'MSFT'] },
     {
       scope: 'both watchlist layers',
       catalogSelection: ['NVDA', 'MSFT', '^GSPC'],
@@ -254,6 +256,7 @@ describe('notification settings delivery mode and sensitivity', () => {
     },
   ])('saves and clears the ticker scope for $scope', async ({ catalogSelection, entries, tickers }) => {
     setMarketWatchlistPreferences({ catalogSelection, entries });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
     const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
     const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
     expect(toggle.checked).toBe(false);
@@ -269,13 +272,76 @@ describe('notification settings delivery mode and sensitivity', () => {
     vi.useRealTimers();
 
     expect(channelMocks.saveAlertRules).toHaveBeenCalledTimes(2);
-    expect(channelMocks.saveAlertRules.mock.calls[0]?.[0]).toMatchObject({ eventTypes: ['watchlist_story_alert'], tickers });
+    expect(channelMocks.saveAlertRules.mock.calls[0]?.[0]).toMatchObject({ eventTypes: ['watchlist_story_alert'], tickers: undefined });
     expect(channelMocks.saveAlertRules.mock.calls[1]?.[0]).toMatchObject({ eventTypes: [], tickers: [] });
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers, expectedWatchlistTickers: [],
+    }, 'user_mode', undefined);
   });
 
   it('reflects a stored watchlist opt-in in the toggle', async () => {
     const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'] }));
     expect(q<HTMLInputElement>(container, '#usWatchlistAlerts').checked).toBe(true);
+  });
+
+  it('includes the default displayed stocks when enabling alerts without a saved selection', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: null, entries: [{ symbol: 'PLTR' }] });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    vi.useFakeTimers();
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    const tickers = channelMocks.saveWatchlistAlertScope.mock.calls[0]?.[0].tickers;
+    expect(tickers[0]).toBe('PLTR');
+    expect(tickers).toEqual(expect.arrayContaining(['NVDA', 'AAPL', 'MSFT']));
+    expect(tickers).not.toContain('^GSPC');
+  });
+
+  it('leaves an enabled watchlist scope out of unrelated rule and delivery saves', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    channelMocks.setNotificationConfig.mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: ['NVDA'] }));
+    vi.useFakeTimers();
+    const chokepoint = q<HTMLInputElement>(container, '#usChokepointAlerts');
+    chokepoint.checked = true;
+    change(chokepoint);
+    await vi.advanceTimersByTimeAsync(1000);
+    const digestMode = q<HTMLSelectElement>(container, '#usDigestMode');
+    digestMode.value = 'daily';
+    change(digestMode);
+    await vi.advanceTimersByTimeAsync(800);
+    vi.useRealTimers();
+
+    expect(channelMocks.saveAlertRules.mock.calls[0]?.[0]).toMatchObject({ tickers: undefined });
+    expect(channelMocks.setNotificationConfig.mock.calls[0]?.[0]).toMatchObject({ tickers: undefined });
+    expect(channelMocks.saveWatchlistAlertScope).not.toHaveBeenCalled();
+  });
+
+  it('uses the latest watchlist when an opt-in save finishes after a watchlist edit and panel close', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    let finishSave!: (result: { enabled: boolean }) => void;
+    const pendingSave = new Promise<{ enabled: boolean }>((resolve) => { finishSave = resolve; });
+    channelMocks.saveAlertRules.mockReturnValueOnce(pendingSave);
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    cleanups.pop()?.();
+
+    setMarketWatchlistPreferences({ catalogSelection: ['MSFT'], entries: [] });
+    finishSave({ enabled: true });
+
+    await vi.waitFor(() => expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers: ['MSFT'], expectedWatchlistTickers: [],
+    }, 'user_mode', undefined));
   });
 
   it.each([{ storedTickers: [] }, { storedTickers: ['AAPL'] }])('repairs a legacy ticker scope $storedTickers on load', async ({ storedTickers }) => {
@@ -294,12 +360,30 @@ describe('notification settings delivery mode and sensitivity', () => {
     expect(channelMocks.saveAlertRules).not.toHaveBeenCalled();
   });
 
-  it.each(['no saved watchlist', 'a different stored scope', 'alerts disabled'])(
+  it.each([
+    { catalogSelection: ['AAPL'], entries: [{ symbol: 'AAPL' }], tickers: ['AAPL'] },
+    { catalogSelection: ['NVDA'], entries: [...nearLimitEntries, { symbol: 'TEST49' }], tickers: [...nearLimitEntries.map((entry) => entry.symbol), 'TEST49'] },
+  ])('repairs empty rules when catalog selection $catalogSelection adds no new ticker', async ({ catalogSelection, entries, tickers }) => {
+    setMarketWatchlistPreferences({ catalogSelection, entries });
+    await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: [] }));
+
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers, expectedWatchlistTickers: [],
+    }, 'user_mode', expect.any(AbortSignal));
+  });
+
+  it('repairs an empty default watchlist rule', async () => {
+    await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: [] }));
+
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers: expect.arrayContaining(['NVDA', 'AAPL']), expectedWatchlistTickers: [],
+    }, 'user_mode', expect.any(AbortSignal));
+  });
+
+  it.each(['no eligible tickers', 'a different stored scope', 'alerts disabled'])(
     'preserves the stored ticker scope with %s',
     async (scenario) => {
-      if (scenario !== 'no saved watchlist') {
-        setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
-      }
+      setMarketWatchlistPreferences({ catalogSelection: scenario === 'no eligible tickers' ? ['^GSPC'] : ['NVDA'], entries: [] });
       await mount(rule({
         enabled: scenario !== 'alerts disabled', digestMode: 'realtime', sensitivity: 'critical',
         eventTypes: ['watchlist_story_alert'], tickers: scenario === 'a different stored scope' ? ['MSFT'] : [],
@@ -316,10 +400,46 @@ describe('notification settings delivery mode and sensitivity', () => {
 
     setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
     gate.cloudPrefsReady = true;
-    window.dispatchEvent(new Event(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT));
+    window.dispatchEvent(new Event(CLOUD_PREFS_READY_EVENT));
     expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
       variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [],
     }, 'user_mode', expect.any(AbortSignal));
+  });
+
+  it('preserves stored tickers during channel reconciliation when the local picks belong to a different account', async () => {
+    localStorage.setItem('wm-last-signed-in-as', 'previous_user');
+    setMarketWatchlistPreferences({ catalogSelection: ['MSFT'], entries: [{ symbol: 'PLTR' }] });
+    const data = rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: [] });
+    data.channels = [{ channelType: 'email', verified: true, linkedAt: 1, email: 'mode@worldmonitor.test' }];
+    await mount(data);
+
+    expect(channelMocks.saveWatchlistAlertScope).not.toHaveBeenCalled();
+    expect(channelMocks.saveAlertRules).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      eventTypes: ['watchlist_story_alert'], channels: ['email'], tickers: undefined,
+    }), expect.any(AbortSignal));
+  });
+
+  it('fills the ticker scope after a watchlist opt-in saved during preference sync', async () => {
+    gate.cloudPrefsReady = false;
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    expect(channelMocks.saveAlertRules).toHaveBeenCalledWith(expect.objectContaining({
+      eventTypes: ['watchlist_story_alert'], tickers: undefined,
+    }), expect.any(AbortSignal));
+    expect(channelMocks.saveWatchlistAlertScope).not.toHaveBeenCalled();
+
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    gate.cloudPrefsReady = true;
+    window.dispatchEvent(new Event(CLOUD_PREFS_READY_EVENT));
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [],
+    }, 'user_mode', undefined);
   });
 
   it('keeps the sign-in gate for signed-out visitors', async () => {
@@ -336,6 +456,25 @@ describe('notification settings delivery mode and sensitivity', () => {
 });
 
 describe('watchlist editor story alert scope', () => {
+  it('loads unowned device picks as a draft and only syncs after Save', async () => {
+    localStorage.setItem('wm-market-device-watchlist-v1', JSON.stringify({
+      catalog: '["SAP"]', entries: '[{"symbol":"PLTR"}]',
+    }));
+    openWatchlistModal();
+    q<HTMLButtonElement>(document.body, '#wmLoadDeviceWatchlist').click();
+
+    expect(q(document.body, '[data-symbol="SAP"]').getAttribute('aria-checked')).toBe('true');
+    expect(q(document.body, '[data-remove="PLTR"]')).toBeTruthy();
+    expect(getCatalogSelection()).toBeNull();
+    expect(channelMocks.syncWatchlistTickersToAlertRule).not.toHaveBeenCalled();
+
+    q<HTMLButtonElement>(document.body, '#wmMarketSaveBtn').click();
+    expect(getCatalogSelection()).toEqual(['SAP']);
+    await vi.waitFor(() => expect(channelMocks.syncWatchlistTickersToAlertRule).toHaveBeenCalledExactlyOnceWith({
+      catalogSelection: ['SAP'], entries: [{ symbol: 'PLTR' }],
+    }, 'user_mode'));
+  });
+
   it('syncs a catalog edit for a signed-in free account', async () => {
     gate.tier = false;
     setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
