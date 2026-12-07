@@ -1190,7 +1190,7 @@ export class MapComponent {
         items.push(`<div class="map-legend-item"><span class="map-legend-icon">🔥</span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
       }
       if (this.state.layers.cyberThreats) {
-        items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">🛡</span>APT</div>`);
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>`);
       }
       if (items.length === 0) {
         items.push(`<div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>`);
@@ -1654,6 +1654,19 @@ export class MapComponent {
       // A neighbour's icon would otherwise paint over the shown text.
       text.marker.classList.toggle('nat-event-texted', clear);
     }
+  }
+
+  private makeInteractiveMarker(el: HTMLElement, label: string): void {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.setAttribute('aria-label', label);
+    el.title = label;
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        el.click();
+      }
+    });
   }
 
   private appendOverlay(node: Node): void {
@@ -2892,9 +2905,7 @@ export class MapComponent {
 
         const clickArea = document.createElement('div');
         clickArea.className = 'conflict-click-area';
-        clickArea.setAttribute('role', 'button');
-        clickArea.setAttribute('aria-label', zone.name);
-        clickArea.title = zone.name;
+        this.makeInteractiveMarker(clickArea, zone.name);
         clickArea.style.left = `${centerPos[0] - 40}px`;
         clickArea.style.top = `${centerPos[1] - 20}px`;
         clickArea.style.width = '80px';
@@ -2961,9 +2972,7 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = 'hotspot';
-        div.setAttribute('role', 'button');
-        div.setAttribute('aria-label', spot.name);
-        div.title = spot.name;
+        this.makeInteractiveMarker(div, spot.name);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -3000,9 +3009,7 @@ export class MapComponent {
         const div = document.createElement('div');
         const isHighlighted = this.highlightedAssets.base.has(base.id);
         div.className = `base-marker ${base.type}${isHighlighted ? ' asset-highlight asset-highlight-base' : ''}`;
-        div.setAttribute('role', 'button');
-        div.setAttribute('aria-label', base.name);
-        div.title = base.name;
+        this.makeInteractiveMarker(div, base.name);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -3045,13 +3052,11 @@ export class MapComponent {
         const div = document.createElement('div');
         div.className = 'earthquake-marker';
         div.dataset.magnitude = String(eq.magnitude);
-        div.setAttribute('role', 'button');
+        this.makeInteractiveMarker(div, `M${eq.magnitude.toFixed(1)} - ${eq.place}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.width = `${size}px`;
         div.style.height = `${size}px`;
-        div.title = `M${eq.magnitude.toFixed(1)} - ${eq.place}`;
-        div.setAttribute('aria-label', div.title);
 
         const label = document.createElement('div');
         label.className = 'earthquake-label';
@@ -3119,9 +3124,7 @@ export class MapComponent {
         const div = document.createElement('div');
         div.className = `weather-marker ${alert.severity.toLowerCase()}`;
         const weatherLabel = alert.areaDesc ? `${alert.event} - ${alert.areaDesc}` : alert.event;
-        div.setAttribute('role', 'button');
-        div.setAttribute('aria-label', weatherLabel);
-        div.title = weatherLabel;
+        this.makeInteractiveMarker(div, weatherLabel);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.borderColor = getSeverityColor(alert.severity);
@@ -5386,7 +5389,7 @@ export class MapComponent {
         this.wrapper.setAttribute(labelsHiddenAttr, 'true');
       }
 
-      const btn = this.container.querySelector(`.layer-toggle[data-layer="${layer}"]`);
+      const btn = this.container?.querySelector(`.layer-toggle[data-layer="${layer}"]`);
       const autoHidden = enabled && !override && zoom < thresholds.minZoom;
       btn?.classList.toggle('auto-hidden', autoHidden);
     });
@@ -5450,8 +5453,8 @@ export class MapComponent {
     const minDistance = zoom < 2 ? 30 / zoom : 2;
 
     labelRects.forEach(({ el, rect }) => {
-      if (rect.width === 0 && rect.height === 0) return;
-      const overlaps = visibleRects.some((vr) => {
+      const hasArea = rect.width > 0 && rect.height > 0;
+      const overlaps = hasArea && visibleRects.some((vr) => {
         const dx = Math.abs((rect.left + rect.width / 2) - (vr.left + vr.width / 2));
         const dy = Math.abs((rect.top + rect.height / 2) - (vr.top + vr.height / 2));
         return dx < (rect.width + vr.width) / 2 + minDistance &&
@@ -5462,7 +5465,7 @@ export class MapComponent {
         el.style.opacity = '0';
       } else {
         el.style.opacity = '1';
-        visibleRects.push(rect);
+        if (hasArea) visibleRects.push(rect);
       }
     });
   }
