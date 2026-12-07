@@ -90,6 +90,29 @@ describe('Dogfood #12062 map regressions', () => {
     expect(map.isLayerZoomVisible('bases')).toBe(false);
   });
 
+  it('setLayers reveals bases a preset enabled by mutating the layers object the map was built with', () => {
+    // search-selection-dispatcher mutates ctx.mapLayers in place and then calls
+    // setLayers(ctx.mapLayers). If the map shares that object, prev === next
+    // and the newly enabled bases stay auto-hidden at global zoom.
+    // Keep the constructor's world-topology load off the network.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const shared = makeLayers();
+    const map = new MapComponent(container, {
+      zoom: 1.5, pan: { x: 0, y: 0 }, view: 'global', layers: shared, timeRange: '7d',
+    }, { chrome: false });
+    try {
+      shared.bases = true;
+      map.setLayers(shared);
+      expect((map as unknown as TestableMap).isLayerZoomVisible('bases')).toBe(true);
+    } finally {
+      map.destroy();
+      container.remove();
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('setLayers keeps an already-enabled base layer auto-hidden after the user zoomed out', () => {
     // Bases were turned on at zoom >= 3 (toggleLayer cleared the override), then
     // the user zoomed out to the global view where they auto-hide.
