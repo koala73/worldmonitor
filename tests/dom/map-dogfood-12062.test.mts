@@ -308,6 +308,36 @@ describe('Dogfood #12062 Country Brief focus restore', () => {
     expect(restoreFocusFrom(marker)).toEqual({ preventScroll: true });
   });
 
+  it('scrolls the page to an off-screen map before focusing its marker, never the map itself', () => {
+    const map = document.createElement('div');
+    map.className = 'map-container test-focus-host';
+    map.getBoundingClientRect = () => new DOMRect(0, -900, 800, 500);
+    const reveal = vi.fn();
+    map.scrollIntoView = reveal;
+    const marker = document.createElement('div');
+    marker.tabIndex = 0;
+    map.appendChild(marker);
+    document.body.appendChild(map);
+
+    expect(restoreFocusFrom(marker)).toEqual({ preventScroll: true });
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
+
+  it('leaves the page alone when the map holding the marker is already on screen', () => {
+    const map = document.createElement('div');
+    map.className = 'map-container test-focus-host';
+    map.getBoundingClientRect = () => new DOMRect(0, 0, 800, 500);
+    const reveal = vi.fn();
+    map.scrollIntoView = reveal;
+    const marker = document.createElement('div');
+    marker.tabIndex = 0;
+    map.appendChild(marker);
+    document.body.appendChild(map);
+
+    expect(restoreFocusFrom(marker)).toEqual({ preventScroll: true });
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it('still scrolls an off-screen control outside the map back into view', () => {
     const btn = document.createElement('button');
     btn.className = 'test-focus-host';
