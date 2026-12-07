@@ -228,6 +228,8 @@ import {
   type CloudPrefsAppliedDetail,
   type CloudPrefsSignInTerminalDetail,
 } from '@/utils/cloud-prefs-sync';
+import { MARKET_WATCHLIST_EVENT } from '@/services/market-watchlist';
+import { MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY } from '@/utils/sync-keys';
 import { signOutTabSync, startTabSyncForUser, stopTabSync } from '@/services/tab-cloud-sync-lazy';
 
 /**
@@ -570,7 +572,11 @@ export class App {
   };
   private readonly handleCloudPrefsApplied = (ev: Event): void => {
     const detail = (ev as CustomEvent<CloudPrefsAppliedDetail>).detail;
-    this.applyCloudSyncedPrefsToRuntime(detail?.keys ?? [], detail?.syncVersion);
+    const keys = detail?.keys ?? [];
+    this.applyCloudSyncedPrefsToRuntime(keys, detail?.syncVersion);
+    if (keys.includes(MARKET_WATCHLIST_STORAGE_KEY) || keys.includes(MARKET_CATALOG_SELECTION_STORAGE_KEY)) {
+      window.dispatchEvent(new Event(MARKET_WATCHLIST_EVENT));
+    }
   };
   private readonly getMapLayerRuntimeAvailability = (): MapLayerRuntimeAvailability => ({
     cyberLayerEnabled: CYBER_LAYER_ENABLED,

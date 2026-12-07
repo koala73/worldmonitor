@@ -111,10 +111,6 @@ vi.mock('@/services/upgrade-flow', () => ({
   openUpgradePlans: upgradeMocks.openUpgradePlans,
 }));
 
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [{ symbol: 'AAPL' }],
-}));
-
 vi.mock('uqr', () => ({ renderSVG: () => '<svg></svg>' }));
 
 // The REAL country-chip-picker mounts here — the cap and scope-warning tests

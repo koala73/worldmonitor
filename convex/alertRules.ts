@@ -744,6 +744,44 @@ export const setQuietHoursForUser = internalMutation({
 });
 
 /**
+ * Update only the ticker scope of a rule that is still enabled and opted in.
+ * Returns the rule's stored tickers after the call, or null when no enabled
+ * opted-in rule exists, so a client can track the scope a skipped
+ * compare-and-set left in place.
+ */
+export const syncWatchlistTickersForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    variant: v.string(),
+    tickers: v.array(v.string()),
+    expectedWatchlistTickers: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { userId, variant, tickers, expectedWatchlistTickers }) => {
+    await assertAccountWritable(ctx, userId);
+    assertRuleShape({ variant });
+    const existing = await ctx.db.query("alertRules")
+      .withIndex("by_user_variant", (q) => q.eq("userId", userId).eq("variant", variant))
+      .unique();
+    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return null;
+
+    const storedTickers = normalizeTickers(existing.tickers ?? []);
+    if (expectedWatchlistTickers !== undefined) {
+      const expected = normalizeTickers(expectedWatchlistTickers);
+      const stored = new Set(storedTickers);
+      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) {
+        return { tickers: storedTickers };
+      }
+    }
+
+    // The rule's country scope and delivery mode can predate today's limits.
+    // The relay still applies delivery limits to those fields.
+    const nextTickers = normalizeTickers(tickers);
+    await ctx.db.patch(existing._id, { tickers: nextTickers, updatedAt: Date.now() });
+    return { tickers: nextTickers };
+  },
+});
+
+/**
  * Atomic internal mutation that updates BOTH digestMode and sensitivity together
  * (plus optional alert-rule + digest-schedule fields). Used by the settings UI's
  * delivery-mode change flow to avoid the two-call race in setDigestSettings →

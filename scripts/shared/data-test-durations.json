@@ -2283,7 +2283,6 @@
   "tests/watchlist-story-events.test.mjs": 49,
   "tests/watchlist-story-scan.test.mjs": 32,
   "tests/watchlist-table-view-virtualization.test.mts": 78,
-  "tests/watchlist-ticker-sync-wiring.test.mjs": 22,
   "tests/wb-country-dict-content-age.test.mjs": 41,
   "tests/wb-tech-readiness-observations.test.mjs": 25,
   "tests/weather-alert-notify-fanout.test.mjs": 40,
