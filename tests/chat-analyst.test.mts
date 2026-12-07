@@ -3869,4 +3869,15 @@ describe('#12034 review round 3', () => {
     const market = buildMarketData(null, { quotes: [{ symbol: 'BZ=F', price: 91.63, change: -1.41 }] }, [], sunday);
     assert.match(market, /a headline published under 46h ago, or dated after Fri 4 Dec, came after it\./, market);
   });
+
+  it('a probability from Active Living Investigations is grounded and not flagged', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Active Living Investigations',
+      '- [inv-1] (active, geo, IR) Strait of Hormuz closure | p=68% vs base=20% | Thesis: Escalation risk.',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 68% versus a 20% base chance.', ground).probabilities, []);
+    assert.deepEqual(findUnsupportedFigures('The active investigation places the probability at 75%.', ground).probabilities, ['75% probability']);
+  });
 });

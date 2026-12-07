@@ -160,7 +160,7 @@ function readGroundFacts(groundText: string): GroundFacts {
     if (line === LIVE_CONTEXT_OPEN) { inContext = true; section = ''; continue; }
     if (line === LIVE_CONTEXT_CLOSE) { inContext = false; continue; }
     if (inContext && line.startsWith('## ')) section = line.slice(3);
-    if (!inContext || /^(Active Forecasts|Prediction Markets):/.test(section)) {
+    if (!inContext || /^(?:(?:Active Forecasts|Prediction Markets):|Active Living Investigations\b)/.test(section)) {
       for (const m of line.matchAll(PERCENT_RE)) probabilities.push(Number(m[1]));
     }
     if (!inContext || !section.startsWith('Top Risk Countries:')) continue;
