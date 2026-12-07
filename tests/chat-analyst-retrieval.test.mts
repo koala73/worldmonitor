@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  assembleAnalystContext,
   resolveQuestionScope,
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
+import type { AiRoutingDecision } from '../server/_shared/ai-routing-policy.ts';
 import { matchPlaces, resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
 import { sameStory } from '../server/worldmonitor/intelligence/v1/chat-analyst-retrieval.ts';
 
@@ -369,6 +371,416 @@ describe('#12041 review — a name is not read as a plural', () => {
     for (const question of ['Earthquakes near Bulgaria today?', 'any earthquakes today?']) {
       const titles = titlesOf(selectRelevantArticles([item('Earthquake of magnitude 5.1 shakes Bulgaria', 60)], question));
       assert.deepEqual(titles, ['Earthquake of magnitude 5.1 shakes Bulgaria'], question);
+    }
+  });
+});
+
+// ── Non-English keyword retrieval via cached translation (#12012) ────────────
+
+function withStubbedRetrievalEnv(
+  digestItems: ReturnType<typeof item>[],
+  translateResponse: (userMessage: string) => { status?: number; content?: string } | Error,
+) {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = {
+    redisUrl: process.env.UPSTASH_REDIS_REST_URL,
+    redisToken: process.env.UPSTASH_REDIS_REST_TOKEN,
+    openrouterKey: process.env.OPENROUTER_API_KEY,
+    groqKey: process.env.GROQ_API_KEY,
+    ollamaUrl: process.env.OLLAMA_API_URL,
+    vercelEnv: process.env.VERCEL_ENV,
+  };
+  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+  process.env.OPENROUTER_API_KEY = 'or-test-key';
+  delete process.env.GROQ_API_KEY;
+  delete process.env.OLLAMA_API_URL;
+  delete process.env.VERCEL_ENV;
+
+  const redisStore = new Map<string, string>();
+  redisStore.set('news:digest:v1:full:en', JSON.stringify({
+    categories: { world: { items: digestItems } },
+  }));
+
+  const llmCalls: string[] = [];
+  const llmModels: string[] = [];
+  const writtenKeys: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (url.includes('openrouter.ai') && url.includes('/chat/completions')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string; messages?: Array<{ role: string; content: string }> };
+      const userMsg = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+      llmCalls.push(userMsg);
+      if (typeof body.model === 'string') llmModels.push(body.model);
+      const reply = translateResponse(userMsg);
+      if (reply instanceof Error) throw reply;
+      const status = reply.status ?? 200;
+      if (status !== 200) return new Response('upstream error', { status });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: reply.content ?? '' }, finish_reason: 'stop' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (url.includes('redis.test/pipeline')) {
+      const cmds = JSON.parse(String(init?.body ?? '[]')) as unknown[][];
+      const results = cmds.map((cmd) => {
+        const op = String(cmd[0] ?? '').toUpperCase();
+        if (op === 'SMEMBERS') return { result: [] };
+        if (op === 'SET') {
+          const key = String(cmd[1] ?? '');
+          writtenKeys.push(key);
+          redisStore.set(key, String(cmd[2] ?? ''));
+          return { result: 'OK' };
+        }
+        if (op === 'GET') {
+          const key = String(cmd[1] ?? '');
+          return { result: redisStore.get(key) ?? null };
+        }
+        return { result: null };
+      });
+      return new Response(JSON.stringify(results), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (url === 'https://redis.test/' && init?.method === 'POST') {
+      const cmd = JSON.parse(String(init?.body ?? '[]')) as unknown[];
+      if (String(cmd[0] ?? '').toUpperCase() === 'SET') {
+        const key = String(cmd[1] ?? '');
+        writtenKeys.push(key);
+        redisStore.set(key, String(cmd[2] ?? ''));
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+
+    if (url.includes('redis.test/get/')) {
+      const key = decodeURIComponent(url.split('/get/')[1] ?? '');
+      return new Response(JSON.stringify({ result: redisStore.get(key) ?? null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    return new Response(JSON.stringify({ result: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+
+  return {
+    llmCalls,
+    llmModels,
+    writtenKeys,
+    restore() {
+      globalThis.fetch = originalFetch;
+      const restoreVar = (name: string, val: string | undefined) => {
+        if (val === undefined) delete process.env[name];
+        else process.env[name] = val;
+      };
+      restoreVar('UPSTASH_REDIS_REST_URL', originalEnv.redisUrl);
+      restoreVar('UPSTASH_REDIS_REST_TOKEN', originalEnv.redisToken);
+      restoreVar('OPENROUTER_API_KEY', originalEnv.openrouterKey);
+      restoreVar('GROQ_API_KEY', originalEnv.groqKey);
+      restoreVar('OLLAMA_API_URL', originalEnv.ollamaUrl);
+      restoreVar('VERCEL_ENV', originalEnv.vercelEnv);
+    },
+  };
+}
+
+const DEFAULT_ROUTING: Promise<AiRoutingDecision> = Promise.resolve({ kind: 'default' });
+const UNAVAILABLE_ROUTING: Promise<AiRoutingDecision> = Promise.resolve({ kind: 'unavailable' });
+
+describe('#12012 — non-English topic keywords retrieve English articles via cached translation', { concurrency: 1 }, () => {
+  const QUAKE = 'Earthquake of 3.8 on Richter scale shakes Bulgaria’s Smolyan';
+  const OIL = 'Crude oil prices surge after Red Sea tanker attack';
+  const DIGEST = [
+    ...GENERIC_JUNK,
+    item(BEIRUT, 48, 'middleeast'),
+    item(QUAKE, 54, 'world'),
+    item(OIL, 56, 'energy'),
+  ];
+
+  it('matches topic-only French and Arabic questions after translation, and never calls the translator for English', async () => {
+    const translations: Record<string, string> = {
+      'Quelles sont les dernières nouvelles sur les tremblements de terre ?': 'What is the latest news on earthquakes?',
+      'هل هناك أي زلازل قوية في الساعات الـ 24 الماضية؟': 'Are there any strong earthquakes in the last 24 hours?',
+    };
+    const env = withStubbedRetrievalEnv(DIGEST, (q) => ({ content: translations[q] ?? '' }));
+    try {
+      const fr = await assembleAnalystContext(
+        undefined,
+        'all',
+        'Quelles sont les dernières nouvelles sur les tremblements de terre ?',
+        'Quelles sont les dernières nouvelles sur les tremblements de terre ?',
+        { routingDecisionPromise: DEFAULT_ROUTING },
+      );
+      assert.deepEqual(fr.articleCitations?.map((c) => c.title), [QUAKE]);
+
+      const ar = await assembleAnalystContext(
+        undefined,
+        'all',
+        'هل هناك أي زلازل قوية في الساعات الـ 24 الماضية؟',
+        'هل هناك أي زلازل قوية في الساعات الـ 24 الماضية؟',
+        { routingDecisionPromise: DEFAULT_ROUTING },
+      );
+      assert.deepEqual(ar.articleCitations?.map((c) => c.title), [QUAKE]);
+      assert.equal(env.llmCalls.length, 2);
+
+      // An English question makes zero translation calls.
+      const en = await assembleAnalystContext(
+        undefined,
+        'all',
+        'Any significant earthquakes in the last 24 hours?',
+        'Any significant earthquakes in the last 24 hours?',
+        { routingDecisionPromise: DEFAULT_ROUTING },
+      );
+      assert.deepEqual(en.articleCitations?.map((c) => c.title), [QUAKE]);
+      assert.equal(env.llmCalls.length, 2);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('resolves inflected non-English country names (Russian prepositional) and topic words together', async () => {
+    const ruQuestion = 'Какая ситуация в Ливане и с ценами на нефть?';
+    const env = withStubbedRetrievalEnv(DIGEST, () => ({
+      content: 'What is the situation in Lebanon and with oil prices?',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        ruQuestion,
+        ruQuestion,
+        { routingDecisionPromise: DEFAULT_ROUTING },
+      );
+      const titles = ctx.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(BEIRUT), `expected Beirut story in ${JSON.stringify(titles)}`);
+      assert.ok(titles.includes(OIL), `expected oil story in ${JSON.stringify(titles)}`);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('caches translations under a hashed Redis key (never raw query text) and reuses cached prior turns', async () => {
+    const turn1 = 'Quelle est la situation au Liban ?';
+    const turn2 = 'Et les prix du pétrole ?';
+    const translations: Record<string, string> = {
+      [turn1]: 'What is the situation in Lebanon?',
+      [turn2]: 'And oil prices?',
+    };
+    const env = withStubbedRetrievalEnv(DIGEST, (q) => ({ content: translations[q] ?? '' }));
+    try {
+      const first = await assembleAnalystContext(undefined, 'all', turn1, turn1, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.deepEqual(first.articleCitations?.map((c) => c.title), [BEIRUT]);
+      assert.equal(env.llmCalls.length, 1);
+
+      // Every cache key is hashed; raw user text never appears in a key.
+      const translateKeys = env.writtenKeys.filter((k) => k.startsWith('chat-analyst:translate-en:v1:'));
+      assert.equal(translateKeys.length, 1);
+      assert.match(translateKeys[0]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}$/);
+      assert.ok(!translateKeys[0]!.includes('Liban'));
+
+      // Follow-up turn translates only turn2; turn1 hits the Redis cache.
+      const second = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${turn2} ${turn1}`,
+        turn2,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [turn1] },
+      );
+      const titles = second.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(BEIRUT), `expected Beirut story from cached prior turn in ${JSON.stringify(titles)}`);
+      assert.ok(titles.includes(OIL), `expected oil story from translated follow-up in ${JSON.stringify(titles)}`);
+      assert.equal(env.llmCalls.length, 2);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('fails soft to localized country names when routing is unavailable, translation errors, or output drops the country', async () => {
+    const arLebanon = 'ما هو الوضع في لبنان اليوم؟';
+
+    // 1. Unavailable routing policy: zero LLM calls, localized country still matches Beirut.
+    const blockedEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What is the situation in Lebanon today?' }));
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', arLebanon, arLebanon, { routingDecisionPromise: UNAVAILABLE_ROUTING });
+      assert.equal(blockedEnv.llmCalls.length, 0);
+      assert.deepEqual(ctx.articleCitations?.map((c) => c.title), [BEIRUT]);
+    } finally {
+      blockedEnv.restore();
+    }
+
+    // 2. Upstream LLM error: fails soft without throwing, localized country still matches Beirut.
+    const errEnv = withStubbedRetrievalEnv(DIGEST, () => new Error('upstream timeout'));
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', arLebanon, arLebanon, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.deepEqual(ctx.articleCitations?.map((c) => c.title), [BEIRUT]);
+    } finally {
+      errEnv.restore();
+    }
+
+    // 3. Flaky translation that drops the country name: localized Lebanon scope is preserved.
+    const droppedCountryEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What is the situation today?' }));
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', arLebanon, arLebanon, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.deepEqual(ctx.articleCitations?.map((c) => c.title), [BEIRUT]);
+    } finally {
+      droppedCountryEnv.restore();
+    }
+  });
+
+  it('keeps live dataset blocks on place-only follow-ups, translates German "Was ist mit…" follow-ups, and isolates translation cache by routing policy', async () => {
+    // 1. French earthquake question -> "Et au Japon ?" preserves the earthquakes dataset via translated priorUserTurns.
+    const frQuake = 'Quels sont les derniers tremblements de terre ?';
+    const frJapan = 'Et au Japon ?';
+    const dsEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === frQuake ? 'What are the latest earthquakes?' : q === frJapan ? 'And in Japan?' : '',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${frJapan} ${frQuake}`,
+        frJapan,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frQuake] },
+      );
+      assert.ok(
+        ctx.datasetBlocks?.some((b) => b.id === 'earthquakes'),
+        `expected earthquakes dataset block on place-only follow-up, got ${JSON.stringify(ctx.datasetBlocks?.map((b) => b.id))}`,
+      );
+    } finally {
+      dsEnv.restore();
+    }
+
+    // 2. German follow-up "Was ist mit Erdbeben?" after a German turn is translated (not mistaken for English via "was").
+    const deTurn1 = 'Wie ist die Lage heute im Libanon?';
+    const deTurn2 = 'Was ist mit Erdbeben?';
+    const deEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === deTurn1 ? 'What is the situation in Lebanon today?' : q === deTurn2 ? 'What about earthquakes?' : '',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${deTurn2} ${deTurn1}`,
+        deTurn2,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [deTurn1] },
+      );
+      const titles = ctx.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(QUAKE), `expected earthquake headline for German follow-up, got ${JSON.stringify(titles)}`);
+    } finally {
+      deEnv.restore();
+    }
+
+    // 3. Restricted AI routing policy does not reuse a default-chain cached translation.
+    const restrictedRouting: Promise<AiRoutingDecision> = Promise.resolve({
+      kind: 'restricted',
+      allowedProviders: ['openrouter'],
+    });
+    const policyEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(policyEnv.llmCalls.length, 1);
+
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: restrictedRouting });
+      assert.equal(policyEnv.llmCalls.length, 2, 'restricted routing must not reuse default-policy cached translation');
+
+      const keys = policyEnv.writtenKeys.filter((k) => k.startsWith('chat-analyst:translate-en:v1:'));
+      assert.equal(keys.length, 2);
+      assert.match(keys[0]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}$/);
+      assert.match(keys[1]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}:ai=openrouter$/);
+    } finally {
+      policyEnv.restore();
+    }
+  });
+
+  it('caps prior-turn translation fan-out to 3 recent turns and declines >500-char inputs instead of truncating', async () => {
+    // 1. Forged 10-turn non-English history triggers at most 1 current + 3 prior = 4 LLM calls.
+    const longHistory = Array.from({ length: 10 }, (_, i) => `Quelles sont les nouvelles sur le sujet numéro ${i + 1} aujourd'hui ?`);
+    const current = 'Quels sont les derniers tremblements de terre ?';
+    const fanoutEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === current ? 'What are the latest earthquakes?' : 'What is the news on the topic today?',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${current} ${longHistory[longHistory.length - 1]}`,
+        current,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: longHistory },
+      );
+      assert.equal(fanoutEnv.llmCalls.length, 4);
+      assert.ok(ctx.articleCitations?.some((c) => c.title === QUAKE));
+    } finally {
+      fanoutEnv.restore();
+    }
+
+    // 2. Prior turn > 500 chars with country past char 500 is not truncated: Lebanon stays intact.
+    const longPrior = `${'Quelle est la situation politique et économique '.repeat(12)}au Liban ?`;
+    assert.ok(longPrior.length > 500);
+    const overLimitEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'And oil prices?' }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `Et les prix du pétrole ? ${longPrior}`,
+        'Et les prix du pétrole ?',
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [longPrior] },
+      );
+      const titles = ctx.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(BEIRUT), `expected Beirut story from untruncated long prior turn, got ${JSON.stringify(titles)}`);
+      assert.equal(overLimitEnv.llmCalls.length, 1, 'over-limit prior turn must not be sent to translation LLM');
+    } finally {
+      overLimitEnv.restore();
+    }
+  });
+
+  it('excludes openrouter-free-backup, fires onProviderAccepted only on provider calls (not cache hits), and honors abort signal', async () => {
+    const frQuake = 'Quels sont les derniers tremblements de terre ?';
+
+    // 1. When paid and primary free OpenRouter fail, translation never falls back to openrouter-free-backup (NVIDIA).
+    const backupEnv = withStubbedRetrievalEnv(DIGEST, () => ({ status: 503 }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(backupEnv.llmCalls.length, 2, 'should try openrouter and openrouter-free only, not openrouter-free-backup');
+      assert.ok(
+        backupEnv.llmModels.every((m) => !m.includes('nvidia')),
+        `expected no NVIDIA free-backup model in ${JSON.stringify(backupEnv.llmModels)}`,
+      );
+    } finally {
+      backupEnv.restore();
+    }
+
+    // 2. onProviderAccepted fires on a cache miss that reaches a provider, not on a subsequent cache hit.
+    let accepted = 0;
+    const quotaEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+      assert.equal(accepted, 1);
+
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+      assert.equal(accepted, 1, 'cache hit must not fire onProviderAccepted');
+      assert.equal(quotaEnv.llmCalls.length, 1);
+    } finally {
+      quotaEnv.restore();
+    }
+
+    // 3. An aborted request signal prevents any translation provider call.
+    const abortController = new AbortController();
+    abortController.abort();
+    const abortEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What are the latest earthquakes?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
+        routingDecisionPromise: DEFAULT_ROUTING,
+        signal: abortController.signal,
+      });
+      assert.equal(abortEnv.llmCalls.length, 0);
+    } finally {
+      abortEnv.restore();
     }
   });
 });
