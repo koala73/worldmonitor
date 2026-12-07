@@ -302,6 +302,11 @@ function requestedListCount(query: string): number {
   );
 }
 
+/** A timeline by name, whatever shape the answer takes ("a timeline of Sudan this week, in a table"). */
+export function asksForTimeline(query: string): boolean {
+  return TIMELINE_RE.test(normalizeQuery(query));
+}
+
 function asksForDocument(query: string): boolean {
   return DOCUMENT_RE.test(normalizeQuery(query));
 }

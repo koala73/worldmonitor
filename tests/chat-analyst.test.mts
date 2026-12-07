@@ -2501,6 +2501,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
             search: async () => ({ partial: false, records: [] }),
             timeline: async (params) => {
               calls.push(params);
+              if (params.from! < Date.now() - 7 * DAY) return { partial: false, nextCursor: '', records: [] };
               const day = new Date(params.from!).toISOString().slice(0, 10);
               const place = ['Rafah', 'Khan Younis', 'Deir al-Balah', 'Jabalia', 'Beit Hanoun', 'Nuseirat', 'Gaza City', 'Al-Mawasi'][Math.floor(params.from! / DAY) % 8]!;
               const at = (hours: number) => params.from! + hours * 3_600_000;
@@ -2537,12 +2538,12 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
 
       const lines = ctx.intelHistory!.split('\n');
       assert.ok(!ctx.intelHistory!.includes('GDELT 190'), `code-only rows are dropped; got:\n${ctx.intelHistory}`);
-      assert.equal(lines.length, 24, `three distinct events per day; got:\n${ctx.intelHistory}`);
-      assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 24, 'one line per source article');
+      assert.equal(lines.length, 21, `three distinct events per day; got:\n${ctx.intelHistory}`);
+      assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 21, 'one line per source article');
       assert.ok(!ctx.intelHistory!.includes('hits'), `a reworded copy of a kept story is dropped; got:\n${ctx.intelHistory}`);
       const dates = lines.map((line) => line.slice(3, 13));
       assert.deepEqual(dates, [...dates].sort(), 'oldest first');
-      assert.equal(new Set(dates).size, 8, 'every day of the window is represented');
+      assert.equal(new Set(dates).size, 7, 'every day with events is represented');
       const again = lines.filter((line) => line.includes('despite deal'));
       assert.equal(again.length, 1, 'an article filed on several days appears once');
       assert.equal(again[0]!.slice(3, 13), dates[0], 'on the day it was first reported');
@@ -2652,6 +2653,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     let n = 0;
     const word = () => `q${(n++).toString(26).split('').map((c) => String.fromCharCode(97 + Number.parseInt(c, 26))).join('')}x`;
     const headline = () => `${word()} ${word()} ${word()} ${word()}`;
+    const eventDays = new Set<string>();
     try {
       const question = 'Give me a timeline of Sudan over the past three weeks';
       const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
@@ -2661,6 +2663,8 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
           timeline: async (params) => {
             const records = [];
             for (let dayStart = Math.floor(params.to! / DAY) * DAY; dayStart >= params.from!; dayStart -= DAY) {
+              if (dayStart + 18 * 3_600_000 < Date.now() - 21 * DAY + 60_000) continue;
+              eventDays.add(new Date(dayStart).toISOString().slice(0, 10));
               const perDay = dayStart + DAY > params.to! ? 3 : 1;
               for (let i = 0; i < perDay; i += 1) {
                 const id = `${dayStart}-${i}`;
@@ -2672,7 +2676,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
         },
       });
       const lines = ctx.intelHistory!.split('\n');
-      assert.equal(new Set(lines.map((line) => line.slice(3, 13))).size, 22, `every day of a 22-day read is represented; got:\n${ctx.intelHistory}`);
+      assert.deepEqual(new Set(lines.map((line) => line.slice(3, 13))), eventDays, `every day with events is represented; got:\n${ctx.intelHistory}`);
     } finally {
       harness.restore();
     }
@@ -2700,6 +2704,60 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
+  it('keeps a timeline to its exact cutoff, its domain, and titled copies of an article (#12015)', async () => {
+    const HOUR = 3_600_000;
+    const run = async (question: string, domainFocus: string, records: (params: { from?: number; to?: number }) => ReturnType<typeof historyRecord>[]) => {
+      const harness = withStubbedRedis(poisonedPayloads());
+      const calls: Array<{ domain?: string }> = [];
+      let searchCalls = 0;
+      try {
+        const ctx = await assembleAnalystContext(undefined, domainFocus, question, question, {
+          routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+          intelHistoryFetcher: {
+            embedQueryText: async () => [0.1],
+            search: async () => { searchCalls += 1; return { partial: false, records: [] }; },
+            timeline: async (params) => {
+              calls.push(params);
+              return { partial: false, nextCursor: '', records: records(params).filter((r) => r.occurredAt >= params.from! && r.occurredAt <= params.to!) };
+            },
+          },
+        });
+        return { history: ctx.intelHistory ?? '', calls, searchCalls };
+      } finally {
+        harness.restore();
+      }
+    };
+    const now = Date.now();
+    const sudan = (id: string, title: string, at: number, sourceUrl = `https://example.com/${id}`) =>
+      historyRecord({ id, country: 'SD', title, summary: '', sourceUrl, occurredAt: at });
+
+    const cutoff = await run('Sudan timeline, past 6 hours', 'all', () => [
+      sudan('inside', 'RSF drone strikes Port Sudan fuel depot', now - HOUR),
+      sudan('outside', 'Army retakes bridge north of Omdurman', now - 7 * HOUR),
+    ]);
+    assert.ok(cutoff.history.includes('Port Sudan'));
+    assert.ok(!cutoff.history.includes('Omdurman'), `an event before the cutoff is left out; got:\n${cutoff.history}`);
+
+    const titled = await run('Sudan timeline, past 48 hours', 'all', () => [
+      sudan('titled', 'Famine declared in two more Darfur camps', now - 2 * HOUR, 'https://example.com/darfur'),
+      sudan('code', 'GDELT 190 — in Sudan', now - 20 * HOUR, 'https://example.com/darfur'),
+    ]);
+    assert.ok(titled.history.includes('Famine declared'), `a code-only copy does not hide the titled one; got:\n${titled.history}`);
+    const sameDay = Math.floor((now - 3 * HOUR) / 86_400_000) * 86_400_000;
+    const sameSlice = await run('Sudan timeline, past 48 hours', 'all', () => [
+      sudan('code', 'GDELT 190 — in Sudan', sameDay + 60_000, 'https://example.com/darfur'),
+      sudan('titled', 'Famine declared in two more Darfur camps', sameDay + 120_000, 'https://example.com/darfur'),
+    ]);
+    assert.ok(sameSlice.history.includes('Famine declared'), `an earlier code-only copy on the same day does not hide the titled one; got:\n${sameSlice.history}`);
+
+    const military = await run('Sudan timeline, past 48 hours', 'military', () => [sudan('m', 'Army shells RSF positions', now - HOUR)]);
+    assert.ok(military.calls.length > 0 && military.calls.every((c) => c.domain === 'military'), 'a military focus keeps its domain filter');
+
+    const table = await run('Give me a timeline of Sudan over the past week in a table', 'all', () => [sudan('t', 'Ceasefire talks open in Jeddah', now - HOUR)]);
+    assert.equal(table.searchCalls, 0, 'a timeline asked for as a table still reads its dated window');
+    assert.ok(table.history.includes('Jeddah'));
+  });
+
   it('reads one more page of a day whose first page has too few titled events (#12015)', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     const cursors: string[] = [];
@@ -2722,7 +2780,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
             return {
               partial: true,
               nextCursor: `p3-${params.from}`,
-              records: [historyRecord({ id, country: 'SD', title: `Older titled event ${id}`, summary: '', sourceUrl: `https://example.com/${id}`, occurredAt: params.from! + 60_000 })],
+              records: [historyRecord({ id, country: 'SD', title: `Older titled event ${id}`, summary: '', sourceUrl: `https://example.com/${id}`, occurredAt: Math.max(params.from! + 60_000, Date.now() - 23 * 3_600_000) })],
             };
           },
         },

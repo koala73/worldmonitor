@@ -49,7 +49,7 @@ import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retriev
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
-import { analystReplyShape } from './chat-analyst-reply-style';
+import { asksForTimeline } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -2131,14 +2131,14 @@ function distinctTimelineEvents(
   records: readonly IntelHistoryRecordView[],
   seenUrls: Set<string>,
 ): IntelHistoryRecordView[] {
+  const titled = records.filter(isTitledEvent);
   const firstReport = new Map<string, IntelHistoryRecordView>();
-  for (const rec of records) {
-    const url = safeStr(rec?.sourceUrl);
+  for (const rec of titled) {
+    const url = safeStr(rec.sourceUrl);
     const earlier = firstReport.get(url);
     if (url && (!earlier || safeNum(rec.occurredAt) < safeNum(earlier.occurredAt))) firstReport.set(url, rec);
   }
-  const candidates = records.filter((rec) => {
-    if (!isTitledEvent(rec)) return false;
+  const candidates = titled.filter((rec) => {
     const url = safeStr(rec.sourceUrl);
     return !url || (!seenUrls.has(url) && firstReport.get(url) === rec);
   });
@@ -2158,8 +2158,8 @@ function distinctTimelineEvents(
       kept.push(rec);
     }
   }
-  for (const rec of records) {
-    const url = safeStr(rec?.sourceUrl);
+  for (const rec of titled) {
+    const url = safeStr(rec.sourceUrl);
     if (url) seenUrls.add(url);
   }
   return kept;
@@ -2167,17 +2167,19 @@ function distinctTimelineEvents(
 
 async function readTimelineSlice(
   iso2: string,
+  domain: string | undefined,
   from: number,
   to: number,
   fetcher: IntelHistoryFetcher | undefined,
 ): Promise<IntelHistoryRecordView[]> {
+  const scope = { ...(domain ? { domain } : {}), country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT };
   const readPage = (cursor: string) => (
     fetcher
-      ? (fetcher.timeline ?? intelHistoryTimeline)({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, ...(cursor ? { cursor } : {}) })
+      ? (fetcher.timeline ?? intelHistoryTimeline)({ ...scope, ...(cursor ? { cursor } : {}) })
       : cacheSuccessfulHistoryRead(
           'timeline-page',
-          { domain: '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor },
-          () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor }),
+          { domain: domain ?? '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor },
+          () => intelHistoryTimeline({ ...scope, cursor }),
         )
   );
   const records: IntelHistoryRecordView[] = [];
@@ -2194,15 +2196,21 @@ async function readTimelineSlice(
 
 async function retrieveTimelineHistory(
   iso2: string,
+  domain: string | undefined,
   question: string,
   fetcher: IntelHistoryFetcher | undefined,
 ): Promise<string | undefined> {
-  const slices = timelineSlices(timelineWindowDays(question), Date.now());
-  const pages = await Promise.allSettled(slices.map(({ from, to }) => readTimelineSlice(iso2, from, to, fetcher)));
+  const days = timelineWindowDays(question);
+  const nowMs = Date.now();
+  const cutoff = nowMs - days * DAY_MS;
+  const slices = timelineSlices(days, nowMs);
+  const pages = await Promise.allSettled(slices.map(({ from, to }) => readTimelineSlice(iso2, domain, from, to, fetcher)));
   const seenUrls = new Set<string>();
   const oldestFirst = [...pages].reverse();
   const events = oldestFirst.flatMap((page) => (
-    page.status === 'fulfilled' ? distinctTimelineEvents(page.value, seenUrls) : []
+    page.status === 'fulfilled'
+      ? distinctTimelineEvents(page.value.filter((rec) => safeNum(rec?.occurredAt) >= cutoff), seenUrls)
+      : []
   ));
   if (events.length === 0) return undefined;
   events.sort((a, b) => safeNum(a.occurredAt) - safeNum(b.occurredAt));
@@ -2238,8 +2246,8 @@ async function retrieveIntelHistory(
 
     // The timeline note calls every history record an event of the window, so
     // undated precedents from the search below must not stand in for them.
-    if (analystReplyShape(rawQuery) === 'timeline') {
-      return iso2 ? await retrieveTimelineHistory(iso2, rawQuery, fetcher) : undefined;
+    if (asksForTimeline(rawQuery)) {
+      return iso2 ? await retrieveTimelineHistory(iso2, historyDomain, rawQuery, fetcher) : undefined;
     }
 
     const normalizedQuery = normalizeQueryText(rawQuery);
