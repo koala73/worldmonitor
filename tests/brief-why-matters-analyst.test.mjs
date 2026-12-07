@@ -987,6 +987,31 @@ describe('sectionsForCategory — structural relevance gating', () => {
     }
   });
 
+  it('routes the canonical classifier labels the brief actually sends (#12033)', () => {
+    // The brief envelope carries the classifier's EventCategory enum,
+    // Title-Cased (CLASSIFY_VALID_CATEGORIES in scripts/ais-relay.cjs). The
+    // descriptive labels above ("Diplomatic Summit", "Civil Unrest") passed
+    // while the real values "Diplomatic" and "Protest" fell through to the
+    // default policy and received market data.
+    const expected = {
+      Conflict: 'geopolitical',
+      Military: 'geopolitical',
+      Terrorism: 'geopolitical',
+      Diplomatic: 'diplomacy',
+      Protest: 'humanitarian',
+      Cyber: 'tech',
+      Tech: 'tech',
+      Crime: 'local',
+    };
+    const wrong = Object.entries(expected)
+      .map(([cat, label]) => [cat, sectionsForCategory(cat).policyLabel, label])
+      .filter(([, got, want]) => got !== want);
+    assert.deepEqual(wrong, []);
+    for (const cat of ['Diplomatic', 'Protest']) {
+      assert.ok(!sectionsForCategory(cat).sections.includes('marketData'), `${cat} must NOT include marketData`);
+    }
+  });
+
   it('non-string / null / undefined category → default fallback (defensive)', () => {
     for (const cat of [null, undefined, 123, {}, []]) {
       const { policyLabel } = sectionsForCategory(cat);

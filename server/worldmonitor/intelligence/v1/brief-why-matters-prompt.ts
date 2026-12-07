@@ -129,9 +129,9 @@ function storyUsesLocalContext(story: StoryForPrompt): boolean {
 }
 
 // NOTE on regex shape: patterns use a LEADING `\b` (start-of-word
-// anchor) but NO TRAILING `\b`, so they match stems. "Diplomac" must
-// match "Diplomacy" and "Diplomatic"; "migrat" must match "migration"
-// and "migrating". A trailing `\b` here incorrectly required the stem
+// anchor) but NO TRAILING `\b`, so they match stems. "Diplomacy" and
+// "Diplomatic" need two stems ("diplomac", "diplomat"); "migrat" must
+// match "migration" and "migrating". A trailing `\b` here incorrectly required the stem
 // to end on a non-word char and caused every inflected form to fall
 // through to the default policy (caught in unit tests 2026-04-22).
 const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; label: string }> = [
@@ -150,14 +150,15 @@ const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; la
     match: /\b(justice|court|legal|law\b|crime|criminal|history|historical|heritage|culture|human.?interest|obituar|celebrity|entertainment)/i,
     sections: LOCAL_SECTIONS,
   },
-  // Humanitarian / civil / social / rights — NO market, NO forecasts.
+  // Humanitarian / civil / social / rights / protest — NO market, NO
+  // forecasts. The classifier files civil unrest as "Protest".
   // This is the #1 source of the "77% FX stress dragged into a Rwanda
   // story" pattern from the 2026-04-22 shadow review. Keep this after the
   // local rule so a combined label such as "Civil Rights Court Ruling"
   // receives the narrower court-story context.
   {
     label: 'humanitarian',
-    match: /\b(humanitarian|refuge|civil|social|rights|genocid|aid\b|migrat)/i,
+    match: /\b(humanitarian|refuge|civil|social|rights|genocid|aid\b|migrat|protest|unrest)/i,
     sections: ['worldBrief', 'riskScores'],
   },
   // Geopolitical risk / conflict / military / security — risk + forecasts
@@ -171,7 +172,7 @@ const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; la
   // Diplomacy / negotiations — risk framing, no market / macro.
   {
     label: 'diplomacy',
-    match: /\b(diplomac|negotia|summit|sanction)/i,
+    match: /\b(diplomac|diplomat|negotia|summit|sanction)/i,
     sections: ['worldBrief', 'riskScores'],
   },
   // Technology / cyber — world narrative + risk, not markets.
