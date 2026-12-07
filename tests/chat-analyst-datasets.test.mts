@@ -342,6 +342,10 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(text, /\nNeither disrupted nor at critical risk: Strait of Malacca/);
     // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
     assert.match(text, /^Transit counts are official daily vessel counts, which trail by about a week: no day after 2026-11-29 has a count yet\. /);
+    // A question naming no chokepoint lists up to 8 flagged ones, two lines each: still under the cap.
+    const unnamed = buildChokepoints(snapshot.keys['supply_chain:transit-summaries:v1'], snapshot.keys['energy:chokepoint-flows:v1'], input('Which shipping routes are disrupted right now?'))!;
+    assert.ok(unnamed.length <= MAX_DATASET_BLOCK_CHARS, `${unnamed.length} chars`);
+    assert.match(unnamed, /\nDisrupted or at critical risk:\n/);
     // Either payload alone still yields a block.
     assert.match(buildChokepoints(null, snapshot.keys['energy:chokepoint-flows:v1'], input('shipping'))!, /- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d/);
     assert.equal(buildChokepoints(null, null, input('shipping')), null);
