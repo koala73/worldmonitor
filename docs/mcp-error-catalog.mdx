@@ -197,7 +197,9 @@ Content-Type: application/json
 }
 ```
 
-**`reason: "upgrade-required"`** — a signed-in account on the free allowance called a tool outside it. The free allowance covers **`free-account` (direct cache-read) tools only**; every `subscription` tool — anything with server-side execute logic, live-fetch or not — stays Pro-only. Fires from `api/mcp/dispatch.ts` before any allowance slot is charged, so a refused call costs the caller nothing. No `X-Billing-Verification` header (nothing is being verified). The same `reason: "upgrade-required"` also fires from the auth pre-check in `api/mcp/auth.ts` when a non-free entitlement is insufficient (an expired or disabled paid row) — there the `message` is `Subscription not active.` instead.
+**`reason: "upgrade-required"`** — a signed-in account on the free allowance called a tool outside it. The free allowance covers **`free-account` (direct cache-read) tools only**; every `subscription` tool — anything with server-side execute logic, live-fetch or not — stays Pro-only. Fires from `api/mcp/dispatch.ts` before any allowance slot is charged, so a refused call costs the caller nothing. No `X-Billing-Verification` header (nothing is being verified). The same `reason: "upgrade-required"` also fires from the auth pre-check in `api/mcp/auth.ts` when a non-free entitlement is insufficient (an expired or disabled paid row — `message: "Subscription not active."`) or when a `wm_` API key belongs to an account without `apiAccess` (Pro desktop keys already include MCP via OAuth; `wm_` key access requires `api_starter`).
+
+On MCP `2025-11-25+` and `2026-07-28` `tools/call` requests, `upgrade-required`, `allowance-exhausted`, and `payment-failed` return **HTTP 200** with `result.isError: true`, plain-text stop/upgrade guidance in `result.content[0].text`, structured metadata in `result._meta["worldmonitor/refusal"]`, and `structuredContent` omitted (matching SEP-1303 so strict clients do not fail `outputSchema` validation or throw `SdkHttpError` on non-2xx statuses). Legacy `<= 2025-06-18` clients and `resources/read` retain the HTTP **403** / **429** JSON-RPC error envelope below (for confirmed free non-ChatGPT callers, `error.message` appends the MCP Pro rate and `https://www.worldmonitor.app/mcp-upgrade` link, and `error.data.upgradeUrl` points to `https://www.worldmonitor.app/mcp-upgrade`).
 
 ```json
 {
@@ -209,15 +211,15 @@ Content-Type: application/json
     "data": {
       "reason": "upgrade-required",
       "nextStep": "The free allowance covers cached-data tools only. Call one of those, or subscribe to Pro at the upgrade URL for the full tool set.",
-      "upgradeUrl": "https://worldmonitor.app/pro?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel",
-      "recommendedPlan": "pro_monthly",
+      "upgradeUrl": "https://www.worldmonitor.app/mcp-upgrade?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel&utm_content=refusal",
+      "recommendedPlan": "pro_monthly_mcp",
       "checkoutTool": "start_upgrade"
     }
   }
 }
 ```
 
-**Checkout hint.** `upgrade-required` from `api/mcp/dispatch.ts`, `allowance-exhausted` and `quota-exceeded` (both under `-32029` below) gain `recommendedPlan` and `checkoutTool` when the caller holds a user-bound credential and a self-serve plan sits one step up. `recommendedPlan` maps free → `pro_monthly`, Pro → `pro_business_monthly` and API Starter → `api_business`. `checkoutTool` is `"start_upgrade"` and appears only for a free account, because only that caller can buy the plan through a new checkout: Pro → Pro Business is a prorated in-place upgrade confirmed on the pricing page, and API Starter → API Business is a prorated change in the billing portal, so a paid caller gets `recommendedPlan` alone. Pro Business, API Business, Enterprise, operator keys and anonymous callers get neither field. `message` and `upgradeUrl` are unchanged, so clients that cannot call tools keep the static link. The `upgrade-required` from the auth pre-check carries no hint, because that caller cannot reach any tool.
+**Checkout hint.** `upgrade-required` from `api/mcp/dispatch.ts`, `allowance-exhausted` and `quota-exceeded` (both under `-32029` below) gain `recommendedPlan` and `checkoutTool` when the caller holds a user-bound credential and a self-serve plan sits one step up. `recommendedPlan` maps free → `pro_monthly_mcp`, Pro → `pro_business_monthly` and API Starter → `api_business`. `checkoutTool` is `"start_upgrade"` and appears only for a free account, because only that caller can buy the plan through a new checkout: Pro → Pro Business is a prorated in-place upgrade confirmed on the pricing page, and API Starter → API Business is a prorated change in the billing portal, so a paid caller gets `recommendedPlan` alone. Pro Business, API Business, Enterprise, operator keys and anonymous callers get neither field. The `upgrade-required` from the auth pre-check carries no `checkoutTool` (a Pro desktop `wm_` key refusal carries `recommendedPlan: "api_starter"`).
 
 **ChatGPT.** ChatGPT's app guidelines do not allow an app to start a checkout or promote an upgrade, so a request whose `User-Agent` is ChatGPT's `openai-mcp/…` (Codex excluded) gets neither `recommendedPlan` nor `checkoutTool`. Its `nextStep` states what the current plan covers and that `upgradeUrl` describes the plans, and the lapse and API-plan messages drop their call to resubscribe or upgrade. `reason`, the JSON-RPC code, the HTTP status and `upgradeUrl` are the same as for every other client. `start_upgrade` is not listed to ChatGPT, and calling it returns `Unknown tool`.
 
@@ -385,8 +387,8 @@ A member's data calls (a data `tools/call` and a data-bearing `resources/read`) 
     "data": {
       "reason": "allowance-exhausted",
       "nextStep": "Wait until the next UTC day for another free allowance window, or upgrade to Pro for a higher daily limit.",
-      "upgradeUrl": "https://worldmonitor.app/pro?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel",
-      "recommendedPlan": "pro_monthly",
+      "upgradeUrl": "https://www.worldmonitor.app/mcp-upgrade?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel&utm_content=refusal",
+      "recommendedPlan": "pro_monthly_mcp",
       "checkoutTool": "start_upgrade"
     }
   }

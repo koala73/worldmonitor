@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
+  analystBriefFormat,
   CONTEXT_REMINDER,
   FOLLOWUP_REMINDER,
   LIVE_CONTEXT_CLOSE,
@@ -21,10 +22,12 @@ import {
   buildAnalystUserTurn,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import {
+  analystCompanyNote,
   analystLanguageNote,
   analystMaxTokens,
   analystReplyShape,
   analystShapeNote,
+  analystTickerNote,
   findLanguageDrift,
   isNonEnglishQuestion,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-reply-style.ts';
@@ -203,6 +206,10 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
   it('asks a timeline to name the days it covers when they fall short', () => {
     assert.match(analystShapeNote('timeline'), /never spread one event across several dates/);
     assert.match(analystShapeNote('timeline'), /end with one line naming the days they do cover/);
+  });
+
+  it('tells a timeline that the dated history records are events of its window', () => {
+    assert.match(analystShapeNote('timeline'), /Historical Intelligence Memory .*events (?:of|in) this window/);
   });
 
   it('leaves the standard brief as it was for a question that names no shape', () => {
@@ -607,6 +614,41 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
   });
 
+  // After #12040 the residue copied words the prompt still handed over: "The
+  // context does not show what drove that Friday decline" (the post-close
+  // rule's own wording), "the AI Market Signals in the context", "in the
+  // available data", "provided in the live data", "the current context shows"
+  // (13 of 72 battery answers on main, 2026-12-07).
+  it('never tells the model to say "the context" or names a block heading', () => {
+    const full: AnalystContext = {
+      ...ctx(),
+      relevantArticles: '[1] Hezbollah fires rockets at northern Israel',
+      articleCitations: [{ n: 1, title: 'Hezbollah fires rockets at northern Israel', url: 'https://www.reuters.com/a', source: 'Reuters' }],
+      datasetBlocks: [{ id: 'earthquakes', label: 'Earthquakes', loaded: true, text: 'World Monitor Data: Earthquakes\n- M5.1 Japan' } as never],
+      watchedSiteImagery: 'Watched-Site Imagery:\n- Site A: imaged 2026-12-01',
+      intelHistory: '- 2026-11-01: precedent',
+    };
+    for (const system of [buildAnalystSystemPrompt(full, 'all'), buildAnalystSystemPrompt(ctx(), 'all')]) {
+      for (const heading of ['Matched News Article', 'Top Events', 'Latest Headlines', 'Watched-Site Imagery', 'Historical Intelligence Memory']) {
+        assert.ok(!system.includes(heading), `system prompt names the "${heading}" heading`);
+      }
+      assert.doesNotMatch(system, /say (that )?the (context|data|block)\b/i);
+      assert.doesNotMatch(system, /acknowledge this limitation/i);
+    }
+  });
+
+  // Told only to "say so", the model wrote "Sudan is not scored on the Top
+  // Risk Countries list" (3 of 8 Sudan answers, 2026-12-07).
+  it('hands the model the sentence for an unscored country', () => {
+    assert.match(buildAnalystSystemPrompt(ctx(), 'all'), /"not scored" has no instability score: write "<country> has no instability score"/);
+  });
+
+  it('names the substitutes the model reached for after #12040', () => {
+    for (const phrase of ['"the available data"', '"the live data"', '"the available reporting"', '"listed"', '"provided"']) {
+      assert.ok(VOICE_REMINDER.includes(phrase), phrase);
+    }
+  });
+
   it('puts the voice reminder beside the question on every turn', () => {
     const history = [{ role: 'user' as const, content: "What's happening in Taiwan?" }, { role: 'assistant' as const, content: 'Quiet.' }];
     for (const user of [turn('How is Japan doing?').user, turn(TABLE_Q).user, turn(ARABIC_Q).user, turn('Why does that matter for semiconductors?', history).user]) {
@@ -623,11 +665,141 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
 
   // The system prompt and the notes beside the question are sent on every
   // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
-  // aaae01eff7 (~4,080 chars of system prompt; 79 of notes).
+  // aaae01eff7 (~4,080 chars of system prompt; 79 of notes). The notes grew
+  // by about 120 characters when the voice reminder named the substitutes
+  // the model used after #12040 (#12029).
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
-    assert.ok(between.length < 79 + 400, `notes beside the question grew to ${between.length} characters`);
+    assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
+  });
+});
+
+describe('counted list requests and company-beneficiary guidance', () => {
+  it('recognises counted item requests as lists while excluding length and time units', () => {
+    for (const query of [
+      'Give me 10 companies that will benefit from what is happening with cyber.',
+      'Give me 5 companies that will benefit from what is happening in cyber security now.',
+      'Name 5 defense stocks exposed to Middle East escalation',
+      'Give me 5 points on Iran',
+      'What are 5 companies benefiting from rising oil prices?',
+      'Suggest ten cybersecurity firms to watch',
+    ]) assert.equal(analystReplyShape(query), 'list', query);
+
+    for (const nonList of [
+      'Give me 2 sentences on Lebanon',
+      'Give me 5 short sentences on Lebanon',
+      'Give me 3 brief paragraphs on Iran',
+      'Give me 24 hours of Ukraine news',
+      'Give me 7 days of Gaza events',
+    ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
+  });
+
+  it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
+    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
+    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);
+    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 900);
+    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 600);
+    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 600);
+  });
+
+  it('gives lists of 5 or more items the larger output token cap', () => {
+    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
+    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 900);
+    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
+    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
+    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);
+  });
+
+  it('adds targeted company guidance beside beneficiary and exposure questions only', () => {
+    const ben = analystCompanyNote('Give me 10 companies that will benefit from what is happening with cyber.');
+    assert.match(ben, /Name distinct, real, specific companies/);
+    assert.match(ben, /never repeat the same company/);
+    assert.match(ben, /never victims/);
+    assert.match(ben, /never generic categories/);
+
+    const exp = analystCompanyNote('Which companies are hurt by recent cyber attacks?');
+    assert.match(exp, /Name distinct, real, specific companies directly affected/);
+    assert.match(exp, /never default to unrelated big-tech/);
+    assert.doesNotMatch(exp, /never victims/);
+
+    for (const nonCompany of [
+      'How is Japan doing right now? Give me the risk picture.',
+      'What is moving stocks today?',
+      'What are stocks?',
+      'What are equities?',
+      'Why are stocks down today?',
+      'Is Rosneft on the sanctions list?',
+      TIMELINE_Q,
+      TABLE_Q,
+    ]) assert.equal(analystCompanyNote(nonCompany), '', nonCompany);
+
+    const userNotes = notes(turn('Give me 10 companies that will benefit from what is happening with cyber.').user);
+    assert.ok(userNotes.includes(ben));
+    assert.equal(userNotes.at(-1), analystLanguageNote('Give me 10 companies that will benefit from what is happening with cyber.'));
+  });
+});
+
+describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {
+  it('places a ticker reference note beside the question for bare and compound ticker requests', () => {
+    for (const query of [
+      'Tickers?',
+      'What are their tickers?',
+      'Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days',
+      'What are the stock symbols for those companies?',
+      'What are the symbols for those companies?',
+      'Symbols?',
+      'What is CrowdStrike ticker symbol?',
+    ]) {
+      const note = analystTickerNote(query);
+      assert.match(note, /stable reference identifiers/i, query);
+      assert.match(note, /never reply "no current reporting"/i, query);
+      const userNotes = notes(turn(query, [
+        { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
+        { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
+      ]).user);
+      assert.ok(userNotes.includes(note), query);
+      assert.equal(userNotes.at(-1), analystLanguageNote(query), 'language note stays last');
+    }
+
+    for (const nonTicker of [
+      'How is Japan doing right now? Give me the risk picture.',
+      'Why is Brent up today?',
+      'What is moving stocks today?',
+      'Give me 5 cybersecurity companies benefiting from this.',
+    ]) {
+      assert.equal(analystTickerNote(nonTicker), '', nonTicker);
+    }
+  });
+
+  it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
+    const system = buildAnalystSystemPrompt(ctx(), 'all');
+    assert.match(system, /Stable background knowledge[^.]*tickers/i);
+    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
+  });
+
+  it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {
+    const ben = analystCompanyNote('Give me 5 cybersecurity companies benefiting from this.');
+    assert.match(ben, /ticker/i);
+    assert.equal(analystCompanyNote('Tickers?'), '');
+    assert.equal(
+      analystCompanyNote('Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days'),
+      '',
+    );
+  });
+
+  it('routes technical indicator and ticker questions to the market brief format under All', () => {
+    for (const query of [
+      'What are NVDA technicals right now?',
+      'Give me AAPL RSI and MACD',
+      'What is the z-score of distance from 200d EMA for MSFT?',
+      'Tickers?',
+    ]) {
+      assert.equal(analystBriefFormat('all', query), 'market', query);
+    }
   });
 });

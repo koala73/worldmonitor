@@ -1304,4 +1304,93 @@ test.describe('MCP Grant Consent — single consent screen', () => {
     await expect(page.locator('#consent')).toBeVisible();
     await expect(page.locator('#keyAlt')).toBeHidden();
   });
+
+  test('free non-ChatGPT account shows reconciled free-tier disclosure, secondary $14.99 offer link, hides footer /pro, and keeps Authorize primary', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await stubMintSuccess(page);
+    const requestedRedirects = await interceptGrantRedirect(page);
+    const offerUrl = 'https://www.worldmonitor.app/mcp-upgrade?nonce=test-nonce-e2e&utm_source=mcp&utm_medium=oauth&utm_campaign=mcp-paid-funnel&utm_content=mcp-grant';
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'Claude Desktop',
+          redirect_host: 'claude.ai',
+          account_tier: 'free',
+          mcp_offer_eligible: true,
+          mcp_offer: {
+            label: 'Unlock Pro at $14.99/mo MCP rate →',
+            url: offerUrl,
+          },
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeVisible();
+    await expect(page.locator('#freeTierCopy')).toContainText('Free account: 5 cached-data calls/day; live & interactive tools require Pro.');
+    const offerLink = page.locator('#freeTierOfferLink');
+    await expect(offerLink).toBeVisible();
+    await expect(offerLink).toHaveText('Unlock Pro at $14.99/mo MCP rate →');
+    await expect(offerLink).toHaveAttribute('href', offerUrl);
+    await expect(offerLink).toHaveAttribute('target', '_blank');
+    await expect(offerLink).toHaveAttribute('rel', 'noopener');
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+    await expect(page.locator('#authorizeBtn')).toBeVisible();
+    await evidenceScreenshot(page, { path: testInfo.outputPath('mcp-grant-free-non-chatgpt.png'), fullPage: true });
+
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => requestedRedirects()).toEqual([GRANT_REDIRECT]);
+  });
+
+  test('ChatGPT free account renders zero pricing or upgrade links even without ?surface=chatgpt', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'ChatGPT',
+          redirect_host: 'chatgpt.com',
+          account_tier: 'free',
+          mcp_offer_eligible: false,
+          is_chatgpt_surface: true,
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeVisible();
+    await expect(page.locator('#freeTierOfferLink')).toBeHidden();
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+    await expect(page.locator('a[href*="/mcp-upgrade"]:visible')).toHaveCount(0);
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\$14\.99|mcp-upgrade|\bPro\b/);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('mcp-grant-free-chatgpt.png'), fullPage: true });
+  });
+
+  test('paid Pro user and paymentFailed user see no upgrade offer', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'Claude Desktop',
+          redirect_host: 'claude.ai',
+          account_tier: 'paid',
+          mcp_offer_eligible: false,
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeHidden();
+    await expect(page.locator('#freeTierOfferLink')).toBeHidden();
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+  });
 });

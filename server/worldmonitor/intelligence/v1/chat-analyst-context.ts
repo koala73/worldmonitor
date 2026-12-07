@@ -45,10 +45,12 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
-import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
+import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
+import { asksForTimeline } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -122,6 +124,10 @@ export interface AnalystContext {
    * for a question that names none of them.
    */
   datasetBlocks?: AnalystDatasetBlock[];
+  /** Per-stock technicals and derived indicators loaded when the question asks for them (#12097). */
+  stockTechnicals?: string;
+  /** True when at least one requested ticker's daily history loaded. */
+  stockTechnicalsLoaded?: boolean;
 }
 
 function safeStr(v: unknown): string {
@@ -290,7 +296,11 @@ function remapBriefMarkers(brief: string, storyNumbers: ReadonlyMap<number, numb
       const n = storyNumbers.get(position(part));
       return n === undefined ? `(${position(part)})` : `[${n}]`;
     })
-    .join('');
+    .join('')
+    // A marker cites the text before it, so a run of them that opens the
+    // paragraph cites nothing; kept, it would make the paragraph read as that story's headline
+    // under the prompt's cite rule (#12029).
+    .replace(/^(?:\s*\[\d{1,2}\])+\s*/, '');
 }
 
 /** The number a Top Event's line carries, or null when it has no usable link. */
@@ -1435,6 +1445,34 @@ const DOMAIN_TOPIC_IDS: Record<string, readonly string[]> = {
   all: ALL_TOPIC_IDS,
 };
 
+// Keywords that explicitly ask about one of the materialized GDELT topics.
+// When a question names a topic directly (e.g. "cyber" under Market focus),
+// that topic joins the scope and its headlines receive a topic-match boost so
+// curated topic articles are not crowded out by stray word matches elsewhere.
+const GDELT_TOPIC_KEYWORDS: Readonly<Record<(typeof ALL_TOPIC_IDS)[number], ReadonlySet<string>>> = {
+  cyber: new Set([
+    'cyber', 'cybersecurity', 'cyberattack', 'cyberattacks', 'cyberthreat', 'cyberthreats',
+    'cybercrime', 'cyberwarfare', 'cyberdefense', 'cyberespionage',
+    'ransomware', 'malware', 'phishing', 'botnet', 'botnets', 'ddos',
+  ]),
+  sanctions: new Set(['sanction', 'sanctions', 'sanctioned', 'ofac', 'embargo', 'embargoes']),
+  nuclear: new Set(['nuclear', 'uranium', 'enrichment', 'warhead', 'warheads']),
+  maritime: new Set(['maritime', 'shipping', 'tanker', 'tankers', 'chokepoint', 'chokepoints', 'vessel', 'vessels']),
+  military: new Set(['military', 'troops', 'airstrike', 'airstrikes', 'missile', 'missiles', 'warship', 'warships']),
+  intelligence: new Set(['espionage', 'intelligence']),
+};
+
+function requestedGdeltTopics(keywords: readonly string[]): Set<string> {
+  const topics = new Set<string>();
+  for (const kw of keywords) {
+    const lower = kw.toLowerCase();
+    for (const topicId of ALL_TOPIC_IDS) {
+      if (GDELT_TOPIC_KEYWORDS[topicId].has(lower)) topics.add(topicId);
+    }
+  }
+  return topics;
+}
+
 interface SeededGdeltArticle {
   title?: unknown;
   url?: unknown;
@@ -1474,8 +1512,10 @@ export function buildHeadlinesFromGdeltIntel(
   nowMs: number,
   /** Set on a market question outside a US session: newer lines are tagged (#12014). */
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): string {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs).text;
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs, names, scope).text;
 }
 
 export interface LiveHeadlines {
@@ -1499,8 +1539,10 @@ export function buildCitableLiveHeadlines(
   numbered: readonly AnalystCitation[],
   revokedUrls: ReadonlySet<string>,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs);
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs, names, scope);
 }
 
 function composeLiveHeadlines(
@@ -1510,6 +1552,8 @@ function composeLiveHeadlines(
   nowMs: number,
   numbering?: LiveHeadlineNumbering,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   const none: LiveHeadlines = { text: '', citations: [] };
   if (!payload || typeof payload !== 'object') return none;
@@ -1517,7 +1561,8 @@ function composeLiveHeadlines(
   if (!Array.isArray(rawTopics)) return none;
 
   const snapshotFetchedAt = Date.parse(safeStr((payload as { fetchedAt?: unknown }).fetchedAt));
-  const inScope = new Set<string>(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS);
+  const requestedTopics = requestedGdeltTopics(keywords);
+  const inScope = new Set<string>([...(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS), ...requestedTopics]);
 
   // As for a matched article: when lines are numbered, a `[n]` in feed text
   // becomes `(n)`, so only the prefix below reads as a number.
@@ -1526,7 +1571,16 @@ function composeLiveHeadlines(
     : sanitizeForPromptLine(safeStr(value)));
 
   // `dated`: `at` is the article's own seendate, not a fetch-time fallback.
-  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number; raw: SeededGdeltArticle }> = [];
+  const candidates: Array<{
+    title: string;
+    source: string;
+    topic: string;
+    at: number;
+    dated: boolean;
+    titleScore: number;
+    topicMatch: boolean;
+    raw: SeededGdeltArticle;
+  }> = [];
   for (const rawTopic of rawTopics as SeededGdeltTopic[]) {
     if (!rawTopic || typeof rawTopic !== 'object') continue;
     const topicId = safeStr(rawTopic.id);
@@ -1546,6 +1600,9 @@ function composeLiveHeadlines(
       const at = Number.isFinite(seenAt)
         ? seenAt
         : Number.isFinite(topicFetchedAt) ? topicFetchedAt : snapshotFetchedAt;
+      const scoringTitle = stripSourceSuffix(title);
+      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true, names) : 0;
+      const placeScore = scope && hasGeoScope(scope) ? matchPlaces(scope, scoringTitle, undefined).score : 0;
       candidates.push({
         title,
         // Sanitized like the title: the #3724 policy at the top of this file is
@@ -1556,7 +1613,8 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        score: keywords.length > 0 ? scoreArticle(title, keywords) : 0,
+        titleScore: kwScore + placeScore,
+        topicMatch: requestedTopics.has(topicId),
         raw: rawArticle,
       });
     }
@@ -1569,28 +1627,28 @@ function composeLiveHeadlines(
   // title, keeping the best-scored then newest copy, so one story cannot fill
   // the 5-slot cap and read as multiple corroborating reports (#5856 review).
   const byTitle = new Map<string, (typeof candidates)[number]>();
+  const rankDiff = (a: (typeof candidates)[number], b: (typeof candidates)[number]) =>
+    (b.titleScore - a.titleScore) || (Number(b.topicMatch) - Number(a.topicMatch)) || (b.at - a.at);
   for (const candidate of candidates) {
     const titleKey = candidate.title.toLowerCase();
     const prev = byTitle.get(titleKey);
-    if (
-      !prev
-      || candidate.score > prev.score
-      || (candidate.score === prev.score && candidate.at > prev.at)
-    ) {
+    if (!prev || rankDiff(prev, candidate) > 0) {
       byTitle.set(titleKey, candidate);
     }
   }
   const deduped = [...byTitle.values()];
 
-  // Keyword matches lead. When nothing matches, fall back to the most recent
-  // articles in scope rather than emptying the block: this section is ambient
-  // context, not a search result — `relevantArticles` is the keyword-search
-  // surface — and the old DOC query returned topic articles too.
-  const matched = deduped.filter((c) => c.score > 0);
-  const pool = matched.length > 0 ? matched : deduped;
+  // Keyword matches lead; topic preference breaks ties and never makes an
+  // unrelated headline (e.g. a "cyber grooming" crime story in the cyber GDELT
+  // bucket) qualify alongside keyword-matched cybersecurity headlines. When no
+  // headline matches by keyword, fall back to the requested topic before
+  // falling back to all recent articles in scope.
+  const keywordMatched = deduped.filter((c) => c.titleScore > 0);
+  const topicMatched = keywordMatched.length === 0 ? deduped.filter((c) => c.topicMatch) : [];
+  const pool = keywordMatched.length > 0 ? keywordMatched : topicMatched.length > 0 ? topicMatched : deduped;
 
   const selected = pool
-    .sort((a, b) => (b.score - a.score) || (b.at - a.at))
+    .sort(rankDiff)
     .slice(0, MAX_LIVE_HEADLINES);
 
   const citations: AnalystCitation[] = [];
@@ -1670,9 +1728,11 @@ function buildLiveHeadlines(
   nowMs: number,
   lastCloseMs: number | null,
   numbering?: LiveHeadlineNumbering,
+  names?: ReadonlySet<string>,
+  scope?: GeoScope,
 ): LiveHeadlines {
   try {
-    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs);
+    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs, names, scope);
   } catch (err) {
     console.warn(
       `[chat-analyst] ${GDELT_INTEL_KEY} payload unusable, dropping live headlines: `,
@@ -1725,13 +1785,13 @@ export function flattenDigest(digest: unknown): DigestItem[] {
 function scoreArticle(title: string, keywords: string[], matchSingular = false, names: ReadonlySet<string> = new Set()): number {
   const tokens = tokenizeForMatch(title);
   // For article retrieval a plural question word also matches its singular in
-  // the headline (#12012). Forecast and market rows keep the exact word: with
-  // it, "electricity prices" would pull in "Oil price impact from … Hormuz".
+  // the headline (#12012), and cyber/cybersecurity terms match the security
+  // compound family. Forecast and market rows keep the exact word: with
+  // expansion, "electricity prices" would pull in "Oil price impact from … Hormuz".
   // A name is not a plural: "Hamas" is not "Hama", "Texas" not "Texan".
-  const hits = keywords.filter((keyword) => {
-    const singular = matchSingular && !names.has(keyword) ? singularKeyword(keyword) : null;
-    return findMatchingKeywords(tokens, singular ? [keyword, singular] : [keyword]).length > 0;
-  }).length;
+  const hits = keywords.filter((keyword) => (
+    findMatchingKeywords(tokens, [...retrievalKeywordVariants(keyword, matchSingular, names)]).length > 0
+  )).length;
   if (hits === 0) return 0;
   // Boost when any two adjacent keywords co-occur consecutively in the title.
   // Using raw substring on lowercased title for the pair check is intentional:
@@ -1802,7 +1862,9 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   // instruments a question asks about.
   // Before the cap: eight framing words would otherwise use every slot and
   // cut the topic off a long question.
-  const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
+  const terms = dropGenericQuestionWords(
+    extractKeywords(normalizeRetrievalQuery(scoped ? fullScope.residualQuery : query), Number.POSITIVE_INFINITY),
+  );
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
@@ -1949,7 +2011,10 @@ export interface IntelHistoryFetcher {
   timeline?: (params: {
     domain?: string;
     country?: string;
+    from?: number;
+    to?: number;
     limit: number;
+    cursor?: string;
   }) => Promise<{ records: IntelHistoryRecordView[]; partial: boolean; nextCursor?: string } | null>;
 }
 
@@ -1957,8 +2022,14 @@ export interface AssembleAnalystContextOptions {
   routingDecisionPromise?: Promise<AiRoutingDecision>;
   /** Injectable test hook to bypass live OpenRouter/Convex/Redis calls. */
   intelHistoryFetcher?: IntelHistoryFetcher;
+  /** Injectable test hook to bypass live Yahoo/Redis daily-candle calls (#12097). */
+  stockHistoryFetcher?: StockHistoryFetcher;
+  /** Caller principal for the per-user daily Yahoo provider-work quota (#12097). */
+  stockTechnicalsQuotaUserId?: string | null;
   /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
   priorUserTurns?: readonly string[];
+  /** The most recent assistant answer, used to resolve tickers on follow-up technical questions (#12097). */
+  prevAssistantTurn?: string;
   /** Caller abort signal for request-scoped retrieval helpers (e.g. non-English query translation). */
   signal?: AbortSignal;
   /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
@@ -1987,10 +2058,13 @@ function truncateHistorySummary(text: string, maxChars: number): string {
  * Every untrusted field passes through `sanitizeForPromptLine` so embedded
  * newlines, control characters, or delimiter lines cannot forge prompt structure.
  */
-export function buildIntelHistory(records: readonly IntelHistoryRecordView[]): string {
+export function buildIntelHistory(
+  records: readonly IntelHistoryRecordView[],
+  limit: number = INTEL_HISTORY_LIMIT,
+): string {
   if (!Array.isArray(records) || records.length === 0) return '';
   const lines: string[] = [];
-  for (const rec of records.slice(0, INTEL_HISTORY_LIMIT)) {
+  for (const rec of records.slice(0, limit)) {
     if (!rec || typeof rec !== 'object') continue;
     const title = sanitizeForPromptLine(safeStr(rec.title));
     const rawSummary = sanitizeForPromptLine(safeStr(rec.summary));
@@ -2009,6 +2083,156 @@ export function buildIntelHistory(records: readonly IntelHistoryRecordView[]): s
     lines.push(`- ${meta} ${body}`);
   }
   return lines.join('\n');
+}
+
+// ── Timeline questions (#12015) ──────────────────────────────────────────────
+
+const DAY_MS = 86_400_000;
+const TIMELINE_DEFAULT_DAYS = 7;
+const TIMELINE_MAX_DAYS = 30;
+const TIMELINE_MAX_SLICES = 10;
+const TIMELINE_PAGE_LIMIT = 40;
+const TIMELINE_PAGES_PER_SLICE = 2;
+const TIMELINE_EVENTS_PER_SLICE = 3;
+const TIMELINE_MAX_LINES = TIMELINE_MAX_SLICES * TIMELINE_EVENTS_PER_SLICE;
+
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+  nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const UNIT_DAYS: Readonly<Record<string, number>> = { hour: 1 / 24, day: 1, week: 7, fortnight: 14, month: 30 };
+const COUNTED_WINDOW_RE = new RegExp(
+  String.raw`\b(?:past|last|previous|recent|over the|in the|for the)\s+(?:few\s+)?(\d{1,3}|${Object.keys(NUMBER_WORDS).join('|')})\s+(hour|day|week|fortnight|month)s?\b`,
+);
+const BARE_WINDOW_RE = /\b(?:past|last|previous|this)\s+(day|week|fortnight|month)\b/;
+
+function timelineWindowDays(question: string): number {
+  const text = question.toLowerCase();
+  const counted = COUNTED_WINDOW_RE.exec(text);
+  const bare = counted ? null : BARE_WINDOW_RE.exec(text);
+  let days = TIMELINE_DEFAULT_DAYS;
+  if (counted) {
+    const count = /^\d+$/.test(counted[1]!) ? Number(counted[1]) : NUMBER_WORDS[counted[1]!]!;
+    days = count * UNIT_DAYS[counted[2]!]!;
+  } else if (bare) {
+    days = UNIT_DAYS[bare[1]!]!;
+  }
+  return Math.min(TIMELINE_MAX_DAYS, Math.max(UNIT_DAYS.hour!, days));
+}
+
+// Whole UTC days keep the read cache keys stable; the oldest one is partial,
+// so a "past 48 hours" read at 01:00 UTC still reaches 48 hours back.
+function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: number }> {
+  const end = Math.floor(nowMs / DAY_MS) * DAY_MS + DAY_MS - 1;
+  const windowStart = Math.floor((nowMs - days * DAY_MS) / DAY_MS) * DAY_MS;
+  const spanDays = (end + 1 - windowStart) / DAY_MS;
+  const sliceDays = Math.ceil(spanDays / TIMELINE_MAX_SLICES);
+  const slices = Math.ceil(spanDays / sliceDays);
+  return Array.from({ length: slices }, (_, i) => ({
+    from: Math.max(windowStart, end + 1 - (i + 1) * sliceDays * DAY_MS),
+    to: end - i * sliceDays * DAY_MS,
+  }));
+}
+
+const CODE_ONLY_TITLE_RE = /^GDELT \d+(?:\s|$)/;
+
+function isTitledEvent(rec: IntelHistoryRecordView | null | undefined): boolean {
+  const title = safeStr(rec?.title).trim();
+  return Boolean(title) && !CODE_ONLY_TITLE_RE.test(title);
+}
+
+function distinctTimelineEvents(
+  records: readonly IntelHistoryRecordView[],
+  seenUrls: Set<string>,
+): IntelHistoryRecordView[] {
+  const titled = records.filter(isTitledEvent);
+  const firstReport = new Map<string, IntelHistoryRecordView>();
+  for (const rec of titled) {
+    const url = safeStr(rec.sourceUrl);
+    const earlier = firstReport.get(url);
+    if (url && (!earlier || safeNum(rec.occurredAt) < safeNum(earlier.occurredAt))) firstReport.set(url, rec);
+  }
+  const candidates = titled.filter((rec) => {
+    const url = safeStr(rec.sourceUrl);
+    return !url || (!seenUrls.has(url) && firstReport.get(url) === rec);
+  });
+
+  const kept: IntelHistoryRecordView[] = [];
+  const seenStories: Story[] = [];
+  const keptDays = new Set<number>();
+  for (const newDaysOnly of [true, false]) {
+    for (const rec of candidates) {
+      if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
+      const day = Math.floor(safeNum(rec.occurredAt) / DAY_MS);
+      if (kept.includes(rec) || (newDaysOnly && keptDays.has(day))) continue;
+      const story = toStory(stripSourceSuffix(safeStr(rec.title).trim()));
+      if (seenStories.some((seen) => seen.title === story.title || isSameStory(seen, story))) continue;
+      seenStories.push(story);
+      keptDays.add(day);
+      kept.push(rec);
+    }
+  }
+  for (const rec of titled) {
+    const url = safeStr(rec.sourceUrl);
+    if (url) seenUrls.add(url);
+  }
+  return kept;
+}
+
+async function readTimelineSlice(
+  iso2: string,
+  domain: string | undefined,
+  from: number,
+  to: number,
+  fetcher: IntelHistoryFetcher | undefined,
+): Promise<IntelHistoryRecordView[]> {
+  // Pages are read by country and narrowed to the domain here: a domain-scoped
+  // read scans that domain across every country before filtering by country,
+  // so a busy day elsewhere could use up the page budget.
+  const scope = { country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT };
+  const readPage = (cursor: string) => (
+    fetcher
+      ? (fetcher.timeline ?? intelHistoryTimeline)({ ...scope, ...(cursor ? { cursor } : {}) })
+      : cacheSuccessfulHistoryRead(
+          'timeline-page',
+          { domain: '', ...scope, cursor },
+          () => intelHistoryTimeline({ ...scope, cursor }),
+        )
+  );
+  const records: IntelHistoryRecordView[] = [];
+  let cursor = '';
+  for (let page = 0; page < TIMELINE_PAGES_PER_SLICE; page += 1) {
+    const result = await readPage(cursor);
+    if (!result) break;
+    records.push(...(domain ? result.records.filter((rec) => rec?.domain === domain) : result.records));
+    if (!result.nextCursor || records.filter(isTitledEvent).length >= TIMELINE_EVENTS_PER_SLICE) break;
+    cursor = result.nextCursor;
+  }
+  return records;
+}
+
+async function retrieveTimelineHistory(
+  iso2: string,
+  domain: string | undefined,
+  question: string,
+  fetcher: IntelHistoryFetcher | undefined,
+): Promise<string | undefined> {
+  const days = timelineWindowDays(question);
+  const nowMs = Date.now();
+  const cutoff = nowMs - days * DAY_MS;
+  const slices = timelineSlices(days, nowMs);
+  const pages = await Promise.allSettled(slices.map(({ from, to }) => readTimelineSlice(iso2, domain, from, to, fetcher)));
+  const seenUrls = new Set<string>();
+  const oldestFirst = [...pages].reverse();
+  const events = oldestFirst.flatMap((page) => (
+    page.status === 'fulfilled'
+      ? distinctTimelineEvents(page.value.filter((rec) => safeNum(rec?.occurredAt) >= cutoff), seenUrls)
+      : []
+  ));
+  if (events.length === 0) return undefined;
+  events.sort((a, b) => safeNum(a.occurredAt) - safeNum(b.occurredAt));
+  return buildIntelHistory(events, TIMELINE_MAX_LINES) || undefined;
 }
 
 async function retrieveIntelHistory(
@@ -2036,9 +2260,16 @@ async function retrieveIntelHistory(
 
     const historyDomain = mapDomainFocusToHistoryDomain(domainFocus);
     const rawQuery = (currentTurn || userQuery || '').trim().slice(0, INTEL_HISTORY_MAX_QUERY_LEN);
+    const fetcher = options.intelHistoryFetcher;
+
+    // The timeline note calls every history record an event of the window, so
+    // undated precedents from the search below must not stand in for them.
+    if (asksForTimeline(rawQuery)) {
+      return iso2 ? await retrieveTimelineHistory(iso2, historyDomain, rawQuery, fetcher) : undefined;
+    }
+
     const normalizedQuery = normalizeQueryText(rawQuery);
     const canEmbed = routingDecision !== null && queryEmbeddingDenial(routingDecision) === null;
-    const fetcher = options.intelHistoryFetcher;
 
     if (canEmbed && normalizedQuery.length >= 2) {
       const searchResult = fetcher
@@ -2180,6 +2411,7 @@ export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): s
   // The question chose these, so no focus hides them. A block that failed to
   // load is in the prompt as a notice, not as a source.
   for (const block of ctx.datasetBlocks ?? []) if (block.loaded) labels.push(block.label);
+  if (ctx.stockTechnicalsLoaded) labels.push('StockAnalysis');
   return labels;
 }
 
@@ -2274,7 +2506,6 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  const keywords = effectiveQuery ? extractKeywords(effectiveQuery) : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
@@ -2296,6 +2527,8 @@ export async function assembleAnalystContext(
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
   const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  const headlineKeywords = question?.keywords ?? [];
+  const headlineScope = question?.scoped ? question.scope : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
   const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
@@ -2348,6 +2581,7 @@ export async function assembleAnalystContext(
       siteImageryResult,
       intelHistoryResult,
       datasetBlocksResult,
+      stockTechnicalsResult,
     ],
   ] = await Promise.all([
     coreReadsPromise,
@@ -2369,6 +2603,16 @@ export async function assembleAnalystContext(
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         scope: question?.scope ?? null,
         question: effectiveCurrentTurn ?? effectiveQuery ?? '',
+      }),
+      loadAnalystStockTechnicals({
+        currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',
+        prevAssistantTurn: options?.prevAssistantTurn,
+        prevUserTurn: effectivePriorUserTurns?.[effectivePriorUserTurns.length - 1],
+        priorUserTurns: effectivePriorUserTurns,
+        nowMs,
+        signal: options?.signal,
+        quotaUserId: options?.stockTechnicalsQuotaUserId,
+        fetchHistory: options?.stockHistoryFetcher,
       }),
     ]),
   ]);
@@ -2410,7 +2654,7 @@ export async function assembleAnalystContext(
   const liveHeadlines = buildLiveHeadlines(
     get(headlinesResult),
     resolvedDomain,
-    keywords,
+    headlineKeywords,
     nowMs,
     lastCloseMs,
     revoked?.readable
@@ -2420,6 +2664,8 @@ export async function assembleAnalystContext(
           revokedUrls: revoked.urls,
         }
       : undefined,
+    question?.names,
+    headlineScope,
   );
 
   const ctx: AnalystContext = {
@@ -2456,6 +2702,8 @@ export async function assembleAnalystContext(
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
     datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
+    stockTechnicals: stockTechnicalsResult.status === 'fulfilled' ? stockTechnicalsResult.value?.text : undefined,
+    stockTechnicalsLoaded: stockTechnicalsResult.status === 'fulfilled' ? Boolean(stockTechnicalsResult.value?.loaded) : false,
   };
 
   ctx.activeSources = buildActiveSources(ctx, resolvedDomain);

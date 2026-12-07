@@ -22,11 +22,6 @@ export interface BypassCorridor {
   originIso2?: readonly string[];
 }
 
-/** Whether a shipment from `fromIso2` can use the corridor. */
-export function corridorServesOrigin(corridor: BypassCorridor, fromIso2: string): boolean {
-  return !corridor.originIso2?.length || corridor.originIso2.includes(fromIso2);
-}
-
 export const BYPASS_CORRIDORS: readonly BypassCorridor[] = [
   // ── Suez Canal bypasses ────────────────────────────────────────────────
   {

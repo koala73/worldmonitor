@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 161639
+    "raw": 166035
   },
   "chunks": {
     "agent-ref": {
@@ -15,7 +15,7 @@
       "files": 1
     },
     "bootstrap-prefetch": {
-      "raw": 9531,
+      "raw": 12382,
       "files": 1
     },
     "dashboard-tab-sync": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 103220,
+      "raw": 104765,
       "files": 1
     },
     "safe-storage": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1226318
+      "raw": 1235094
     },
     "chunks": {
       "App": {
-        "raw": 751467,
+        "raw": 753660,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 59196,
+        "raw": 58798,
         "files": 1
       },
       "audience-profile": {
@@ -117,7 +117,7 @@
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 7743,
+        "raw": 14618,
         "files": 1
       },
       "convex-client": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28407,
+        "raw": 28513,
         "files": 1
       }
     }

@@ -311,7 +311,6 @@
       "help": "امتیازهای ثابت نسخه ۱ شواهد برای غذا، انرژی، جمعیت‌شناسی، فناوری و دفاع. برای بررسی ورودی‌ها، مبدأ منابع و دلایل داده‌های گمشده، یک ردیف را باز کنید.",
       "loading": "در حال بارگذاری کارت امتیازدهی پنج‌عاملی…",
       "unavailable": "کارت امتیازدهی پنج‌عاملی در دسترس نیست.",
-      "proLocked": "برای دسترسی به کارت امتیازدهی تاب‌آوری پنج‌عاملی به نسخه PRO ارتقا دهید",
       "insufficient": "داده‌های ناکافی",
       "notAvailable": "در دسترس نیست",
       "noEvidence": "شواهدی برای این ستون در دسترس نیست.",
@@ -796,7 +795,6 @@
     "story": {
       "generating": "در حال تولید خبر...",
       "close": "بستن",
-      "shareTitle": "اشتراک‌گذاری خبر",
       "save": "ذخیره",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -906,74 +904,13 @@
         "duration": "مدت"
       }
     },
-    "countryIntel": {
-      "identifying": "در حال شناسایی کشور...",
-      "locating": "در حال یافتن منطقه...",
-      "instabilityIndex": "شاخص بی‌ثباتی",
-      "protests": "اعتراض",
-      "militaryAircraft": "هواپیمای نظامی",
-      "militaryVessels": "شناور نظامی",
-      "outages": "قطعی",
-      "earthquakes": "زمین‌لرزه",
-      "loadingIndex": "در حال بارگذاری شاخص...",
-      "loadingMarkets": "در حال بارگذاری بازارهای پیش‌بینی...",
-      "generatingBrief": "در حال تولید گزارش اطلاعاتی...",
-      "cached": "ذخیره‌شده",
-      "fresh": "تازه",
-      "noMarkets": "بازار پیش‌بینی‌ای یافت نشد",
-      "predictionMarkets": "بازارهای پیش‌بینی",
-      "unavailable": "خلاصه هوش مصنوعی در حال حاضر در دسترس نیست."
-    },
     "countryBrief": {
-      "identifying": "در حال شناسایی کشور...",
-      "locating": "در حال یافتن منطقه...",
-      "limitedCoverage": "پوشش محدود",
-      "instabilityIndex": "شاخص بی‌ثباتی",
-      "notTracked": "تحت نظارت نیست — {{country}} در لیست سطح 1 شاخص ناپایداری کشور قرار ندارد",
-      "intelBrief": "گزارش اطلاعاتی",
-      "generatingBrief": "در حال تولید گزارش اطلاعاتی...",
-      "topNews": "اخبار برتر",
-      "activeSignals": "سیگنال‌های کشور",
-      "timeline": "خط زمانی ۷روزه",
-      "predictionMarkets": "بازارهای پیش‌بینی",
-      "loadingMarkets": "در حال بارگذاری بازارهای پیش‌بینی...",
-      "infrastructure": "مواجهه زیرساختی",
-      "briefUnavailable": "خلاصه هوش مصنوعی در حال حاضر در دسترس نیست.",
-      "cached": "ذخیره‌شده",
-      "fresh": "تازه",
-      "noMarkets": "بازار پیش‌بینی‌ای یافت نشد",
-      "loadingIndex": "در حال بارگذاری شاخص...",
-      "components": {
-        "unrest": "ناآرامی",
-        "conflict": "درگیری",
-        "security": "فعالیت نظامی",
-        "information": "اطلاعات"
-      },
-      "signals": {
-        "protests": "اعتراض",
-        "militaryAir": "هواپیمای نظامی",
-        "militarySea": "شناور نظامی",
-        "outages": "قطعی",
-        "earthquakes": "زمین‌لرزه",
-        "displaced": "آواره",
-        "climate": "تنش اقلیمی",
-        "conflictEvents": "رویداد درگیری",
-        "activeStrikes": "حمله فعال",
-        "aviationDisruptions": "اختلال فرودگاهی",
-        "gpsJammingZones": "مناطق تداخل ناوبری"
-      },
-      "timeAgo": {
-        "m": "{{count}} دقیقه پیش",
-        "h": "{{count}} ساعت پیش",
-        "d": "{{count}} روز پیش"
-      },
       "infra": {
         "pipeline": "خطوط لوله",
         "cable": "کابل‌های زیردریایی",
         "datacenter": "مراکز داده",
         "base": "پایگاه‌های نظامی",
-        "nuclear": "تأسیسات هسته‌ای",
-        "port": "بنادر"
+        "nuclear": "تأسیسات هسته‌ای"
       }
     }
   },
@@ -1011,7 +948,6 @@
       "noCarrierData": "هنوز داده‌ای از شرکت‌های هواپیمایی نیست.",
       "noTrackingData": "داده ردیابی هواپیما وجود ندارد.",
       "noNews": "خبر هوانوردی وجود ندارد.",
-      "enterRoute": "مسیر را وارد کنید و قیمت‌ها را جست‌وجو کنید.",
       "searchFlights": "جست‌وجوی پروازها",
       "bestDates": "بهترین تاریخ‌ها",
       "enterRouteAndDate": "برای جست‌وجو یک مسیر و تاریخ وارد کنید",
@@ -1077,7 +1013,6 @@
     },
     "economic": {
       "indicators": "شاخص‌ها",
-      "gov": "دولت",
       "centralBanks": "بانک‌های مرکزی",
       "laborMarket": "بازار کار",
       "metroUnemployment": "بیکاری شهری",
@@ -1109,7 +1044,6 @@
     },
     "energyComplex": {
       "noData": "داده‌های انرژی موقتاً در دسترس نیست - دوباره تلاش می‌شود",
-      "liveTape": "تابلوی زنده",
       "liveTapeSource": "قیمت‌های بازار",
       "infoTooltip": "<strong>مجموعه انرژی</strong> سیگنال‌های انرژی فیزیکی و قابل معامله در یک مکان:<ul><li><strong>معیارهای اداره اطلاعات انرژی ایالات متحده</strong>: WTI، Brent، تولید ایالات متحده و موجودی</li><li><strong>نوار زنده</strong>: قیمت‌های انرژی قابل معامله مانند نفت خام و گاز طبیعی</li><li><strong>منظور</strong>: جداکردن تنش انرژی فیزیکی از پانل‌های کلان و کالا</li></ul>",
       "marketTape": "قیمت‌های بازار",
@@ -1307,7 +1241,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "به‌روزشده {{timeAgo}}",
       "tensionsTitle": "تنش‌های ژئوپلیتیک",
-      "tensionsSource": "تنش‌ها: World Monitor بر اساس رویدادهای GDELT",
       "insufficientData": "داده‌های ناکافی",
       "evidenceStrikes": "حملات گزارش‌شده در ۳ روز ({{countries}}): {{value}}",
       "evidenceAirports": "فرودگاه‌های مختل: {{value}}",
@@ -1320,13 +1253,8 @@
       "evidenceSanctions": "تحریم‌های جدید آمریکا در این هفته ({{country}}): {{value}}",
       "evidenceUsual": "(معمول {{value}})",
       "pizzaUnavailable": "اطلاعات فعالیت پیتزافروشی‌ها در دسترس نیست",
-      "source": "منبع:",
       "statusClosed": "بسته",
       "statusSpike": "جهش",
-      "statusHigh": "بالا",
-      "statusElevated": "افزایش‌یافته",
-      "statusNominal": "عادی",
-      "statusQuiet": "آرام",
       "justNow": "همین حالا",
       "minutesAgo": "{{m}} دقیقه پیش",
       "hoursAgo": "{{h}} ساعت پیش",
@@ -1409,9 +1337,6 @@
     "countryBrief": {
       "moreActions": "اقدامات بیشتر",
       "shareLink": "اشتراک‌گذاری پیوند",
-      "shareStory": "اشتراک‌گذاری خبر",
-      "printPdf": "چاپ / PDF",
-      "exportData": "خروجی داده‌ها",
       "sources": {
         "summary": "منابع و بازه‌ها · {{count}} گروه",
         "note": "بازه‌های منابع متفاوت است؛ این جمع ۲۴ ساعته نیست.",
@@ -1563,7 +1488,6 @@
         "advisory": "اطلاعیه",
         "repairShip": "کشتی تعمیراتی",
         "internetOutage": "اختلال اینترنت",
-        "medium": "متوسط",
         "news": "اخبار",
         "undisclosed": "اعلام‌نشده",
         "stake": "سهم",
@@ -1824,7 +1748,6 @@
       }
     },
     "cii": {
-      "noSignals": "هیچ سیگنال بی‌ثباتی شناسایی نشد",
       "sectionFollowing": "دنبال‌شده",
       "sectionAll": "همه",
       "sourceStates": {
@@ -1886,7 +1809,6 @@
       "frameworkNote": "فقط برای تحلیل‌های تولیدشده در سمت کاربر اعمال می‌شود",
       "loadingServerInsights": "در حال بارگذاری بینش‌های سرور...",
       "usingCachedBrief": "استفاده از گزارش ذخیره‌شده...",
-      "multiPerspectiveAnalysis": "تحلیل چندمنظری...",
       "generatingBriefSub": "در حال تولید گزارش: {{msg}}",
       "breakingConfirmed": "فوری و تأییدشده",
       "multiSource": "چندمنبعی",
@@ -1964,8 +1886,7 @@
       "noRisks": "ریسک قابل‌توجهی شناسایی نشد",
       "levels": {
         "high": "بالا",
-        "medium": "متوسط",
-        "low": "پایین"
+        "medium": "متوسط"
       },
       "trend": "روند",
       "trends": {
@@ -1973,22 +1894,12 @@
         "deEscalating": "در حال کاهش تنش",
         "stable": "پایدار"
       },
-      "insufficientData": "داده ناکافی",
-      "unableToAssess": "ارزیابی سطح ریسک ممکن نیست.",
-      "enableDataSources": "برای شروع پایش، منابع داده را فعال کنید.",
-      "requiredDataSources": "منابع داده الزامی",
-      "optionalSources": "منابع اختیاری",
       "cachedCiiStatus": "شاخص بی‌ثباتی کشور ذخیره‌شده {{states}}",
       "sourceStates": {
         "degraded": "تنزل‌یافته",
         "stale": "منسوخ"
       },
-      "enableCoreFeeds": "فعال‌سازی خوراک‌های اصلی",
-      "waitingForData": "در انتظار داده...",
       "refresh": "بازخوانی",
-      "learningMode": "حالت یادگیری - {{minutes}} دقیقه تا اطمینان‌پذیری",
-      "noData": "بدون داده",
-      "enable": "فعال‌سازی",
       "convergenceMetric": "همگرایی",
       "topCiiScore": "بالاترین امتیاز بی‌ثباتی کشور",
       "infraEvents": "رویدادهای زیرساختی",
@@ -2116,32 +2027,14 @@
       "infoTooltip": "<strong>رویدادهای درگیری مسلحانه</strong> داده‌های درگیری در سطح رویداد از دانشگاه اوپسالا (UCDP).<ul><li><strong>دولتی</strong>: دولت در برابر گروه شورشی</li><li><strong>غیردولتی</strong>: گروه مسلح در برابر گروه مسلح</li><li><strong>یک‌طرفه</strong>: خشونت علیه غیرنظامیان</li></ul>شمار کشته‌ها بهترین برآورد است (بازه کم-زیاد). موارد تکراری ACLED به‌طور خودکار حذف می‌شوند."
     },
     "giving": {
-      "activityIndex": "شاخص فعالیت",
-      "trend": "روند",
-      "estDailyFlow": "جریان روزانه برآوردی",
-      "cryptoDaily": "رمزارز روزانه",
       "tabs": {
         "platforms": "پلتفرم‌ها",
         "categories": "دسته‌ها",
-        "crypto": "رمزارز",
         "institutional": "نهادی"
       },
       "platform": "پلتفرم",
-      "dailyVol": "حجم روزانه",
-      "velocity": "سرعت",
-      "freshness": "داده",
-      "category": "دسته",
-      "share": "سهم",
-      "trending": "روند",
-      "dailyInflow": "ورودی ۲۴ساعته",
-      "wallets": "کیف‌پول‌ها",
-      "ofTotal": "% از کل",
-      "topReceivers": "بیشترین دریافت‌کنندگان",
       "oecdOda": "کمک‌های رسمی توسعه‌ای سازمان همکاری اقتصادی و توسعه",
-      "cafIndex": "شاخص CAF",
       "candidGrants": "کمک‌های Candid",
-      "dataLag": "تأخیر داده",
-      "infoTooltip": "<strong>Global Giving Activity Index</strong> Composite index tracking personal giving across crowdfunding platforms and crypto wallets.<ul><li><strong>Platforms</strong>: GoFundMe, GlobalGiving, JustGiving campaign sampling</li><li><strong>Crypto</strong>: On-chain charity wallet inflows (Endaoment, Giving Block)</li><li><strong>Institutional</strong>: OECD ODA, CAF World Giving Index, Candid grants</li></ul>Index is directional (not exact dollar amounts). Combines live sampling with published annual reports.",
       "benchmarkTitle": "معیارهای جهانی کمک‌رسانی",
       "benchmarkInfoTooltip": "<strong>معیارهای جهانی کمک‌رسانی</strong> ادعاهای منتشرشده پلتفرم‌ها و نهادها با دوره‌های منبع و وضعیت تأیید. اعداد سالانه تخمین هستند، نه فعالیت زنده.",
       "status": {
@@ -2187,7 +2080,6 @@
       "latestChange": "آخرین تغییر",
       "accelerating": "در حال شتاب",
       "inDays": "در {{days}} روز",
-      "crossBorderNote": "درگاه داده‌های عملیاتی کمیسری سازمان ملل برای پناهندگان: افرادی که در هر بحران از مرزها عبور کردند، از آخرین گزارش‌های کشوری. موقعیت‌ها همپوشانی دارند، بنابراین آن‌ها جمع نمی‌شوند.",
       "last7And30": "۷ / ۳۰ روز گذشته",
       "staleReport": "گزارش قدیمی",
       "reported": "تعداد",
@@ -2340,7 +2232,6 @@
       "divested": "واگذارشده",
       "asset": "دارایی",
       "country": "کشور",
-      "sector": "بخش",
       "investment": "سرمایه‌گذاری",
       "year": "سال",
       "noMatch": "سرمایه‌گذاری‌ای با این فیلترها مطابقت ندارد",
@@ -2622,31 +2513,6 @@
         "comm": "ارتباطات",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "چک‌لیست راستی‌آزمایی اطلاعات",
-      "hint": "بر پایه چارچوب OSH از Bellingcat",
-      "verdicts": {
-        "verified": "تأییدشده",
-        "likely": "احتمالاً معتبر",
-        "uncertain": "نامطمئن",
-        "unreliable": "غیرقابل اعتماد"
-      },
-      "notesTitle": "یادداشت‌های راستی‌آزمایی",
-      "noNotes": "یادداشتی اضافه نشده",
-      "addNotePlaceholder": "افزودن یادداشت راستی‌آزمایی...",
-      "add": "افزودن",
-      "resetChecklist": "بازنشانی چک‌لیست",
-      "checks": {
-        "recency": "تازگی زمان تأیید شد",
-        "geolocation": "مکان تأیید شد",
-        "source": "منبع اصلی شناسایی شد",
-        "crossref": "با منابع دیگر تطبیق داده شد",
-        "noAi": "بدون آثار تولید با AI",
-        "noRecrop": "تصاویر بازیافتی/قدیمی نیست",
-        "metadata": "فراداده تأیید شد",
-        "context": "زمینه مشخص شد"
       }
     },
     "liveNews": {
@@ -3948,7 +3814,6 @@
     "fatalities": "کشته‌شدگان",
     "actors": "بازیگران",
     "near": "نزدیک",
-    "moreEvents": "رویداد دیگر",
     "monitoring": "در حال پایش",
     "viewUSGS": "مشاهده در USGS",
     "viewNRCan": "مشاهده در Earthquakes Canada",
@@ -4793,8 +4658,6 @@
     "indexFell": "شاخص بی‌ثباتی از {{from}} به {{to}} کاهش یافت ({{change}}). عامل: {{driver}}",
     "geoAlert": "هشدار جغرافیایی: {{location}}",
     "cascadeAlert": "هشدار آبشاری زیرساخت",
-    "infraAlert": "هشدار زیرساخت: {{name}}",
-    "countriesAffected": "{{count}} کشور متأثر، بیشترین اثر: {{impact}}",
     "alert": "هشدار: {{location}}",
     "multipleRegions": "چند منطقه",
     "trending": "«{{term}}» پرطرفدار - {{count}} اشاره در {{hours}} ساعت",
@@ -4879,7 +4742,6 @@
     "security": "فعالیت نظامی",
     "information": "اطلاعات",
     "shareStory": "اشتراک‌گذاری خبر",
-    "exportImage": "خروجی تصویر",
     "exportPdf": "خروجی PDF",
     "new": "جدید",
     "live": "زنده",
@@ -4900,9 +4762,6 @@
   },
   "preferences": {
     "display": "نمایش",
-    "intelligence": "اطلاعات",
-    "media": "رسانه",
-    "panels": "پنل‌ها",
     "dataAndCommunity": "داده و جامعه",
     "theme": "پوسته",
     "themeDesc": "حالت خودکار از تنظیمات سیستم شما پیروی می‌کند.",
@@ -4974,8 +4833,6 @@
     "features": {
       "orefSirens1": "هشدارهای لحظه‌ای موشک و راکت اسرائیل",
       "orefSirens2": "نقشه‌برداری مناطق آژیر با طبقه‌بندی تهدید",
-      "telegramIntel1": "کانال‌های اطلاعاتی منبع‌باز تلگرام منتخب",
-      "telegramIntel2": "به‌روزرسانی‌های تقریباً لحظه‌ای درگیری و ژئوپلیتیک",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5373,6 +5230,22 @@
           "1": "پنل Strategic Risk Overview",
           "2": "وضعیت تازگی داده‌ها",
           "3": "Intelligence Brief"
+        }
+      },
+      "fires": {
+        "category": "رویدادهای طبیعی",
+        "purpose": "ناهنجاری‌های حرارتی فعال ماهواره‌ای و تشخیص آتش‌سوزی‌ها را نمایش می‌دهد تا آتش‌سوزی‌های بزرگ، مشعل‌های صنعتی و آتش‌سوزی‌های نزدیک به درگیری‌ها شناسایی شوند.",
+        "source": "داده‌های حرارتی ماهواره‌ای NASA FIRMS همراه با خوراک‌های آتش‌سوزی CWFIS کانادا و بریتیش کلمبیا از طریق سرویس seed-fire-detections.",
+        "freshness": "هر ۱۰ دقیقه از NASA FIRMS و نهادهای آتش‌سوزی به‌روزرسانی می‌شود؛ گذرهای ماهواره‌ای از چند دقیقه تا چند ساعت تأخیر دارند.",
+        "confidence": "تشخیص‌های با توان تابشی بالا سیگنال‌های حرارتی معتبری هستند، اما ماهواره‌ها بدون زمینه محلی بین آتش‌سوزی جنگل، سوزاندن کشاورزی یا مشعل صنعتی تفکیک نمی‌کنند.",
+        "limitations": {
+          "0": "نقشه حداکثر ۵۰۰ تشخیص را در هر به‌روزرسانی نمایش می‌دهد؛ در صورت محدود شدن، ردیف لایه تعداد نمایش‌داده‌شده از کل را نشان می‌دهد.",
+          "1": "پوشش ابر ضخیم، دود غلیظ یا فاصله بین گذرهای مداری می‌تواند تشخیص آتش‌سوزی فعال را به تأخیر بیندازد یا پنهان کند."
+        },
+        "related": {
+          "0": "لایه رویدادهای طبیعی",
+          "1": "لایه هشدارهای هواشناسی",
+          "2": "لایه ناهنجاری‌های اقلیمی"
         }
       }
     },

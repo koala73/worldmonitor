@@ -1032,9 +1032,17 @@ export function getClerkUserCreatedAt(): number | null {
   return createdAt instanceof Date ? createdAt.getTime() : Number(createdAt);
 }
 
-/** Sign out the current user. */
-export async function signOut(): Promise<void> {
+/** Sign out the current user. Pass `{ stayOnPage: true }` to suppress Clerk's afterSignOutUrl navigation. */
+export async function signOut(options?: { stayOnPage?: boolean; redirectUrl?: string }): Promise<void> {
   clearClerkTokenCache();
+  if (options?.stayOnPage) {
+    await clerkInstance?.signOut(() => {});
+    return;
+  }
+  if (options?.redirectUrl) {
+    await clerkInstance?.signOut({ redirectUrl: options.redirectUrl });
+    return;
+  }
   await clerkInstance?.signOut();
 }
 

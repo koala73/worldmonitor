@@ -240,7 +240,6 @@
       "help": "คะแนนหลักฐาน v1 ที่ถูกล็อกสำหรับอาหาร พลังงาน ประชากรศาสตร์ เทคโนโลยี และกลาโหม ขยายแถวเพื่อตรวจสอบข้อมูลนำเข้า แหล่งที่มาของข้อมูล และเหตุผลของข้อมูลที่ไม่ครบถ้วน",
       "loading": "กำลังโหลดคะแนนความยืดหยุ่น 5 ปัจจัย…",
       "unavailable": "คะแนนความยืดหยุ่น 5 ปัจจัยไม่พร้อมใช้งาน",
-      "proLocked": "อัปเกรดเป็น PRO เพื่อเข้าถึงคะแนนความยืดหยุ่น 5 ปัจจัย",
       "insufficient": "ข้อมูลไม่เพียงพอ",
       "notAvailable": "ไม่พร้อมใช้งาน",
       "noEvidence": "ไม่มีหลักฐานสำหรับเสาหลักนี้",
@@ -724,7 +723,6 @@
     "story": {
       "generating": "กำลังสร้างเรื่องราว...",
       "close": "ปิด",
-      "shareTitle": "แชร์เรื่องราว",
       "save": "บันทึก",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -834,74 +832,13 @@
       "freePanelLimit": "แผนฟรี: แผงสูงสุด {{max}} แผง อัปเกรดเป็น PRO เพื่อไม่จำกัด",
       "freeSourceLimit": "แผนฟรี: แหล่งข้อมูลสูงสุด {{max}} แหล่ง อัปเกรดเป็น PRO เพื่อไม่จำกัด"
     },
-    "countryIntel": {
-      "identifying": "กำลังระบุประเทศ...",
-      "locating": "กำลังค้นหาภูมิภาค...",
-      "instabilityIndex": "ดัชนีความไม่มั่นคง",
-      "protests": "การประท้วง",
-      "militaryAircraft": "อากาศยานทหาร",
-      "militaryVessels": "เรือรบ",
-      "outages": "การหยุดชะงัก",
-      "earthquakes": "แผ่นดินไหว",
-      "loadingIndex": "กำลังโหลดดัชนี...",
-      "loadingMarkets": "กำลังโหลดตลาดพยากรณ์...",
-      "generatingBrief": "กำลังสร้างสรุปข่าวกรอง...",
-      "cached": "แคชแล้ว",
-      "fresh": "ใหม่",
-      "noMarkets": "ไม่พบตลาดพยากรณ์",
-      "predictionMarkets": "ตลาดพยากรณ์",
-      "unavailable": "บทวิเคราะห์ AI ไม่พร้อมใช้งานในขณะนี้"
-    },
     "countryBrief": {
-      "identifying": "กำลังระบุประเทศ...",
-      "locating": "กำลังค้นหาภูมิภาค...",
-      "limitedCoverage": "ครอบคลุมจำกัด",
-      "instabilityIndex": "ดัชนีความไม่มั่นคง",
-      "notTracked": "ไม่ได้รับการติดตามตรวจสอบ — {{country}} ไม่อยู่ในรายชั้น 1 ของดัชนีความไม่มั่นคงของประเทศ",
-      "intelBrief": "สรุปข่าวกรอง",
-      "generatingBrief": "กำลังสร้างสรุปข่าวกรอง...",
-      "topNews": "ข่าวเด่น",
-      "activeSignals": "สัญญาณที่ใช้งานอยู่",
-      "timeline": "ไทม์ไลน์ 7 วัน",
-      "predictionMarkets": "ตลาดพยากรณ์",
-      "loadingMarkets": "กำลังโหลดตลาดพยากรณ์...",
-      "infrastructure": "โครงสร้างพื้นฐานที่เปิดเผย",
-      "briefUnavailable": "บทวิเคราะห์ AI ไม่พร้อมใช้งานในขณะนี้",
-      "cached": "แคชแล้ว",
-      "fresh": "ใหม่",
-      "noMarkets": "ไม่พบตลาดพยากรณ์",
-      "loadingIndex": "กำลังโหลดดัชนี...",
-      "components": {
-        "unrest": "ความไม่สงบ",
-        "conflict": "ความขัดแย้ง",
-        "security": "กิจกรรมทางทหาร",
-        "information": "ข้อมูลข่าวสาร"
-      },
-      "signals": {
-        "protests": "การประท้วง",
-        "militaryAir": "อากาศยานทหาร",
-        "militarySea": "เรือรบ",
-        "outages": "การหยุดชะงัก",
-        "earthquakes": "แผ่นดินไหว",
-        "displaced": "ผู้พลัดถิ่น",
-        "climate": "ความเครียดด้านภูมิอากาศ",
-        "conflictEvents": "เหตุการณ์ความขัดแย้ง",
-        "activeStrikes": "การนัดหยุดงาน",
-        "aviationDisruptions": "การหยุดชะงักสนามบิน",
-        "gpsJammingZones": "โซนรบกวนการนำทาง"
-      },
-      "timeAgo": {
-        "m": "{{count}}น. ที่แล้ว",
-        "h": "{{count}}ชม. ที่แล้ว",
-        "d": "{{count}}ว. ที่แล้ว"
-      },
       "infra": {
         "pipeline": "ท่อส่ง",
         "cable": "สายเคเบิลใต้ทะเล",
         "datacenter": "ศูนย์ข้อมูล",
         "base": "ฐานทัพ",
-        "nuclear": "นิวเคลียร์ใกล้เคียง",
-        "port": "ท่าเรือ"
+        "nuclear": "นิวเคลียร์ใกล้เคียง"
       }
     }
   },
@@ -982,7 +919,6 @@
     },
     "economic": {
       "indicators": "ตัวชี้วัด",
-      "gov": "รัฐบาล",
       "noSpending": "ไม่มีสัญญาจัดซื้อจัดจ้างล่าสุด",
       "awards": "สัญญา",
       "noIndicatorData": "ยังไม่มีข้อมูลตัวชี้วัด - Federal Reserve Economic Data อาจกำลังโหลด",
@@ -1153,7 +1089,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "อัปเดต {{timeAgo}}",
       "tensionsTitle": "ความตึงเครียดภูมิรัฐศาสตร์",
-      "tensionsSource": "ความตึงเครียด: World Monitor คำนวณจากเหตุการณ์ของ GDELT",
       "insufficientData": "ข้อมูลไม่เพียงพอ",
       "evidenceStrikes": "การโจมตีที่มีรายงานใน 3 วัน ({{countries}}): {{value}}",
       "evidenceAirports": "สนามบินที่ได้รับผลกระทบ: {{value}}",
@@ -1166,13 +1101,8 @@
       "evidenceSanctions": "มาตรการคว่ำบาตรใหม่ของสหรัฐฯ สัปดาห์นี้ ({{country}}): {{value}}",
       "evidenceUsual": "(ปกติ {{value}})",
       "pizzaUnavailable": "ไม่มีข้อมูลกิจกรรมของร้านพิซซ่า",
-      "source": "แหล่งที่มา:",
       "statusClosed": "ปิด",
       "statusSpike": "พุ่งสูง",
-      "statusHigh": "สูง",
-      "statusElevated": "ยกระดับ",
-      "statusNominal": "ปกติ",
-      "statusQuiet": "เงียบ",
       "justNow": "เมื่อสักครู่",
       "minutesAgo": "{{m}}น. ที่แล้ว",
       "hoursAgo": "{{h}}ชม. ที่แล้ว",
@@ -1255,9 +1185,6 @@
     "countryBrief": {
       "moreActions": "การดำเนินการเพิ่มเติม",
       "shareLink": "แชร์ลิงก์",
-      "shareStory": "แชร์เรื่องราว",
-      "printPdf": "พิมพ์ / PDF",
-      "exportData": "ส่งออกข้อมูล",
       "sources": {
         "summary": "แหล่งข้อมูลและช่วงเวลา · {{count}} กลุ่ม",
         "note": "ช่วงเวลาของแหล่งข้อมูลต่างกัน ไม่ใช่ยอดรวม 24 ชั่วโมง",
@@ -1409,7 +1336,6 @@
         "advisory": "คำเตือน",
         "repairShip": "เรือซ่อม",
         "internetOutage": "การหยุดชะงักอินเทอร์เน็ต",
-        "medium": "ปานกลาง",
         "news": "ข่าว",
         "undisclosed": "ไม่เปิดเผย",
         "stake": "สัดส่วน",
@@ -1663,7 +1589,6 @@
       }
     },
     "cii": {
-      "noSignals": "ไม่พบสัญญาณความไม่มั่นคง",
       "infoTooltip": "<strong>วิธีการ</strong><ul><li><strong>U</strong>nrest: ความไม่สงบและการประท้วง</li><li><strong>C</strong>onflict: ความรุนแรงของความขัดแย้ง</li><li><strong>S</strong>ecurity: เที่ยวบินทหาร/เรือรบเหนือดินแดน</li><li><strong>I</strong>nformation: ความเร็วข่าวและความสัมพันธ์ของจุดโฟกัส</li><li>การเพิ่มคะแนนจากจุดร้อนใกล้เคียง (สถานที่ยุทธศาสตร์)</li></ul><em>ค่า U:C:S:I แสดงคะแนนองค์ประกอบ</em> การตรวจจับจุดโฟกัสเชื่อมโยงเอนทิตีข่าวกับสัญญาณแผนที่เพื่อการให้คะแนนที่แม่นยำ",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "รวมค่าฐานแต่ละประเทศ + ตัวคูณเหตุการณ์ — ดู /docs/methodology/cii-risk-scores สำหรับตารางที่เผยแพร่แล้ว",
@@ -1725,7 +1650,6 @@
       "frameworkNote": "ใช้ได้กับการวิเคราะห์ที่สร้างโดยไคลเอนต์เท่านั้น",
       "loadingServerInsights": "กำลังโหลดข้อมูลเชิงลึกจากเซิร์ฟเวอร์...",
       "usingCachedBrief": "กำลังใช้บทสรุปที่บันทึกไว้...",
-      "multiPerspectiveAnalysis": "การวิเคราะห์หลายมุมมอง...",
       "generatingBriefSub": "กำลังสร้างบทสรุป: {{msg}}",
       "breakingConfirmed": "ข่าวด่วนและยืนยันแล้ว",
       "multiSource": "หลายแหล่ง",
@@ -1802,8 +1726,7 @@
       "noRisks": "ไม่พบความเสี่ยงที่สำคัญ",
       "levels": {
         "high": "สูง",
-        "medium": "ปานกลาง",
-        "low": "ต่ำ"
+        "medium": "ปานกลาง"
       },
       "trend": "แนวโน้ม",
       "trends": {
@@ -1811,17 +1734,7 @@
         "deEscalating": "ลดความรุนแรง",
         "stable": "คงที่"
       },
-      "insufficientData": "ข้อมูลไม่เพียงพอ",
-      "unableToAssess": "ไม่สามารถประเมินระดับความเสี่ยงได้",
-      "enableDataSources": "เปิดใช้งานแหล่งข้อมูลเพื่อเริ่มเฝ้าระวัง",
-      "requiredDataSources": "แหล่งข้อมูลที่จำเป็น",
-      "optionalSources": "แหล่งข้อมูลทางเลือก",
-      "enableCoreFeeds": "เปิดใช้งานฟีดหลัก",
-      "waitingForData": "กำลังรอข้อมูล...",
       "refresh": "รีเฟรช",
-      "learningMode": "โหมดเรียนรู้ - อีก {{minutes}}น. จึงจะน่าเชื่อถือ",
-      "noData": "ไม่มีข้อมูล",
-      "enable": "เปิดใช้งาน",
       "convergenceMetric": "การบรรจบกัน",
       "topCiiScore": "คะแนนความไม่เสถียรของประเทศสูงสุด",
       "infraEvents": "เหตุการณ์โครงสร้างพื้นฐาน",
@@ -1953,32 +1866,14 @@
       "infoTooltip": "<strong>เหตุการณ์อ้างอิงทางภูมิศาสตร์ UCDP</strong> ข้อมูลความขัดแย้งระดับเหตุการณ์จากมหาวิทยาลัย Uppsala<ul><li><strong>ระหว่างรัฐ</strong>: รัฐบาล vs กลุ่มกบฏ</li><li><strong>นอกรัฐ</strong>: กลุ่มติดอาวุธ vs กลุ่มติดอาวุธ</li><li><strong>ฝ่ายเดียว</strong>: ความรุนแรงต่อพลเรือน</li></ul>จำนวนผู้เสียชีวิตแสดงเป็นค่าประมาณที่ดีที่สุด (ช่วงต่ำ-สูง) รายการซ้ำกับ ACLED ถูกกรองออกอัตโนมัติ"
     },
     "giving": {
-      "activityIndex": "ดัชนีกิจกรรม",
-      "trend": "แนวโน้ม",
-      "estDailyFlow": "กระแสรายวันโดยประมาณ",
-      "cryptoDaily": "คริปโตรายวัน",
       "tabs": {
         "platforms": "แพลตฟอร์ม",
         "categories": "หมวดหมู่",
-        "crypto": "คริปโต",
         "institutional": "สถาบัน"
       },
       "platform": "แพลตฟอร์ม",
-      "dailyVol": "ปริมาณรายวัน",
-      "velocity": "ความเร็ว",
-      "freshness": "ข้อมูล",
-      "category": "หมวดหมู่",
-      "share": "สัดส่วน",
-      "trending": "เทรนด์",
-      "dailyInflow": "เงินเข้า 24 ชม.",
-      "wallets": "กระเป๋าเงิน",
-      "ofTotal": "% ของทั้งหมด",
-      "topReceivers": "ผู้รับสูงสุด",
       "oecdOda": "ความช่วยเหลือด้านการพัฒนาอย่างเป็นทางการขององค์การเพื่อความร่วมมือและการพัฒนาทางเศรษฐกิจ",
-      "cafIndex": "ดัชนี CAF",
       "candidGrants": "ทุน Candid",
-      "dataLag": "ความล่าช้าของข้อมูล",
-      "infoTooltip": "<strong>ดัชนีกิจกรรมการบริจาคทั่วโลก</strong> ดัชนีรวมที่ติดตามการบริจาคส่วนบุคคลผ่านแพลตฟอร์มระดมทุนและกระเป๋าเงินคริปโต<ul><li><strong>แพลตฟอร์ม</strong>: GoFundMe, GlobalGiving, JustGiving สุ่มตัวอย่างแคมเปญ</li><li><strong>คริปโต</strong>: เงินเข้ากระเป๋าการกุศลบนเชน (Endaoment, Giving Block)</li><li><strong>สถาบัน</strong>: OECD ODA, CAF World Giving Index, ทุน Candid</li></ul>ดัชนีเป็นตัวชี้ทิศทาง (ไม่ใช่จำนวนเงินที่แน่นอน) รวมการสุ่มตัวอย่างแบบเรียลไทม์กับรายงานประจำปีที่เผยแพร่",
       "benchmarkTitle": "เกณฑ์มาตรฐานการบริจาคระดับโลก",
       "benchmarkInfoTooltip": "<strong>เกณฑ์มาตรฐานการบริจาคระดับโลก</strong> การเรียกร้องแพลตฟอร์มและสถาบันที่เผยแพร่พร้อมระยะเวลาแหล่งที่มาและสถานะการตรวจสอบ ตัวเลขรายปีเป็นการประมาณการ ไม่ใช่กิจกรรมสด",
       "status": {
@@ -2024,7 +1919,6 @@
       "latestChange": "การเปลี่ยนแปลงล่าสุด",
       "accelerating": "กำลังเร่งตัว",
       "inDays": "ใน {{days}} วัน",
-      "crossBorderNote": "สำนักงานข้อมูลปฏิบัติการของสำนักงานอาณเมืองสหประชาชาติ: คนที่ข้ามพรมแดนในแต่ละวิกฤตจากรายงานประเทศล่าสุด สถานการณ์ทับซ้อนกัน ดังนั้นจึงไม่รวมกัน",
       "last7And30": "7 / 30 วันที่ผ่านมา",
       "staleReport": "รายงานล้าสมัย",
       "reported": "จำนวน",
@@ -2174,7 +2068,6 @@
       "divested": "ถอนการลงทุน",
       "asset": "สินทรัพย์",
       "country": "ประเทศ",
-      "sector": "เซกเตอร์",
       "investment": "การลงทุน",
       "year": "ปี",
       "noMatch": "ไม่มีการลงทุนที่ตรงกับตัวกรอง",
@@ -2261,31 +2154,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>สถานะบริการ</strong> สถานะการดำเนินงานแบบสดของแพลตฟอร์มคลาวด์หลัก โครงสร้างพื้นฐานทางการเงิน และบริการอินเทอร์เน็ตที่สำคัญ แหล่งข้อมูล: หน้าสถานะอย่างเป็นทางการ (AWS, Azure, GCP, Cloudflare, ตลาดหลักทรัพย์) เหตุการณ์อาจบ่งชี้การหยุดชะงักในวงกว้าง"
-    },
-    "verification": {
-      "title": "รายการตรวจสอบการยืนยันข้อมูล",
-      "hint": "อ้างอิงจากกรอบ OSH ของ Bellingcat",
-      "verdicts": {
-        "verified": "ยืนยันแล้ว",
-        "likely": "น่าจะเป็นจริง",
-        "uncertain": "ไม่แน่นอน",
-        "unreliable": "ไม่น่าเชื่อถือ"
-      },
-      "notesTitle": "บันทึกการยืนยัน",
-      "noNotes": "ไม่มีบันทึก",
-      "addNotePlaceholder": "เพิ่มบันทึกการยืนยัน...",
-      "add": "เพิ่ม",
-      "resetChecklist": "รีเซ็ตรายการตรวจสอบ",
-      "checks": {
-        "recency": "ยืนยันเวลาล่าสุดแล้ว",
-        "geolocation": "ยืนยันตำแหน่งแล้ว",
-        "source": "ระบุแหล่งที่มาหลักแล้ว",
-        "crossref": "ตรวจสอบข้ามแหล่งที่มาอื่นแล้ว",
-        "noAi": "ไม่มีร่องรอยการสร้างจาก AI",
-        "noRecrop": "ไม่ใช่ภาพเก่า/นำกลับมาใช้ใหม่",
-        "metadata": "ตรวจสอบเมตาดาต้าแล้ว",
-        "context": "กำหนดบริบทแล้ว"
-      }
     },
     "liveNews": {
       "audioUnavailable": "ไม่มีเสียง",
@@ -2420,7 +2288,6 @@
       "noCarrierData": "ยังไม่มีข้อมูลสายการบิน",
       "noTrackingData": "ไม่มีข้อมูลการติดตามเครื่องบิน",
       "noNews": "ไม่มีข่าวการบิน",
-      "enterRoute": "ป้อนเส้นทางและค้นหาราคา",
       "searchFlights": "ค้นหาเที่ยวบิน",
       "bestDates": "วันที่ดีที่สุด",
       "enterRouteAndDate": "ป้อนเส้นทางและวันที่เพื่อค้นหา",
@@ -2605,7 +2472,6 @@
     },
     "energyComplex": {
       "noData": "ข้อมูลพลังงานไม่พร้อมใช้งานชั่วคราว - จะลองใหม่",
-      "liveTape": "เทปสด",
       "liveTapeSource": "ใบเสนอราคาตลาด",
       "infoTooltip": "<strong>สัญญาณพลังงาน</strong> สัญญาณพลังงานจริงและสามารถซื้อขายได้ในที่เดียว:<ul><li><strong>เมตริก US Energy Information Administration</strong>: WTI, Brent การผลิตสหรัฐฯ และสต็อก</li><li><strong>Live tape</strong>: ราคาพลังงานที่สามารถซื้อขายได้เช่น น้ำมันดิบและแก๊สธรรมชาติ</li><li><strong>วัตถุประสงค์</strong>: แยกความเครียดด้านพลังงานจริงจากแผงมหภาคและสินค้าที่กว้างขึ้น</li></ul>",
       "marketTape": "ราคาตลาด",
@@ -3850,7 +3716,6 @@
     "fatalities": "ผู้เสียชีวิต",
     "actors": "ผู้มีส่วนเกี่ยวข้อง",
     "near": "ใกล้",
-    "moreEvents": "เหตุการณ์เพิ่มเติม",
     "monitoring": "กำลังเฝ้าระวัง",
     "viewUSGS": "ดูบน USGS",
     "viewNRCan": "ดูบน Earthquakes Canada",
@@ -4694,8 +4559,6 @@
     "indexFell": "ดัชนีความไม่มั่นคงลดจาก {{from}} เป็น {{to}} ({{change}}) ปัจจัยขับเคลื่อน: {{driver}}",
     "geoAlert": "การแจ้งเตือนทางภูมิศาสตร์: {{location}}",
     "cascadeAlert": "การแจ้งเตือนผลกระทบลูกโซ่โครงสร้างพื้นฐาน",
-    "infraAlert": "การแจ้งเตือนโครงสร้างพื้นฐาน: {{name}}",
-    "countriesAffected": "{{count}} ประเทศได้รับผลกระทบ ผลกระทบสูงสุด: {{impact}}",
     "alert": "การแจ้งเตือน: {{location}}",
     "multipleRegions": "หลายภูมิภาค",
     "trending": "\"{{term}}\" กำลังเทรนด์ - {{count}} การกล่าวถึงใน {{hours}} ชม.",
@@ -4780,7 +4643,6 @@
     "security": "กิจกรรมทางทหาร",
     "information": "ข้อมูล",
     "shareStory": "แชร์เรื่องราว",
-    "exportImage": "ส่งออกรูปภาพ",
     "exportPdf": "ส่งออก PDF",
     "new": "ใหม่",
     "live": "สด",
@@ -4796,9 +4658,6 @@
   },
   "preferences": {
     "display": "การแสดงผล",
-    "intelligence": "ปัญญาประดิษฐ์",
-    "media": "สื่อ",
-    "panels": "แผง",
     "dataAndCommunity": "ข้อมูลและชุมชน",
     "theme": "ธีม",
     "themeDesc": "อัตโนมัติตามการตั้งค่าระบบ",
@@ -4950,8 +4809,6 @@
     "features": {
       "orefSirens1": "การแจ้งเตือนจรวดและขีปนาวุธของอิสราเอลแบบเรียลไทม์",
       "orefSirens2": "การแมปโซนไซเรนพร้อมการจำแนกภัยคุกคาม",
-      "telegramIntel1": "ช่องทาง open-source intelligence ของ Telegram ที่คัดสรรมา",
-      "telegramIntel2": "การอัปเดตข้อขัดแย้งและภูมิรัฐศาสตร์เกือบเรียลไทม์",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5343,6 +5200,22 @@
           "1": "แผงภาพรวมความเสี่ยงเชิงยุทธศาสตร์",
           "2": "สถานะความสดใหม่ของข้อมูล",
           "3": "ภาพรวมประเทศ"
+        }
+      },
+      "fires": {
+        "category": "เหตุการณ์ธรรมชาติ",
+        "purpose": "แสดงจุดความร้อนจากดาวเทียมและการตรวจจับไฟป่าที่ยังคุกรุ่น เพื่อช่วยระบุไฟไหม้ขนาดใหญ่ เปลวไฟจากอุตสาหกรรม และไฟใกล้พื้นที่ความขัดแย้ง",
+        "source": "ข้อมูลตรวจจับความร้อนจากดาวเทียม NASA FIRMS ผสานกับข้อมูลไฟป่า CWFIS และ BC ของแคนาดาผ่านบริการ seed-fire-detections",
+        "freshness": "อัปเดตทุก 10 นาทีจาก NASA FIRMS และหน่วยงานไฟป่า โดยรอบการโคจรของดาวเทียมอาจล่าช้าตั้งแต่ไม่กี่นาทีจนถึงไม่กี่ชั่วโมง",
+        "confidence": "ค่าการตรวจจับ FRP สูงเป็นสัญญาณความร้อนที่เชื่อถือได้ แต่ดาวเทียมไม่สามารถแยกไฟป่าจากการเผาเกษตรหรือเปลวไฟอุตสาหกรรมได้โดยไม่มีบริบทในพื้นที่",
+        "limitations": {
+          "0": "แผนที่จำกัดการแสดงผลที่ 500 จุดต่อการรีเฟรช โดยแถวเลเยอร์จะแสดงจำนวนที่แสดง/ทั้งหมดเมื่อมีการตัดทอน",
+          "1": "เมฆหนา ควันทึบ หรือช่วงเวลาระหว่างรอบโคจรของดาวเทียมอาจทำให้การตรวจจับไฟที่กำลังไหม้ล่าช้าหรือถูกบดบัง"
+        },
+        "related": {
+          "0": "เลเยอร์เหตุการณ์ธรรมชาติ",
+          "1": "เลเยอร์แจ้งเตือนสภาพอากาศ",
+          "2": "เลเยอร์ความผิดปกติของสภาพภูมิอากาศ"
         }
       }
     },

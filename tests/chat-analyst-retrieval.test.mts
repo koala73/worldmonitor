@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 
 import {
   assembleAnalystContext,
+  buildForecasts,
+  buildHeadlinesFromGdeltIntel,
   resolveQuestionScope,
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
@@ -380,6 +382,7 @@ describe('#12041 review — a name is not read as a plural', () => {
 function withStubbedRetrievalEnv(
   digestItems: ReturnType<typeof item>[],
   translateResponse: (userMessage: string) => { status?: number; content?: string } | Error,
+  extraKeys: Record<string, unknown> = {},
 ) {
   const originalFetch = globalThis.fetch;
   const originalEnv = {
@@ -401,6 +404,9 @@ function withStubbedRetrievalEnv(
   redisStore.set('news:digest:v1:full:en', JSON.stringify({
     categories: { world: { items: digestItems } },
   }));
+  for (const [k, v] of Object.entries(extraKeys)) {
+    redisStore.set(k, JSON.stringify(v));
+  }
 
   const llmCalls: string[] = [];
   const llmModels: string[] = [];
@@ -781,6 +787,172 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       assert.equal(abortEnv.llmCalls.length, 0);
     } finally {
       abortEnv.restore();
+    }
+  });
+});
+
+describe('cyber and company-beneficiary retrieval', () => {
+  it('drops generic company/benefit framing words and folds spaced cyber compounds', () => {
+    assert.deepEqual(
+      resolveQuestionScope('Give me 10 companies that will benefit from what is happening with cyber.').keywords,
+      ['cyber'],
+    );
+    assert.deepEqual(
+      resolveQuestionScope('Give me 5 companies that will benefit from what is happening in cyber security now.').keywords,
+      ['cybersecurity'],
+    );
+    assert.deepEqual(
+      resolveQuestionScope('Which companies are affected by recent cyber attacks and cyber threats?').keywords,
+      ['cyberattacks', 'cyberthreats'],
+    );
+    assert.deepEqual(
+      resolveQuestionScope('Give me 5 companies that will be hurt by what is happening in the Middle East.').keywords,
+      [],
+    );
+  });
+
+  it('matches real cybersecurity/cyberattack articles and rejects unrelated "companies" and "security" noise', () => {
+    const portCyber = "South Africa's ports face fresh disruption after cyber threat";
+    const ipoCyber = "Japan's biggest IPO of 2026 suspended after cyberattack";
+    const digestItems = [
+      item('DHS, DOJ, and Homeland Security Task Force Partners Indict Florida Man for Providing Material Support to a Foreign Terrorist Organization', 90),
+      item('Security expert: Poland should consider intercepting Russian missiles over Ukraine', 85),
+      item('OIL PRICE HIKE! oil companies will implement a price hike on petroleum products', 80),
+      item('Tesla, SpaceX end talks to combine companies over core disagreement', 75),
+      item('Key member of sadistic online network sentenced for murder in cyber grooming case', 70),
+      item(portCyber, 60),
+      item(ipoCyber, 55),
+    ];
+    for (const q of [
+      'Give me 10 companies that will benefit from what is happening with cyber.',
+      'Give me 5 companies that will benefit from what is happening in cyber security now.',
+    ]) {
+      const titles = titlesOf(selectRelevantArticles(digestItems, q, q));
+      assert.deepEqual(titles, [portCyber, ipoCyber], q);
+    }
+  });
+
+  it('pulls GDELT cyber topic headlines into scope even under market focus and outranks unrelated topics', () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [
+        {
+          id: 'sanctions',
+          fetchedAt: '2026-12-07T12:30:00.000Z',
+          articles: [
+            { title: 'Which Foreign Companies Doing Business in Cuba Face U.S. Sanctions?', source: 'cubaheadlines.com', date: '20261207T123000Z' },
+          ],
+        },
+        {
+          id: 'cyber',
+          fetchedAt: '2026-12-07T12:30:00.000Z',
+          articles: [
+            { title: 'GITEX 2026: UAE Leads Quantum-Proof Cybersecurity Amid Rising AI Threats', source: 'gulfnews.com', date: '20261207T123000Z' },
+            { title: "Japan's biggest IPO of 2026 suspended after cyberattack", source: 'aljazeera.com', date: '20261207T123000Z' },
+            { title: "South Korea's LG battery plants hit by cyberattack", source: 'example.com', date: '20261207T123000Z' },
+            { title: 'Key member of online network sentenced in cyber grooming case', source: 'cedarnews.net', date: '20261207T123000Z' },
+            { title: 'Cyberattacks hamper Asia Inc, from factory floors to IPOs', source: 'asiaone.com', date: '20261207T123000Z' },
+            { title: 'NATO Simulates Europe-Wide Cyberattack in Largest-Ever Digital Defense Drills', source: 'kyivpost.com', date: '20261207T123000Z' },
+          ],
+        },
+      ],
+    };
+    const out = buildHeadlinesFromGdeltIntel(gdelt, 'market', ['cybersecurity'], Date.UTC(2026, 11, 7, 12, 40));
+    assert.ok(out.includes('UAE Leads Quantum-Proof Cybersecurity'), out);
+    assert.ok(out.includes("Japan's biggest IPO of 2026 suspended after cyberattack"), out);
+    assert.ok(out.includes('NATO Simulates Europe-Wide Cyberattack'), out);
+    assert.ok(!out.includes('Foreign Companies Doing Business in Cuba'), 'sanctions story must not outrank cyber topic');
+    assert.ok(!out.includes('cyber grooming'), 'real cybersecurity/cyberattack headlines must outrank unrelated cyber grooming story');
+
+    // Even with fewer than 5 matching cybersecurity headlines, the topic preference
+    // must not qualify an unrelated "cyber grooming" crime story alongside them.
+    const sparse = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'cyber',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'GITEX 2026: UAE Leads Quantum-Proof Cybersecurity Amid Rising AI Threats', source: 'gulfnews.com', date: '20261207T123000Z' },
+          { title: "Japan's biggest IPO of 2026 suspended after cyberattack", source: 'aljazeera.com', date: '20261207T123000Z' },
+          { title: 'Key member of online network sentenced in cyber grooming case', source: 'cedarnews.net', date: '20261207T123000Z' },
+        ],
+      }],
+    };
+    const sparseOut = buildHeadlinesFromGdeltIntel(sparse, 'all', ['cybersecurity'], Date.UTC(2026, 11, 7, 12, 40));
+    assert.ok(sparseOut.includes('UAE Leads Quantum-Proof Cybersecurity'), sparseOut);
+    assert.ok(sparseOut.includes("Japan's biggest IPO of 2026 suspended after cyberattack"), sparseOut);
+    assert.ok(!sparseOut.includes('cyber grooming'), 'topic preference must not pull unrelated cyber-grooming headline into a sparse keyword-matched result');
+  });
+
+  it('preserves protected names in live-headline scoring and keeps spaced cyber forecast matches working', () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'military',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'Hamas rejects new ceasefire terms', source: 'reuters.com', date: '20261207T120000Z' },
+          { title: 'Syrian troops deploy to Hama', source: 'apnews.com', date: '20261207T122000Z' },
+        ],
+      }],
+    };
+    const scope = resolveQuestionScope('What happened to Hamas?');
+    const live = buildHeadlinesFromGdeltIntel(gdelt, 'all', scope.keywords, Date.UTC(2026, 11, 7, 12, 40), null, scope.names);
+    assert.ok(live.includes('Hamas rejects new ceasefire terms'), live);
+    assert.ok(!live.includes('Syrian troops deploy to Hama'), 'protected name Hamas must not expand to Hama in live headlines');
+
+    const japanCyber = resolveQuestionScope('How could cyber attacks affect Japan?');
+    const forecasts = buildForecasts({
+      predictions: [
+        { title: 'Cyber attack disrupts European payments', region: 'Europe', domain: 'Cyber', probability: 0.42 },
+        { title: 'Oil transit halted in Hormuz', region: 'Middle East', domain: 'Energy', probability: 0.55 },
+      ],
+    }, japanCyber);
+    assert.ok(forecasts.includes('Cyber attack disrupts European payments'), forecasts);
+    assert.ok(!forecasts.includes('Oil transit halted in Hormuz'), forecasts);
+
+    // A multi-word region ("Middle East") matched via GeoScope must not match an
+    // unrelated headline that only carries the word "East" ("Copper Mountain East"),
+    // and abbreviated country questions ("the UK") must still match UK/Britain aliases.
+    const regionGdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'nuclear',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'Copper Mountain East, Wyoming uranium drill targets defined', source: 'nugget.ca', date: '20261207T120000Z' },
+          { title: 'Middle East diplomatic talks stall over Gulf shipping', source: 'reuters.com', date: '20261207T115000Z' },
+          { title: 'UK naval task force deploys near Hormuz as Britain weighs escorts', source: 'bbc.co.uk', date: '20261207T114000Z' },
+        ],
+      }],
+    };
+    const meScope = resolveQuestionScope('Give me 5 companies that will be hurt by what is happening in the Middle East.');
+    const meLive = buildHeadlinesFromGdeltIntel(regionGdelt, 'all', meScope.keywords, Date.UTC(2026, 11, 7, 12, 40), null, meScope.names, meScope.scope);
+    assert.ok(meLive.includes('Middle East diplomatic talks'), meLive);
+    assert.ok(!meLive.includes('Copper Mountain East'), 'Middle East scope must not match standalone "East" in Wyoming');
+  });
+
+  it('matches abbreviated country names (UK/Britain) in assembleAnalystContext live headlines', async () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'military',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'UK military barracks evacuated after suspicious package', source: 'bbc.co.uk', date: '20261207T110000Z' },
+          { title: 'Britain expands North Sea naval patrols', source: 'reuters.com', date: '20261207T105000Z' },
+          { title: 'Brazil announces Amazon border radar upgrade', source: 'example.com', date: '20261207T122500Z' },
+        ],
+      }],
+    };
+    const env = withStubbedRetrievalEnv([], () => ({ content: '' }), { 'intelligence:gdelt-intel:v1': gdelt });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is happening in the UK?', 'What is happening in the UK?');
+      assert.ok(ctx.liveHeadlines.includes('UK military barracks evacuated'), ctx.liveHeadlines);
+      assert.ok(ctx.liveHeadlines.includes('Britain expands North Sea naval patrols'), ctx.liveHeadlines);
+      assert.ok(!ctx.liveHeadlines.includes('Brazil announces Amazon'), ctx.liveHeadlines);
+    } finally {
+      env.restore();
     }
   });
 });

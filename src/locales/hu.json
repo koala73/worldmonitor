@@ -311,7 +311,6 @@
       "help": "Fagyasztott v1 bizonyítékpontszámok élelmiszer, energia, demográfia, technológia és védelem terén. Bontsa ki a sort a bemenetek, az adatforrás eredete és a hiányzó adatok okainak megtekintéséhez.",
       "loading": "Öt tényezős pontszám betöltése…",
       "unavailable": "Öt tényezős pontszám nem érhető el.",
-      "proLocked": "Frissítsen PRO-ra az öt tényezős ellenállóképesség-pontszámért",
       "insufficient": "Nem elegendő adat",
       "notAvailable": "Nem érhető el",
       "noEvidence": "Nincs elérhető bizonyíték erre a pillérre.",
@@ -796,7 +795,6 @@
     "story": {
       "generating": "Történet generálása...",
       "close": "Bezárás",
-      "shareTitle": "Történet megosztása",
       "save": "Mentés",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -906,74 +904,13 @@
         "duration": "Időtartam"
       }
     },
-    "countryIntel": {
-      "identifying": "Ország azonosítása...",
-      "locating": "Régió keresése...",
-      "instabilityIndex": "Instabilitási Index",
-      "protests": "tüntetések",
-      "militaryAircraft": "kat. repülőgépek",
-      "militaryVessels": "kat. hajók",
-      "outages": "kimaradások",
-      "earthquakes": "földrengések",
-      "loadingIndex": "Index betöltése...",
-      "loadingMarkets": "Jóslatpiacok betöltése...",
-      "generatingBrief": "Hírszerzési összefoglaló készítése...",
-      "cached": "Gyorsítótárazott",
-      "fresh": "Friss",
-      "noMarkets": "Nem található jóslatpiac",
-      "predictionMarkets": "Jóslatpiacok",
-      "unavailable": "AI összefoglaló jelenleg nem érhető el."
-    },
     "countryBrief": {
-      "identifying": "Ország azonosítása...",
-      "locating": "Régió keresése...",
-      "limitedCoverage": "Korlátozott lefedettség",
-      "instabilityIndex": "Instabilitási Index",
-      "notTracked": "Nincs nyomon követve — {{country}} nem szerepel az Országinstabilitási Index 1. szintű listáján",
-      "intelBrief": "Hírszerzési Összefoglaló",
-      "generatingBrief": "Hírszerzési összefoglaló készítése...",
-      "topNews": "Legfontosabb Hírek",
-      "activeSignals": "Országjelzések",
-      "timeline": "7 Napos Időszalag",
-      "predictionMarkets": "Jóslatpiacok",
-      "loadingMarkets": "Jóslatpiacok betöltése...",
-      "infrastructure": "Infrastruktúra Expo",
-      "briefUnavailable": "AI összefoglaló jelenleg nem érhető el.",
-      "cached": "Gyorsítótárazott",
-      "fresh": "Friss",
-      "noMarkets": "Nem található jóslatpiac",
-      "loadingIndex": "Index betöltése...",
-      "components": {
-        "unrest": "Társadalmi Felfordulás",
-        "conflict": "Konfliktus",
-        "security": "Biztonság",
-        "information": "Információ"
-      },
-      "signals": {
-        "protests": "tüntetések",
-        "militaryAir": "kat. repülőgépek",
-        "militarySea": "kat. hajók",
-        "outages": "szolgáltatáskiesések",
-        "earthquakes": "földrengések",
-        "displaced": "menekültek",
-        "climate": "Éghajlati stressz",
-        "conflictEvents": "konfliktusesemények",
-        "activeStrikes": "aktív sztrájkok",
-        "aviationDisruptions": "reptéri fennakadások",
-        "gpsJammingZones": "Navigációs zavarási zónák"
-      },
-      "timeAgo": {
-        "m": "{{count}}p értékkel ezelőtt",
-        "h": "{{count}}ó értékkel ezelőtt",
-        "d": "{{count}}n értékkel ezelőtt"
-      },
       "infra": {
         "pipeline": "Vezetékek",
         "cable": "Tengeri kábelek",
         "datacenter": "Adatközpontok",
         "base": "Katonai bázisok",
-        "nuclear": "Nukleáris létesítmények",
-        "port": "Kikötők"
+        "nuclear": "Nukleáris létesítmények"
       }
     }
   },
@@ -1011,7 +948,6 @@
       "noCarrierData": "Még nincsenek légitársasági adatok.",
       "noTrackingData": "Nincsenek repülőgép-követési adatok.",
       "noNews": "Nincsenek légiközlekedési hírek.",
-      "enterRoute": "Adj meg egy útvonalat és keress árakat.",
       "searchFlights": "Járatok keresése",
       "bestDates": "Legjobb dátumok",
       "enterRouteAndDate": "Adj meg egy útvonalat és dátumot a kereséshez",
@@ -1077,7 +1013,6 @@
     },
     "economic": {
       "indicators": "Mutatók",
-      "gov": "Kormányzat",
       "centralBanks": "Központi bankok",
       "laborMarket": "Munkaerőpiac",
       "metroUnemployment": "Nagyvárosi munkanélküliség",
@@ -1109,7 +1044,6 @@
     },
     "energyComplex": {
       "noData": "Energiaadatok átmenetileg nem érhetők el – újra próbálkozunk",
-      "liveTape": "Élő adatcsatorna",
       "liveTapeSource": "Piaci árajánlatok",
       "infoTooltip": "<strong>Energiakomplex</strong> Fizikai és kereskedhető energiaszignálok egy helyen:<ul><li><strong>US Energy Information Administration mutatók</strong>: WTI, Brent, amerikai termelés és készletek</li><li><strong>Élő adatok</strong>: Kereskedhető energiaárak, mint krudolaj és földgáz</li><li><strong>Cél</strong>: Fizikai energiastressz elkülönítése a szélesebb makro- és árupanelektől</li></ul>",
       "marketTape": "Piaci jegyzések",
@@ -1307,7 +1241,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Frissítve: {{timeAgo}}",
       "tensionsTitle": "Geopolitikai feszültségek",
-      "tensionsSource": "Feszültségek: World Monitor a GDELT eseményei alapján",
       "insufficientData": "Nincs elegendő adat",
       "evidenceStrikes": "Jelentett csapások 3 nap alatt ({{countries}}): {{value}}",
       "evidenceAirports": "Zavart repülőterek: {{value}}",
@@ -1320,13 +1253,8 @@
       "evidenceSanctions": "Új amerikai szankciók ezen a héten ({{country}}): {{value}}",
       "evidenceUsual": "(szokásos {{value}})",
       "pizzaUnavailable": "A pizzériák forgalmi adatai nem érhetők el",
-      "source": "Forrás:",
       "statusClosed": "LEZÁRVA",
       "statusSpike": "CSÚCS",
-      "statusHigh": "MAGAS",
-      "statusElevated": "EMELT",
-      "statusNominal": "NORMÁLIS",
-      "statusQuiet": "CSENDES",
       "justNow": "az imént",
       "minutesAgo": "{{m}}p ezelőtt",
       "hoursAgo": "{{h}}ó ezelőtt",
@@ -1409,9 +1337,6 @@
     "countryBrief": {
       "moreActions": "További műveletek",
       "shareLink": "Hivatkozás megosztása",
-      "shareStory": "Történet megosztása",
-      "printPdf": "Nyomtatás / PDF",
-      "exportData": "Adatok exportálása",
       "sources": {
         "summary": "Források és ablakok · {{count}} csoport",
         "note": "A források ablakai eltérnek; ez nem 24 órás összeg.",
@@ -1563,7 +1488,6 @@
         "advisory": "Figyelmeztetés",
         "repairShip": "Javítóhajó",
         "internetOutage": "Internetkimaradás",
-        "medium": "közepes",
         "news": "Hírek",
         "undisclosed": "Nem nyilvánosított",
         "stake": "részesedés",
@@ -1824,7 +1748,6 @@
       }
     },
     "cii": {
-      "noSignals": "Nincs instabilitási jelzés észlelve",
       "infoTooltip": "<strong>Módszertan</strong><ul><li><strong>U</strong> (Unrest): polgári rendzavarások és tüntetések</li><li><strong>C</strong> (Conflict): fegyveres konfliktus intenzitása</li><li><strong>S</strong> (Security): katonai járművek/hajók a terület felett</li><li><strong>I</strong> (Information): hírek sebessége és fókuszpont korrelációja</li><li>Fókuszpont közelségi növelés (stratégiai helyek)</li></ul><em>Az U:C:S:I értékek az összetevő pontszámait mutatják.</em> A Fókuszpont-detektálás korrelál a hírjellegzetességeket a térképi jelekkel a pontos pontozáshoz.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Tartalmazza az országonkénti alapértéket + eseményszorzót — lásd /docs/methodology/cii-risk-scores a közzétett táblázathoz",
@@ -1886,7 +1809,6 @@
       "frameworkNote": "Csak az ügyfél által generált elemzésre vonatkozik",
       "loadingServerInsights": "Szerver insights betöltése...",
       "usingCachedBrief": "Gyorsítótározott összefoglalás használata...",
-      "multiPerspectiveAnalysis": "Többszempontú elemzés...",
       "generatingBriefSub": "Összefoglalás generálása: {{msg}}",
       "breakingConfirmed": "FRISS ÉS MEGERŐSÍTETT",
       "multiSource": "Többforrású",
@@ -1964,8 +1886,7 @@
       "noRisks": "Nem észleltek jelentős kockázatokat",
       "levels": {
         "high": "Magas",
-        "medium": "Mérsékelt",
-        "low": "Alacsony"
+        "medium": "Mérsékelt"
       },
       "trend": "Tendencia",
       "trends": {
@@ -1973,17 +1894,7 @@
         "deEscalating": "Csökkenő",
         "stable": "Stabil"
       },
-      "insufficientData": "Elégtelen adat",
-      "unableToAssess": "Nem lehet értékelni a kockázati szintet.",
-      "enableDataSources": "Adatforrások engedélyezésével kezdje meg a monitorozást.",
-      "requiredDataSources": "Szükséges adatforrások",
-      "optionalSources": "Opcionális források",
-      "enableCoreFeeds": "Alap csatornák engedélyezése",
-      "waitingForData": "Adatra várakozás...",
       "refresh": "Frissítés",
-      "learningMode": "Tanulási mód – {{minutes}}m az megbízhatóságig",
-      "noData": "nincs adat",
-      "enable": "Engedélyezés",
       "convergenceMetric": "Konvergencia",
       "topCiiScore": "Legmagasabb országinstabilitási pontszám",
       "infraEvents": "Infra események",
@@ -2116,32 +2027,14 @@
       "infoTooltip": "<strong>Fegyveres konfliktusok eseményei</strong> Eseményszintű konfliktusadatok az Uppsala Egyetemtől (UCDP).<ul><li><strong>Állami szintű</strong>: Kormány vs lázadó csoport</li><li><strong>Nem-állami</strong>: Fegyveres csoport vs fegyveres csoport</li><li><strong>Egyoldalú</strong>: Erőszak a polgárokkal szemben</li></ul>A halálozások legjobb becslésként jelennek meg (alacsony-magas tartomány). Az ACLED duplikátumok automatikusan szűrve vannak."
     },
     "giving": {
-      "activityIndex": "Aktivitásindex",
-      "trend": "Trend",
-      "estDailyFlow": "Becsült napi áramlás",
-      "cryptoDaily": "Kripto napi",
       "tabs": {
         "platforms": "Platformok",
         "categories": "Kategóriák",
-        "crypto": "Kripto",
         "institutional": "Intézményi"
       },
       "platform": "Platform",
-      "dailyVol": "Napi térfogat",
-      "velocity": "Sebesség",
-      "freshness": "Adatok",
-      "category": "Kategória",
-      "share": "Arány",
-      "trending": "TREND",
-      "dailyInflow": "24 órás beáramlás",
-      "wallets": "Tárcák",
-      "ofTotal": "Az összes %-a",
-      "topReceivers": "Legjobb címzettek",
       "oecdOda": "OECD Gazdasági Együttműködési és Fejlesztési Szervezet fejlesztési segélye",
-      "cafIndex": "CAF-index",
       "candidGrants": "Candid Grants",
-      "dataLag": "Adatforgalom",
-      "infoTooltip": "<strong>Global Giving Activity Index</strong> Összetett index, amely a személyes adományozást követi nyomauxiliar platformokon és kriptopénz pénztárcákon.<ul><li><strong>Platformok</strong>: GoFundMe, GlobalGiving, JustGiving kampánymintavételezés</li><li><strong>Kriptó</strong>: On-chain jótékonysági pénztárca beáramlása (Endaoment, Giving Block)</li><li><strong>Intézményi</strong>: OECD ODA, CAF World Giving Index, Candid grants</li></ul>Az index irányjellegű (nem pontos dollárösszegek). Élő mintavételezést egyesít a megjelent éves jelentésekkel.",
       "benchmarkTitle": "Globális adományozási referenciák",
       "benchmarkInfoTooltip": "<strong>Globális adományozási referenciák</strong> Közzétett platform és intézményi igények forrásidőszakokkal és ellenőrzési státusszal. Az éves számadatok becslések, nem valós idejű tevékenység.",
       "status": {
@@ -2187,7 +2080,6 @@
       "latestChange": "Legutóbbi változás",
       "accelerating": "Gyorsul",
       "inDays": "{{days}} nap alatt",
-      "crossBorderNote": "ENSZ Menekültügyi Ügynökség Operatív Adatportál: olyan emberek, akik az egyes krízisekben átlépték a határokat, a legutóbbi országjelentésekből. A helyzetek átfedésben vannak, ezért nem összegzik őket.",
       "last7And30": "Utolsó 7 / 30 nap",
       "staleReport": "Elavult jelentés",
       "reported": "Létszám",
@@ -2337,7 +2229,6 @@
       "divested": "Eladott",
       "asset": "Eszköz",
       "country": "Ország",
-      "sector": "Szektor",
       "investment": "Befektetés",
       "year": "Év",
       "noMatch": "Nincsenek befektetések, amelyek megfelelnek a szűrőknek",
@@ -2619,31 +2510,6 @@
         "comm": "Kommunikáció",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "Információ-ellenőrzési ellenőrzőlista",
-      "hint": "A Bellingcat OSH keretrendszere alapján",
-      "verdicts": {
-        "verified": "IGAZOLT",
-        "likely": "VALÓSZÍNŰLEG AUTENTIKUS",
-        "uncertain": "BIZONYTALAN",
-        "unreliable": "MEGBÍZHATATLAN"
-      },
-      "notesTitle": "Ellenőrzési megjegyzések",
-      "noNotes": "Nincs megjegyzés hozzáadva",
-      "addNotePlaceholder": "Ellenőrzési megjegyzés hozzáadása...",
-      "add": "Hozzáadás",
-      "resetChecklist": "Ellenőrzőlista alaphelyzetbe állítása",
-      "checks": {
-        "recency": "Közelmúltbeli időbélyeg megerősítve",
-        "geolocation": "Hely ellenőrizve",
-        "source": "Elsődleges forrás azonosítva",
-        "crossref": "Más forrásokkal kereszthivatkozva",
-        "noAi": "Nincs AI-generálási műtermék",
-        "noRecrop": "Nem újrahasznosított/régi videó",
-        "metadata": "Metaadatok ellenőrizve",
-        "context": "Kontextus meghatározva"
       }
     },
     "liveNews": {
@@ -3948,7 +3814,6 @@
     "fatalities": "HALÁLOZÁSOK",
     "actors": "SZEREPLŐK",
     "near": "Közelében",
-    "moreEvents": "további események",
     "monitoring": "Monitorozás",
     "viewUSGS": "Megtekintés az USGS-en",
     "viewNRCan": "Megtekintés az Earthquakes Canada-n",
@@ -4793,8 +4658,6 @@
     "indexFell": "Az instabilitási index {{from}}-ről {{to}}-ra csökkent ({{change}}). Tényező: {{driver}}",
     "geoAlert": "Földrajzi riasztás: {{location}}",
     "cascadeAlert": "Infrastruktúra-kaszkád riasztás",
-    "infraAlert": "Infrastruktúra riasztás: {{name}}",
-    "countriesAffected": "{{count}} ország érintett, legnagyobb hatás: {{impact}}",
     "alert": "Riasztás: {{location}}",
     "multipleRegions": "Több régió",
     "trending": "„{{term}}\" Trending - {{count}} említés {{hours}}h alatt",
@@ -4879,7 +4742,6 @@
     "security": "Biztonság",
     "information": "Információ",
     "shareStory": "Történet megosztása",
-    "exportImage": "Kép exportálása",
     "exportPdf": "PDF exportálása",
     "new": "ÚJ",
     "live": "ÉLŐ",
@@ -4900,9 +4762,6 @@
   },
   "preferences": {
     "display": "Megjelenítés",
-    "intelligence": "Intelligencia",
-    "media": "Média",
-    "panels": "Panelek",
     "dataAndCommunity": "Adatok és közösség",
     "theme": "Téma",
     "themeDesc": "Automatikusan követi a rendszer beállítását.",
@@ -4974,8 +4833,6 @@
     "features": {
       "orefSirens1": "Valós idejű izraeli rakéta- és légicsapás-riasztások",
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
-      "telegramIntel1": "Kurátorált Telegram nyílt forráskódú hírszerzési csatornák",
-      "telegramIntel2": "Közeli valós idejű konfliktus- és geopolitikai frissítések",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5373,6 +5230,22 @@
           "1": "panel Stratégiai Kockázat Áttekintés",
           "2": "Az adatfrissesség állapota",
           "3": "Hírszerzési összefoglaló"
+        }
+      },
+      "fires": {
+        "category": "Természeti események",
+        "purpose": "Aktív műholdas hőanomáliákat és tűzészleléseket jelenít meg a nagyobb tüzek, ipari fáklyák és konfliktusok közeli tüzek azonosításához.",
+        "source": "NASA FIRMS műholdas hőészlelések a kanadai CWFIS és BC tűzvédelmi adatokkal egyesítve a seed-fire-detections szolgáltatáson keresztül.",
+        "freshness": "10 percenként frissül a NASA FIRMS és a tűzvédelmi ügynökségek adataiból; az egyes műholdátvonulások percektől néhány óráig késhetnek.",
+        "confidence": "A magas FRP értékű észlelések megbízható hőjelek, de a műholdak helyi kontextus nélkül nem különböztetik meg az erdőtüzet a mezőgazdasági égetéstől vagy ipari fáklyától.",
+        "limitations": {
+          "0": "A térkép frissítésenként legfeljebb 500 észlelést jelenít meg; vágás esetén a rétegsor a megjelenített/összes arányt mutatja.",
+          "1": "A sűrű felhőzet, füst vagy az átvonulások közötti szünetek késleltethetik vagy elfedhetik az aktív tüzeket."
+        },
+        "related": {
+          "0": "Természeti események réteg",
+          "1": "Időjárási riasztások réteg",
+          "2": "Éghajlati anomáliák réteg"
         }
       }
     },

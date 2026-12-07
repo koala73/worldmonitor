@@ -9,6 +9,16 @@ import {
   freeAccountRequestsKey,
 } from './free-account-allowance';
 import { READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT } from '../../shared/free-account-allowance-scripts.mjs';
+import { mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
+import { mcpOfferPlan, recommendedPlanFor, START_UPGRADE_TOOL } from './checkout';
+
+export interface McpAllowanceUpgradeOffer {
+  plan: string;
+  priceUsd: number;
+  upgradeUrl: string;
+  checkoutTool: typeof START_UPGRADE_TOOL;
+  summary: string;
+}
 
 export interface McpAllowanceStatus {
   access: 'subscription' | 'free-account';
@@ -25,6 +35,7 @@ export interface McpAllowanceStatus {
     expiresAt: string | null;
   } | null;
   sharedWithRestApi: boolean;
+  upgradeOffer?: McpAllowanceUpgradeOffer;
 }
 
 function redisInteger(raw: unknown, missingValue?: number): number | null {
@@ -47,6 +58,7 @@ export async function readAccountAllowance(
   budget?: McpBudget,
   freeAccountAllowance = false,
   nowMs = Date.now(),
+  opts?: { paymentFailed?: boolean; informOnly?: boolean },
 ): Promise<McpAllowanceStatus | null> {
   if (!freeAccountAllowance) {
     const allowance = await readDailyAllowance(context.userId, deps.redisPipeline, budget, nowMs);
@@ -121,6 +133,23 @@ export async function readAccountAllowance(
 
   const remaining = Math.max(0, limit - used);
 
+  let upgradeOffer: McpAllowanceUpgradeOffer | undefined;
+  // Only offer the MCP Pro plan to OAuth (`pro`) free callers: a `wm_` API key
+  // (`user_key`) requires `apiAccess`, so buying `pro_monthly_mcp` would lock
+  // that key out on its next request.
+  if (context.kind === 'pro' && opts?.paymentFailed !== true && opts?.informOnly !== true) {
+    const offer = mcpOfferPlan(recommendedPlanFor('free'));
+    if (offer) {
+      upgradeOffer = {
+        plan: offer.planKey,
+        priceUsd: offer.priceUsd,
+        upgradeUrl: mcpFreeUpgradeUrl('allowance'),
+        checkoutTool: START_UPGRADE_TOOL,
+        summary: `Upgrade to WorldMonitor Pro for $${offer.priceFormatted}/mo (MCP account rate) to unlock all live & interactive tools and 50 requests/day.`,
+      };
+    }
+  }
+
   return {
     access: 'free-account',
     used,
@@ -129,5 +158,6 @@ export async function readAccountAllowance(
     resetsAt,
     requestWindows,
     sharedWithRestApi: false,
+    ...(upgradeOffer ? { upgradeOffer } : {}),
   };
 }

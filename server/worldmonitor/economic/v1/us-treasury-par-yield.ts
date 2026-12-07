@@ -21,8 +21,6 @@ export const YIELD_FIELDS = [
   'thirtyYear',
 ] as const;
 
-export type YieldField = (typeof YIELD_FIELDS)[number];
-
 export interface TreasuryCurveSeed {
   date: string;
   oneMonth?: number;

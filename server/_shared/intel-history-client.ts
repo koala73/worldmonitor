@@ -67,10 +67,6 @@ export function normalizeCountry(value: unknown): string {
   return typeof value === 'string' ? value.trim().toUpperCase() : '';
 }
 
-export function normalizeDomain(value: unknown): string {
-  return typeof value === 'string' ? value.trim().toLowerCase() : '';
-}
-
 /**
  * Scope accepted by both read routes. Absent fields are omitted from the
  * request body entirely: convex/http.ts distinguishes "field absent" from

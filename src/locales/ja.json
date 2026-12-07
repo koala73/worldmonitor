@@ -240,7 +240,6 @@
       "help": "食料、エネルギー、人口動態、技術、防衛のv1凍結エビデンススコア。行を展開して入力値、ソースの出典、欠損データの理由を確認できます。",
       "loading": "5要素スコアカードを読み込み中…",
       "unavailable": "5要素スコアカードは利用できません。",
-      "proLocked": "5要素レジリエンススコアカードにはPROへのアップグレードが必要です",
       "insufficient": "データ不足",
       "notAvailable": "利用不可",
       "noEvidence": "このピラーのエビデンスは利用できません。",
@@ -724,7 +723,6 @@
     "story": {
       "generating": "ストーリーを生成中...",
       "close": "閉じる",
-      "shareTitle": "ストーリーを共有",
       "save": "保存",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -834,74 +832,13 @@
       "freePanelLimit": "無料プラン: 最大 {{max}} パネル。PRO にアップグレードして無制限にしましょう。",
       "freeSourceLimit": "無料プラン: 最大 {{max}} ソース。PRO にアップグレードして無制限にしましょう。"
     },
-    "countryIntel": {
-      "identifying": "国を特定中...",
-      "locating": "地域を特定中...",
-      "instabilityIndex": "不安定性指数",
-      "protests": "抗議活動",
-      "militaryAircraft": "軍用機",
-      "militaryVessels": "軍艦",
-      "outages": "障害",
-      "earthquakes": "地震",
-      "loadingIndex": "指数を読み込み中...",
-      "loadingMarkets": "予測市場を読み込み中...",
-      "generatingBrief": "インテリジェンスブリーフを生成中...",
-      "cached": "キャッシュ済",
-      "fresh": "最新",
-      "noMarkets": "予測市場が見つからない",
-      "predictionMarkets": "予測市場",
-      "unavailable": "AI ブリーフは現在利用できません。"
-    },
     "countryBrief": {
-      "identifying": "国を特定中...",
-      "locating": "地域を特定中...",
-      "limitedCoverage": "限定的なカバレッジ",
-      "instabilityIndex": "不安定性指数",
-      "notTracked": "追跡対象外 — {{country}}は国家不安定性指数第1階層リストに含まれていません",
-      "intelBrief": "インテリジェンスブリーフ",
-      "generatingBrief": "インテリジェンスブリーフを生成中...",
-      "topNews": "トップニュース",
-      "activeSignals": "アクティブシグナル",
-      "timeline": "7日間タイムライン",
-      "predictionMarkets": "予測市場",
-      "loadingMarkets": "予測市場を読み込み中...",
-      "infrastructure": "インフラ露出度",
-      "briefUnavailable": "AI ブリーフは現在利用できません。",
-      "cached": "キャッシュ済",
-      "fresh": "最新",
-      "noMarkets": "予測市場が見つからない",
-      "loadingIndex": "指数を読み込み中...",
-      "components": {
-        "unrest": "騒乱",
-        "conflict": "紛争",
-        "security": "軍事活動",
-        "information": "情報"
-      },
-      "signals": {
-        "protests": "抗議活動",
-        "militaryAir": "軍用機",
-        "militarySea": "軍艦",
-        "outages": "障害",
-        "earthquakes": "地震",
-        "displaced": "避難民",
-        "climate": "気候ストレス",
-        "conflictEvents": "紛争イベント",
-        "activeStrikes": "活動中のストライキ",
-        "aviationDisruptions": "空港の混乱",
-        "gpsJammingZones": "航法妨害ゾーン"
-      },
-      "timeAgo": {
-        "m": "{{count}}分前",
-        "h": "{{count}}時間前",
-        "d": "{{count}}日前"
-      },
       "infra": {
         "pipeline": "パイプライン",
         "cable": "海底ケーブル",
         "datacenter": "データセンター",
         "base": "軍事基地",
-        "nuclear": "近隣の核施設",
-        "port": "港湾"
+        "nuclear": "近隣の核施設"
       }
     }
   },
@@ -982,7 +919,6 @@
     },
     "economic": {
       "indicators": "指標",
-      "gov": "政府",
       "noSpending": "最近の政府支出なし",
       "awards": "件の支出",
       "noIndicatorData": "インジケーターデータがまだありません - 米国連邦準備制度経済データが読み込み中の可能性があります",
@@ -1153,7 +1089,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "{{timeAgo}}に更新",
       "tensionsTitle": "地政学的緊張",
-      "tensionsSource": "緊張度：GDELTのイベントに基づくWorld Monitorの算出値",
       "insufficientData": "データ不足",
       "evidenceStrikes": "3日間に報告された攻撃（{{countries}}）：{{value}}",
       "evidenceAirports": "影響を受けた空港：{{value}}",
@@ -1166,13 +1101,8 @@
       "evidenceSanctions": "今週の米国の新たな制裁（{{country}}）：{{value}}",
       "evidenceUsual": "（通常 {{value}}）",
       "pizzaUnavailable": "ピザ店の活動データを取得できません",
-      "source": "ソース:",
       "statusClosed": "閉鎖",
       "statusSpike": "急上昇",
-      "statusHigh": "高",
-      "statusElevated": "上昇",
-      "statusNominal": "通常",
-      "statusQuiet": "静穏",
       "justNow": "たった今",
       "minutesAgo": "{{m}}分前",
       "hoursAgo": "{{h}}時間前",
@@ -1255,9 +1185,6 @@
     "countryBrief": {
       "moreActions": "その他の操作",
       "shareLink": "リンクを共有",
-      "shareStory": "ストーリーを共有",
-      "printPdf": "印刷 / PDF",
-      "exportData": "データをエクスポート",
       "sources": {
         "summary": "ソースと期間 · {{count}} 系統",
         "note": "ソースの期間は異なります。24時間の合計ではありません。",
@@ -1409,7 +1336,6 @@
         "advisory": "勧告",
         "repairShip": "修理船",
         "internetOutage": "インターネット障害",
-        "medium": "中程度",
         "news": "ニュース",
         "undisclosed": "非公開",
         "stake": "出資比率",
@@ -1663,7 +1589,6 @@
       }
     },
     "cii": {
-      "noSignals": "不安定性シグナル未検出",
       "infoTooltip": "<strong>方法論</strong><ul><li><strong>U</strong>nrest: 市民の騒乱・抗議活動</li><li><strong>C</strong>onflict: 武力紛争の強度</li><li><strong>S</strong>ecurity: 領土上の軍事飛行/艦艇</li><li><strong>I</strong>nformation: ニュース速度と焦点相関</li><li>ホットスポット近接ブースト（戦略的拠点）</li></ul><em>U:C:S:I値はコンポーネントスコアを表示。</em> 焦点検出はニュースエンティティとマップシグナルを相関させ正確なスコアリングを実現。",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "国別ベースライン + イベント乗数を含む — 公開表は /docs/methodology/cii-risk-scores を参照してください",
@@ -1725,7 +1650,6 @@
       "frameworkNote": "クライアント生成の分析にのみ適用",
       "loadingServerInsights": "サーバーインサイトを読み込み中...",
       "usingCachedBrief": "キャッシュされたブリーフを使用中...",
-      "multiPerspectiveAnalysis": "多角的分析...",
       "generatingBriefSub": "ブリーフを生成中: {{msg}}",
       "breakingConfirmed": "速報・確認済み",
       "multiSource": "マルチソース",
@@ -1802,8 +1726,7 @@
       "noRisks": "重大なリスク未検出",
       "levels": {
         "high": "高",
-        "medium": "中程度",
-        "low": "低"
+        "medium": "中程度"
       },
       "trend": "トレンド",
       "trends": {
@@ -1811,17 +1734,7 @@
         "deEscalating": "沈静化中",
         "stable": "安定"
       },
-      "insufficientData": "データ不足",
-      "unableToAssess": "リスクレベルを評価できません。",
-      "enableDataSources": "監視を開始するにはデータソースを有効にしてください。",
-      "requiredDataSources": "必要なデータソース",
-      "optionalSources": "任意のソース",
-      "enableCoreFeeds": "主要フィードを有効にする",
-      "waitingForData": "データを待機中...",
       "refresh": "更新",
-      "learningMode": "学習モード - 信頼性確保まであと {{minutes}} 分",
-      "noData": "データなし",
-      "enable": "有効にする",
       "convergenceMetric": "収束",
       "topCiiScore": "国別不安定スコアの最高値",
       "infraEvents": "インフラ関連イベント",
@@ -1953,32 +1866,14 @@
       "infoTooltip": "<strong>UCDP地理参照イベント</strong> ウプサラ大学によるイベントレベルの紛争データ。<ul><li><strong>国家間</strong>: 政府対反政府勢力</li><li><strong>非国家間</strong>: 武装グループ対武装グループ</li><li><strong>一方的暴力</strong>: 市民に対する暴力</li></ul>死者数は最良推定値（低-高範囲）で表示。ACLEDの重複は自動的に除外。"
     },
     "giving": {
-      "activityIndex": "アクティビティ指数",
-      "trend": "トレンド",
-      "estDailyFlow": "推定日次フロー",
-      "cryptoDaily": "暗号資産日次",
       "tabs": {
         "platforms": "プラットフォーム",
         "categories": "カテゴリ",
-        "crypto": "暗号資産",
         "institutional": "機関"
       },
       "platform": "プラットフォーム",
-      "dailyVol": "日次取引量",
-      "velocity": "速度",
-      "freshness": "データ",
-      "category": "カテゴリ",
-      "share": "シェア",
-      "trending": "トレンド",
-      "dailyInflow": "24時間流入額",
-      "wallets": "ウォレット",
-      "ofTotal": "総計比率",
-      "topReceivers": "トップ受取者",
       "oecdOda": "経済協力開発機構公的開発援助",
-      "cafIndex": "CAF指数",
       "candidGrants": "Candid助成金",
-      "dataLag": "データ遅延",
-      "infoTooltip": "<strong>グローバル寄付アクティビティ指数</strong> クラウドファンディングプラットフォームと暗号資産ウォレットを通じた個人寄付を追跡する複合指数。<ul><li><strong>プラットフォーム</strong>: GoFundMe、GlobalGiving、JustGivingのキャンペーンサンプリング</li><li><strong>暗号資産</strong>: オンチェーンの慈善ウォレット流入（Endaoment、Giving Block）</li><li><strong>機関</strong>: OECD ODA、CAF World Giving Index、Candid助成金</li></ul>指数は方向性を示すもので、正確な金額ではありません。ライブサンプリングと公表年次報告書を組み合わせています。",
       "benchmarkTitle": "グローバル寄付ベンチマーク",
       "benchmarkInfoTooltip": "<strong>グローバル寄付ベンチマーク</strong> ソース期間と検証状況を含む公開済みプラットフォームおよび機関の主張。年換算数値は推定値であり、リアルタイムの活動ではありません。",
       "status": {
@@ -2024,7 +1919,6 @@
       "latestChange": "直近の変化",
       "accelerating": "加速中",
       "inDays": "{{days}}日間で",
-      "crossBorderNote": "国連難民高等弁務官事務所オペレーショナルデータポータル: 各危機で国境を越えた人々(最新の国別報告書から)。状況は重複するため、合計されていません。",
       "last7And30": "直近7日 / 30日",
       "staleReport": "古い報告",
       "reported": "件数",
@@ -2174,7 +2068,6 @@
       "divested": "売却済み",
       "asset": "資産",
       "country": "国",
-      "sector": "セクター",
       "investment": "投資",
       "year": "年",
       "noMatch": "フィルターに一致する投資はありません",
@@ -2261,31 +2154,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>サービスステータス</strong> 主要クラウドプラットフォーム、金融インフラ、重要インターネットサービスのリアルタイム稼働状況。ソース：公式ステータスページ（AWS、Azure、GCP、Cloudflare、取引所）。インシデントはより広範な障害イベントを示す可能性あり。"
-    },
-    "verification": {
-      "title": "情報検証チェックリスト",
-      "hint": "Bellingcat の OSH フレームワークに基づく",
-      "verdicts": {
-        "verified": "検証済み",
-        "likely": "信頼できる可能性が高い",
-        "uncertain": "不確実",
-        "unreliable": "信頼できない"
-      },
-      "notesTitle": "検証メモ",
-      "noNotes": "メモはありません",
-      "addNotePlaceholder": "検証メモを追加...",
-      "add": "追加",
-      "resetChecklist": "チェックリストをリセット",
-      "checks": {
-        "recency": "最新のタイムスタンプを確認済み",
-        "geolocation": "位置を検証済み",
-        "source": "一次情報源を特定済み",
-        "crossref": "他のソースと照合済み",
-        "noAi": "AI 生成の痕跡なし",
-        "noRecrop": "使い回し・古い映像ではない",
-        "metadata": "メタデータを検証済み",
-        "context": "文脈を確認済み"
-      }
     },
     "liveNews": {
       "audioUnavailable": "音声を利用できません",
@@ -2420,7 +2288,6 @@
       "noCarrierData": "キャリアデータはまだありません。",
       "noTrackingData": "航空機追跡データがありません。",
       "noNews": "航空ニュースはありません。",
-      "enterRoute": "ルートを入力して料金を検索します。",
       "searchFlights": "フライト検索",
       "bestDates": "最安日",
       "enterRouteAndDate": "ルートと日付を入力して検索",
@@ -2605,7 +2472,6 @@
     },
     "energyComplex": {
       "noData": "エネルギーデータは一時的に利用できません - 再試行します",
-      "liveTape": "ライブテープ",
       "liveTapeSource": "市場相場",
       "infoTooltip": "<strong>エネルギー複合体</strong> 物理的およびトレード可能なエネルギーシグナルを一箇所に：<ul><li><strong>米国エネルギー情報局指標</strong>：WTI、ブレント、米国生産、在庫</li><li><strong>ライブテープ</strong>：原油や天然ガスなどのトレード可能なエネルギー価格</li><li><strong>目的</strong>：物理的なエネルギー・ストレスをより広いマクロおよび商品パネルから分離</li></ul>",
       "marketTape": "市場相場",
@@ -3850,7 +3716,6 @@
     "fatalities": "死亡者数",
     "actors": "当事者",
     "near": "付近",
-    "moreEvents": "件の追加イベント",
     "monitoring": "監視中",
     "viewUSGS": "USGSで表示",
     "viewNRCan": "Earthquakes Canadaで表示",
@@ -4694,8 +4559,6 @@
     "indexFell": "不安定性指数が{{from}}から{{to}}に低下（{{change}}）。ドライバー: {{driver}}",
     "geoAlert": "地理的アラート: {{location}}",
     "cascadeAlert": "インフラカスケードアラート",
-    "infraAlert": "インフラアラート: {{name}}",
-    "countriesAffected": "{{count}}カ国が影響、最大影響: {{impact}}",
     "alert": "アラート: {{location}}",
     "multipleRegions": "複数地域",
     "trending": "\"{{term}}\" トレンド中 — {{hours}}時間で{{count}}件の言及",
@@ -4780,7 +4643,6 @@
     "security": "軍事活動",
     "information": "情報",
     "shareStory": "ストーリーを共有",
-    "exportImage": "画像をエクスポート",
     "exportPdf": "PDFエクスポート",
     "new": "新着",
     "live": "ライブ",
@@ -4796,9 +4658,6 @@
   },
   "preferences": {
     "display": "ディスプレイ",
-    "intelligence": "インテリジェンス",
-    "media": "メディア",
-    "panels": "パネル",
     "dataAndCommunity": "データとコミュニティ",
     "theme": "テーマ",
     "themeDesc": "自動でシステム設定に従います。",
@@ -4950,8 +4809,6 @@
     "features": {
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
-      "telegramIntel1": "厳選されたTelegram公開ソースインテリジェンスチャネル",
-      "telegramIntel2": "ほぼリアルタイムの紛争・地政学的最新情報",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5343,6 +5200,22 @@
           "1": "戦略リスク概観パネル",
           "2": "データの鮮度ステータス",
           "3": "国の概要"
+        }
+      },
+      "fires": {
+        "category": "自然災害",
+        "purpose": "衛星による有効な熱異常と火災検知を表示し、大規模火災、工業用フレア、紛争地域周辺の火災を把握できるようにします。",
+        "source": "seed-fire-detections サービス経由で NASA FIRMS 衛星熱検知データとカナダ CWFIS・BC 山火事フィードを統合。",
+        "freshness": "NASA FIRMS および火災監視機関から10分ごとに更新されます。各衛星パスは実時間から数分〜数時間遅れます。",
+        "confidence": "高FRP検知は信頼性の高い熱信号ですが、衛星だけでは現地の文脈なしに山火事・農地焼却・工業用フレアを区別できません。",
+        "limitations": {
+          "0": "マップは更新ごとに最大500件まで表示を制限しており、制限時はレイヤー行に表示件数/総数を表示します。",
+          "1": "厚い雲、濃煙、衛星の通過間隔により、発生中の火災の検知が遅れたり隠れたりする場合があります。"
+        },
+        "related": {
+          "0": "自然災害レイヤー",
+          "1": "気象警報レイヤー",
+          "2": "気候異常レイヤー"
         }
       }
     },

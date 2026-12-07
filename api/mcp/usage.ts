@@ -50,6 +50,7 @@ export type McpPhase =
   | 'invalid_meta'     // 2026-07-28: a required per-request _meta field is missing or malformed (-32602)
   | 'method_not_found' // 2026-07-28: a removed or unknown method, answered 404 -32601
   | 'migration'  // a product-host alias was refused before auth or dispatch
+  | 'refusal'    // HTTP 200 isError:true account/entitlement refusal or start_upgrade -32002 business refusal
   | 'ok';        // served (JSON-RPC-level errors still ride HTTP 200 → ok)
 
 const REGISTERED_TOOL_NAMES: ReadonlySet<string> = TOOL_ALIASES.callableNames();
@@ -103,11 +104,46 @@ export interface McpToolOutcome {
   jmespathUsed: boolean;
 }
 
+const KNOWN_MCP_DENIAL_REASONS: ReadonlySet<string> = new Set([
+  'no-account',
+  'allowance-exhausted',
+  'upgrade-required',
+  'lapsed-subscription',
+  'payment-failed',
+  'quota-exceeded',
+  'already-subscribed',
+  'payment-in-progress',
+  'switch-in-place',
+  'pro-cancel-scheduled',
+  'account-deletion-in-progress',
+  'checkout-rate-limited',
+]);
+
+const KNOWN_MCP_OFFER_PLANS: ReadonlySet<string> = new Set([
+  'pro_monthly',
+  'pro_monthly_mcp',
+  'pro_annual',
+  'pro_business_monthly',
+  'pro_business_annual',
+  'api_starter',
+  'api_starter_annual',
+  'api_business',
+  'api_business_annual',
+]);
+
 export interface McpUsage {
   phase: McpPhase;
   authKind: AuthKind;
   customerId: string | null;
   principalId: string | null;
+  /** Numeric entitlement tier resolved by pre-checks (0 for free/anon, >= 1 for paid). */
+  tier: number;
+  /** Resolved entitlement planKey (e.g. 'free', 'pro_monthly', 'pro_monthly_mcp', 'api_starter'); null when unresolved/anon. */
+  planKey: string | null;
+  /** Bounded denial/refusal reason token when the request was refused; null otherwise. */
+  denialReason: string | null;
+  /** Bounded upgrade plan offered on a non-ChatGPT refusal; null on ChatGPT or non-refusal rows. */
+  offerPlan: string | null;
   /** Set true for surfaces that must not emit (OPTIONS/HEAD, manifest GET). */
   skip: boolean;
   /** Served JSON-RPC method, or `_unregistered` / null (#8403 cardinality). */
@@ -128,6 +164,8 @@ export interface McpUsage {
   accountId?: string | null;
   /** That charge fell past the contract allowance (overage); set by dispatch. */
   overage?: boolean | null;
+  /** Set true on refusal responses so legacy SSE streams never store them for Last-Event-ID replay. */
+  noReplay?: boolean;
 }
 
 /** Protocol era of a request: initialize-based legacy, or 2026-07-28 modern. */
@@ -154,6 +192,10 @@ export function createMcpUsage(): McpUsage {
     authKind: 'anon',
     customerId: null,
     principalId: null,
+    tier: 0,
+    planKey: null,
+    denialReason: null,
+    offerPlan: null,
     skip: false,
     rpcMethod: null,
     toolName: null,
@@ -163,6 +205,32 @@ export function createMcpUsage(): McpUsage {
     era: 'legacy',
     clientName: null,
   };
+}
+
+export function setUsageEntitlement(
+  usage: McpUsage,
+  ent: { tier?: number; planKey?: string },
+): void {
+  if (typeof ent.tier === 'number' && Number.isFinite(ent.tier) && ent.tier >= 0) {
+    usage.tier = ent.tier;
+  }
+  if (typeof ent.planKey === 'string' && ent.planKey.trim().length > 0) {
+    usage.planKey = ent.planKey.trim().slice(0, 64);
+  }
+}
+
+export function setUsageRefusal(
+  usage: McpUsage | undefined,
+  refusal: { denialReason: string; offerPlan?: string | null; phase?: McpPhase },
+): void {
+  if (!usage) return;
+  if (refusal.phase) usage.phase = refusal.phase;
+  usage.denialReason = KNOWN_MCP_DENIAL_REASONS.has(refusal.denialReason)
+    ? refusal.denialReason
+    : null;
+  usage.offerPlan = typeof refusal.offerPlan === 'string' && KNOWN_MCP_OFFER_PLANS.has(refusal.offerPlan)
+    ? refusal.offerPlan
+    : null;
 }
 
 export function setUsageRpc(
@@ -248,7 +316,7 @@ export function setUsageContext(usage: McpUsage, context: McpAuthContext): void 
   usage.authKind = 'enterprise_api_key';
 }
 
-export function mcpReasonFor(phase: McpPhase, status: number): RequestReason {
+export function mcpReasonFor(phase: McpPhase, status: number, denialReason?: string | null): RequestReason {
   switch (phase) {
     case 'auth':
       return status === 503 ? 'auth_unavailable' : 'auth_401';
@@ -266,6 +334,26 @@ export function mcpReasonFor(phase: McpPhase, status: number): RequestReason {
       if (status === 429) return 'rate_limit_429';
       if (status === 503) return 'rate_limit_degraded';
       return 'ok';
+    case 'refusal':
+      switch (denialReason) {
+        case 'allowance-exhausted':
+          return 'mcp_refusal_allowance_exhausted';
+        case 'payment-failed':
+          return 'mcp_refusal_payment_failed';
+        case 'quota-exceeded':
+          return 'mcp_refusal_quota_exceeded';
+        case 'lapsed-subscription':
+          return 'mcp_refusal_lapsed_subscription';
+        case 'already-subscribed':
+        case 'payment-in-progress':
+        case 'switch-in-place':
+        case 'pro-cancel-scheduled':
+        case 'account-deletion-in-progress':
+        case 'checkout-rate-limited':
+          return 'mcp_refusal_start_upgrade';
+        default:
+          return 'mcp_refusal_upgrade_required';
+      }
     case 'malformed':
       return 'malformed_request';
     case 'transport':
@@ -329,11 +417,8 @@ export function emitMcpRequestEvent(
       customerId: usage.customerId,
       principalId: usage.principalId,
       authKind: usage.authKind,
-      // Tier/planKey are not re-resolved here — the pre-checks consume the
-      // entitlement internally and the extra lookup isn't worth a second
-      // Convex round-trip per request. Join on customer_id in Axiom instead.
-      tier: 0,
-      planKey: null,
+      tier: usage.tier,
+      planKey: usage.planKey,
       country: deriveCountry(req),
       ipCity: deriveIpCity(req),
       ipRegion: deriveIpRegion(req),
@@ -348,7 +433,7 @@ export function emitMcpRequestEvent(
       acceptLanguage: deriveAcceptLanguage(req),
       host: deriveHost(req),
       sentryTraceId: deriveSentryTraceId(req),
-      reason: mcpReasonFor(usage.phase, res.status),
+      reason: mcpReasonFor(usage.phase, res.status, usage.denialReason),
       rpcMethod: usage.rpcMethod,
       toolName: usage.toolName,
       // Cardinality bound (#8403): requested_tool is client-chosen, so it is
@@ -356,7 +441,7 @@ export function emitMcpRequestEvent(
       // is almost all scanners that fail auth anyway; letting it in would let
       // anyone mint unbounded values in the Axiom dimension.
       requestedTool: usage.authKind === 'anon' ? null : usage.requestedTool,
-      toolErrorKind: usage.toolOutcome?.errorKind ?? null,
+      toolErrorKind: usage.toolOutcome?.errorKind ?? (usage.denialReason ? 'refusal' : null),
       toolResultBytes: usage.toolOutcome?.resultBytes ?? null,
       toolJmespath: usage.toolOutcome?.jmespathUsed ?? null,
       mcpProtocolVersion: usage.protocolVersion,
@@ -365,6 +450,8 @@ export function emitMcpRequestEvent(
       mcpClientName: usage.authKind === 'anon' ? null : usage.clientName,
       accountId: usage.accountId ?? null,
       overage: usage.overage ?? null,
+      denialReason: usage.denialReason,
+      offerPlan: usage.offerPlan,
     });
     emitUsageEvents(ctx, [event]);
   } catch {

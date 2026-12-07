@@ -75,17 +75,10 @@ describe('Country Brief temporal observation scope', () => {
   });
 });
 
-it('renders unavailable temporal evidence in both country views without counting global context', async () => {
-  const { CountryBriefPage } = await import('@/components/CountryBriefPage');
+it('renders unavailable temporal evidence in the country deep dive without counting global context', async () => {
   const { CountryDeepDivePanel } = await import('@/components/CountryDeepDivePanel');
   snapshot.read.mockReturnValue([]);
   const signals = { ...await manager().getCountrySignals('FR', 'France'), temporalAnomalies: null, globalTemporalAnomalies: 9 };
-  const page = new CountryBriefPage();
-  const html = Reflect.get(page, 'signalChips').call(page, signals);
-  const content = document.createElement('div');
-  content.innerHTML = html;
-  expect(content.textContent).toContain('Temporal observations unavailable');
-  expect(content.textContent).not.toContain('9');
   const panel = new CountryDeepDivePanel();
   const body = document.createElement('div');
   Reflect.set(panel, 'signalsBody', body);

@@ -177,7 +177,6 @@
       "help": "Frozen v1 evidence scores for food, energy, demographics, technology, and defense. Expand a row to inspect inputs, source provenance, and missing-data reasons.",
       "loading": "Loading the five-factor scorecard…",
       "unavailable": "Five-factor scorecard unavailable.",
-      "proLocked": "Upgrade to PRO for the five-factor resilience scorecard",
       "insufficient": "Insufficient data",
       "notAvailable": "Not available",
       "noEvidence": "No evidence is available for this pillar.",
@@ -842,7 +841,6 @@
     "story": {
       "generating": "Generating story...",
       "close": "Close",
-      "shareTitle": "Share story",
       "save": "Save",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -952,74 +950,13 @@
         "duration": "Duration"
       }
     },
-    "countryIntel": {
-      "identifying": "Identifying country...",
-      "locating": "Locating region...",
-      "instabilityIndex": "Instability Index",
-      "protests": "protests",
-      "militaryAircraft": "mil. aircraft",
-      "militaryVessels": "mil. vessels",
-      "outages": "outages",
-      "earthquakes": "earthquakes",
-      "loadingIndex": "Loading index...",
-      "loadingMarkets": "Loading prediction markets...",
-      "generatingBrief": "Generating intelligence brief...",
-      "cached": "Cached",
-      "fresh": "Fresh",
-      "noMarkets": "No prediction markets found",
-      "predictionMarkets": "Prediction Markets",
-      "unavailable": "AI brief unavailable right now."
-    },
     "countryBrief": {
-      "identifying": "Identifying country...",
-      "locating": "Locating region...",
-      "limitedCoverage": "Limited coverage",
-      "instabilityIndex": "Instability Index",
-      "notTracked": "Not tracked — {{country}} is not in the Country Instability Index tier-1 list",
-      "intelBrief": "Intelligence Brief",
-      "generatingBrief": "Generating intelligence brief...",
-      "topNews": "Top News",
-      "activeSignals": "Country Signals",
-      "timeline": "7-Day Timeline",
-      "predictionMarkets": "Prediction Markets",
-      "loadingMarkets": "Loading prediction markets...",
-      "infrastructure": "Infrastructure Exposure",
-      "briefUnavailable": "AI brief unavailable right now.",
-      "cached": "Cached",
-      "fresh": "Fresh",
-      "noMarkets": "No prediction markets found",
-      "loadingIndex": "Loading index...",
-      "components": {
-        "unrest": "Unrest",
-        "conflict": "Conflict",
-        "security": "Mil. Activity",
-        "information": "Information"
-      },
-      "signals": {
-        "protests": "protests",
-        "militaryAir": "mil. aircraft",
-        "militarySea": "mil. vessels",
-        "outages": "outages",
-        "earthquakes": "earthquakes",
-        "displaced": "displaced",
-        "climate": "Climate stress",
-        "conflictEvents": "conflict events",
-        "activeStrikes": "active strikes",
-        "aviationDisruptions": "airport disruptions",
-        "gpsJammingZones": "Navigation interference zones"
-      },
-      "timeAgo": {
-        "m": "{{count}}m ago",
-        "h": "{{count}}h ago",
-        "d": "{{count}}d ago"
-      },
       "infra": {
         "pipeline": "Pipelines",
         "cable": "Undersea Cables",
         "datacenter": "Data Centers",
         "base": "Military Bases",
-        "nuclear": "Nuclear Facilities",
-        "port": "Ports"
+        "nuclear": "Nuclear Facilities"
       }
     }
   },
@@ -1108,7 +1045,6 @@
       "noCarrierData": "No carrier data yet.",
       "noTrackingData": "No aircraft tracking data.",
       "noNews": "No aviation news.",
-      "enterRoute": "Enter route and search for prices.",
       "searchFlights": "Search Flights",
       "bestDates": "Best Dates",
       "enterRouteAndDate": "Enter a route and date to search",
@@ -1174,7 +1110,6 @@
     },
     "economic": {
       "indicators": "Indicators",
-      "gov": "Gov",
       "centralBanks": "Central Banks",
       "laborMarket": "Labor Market",
       "metroUnemployment": "Metro Unemployment",
@@ -1206,7 +1141,6 @@
     },
     "energyComplex": {
       "noData": "Energy data temporarily unavailable - will retry",
-      "liveTape": "Live Tape",
       "marketTape": "Market quotes",
       "futures": "Futures",
       "dailySpot": "Daily spot",
@@ -1404,7 +1338,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Updated {{timeAgo}}",
       "tensionsTitle": "Geopolitical Tensions",
-      "tensionsSource": "Tensions: World Monitor from GDELT events",
       "insufficientData": "Insufficient data",
       "evidenceStrikes": "Reported strikes on {{countries}} in 3 days: {{value}}",
       "evidenceAirports": "Airports disrupted: {{value}}",
@@ -1417,13 +1350,8 @@
       "evidenceSanctions": "New US sanctions on {{country}} this week: {{value}}",
       "evidenceUsual": "(usual {{value}})",
       "pizzaUnavailable": "Pizza activity unavailable",
-      "source": "Source:",
       "statusClosed": "CLOSED",
       "statusSpike": "SPIKE",
-      "statusHigh": "HIGH",
-      "statusElevated": "ELEVATED",
-      "statusNominal": "NOMINAL",
-      "statusQuiet": "QUIET",
       "justNow": "just now",
       "minutesAgo": "{{m}}m ago",
       "hoursAgo": "{{h}}h ago",
@@ -1506,9 +1434,6 @@
     "countryBrief": {
       "shareLink": "Share link",
       "moreActions": "More actions",
-      "shareStory": "Share story",
-      "printPdf": "Print / PDF",
-      "exportData": "Export data",
       "sources": {
         "summary": "Sources and windows · {{count}} families",
         "note": "Source windows vary; not a 24-hour total.",
@@ -1674,7 +1599,6 @@
         "advisory": "Advisory",
         "repairShip": "Repair Ship",
         "internetOutage": "Internet Disruption",
-        "medium": "medium",
         "news": "News",
         "undisclosed": "Undisclosed",
         "stake": "stake",
@@ -1921,7 +1845,6 @@
       }
     },
     "cii": {
-      "noSignals": "No instability signals detected",
       "sectionFollowing": "Following",
       "sectionAll": "All",
       "sourceStates": {
@@ -1988,7 +1911,6 @@
       "frameworkNote": "Applies to client-generated analysis only",
       "loadingServerInsights": "Loading server insights...",
       "usingCachedBrief": "Using cached brief...",
-      "multiPerspectiveAnalysis": "Multi-perspective analysis...",
       "generatingBriefSub": "Generating brief: {{msg}}",
       "breakingConfirmed": "BREAKING & CONFIRMED",
       "multiSource": "Multi-source",
@@ -2061,8 +1983,7 @@
       "noRisks": "No significant risks detected",
       "levels": {
         "high": "High",
-        "medium": "Medium",
-        "low": "Low"
+        "medium": "Medium"
       },
       "trend": "Trend",
       "trends": {
@@ -2070,22 +1991,12 @@
         "deEscalating": "De-escalating",
         "stable": "Stable"
       },
-      "insufficientData": "Insufficient Data",
-      "unableToAssess": "Unable to assess risk level.",
-      "enableDataSources": "Enable data sources to begin monitoring.",
-      "requiredDataSources": "Required Data Sources",
-      "optionalSources": "Optional Sources",
       "cachedCiiStatus": "Cached Country Instability Index {{states}}",
       "sourceStates": {
         "degraded": "degraded",
         "stale": "stale"
       },
-      "enableCoreFeeds": "Enable Core Feeds",
-      "waitingForData": "Waiting for data...",
       "refresh": "Refresh",
-      "learningMode": "Learning Mode - {{minutes}}m until reliable",
-      "noData": "no data",
-      "enable": "Enable",
       "convergenceMetric": "Convergence",
       "topCiiScore": "Top Country Instability Score",
       "infraEvents": "Infra Events",
@@ -2232,32 +2143,14 @@
       "benchmark": "Published benchmark",
       "sourcesMethodology": "Sources & methodology",
       "methodologyIntro": "Only verified annual or defensibly annualized platform claims enter the headline. Cumulative and institutional figures remain separate context.",
-      "activityIndex": "Activity Index",
-      "trend": "Trend",
-      "estDailyFlow": "Est. Daily Flow",
-      "cryptoDaily": "Crypto Daily",
       "tabs": {
         "platforms": "Platforms",
         "categories": "Categories",
-        "crypto": "Crypto",
         "institutional": "Institutional"
       },
       "platform": "Platform",
-      "dailyVol": "Daily Vol.",
-      "velocity": "Velocity",
-      "freshness": "Data",
-      "category": "Category",
-      "share": "Share",
-      "trending": "TREND",
-      "dailyInflow": "24h Inflow",
-      "wallets": "Wallets",
-      "ofTotal": "% of Total",
-      "topReceivers": "Top Receivers",
       "oecdOda": "Organisation for Economic Co-operation and Development official development assistance",
-      "cafIndex": "CAF Index",
-      "candidGrants": "Candid Grants",
-      "dataLag": "Data Lag",
-      "infoTooltip": "<strong>Global Giving Benchmarks</strong> Published platform and institutional claims with source periods and verification status. Annualized figures are estimates, not live activity."
+      "candidGrants": "Candid Grants"
     },
     "displacement": {
       "refugees": "Refugees",
@@ -2288,7 +2181,6 @@
       "staleReport": "Stale report",
       "reported": "Count",
       "period": "Period",
-      "crossBorderNote": "UN Refugee Agency Operational Data Portal: people who crossed borders in each crisis, from the latest country reports. Situations overlap, so they are not added together.",
       "movementNote": "Each row keeps its source, report date and measure. Stocks, arrivals and encounter events are different measures. Sources can overlap; do not add their counts. WorldMonitor derives this view from the linked sources; no provider endorsement is implied.",
       "recent": "Recent",
       "last30Days": "Last 30 days",
@@ -2459,7 +2351,6 @@
       "divested": "Divested",
       "asset": "Asset",
       "country": "Country",
-      "sector": "Sector",
       "investment": "Investment",
       "year": "Year",
       "noMatch": "No investments match filters",
@@ -2741,31 +2632,6 @@
         "comm": "Comms",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "Information Verification Checklist",
-      "hint": "Based on Bellingcat's OSH Framework",
-      "verdicts": {
-        "verified": "VERIFIED",
-        "likely": "LIKELY AUTHENTIC",
-        "uncertain": "UNCERTAIN",
-        "unreliable": "UNRELIABLE"
-      },
-      "notesTitle": "Verification Notes",
-      "noNotes": "No notes added",
-      "addNotePlaceholder": "Add verification note...",
-      "add": "Add",
-      "resetChecklist": "Reset Checklist",
-      "checks": {
-        "recency": "Recent timestamp confirmed",
-        "geolocation": "Location verified",
-        "source": "Primary source identified",
-        "crossref": "Cross-referenced with other sources",
-        "noAi": "No AI generation artifacts",
-        "noRecrop": "Not recycled/old footage",
-        "metadata": "Metadata verified",
-        "context": "Context established"
       }
     },
     "liveMedia": {
@@ -3999,7 +3865,6 @@
     "fatalities": "FATALITIES",
     "actors": "ACTORS",
     "near": "Near",
-    "moreEvents": "more events",
     "monitoring": "Monitoring",
     "viewUSGS": "View on USGS",
     "viewNRCan": "View on Earthquakes Canada",
@@ -4839,8 +4704,6 @@
     "indexFell": "Instability index fell from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
     "geoAlert": "Geographic Alert: {{location}}",
     "cascadeAlert": "Infrastructure Cascade Alert",
-    "infraAlert": "Infrastructure Alert: {{name}}",
-    "countriesAffected": "{{count}} countries affected, highest impact: {{impact}}",
     "alert": "Alert: {{location}}",
     "multipleRegions": "Multiple Regions",
     "trending": "\"{{term}}\" Trending - {{count}} mentions in {{hours}}h",
@@ -4952,7 +4815,6 @@
     "security": "Mil. Activity",
     "information": "Information",
     "shareStory": "Share story",
-    "exportImage": "Export Image",
     "exportPdf": "Export PDF",
     "new": "NEW",
     "live": "LIVE",
@@ -4974,9 +4836,6 @@
     "display": "Display",
     "panelFontScale": "Text size",
     "followGlobalFontScale": "Use global",
-    "intelligence": "Intelligence",
-    "media": "Media",
-    "panels": "Panels",
     "dataAndCommunity": "Data & Community",
     "theme": "Theme",
     "themeDesc": "Auto follows your system preference.",
@@ -5046,8 +4905,6 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
-      "telegramIntel1": "Curated Telegram open-source intelligence channels",
-      "telegramIntel2": "Near-real-time conflict & geopolitical updates",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -5904,6 +5761,22 @@
           "1": "Strategic Risk panel",
           "2": "Data freshness status",
           "3": "Country brief"
+        }
+      },
+      "fires": {
+        "category": "Natural Events",
+        "purpose": "Plots active satellite thermal anomalies and wildfire detections so analysts can spot major burns, industrial flares, and conflict-adjacent fires.",
+        "source": "NASA FIRMS satellite thermal detections combined with Canadian CWFIS and BC wildfire feeds via the seed-fire-detections service.",
+        "freshness": "Seeded every 10 minutes from NASA FIRMS and wildfire agencies; individual satellite passes lag real time by minutes to a few hours.",
+        "confidence": "High-FRP detections are reliable thermal signals, though satellites cannot distinguish wildfires from agricultural burns, industrial flares, or explosions without local context.",
+        "limitations": {
+          "0": "The dashboard map caps rendered detections at 500 per feed refresh; the layer row shows shown/total when trimmed.",
+          "1": "Heavy cloud cover, dense smoke, or gaps between orbital overpasses can delay or hide active fires."
+        },
+        "related": {
+          "0": "Natural Events layer",
+          "1": "Weather Alerts layer",
+          "2": "Climate Anomalies layer"
         }
       }
     },

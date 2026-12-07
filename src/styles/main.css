@@ -581,6 +581,52 @@ canvas,
   max-height: min(45dvh, 376px);
 }
 
+.mission-preset-popover--mobile-collapsed {
+  padding: 8px 10px;
+  bottom: calc(var(--wm-bottom-base, 0px) + var(--wm-bottom-banner, 0px) + 6px);
+}
+
+.mission-preset-popover--mobile-collapsed .mission-preset-popover__header {
+  align-items: center;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.mission-preset-popover--mobile-collapsed .mission-preset-popover__header span {
+  display: none;
+}
+
+.mission-preset-popover--mobile-collapsed .mission-preset-popover__header strong {
+  margin-top: 0;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.mission-preset-popover__body[hidden] {
+  display: none;
+}
+
+.mission-preset-expand {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--green, var(--accent));
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
+  color: var(--text);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mission-preset-expand:hover {
+  border-color: var(--accent);
+}
+
+.mission-preset-expand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* On short landscape mobile viewports (e.g. 740x390), anchor the auto sheet
    to the lower-left corridor so right-aligned .map-controls stay unobstructed. */
 @media (max-width: 768px) and (max-height: 520px) {
@@ -3422,6 +3468,11 @@ body.panel-resize-active iframe {
   overflow: hidden;
 }
 
+/* Headlines carried over from the boot skeleton (shell-headlines.ts). */
+.panel-deferred-content[data-shell-headlines] {
+  display: block;
+}
+
 .panel-deferred-skeleton {
   display: block;
   height: 8px;
@@ -5530,6 +5581,13 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 
 a.item-title:hover {
   color: var(--accent);
+}
+
+.item-snippet {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+  margin-top: 3px;
 }
 
 .item-time {
@@ -11649,6 +11707,12 @@ button.popup-link {
 
 .legend-dot.low {
   background: var(--status-live);
+}
+
+.legend-dot.fire {
+  background: var(--semantic-critical);
+  box-shadow: 0 0 4px var(--semantic-elevated);
+  border: 1px solid var(--semantic-elevated);
 }
 
 .conflict-click-area {
@@ -23998,41 +24062,6 @@ body.has-breaking-alert .panels-grid {
   color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
-.intel-brief-loading {
-  padding: 8px 0;
-}
-
-.intel-skeleton {
-  height: 14px;
-  background: var(--overlay-light);
-  border-radius: var(--radius-sm);
-  margin-bottom: 10px;
-  position: relative;
-  overflow: hidden;
-}
-
-.intel-skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 0%, var(--overlay-medium) 50%, transparent 100%);
-  transform: translateX(-100%);
-  animation: skeleton-shimmer 1.5s infinite;
-  will-change: transform;
-}
-
-.intel-skeleton.short {
-  width: 60%;
-}
-
-.intel-loading-text {
-  display: block;
-  text-align: center;
-  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
-  color: var(--text-faint);
-  margin-top: 12px;
-}
-
 @keyframes skeleton-shimmer {
   0% {
     transform: translateX(-100%);
@@ -24088,21 +24117,6 @@ body.has-breaking-alert .panels-grid {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
   color: var(--text-faint);
   margin-top: 1px;
-}
-
-.intel-cached {
-  color: var(--text-muted);
-}
-
-.intel-fresh {
-  color: var(--semantic-normal);
-}
-
-.intel-error {
-  padding: 16px;
-  text-align: center;
-  color: rgba(255, 100, 100, 0.7);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
 }
 
 /* ============================================
@@ -24754,316 +24768,7 @@ body.has-breaking-alert .panels-grid {
   grid-area: hint;
 }
 
-/* ============================================
-   Country Brief Page (full-page overlay)
-
-   Hides via `opacity` while staying mounted, which is safe ONLY because the
-   element carries no dialog role. See the note in CountryBriefPage's
-   constructor before adding one.
-   ============================================ */
-
-.country-brief-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  background: var(--bg);
-  backdrop-filter: blur(6px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-  overflow-y: auto;
-}
-
-.country-brief-overlay.active {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.country-brief-page {
-  background: var(--surface);
-  border: 1px solid var(--overlay-medium);
-  border-radius: 16px;
-  width: 960px;
-  max-width: 96vw;
-  margin: 32px auto;
-  min-height: calc(100vh - 64px);
-  box-shadow: 0 24px 80px var(--shadow-color);
-  transform: translateY(12px);
-  transition: transform 0.2s ease;
-}
-
-.country-brief-overlay.active .country-brief-page {
-  transform: translateY(0);
-}
-
-/* Header */
-.cb-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--overlay-medium);
-  position: sticky;
-  top: 0;
-  background: var(--surface);
-  border-radius: 16px 16px 0 0;
-  z-index: 1;
-}
-
-.cb-header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cb-header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.cb-flag {
-  font-size: calc(28px * var(--wm-panel-effective-scale, 1));
-}
-
-.cb-country-name {
-  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  color: var(--accent);
-}
-
-.cb-badge {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  padding: 3px 10px;
-  border-radius: 4px;
-  letter-spacing: 0.5px;
-}
-
-.cb-trend {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  text-transform: capitalize;
-}
-
-.cb-trend.trend-up {
-  color: var(--semantic-high-text, var(--semantic-high));
-}
-
-.cb-trend.trend-down {
-  color: var(--semantic-normal);
-}
-
-.cb-trend.trend-stable {
-  color: var(--text-muted);
-}
-
-.cb-tier-badge {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(255, 170, 0, 0.12);
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-  border: 1px solid rgba(255, 170, 0, 0.25);
-}
-
-.cb-close {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: calc(28px * var(--wm-panel-effective-scale, 1));
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 8px;
-  line-height: 1;
-  transition: all 0.15s;
-}
-
-.cb-close:hover {
-  background: var(--overlay-medium);
-  color: var(--accent);
-}
-
-.cb-link-share-btn,
-.cb-share-btn,
-.cb-print-btn,
-.cb-export-btn {
-  background: none;
-  border: 1px solid var(--overlay-medium);
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 6px;
-  transition: all 0.15s;
-  display: flex;
-  align-items: center;
-}
-
-.cb-link-share-btn:hover,
-.cb-share-btn:hover,
-.cb-print-btn:hover,
-.cb-export-btn:hover {
-  background: var(--overlay-medium);
-  color: var(--accent);
-  border-color: var(--overlay-heavy);
-}
-
-/* Body & Grid */
-.cb-body {
-  padding: 24px;
-}
-
-.cb-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-}
-
-/* Sections */
-.cb-section {
-  margin-bottom: 24px;
-}
-
-.cb-section-title {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-dim);
-  margin-bottom: 12px;
-}
-
-/* Risk Score Ring */
-.cb-risk-content {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-}
-
-.cb-score-ring {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.cb-score-value {
-  position: absolute;
-  font-size: calc(28px * var(--wm-panel-effective-scale, 1));
-  font-weight: 800;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -60%);
-}
-
-.cb-score-label {
-  position: absolute;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-faint);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, 60%);
-}
-
-.cb-components {
-  flex: 1;
-}
-
-.cb-comp-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.cb-comp-icon {
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
-  width: 20px;
-  text-align: center;
-}
-
-.cb-comp-label {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-muted);
-  width: 70px;
-}
-
-.cb-comp-bar {
-  flex: 1;
-  height: 5px;
-  background: var(--overlay-light);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.cb-comp-fill {
-  height: 100%;
-  border-radius: 3px;
-  transition: width 0.5s ease;
-}
-
-.cb-comp-val {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  color: var(--accent);
-  width: 24px;
-  text-align: right;
-}
-
-/* Not Tracked State */
-.cb-not-tracked {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px;
-  background: var(--overlay-subtle);
-  border: 1px dashed var(--overlay-medium);
-  border-radius: 8px;
-  color: var(--text-muted);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-}
-
-.cb-not-tracked-icon {
-  font-size: calc(20px * var(--wm-panel-effective-scale, 1));
-}
-
-/* Signal Chips */
-.cb-signals-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.signal-chip.displacement {
-  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
-  color: var(--semantic-low-text, var(--semantic-low));
-}
-
-.signal-chip.climate {
-  border-color: color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);
-  color: var(--semantic-high-text, var(--semantic-high));
-}
-
-.signal-chip.conflict {
-  border-color: color-mix(in srgb, var(--red) var(--tint-line), transparent);
-  color: var(--semantic-critical-text, var(--semantic-critical));
-}
-
-/* Brief Text */
-.cb-brief-text {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
-  line-height: 1.7;
-  color: var(--accent);
-}
-
-.cb-brief-text p {
-  margin-bottom: 10px;
-}
-
-.cb-brief-text strong {
-  color: var(--accent);
-}
+/* Intel brief citation links (format-intel-brief) */
 
 .cb-citation {
   color: var(--semantic-low-text, var(--semantic-low));
@@ -25080,278 +24785,8 @@ body.has-breaking-alert .panels-grid {
   text-decoration: underline;
 }
 
-.cb-export-menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  margin-top: 4px;
-  background: var(--surface, var(--surface));
-  border: 1px solid var(--overlay-medium);
-  border-radius: 8px;
-  padding: 4px;
-  z-index: 10;
-  min-width: 140px;
-}
-
-.cb-export-menu.hidden {
-  display: none;
-}
-
-.cb-export-option {
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  text-align: left;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.cb-export-option[hidden] {
-  display: none;
-}
-
-.cb-export-option:hover {
-  background: var(--overlay-light);
-  color: var(--accent);
-}
-
-.cb-brief-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-faint);
-}
-
-/* Top News */
-.cb-news-content {
-  display: grid;
-  gap: 6px;
-}
-
-.cb-news-card {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  text-decoration: none;
-  border: 1px solid var(--overlay-light);
-  border-radius: 8px;
-  padding: 8px;
-  background: var(--overlay-subtle);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.cb-news-card:hover {
-  background: var(--overlay-light);
-  border-color: var(--overlay-medium);
-}
-
-.cb-news-threat {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-top: 6px;
-  flex-shrink: 0;
-}
-
-.cb-news-body {
-  min-width: 0;
-}
-
-.cb-news-title {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  line-height: 1.35;
-  color: var(--accent);
-  margin-bottom: 3px;
-}
-
-.cb-news-meta {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-dim);
-}
-
-/* Markets */
-.cb-market-item {
-  padding: 6px 0;
-  border-bottom: 1px solid var(--overlay-light);
-}
-
-.cb-market-item:last-child {
-  border-bottom: none;
-}
-
-.cb-market-title {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  color: var(--accent);
-  margin-bottom: 6px;
-}
-
-.cb-market-link {
-  color: var(--semantic-low-text, var(--semantic-low));
-  text-decoration: none;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-}
-
-.cb-news-highlight {
-  background: rgba(100, 180, 255, 0.12);
-  border-color: rgba(100, 180, 255, 0.25);
-  transition: background 0.3s, border-color 0.3s;
-}
-
-/* Infrastructure */
-.cb-infra-group {
-  margin-bottom: 12px;
-}
-
-.cb-infra-type {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-
-.cb-infra-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 0;
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  color: var(--accent);
-}
-
-.cb-infra-dist {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--overlay-light);
-  color: var(--text-dim);
-}
-
-/* Timeline Placeholder */
-.cb-timeline-mount {
-  min-height: 120px;
-  background: var(--overlay-subtle);
-  border: 1px dashed var(--overlay-medium);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-}
-
-.cb-timeline-mount:empty::after {
-  content: 'Timeline loading...';
-}
-
-/* Loading / Empty States */
-.cb-loading-state {
-  padding: 40px 24px;
-}
-
-.cb-empty {
-  color: var(--text-faint);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-style: italic;
-}
-
-/* Mobile Responsive */
-@media (max-width: 768px) {
-  .country-brief-page {
-    margin: 0;
-    max-width: 100vw;
-    min-height: 100vh;
-    border-radius: 0;
-    border: none;
-  }
-
-  .cb-header {
-    border-radius: 0;
-    padding: 12px 16px;
-  }
-
-  .cb-body {
-    padding: 16px;
-  }
-
-  .cb-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .cb-timeline-section {
-    display: none;
-  }
-
-  .cb-risk-content {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .cb-signals-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 480px) {
-  .cb-country-name {
-    font-size: calc(15px * var(--wm-panel-effective-scale, 1));
-  }
-
-  .cb-flag {
-    font-size: calc(22px * var(--wm-panel-effective-scale, 1));
-  }
-}
-
-/* Print styles */
+/* Printing the dashboard itself hides every top-level element. */
 @media print {
-  .country-brief-overlay {
-    position: static;
-    background: none;
-    backdrop-filter: none;
-    overflow: visible;
-  }
-
-  .country-brief-page {
-    width: 100%;
-    max-width: 100%;
-    margin: 0;
-    border: none;
-    box-shadow: none;
-    border-radius: 0;
-    min-height: auto;
-  }
-
-  .cb-header {
-    position: static;
-    background: var(--accent);
-    border-radius: 0;
-  }
-
-  .cb-close,
-  .cb-link-share-btn,
-  .cb-share-btn,
-  .cb-print-btn,
-  .cb-export-btn,
-  .cb-export-menu {
-    display: none;
-  }
-
-  .cb-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .cb-timeline-section {
-    display: none;
-  }
 
   body>*:not(.country-brief-overlay) {
     display: none !important;
@@ -25904,6 +25339,13 @@ body.map-width-resizing {
 .globe-mode {
   background: #000 !important;
   overflow: hidden;
+}
+
+/* Isolate globe.gl's WebGL canvas and CSS2DRenderer marker z-indexes below map UI chrome. */
+.globe-mode .scene-container {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
 }
 
 /* The canvas is positioned above the default polygon tooltip in globe.gl. */

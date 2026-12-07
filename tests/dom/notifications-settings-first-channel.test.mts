@@ -81,7 +81,6 @@ vi.mock('@/services/entitlements', () => ({
 }));
 
 vi.mock('@/services/upgrade-flow', () => ({ openUpgradePlans: vi.fn() }));
-vi.mock('@/services/market-watchlist', () => ({ getMarketWatchlistEntries: () => [] }));
 vi.mock('uqr', () => ({ renderSVG: () => '<svg></svg>' }));
 
 import { renderNotificationsSettings } from '@/services/notifications-settings';

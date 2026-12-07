@@ -240,7 +240,6 @@
       "help": "食品、能源、人口、技術和國防領域的 v1 凍結證據得分。展開行以檢視輸入項、資料來源及缺失資料原因。",
       "loading": "正在載入五維記分卡…",
       "unavailable": "五維記分卡不可用。",
-      "proLocked": "升級至 PRO 以獲取五維韌性記分卡",
       "insufficient": "資料不足",
       "notAvailable": "不可用",
       "noEvidence": "該支柱暫無可用證據。",
@@ -724,7 +723,6 @@
     "story": {
       "generating": "正在生成報道...",
       "close": "關閉",
-      "shareTitle": "分享報道",
       "save": "儲存",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -834,74 +832,13 @@
       "freePanelLimit": "免費計劃：最多 {{max}} 個面板。升級至 PRO 獲得無限面板。",
       "freeSourceLimit": "免費計劃：最多 {{max}} 個資訊源。升級至 PRO 獲得無限資訊源。"
     },
-    "countryIntel": {
-      "identifying": "正在識別國家...",
-      "locating": "正在定位區域...",
-      "instabilityIndex": "不穩定指數",
-      "protests": "抗議活動",
-      "militaryAircraft": "軍用飛機",
-      "militaryVessels": "軍用艦艇",
-      "outages": "網路中斷",
-      "earthquakes": "地震",
-      "loadingIndex": "正在載入指數...",
-      "loadingMarkets": "正在載入預測市場...",
-      "generatingBrief": "正在生成情報簡報...",
-      "cached": "已快取",
-      "fresh": "最新",
-      "noMarkets": "未找到預測市場",
-      "predictionMarkets": "預測市場",
-      "unavailable": "AI 簡報暫時無法生成。"
-    },
     "countryBrief": {
-      "identifying": "正在識別國家...",
-      "locating": "正在定位區域...",
-      "limitedCoverage": "覆蓋範圍有限",
-      "instabilityIndex": "不穩定指數",
-      "notTracked": "未納入監測——{{country}}不在國家不穩定指數第一等級名單中",
-      "intelBrief": "情報簡報",
-      "generatingBrief": "正在生成情報簡報...",
-      "topNews": "頭條新聞",
-      "activeSignals": "活躍訊號",
-      "timeline": "7天時間線",
-      "predictionMarkets": "預測市場",
-      "loadingMarkets": "正在載入預測市場...",
-      "infrastructure": "基礎設施暴露",
-      "briefUnavailable": "AI 簡報暫時無法生成。",
-      "cached": "已快取",
-      "fresh": "最新",
-      "noMarkets": "未找到預測市場",
-      "loadingIndex": "正在載入指數...",
-      "components": {
-        "unrest": "動盪",
-        "conflict": "衝突",
-        "security": "軍事活動",
-        "information": "資訊"
-      },
-      "signals": {
-        "protests": "抗議活動",
-        "militaryAir": "軍用飛機",
-        "militarySea": "軍用艦艇",
-        "outages": "網路中斷",
-        "earthquakes": "地震",
-        "displaced": "流離失所",
-        "climate": "氣候壓力",
-        "conflictEvents": "衝突事件",
-        "activeStrikes": "活躍罷工",
-        "aviationDisruptions": "機場中斷",
-        "gpsJammingZones": "導航干擾區域"
-      },
-      "timeAgo": {
-        "m": "{{count}}分鐘前",
-        "h": "{{count}}小時前",
-        "d": "{{count}}天前"
-      },
       "infra": {
         "pipeline": "管道",
         "cable": "海底電纜",
         "datacenter": "資料中心",
         "base": "軍事基地",
-        "nuclear": "附近核設施",
-        "port": "港口"
+        "nuclear": "附近核設施"
       }
     }
   },
@@ -982,7 +919,6 @@
     },
     "economic": {
       "indicators": "指標",
-      "gov": "政府",
       "noSpending": "無近期政府採購",
       "awards": "筆採購",
       "noIndicatorData": "暫無指標資料——美國聯邦儲備經濟資料可能正在載入",
@@ -1153,7 +1089,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "更新於{{timeAgo}}",
       "tensionsTitle": "地緣政治緊張局勢",
-      "tensionsSource": "緊張局勢：World Monitor 根據 GDELT 事件計算",
       "insufficientData": "資料不足",
       "evidenceStrikes": "3天內報告的打擊（{{countries}}）：{{value}}",
       "evidenceAirports": "受影響機場：{{value}}",
@@ -1166,13 +1101,8 @@
       "evidenceSanctions": "本週美國新制裁（{{country}}）：{{value}}",
       "evidenceUsual": "（通常 {{value}}）",
       "pizzaUnavailable": "披薩店活動資料不可用",
-      "source": "來源：",
       "statusClosed": "已關閉",
       "statusSpike": "激增",
-      "statusHigh": "高",
-      "statusElevated": "升高",
-      "statusNominal": "正常",
-      "statusQuiet": "平靜",
       "justNow": "剛剛",
       "minutesAgo": "{{m}}分鐘前",
       "hoursAgo": "{{h}}小時前",
@@ -1255,9 +1185,6 @@
     "countryBrief": {
       "moreActions": "更多操作",
       "shareLink": "分享連結",
-      "shareStory": "分享報道",
-      "printPdf": "列印 / PDF",
-      "exportData": "匯出資料",
       "sources": {
         "summary": "來源與時間窗 · {{count}} 類",
         "note": "各來源時間窗不同；這不是 24 小時總計。",
@@ -1409,7 +1336,6 @@
         "advisory": "公告",
         "repairShip": "維修船",
         "internetOutage": "網際網路中斷",
-        "medium": "中等",
         "news": "新聞",
         "undisclosed": "未披露",
         "stake": "股份",
@@ -1663,7 +1589,6 @@
       }
     },
     "cii": {
-      "noSignals": "未檢測到不穩定訊號",
       "infoTooltip": "<strong>方法論</strong><ul><li><strong>動</strong>蕩：社會騷亂與抗議</li><li><strong>衝</strong>突：武裝衝突強度</li><li><strong>安</strong>全：領土上空軍用飛機/艦艇</li><li><strong>信</strong>息：新聞速度和焦點關聯</li><li>熱點鄰近度提升（戰略位置）</li></ul><em>U:C:S:I值顯示各分項評分。</em>焦點檢測將新聞實體與地圖訊號關聯以實現精確評分。",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "包含各國基準線 + 事件乘數 — 請參閱 /docs/methodology/cii-risk-scores 瞭解已釋出的表格",
@@ -1725,7 +1650,6 @@
       "frameworkNote": "僅適用於客戶端生成的分析",
       "loadingServerInsights": "載入伺服器洞察中...",
       "usingCachedBrief": "使用快取摘要...",
-      "multiPerspectiveAnalysis": "多角度分析...",
       "generatingBriefSub": "生成摘要：{{msg}}",
       "breakingConfirmed": "突發& 已證實",
       "multiSource": "多源",
@@ -1802,8 +1726,7 @@
       "noRisks": "未檢測到重大風險",
       "levels": {
         "high": "高",
-        "medium": "中等",
-        "low": "低"
+        "medium": "中等"
       },
       "trend": "趨勢",
       "trends": {
@@ -1811,17 +1734,7 @@
         "deEscalating": "緩和中",
         "stable": "穩定"
       },
-      "insufficientData": "資料不足",
-      "unableToAssess": "無法評估風險等級。",
-      "enableDataSources": "啟用資料來源以開始監控。",
-      "requiredDataSources": "必需資料來源",
-      "optionalSources": "可選資料來源",
-      "enableCoreFeeds": "啟用核心資料來源",
-      "waitingForData": "正在等待資料...",
       "refresh": "重新整理",
-      "learningMode": "學習模式 - {{minutes}} 分鐘後可信",
-      "noData": "無資料",
-      "enable": "啟用",
       "convergenceMetric": "匯聚度",
       "topCiiScore": "最高國家不穩定得分",
       "infraEvents": "基礎設施事件",
@@ -1953,32 +1866,14 @@
       "infoTooltip": "<strong>UCDP地理參考事件</strong>來自烏普薩拉大學的事件級衝突資料。<ul><li><strong>國家衝突</strong>：政府與反政府武裝</li><li><strong>非國家衝突</strong>：武裝團體之間</li><li><strong>單方暴力</strong>：針對平民的暴力</li></ul>死亡人數顯示為最佳估計（低-高範圍）。ACLED重複資料已自動過濾。"
     },
     "giving": {
-      "activityIndex": "活動指數",
-      "trend": "趨勢",
-      "estDailyFlow": "估計日流量",
-      "cryptoDaily": "加密日報",
       "tabs": {
         "platforms": "平臺",
         "categories": "類別",
-        "crypto": "加密",
         "institutional": "機構"
       },
       "platform": "平臺",
-      "dailyVol": "日成交量",
-      "velocity": "增速",
-      "freshness": "資料",
-      "category": "類別",
-      "share": "份額",
-      "trending": "趨勢",
-      "dailyInflow": "24小時流入",
-      "wallets": "錢包",
-      "ofTotal": "佔總計",
-      "topReceivers": "主要受益方",
       "oecdOda": "經濟合作與發展組織官方發展援助",
-      "cafIndex": "CAF指數",
       "candidGrants": "Candid撥款",
-      "dataLag": "資料延遲",
-      "infoTooltip": "<strong>全球捐贈活動指數</strong> 跟蹤眾籌平臺和加密錢包個人捐贈的綜合指數。<ul><li><strong>平臺</strong>：GoFundMe、GlobalGiving、JustGiving活動抽樣</li><li><strong>加密</strong>：鏈上慈善錢包流入（Endaoment、Giving Block）</li><li><strong>機構</strong>：OECD ODA、CAF世界捐贈指數、Candid撥款</li></ul>指數為方向性指標，非精確金額。結合即時抽樣與已釋出年度報告。",
       "benchmarkTitle": "全球捐贈基準",
       "benchmarkInfoTooltip": "<strong>全球捐贈基準</strong> 已釋出的平臺和機構宣告，包含來源期間和驗證狀態。年化數字為估算值，非即時活動。",
       "status": {
@@ -2024,7 +1919,6 @@
       "latestChange": "最新變化",
       "accelerating": "加速中",
       "inDays": "{{days}}天內",
-      "crossBorderNote": "聯合國難民署運算元據門戶：各危機中越過邊境的人數，來自最新國家報告。情況重疊，因此不相加。",
       "last7And30": "最近7天 / 30天",
       "staleReport": "報告已過期",
       "reported": "數量",
@@ -2174,7 +2068,6 @@
       "divested": "已撤資",
       "asset": "資產",
       "country": "國家",
-      "sector": "行業",
       "investment": "投資額",
       "year": "年份",
       "noMatch": "沒有符合篩選條件的投資",
@@ -2261,31 +2154,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>服務狀態</strong> 主要雲平臺、金融基礎設施和關鍵網際網路服務的即時運營狀態。來源：官方狀態頁面（AWS、Azure、GCP、Cloudflare、交易所）。事故可能表明更大範圍的中斷事件。"
-    },
-    "verification": {
-      "title": "資訊核驗清單",
-      "hint": "基於 Bellingcat 的 OSH 框架",
-      "verdicts": {
-        "verified": "已核實",
-        "likely": "可能真實",
-        "uncertain": "不確定",
-        "unreliable": "不可靠"
-      },
-      "notesTitle": "核驗備註",
-      "noNotes": "尚未新增備註",
-      "addNotePlaceholder": "新增核驗備註...",
-      "add": "新增",
-      "resetChecklist": "重置清單",
-      "checks": {
-        "recency": "已確認時間戳為近期",
-        "geolocation": "已核實位置",
-        "source": "已確定主要來源",
-        "crossref": "已與其他來源交叉比對",
-        "noAi": "無 AI 生成痕跡",
-        "noRecrop": "非舊素材重複使用",
-        "metadata": "已核實後設資料",
-        "context": "已還原背景"
-      }
     },
     "liveNews": {
       "audioUnavailable": "音訊不可用",
@@ -2420,7 +2288,6 @@
       "noCarrierData": "暫無運營商資料。",
       "noTrackingData": "無飛機追蹤資料。",
       "noNews": "無航空新聞。",
-      "enterRoute": "輸入路線並搜尋價格。",
       "searchFlights": "搜尋航班",
       "bestDates": "最佳日期",
       "enterRouteAndDate": "輸入路線和日期搜尋",
@@ -2605,7 +2472,6 @@
     },
     "energyComplex": {
       "noData": "能源資料暫時不可用 - 將重試",
-      "liveTape": "即時行情",
       "liveTapeSource": "市場報價",
       "infoTooltip": "<strong>能源市場</strong> 實物和可交易能源訊號整合顯示：<ul><li><strong>美國能源資訊署指標</strong>：WTI、布倫特油價、美國產量和庫存</li><li><strong>即時行情</strong>：原油和天然氣等可交易能源價格</li><li><strong>目的</strong>：將實物能源壓力與更廣泛的宏觀和商品面板分離</li></ul>",
       "marketTape": "市場報價",
@@ -3850,7 +3716,6 @@
     "fatalities": "死亡人數",
     "actors": "行為方",
     "near": "附近",
-    "moreEvents": "更多事件",
     "monitoring": "監控中",
     "viewUSGS": "在USGS上檢視",
     "viewNRCan": "在Earthquakes Canada上檢視",
@@ -4694,8 +4559,6 @@
     "indexFell": "不穩定指數從{{from}}降至{{to}}（{{change}}）。驅動因素：{{driver}}",
     "geoAlert": "地理警報：{{location}}",
     "cascadeAlert": "基礎設施級聯警報",
-    "infraAlert": "基礎設施警報：{{name}}",
-    "countriesAffected": "{{count}}個國家受影響，最大影響：{{impact}}",
     "alert": "警報：{{location}}",
     "multipleRegions": "多個區域",
     "trending": "「{{term}}」趨勢上升 — {{hours}}小時內{{count}}次提及",
@@ -4780,7 +4643,6 @@
     "security": "軍事活動",
     "information": "資訊",
     "shareStory": "分享報道",
-    "exportImage": "匯出圖片",
     "exportPdf": "匯出 PDF",
     "new": "新",
     "live": "即時",
@@ -4796,9 +4658,6 @@
   },
   "preferences": {
     "display": "顯示",
-    "intelligence": "智慧",
-    "media": "媒體",
-    "panels": "面板",
     "dataAndCommunity": "資料與社群",
     "theme": "主題",
     "themeDesc": "自動跟隨系統偏好。",
@@ -4950,8 +4809,6 @@
     "features": {
       "orefSirens1": "即時以色列導彈和火箭警報",
       "orefSirens2": "警報區域地圖及威脅分類",
-      "telegramIntel1": "精選Telegram開源情報頻道",
-      "telegramIntel2": "近即時衝突與地緣政治更新",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5343,6 +5200,22 @@
           "1": "戰略風險概覽面板",
           "2": "資料新鮮度狀態",
           "3": "國家簡報"
+        }
+      },
+      "fires": {
+        "category": "自然事件",
+        "purpose": "標繪活躍的衛星熱異常與野火探測點，便於分析人員發現大型火災、工業火炬及衝突周邊火情。",
+        "source": "透過 seed-fire-detections 服務整合 NASA FIRMS 衛星熱探測資料與加拿大 CWFIS 和不列顛哥倫比亞省野火資料。",
+        "freshness": "每 10 分鐘從 NASA FIRMS 和野火機構更新一次；單次衛星過境較即時存在數分鐘至數小時延遲。",
+        "confidence": "高 FRP 探測是可靠的熱訊號，但在缺乏當地背景時，衛星無法區分野火、農業焚燒或工業火炬。",
+        "limitations": {
+          "0": "儀表盤地圖每次重新整理最多渲染 500 個探測點；截斷時圖層行會顯示已顯示/總數。",
+          "1": "厚雲層、濃煙或衛星過境間隔可能會延遲或遮擋活躍火情。"
+        },
+        "related": {
+          "0": "自然事件圖層",
+          "1": "天氣預警圖層",
+          "2": "氣候異常圖層"
         }
       }
     },

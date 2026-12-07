@@ -344,17 +344,20 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       assert.ok(/initialize\.instructions/i.test(mod.JMESPATH_SCHEMA.description));
     });
 
-    it('EVERY tool in tools/list advertises jmespath — no exceptions', async () => {
+    it('EVERY tool in tools/list except start_upgrade advertises jmespath', async () => {
       const res = await mod.default(makeReq({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }));
       const body = await res.json();
       const tools = body.result.tools;
       assert.ok(tools.length > 0);
-      // No roster any more. Licence-bearing tools declare `_attribution` and
-      // the dispatcher re-attaches their sources to every projection, so a
-      // tool that does NOT advertise jmespath is a regression, not a licence
-      // control — the old roster's own gaps were invisible precisely because
-      // a missing `jmespath` property looked deliberate.
+      // `start_upgrade` is the sole explicit `_noJmespath` exemption: a
+      // narrowing or broken expression would discard the only checkoutUrl after
+      // spending a checkout admission. Every other tool advertises optional
+      // jmespath.
       for (const tool of tools) {
+        if (tool.name === 'start_upgrade') {
+          assert.equal(tool.inputSchema?.properties?.jmespath, undefined, 'start_upgrade must omit jmespath');
+          continue;
+        }
         assert.ok(tool.inputSchema?.properties?.jmespath,
           `tool "${tool.name}" missing inputSchema.properties.jmespath`);
         assert.equal(tool.inputSchema.properties.jmespath.type, 'string');

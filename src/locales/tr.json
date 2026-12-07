@@ -242,7 +242,6 @@
       "help": "Gıda, enerji, demografi, teknoloji ve savunma için dondurulmuş v1 kanıt puanları. Girdileri, kaynak kökenini ve eksik veri nedenlerini incelemek için bir satırı genişletin.",
       "loading": "Beş faktörlü puan kartı yükleniyor…",
       "unavailable": "Beş faktörlü puan kartı kullanılamıyor.",
-      "proLocked": "Beş faktörlü dayanıklılık puan kartı için PRO'ya yükseltin",
       "insufficient": "Yetersiz veri",
       "notAvailable": "Kullanılamıyor",
       "noEvidence": "Bu sütun için kanıt mevcut değil.",
@@ -727,7 +726,6 @@
     "story": {
       "generating": "Hikaye oluşturuluyor...",
       "close": "Kapat",
-      "shareTitle": "Hikayeyi paylaş",
       "save": "Kaydet",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -837,74 +835,13 @@
       "freePanelLimit": "Ücretsiz plan: en fazla {{max}} panel. Sınırsız kullanım için PRO'ya yükseltin.",
       "freeSourceLimit": "Ücretsiz plan: en fazla {{max}} kaynak. Sınırsız kullanım için PRO'ya yükseltin."
     },
-    "countryIntel": {
-      "identifying": "Ülke belirleniyor...",
-      "locating": "Bölge tespit ediliyor...",
-      "instabilityIndex": "İstikrarsızlık Endeksi",
-      "protests": "protestolar",
-      "militaryAircraft": "askeri uçak",
-      "militaryVessels": "askeri gemi",
-      "outages": "kesintiler",
-      "earthquakes": "depremler",
-      "loadingIndex": "Endeks yükleniyor...",
-      "loadingMarkets": "Tahmin piyasaları yükleniyor...",
-      "generatingBrief": "İstihbarat brifingi hazırlanıyor...",
-      "cached": "Önbellekten",
-      "fresh": "Güncel",
-      "noMarkets": "Tahmin piyasası bulunamadı",
-      "predictionMarkets": "Tahmin Piyasaları",
-      "unavailable": "AI özeti şu anda kullanılamıyor."
-    },
     "countryBrief": {
-      "identifying": "Ülke belirleniyor...",
-      "locating": "Bölge tespit ediliyor...",
-      "limitedCoverage": "Sınırlı kapsam",
-      "instabilityIndex": "İstikrarsızlık Endeksi",
-      "notTracked": "İzlenmiyor — {{country}} Ülke İstikrarsızlık Endeksi birinci kademe listesinde yer almıyor",
-      "intelBrief": "İstihbarat Brifingi",
-      "generatingBrief": "İstihbarat brifingi hazırlanıyor...",
-      "topNews": "Son Haberler",
-      "activeSignals": "Aktif Sinyaller",
-      "timeline": "7 Günlük Zaman Çizelgesi",
-      "predictionMarkets": "Tahmin Piyasaları",
-      "loadingMarkets": "Tahmin piyasaları yükleniyor...",
-      "infrastructure": "Altyapı Maruziyeti",
-      "briefUnavailable": "AI özeti şu anda kullanılamıyor.",
-      "cached": "Önbellekten",
-      "fresh": "Güncel",
-      "noMarkets": "Tahmin piyasası bulunamadı",
-      "loadingIndex": "Endeks yükleniyor...",
-      "components": {
-        "unrest": "Huzursuzluk",
-        "conflict": "Çatışma",
-        "security": "Askeri faaliyet",
-        "information": "Bilgi"
-      },
-      "signals": {
-        "protests": "protestolar",
-        "militaryAir": "askeri uçak",
-        "militarySea": "askeri gemi",
-        "outages": "kesintiler",
-        "earthquakes": "depremler",
-        "displaced": "yerinden edilen",
-        "climate": "İklim stresi",
-        "conflictEvents": "çatışma olayları",
-        "activeStrikes": "aktif grevler",
-        "aviationDisruptions": "havaalanı aksamaları",
-        "gpsJammingZones": "Navigasyon parazit bölgeleri"
-      },
-      "timeAgo": {
-        "m": "{{count}}dk önce",
-        "h": "{{count}}sa önce",
-        "d": "{{count}}g önce"
-      },
       "infra": {
         "pipeline": "Boru Hatları",
         "cable": "Denizaltı Kabloları",
         "datacenter": "Veri Merkezleri",
         "base": "Askeri Üsler",
-        "nuclear": "Yakın nükleer",
-        "port": "Limanlar"
+        "nuclear": "Yakın nükleer"
       }
     }
   },
@@ -985,7 +922,6 @@
     },
     "economic": {
       "indicators": "Göstergeler",
-      "gov": "Hükümet",
       "noSpending": "Son devlet ihaleleri yok",
       "awards": "ihale",
       "noIndicatorData": "Henüz gösterge verisi yok - Federal Rezerv Ekonomik Verileri yükleniyor olabilir",
@@ -1157,7 +1093,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "{{timeAgo}} güncellendi",
       "tensionsTitle": "Jeopolitik Gerilimler",
-      "tensionsSource": "Gerilimler: GDELT olaylarından World Monitor hesaplaması",
       "insufficientData": "Yetersiz veri",
       "evidenceStrikes": "3 günde bildirilen saldırılar ({{countries}}): {{value}}",
       "evidenceAirports": "Aksayan havalimanları: {{value}}",
@@ -1170,13 +1105,8 @@
       "evidenceSanctions": "Bu hafta yeni ABD yaptırımları ({{country}}): {{value}}",
       "evidenceUsual": "(olağan {{value}})",
       "pizzaUnavailable": "Pizzacıların etkinlik verileri kullanılamıyor",
-      "source": "Kaynak:",
       "statusClosed": "KAPALI",
       "statusSpike": "ANI ARTIŞ",
-      "statusHigh": "YÜKSEK",
-      "statusElevated": "ARTMIŞ",
-      "statusNominal": "NORMAL",
-      "statusQuiet": "SAKİN",
       "justNow": "az önce",
       "minutesAgo": "{{m}}dk önce",
       "hoursAgo": "{{h}}sa önce",
@@ -1259,9 +1189,6 @@
     "countryBrief": {
       "moreActions": "Diğer işlemler",
       "shareLink": "Bağlantıyı paylaş",
-      "shareStory": "Hikayeyi paylaş",
-      "printPdf": "Yazdır / PDF",
-      "exportData": "Verileri dışarı aktar",
       "sources": {
         "summary": "Kaynaklar ve aralıklar · {{count}} grup",
         "note": "Kaynak aralıkları farklıdır; bu 24 saatlik toplam değildir.",
@@ -1413,7 +1340,6 @@
         "advisory": "Uyarı",
         "repairShip": "Onarım Gemisi",
         "internetOutage": "İnternet Kesintisi",
-        "medium": "orta",
         "news": "Haber",
         "undisclosed": "Açıklanmamış",
         "stake": "pay",
@@ -1674,7 +1600,6 @@
       }
     },
     "cii": {
-      "noSignals": "İstikrarsızlık sinyali tespit edilmedi",
       "infoTooltip": "<strong>Metodoloji</strong><ul><li><strong>H</strong>uzursuzluk: sivil düzensizlik ve protestolar</li><li><strong>Ç</strong>atışma: silahlı çatışma yoğunluğu</li><li><strong>G</strong>üvenlik: toprak üzerindeki askeri uçuşlar/gemiler</li><li><strong>B</strong>ilgi: haber hızı ve odak noktası korelasyonu</li><li>Sıcak nokta yakınlığı artışı (stratejik konumlar)</li></ul><em>H:C:G:B değerleri bileşen puanlarını gösterir.</em> Odak Noktası Tespiti, doğru puanlama için haber varlıklarını harita sinyalleriyle ilişkilendirir.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Ülke başına temel + olay çarpanını içerir — yayımlanmış tablo için /docs/methodology/cii-risk-scores bölümüne bakın",
@@ -1736,7 +1661,6 @@
       "frameworkNote": "Yalnızca istemci tarafından oluşturulan analiz için geçerlidir",
       "loadingServerInsights": "Sunucu içgörüleri yükleniyor...",
       "usingCachedBrief": "Önbelleğe alınmış özet kullanılıyor...",
-      "multiPerspectiveAnalysis": "Çok perspektifli analiz...",
       "generatingBriefSub": "Özet oluşturuluyor: {{msg}}",
       "breakingConfirmed": "SON DAKİKA & DOĞRULANDI",
       "multiSource": "Çok kaynaktan",
@@ -1814,8 +1738,7 @@
       "noRisks": "Önemli risk tespit edilmedi",
       "levels": {
         "high": "Yüksek",
-        "medium": "Orta",
-        "low": "Düşük"
+        "medium": "Orta"
       },
       "trend": "Eğilim",
       "trends": {
@@ -1823,17 +1746,7 @@
         "deEscalating": "Azalıyor",
         "stable": "Sabit"
       },
-      "insufficientData": "Yetersiz Veri",
-      "unableToAssess": "Risk düzeyi değerlendirilemiyor.",
-      "enableDataSources": "İzlemeye başlamak için veri kaynaklarını etkinleştirin.",
-      "requiredDataSources": "Gerekli Veri Kaynakları",
-      "optionalSources": "İsteğe Bağlı Kaynaklar",
-      "enableCoreFeeds": "Temel Akışları Etkinleştir",
-      "waitingForData": "Veri bekleniyor...",
       "refresh": "Yenile",
-      "learningMode": "Öğrenme Modu - güvenilir olmasına {{minutes}} dk",
-      "noData": "veri yok",
-      "enable": "Etkinleştir",
       "convergenceMetric": "Yakınsama",
       "topCiiScore": "En yüksek ülke istikrarsızlık puanı",
       "infraEvents": "Altyapı Olayları",
@@ -1966,32 +1879,14 @@
       "infoTooltip": "<strong>UCDP Coğrafi Referanslı Olaylar</strong> Uppsala Üniversitesi'nden olay bazlı çatışma verileri.<ul><li><strong>Devlet Tabanlı</strong>: Hükümet - isyancılar arası</li><li><strong>Devlet Dışı</strong>: Silahlı grup - silahlı grup arası</li><li><strong>Tek Taraflı</strong>: Sivillere yönelik şiddet</li></ul>Ölümler en iyi tahmin (düşük-yüksek aralık) olarak gösterilir. ACLED tekrarları otomatik filtrelenir."
     },
     "giving": {
-      "activityIndex": "Faaliyet Endeksi",
-      "trend": "Eğilim",
-      "estDailyFlow": "Tahmini Günlük Akış",
-      "cryptoDaily": "Günlük Kripto",
       "tabs": {
         "platforms": "Platformlar",
         "categories": "Kategoriler",
-        "crypto": "Kripto",
         "institutional": "Kurumsal"
       },
       "platform": "Platform",
-      "dailyVol": "Günlük Hacim",
-      "velocity": "Hız",
-      "freshness": "Veri",
-      "category": "Kategori",
-      "share": "Pay",
-      "trending": "TREND",
-      "dailyInflow": "24 Saatlik Giriş",
-      "wallets": "Cüzdanlar",
-      "ofTotal": "Toplamın %'si",
-      "topReceivers": "En Büyük Alıcılar",
       "oecdOda": "Ekonomik İşbirliği ve Kalkınma Örgütü resmî kalkınma yardımı",
-      "cafIndex": "CAF Endeksi",
       "candidGrants": "Candid Hibeleri",
-      "dataLag": "Veri Gecikmesi",
-      "infoTooltip": "<strong>Küresel Bağış Faaliyet Endeksi</strong> Kitlesel fonlama platformları ve kripto cüzdanları üzerinden kişisel bağışları izleyen bileşik endeks.<ul><li><strong>Platformlar</strong>: GoFundMe, GlobalGiving, JustGiving kampanya örneklemesi</li><li><strong>Kripto</strong>: Zincir üzeri hayır kurumu cüzdan girişleri (Endaoment, Giving Block)</li><li><strong>Kurumsal</strong>: OECD ODA, CAF Dünya Bağış Endeksi, Candid hibeleri</li></ul>Endeks yönsel bir göstergedir (kesin dolar tutarları değildir). Canlı örnekleme ile yayımlanan yıllık raporları birleştirir.",
       "benchmarkTitle": "Küresel Bağış Referansları",
       "benchmarkInfoTooltip": "<strong>Küresel Bağış Referansları</strong> Kaynak dönemleri ve doğrulama durumuyla yayımlanan platform ve kurum iddiaları. Yıllıklaştırılmış rakamlar tahmindir, gerçek zamanlı aktivite değildir.",
       "status": {
@@ -2037,7 +1932,6 @@
       "latestChange": "Son değişim",
       "accelerating": "Hızlanıyor",
       "inDays": "{{days}} günde",
-      "crossBorderNote": "BM Mülteci Ajansı Operasyonel Veri Portalı: her krizde sınırları geçen insanlar, en son ülke raporlarından. Durumlar çakışabilir, bu nedenle toplanmaz.",
       "last7And30": "Son 7 / 30 gün",
       "staleReport": "Güncelliğini yitirmiş rapor",
       "reported": "Sayı",
@@ -2187,7 +2081,6 @@
       "divested": "Elden çıkarıldı",
       "asset": "Varlık",
       "country": "Ülke",
-      "sector": "Sektör",
       "investment": "Yatırım",
       "year": "Yıl",
       "noMatch": "Filtrelerle eşleşen yatırım yok",
@@ -2274,31 +2167,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Hizmet Durumu</strong> Büyük bulut platformları, finansal altyapı ve kritik internet hizmetlerinin gerçek zamanlı operasyonel durumu. Kaynak: resmi durum sayfaları (AWS, Azure, GCP, Cloudflare, borsalar). Olaylar daha geniş aksama olaylarına işaret edebilir."
-    },
-    "verification": {
-      "title": "Bilgi Doğrulama Kontrol Listesi",
-      "hint": "Bellingcat'in OSH Çerçevesine dayanır",
-      "verdicts": {
-        "verified": "DOĞRULANDI",
-        "likely": "BÜYÜK OLASILIKLA GERÇEK",
-        "uncertain": "BELİRSİZ",
-        "unreliable": "GÜVENİLMEZ"
-      },
-      "notesTitle": "Doğrulama Notları",
-      "noNotes": "Not eklenmedi",
-      "addNotePlaceholder": "Doğrulama notu ekle...",
-      "add": "Ekle",
-      "resetChecklist": "Kontrol Listesini Sıfırla",
-      "checks": {
-        "recency": "Güncel zaman damgası doğrulandı",
-        "geolocation": "Konum doğrulandı",
-        "source": "Birincil kaynak belirlendi",
-        "crossref": "Diğer kaynaklarla karşılaştırıldı",
-        "noAi": "Yapay zekâ üretimi izi yok",
-        "noRecrop": "Geri dönüştürülmüş/eski görüntü değil",
-        "metadata": "Meta veriler doğrulandı",
-        "context": "Bağlam belirlendi"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Ses kullanılamıyor",
@@ -2433,7 +2301,6 @@
       "noCarrierData": "Taşıyıcı verisi henüz yok.",
       "noTrackingData": "Uçak takip verisi yok.",
       "noNews": "Havacılık haberi yok.",
-      "enterRoute": "Rota girin ve fiyatları arayın.",
       "searchFlights": "Uçuşları Ara",
       "bestDates": "En İyi Tarihler",
       "enterRouteAndDate": "Arama yapmak için rota ve tarih girin",
@@ -2623,7 +2490,6 @@
     },
     "energyComplex": {
       "noData": "Enerji verileri geçici olarak kullanılamıyor - yeniden denecek",
-      "liveTape": "Canlı Bant",
       "liveTapeSource": "Pazar teklifleri",
       "infoTooltip": "<strong>Enerji Kompleksi</strong> Fiziksel ve işlem gören enerji sinyalleri tek yerde:<ul><li><strong>ABD Enerji Bilgi İdaresi metrikleri</strong>: WTI, Brent, ABD üretimi ve stokları</li><li><strong>Canlı veriler</strong>: Ham petrol ve doğal gaz gibi işlem gören enerji fiyatları</li><li><strong>Amaç</strong>: Fiziksel enerji stresini daha geniş makro ve emtia panellerinden ayırmak</li></ul>",
       "marketTape": "Piyasa fiyatları",
@@ -3879,7 +3745,6 @@
     "fatalities": "ÖLÜMLER",
     "actors": "AKTÖRLER",
     "near": "Yakınında",
-    "moreEvents": "daha fazla olay",
     "monitoring": "İzleme",
     "viewUSGS": "USGS'de Görüntüle",
     "viewNRCan": "Earthquakes Canada'de Görüntüle",
@@ -4724,8 +4589,6 @@
     "indexFell": "İstikrarsızlık endeksi {{from}}'dan {{to}}'e düştü ({{change}}). Etken: {{driver}}",
     "geoAlert": "Coğrafi Uyarı: {{location}}",
     "cascadeAlert": "Altyapı Domino Etkisi Uyarısı",
-    "infraAlert": "Altyapı Uyarısı: {{name}}",
-    "countriesAffected": "{{count}} ülke etkilendi, en yüksek etki: {{impact}}",
     "alert": "Uyarı: {{location}}",
     "multipleRegions": "Birden Fazla Bölge",
     "trending": "\"{{term}}\" Gündemde - {{hours}} saatte {{count}} bahis",
@@ -4810,7 +4673,6 @@
     "security": "Askeri faaliyet",
     "information": "Bilgi",
     "shareStory": "Hikayeyi paylaş",
-    "exportImage": "Görsel Dışarı Aktar",
     "exportPdf": "PDF Dışa Aktar",
     "new": "YENİ",
     "live": "CANLI",
@@ -4826,9 +4688,6 @@
   },
   "preferences": {
     "display": "Görünüm",
-    "intelligence": "Zeka",
-    "media": "Medya",
-    "panels": "Paneller",
     "dataAndCommunity": "Veri ve Topluluk",
     "theme": "Tema",
     "themeDesc": "Otomatik olarak sistem tercihlerini takip eder.",
@@ -4980,8 +4839,6 @@
     "features": {
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
-      "telegramIntel1": "Küratörlü Telegram açık kaynak istihbaratı kanalları",
-      "telegramIntel2": "Neredeyse gerçek zamanlı çatışma ve jeopolitik güncellemeleri",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5373,6 +5230,22 @@
           "1": "«Stratejik Risk Genel Görünümü» paneli",
           "2": "Data Freshness durumu",
           "3": "Ülke özeti"
+        }
+      },
+      "fires": {
+        "category": "Doğal Olaylar",
+        "purpose": "Büyük yangınları, endüstriyel meşaleleri ve çatışma bölgelerine yakın yangınları belirlemek için aktif uydu termal anomalilerini ve yangın tespitlerini gösterir.",
+        "source": "seed-fire-detections hizmeti üzerinden Kanada CWFIS ve BC yangın verileriyle birleştirilmiş NASA FIRMS uydu termal tespitleri.",
+        "freshness": "NASA FIRMS ve yangın kurumlarından her 10 dakikada bir güncellenir; uydu geçişleri gerçek zamana göre dakikalardan birkaç saate kadar gecikebilir.",
+        "confidence": "Yüksek FRP tespitleri güvenilir termal sinyallerdir ancak uydular yerel bağlam olmadan orman yangınını tarımsal yakma veya endüstriyel meşaleden ayıramaz.",
+        "limitations": {
+          "0": "Harita her yenilemede en fazla 500 tespit gösterir; kırpıldığında katman satırında gösterilen/toplam bilgisi yer alır.",
+          "1": "Yoğun bulut örtüsü, duman veya yörünge geçişleri arasındaki boşluklar aktif yangınları geciktirebilir veya gizleyebilir."
+        },
+        "related": {
+          "0": "Doğal Olaylar katmanı",
+          "1": "Hava Durumu Uyarıları katmanı",
+          "2": "İklim Anomalileri katmanı"
         }
       }
     },

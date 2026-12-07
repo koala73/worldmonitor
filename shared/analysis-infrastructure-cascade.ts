@@ -1124,10 +1124,6 @@ function findRedundancies(graph: DependencyGraph, sourceIds: string[]): CascadeR
   return candidates.slice(0, 5).map(({ shared: _shared, ...rest }) => rest);
 }
 
-export function getCableById(id: string, cables: CableInput[]): CableInput | undefined {
-  return cables.find(c => c.id === id);
-}
-
 export function getPipelineById(id: string, pipelines: PipelineInput[] = PIPELINES): PipelineInput | undefined {
   return pipelines.find(p => p.id === id);
 }

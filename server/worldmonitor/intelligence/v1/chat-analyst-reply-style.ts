@@ -47,6 +47,13 @@ const TIMELINE_RE = new RegExp([
 // the top 10?", "is Japan in the top 10 riskiest countries?").
 const TOP_N = String.raw`top (?:\d{1,3}|three|five|ten|twenty)`;
 const RANK_REFERENCE = '(?:in|into|of|from|outside|inside|within|among|leave|leaves|left|leaving|enter|enters|entered|entering|join|joins|joined|make|makes|made|reach|reaches|reached|crack|cracks|cracked) the ';
+const LIST_COUNT = String.raw`(?:[2-9]|[1-9]\d|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)`;
+const NON_LIST_UNIT = String.raw`(?:sentences?|paragraphs?|words?|lines?|pages?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent|bps|basis|dollars?|euros?|pounds?|million|billion|trillion)`;
+const NON_LIST_PREFIX = String.raw`(?:(?:short|brief|quick|simple|concise|full|complete|more|extra|additional) )?${NON_LIST_UNIT}\b`;
+const COUNTED_LIST_RE = new RegExp([
+  String.raw`\b(?:give|show|name|tell|provide|suggest|recommend|pick|find|identify|send|share|want|need)\b(?: me| us)? (?:at least |about |around |up to )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+  String.raw`^(?:what|which|who) are (?:the )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+].join('|'));
 const LIST_RE = new RegExp([
   String.raw`^(?:please )?(?:list|enumerate|rank)\b`,
   String.raw`\b(?:as|in|into) (?:a|an) (?:[\w-]+ ){0,2}(?:list|ranking)\b`,
@@ -56,6 +63,7 @@ const LIST_RE = new RegExp([
   String.raw`(?<!\b${RANK_REFERENCE})\b${TOP_N} [a-z]`,
   String.raw`^(?:the |your )?${TOP_N}\b|\b(?:give|show|tell|name|want|need)(?: me| us)? (?:the|your|a) ${TOP_N}\b`,
   String.raw`^(?:which|what|who)\b(?: [\w-]+){0,3} (?:is|are|was|were|make up|makes up) (?:in )?the ${TOP_N}\b`,
+  COUNTED_LIST_RE.source,
 ].join('|'));
 
 // A document with its own structure: a memo, a briefing for a named reader,
@@ -82,6 +90,10 @@ const LENGTH_RE = new RegExp([
   String.raw`\b(?:no|without|skip the|drop the) (?:section )?(?:headers|headings|sections)\b`,
 ].join('|'));
 
+function normalizeQuery(query: string): string {
+  return query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
 /**
  * The shape the question asks for by name, or null for the standard brief.
  * A closed phrase list with request framing, so a question that only mentions
@@ -89,7 +101,7 @@ const LENGTH_RE = new RegExp([
  * "is Rosneft on the sanctions list?") keeps the brief.
  */
 export function analystReplyShape(query: string): AnalystReplyShape | null {
-  const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const text = normalizeQuery(query);
   if (!text) return null;
   if (DOCUMENT_RE.test(text)) return 'custom';
   if (TABLE_RE.test(text.replace(TABLE_IDIOM_RE, ' '))) return 'table';
@@ -103,13 +115,55 @@ export function analystReplyShape(query: string): AnalystReplyShape | null {
 // follows the nearest instruction (see CONTEXT_REMINDER in chat-analyst-prompt).
 const SHAPE_NOTES: Readonly<Record<AnalystReplyShape, string>> = {
   table: 'Shape of this answer: the table the question asks for. Open with one markdown table that carries the comparison, then at most two sentences on what stands out. No section headers, and no prose that repeats the table.',
-  timeline: 'Shape of this answer: a timeline. One line per event, oldest first, each line opening with its date in bold. Use only dates given above, and never spread one event across several dates. No section headers. If the dated events cover fewer days than the question asks for, end with one line naming the days they do cover.',
-  list: 'Shape of this answer: the list the question asks for, as a markdown list (numbered when it ranks) with one item per line. No section headers, and at most one sentence after the list.',
+  timeline: 'Shape of this answer: a timeline. One line per event, oldest first, each line opening with its date in bold. Use only dates given above, and never spread one event across several dates. Any Historical Intelligence Memory records above are the dated events of this window, not background: list the ones about the place asked, with the articles. No section headers. If the dated events cover fewer days than the question asks for, end with one line naming the days they do cover.',
+  list: 'Shape of this answer: the list the question asks for, as a markdown list (numbered when it ranks) with one item per line. Give the requested count when specified, tie each item to the live developments above, no section headers, and at most one sentence after the list.',
   custom: 'Shape of this answer: exactly what the question describes (its length, its sections, its ending). Title sections only if the question asks for sections: one short bold line each, named for its content, never a # heading and never the standard brief headers.',
 };
 
 export function analystShapeNote(shape: AnalystReplyShape | null): string {
   return shape ? SHAPE_NOTES[shape] : '';
+}
+
+const COMPANY_ENTITY_RE = /\b(?:compan(?:y|ies)|stocks?|equit(?:y|ies)|tickers?|firms?|vendors?|contractors?|suppliers?|manufacturers?|producers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
+const COMPANY_IMPACT_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winners?|losers?|beneficiar(?:y|ies)|exposed|exposure|positioned|hurt|vulnerable|impacted|affected|disrupted|tailwinds?|headwinds?|upside|downside)\b/i;
+const COMPANY_ENUMERATE_RE = /\b(?:(?:give|name|list|suggest|recommend|pick|find|identify)\b(?: me| us)? (?:at least |about |around |up to |the |top )?(?:\d{1,2}\s+|(?:two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\s+)?(?:[\w-]+\s+){0,2}|which\s+(?:are\s+(?:the\s+)?)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:(?!(?:is|are|was|were|did|does|do|has|have|had|will|would|can|could|moving|driving|happening)\b)[\w-]+\s+){0,2}|what\s+are\s+(?:the\s+)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)|best|leading|biggest|largest|top|main|key)\s+(?:[\w-]+\s+){0,2})(?:compan(?:y|ies)|stocks?|firms?|vendors?|contractors?|tickers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
+const BENEFICIARY_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winners?|beneficiar(?:y|ies)|upside|tailwinds?|outperform)\b/i;
+const DOWNSIDE_CUE_RE = /\b(?:hurt|lose|losers?|vulnerable|at risk|harmed|damaged|victims?|downside|headwinds?|underperform)\b/i;
+const TICKER_REQUEST_RE = /\b(?:tickers?(?:\s+symbols?)?|stock\s+symbols?|share\s+symbols?|trading\s+symbols?)\b/i;
+const BARE_SYMBOL_FOLLOWUP_RE = /^\s*(?:what(?:'s|’s| is| are)\s+(?:the(?:ir)?\s+)?)?symbols?\??\s*$/i;
+const COMPANY_SYMBOL_FOLLOWUP_RE = /\bsymbols?\s+(?:for|of)\s+(?:those|these|the(?:\s+(?:listed|named|mentioned|above|earlier))?)\s+(?:compan(?:y|ies)|firms?|stocks?|names?|winners?|beneficiar(?:y|ies)|vendors?|contractors?)\b/i;
+
+export function asksForTickers(query: string): boolean {
+  return TICKER_REQUEST_RE.test(query) || BARE_SYMBOL_FOLLOWUP_RE.test(query) || COMPANY_SYMBOL_FOLLOWUP_RE.test(query);
+}
+
+/**
+ * Guidance placed beside a question that asks for stock tickers (#12097).
+ * Without it beside the question, VOICE_REMINDER's no-current-reporting rule
+ * caused the model to refuse bare "Tickers?" follow-ups even for companies it
+ * had just named in the prior turn.
+ */
+export function analystTickerNote(query: string): string {
+  if (!asksForTickers(query)) return '';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+}
+
+/**
+ * Guidance placed beside a question that asks for specific companies or stocks
+ * benefiting from or exposed to live events. Without it beside the question,
+ * the model without hidden reasoning either refused to name companies not in
+ * the news lines, padded the list with generic categories ("US-based firms"),
+ * or listed attacked victims as beneficiaries.
+ */
+export function analystCompanyNote(query: string): string {
+  if (!COMPANY_ENTITY_RE.test(query)) return '';
+  if (asksForTickers(query) && !COMPANY_IMPACT_CUE_RE.test(query)) return '';
+  if (!COMPANY_IMPACT_CUE_RE.test(query) && !COMPANY_ENUMERATE_RE.test(query)) return '';
+  const asksBeneficiaries = BENEFICIARY_CUE_RE.test(query) && !DOWNSIDE_CUE_RE.test(query);
+  if (asksBeneficiaries) {
+    return 'Name distinct, real, specific companies that directly serve or gain from the demand created by the developments above (using your sector background when they are not named above, and including each public company\'s stock ticker in parentheses) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), never victims, malware families, companies exiting the sector, or companies mentioned only for layoffs, setbacks, or unrelated news, and never default to unrelated tickers from the market quotes. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
+  }
+  return 'Name distinct, real, specific companies directly affected by or exposed to the developments above (using your sector background when they are not named above, and including each public company\'s stock ticker in parentheses) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), and never default to unrelated big-tech or index tickers from the market quotes unless the question is about that sector. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
 }
 
 // ── Reply language ───────────────────────────────────────────────────────────
@@ -240,14 +294,52 @@ export function analystLanguageNote(query: string): string {
     : 'Write the whole answer in the language of the question. If that is not English, translate every section header into it too.';
 }
 
+const COUNT_WORDS: Readonly<Record<string, number>> = {
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20,
+};
+const TOP_COUNT_RE = /\btop (\d{1,3}|three|five|ten|twenty)\b/;
+const LIST_FORM_COUNT_RE = new RegExp([
+  String.raw`^(?:please )?(?:list|enumerate|rank) (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+  String.raw`\b(?:list|ranking) of (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+].join('|'));
+
+function parseListCount(token: string | undefined): number {
+  if (!token) return 0;
+  return COUNT_WORDS[token] ?? (Number.parseInt(token, 10) || 0);
+}
+
+function requestedListCount(query: string): number {
+  if (analystReplyShape(query) !== 'list') return 0;
+  const text = normalizeQuery(query);
+  const counted = COUNTED_LIST_RE.exec(text);
+  const listForm = LIST_FORM_COUNT_RE.exec(text);
+  const top = TOP_COUNT_RE.exec(text);
+  return Math.max(
+    parseListCount(counted?.[1] ?? counted?.[2]),
+    parseListCount(listForm?.[1] ?? listForm?.[2]),
+    parseListCount(top?.[1]),
+  );
+}
+
+/** A timeline by name, whatever shape the answer takes ("a timeline of Sudan this week, in a table"). */
+export function asksForTimeline(query: string): boolean {
+  return TIMELINE_RE.test(normalizeQuery(query));
+}
+
+function asksForDocument(query: string): boolean {
+  return DOCUMENT_RE.test(normalizeQuery(query));
+}
+
 /**
  * Output cap for one answer. A word costs more tokens outside English, so the
  * English cap cut German answers mid-sentence in 3 of 6 runs and Turkish ones
  * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
- * prompt gives those answers.
+ * prompt gives those answers. Counted lists of 5 or more items also get the
+ * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
+ * document the question describes.
  */
 export function analystMaxTokens(query: string): number {
-  return isNonEnglishQuestion(query) ? 900 : 600;
+  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;
 }
 
 /** What the question itself asks of the reply: a shape by name, a language other than English. */

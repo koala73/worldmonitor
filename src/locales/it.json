@@ -244,7 +244,6 @@
       "help": "Punteggi delle prove v1 congelati per cibo, energia, demografia, tecnologia e difesa. Espandi una riga per ispezionare gli input, la provenienza delle fonti e le motivazioni dei dati mancanti.",
       "loading": "Caricamento della scorecard a cinque fattori…",
       "unavailable": "Scorecard a cinque fattori non disponibile.",
-      "proLocked": "Passa a PRO per la scorecard di resilienza a cinque fattori",
       "insufficient": "Dati insufficienti",
       "notAvailable": "Non disponibile",
       "noEvidence": "Non sono disponibili prove per questo pilastro.",
@@ -738,7 +737,6 @@
       "copied": "Copiato!",
       "opening": "Apertura...",
       "error": "Impossibile generare la storia.",
-      "shareTitle": "Condividi la storia",
       "close": "Chiudi"
     },
     "mobileWarning": {
@@ -797,74 +795,13 @@
       "skipSetupPro": "Salta la configurazione: accedi con World Monitor Pro per utilizzare i dati cloud invece delle tue chiavi API.",
       "getPro": "Ottieni World Monitor Pro"
     },
-    "countryIntel": {
-      "identifying": "Identificazione del paese...",
-      "locating": "Localizzazione della regione...",
-      "instabilityIndex": "Indice di instabilità",
-      "protests": "proteste",
-      "militaryAircraft": "mil. aereo",
-      "militaryVessels": "mil. vasi",
-      "outages": "interruzioni",
-      "earthquakes": "terremoti",
-      "loadingIndex": "Caricamento indice...",
-      "loadingMarkets": "Caricamento dei mercati di previsione...",
-      "generatingBrief": "Generazione di brief di intelligence...",
-      "cached": "in cache",
-      "fresh": "Fresco",
-      "noMarkets": "Nessun mercato di previsione trovato",
-      "predictionMarkets": "Mercati predittivi",
-      "unavailable": "Briefing AI non disponibile al momento."
-    },
     "countryBrief": {
-      "components": {
-        "unrest": "Disordini",
-        "conflict": "Conflitto",
-        "security": "Attività militare",
-        "information": "Informazioni"
-      },
-      "signals": {
-        "protests": "proteste",
-        "militaryAir": "mil. aereo",
-        "militarySea": "mil. vasi",
-        "outages": "interruzioni",
-        "earthquakes": "terremoti",
-        "displaced": "spostato",
-        "climate": "Stress climatico",
-        "conflictEvents": "eventi di conflitto",
-        "gpsJammingZones": "Zone di interferenza della navigazione",
-        "activeStrikes": "scioperi attivi",
-        "aviationDisruptions": "interruzioni aeroportuali"
-      },
-      "loadingIndex": "Caricamento indice...",
-      "identifying": "Identificazione del paese...",
-      "locating": "Localizzazione della regione...",
-      "limitedCoverage": "Copertura limitata",
-      "instabilityIndex": "Indice di instabilità",
-      "notTracked": "Non monitorato — {{country}} non è nella lista tier-1 dell'Indice di Instabilità dei Paesi",
-      "intelBrief": "Brief di intelligence",
-      "generatingBrief": "Generazione del brief di intelligence...",
-      "topNews": "Notizie principali",
-      "activeSignals": "Segnali attivi",
-      "timeline": "Timeline 7 giorni",
-      "predictionMarkets": "Mercati predittivi",
-      "loadingMarkets": "Caricamento mercati predittivi...",
-      "infrastructure": "Esposizione alle infrastrutture",
-      "briefUnavailable": "Briefing AI non disponibile al momento.",
-      "cached": "In cache",
-      "fresh": "Aggiornato",
-      "noMarkets": "Nessun mercato predittivo trovato",
-      "timeAgo": {
-        "m": "{{count}} min fa",
-        "h": "{{count}} h fa",
-        "d": "{{count}} g fa"
-      },
       "infra": {
         "pipeline": "Oleodotti",
         "cable": "Cavi sottomarini",
         "datacenter": "Data center",
         "base": "Basi militari",
-        "nuclear": "Nucleare vicino",
-        "port": "Porti"
+        "nuclear": "Nucleare vicino"
       }
     },
     "settingsWindow": {
@@ -976,7 +913,6 @@
     },
     "economic": {
       "indicators": "Indicatori",
-      "gov": "Governatore",
       "noSpending": "Nessun premio governativo recente",
       "awards": "premi",
       "noIndicatorData": "Nessun dato indicatore disponibile - Federal Reserve Economic Data potrebbe essere in caricamento",
@@ -1246,7 +1182,6 @@
         "advisory": "Consultivo",
         "repairShip": "Riparare la nave",
         "internetOutage": "Interruzione di Internet",
-        "medium": "medio",
         "news": "Notizia",
         "undisclosed": "Non divulgato",
         "stake": "palo",
@@ -1540,9 +1475,6 @@
       "translationUnavailable": "Traduzione non disponibile. Controlla le impostazioni del provider IA e riprova."
     },
     "countryBrief": {
-      "shareStory": "Condividi la storia",
-      "printPdf": "Stampa/PDF",
-      "exportData": "Esporta dati",
       "moreActions": "Altre azioni",
       "shareLink": "Condividi link",
       "sources": {
@@ -1574,7 +1506,6 @@
       "vsUsual": "rispetto al solito",
       "title": "Indice Pizza del Pentagono",
       "tensionsTitle": "Tensioni geopolitiche",
-      "tensionsSource": "Tensioni: World Monitor dai dati sugli eventi GDELT",
       "insufficientData": "Dati insufficienti",
       "evidenceStrikes": "Attacchi segnalati in 3 giorni ({{countries}}): {{value}}",
       "evidenceAirports": "Aeroporti con disagi: {{value}}",
@@ -1587,15 +1518,10 @@
       "evidenceSanctions": "Nuove sanzioni USA questa settimana ({{country}}): {{value}}",
       "evidenceUsual": "(di solito {{value}})",
       "pizzaUnavailable": "Attività delle pizzerie non disponibile",
-      "source": "Fonte:",
       "defcon": "DEFCON {{level}}",
       "updated": "Aggiornato {{timeAgo}}",
       "statusClosed": "CHIUSO",
       "statusSpike": "PICCO",
-      "statusHigh": "ALTO",
-      "statusElevated": "ELEVATO",
-      "statusNominal": "NOMINALE",
-      "statusQuiet": "CALMO",
       "justNow": "proprio adesso",
       "minutesAgo": "{{m}}m fa",
       "hoursAgo": "{{h}}h fa",
@@ -1829,32 +1755,14 @@
       "shownOfTotal": "Visualizzati {{shown}} di {{total}} record di incendi"
     },
     "giving": {
-      "activityIndex": "Indice di attività",
-      "trend": "Tendenza",
-      "estDailyFlow": "Flusso giornaliero stimato",
-      "cryptoDaily": "Crypto giornaliero",
       "tabs": {
         "platforms": "Piattaforme",
         "categories": "Categorie",
-        "crypto": "Cripto",
         "institutional": "Istituzionale"
       },
       "platform": "Piattaforma",
-      "dailyVol": "Vol. giornaliero",
-      "velocity": "Velocità",
-      "freshness": "Dati",
-      "category": "Categoria",
-      "share": "Quota",
-      "trending": "TENDENZA",
-      "dailyInflow": "Afflusso 24h",
-      "wallets": "Wallet",
-      "ofTotal": "% del totale",
-      "topReceivers": "Principali destinatari",
       "oecdOda": "Aiuto pubblico allo sviluppo dell'Organizzazione per la cooperazione e lo sviluppo economico",
-      "cafIndex": "Indice CAF",
       "candidGrants": "Sovvenzioni Candid",
-      "dataLag": "Ritardo dati",
-      "infoTooltip": "<strong>Indice di attività donazioni globali</strong> Indice composito che traccia le donazioni personali attraverso piattaforme di crowdfunding e wallet crypto.<ul><li><strong>Piattaforme</strong>: GoFundMe, GlobalGiving, JustGiving campionamento campagne</li><li><strong>Crypto</strong>: Afflussi on-chain a wallet beneficenza (Endaoment, Giving Block)</li><li><strong>Istituzionale</strong>: OCSE APS, CAF World Giving Index, sovvenzioni Candid</li></ul>L'indice è direzionale (non importi esatti in dollari). Combina campionamento in tempo reale con rapporti annuali pubblicati.",
       "benchmarkTitle": "Benchmark globali per donazioni",
       "benchmarkInfoTooltip": "<strong>Benchmark globali per donazioni</strong> Dichiarazioni pubblicate di piattaforme e istituzioni con periodi di fonte e stato di verifica. I dati annualizzati sono stime, non attività in tempo reale.",
       "status": {
@@ -1900,7 +1808,6 @@
       "latestChange": "Ultima variazione",
       "accelerating": "In accelerazione",
       "inDays": "in {{days}} giorni",
-      "crossBorderNote": "Portale dati operativi dell'Agenzia ONU per i rifugiati: persone che hanno attraversato i confini in ogni crisi, dagli ultimi rapporti dei paesi. Le situazioni si sovrappongono, quindi non vengono sommate insieme.",
       "last7And30": "Ultimi 7 / 30 giorni",
       "staleReport": "Rapporto obsoleto",
       "reported": "Numero",
@@ -1935,7 +1842,6 @@
       "noEventsIn7Days": "Nessun evento negli ultimi 7 giorni"
     },
     "cii": {
-      "noSignals": "Nessun segnale di instabilità rilevato",
       "infoTooltip": "<strong>Metodologia</strong><ul><li><strong>U</strong>nrest: disordini civili e proteste</li><li><strong>C</strong>conflitto: intensità del conflitto armato</li><li><strong>S</strong>sicurezza: voli militari/navi in volo territorio</li><li><strong>I</strong>nformation: velocità delle notizie e correlazione del punto focale</li><li>Aumento della prossimità dell'hotspot (posizioni strategiche)</li></ul><em>I valori U:C:S:I mostrano i punteggi dei componenti.</em> Focal Point Detection mette in relazione le entità delle notizie con i segnali della mappa per un punteggio accurato.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Include baseline per paese + moltiplicatore di evento — vedi /docs/methodology/cii-risk-scores per la tabella pubblicata",
@@ -2005,7 +1911,6 @@
       "divested": "Disinvestito",
       "asset": "Asset",
       "country": "Paese",
-      "sector": "Settore",
       "investment": "Investimento",
       "year": "Anno",
       "noMatch": "Nessun investimento corrisponde ai filtri",
@@ -2045,8 +1950,7 @@
       "infoTooltip": "<strong>Metodologia</strong> Punteggio composito (0-100) combinazione:<ul><li>50% Instabilità paese (primi 5 ponderati)</li><li>30% Zone di convergenza geografica</li><li>20% Incidenti infrastrutturali</li></ul>Si aggiorna automaticamente ogni 5 minuti.",
       "levels": {
         "high": "Alto",
-        "medium": "Medio",
-        "low": "Basso"
+        "medium": "Medio"
       },
       "trend": "Tendenza",
       "trends": {
@@ -2054,17 +1958,7 @@
         "deEscalating": "In de-escalation",
         "stable": "Stabile"
       },
-      "insufficientData": "Dati insufficienti",
-      "unableToAssess": "Impossibile valutare il livello di rischio.",
-      "enableDataSources": "Abilita le fonti dati per iniziare il monitoraggio.",
-      "requiredDataSources": "Fonti dati necessarie",
-      "optionalSources": "Fonti opzionali",
-      "enableCoreFeeds": "Abilita feed principali",
-      "waitingForData": "In attesa dei dati...",
       "refresh": "Aggiorna",
-      "learningMode": "Modalità apprendimento - {{minutes}}m fino all'affidabilità",
-      "noData": "nessun dato",
-      "enable": "Abilita",
       "convergenceMetric": "Convergenza",
       "topCiiScore": "Punteggio massimo di instabilità del paese",
       "infraEvents": "Eventi infrastrutturali",
@@ -2136,7 +2030,6 @@
       "frameworkNote": "Si applica solo all'analisi generata dal client",
       "loadingServerInsights": "Caricamento insights dal server...",
       "usingCachedBrief": "Utilizzo brief memorizzato...",
-      "multiPerspectiveAnalysis": "Analisi multi-prospettiva...",
       "generatingBriefSub": "Generazione brief: {{msg}}",
       "breakingConfirmed": "BREAKING & CONFERMATO",
       "multiSource": "Multi-fonte",
@@ -2234,31 +2127,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Stato dei servizi</strong> Stato operativo in tempo reale delle principali piattaforme cloud, infrastruttura finanziaria e servizi internet critici. Fonte: pagine di stato ufficiali (AWS, Azure, GCP, Cloudflare, borse). Gli incidenti possono indicare eventi di interruzione più ampi."
-    },
-    "verification": {
-      "title": "Checklist di verifica delle informazioni",
-      "hint": "Basato sul framework OSH di Bellingcat",
-      "verdicts": {
-        "verified": "VERIFICATO",
-        "likely": "PROBABILMENTE AUTENTICO",
-        "uncertain": "INCERTO",
-        "unreliable": "INAFFIDABILE"
-      },
-      "notesTitle": "Note di verifica",
-      "noNotes": "Nessuna nota aggiunta",
-      "addNotePlaceholder": "Aggiungi nota di verifica...",
-      "add": "Aggiungi",
-      "resetChecklist": "Reimposta checklist",
-      "checks": {
-        "recency": "Timestamp recente confermato",
-        "geolocation": "Posizione verificata",
-        "source": "Fonte primaria identificata",
-        "crossref": "Confrontato con altre fonti",
-        "noAi": "Nessun artefatto di generazione IA",
-        "noRecrop": "Non riciclato/vecchie immagini",
-        "metadata": "Metadati verificati",
-        "context": "Contesto stabilito"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Audio non disponibile",
@@ -2446,7 +2314,6 @@
       "noCarrierData": "Nessun dato vettore ancora.",
       "noTrackingData": "Nessun dato di tracciamento aeromobili.",
       "noNews": "Nessuna notizia di aviazione.",
-      "enterRoute": "Inserisci rotta e cerca prezzi.",
       "searchFlights": "Cerca voli",
       "bestDates": "Date migliori",
       "enterRouteAndDate": "Inserisci una rotta e una data per cercare",
@@ -2641,7 +2508,6 @@
     },
     "energyComplex": {
       "noData": "Dati energetici temporaneamente non disponibili - nuovo tentativo in corso",
-      "liveTape": "Nastro in tempo reale",
       "liveTapeSource": "Quotazioni di mercato",
       "infoTooltip": "<strong>Complesso energetico</strong> Segnali energetici fisici e negoziabili in un unico posto:<ul><li><strong>Metriche US Energy Information Administration</strong>: WTI, Brent, produzione US e giacenze</li><li><strong>Live tape</strong>: Prezzi energetici negoziabili come greggio e gas naturale</li><li><strong>Scopo</strong>: Separare lo stress energetico fisico dai pannelli macro e delle materie prime più generali</li></ul>",
       "marketTape": "Quotazioni di mercato",
@@ -3899,7 +3765,6 @@
     "fatalities": "VITTIME",
     "actors": "ATTORI",
     "near": "Vicino a",
-    "moreEvents": "altri eventi",
     "monitoring": "Monitoraggio",
     "viewUSGS": "Visualizza su USGS",
     "viewNRCan": "Visualizza su Earthquakes Canada",
@@ -4754,8 +4619,6 @@
     "indexFell": "L'indice di instabilità è sceso da {{from}} a {{to}} ({{change}}). Fattore: {{driver}}",
     "geoAlert": "Allerta geografica: {{location}}",
     "cascadeAlert": "Allerta cascata infrastrutturale",
-    "infraAlert": "Allerta infrastruttura: {{name}}",
-    "countriesAffected": "{{count}} paesi coinvolti, impatto maggiore: {{impact}}",
     "alert": "Allerta: {{location}}",
     "multipleRegions": "Regioni multiple",
     "trending": "\"{{term}}\" in tendenza — {{count}} menzioni in {{hours}}h",
@@ -4833,7 +4696,6 @@
     "exportCsv": "Esporta CSV",
     "exportJson": "Esporta JSON",
     "exportData": "Esporta dati",
-    "exportImage": "Esporta immagine",
     "exportPdf": "Esporta PDF",
     "unrest": "Disordini",
     "conflict": "Conflitto",
@@ -4856,9 +4718,6 @@
   },
   "preferences": {
     "display": "Visualizzazione",
-    "intelligence": "Intelligenza",
-    "media": "Media",
-    "panels": "Pannelli",
     "dataAndCommunity": "Dati e comunità",
     "theme": "Tema",
     "themeDesc": "Automatico segue le preferenze di sistema.",
@@ -5010,8 +4869,6 @@
     "features": {
       "orefSirens1": "Avvisi in tempo reale di missili e razzi israeliani",
       "orefSirens2": "Mappatura zone sirene con classificazione delle minacce",
-      "telegramIntel1": "Canali open-source intelligence Telegram curati",
-      "telegramIntel2": "Aggiornamenti su conflitti e geopolitica quasi in tempo reale",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5403,6 +5260,22 @@
           "1": "pannello Panoramica dei rischi strategici",
           "2": "Freschezza dati",
           "3": "Rapporto di intelligence"
+        }
+      },
+      "fires": {
+        "category": "Eventi naturali",
+        "purpose": "Mostra anomalie termiche satellitari attive e rilevamenti di incendi per individuare grandi roghi, torce industriali e incendi vicino a zone di conflitto.",
+        "source": "Rilevamenti termici satellitari NASA FIRMS combinati con i feed canadesi CWFIS e BC tramite il servizio seed-fire-detections.",
+        "freshness": "Aggiornato ogni 10 minuti da NASA FIRMS e agenzie antincendio; i singoli passaggi satellitari hanno un ritardo da pochi minuti ad alcune ore.",
+        "confidence": "I rilevamenti con FRP elevato sono segnali termici affidabili, ma i satelliti non distinguono incendi boschivi da roghi agricoli o torce industriali senza contesto locale.",
+        "limitations": {
+          "0": "La mappa limita i rilevamenti visualizzati a 500 per aggiornamento; la riga del livello mostra visualizzati/totale quando troncati.",
+          "1": "Nuvolosità densa, fumo o intervalli tra i passaggi orbitali possono ritardare o nascondere incendi attivi."
+        },
+        "related": {
+          "0": "Livello Eventi naturali",
+          "1": "Livello Allerte meteo",
+          "2": "Livello Anomalie climatiche"
         }
       }
     },

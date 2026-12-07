@@ -181,16 +181,8 @@ export const agentBusActionSchema = z.discriminatedUnion('type', [
 ]);
 
 export type SuggestWidgetAction = z.infer<typeof suggestWidgetActionSchema>;
-export type OpenPanelAction = z.infer<typeof openPanelActionSchema>;
 export type EnablePanelAction = z.infer<typeof enablePanelActionSchema>;
-export type SetViewAction = z.infer<typeof setViewActionSchema>;
-export type SetLayersAction = z.infer<typeof setLayersActionSchema>;
-export type SetTimeRangeAction = z.infer<typeof setTimeRangeActionSchema>;
-export type FocusCountryAction = z.infer<typeof focusCountryActionSchema>;
-export type SetMapModeAction = z.infer<typeof setMapModeActionSchema>;
-export type OpenSettingsAction = z.infer<typeof openSettingsActionSchema>;
 export type OpenBillingAction = z.infer<typeof openBillingActionSchema>;
-export type OpenInvestigationAction = z.infer<typeof openInvestigationActionSchema>;
 export type PinInvestigationAction = z.infer<typeof pinInvestigationActionSchema>;
 export type AgentBusAction = z.infer<typeof agentBusActionSchema>;
 export type DashboardControlAction = Exclude<AgentBusAction, SuggestWidgetAction | PinInvestigationAction>;

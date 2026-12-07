@@ -41,8 +41,6 @@ export const DASHBOARD_SETTINGS_SECTIONS = [
 ] as const;
 
 export const DASHBOARD_BILLING_INTENTS = ['upgrade', 'manage'] as const;
-
-export type DashboardTimeRange = (typeof DASHBOARD_TIME_RANGES)[number];
 export type DashboardMapMode = (typeof DASHBOARD_MAP_MODES)[number];
 export type DashboardSettingsSection = (typeof DASHBOARD_SETTINGS_SECTIONS)[number];
 export type DashboardBillingIntent = (typeof DASHBOARD_BILLING_INTENTS)[number];

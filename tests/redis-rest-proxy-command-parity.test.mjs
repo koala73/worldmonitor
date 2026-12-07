@@ -436,14 +436,14 @@ describe('redis-rest-proxy command gate', () => {
     }
   });
 
-  it('pins both the current and dual-counter free-account allowance reserve scripts by exact bytes', () => {
+  it('pins both the dual-counter and legacy free-account allowance reserve scripts by exact bytes', () => {
     const gate = buildGate();
-    const dualCounterScript = RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT
-      .replace('if calls >= calls_limit then return {0} end', 'if calls >= calls_limit then return {0, calls, requests} end')
-      .replace('if opens_window and requests >= requests_limit then return {0} end', 'if opens_window and requests >= requests_limit then return {0, calls, requests} end')
-      .replace('return {1}', 'return {1, calls, requests}');
-    assert.notEqual(dualCounterScript, RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
-    for (const script of [RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT, dualCounterScript]) {
+    const legacyV1Script = RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT
+      .replace('if calls >= calls_limit then return {0, calls, requests} end', 'if calls >= calls_limit then return {0} end')
+      .replace('if opens_window and requests >= requests_limit then return {0, calls, requests} end', 'if opens_window and requests >= requests_limit then return {0} end')
+      .replace('return {1, calls, requests}', 'return {1}');
+    assert.notEqual(legacyV1Script, RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
+    for (const script of [RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT, legacyV1Script]) {
       assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(script), true);
       assert.equal(accepts(gate, ['EVAL', script, '3', 'calls', 'reqs', 'last', '1', '2', '5', '3', '3600']), true);
       assert.equal(accepts(gate, ['EVAL', `${script} `, '3', 'calls', 'reqs', 'last', '1', '2', '5', '3', '3600']), false);

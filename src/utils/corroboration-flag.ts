@@ -29,13 +29,17 @@ export function corroborationFlag(c: Corroboration): CorroborationFlag | null {
   switch (c.state) {
     case 'single-publisher':
       return {
-        text: t('components.corroboration.singlePublisher'),
-        hint: t('components.corroboration.singlePublisherHint'),
+        text: t('components.corroboration.singlePublisher', { defaultValue: 'Single publisher' }),
+        hint: t('components.corroboration.singlePublisherHint', {
+          defaultValue: 'Only one publisher is reporting this so far. This describes coverage, not accuracy.',
+        }),
       };
     case 'tier4-only':
       return {
-        text: t('components.corroboration.tier4Only'),
-        hint: t('components.corroboration.tier4OnlyHint'),
+        text: t('components.corroboration.tier4Only', { defaultValue: 'Low-tier sources only' }),
+        hint: t('components.corroboration.tier4OnlyHint', {
+          defaultValue: 'Every outlet reporting this is a tier-4 source (aggregators and blogs). This describes coverage, not accuracy.',
+        }),
       };
     case 'corroborated':
     case 'unknown':
@@ -49,7 +53,13 @@ export function corroborationFlag(c: Corroboration): CorroborationFlag | null {
  */
 export function corroborationLabel(c: Corroboration): CorroborationFlag | null {
   if (c.state === 'corroborated') {
-    return { text: t('components.corroboration.rosterPublishers', { count: c.publishers }), hint: '' };
+    return {
+      text: t('components.corroboration.rosterPublishers', {
+        count: c.publishers,
+        defaultValue: c.publishers === 1 ? '{{count}} publisher' : '{{count}} publishers',
+      }),
+      hint: '',
+    };
   }
   return corroborationFlag(c);
 }

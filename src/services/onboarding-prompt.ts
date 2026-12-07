@@ -140,8 +140,6 @@ export const reportActivationPromptDecision = activationBarrier.report;
 /** The activation decision, or `unknown` when none arrives within `timeoutMs`. */
 export const waitForActivationPromptDecision = activationBarrier.wait;
 
-export const _resetActivationPromptDecisionForTests = activationBarrier.reset;
-
 export const reportD0PromptDecision = d0Barrier.report;
 export const waitForD0PromptDecision = d0Barrier.wait;
 export const getD0PromptDecision = d0Barrier.get;

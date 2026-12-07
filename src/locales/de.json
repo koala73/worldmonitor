@@ -242,7 +242,6 @@
       "help": "Frozen v1 Evidenzwerte für Nahrung, Energie, Demografie, Technologie und Verteidigung. Erweitern Sie eine Zeile, um Eingaben, Quellenherkunft und Gründe für fehlende Daten zu prüfen.",
       "loading": "Lade die fünf-Faktor-Scorecard…",
       "unavailable": "Fünf-Faktor-Scorecard nicht verfügbar.",
-      "proLocked": "Upgrade auf PRO für die fünf-Faktor-Resilienz-Scorecard",
       "insufficient": "Nicht genügend Daten",
       "notAvailable": "Nicht verfügbar",
       "noEvidence": "Keine Evidenz für diese Säule verfügbar.",
@@ -735,7 +734,6 @@
       "copied": "Kopiert!",
       "opening": "Wird geöffnet...",
       "error": "Die Story konnte nicht generiert werden.",
-      "shareTitle": "Story teilen",
       "close": "Schließen"
     },
     "mobileWarning": {
@@ -794,74 +792,13 @@
       "skipSetupPro": "Setup überspringen: Melden Sie sich mit World Monitor Pro an, um Cloud-Daten statt Ihrer eigenen API-Schlüssel zu nutzen.",
       "getPro": "World Monitor Pro erwerben"
     },
-    "countryIntel": {
-      "identifying": "Land wird identifiziert...",
-      "locating": "Region wird gesucht...",
-      "instabilityIndex": "Instabilitätsindex",
-      "protests": "Proteste",
-      "militaryAircraft": "Mil. Flugzeuge",
-      "militaryVessels": "Mil. Schiffe",
-      "outages": "Ausfälle",
-      "earthquakes": "Erdbeben",
-      "loadingIndex": "Index wird geladen...",
-      "loadingMarkets": "Prognosemärkte werden geladen...",
-      "generatingBrief": "Lagebericht wird erstellt...",
-      "cached": "Zwischengespeichert",
-      "fresh": "Aktuell",
-      "noMarkets": "Keine Prognosemärkte gefunden",
-      "predictionMarkets": "Prognosemärkte",
-      "unavailable": "KI-Briefing momentan nicht verfügbar."
-    },
     "countryBrief": {
-      "components": {
-        "unrest": "Unruhe",
-        "conflict": "Konflikt",
-        "security": "Militäraktivität",
-        "information": "Informationen"
-      },
-      "signals": {
-        "protests": "Proteste",
-        "militaryAir": "Mil. Flugzeuge",
-        "militarySea": "Mil. Schiffe",
-        "outages": "Ausfälle",
-        "earthquakes": "Erdbeben",
-        "displaced": "Vertriebene",
-        "climate": "Klimastress",
-        "conflictEvents": "Konfliktereignisse",
-        "gpsJammingZones": "Navigationsstörungszonen",
-        "activeStrikes": "aktive Angriffe",
-        "aviationDisruptions": "Flughafenstörungen"
-      },
-      "loadingIndex": "Index wird geladen...",
-      "identifying": "Land wird identifiziert...",
-      "locating": "Region wird gesucht...",
-      "limitedCoverage": "Begrenzte Berichterstattung",
-      "instabilityIndex": "Instabilitätsindex",
-      "notTracked": "Nicht überwacht – {{country}} ist nicht in der Tier-1-Liste des Country Instability Index enthalten",
-      "intelBrief": "Nachrichtendienstliche Lagebeurteilung",
-      "generatingBrief": "Lagebericht wird erstellt...",
-      "topNews": "Top-Nachrichten",
-      "activeSignals": "Ländersignale",
-      "timeline": "7-Tage-Zeitleiste",
-      "predictionMarkets": "Prognosemärkte",
-      "loadingMarkets": "Prognosemärkte werden geladen...",
-      "infrastructure": "Infrastrukturexposition",
-      "briefUnavailable": "KI-Briefing momentan nicht verfügbar.",
-      "cached": "Zwischengespeichert",
-      "fresh": "Aktuell",
-      "noMarkets": "Keine Prognosemärkte gefunden",
-      "timeAgo": {
-        "m": "Vor {{count}}m",
-        "h": "Vor {{count}}h",
-        "d": "Vor {{count}}d"
-      },
       "infra": {
         "pipeline": "Pipelines",
         "cable": "Unterseekabel",
         "datacenter": "Rechenzentren",
         "base": "Militärstützpunkte",
-        "nuclear": "Nukleare Anlagen",
-        "port": "Häfen"
+        "nuclear": "Nukleare Anlagen"
       }
     },
     "settingsWindow": {
@@ -973,7 +910,6 @@
     },
     "economic": {
       "indicators": "Indikatoren",
-      "gov": "Staat",
       "noSpending": "Keine aktuellen Regierungsaufträge",
       "awards": "Aufträge",
       "noIndicatorData": "Noch keine Indikatordaten vorhanden – Federal Reserve Economic Data wird möglicherweise geladen",
@@ -1256,7 +1192,6 @@
         "advisory": "Hinweis",
         "repairShip": "Reparaturschiff",
         "internetOutage": "Internetausfall",
-        "medium": "mittel",
         "news": "Nachricht",
         "undisclosed": "Nicht bekannt gegeben",
         "stake": "Anteil",
@@ -1529,9 +1464,6 @@
       "sortRelevance": "Relevanz"
     },
     "countryBrief": {
-      "shareStory": "Story teilen",
-      "printPdf": "Drucken / PDF",
-      "exportData": "Daten exportieren",
       "moreActions": "Weitere Aktionen",
       "shareLink": "Link teilen",
       "sources": {
@@ -1563,7 +1495,6 @@
       "vsUsual": "gegenüber üblich",
       "title": "Pentagon-Pizza-Index",
       "tensionsTitle": "Geopolitische Spannungen",
-      "tensionsSource": "Spannungen: World Monitor anhand von GDELT-Ereignissen",
       "insufficientData": "Unzureichende Daten",
       "evidenceStrikes": "Gemeldete Angriffe in 3 Tagen ({{countries}}): {{value}}",
       "evidenceAirports": "Gestörte Flughäfen: {{value}}",
@@ -1576,15 +1507,10 @@
       "evidenceSanctions": "Neue US-Sanktionen diese Woche ({{country}}): {{value}}",
       "evidenceUsual": "(üblich {{value}})",
       "pizzaUnavailable": "Pizzeria-Aktivität nicht verfügbar",
-      "source": "Quelle:",
       "defcon": "DEFCON {{level}}",
       "updated": "Aktualisiert {{timeAgo}}",
       "statusClosed": "GESCHLOSSEN",
       "statusSpike": "ANSTIEG",
-      "statusHigh": "HOCH",
-      "statusElevated": "ERHÖHT",
-      "statusNominal": "NORMAL",
-      "statusQuiet": "RUHIG",
       "justNow": "soeben",
       "minutesAgo": "Vor {{m}}m",
       "hoursAgo": "Vor {{h}}h",
@@ -1818,32 +1744,14 @@
       "shownOfTotal": "{{shown}} von {{total}} Branddatensätzen angezeigt"
     },
     "giving": {
-      "activityIndex": "Aktivitätsindex",
-      "trend": "Trend",
-      "estDailyFlow": "Gesch. Tagesvolumen",
-      "cryptoDaily": "Krypto täglich",
       "tabs": {
         "platforms": "Plattformen",
         "categories": "Kategorien",
-        "crypto": "Krypto",
         "institutional": "Institutionell"
       },
       "platform": "Plattform",
-      "dailyVol": "Tagesvolumen",
-      "velocity": "Geschwindigkeit",
-      "freshness": "Daten",
-      "category": "Kategorie",
-      "share": "Anteil",
-      "trending": "TREND",
-      "dailyInflow": "24h Zufluss",
-      "wallets": "Wallets",
-      "ofTotal": "% des Gesamtbetrags",
-      "topReceivers": "Top-Empfänger",
       "oecdOda": "Offizielle Entwicklungshilfe der Organisation für wirtschaftliche Zusammenarbeit und Entwicklung",
-      "cafIndex": "CAF-Index",
       "candidGrants": "Candid-Zuschüsse",
-      "dataLag": "Datenverzögerung",
-      "infoTooltip": "<strong>Globale Spendenreferenzen</strong> Veröffentlichte Angaben von Plattformen und Institutionen mit Bezugszeitraum und Verifikationsstatus. Annualisierte Zahlen sind Schätzungen, keine Live-Aktivität.",
       "benchmarkTitle": "Globale Spendenreferenzen",
       "benchmarkInfoTooltip": "<strong>Globale Spendenreferenzen</strong> Veröffentlichte Plattform- und Institutionsangaben mit Quellzeiträumen und Verifizierungsstatus. Annualisierte Zahlen sind Schätzungen, keine Live-Aktivität.",
       "status": {
@@ -1889,7 +1797,6 @@
       "latestChange": "Letzte Veränderung",
       "accelerating": "Beschleunigt",
       "inDays": "in {{days}} Tagen",
-      "crossBorderNote": "Operatives Datenportal des Flüchtlingshilfswerks der Vereinten Nationen: Menschen, die in jeder Krise Grenzen überquert haben, aus den neuesten Länderberichten. Situationen überschneiden sich, daher werden sie nicht addiert.",
       "last7And30": "Letzte 7 / 30 Tage",
       "staleReport": "Veralteter Bericht",
       "reported": "Anzahl",
@@ -1923,7 +1830,6 @@
       "noEventsIn7Days": "Keine Ereignisse in 7 Tagen"
     },
     "cii": {
-      "noSignals": "Keine Instabilitätssignale erkannt",
       "infoTooltip": "<strong>Methodik</strong><ul><li><strong>U</strong>nrest: zivile Unruhen und Proteste</li><li><strong>C</strong>Konflikt: bewaffnete Konfliktintensität</li><li><strong>S</strong>Sicherheit: Militärflüge/-schiffe über Gebiet</li><li><strong>I</strong>Informationen: Nachrichtengeschwindigkeit und Fokuspunktkorrelation</li><li>Hotspot-Näherungsschub (strategische Standorte)</li></ul><em>U:C:S:I-Werte zeigen Komponentenbewertungen.</em> Die Fokuspunkterkennung korreliert Nachrichtenentitäten mit Kartensignalen für eine genaue Bewertung.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Umfasst länderspezifische Baseline + Ereignismultiplikator – siehe /docs/methodology/cii-risk-scores für die veröffentlichte Tabelle",
@@ -1993,7 +1899,6 @@
       "divested": "Veräußert",
       "asset": "Anlage",
       "country": "Land",
-      "sector": "Sektor",
       "investment": "Investition",
       "year": "Jahr",
       "noMatch": "Keine Investitionen entsprechen den Filtern",
@@ -2033,8 +1938,7 @@
       "infoTooltip": "<strong>Methodik</strong> Zusammengesetzte Bewertung (0–100), Mischung:<ul><li>50 % Länderinstabilität (Top 5 gewichtet)</li><li>30 % Geografische Konvergenzzonen</li><li>20 % Infrastrukturvorfälle</li></ul>Automatische Aktualisierung alle 5 Minuten.",
       "levels": {
         "high": "Hoch",
-        "medium": "Mittel",
-        "low": "Niedrig"
+        "medium": "Mittel"
       },
       "trend": "Trend",
       "trends": {
@@ -2042,17 +1946,7 @@
         "deEscalating": "Deeskalierend",
         "stable": "Stabil"
       },
-      "insufficientData": "Unzureichende Daten",
-      "unableToAssess": "Risikostufe kann nicht bewertet werden.",
-      "enableDataSources": "Aktivieren Sie Datenquellen, um mit der Überwachung zu beginnen.",
-      "requiredDataSources": "Erforderliche Datenquellen",
-      "optionalSources": "Optionale Quellen",
-      "enableCoreFeeds": "Kern-Feeds aktivieren",
-      "waitingForData": "Warten auf Daten...",
       "refresh": "Aktualisieren",
-      "learningMode": "Lernmodus – noch {{minutes}} Min. bis zuverlässig",
-      "noData": "keine Daten",
-      "enable": "Aktivieren",
       "convergenceMetric": "Konvergenz",
       "topCiiScore": "Höchster Länderinstabilitätswert",
       "infraEvents": "Infra-Ereignisse",
@@ -2124,7 +2018,6 @@
       "frameworkNote": "Gilt nur für clientgenerierte Analysen",
       "loadingServerInsights": "Server-Insights werden geladen...",
       "usingCachedBrief": "Zwischengespeicherter Lagebericht wird verwendet...",
-      "multiPerspectiveAnalysis": "Mehrperspektivenanalyse...",
       "generatingBriefSub": "Lagebericht wird erstellt: {{msg}}",
       "breakingConfirmed": "BREAKING & BESTÄTIGT",
       "multiSource": "Multi-Quellen",
@@ -2221,31 +2114,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Dienststatus</strong> Echtzeit-Betriebsstatus großer Cloud-Plattformen, Finanzinfrastruktur und kritischer Internetdienste. Quelle: offizielle Statusseiten (AWS, Azure, GCP, Cloudflare, Börsen). Vorfälle können auf breitere Störungsereignisse hindeuten."
-    },
-    "verification": {
-      "title": "Checkliste zur Informationsverifikation",
-      "hint": "Basiert auf dem OSH-Framework von Bellingcat",
-      "verdicts": {
-        "verified": "VERIFIZIERT",
-        "likely": "WAHRSCHEINLICH ECHT",
-        "uncertain": "UNSICHER",
-        "unreliable": "UNZUVERLÄSSIG"
-      },
-      "notesTitle": "Verifikationsnotizen",
-      "noNotes": "Keine Notizen hinzugefügt",
-      "addNotePlaceholder": "Verifikationsnotiz hinzufügen...",
-      "add": "Hinzufügen",
-      "resetChecklist": "Checkliste zurücksetzen",
-      "checks": {
-        "recency": "Aktueller Zeitstempel bestätigt",
-        "geolocation": "Ort verifiziert",
-        "source": "Primärquelle identifiziert",
-        "crossref": "Mit anderen Quellen abgeglichen",
-        "noAi": "Keine Artefakte KI-generierter Inhalte",
-        "noRecrop": "Kein recyceltes/altes Material",
-        "metadata": "Metadaten verifiziert",
-        "context": "Kontext geklärt"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Audio nicht verfügbar",
@@ -2433,7 +2301,6 @@
       "noCarrierData": "Noch keine Airline-Daten.",
       "noTrackingData": "Keine Flugzeug-Verfolgungsdaten.",
       "noNews": "Keine Luftfahrtnachrichten.",
-      "enterRoute": "Route eingeben und nach Preisen suchen.",
       "searchFlights": "Flüge suchen",
       "bestDates": "Beste Termine",
       "enterRouteAndDate": "Route und Datum eingeben um zu suchen",
@@ -2623,7 +2490,6 @@
     },
     "energyComplex": {
       "noData": "Energiedaten vorübergehend nicht verfügbar – wird erneut versucht",
-      "liveTape": "Live-Daten",
       "liveTapeSource": "Marktnotierungen",
       "infoTooltip": "<strong>Energiekomplex</strong> Physische und handelbare Energiesignale an einem Ort:<ul><li><strong>US Energy Information Administration Metriken</strong>: WTI, Brent, US-Produktion und Bestände</li><li><strong>Live Tape</strong>: Handelbare Energiepreise wie Rohöl und Erdgas</li><li><strong>Zweck</strong>: Physische Energiespannungen von breiteren Makro- und Rohstoff-Panels trennen</li></ul>",
       "marketTape": "Marktkurse",
@@ -3870,7 +3736,6 @@
     "fatalities": "TODESOPFER",
     "actors": "AKTEURE",
     "near": "Nahe",
-    "moreEvents": "weitere Ereignisse",
     "monitoring": "Überwachung",
     "viewUSGS": "Auf USGS ansehen",
     "viewNRCan": "Auf Earthquakes Canada ansehen",
@@ -4724,8 +4589,6 @@
     "indexFell": "Instabilitätsindex fiel von {{from}} auf {{to}} ({{change}}). Treiber: {{driver}}",
     "geoAlert": "Geografische Warnung: {{location}}",
     "cascadeAlert": "Infrastruktur-Kaskadenwarnung",
-    "infraAlert": "Infrastrukturwarnung: {{name}}",
-    "countriesAffected": "{{count}} Länder betroffen, höchste Auswirkung: {{impact}}",
     "alert": "Warnung: {{location}}",
     "multipleRegions": "Mehrere Regionen",
     "trending": "\"{{term}}\" im Trend — {{count}} Erwähnungen in {{hours}}h",
@@ -4803,7 +4666,6 @@
     "exportCsv": "CSV exportieren",
     "exportJson": "JSON exportieren",
     "exportData": "Daten exportieren",
-    "exportImage": "Bild exportieren",
     "exportPdf": "PDF exportieren",
     "unrest": "Unruhen",
     "conflict": "Konflikt",
@@ -4826,9 +4688,6 @@
   },
   "preferences": {
     "display": "Anzeige",
-    "intelligence": "Aufklärung",
-    "media": "Medien",
-    "panels": "Panels",
     "dataAndCommunity": "Daten & Community",
     "theme": "Design",
     "themeDesc": "Automatisch folgt Ihrer Systemeinstellung.",
@@ -4980,8 +4839,6 @@
     "features": {
       "orefSirens1": "Echtzeitwarnungen bei Raketen- und Lenkflugkörperangriffen auf Israel",
       "orefSirens2": "Sirenenzonenkartierung mit Bedrohungsklassifizierung",
-      "telegramIntel1": "Kuratierte Telegram-Kanäle zur Open-Source-Intelligence",
-      "telegramIntel2": "Konflikts- und geopolitische Updates in Echtzeit",
       "xIntel1": "Kuratierte X-Nachrichtenkonten",
       "xIntel2": "Aktuelle API-Beiträge und Permalinks"
     }
@@ -5373,6 +5230,22 @@
           "1": "Strategischer Risikoüberblick",
           "2": "Status der Datenaktualität",
           "3": "Länderbrief"
+        }
+      },
+      "fires": {
+        "category": "Naturereignisse",
+        "purpose": "Zeigt aktive satellitengestützte Wärmeanomalien und Branddetektionen, um Großbrände, Industrieabfackelungen und konfliktnahe Brände zu erkennen.",
+        "source": "NASA-FIRMS-Satelliten-Wärmedetektionen kombiniert mit kanadischen CWFIS- und BC-Waldbranddaten über den Dienst seed-fire-detections.",
+        "freshness": "Alle 10 Minuten aus NASA FIRMS und Waldbrandbehörden aktualisiert; einzelne Satellitenüberflüge liegen Minuten bis wenige Stunden hinter Echtzeit.",
+        "confidence": "Detektionen mit hoher Strahlungsleistung sind verlässliche Wärmesignale, doch Satelliten unterscheiden ohne Kontext nicht zwischen Waldbränden, Agrarbränden oder Industriefackeln.",
+        "limitations": {
+          "0": "Die Karte begrenzt gerenderte Detektionen auf 500 pro Aktualisierung; bei Kürzung zeigt die Ebenenzeile angezeigt/gesamt.",
+          "1": "Dichte Bewölkung, Rauch oder Lücken zwischen Satellitenüberflügen können aktive Brände verzögern oder verdecken."
+        },
+        "related": {
+          "0": "Ebene Naturereignisse",
+          "1": "Ebene Wetterwarnungen",
+          "2": "Ebene Klimaanomalien"
         }
       }
     },

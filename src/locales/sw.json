@@ -311,7 +311,6 @@
       "help": "Alama za ushahidi v1 zilizofungwa kwa chakula, nishati, demografia, teknolojia, na ulinzi. Panua mstari ili kuchunguza vyanzo, asili ya taarifa, na sababu za ukosefu wa data.",
       "loading": "Inapakia kadi ya alama za vipengele vitano…",
       "unavailable": "Kadi ya alama za vipengele vitano haipatikani.",
-      "proLocked": "Boleza hadi PRO kwa kadi ya alama za ustahimilivu ya vipengele vitano",
       "insufficient": "Data haitoshi",
       "notAvailable": "Haipatikani",
       "noEvidence": "Hakuna ushahidi unaopatikana kwa nguzo hii.",
@@ -796,7 +795,6 @@
     "story": {
       "generating": "Inazalisha hadithi...",
       "close": "Funga",
-      "shareTitle": "Shiriki hadithi",
       "save": "Hifadhi",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -906,74 +904,13 @@
         "duration": "Muda"
       }
     },
-    "countryIntel": {
-      "identifying": "Inatambulisha nchi...",
-      "locating": "Inatafuta eneo...",
-      "instabilityIndex": "Kielezo cha Kuyumba",
-      "protests": "maandamano",
-      "militaryAircraft": "mil. ndege",
-      "militaryVessels": "mil. vyombo",
-      "outages": "kukatika",
-      "earthquakes": "matetemeko ya ardhi",
-      "loadingIndex": "Inapakia faharasa...",
-      "loadingMarkets": "Inapakia masoko ya ubashiri...",
-      "generatingBrief": "Inazalisha muhtasari wa kijasusi...",
-      "cached": "Imehifadhiwa",
-      "fresh": "Safi",
-      "noMarkets": "Hakuna masoko ya utabiri yaliyopatikana",
-      "predictionMarkets": "Masoko ya Utabiri",
-      "unavailable": "Muhtasari wa AI haupatikani sasa."
-    },
     "countryBrief": {
-      "identifying": "Inatambulisha nchi...",
-      "locating": "Inatafuta eneo...",
-      "limitedCoverage": "Ufikiaji mdogo",
-      "instabilityIndex": "Kielezo cha Kuyumba",
-      "notTracked": "Haijafuatiliwa — {{country}} haipo katika orodha ya kiwango cha kwanza cha Country Instability Index",
-      "intelBrief": "Ujasusi kwa kifupi",
-      "generatingBrief": "Inazalisha muhtasari wa kijasusi...",
-      "topNews": "Habari za Juu",
-      "activeSignals": "Ishara za Nchi",
-      "timeline": "Rekodi ya Maeneo Uliyotembelea ya Siku 7",
-      "predictionMarkets": "Masoko ya Utabiri",
-      "loadingMarkets": "Inapakia masoko ya ubashiri...",
-      "infrastructure": "Ufichuzi wa Miundombinu",
-      "briefUnavailable": "Muhtasari wa AI haupatikani sasa.",
-      "cached": "Imehifadhiwa",
-      "fresh": "Safi",
-      "noMarkets": "Hakuna masoko ya utabiri yaliyopatikana",
-      "loadingIndex": "Inapakia faharasa...",
-      "components": {
-        "unrest": "Machafuko",
-        "conflict": "Migogoro",
-        "security": "Mil. Shughuli",
-        "information": "Habari"
-      },
-      "signals": {
-        "protests": "maandamano",
-        "militaryAir": "mil. ndege",
-        "militarySea": "mil. vyombo",
-        "outages": "kukatika",
-        "earthquakes": "matetemeko ya ardhi",
-        "displaced": "kuhamishwa",
-        "climate": "Mkazo wa hali ya hewa",
-        "conflictEvents": "matukio ya migogoro",
-        "activeStrikes": "migomo hai",
-        "aviationDisruptions": "usumbufu wa viwanja vya ndege",
-        "gpsJammingZones": "Maeneo ya kuingilia njia ya urambazaji"
-      },
-      "timeAgo": {
-        "m": "Dakika {{count}} zilizopita",
-        "h": "Saa {{count}} zilizopita",
-        "d": "Siku {{count}} zilizopita"
-      },
       "infra": {
         "pipeline": "Mabomba",
         "cable": "Nyaya za Undersea",
         "datacenter": "Vituo vya Data",
         "base": "Vituo vya kijeshi",
-        "nuclear": "Vifaa vya Nyuklia",
-        "port": "Bandari"
+        "nuclear": "Vifaa vya Nyuklia"
       }
     }
   },
@@ -1011,7 +948,6 @@
       "noCarrierData": "Bado hakuna data ya mtoa huduma.",
       "noTrackingData": "Hakuna data ya ufuatiliaji wa ndege.",
       "noNews": "Hakuna habari za usafiri wa anga.",
-      "enterRoute": "Ingiza njia na utafute bei.",
       "searchFlights": "Tafuta Ndege",
       "bestDates": "Tarehe Bora",
       "enterRouteAndDate": "Weka njia na tarehe ya kutafuta",
@@ -1077,7 +1013,6 @@
     },
     "economic": {
       "indicators": "Viashiria",
-      "gov": "Serikali",
       "centralBanks": "Benki Kuu",
       "laborMarket": "Soko la Ajira",
       "metroUnemployment": "Ukosefu wa Ajira wa Metro",
@@ -1109,7 +1044,6 @@
     },
     "energyComplex": {
       "noData": "Data ya nishati haipatikani kwa sasa - itajaribu tena",
-      "liveTape": "Mtiririko wa moja kwa moja",
       "liveTapeSource": "Nukuu za soko",
       "infoTooltip": "<strong>Nishati Ngumu</strong> Kimwili na vienya vya nishati vya biashara katika mahali pamoja:<ul><li><strong>Hesabu za US Energy Information Administration</strong>: WTI, Brent, uzalishaji wa US, na hifadhi</li><li><strong>Tepe halisi</strong>: Biashara ya bei za nishati kama mafuta nchi kavu na gesi asilia</li><li><strong>Kusudi</strong>: Tenga matatizo ya nishati ya kimwili kutoka kwa makro na mitambo ya biashara pana</li></ul>",
       "marketTape": "Bei za soko",
@@ -1307,7 +1241,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Ilisasishwa {{timeAgo}}",
       "tensionsTitle": "Mvutano wa Kijiografia",
-      "tensionsSource": "Mivutano: World Monitor kwa kutumia matukio ya GDELT",
       "insufficientData": "Data haitoshi",
       "evidenceStrikes": "Mashambulizi yaliyoripotiwa ndani ya siku 3 ({{countries}}): {{value}}",
       "evidenceAirports": "Viwanja vya ndege vilivyoathirika: {{value}}",
@@ -1320,13 +1253,8 @@
       "evidenceSanctions": "Vikwazo vipya vya Marekani wiki hii ({{country}}): {{value}}",
       "evidenceUsual": "(kawaida {{value}})",
       "pizzaUnavailable": "Data ya shughuli za migahawa ya pizza haipatikani",
-      "source": "Chanzo:",
       "statusClosed": "IMEFUNGWA",
       "statusSpike": "MRUKO",
-      "statusHigh": "JUU",
-      "statusElevated": "IMEINUA",
-      "statusNominal": "KAWAIDA",
-      "statusQuiet": "TULIA",
       "justNow": "sasa hivi",
       "minutesAgo": "Dakika {{m}} zilizopita",
       "hoursAgo": "Saa {{h}} zilizopita",
@@ -1409,9 +1337,6 @@
     "countryBrief": {
       "moreActions": "Vitendo zaidi",
       "shareLink": "Shiriki kiungo",
-      "shareStory": "Shiriki hadithi",
-      "printPdf": "Chapisha / PDF",
-      "exportData": "Hamisha data",
       "sources": {
         "summary": "Vyanzo na vipindi · makundi {{count}}",
         "note": "Vipindi vya vyanzo vinatofautiana; hii si jumla ya saa 24.",
@@ -1563,7 +1488,6 @@
         "advisory": "Ushauri",
         "repairShip": "Kukarabati Meli",
         "internetOutage": "Usumbufu wa Mtandao",
-        "medium": "kati",
         "news": "Habari",
         "undisclosed": "Haijafichuliwa",
         "stake": "hisa",
@@ -1824,7 +1748,6 @@
       }
     },
     "cii": {
-      "noSignals": "Hakuna ishara za uthabiti zilizogunduliwa",
       "sectionFollowing": "Kufuatia",
       "sectionAll": "Wote",
       "sourceStates": {
@@ -1886,7 +1809,6 @@
       "frameworkNote": "Inatumika kwa uchanganuzi unaozalishwa na mteja pekee",
       "loadingServerInsights": "Inapakia maarifa ya seva...",
       "usingCachedBrief": "Inatumia muhtasari ulioakibishwa...",
-      "multiPerspectiveAnalysis": "Uchambuzi wa mitazamo mingi...",
       "generatingBriefSub": "Inazalisha muhtasari: {{msg}}",
       "breakingConfirmed": "KUVUNJA NA KUTHIBITISHWA",
       "multiSource": "Vyanzo vingi",
@@ -1964,8 +1886,7 @@
       "noRisks": "Hakuna hatari kubwa zilizogunduliwa",
       "levels": {
         "high": "Juu",
-        "medium": "Kati",
-        "low": "Chini"
+        "medium": "Kati"
       },
       "trend": "Mwenendo",
       "trends": {
@@ -1973,22 +1894,12 @@
         "deEscalating": "Kupungua kwa kasi",
         "stable": "Imara"
       },
-      "insufficientData": "Data isiyotosha",
-      "unableToAssess": "Haiwezi kutathmini kiwango cha hatari.",
-      "enableDataSources": "Washa vyanzo vya data ili kuanza ufuatiliaji.",
-      "requiredDataSources": "Vyanzo vya Data Vinavyohitajika",
-      "optionalSources": "Vyanzo vya Hiari",
       "cachedCiiStatus": "Fahirisi ya Kutokuwa na Uthabiti wa Nchi iliyohifadhiwa {{states}}",
       "sourceStates": {
         "degraded": "kushushwa hadhi",
         "stale": "imepitwa na wakati"
       },
-      "enableCoreFeeds": "Washa Milisho ya Msingi",
-      "waitingForData": "Inasubiri data...",
       "refresh": "Onyesha upya",
-      "learningMode": "Hali ya Kujifunza - {{minutes}}m hadi iweze kutegemewa",
-      "noData": "hakuna data",
-      "enable": "Wezesha",
       "convergenceMetric": "Muunganiko",
       "topCiiScore": "Alama ya juu ya kutokuwa na uthabiti wa nchi",
       "infraEvents": "Matukio ya Infra",
@@ -2116,32 +2027,14 @@
       "infoTooltip": "<strong>Matukio ya Migogoro ya Silaha</strong> Data ya migogoro kwa kiwango cha tukio kutoka Chuo Kikuu cha Uppsala (UCDP).<ul><li><strong>Ya serikali</strong>: Serikali dhidi ya kundi la waasi</li><li><strong>Yasiyo ya serikali</strong>: Kundi la silaha dhidi ya kundi la silaha</li><li><strong>Ya upande mmoja</strong>: Vurugu dhidi ya raia</li></ul>Vifo vinaonyeshwa kama makadirio bora (masafa ya chini-juu). Nakala za ACLED huchujwa kiotomatiki."
     },
     "giving": {
-      "activityIndex": "Kielezo cha Shughuli",
-      "trend": "Mwenendo",
-      "estDailyFlow": "Est. Mtiririko wa Kila Siku",
-      "cryptoDaily": "Kripto kila siku",
       "tabs": {
         "platforms": "Majukwaa",
         "categories": "Kategoria",
-        "crypto": "Kripto",
         "institutional": "Taasisi"
       },
       "platform": "Jukwaa",
-      "dailyVol": "Kila siku Vol.",
-      "velocity": "Kasi",
-      "freshness": "Data",
-      "category": "Kategoria",
-      "share": "Shiriki",
-      "trending": "MWENENDO",
-      "dailyInflow": "24h Uingiaji",
-      "wallets": "Pochi",
-      "ofTotal": "% ya Jumla",
-      "topReceivers": "Wapokeaji wa Juu",
       "oecdOda": "Msaada wa maendeleo ya rasmi wa Shirikisho la Nchi za Kiuchumi na Ushirikiano",
-      "cafIndex": "Fahirisi za CAF",
       "candidGrants": "Ruzuku Candid",
-      "dataLag": "Kuchelewa kwa Data",
-      "infoTooltip": "<strong>Viwango vya Utoaji wa Kimataifa</strong> Madai yaliyochapishwa ya majukwaa na taasisi pamoja na vipindi vya vyanzo na hali ya uthibitishaji. Takwimu za kila mwaka ni makadirio, si shughuli za moja kwa moja.",
       "benchmarkTitle": "Vipimo vya Utoaji Duniani",
       "benchmarkInfoTooltip": "<strong>Vipimo vya Utoaji Duniani</strong> Madai ya majukwaa na taasisi yaliyochapishwa pamoja na vipindi vya vyanzo na hali ya uthibitisho. Takwimu za mwaka ni makadirio, si shughuli za moja kwa moja.",
       "status": {
@@ -2187,7 +2080,6 @@
       "latestChange": "Mabadiliko ya hivi karibuni",
       "accelerating": "Inaongezeka kwa kasi",
       "inDays": "ndani ya siku {{days}}",
-      "crossBorderNote": "Kituo cha Data cha UN Refugee Agency: watu waliokutana na mpaka katika azma kila moja, kutokana na ripoti za nchi za karibuni. Matatizo yanaingiliana, kwa hivyo hayajumlishwa pamoja.",
       "last7And30": "Siku 7 / 30 zilizopita",
       "staleReport": "Ripoti iliyopitwa na wakati",
       "reported": "Idadi",
@@ -2340,7 +2232,6 @@
       "divested": "Kutengwa",
       "asset": "Mali",
       "country": "Nchi",
-      "sector": "Sekta",
       "investment": "Uwekezaji",
       "year": "Mwaka",
       "noMatch": "Hakuna vichujio vya uwekezaji vinavyolingana",
@@ -2622,31 +2513,6 @@
         "comm": "Mawasiliano",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "Orodha Hakiki ya Uthibitishaji wa Taarifa",
-      "hint": "Kulingana na Mfumo wa OSH wa Bellingcat",
-      "verdicts": {
-        "verified": "IMETHIBITISHWA",
-        "likely": "INAWEZEKANA NI HALISI",
-        "uncertain": "USIO NA UHAKIKA",
-        "unreliable": "USIOTEKIKA"
-      },
-      "notesTitle": "Vidokezo vya Uthibitishaji",
-      "noNotes": "Hakuna madokezo yaliyoongezwa",
-      "addNotePlaceholder": "Ongeza dokezo la uthibitishaji...",
-      "add": "Ongeza",
-      "resetChecklist": "Weka upya Orodha hakiki",
-      "checks": {
-        "recency": "Muhuri wa muda wa hivi majuzi umethibitishwa",
-        "geolocation": "Mahali pamethibitishwa",
-        "source": "Chanzo msingi kimetambuliwa",
-        "crossref": "Imerejelewa tofauti na vyanzo vingine",
-        "noAi": "Hakuna mabaki ya kizazi cha AI",
-        "noRecrop": "Haijasasishwa/ picha za zamani",
-        "metadata": "Metadata imethibitishwa",
-        "context": "Muktadha umeanzishwa"
       }
     },
     "liveNews": {
@@ -3948,7 +3814,6 @@
     "fatalities": "MAUTI",
     "actors": "WAIGIZAJI",
     "near": "Karibu",
-    "moreEvents": "matukio zaidi",
     "monitoring": "Ufuatiliaji",
     "viewUSGS": "Tazama kwenye USGS",
     "viewNRCan": "Tazama kwenye Earthquakes Canada",
@@ -4793,8 +4658,6 @@
     "indexFell": "Faharasa ya kuyumba imeshuka kutoka {{from}} hadi {{to}} ({{change}}). Dereva: {{driver}}",
     "geoAlert": "Tahadhari ya Kijiografia: {{location}}",
     "cascadeAlert": "Arifa ya Kuteleza kwa Miundombinu",
-    "infraAlert": "Tahadhari ya Miundombinu: {{name}}",
-    "countriesAffected": "Nchi {{count}} zilizoathirika, athari ya juu zaidi: {{impact}}",
     "alert": "Tahadhari: {{location}}",
     "multipleRegions": "Mikoa Nyingi",
     "trending": "\"{{term}}\" Inavuma - {{count}} inatajwa baada ya {{hours}}h",
@@ -4879,7 +4742,6 @@
     "security": "Mil. Shughuli",
     "information": "Habari",
     "shareStory": "Shiriki hadithi",
-    "exportImage": "Hamisha Picha",
     "exportPdf": "Hamisha PDF",
     "new": "MPYA",
     "live": "MUBASHARA",
@@ -4900,9 +4762,6 @@
   },
   "preferences": {
     "display": "Onyesho",
-    "intelligence": "Akili",
-    "media": "Vyombo vya habari",
-    "panels": "Paneli",
     "dataAndCommunity": "Data na Jumuiya",
     "theme": "Mandhari",
     "themeDesc": "Kiotomatiki hufuata mapendeleo yako ya mfumo.",
@@ -4974,8 +4833,6 @@
     "features": {
       "orefSirens1": "Arifa za wakati halisi za kombora na roketi za Israeli",
       "orefSirens2": "Ramani ya eneo la king'ora na uainishaji wa vitisho",
-      "telegramIntel1": "Chaneli zilizochaguliwa za akili za chanzo wazi kwenye Telegram",
-      "telegramIntel2": "Mizozo ya wakati halisi na masasisho ya kijiografia na kisiasa",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5373,6 +5230,22 @@
           "1": "Paneli ya Muhtasari wa Hatari ya Kimkakati",
           "2": "Hali ya upya wa data",
           "3": "Ujasusi kwa kifupi"
+        }
+      },
+      "fires": {
+        "category": "Matukio ya Asili",
+        "purpose": "Huonyesha hitilafu za joto za setilaiti na ugunduzi wa moto wa nyika ili kutambua moto mkubwa, miali ya viwandani, na moto karibu na migogoro.",
+        "source": "Ugunduzi wa joto wa setilaiti wa NASA FIRMS ukiunganishwa na data ya moto ya CWFIS na BC ya Kanada kupitia huduma ya seed-fire-detections.",
+        "freshness": "Husasishwa kila dakika 10 kutoka NASA FIRMS na mashirika ya moto; kupita kwa setilaiti kunaweza kuchelewa kwa dakika hadi saa chache.",
+        "confidence": "Ugunduzi wenye FRP ya juu ni ishara za kuaminika za joto, lakini setilaiti hazitofautishi moto wa msituni na uchomaji wa kilimo au miali ya viwandani bila muktadha wa ndani.",
+        "limitations": {
+          "0": "Ramani huweka kikomo cha ugunduzi 500 kwa kila sasisho; safu ya tabaka huonyesha zilizoonyeshwa/jumla zinapopunguzwa.",
+          "1": "Mawingu mazito, moshi, au nafasi kati ya kupita kwa setilaiti vinaweza kuchelewesha au kuficha moto unaoendelea."
+        },
+        "related": {
+          "0": "Tabaka la Matukio ya Asili",
+          "1": "Tabaka la Tahadhari za Hali ya Hewa",
+          "2": "Tabaka la Mabadiliko ya Tabianchi"
         }
       }
     },

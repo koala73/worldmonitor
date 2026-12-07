@@ -29,6 +29,4 @@ export const MARKET_SYMBOLS: MarketSymbol[] = stocksConfig.defaultSymbols.map((s
   if (!entry) throw new Error(`Default market symbol is missing from catalog: ${symbol}`);
   return entry;
 });
-
-export const CRYPTO_IDS = cryptoConfig.ids as readonly string[];
 export const CRYPTO_MAP: Record<string, { name: string; symbol: string }> = cryptoConfig.meta;

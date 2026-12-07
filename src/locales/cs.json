@@ -246,7 +246,6 @@
       "help": "Frozen v1 důkazy pro potraviny, energii, demografii, technologii a obranu. Rozbalte řádek pro zobrazení vstupů, původu zdroje a důvodů chybějících dat.",
       "loading": "Nahrávání pětifaktorové tabulky…",
       "unavailable": "Pětifaktorová tabulka není k dispozici.",
-      "proLocked": "Upgradujte na PRO pro pětifaktorovou rezilienční tabulku",
       "insufficient": "Nedostatečná data",
       "notAvailable": "Nedostupné",
       "noEvidence": "Pro tento pilíř nejsou k dispozici žádné důkazy.",
@@ -733,7 +732,6 @@
     "story": {
       "generating": "Generuji příběh...",
       "close": "Zavřít",
-      "shareTitle": "Sdílet příběh",
       "save": "Uložit",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -843,74 +841,13 @@
       "freePanelLimit": "Bezplatný plán: max {{max}} panelů. Upgradujte na PRO pro neomezené množství.",
       "freeSourceLimit": "Bezplatný plán: max {{max}} zdrojů. Upgradujte na PRO pro neomezené množství."
     },
-    "countryIntel": {
-      "identifying": "Identifikuji zemi...",
-      "locating": "Lokalizuji region...",
-      "instabilityIndex": "Index nestability",
-      "protests": "protesty",
-      "militaryAircraft": "voj. letadla",
-      "militaryVessels": "voj. plavidla",
-      "outages": "výpadky",
-      "earthquakes": "zemětřesení",
-      "loadingIndex": "Načítám index...",
-      "loadingMarkets": "Načítám predikční trhy...",
-      "generatingBrief": "Generuji zpravodajskou svodku...",
-      "cached": "Z mezipaměti",
-      "fresh": "Aktuální",
-      "noMarkets": "Nenalezeny žádné predikční trhy",
-      "predictionMarkets": "Predikční trhy",
-      "unavailable": "AI přehled není právě dostupný."
-    },
     "countryBrief": {
-      "identifying": "Identifikuji zemi...",
-      "locating": "Lokalizuji region...",
-      "limitedCoverage": "Omezené pokrytí",
-      "instabilityIndex": "Index nestability",
-      "notTracked": "Nesledováno — {{country}} není v seznamu tier-1 Country Instability Index",
-      "intelBrief": "Zpravodajská svodka",
-      "generatingBrief": "Generuji zpravodajskou svodku...",
-      "topNews": "Hlavní zprávy",
-      "activeSignals": "Aktivní signály",
-      "timeline": "7denní časová osa",
-      "predictionMarkets": "Predikční trhy",
-      "loadingMarkets": "Načítám predikční trhy...",
-      "infrastructure": "Ohrožení infrastruktury",
-      "briefUnavailable": "AI přehled není právě dostupný.",
-      "cached": "Z mezipaměti",
-      "fresh": "Aktuální",
-      "noMarkets": "Nenalezeny žádné predikční trhy",
-      "loadingIndex": "Načítám index...",
-      "components": {
-        "unrest": "Nepokoje",
-        "conflict": "Konflikt",
-        "security": "Vojenská aktivita",
-        "information": "Informace"
-      },
-      "signals": {
-        "protests": "protesty",
-        "militaryAir": "voj. letadla",
-        "militarySea": "voj. plavidla",
-        "outages": "výpadky",
-        "earthquakes": "zemětřesení",
-        "displaced": "vysídlení",
-        "climate": "klimatický stres",
-        "conflictEvents": "konflikty",
-        "activeStrikes": "aktivní stávky/útoky",
-        "aviationDisruptions": "narušení letišť",
-        "gpsJammingZones": "Zóny rušení navigace"
-      },
-      "timeAgo": {
-        "m": "před {{count}} min",
-        "h": "před {{count}} h",
-        "d": "před {{count}} d"
-      },
       "infra": {
         "pipeline": "Ropovody/Plynovody",
         "cable": "Podmořské kabely",
         "datacenter": "Datová centra",
         "base": "Vojenské základny",
-        "nuclear": "Blízká jaderná",
-        "port": "Přístavy"
+        "nuclear": "Blízká jaderná"
       }
     }
   },
@@ -979,7 +916,6 @@
     },
     "economic": {
       "indicators": "Ukazatele",
-      "gov": "Vláda",
       "noSpending": "Žádné nedávné vládní zakázky",
       "awards": "zakázky",
       "noIndicatorData": "Zatím žádná data indikátoru – údaje Federálního rezervního systému se pravděpodobně načítají",
@@ -1153,7 +1089,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Aktualizováno před {{timeAgo}}",
       "tensionsTitle": "Geopolitické napětí",
-      "tensionsSource": "Napětí: World Monitor na základě událostí GDELT",
       "insufficientData": "Nedostatek dat",
       "evidenceStrikes": "Hlášené údery za 3 dny ({{countries}}): {{value}}",
       "evidenceAirports": "Narušená letiště: {{value}}",
@@ -1166,13 +1101,8 @@
       "evidenceSanctions": "Nové sankce USA tento týden ({{country}}): {{value}}",
       "evidenceUsual": "(obvykle {{value}})",
       "pizzaUnavailable": "Aktivita pizzerií není dostupná",
-      "source": "Zdroj:",
       "statusClosed": "ZAVŘENO",
       "statusSpike": "NÁRŮST",
-      "statusHigh": "VYSOKÁ",
-      "statusElevated": "ZVÝŠENÁ",
-      "statusNominal": "NOMINÁLNÍ",
-      "statusQuiet": "KLID",
       "justNow": "právě teď",
       "minutesAgo": "před {{m}} min",
       "hoursAgo": "před {{h}} h",
@@ -1253,9 +1183,6 @@
       "instabilityNote": "Skóre nestability {{nation}}: {{score}} ze 100. Zobrazeno pro kontext. Nemá vliv na úroveň, kterou určuje počet letadel a lodí v operačním teritoriu."
     },
     "countryBrief": {
-      "shareStory": "Sdílet příběh",
-      "printPdf": "Tisk / PDF",
-      "exportData": "Exportovat data",
       "moreActions": "Další akce",
       "shareLink": "Sdílet odkaz",
       "sources": {
@@ -1409,7 +1336,6 @@
         "advisory": "Varování",
         "repairShip": "Opravárenská loď",
         "internetOutage": "Výpadek internetu",
-        "medium": "střední",
         "news": "Zprávy",
         "undisclosed": "Nezveřejněno",
         "stake": "podíl",
@@ -1684,7 +1610,6 @@
       }
     },
     "cii": {
-      "noSignals": "Nebyly zjištěny žádné signály nestability",
       "infoTooltip": "<strong>Metodika</strong><ul><li><strong>N</strong>epokoje (Unrest): občanské nepokoje a protesty</li><li><strong>K</strong>onflikt (Conflict): intenzita ozbrojeného konfliktu</li><li><strong>B</strong>ezpečnost (Security): vojenské lety/plavidla nad územím</li><li><strong>I</strong>nformace (Information): rychlost zpráv a korelace oblastí zájmu</li><li>Zvýšení díky blízkosti hotspotu (strategické lokace)</li></ul><em>Hodnoty U:C:S:I ukazují skóre komponent.</em> Detekce oblastí zájmu (Focal Point Detection) koreluje subjekty ze zpráv se signály na mapě pro přesné skórování.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Obsahuje základní hodnoty jednotlivých zemí + násobitel událostí — viz /docs/methodology/cii-risk-scores pro zveřejněnou tabulku",
@@ -1746,7 +1671,6 @@
       "frameworkNote": "Vztahuje se pouze na analýzu vygenerovanou klientem",
       "loadingServerInsights": "Načítání serverových analýz...",
       "usingCachedBrief": "Používám mezipaměť...",
-      "multiPerspectiveAnalysis": "Víceúhlová analýza...",
       "generatingBriefSub": "Generování shrnutí: {{msg}}",
       "breakingConfirmed": "MIMOŘÁDNÉ & POTVRZENO",
       "multiSource": "Více zdrojů",
@@ -1817,8 +1741,7 @@
       "noRisks": "Nezjištěna žádná významná rizika",
       "levels": {
         "high": "Vysoký",
-        "medium": "Střední",
-        "low": "Nízká"
+        "medium": "Střední"
       },
       "trend": "Trend",
       "trends": {
@@ -1826,17 +1749,7 @@
         "deEscalating": "Uklidňující se",
         "stable": "Stabilní"
       },
-      "insufficientData": "Nedostatek dat",
-      "unableToAssess": "Nelze posoudit úroveň rizika.",
-      "enableDataSources": "Povolte zdroje dat pro zahájení monitorování.",
-      "requiredDataSources": "Požadované zdroje dat",
-      "optionalSources": "Volitelné zdroje",
-      "enableCoreFeeds": "Povolit hlavní zdroje",
-      "waitingForData": "Čekání na data...",
       "refresh": "Obnovit",
-      "learningMode": "Režim učení - {{minutes}} min do spolehlivosti",
-      "noData": "žádná data",
-      "enable": "Povolit",
       "convergenceMetric": "Konvergence",
       "topCiiScore": "Nejvyšší skóre nestability země",
       "infraEvents": "Události infra",
@@ -1971,32 +1884,14 @@
       "infoTooltip": "<strong>Georeferencované události UCDP</strong> Údaje o konfliktech na úrovni událostí z Uppsalské univerzity.<ul><li><strong>Státní</strong>: Vláda vs povstalecká skupina</li><li><strong>Nestátní</strong>: Ozbrojená skupina vs ozbrojená skupina</li><li><strong>Jednostranné</strong>: Násilí vůči civilistům</li></ul>Úmrtí zobrazena jako nejlepší odhad (rozmezí minimum-maximum). Duplikáty ACLED jsou automaticky odfiltrovány."
     },
     "giving": {
-      "activityIndex": "Index aktivity",
-      "trend": "Trend",
-      "estDailyFlow": "Odhad. denní tok",
-      "cryptoDaily": "Krypto denně",
       "tabs": {
         "platforms": "Platformy",
         "categories": "Kategorie",
-        "crypto": "Krypto",
         "institutional": "Institucionální"
       },
       "platform": "Platforma",
-      "dailyVol": "Denní obj.",
-      "velocity": "Rychlost",
-      "freshness": "Data",
-      "category": "Kategorie",
-      "share": "Podíl",
-      "trending": "TREND",
-      "dailyInflow": "Příliv za 24h",
-      "wallets": "Peněženky",
-      "ofTotal": "% z celku",
-      "topReceivers": "Největší příjemci",
       "oecdOda": "Oficiální rozvojová asistence Organizace pro hospodářskou spolupráci a rozvoj",
-      "cafIndex": "Index CAF",
       "candidGrants": "Granty Candid",
-      "dataLag": "Zpoždění dat",
-      "infoTooltip": "<strong>Index globální dárcovské aktivity</strong> Kompozitní index sledující osobní dárcovství napříč crowdfundingovými platformami a krypto peněženkami.<ul><li><strong>Platformy</strong>: Vzorkování kampaní GoFundMe, GlobalGiving, JustGiving</li><li><strong>Krypto</strong>: Příliv do on-chain charitativních peněženek (Endaoment, Giving Block)</li><li><strong>Institucionální</strong>: OECD ODA, CAF World Giving Index, granty Candid</li></ul>Index je orientační (ne přesné částky v dolarech). Kombinuje živé vzorkování s publikovanými výročními zprávami.",
       "benchmarkTitle": "Globální srovnávací hodnoty darování",
       "benchmarkInfoTooltip": "<strong>Globální srovnávací hodnoty darování</strong> Zveřejněná tvrzení platforem a institucí se zdrojovými obdobími a stavem ověření. Anualizované hodnoty jsou odhady, nikoli aktivita v reálném čase.",
       "status": {
@@ -2042,7 +1937,6 @@
       "latestChange": "Poslední změna",
       "accelerating": "Zrychluje se",
       "inDays": "za {{days}} dní",
-      "crossBorderNote": "Operační datový portál Úřadu vysokého komisaře Spojených národů pro uprchlíky: osoby, které překročily hranice v každé krizi, z nejnovějších zpráv zemí. Situace se překrývají, proto se nesčítají dohromady.",
       "last7And30": "Posledních 7 / 30 dní",
       "staleReport": "Zastaralá zpráva",
       "reported": "Počet",
@@ -2192,7 +2086,6 @@
       "divested": "Odprodáno",
       "asset": "Aktivum",
       "country": "Země",
-      "sector": "Sektor",
       "investment": "Investice",
       "year": "Rok",
       "noMatch": "Žádné investice neodpovídají filtrům",
@@ -2279,31 +2172,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Stav služeb</strong> Provozní stav v reálném čase hlavních cloudových platforem, finanční infrastruktury a kritických internetových služeb. Zdroj: oficiální stavové stránky (AWS, Azure, GCP, Cloudflare, burzy). Incidenty mohou indikovat širší výpadky."
-    },
-    "verification": {
-      "title": "Kontrolní seznam pro ověření informací",
-      "hint": "Založeno na rámci Bellingcat OSH",
-      "verdicts": {
-        "verified": "OVĚŘENO",
-        "likely": "PRAVDĚPODOBNĚ AUTENTICKÉ",
-        "uncertain": "NEJISTÉ",
-        "unreliable": "NESPOLEHLIVÉ"
-      },
-      "notesTitle": "Poznámky k ověření",
-      "noNotes": "Žádné přidané poznámky",
-      "addNotePlaceholder": "Přidat poznámku k ověření...",
-      "add": "Přidat",
-      "resetChecklist": "Resetovat kontrolní seznam",
-      "checks": {
-        "recency": "Nedávné časové razítko potvrzeno",
-        "geolocation": "Poloha ověřena",
-        "source": "Primární zdroj identifikován",
-        "crossref": "Křížově ověřeno s jinými zdroji",
-        "noAi": "Žádné stopy po generování AI",
-        "noRecrop": "Nejedná se o recyklované/staré záběry",
-        "metadata": "Metadata ověřena",
-        "context": "Kontext ustaven"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Zvuk není k dispozici",
@@ -2459,7 +2327,6 @@
       "noCarrierData": "Zatím žádná data o letušti.",
       "noTrackingData": "Žádná data sledování letadel.",
       "noNews": "Žádné zprávy o letectví.",
-      "enterRoute": "Zadejte trasu a vyhledávejte ceny.",
       "searchFlights": "Hledání letů",
       "bestDates": "Nejlepší data",
       "enterRouteAndDate": "Zadejte trasu a datum pro vyhledání",
@@ -2659,7 +2526,6 @@
     },
     "energyComplex": {
       "noData": "Údaje o energii jsou dočasně nedostupné - bude se opakovat",
-      "liveTape": "Live páska",
       "liveTapeSource": "Tržní nabídky",
       "infoTooltip": "<strong>Energetický komplex</strong> Fyzikální a obchodovatelné energetické signály na jednom místě:<ul><li><strong>Metriky US Energy Information Administration</strong>: WTI, Brent, americká produkce a zásoby</li><li><strong>Živá páska</strong>: Obchodovatelné energetické ceny jako surová ropa a zemní plyn</li><li><strong>Účel</strong>: Oddělení fyzického energetického stresu od širších maker a komoditních panelů</li></ul>",
       "marketTape": "Tržní kotace",
@@ -3929,7 +3795,6 @@
     "fatalities": "ÚMRTÍ",
     "actors": "AKTÉŘI",
     "near": "Blízko",
-    "moreEvents": "dalších událostí",
     "monitoring": "Monitorování",
     "viewUSGS": "Zobrazit na USGS",
     "viewNRCan": "Zobrazit na Earthquakes Canada",
@@ -4784,8 +4649,6 @@
     "indexFell": "Index nestability klesl z {{from}} na {{to}} ({{change}}). Hlavní faktor: {{driver}}",
     "geoAlert": "Geografické upozornění: {{location}}",
     "cascadeAlert": "Upozornění na kaskádu v infrastruktuře",
-    "infraAlert": "Upozornění infrastruktury: {{name}}",
-    "countriesAffected": "Zasažených zemí: {{count}}, nejvyšší dopad: {{impact}}",
     "alert": "Upozornění: {{location}}",
     "multipleRegions": "Více regionů",
     "trending": "„{{term}}“ je trendy - {{count}} zmínek za {{hours}} h",
@@ -4870,7 +4733,6 @@
     "security": "Vojenská aktivita",
     "information": "Informace",
     "shareStory": "Sdílet příběh",
-    "exportImage": "Exportovat obrázek",
     "exportPdf": "Exportovat PDF",
     "new": "NOVÉ",
     "live": "ŽIVĚ",
@@ -4886,9 +4748,6 @@
   },
   "preferences": {
     "display": "Zobrazení",
-    "intelligence": "Inteligence",
-    "media": "Média",
-    "panels": "Panely",
     "dataAndCommunity": "Data a komunita",
     "theme": "Motiv",
     "themeDesc": "Automaticky sleduje nastavení systému.",
@@ -5040,8 +4899,6 @@
     "features": {
       "orefSirens1": "Výstrahy na rakety a střely v Izraeli v reálném čase",
       "orefSirens2": "Mapování zón sirén s klasifikací hrozby",
-      "telegramIntel1": "Kurátorované kanály Telegramu pro otevřené zpravodajství",
-      "telegramIntel2": "Aktualizace konfliktů a geopolitických témat téměř v reálném čase",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5433,6 +5290,22 @@
           "1": "panel Přehled strategických rizik",
           "2": "Stav aktuálnosti dat",
           "3": "Zpravodajská svodka"
+        }
+      },
+      "fires": {
+        "category": "Přírodní události",
+        "purpose": "Zobrazuje aktivní satelitní teplotní anomálie a detekce požárů pro rychlé rozpoznání rozsáhlých požárů, průmyslových flér a požárů v oblastech konfliktů.",
+        "source": "Satelitní teplotní detekce NASA FIRMS kombinované s kanadskými daty CWFIS a BC prostřednictvím služby seed-fire-detections.",
+        "freshness": "Aktualizuje se každých 10 minut z NASA FIRMS a požárních agentur; jednotlivé přelety satelitů mají zpoždění od minut po několik hodin.",
+        "confidence": "Detekce s vysokým FRP jsou spolehlivé teplotní signály, ale satelity bez místního kontextu nerozliší lesní požár od zemědělského vypalování nebo průmyslové fléry.",
+        "limitations": {
+          "0": "Mapa omezuje vykreslené detekce na 500 za aktualizaci; řádek vrstvy při oříznutí zobrazuje zobrazeno/celkem.",
+          "1": "Hustá oblačnost, kouř nebo prodlevy mezi přelety satelitů mohou aktivní požáry zpozdit nebo zakrýt."
+        },
+        "related": {
+          "0": "Vrstva Přírodní události",
+          "1": "Vrstva Meteorologická varování",
+          "2": "Vrstva Klimatické anomálie"
         }
       }
     },

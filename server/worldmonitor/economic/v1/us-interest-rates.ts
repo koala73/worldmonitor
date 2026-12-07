@@ -6,7 +6,6 @@ import type {
 import { normalizeYmd } from '../../../_shared/calendar-range';
 
 export const RATES_CANONICAL_KEY = 'economic:us-interest-rates:v1';
-export const RATES_ACTIVATION_KEY = 'seed-activated:economic:us-interest-rates';
 export const RATES_DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020, 2030] as const;
 
 export const RATE_SERIES = [
