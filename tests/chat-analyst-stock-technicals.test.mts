@@ -537,12 +537,16 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
   });
 
   it('handles exchange-qualified $tickers once, separates MA from independent z-scores, computes log returns, rejects ATR z-scores, inherits latest series, drops intraday bars, and anchors 6m risk to nowMs', async () => {
-    // 1. (LSE: $BA) resolves once to BA.L; standalone $BA stays BA; Agilent (A) resolves while prose Option (A) stays ignored.
+    // 1. (LSE: $BA) resolves once to BA.L; standalone $BA stays BA; Agilent (A) resolves while prose-only Option (A) / Section (A) stay empty.
     assert.deepStrictEqual(extractStockSymbols('Analyze (LSE: $BA) RSI'), ['BA.L']);
     assert.deepStrictEqual(extractStockSymbols('Analyze $BA RSI'), ['BA']);
     assert.deepStrictEqual(
-      extractStockSymbols('Give me technicals', 'Agilent (A) vs Option (A) and Section (A).'),
+      extractStockSymbols('Give me technicals', 'Agilent (A) leads lab instruments.'),
       ['A'],
+    );
+    assert.deepStrictEqual(
+      extractStockSymbols('Give me technicals', 'Compare Option (A) and Section (A).'),
+      [],
     );
 
     const closes = Array.from({ length: 260 }, (_, i) => 100 + i * 0.25 + Math.sin(i * 0.2) * 3);
@@ -560,7 +564,8 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     assert.match(separateBlock.text, /Requested: 21d closing-price z-score = /);
     assert.doesNotMatch(separateBlock.text, /21d z-score of % distance from 50d EMA/);
 
-    // 3. Log-return z-score computes ln(curr/prev)*100 separately from simple returns.
+    // 3. Log-return z-score computes ln(curr/prev)*100 for both "log returns" and "daily log returns",
+    // while "volatility of daily log returns" remains unsupported.
     const logRetBlock = await loadAnalystStockTechnicals({
       currentTurn: "What is AAPL's 21-day z-score of log returns?",
       nowMs: latestTs + 86_400_000,
@@ -568,6 +573,31 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     });
     assert.ok(logRetBlock);
     assert.match(logRetBlock.text, /Requested: 21d log-return z-score = /);
+
+    const dailyLogRetBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of daily log returns",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(dailyLogRetBlock);
+    assert.match(dailyLogRetBlock.text, /Requested: 21d log-return z-score = /);
+
+    // 3b. "price distance from its 200-day EMA" stays on MA-distance path, and "AAPL closing price" stays on price path.
+    const priceDistBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of price distance from its 200-day EMA",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(priceDistBlock);
+    assert.match(priceDistBlock.text, /21d z-score of % distance from 200d EMA = /);
+
+    const tickerPrefixedPrice = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of AAPL closing price",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(tickerPrefixedPrice);
+    assert.match(tickerPrefixedPrice.text, /Requested: 21d closing-price z-score = /);
 
     // 4. Indicator operands like ATR and nested-cue operands like "volatility of daily returns"
     // report unavailable rather than substituting closing price or daily returns.
@@ -970,10 +1000,21 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       assert.ok(preCloseRes);
       assert.equal(preCloseRes.loaded, true);
       assert.ok(writtenCachePayload, 'settled history must be cached in Redis');
+      const cachedSettled = writtenCachePayload as StockHistoryResult;
       assert.equal(
-        (writtenCachePayload as StockHistoryResult).candles.length,
+        cachedSettled.candles.length,
         intradayCloses.length - 1,
         'in-progress intraday bar must be stripped before writing to Redis',
+      );
+      assert.equal(
+        cachedSettled.candles.at(-1)?.timestamp,
+        intradayTimestamps.at(-2)! * 1000,
+        'Redis must store the previous settled session as the final candle, not drop an older bar',
+      );
+      assert.equal(
+        cachedSettled.regularSessionEndMs,
+        (nowSec + 3_600) * 1000,
+        'cached history must preserve regularSessionEndMs for caller-side nowMs filtering',
       );
     } finally {
       globalThis.fetch = origFetch;

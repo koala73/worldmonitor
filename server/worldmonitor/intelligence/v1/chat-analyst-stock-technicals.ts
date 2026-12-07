@@ -363,15 +363,16 @@ export function extractStockSymbols(
 const MA_BEFORE_TYPE_RE = /\b(\d{1,4})\s*[-]?\s*(?:d|day)\s+(ema|sma|ma|exponential\s+moving\s+average|simple\s+moving\s+average|moving\s+average)\b/i;
 const MA_AFTER_TYPE_RE = /\b(ema|sma|ma)\s*\(?\s*(\d{1,4})\s*\)?\b/i;
 const Z_SCORE_CUE_RE = /\bz[\s-]?scores?\b/i;
-const Z_LOG_RETURNS_CUE_RE = /\blog(?:arithmic)?\s+(?:daily\s+)?returns?\b/i;
+const Z_LOG_RETURNS_CUE_RE = /\b(?:daily\s+log(?:arithmic)?|log(?:arithmic)?(?:\s+daily)?)\s+returns?\b/i;
 const Z_RETURNS_CUE_RE = /\b(?:daily\s+|simple\s+)?returns?\b/i;
 const Z_DISTANCE_CUE_RE = /\b(?:distance|deviation|spread|gap|bias)\b/i;
 const Z_PRICE_CUE_RE = /\b(?:closing[\s-]+prices?|close[\s-]+prices?|prices?)\b/i;
 const Z_INDICATOR_OPERAND_RE = /^(?:atr|rsi|macd|vwap|adx|obv|ema|sma|ma|iv|hv|vol|volume|beta|pe|p\/e|eps|ebitda|roe|roa|fcf|roc|cci|mfi|std|stddev|stdev|volatility|drawdown|yield)\b/i;
-const Z_OPERAND_LOG_RETURNS_RE = /^log(?:arithmic)?\s+(?:daily\s+)?returns?\b/i;
+const Z_OPERAND_LOG_RETURNS_RE = /^(?:daily\s+log(?:arithmic)?|log(?:arithmic)?(?:\s+daily)?)\s+returns?\b/i;
 const Z_OPERAND_RETURNS_RE = /^(?:daily\s+|simple\s+)?returns?\b/i;
-const Z_OPERAND_DISTANCE_RE = /^(?:(?:percentage|pct|%)\s+)?(?:distance|deviation|spread|gap|bias)\b|^that\s+(?:distance|deviation)\b/i;
+const Z_OPERAND_DISTANCE_RE = /^(?:(?:percentage|pct|%|closing[\s-]+price|close[\s-]+price|price)\s+)?(?:distance|deviation|spread|gap|bias)\b|^that\s+(?:distance|deviation)\b/i;
 const Z_OPERAND_PRICE_RE = /^(?:closing[\s-]+|close[\s-]+)?prices?\b/i;
+const Z_LEADING_TICKER_PREFIX_RE = /^(\$?[A-Z0-9^][A-Z0-9.&-]{0,12})(?:'s|’s)?\s+(.+)$/;
 const Z_UNSUPPORTED_SERIES_RE = /\bz[\s-]?scores?\s+of\s+(?:(?:its|their|the|a|an)\s+)?([a-z][a-z0-9\s/-]{1,48}?)(?:\s+(?:with|over|for|using|on|in|instead)\b|[?.!,;]|$)/i;
 const Z_LOOKBACK_RES: readonly RegExp[] = [
   /\b(?:z[\s-]?score\s+)?(?:lookback|window)\s+(?:of\s+)?(\d{1,4})\s*(?:trading\s+)?(?:d|days?)?\b/i,
@@ -426,19 +427,29 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
     // cues like "z-score of volatility of daily returns" classify by their
     // head operand ("volatility" -> unsupported) rather than the nested cue.
     if (seriesMatch) {
-      const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(seriesMatch);
-      const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(seriesMatch);
-      if (Z_OPERAND_LOG_RETURNS_RE.test(seriesMatch)) {
+      // Strip a leading ticker prefix such as "AAPL closing price" before
+      // classifying the operand, while leaving indicator acronyms like "ATR" intact.
+      let operand = seriesMatch;
+      const tickerPrefix = Z_LEADING_TICKER_PREFIX_RE.exec(operand);
+      if (tickerPrefix && !Z_INDICATOR_OPERAND_RE.test(tickerPrefix[1]!)) {
+        const bareToken = tickerPrefix[1]!.replace(/^\$/, '');
+        if (!NON_TICKER_TOKENS.has(bareToken)) {
+          operand = tickerPrefix[2]!.trim();
+        }
+      }
+      const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(operand);
+      const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(operand);
+      if (Z_OPERAND_LOG_RETURNS_RE.test(operand)) {
         zSeries = 'log_returns';
-      } else if (Z_OPERAND_RETURNS_RE.test(seriesMatch)) {
+      } else if (Z_OPERAND_RETURNS_RE.test(operand)) {
         zSeries = 'returns';
-      } else if (Z_OPERAND_DISTANCE_RE.test(seriesMatch)) {
+      } else if (Z_OPERAND_DISTANCE_RE.test(operand)) {
         zSeries = 'ma_distance';
-      } else if (Z_OPERAND_PRICE_RE.test(seriesMatch)) {
+      } else if (Z_OPERAND_PRICE_RE.test(operand)) {
         zSeries = 'price';
       } else if (isIndicatorOperand || !looksLikeSymbolTarget) {
         zSeries = 'unsupported';
-        unsupportedSeries = sanitizeForPromptLine(seriesMatch).slice(0, 40);
+        unsupportedSeries = sanitizeForPromptLine(operand).slice(0, 40);
       }
     }
 
@@ -659,6 +670,9 @@ async function fetchCachedDailyHistory(
           throw new StockHistoryAdmissionError(null);
         }
         gate.consumeTurnSlot();
+        // Capture clock BEFORE the Yahoo request starts so a pre-close fetch
+        // whose response arrives after close still drops the in-progress bar.
+        const fetchStartedMs = Date.now();
         const outcome = await fetchYahooHistoryOutcome(symbol, '2y', cacheSignal);
         if (outcome.status === 'request-failed') {
           throw new StockHistoryFetchError(`Yahoo 2y history failed for ${symbol}`);
@@ -666,12 +680,19 @@ async function fetchCachedDailyHistory(
         if (outcome.status !== 'success') return null;
         // Strip any in-progress intraday bar before writing to Redis so a
         // pre-close fetch can never serve an intraday bar as the day's final
-        // close after `regularSessionEndMs`.
-        const settled = settledDailyCandles(outcome.history, Date.now());
+        // close after `regularSessionEndMs`, while keeping session bounds for
+        // caller-side `nowMs` filtering.
+        const settled = settledDailyCandles(outcome.history, fetchStartedMs);
         if (settled.length < 30) return null;
         return {
           candles: settled,
           currency: outcome.history.currency,
+          ...(outcome.history.regularSessionStartMs !== undefined
+            ? { regularSessionStartMs: outcome.history.regularSessionStartMs }
+            : {}),
+          ...(outcome.history.regularSessionEndMs !== undefined
+            ? { regularSessionEndMs: outcome.history.regularSessionEndMs }
+            : {}),
         };
       },
       CACHED_FETCH_NEGATIVE_TTL_SECONDS,

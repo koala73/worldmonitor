@@ -145,7 +145,7 @@ export function asksForTickers(query: string): boolean {
  */
 export function analystTickerNote(query: string): string {
   if (!asksForTickers(query)) return '';
-  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge only for each public company asked about in this request — or, when the user refers back (e.g. "Tickers?" or "those companies"), only for the companies named in the answer they refer to (defaulting to the latest relevant answer) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
 }
 
 /**
