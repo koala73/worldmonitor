@@ -979,18 +979,24 @@ function isDefinitiveYahooInvalidSymbol(status: number, data: YahooChartResponse
     || description.includes('symbol may be delisted');
 }
 
-export async function fetchYahooHistoryOutcome(symbol: string): Promise<YahooHistoryOutcome> {
-  await yahooGate();
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=6mo&interval=1d&includePrePost=true&events=div,splits`;
+export async function fetchYahooHistoryOutcome(
+  symbol: string,
+  range: '6mo' | '1y' | '2y' = '6mo',
+  signal?: AbortSignal,
+): Promise<YahooHistoryOutcome> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d&includePrePost=true&events=div,splits`;
   let response: Response;
   try {
+    await yahooGate(signal);
+    const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
     response = await fetch(url, {
       headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
     return { status: 'request-failed' };
   }
+  if (response.status === 429 || response.status >= 500) return { status: 'request-failed' };
   const data = await response.json().catch(() => null) as YahooChartResponse | null;
   if (isDefinitiveYahooInvalidSymbol(response.status, data)) return { status: 'invalid-symbol' };
   if (!response.ok || !data) return { status: 'unavailable' };
