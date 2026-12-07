@@ -297,7 +297,7 @@ export class NewsPanel extends Panel {
     this.summaryBtn = document.createElement('button');
     this.summaryBtn.className = 'panel-summarize-btn';
     setTrustedHtml(this.summaryBtn, trustedHtml('✨', "legacy direct innerHTML migration"));
-    this.summaryBtn.title = t('components.newsPanel.summarize');
+    this.summaryBtn.title = t('components.newsPanel.summarize', { defaultValue: 'Summarize this panel' });
     this.summaryBtn.addEventListener('click', () => {
       track('news-summarize', { panelId: this.panelId });
       this.handleSummarize();
@@ -896,7 +896,7 @@ export class NewsPanel extends Panel {
     const corroboration = assessCorroboration(evidence);
     const publisherCount = badgePublisherCount(corroboration, cluster.uniquePublisherCount ?? 0);
     const sourceBadge = publisherCount > 1
-      ? `<span class="source-count">${t('components.newsPanel.sources', { count: String(publisherCount) })}</span>`
+      ? `<span class="source-count">${t('components.newsPanel.sources', { count: String(publisherCount), defaultValue: '{{count}} sources' })}</span>`
       : '';
 
     const velocity = cluster.velocity;
@@ -937,7 +937,7 @@ export class NewsPanel extends Panel {
       ? `
         <div class="related-assets" data-cluster-id="${escapeHtml(cluster.id)}">
           <div class="related-assets-header">
-            ${t('components.newsPanel.relatedAssetsNear', { location: escapeHtml(assetContext.origin.label) })}
+            ${t('components.newsPanel.relatedAssetsNear', { location: escapeHtml(assetContext.origin.label), defaultValue: 'Related assets near {{location}}' })}
             <span class="related-assets-range">(${MAX_DISTANCE_KM}km)</span>
           </div>
           <div class="related-assets-list">
@@ -1066,14 +1066,15 @@ export class NewsPanel extends Panel {
   }
 
   private getLocalizedAssetLabel(type: RelatedAsset['type']): string {
-    const keyMap: Record<RelatedAsset['type'], string> = {
-      pipeline: 'modals.countryBrief.infra.pipeline',
-      cable: 'modals.countryBrief.infra.cable',
-      datacenter: 'modals.countryBrief.infra.datacenter',
-      base: 'modals.countryBrief.infra.base',
-      nuclear: 'modals.countryBrief.infra.nuclear',
+    const fallbackMap: Record<RelatedAsset['type'], { key: string; defaultValue: string }> = {
+      pipeline: { key: 'modals.countryBrief.infra.pipeline', defaultValue: 'Pipelines' },
+      cable: { key: 'modals.countryBrief.infra.cable', defaultValue: 'Undersea Cables' },
+      datacenter: { key: 'modals.countryBrief.infra.datacenter', defaultValue: 'Data Centers' },
+      base: { key: 'modals.countryBrief.infra.base', defaultValue: 'Military Bases' },
+      nuclear: { key: 'modals.countryBrief.infra.nuclear', defaultValue: 'Nuclear Facilities' },
     };
-    return t(keyMap[type]);
+    const entry = fallbackMap[type];
+    return t(entry.key, { defaultValue: entry.defaultValue });
   }
 
   /**
