@@ -749,7 +749,7 @@ describe('counted list requests and company-beneficiary guidance', () => {
 // The model copies a sentence it is handed. Handed "say once that no current
 // reporting on it is available right now", 112 of 150 battery answers carried
 // it, most of them after answering the question (2026-12-07).
-describe('#12103 — the prompt hands the model no stock gap sentence', () => {
+describe('#12103 — the prompt never hands the model the no-current-reporting sentence', () => {
   const STOCK_GAP = /no current reporting/i;
   const stockCtx: AnalystContext = { ...ctx(), stockTechnicals: '## World Monitor Data: Stock Technicals\n- AAPL close $190.00 (2026-12-04)' } as AnalystContext;
   const empty: AnalystContext = { ...ctx(), worldBrief: '', riskScores: '', forecasts: '', marketData: '', liveHeadlines: '', activeSources: [] };
