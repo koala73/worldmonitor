@@ -4,12 +4,14 @@ import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 /**
  * Apex `/mcp-grant` page bootstrap.
  *
- * Clerk-protected consent screen for the cross-subdomain Pro MCP flow.
- * The user lands here from the api-subdomain consent page (U4 will add
- * a "Sign in to World Monitor" CTA on `api/oauth/authorize.js`).
+ * Clerk-protected consent screen for the MCP OAuth flow. `GET
+ * /oauth/authorize` redirects here directly, so this is the only screen a
+ * browser sees unless it takes "Use API key instead", which goes back to
+ * `/oauth/authorize?nonce=<n>` (the API-key view).
  *
  * Flow on this page:
- *   1. Boot Clerk; if signed-out, show the sign-in view and open the modal.
+ *   1. Boot Clerk; if signed-out, name the client from the signed-out
+ *      preview, show the sign-in view and open the modal.
  *      On sign-in, the modal closes and we re-enter via subscribeClerk(). A
  *      modal dismissed without a session leaves the sign-in view up with a
  *      "Sign in" button (watchSignInDismissal).
@@ -56,6 +58,11 @@ try {
 }
 
 const API_BASE = ''; // same-origin (apex)
+
+/** The API-key form lives on the authorize endpoint, which owns the consent POST. */
+function apiKeyViewUrl(nonce: string): string {
+  return `https://api.worldmonitor.app/oauth/authorize?nonce=${encodeURIComponent(nonce)}`;
+}
 
 /** How long the optional About-you questions may take to appear (KTD7). */
 const ABOUT_YOU_STATUS_TIMEOUT_MS = 3_000;
@@ -140,6 +147,8 @@ function hide(id: string): void { $(id).hidden = true; }
 function showErrorView(message: string, title: string): void {
   resetMintPhase();
   stopSignInWatch();
+  // A terminal error (expired, another browser, claimed) ends the key path too.
+  hide('keyAlt');
   hide('loading');
   hide('consent');
   hide('signInView');
@@ -394,18 +403,22 @@ async function loadContextAttempt(
   setText('consentAction', emaSetup ? ' wants to set up Enterprise Managed Auth' : ' wants access');
   setText('emaWorkspaceName', emaSetup ? ctx.workspace_name ?? 'your Enterprise account' : '');
   if (emaSetup) {
+    // An API key proves no admin role, so setup has no key path.
+    hide('keyAlt');
     setText('scopeLabel', 'Enterprise admin setup');
     hide('dataScopeList');
     show('emaSetupBlock');
     hide('writeScopeBlock');
     if (writeCheckbox) writeCheckbox.checked = false;
   } else if (ctx.requests_write_scope === true) {
+    show('keyAlt');
     show('dataScopeList');
     hide('emaSetupBlock');
     setText('scopeLabel', 'Read access to');
     show('writeScopeBlock');
     if (writeCheckbox) writeCheckbox.checked = false;
   } else {
+    show('keyAlt');
     show('dataScopeList');
     hide('emaSetupBlock');
     setText('scopeLabel', 'Read-only access to');
@@ -537,6 +550,38 @@ async function onAuthorizeClick(nonce: string): Promise<void> {
   window.location.assign(target.toString());
 }
 
+let previewRequested = false;
+let sawSignedInUser = false;
+
+/**
+ * Name the client on the sign-in view. The context endpoint answers this
+ * signed-out read only for the browser that started the flow; any failure just
+ * leaves the generic "Sign in to continue" heading.
+ */
+async function loadSignInPreview(nonce: string): Promise<void> {
+  if (previewRequested) return;
+  previewRequested = true;
+  try {
+    const path = `/api/internal/mcp-grant-context?nonce=${encodeURIComponent(nonce)}&preview=1`;
+    const resp = await fetch(`${API_BASE}${path}`, { signal: createRequestTimeoutSignal(path, {}, 10_000) });
+    if (!resp.ok) return;
+    const ctx = (await resp.json()) as GrantClientContext;
+    if (typeof ctx.client_name !== 'string' || typeof ctx.redirect_host !== 'string') return;
+    setText('signInClientName', ctx.client_name);
+    setText('signInClientHost', ctx.redirect_host);
+    const display = grantClientDisplay(ctx);
+    if (display.clientIdHost) {
+      setText('signInClientIdHost', display.clientIdHost);
+      show('signInClientIdHostLine');
+    }
+    if (display.showLocalhostWarning) show('signInLocalhostWarn');
+    hide('signInTitle');
+    show('signInClient');
+  } catch {
+    // The generic heading stays.
+  }
+}
+
 async function bootstrap(): Promise<void> {
   revealPlanOffers();
   const nonce = getNonceFromQuery();
@@ -545,15 +590,32 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
+  // Set before Clerk boots: the API-key path must work when sign-in cannot.
+  const keyUrl = apiKeyViewUrl(nonce);
+  ($('keyAltLink') as HTMLAnchorElement).href = keyUrl;
+  // `/oauth/authorize?…#api-key` bookmarks used to open the key form; the
+  // redirect carries the fragment here, so forward it.
+  if (window.location.hash === '#api-key') {
+    window.location.replace(keyUrl);
+    return;
+  }
+  show('keyAlt');
+
   try {
     await initClerk();
   } catch {
     showErrorView('Sign-in is unavailable. Please try again later.', 'Sign-in unavailable');
+    // Only sign-in is down; the authorization request itself is still valid,
+    // so the API-key form (served by api.worldmonitor.app, no Clerk) still works.
+    show('keyAlt');
     return;
   }
 
   const reactToAuth = async (): Promise<void> => {
     if (!getCurrentClerkUser()) {
+      // Only an arrival signed out needs the preview; after a sign-out the
+      // consent card already named the client.
+      if (!sawSignedInUser) void loadSignInPreview(nonce);
       if (!signInPrompted) {
         // On success subscribeClerk() fires reactToAuth again with a user.
         promptSignIn();
@@ -562,6 +624,7 @@ async function bootstrap(): Promise<void> {
       if ($('signInView').hidden) showSignInView(null);
       return;
     }
+    sawSignedInUser = true;
     stopSignInWatch();
     if (!$('signInView').hidden) showContextLoading();
     await loadContext(nonce);
