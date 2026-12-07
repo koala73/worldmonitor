@@ -561,8 +561,14 @@
       "layers": "Nhập \"military\" hoặc \"finance\" để áp dụng bộ lớp có sẵn",
       "time": "Nhập \"1h\", \"24h\" hoặc \"7d\" để lọc theo thời gian",
       "settings": "Nhập \"dark mode\", \"settings\" hoặc \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Tìm kiếm các chuyến bay trực tiếp theo callsign (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Tìm kiếm các chuyến bay trực tiếp theo callsign (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "quân sự",

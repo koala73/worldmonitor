@@ -565,8 +565,14 @@
       "layers": "Digita \"military\" o \"finance\" per i preset dei livelli",
       "time": "Digita \"1h\", \"24h\" o \"7d\" per filtrare per tempo",
       "settings": "Digita \"dark mode\", \"settings\" o \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Cerca voli live per callsign (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Cerca voli live per callsign (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "militare",

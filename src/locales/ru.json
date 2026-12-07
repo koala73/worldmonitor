@@ -567,8 +567,14 @@
       "layers": "Введите \"military\" или \"finance\" для пресетов слоёв",
       "time": "Введите \"1h\", \"24h\" или \"7d\" для фильтрации по времени",
       "settings": "Введите \"dark mode\", \"settings\" или \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Поиск живых рейсов по позывному (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Поиск живых рейсов по позывному (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "военный",

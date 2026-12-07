@@ -565,8 +565,14 @@
       "layers": "Tastați „militar” sau „finanțare” pentru presetări ale stratului",
       "time": "Tastați „1h”, „24h” sau „7d” pentru a filtra după timp",
       "settings": "Tastați „mod întunecat”, „setări” sau „ecran complet”",
+      "mapExample": "iran",
+      "panelExample": "știri",
+      "briefExample": "rezumat China",
       "layersExample": "straturi militare",
-      "flight": "Căutați zboruri live după indicativ (PRO)"
+      "timeExample": "24 ore",
+      "settingsExample": "mod întunecat",
+      "flight": "Căutați zboruri live după indicativ (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "militar",

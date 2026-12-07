@@ -144,8 +144,14 @@
       "layers": "Typ \"military\" of \"finance\" voor laagpresets",
       "time": "Typ \"1h\", \"24h\" of \"7d\" om te filteren op tijd",
       "settings": "Typ \"dark mode\", \"settings\" of \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Zoeken naar live vluchten op roepnaam (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Zoeken naar live vluchten op roepnaam (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "militair",

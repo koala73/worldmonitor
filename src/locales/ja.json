@@ -561,8 +561,14 @@
       "layers": "\"military\" または \"finance\" と入力してレイヤープリセットを適用",
       "time": "\"1h\"、\"24h\"、\"7d\" と入力して時間でフィルター",
       "settings": "\"dark mode\"、\"settings\"、\"fullscreen\" と入力",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "コールサインでライブフライトを検索 (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "コールサインでライブフライトを検索 (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "軍事",

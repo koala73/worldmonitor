@@ -565,8 +565,14 @@
       "layers": "Escribe \"military\" o \"finance\" para capas predefinidas",
       "time": "Escribe \"1h\", \"24h\" o \"7d\" para filtrar por tiempo",
       "settings": "Escribe \"dark mode\", \"settings\" o \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Buscar vuelos en vivo por indicativo (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Buscar vuelos en vivo por indicativo (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "militar",

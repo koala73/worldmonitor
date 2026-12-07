@@ -561,8 +561,14 @@
       "layers": "输入 \"military\" 或 \"finance\" 以应用图层预设",
       "time": "输入 \"1h\"、\"24h\" 或 \"7d\" 按时间筛选",
       "settings": "输入 \"dark mode\"、\"settings\" 或 \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "按呼号搜索实时航班 (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "按呼号搜索实时航班 (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "军事",

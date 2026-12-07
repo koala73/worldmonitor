@@ -561,8 +561,14 @@
       "layers": "พิมพ์ \"military\" หรือ \"finance\" สำหรับชุดเลเยอร์สำเร็จรูป",
       "time": "พิมพ์ \"1h\", \"24h\" หรือ \"7d\" เพื่อกรองตามเวลา",
       "settings": "พิมพ์ \"dark mode\", \"settings\" หรือ \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "ค้นหาเที่ยวบินสดโดยใช้เรียกสัญญาณ (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "ค้นหาเที่ยวบินสดโดยใช้เรียกสัญญาณ (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "ทหาร",

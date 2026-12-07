@@ -567,8 +567,14 @@
       "layers": "Wpisz \"military\" lub \"finance\", aby zastosować predefiniowane warstwy",
       "time": "Wpisz \"1h\", \"24h\" lub \"7d\", aby filtrować według czasu",
       "settings": "Wpisz \"dark mode\", \"settings\" lub \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Wyszukaj loty na żywo po znaku zapytania (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Wyszukaj loty na żywo po znaku zapytania (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "wojsko",

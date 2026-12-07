@@ -563,8 +563,14 @@
       "layers": "Πληκτρολογήστε \"military\" ή \"finance\" για προεπιλογές επιπέδων",
       "time": "Πληκτρολογήστε \"1h\", \"24h\" ή \"7d\" για φιλτράρισμα κατά χρόνο",
       "settings": "Πληκτρολογήστε \"dark mode\", \"settings\" ή \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Αναζήτηση ζωντανών πτήσεων κατά callsign (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Αναζήτηση ζωντανών πτήσεων κατά callsign (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "στρατιωτικό",

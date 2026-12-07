@@ -633,7 +633,13 @@
       "time": "\"1h\", \"24h\", या \"7d\" टाइप करें समय के हिसाब से फ़िल्टर करने के लिए",
       "settings": "\"dark mode\", \"settings\", या \"fullscreen\" टाइप करें",
       "flight": "कॉलसाइन से लाइव फ्लाइट्स खोजें (PRO)",
-      "layersExample": "सैन्य परतें"
+      "mapExample": "ईरान",
+      "panelExample": "समाचार",
+      "briefExample": "संक्षिप्त चीन",
+      "layersExample": "सैन्य परतें",
+      "timeExample": "24h",
+      "settingsExample": "डार्क मोड",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "सैन्य",

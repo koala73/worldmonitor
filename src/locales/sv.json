@@ -144,8 +144,14 @@
       "layers": "Skriv \"military\" eller \"finance\" för lagerförinställningar",
       "time": "Skriv \"1h\", \"24h\" eller \"7d\" för att filtrera efter tid",
       "settings": "Skriv \"dark mode\", \"settings\" eller \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Sök live-flyg efter callsign (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Sök live-flyg efter callsign (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "militär",

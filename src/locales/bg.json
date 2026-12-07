@@ -563,8 +563,14 @@
       "layers": "Въведете \"military\" или \"finance\" за предсетки на слои",
       "time": "Въведете \"1h\", \"24h\" или \"7d\", за да филтрирате по време",
       "settings": "Въведете \"dark mode\", \"settings\" или \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Търсене на живи полети по позивна (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Търсене на живи полети по позивна (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "военен",

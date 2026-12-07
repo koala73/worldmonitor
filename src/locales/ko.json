@@ -561,8 +561,14 @@
       "layers": "\"military\" 또는 \"finance\"를 입력하여 레이어 프리셋 적용",
       "time": "\"1h\", \"24h\" 또는 \"7d\"를 입력하여 시간별 필터링",
       "settings": "\"dark mode\", \"settings\" 또는 \"fullscreen\"을 입력",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "콜사인으로 실시간 항공편 검색 (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "콜사인으로 실시간 항공편 검색 (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "군사",

@@ -567,8 +567,14 @@
       "layers": "Zadejte \"military\" nebo \"finance\" pro přednastavení vrstev",
       "time": "Zadejte \"1h\", \"24h\" nebo \"7d\" pro filtrování podle času",
       "settings": "Zadejte \"dark mode\", \"settings\" nebo \"fullscreen\"",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Vyhledávání živých letů podleCallSign (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Vyhledávání živých letů podleCallSign (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "vojenské",

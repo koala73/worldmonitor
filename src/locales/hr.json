@@ -635,7 +635,13 @@
       "time": "Upišite \"1h\", \"24h\" ili \"7d\" za filtriranje po vremenu",
       "settings": "Upišite \"dark mode\", \"settings\" ili \"fullscreen\"",
       "flight": "Pretražite direktne letove prema pozivu (PRO)",
-      "layersExample": "military layers"
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
+      "layersExample": "military layers",
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "vojska",

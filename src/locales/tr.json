@@ -563,8 +563,14 @@
       "layers": "Katman ön ayarları için \"military\" veya \"finance\" yazın",
       "time": "Zamana göre filtrelemek için \"1h\", \"24h\" veya \"7d\" yazın",
       "settings": "\"dark mode\", \"settings\" veya \"fullscreen\" yazın",
+      "mapExample": "iran",
+      "panelExample": "news",
+      "briefExample": "brief china",
       "layersExample": "military layers",
-      "flight": "Uçuş çağrı işareti ile canlı uçuşları arayın (PRO)"
+      "timeExample": "24h",
+      "settingsExample": "dark mode",
+      "flight": "Uçuş çağrı işareti ile canlı uçuşları arayın (PRO)",
+      "flightExample": "UAE528"
     },
     "keywords": {
       "military": "askeri",
