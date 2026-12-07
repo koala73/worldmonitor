@@ -155,6 +155,7 @@ function prependSseEvents(
 export default async function handler(req: Request): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
+  const markQuotaAccepted = () => { rollbackQuota = null; };
   const rollbackUnservedQuota = async () => {
     const rollback = rollbackQuota;
     rollbackQuota = null;
@@ -331,7 +332,7 @@ export default async function handler(req: Request): Promise<Response> {
         routingDecisionPromise,
         priorUserTurns,
         signal: req.signal,
-        onProviderAccepted: () => { rollbackQuota = null; },
+        onProviderAccepted: markQuotaAccepted,
       }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
@@ -370,7 +371,7 @@ export default async function handler(req: Request): Promise<Response> {
       // A provider that took the request has done billable work, so the
       // reservation stands even if the client cancels before any answer
       // content (GHSA-cgm2-fpj5-427h).
-      onProviderAccepted: () => { rollbackQuota = null; },
+      onProviderAccepted: markQuotaAccepted,
     });
 
     // Always prepend a meta event so the client knows which sources are live
