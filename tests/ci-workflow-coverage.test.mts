@@ -469,6 +469,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/variant-live-smoke.spec.ts',
   'e2e/country-brief.spec.ts',
   'e2e/mcp-grant-consent.spec.ts',
+  'e2e/mcp-upgrade.spec.ts',
   'e2e/bootstrap-request-budget.spec.ts',
   'e2e/settings-panel-live-apply.spec.ts',
   'e2e/dashboard-lcp-attribution.spec.ts',
