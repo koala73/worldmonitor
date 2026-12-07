@@ -4080,4 +4080,19 @@ describe('chat-analyst-grounding — post-close news given as a cause (#12035)',
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
     assert.match(prompt, /Do not say such news may have contributed to, weighed on, fed or shaped that session's move or its mood, even hedged\./, prompt);
   });
+
+  it('tracks numbered Top Events lines ([n]) when mapping Current Situation summary paraphrases', () => {
+    const summaryParaphrase = 'A senior Gaza commander was assassinated overnight';
+    const numberedParenGround = [
+      'As of Sun 6 Dec 2026 19:28 UTC. The last US close was Fri 4 Dec 21:00 UTC, 46h ago.',
+      '## Current Situation',
+      `${summaryParaphrase} (1).`,
+      'Top Events:',
+      `[9] ${HAMAS} - Reuters (4h ago, after the last US close)`,
+    ].join('\n');
+    const numberedBracketGround = numberedParenGround.replace('(1)', '[9]');
+    const answer = 'The Friday decline reflects escalating geopolitical threats. A senior Gaza commander was assassinated overnight.';
+    assert.deepEqual(findPostCloseCauses(answer, numberedParenGround), [HAMAS]);
+    assert.deepEqual(findPostCloseCauses(answer, numberedBracketGround), [HAMAS]);
+  });
 });

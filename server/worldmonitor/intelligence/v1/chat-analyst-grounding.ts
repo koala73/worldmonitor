@@ -445,24 +445,31 @@ interface PostCloseEvent { title: string; words: Set<string> }
 function readPostCloseEvents(groundText: string): PostCloseEvent[] {
   const events: PostCloseEvent[] = [];
   const topEvents: Array<PostCloseEvent | null> = [];
+  const topEventsByCitation = new Map<number, PostCloseEvent | null>();
   let inTopEvents = false;
   for (const line of groundText.split('\n')) {
     if (line === 'Top Events:') { inTopEvents = true; continue; }
-    if (inTopEvents && !line.startsWith('- ')) inTopEvents = false;
+    if (inTopEvents && !/^(?:-|\[\d+\])\s/.test(line)) inTopEvents = false;
     const m = AFTER_CLOSE_LINE_RE.exec(line);
     // A publisher after " - " or " | " names no event.
     const title = m ? m[1]!.replace(/(?:\s+[-|]\s+[^-|]{1,40})+$/u, '') : '';
     const event = m ? { title, words: eventWords(title) } : null;
-    if (inTopEvents) topEvents.push(event);
+    if (inTopEvents) {
+      topEvents.push(event);
+      const citeNum = /^\[(\d{1,2})\]\s/.exec(line)?.[1];
+      if (citeNum) topEventsByCitation.set(Number(citeNum), event);
+    }
     if (event) events.push(event);
   }
-  // The brief's summary paraphrases its top events, citing each as "(n)".
-  // The answer tends to copy the paraphrase, so a summary sentence citing a
-  // tagged event is matched as that event too.
+  // The brief's summary paraphrases its top events, citing each as "(n)" or
+  // "[n]" when Top Events carry citation numbers. The answer tends to copy the
+  // paraphrase, so a summary sentence citing a tagged event is matched too.
   const summary = /## Current Situation\n([^\n]*)/.exec(groundText)?.[1] ?? '';
   for (const sentence of summary.split(/(?<=[.!?])\s+/u)) {
-    const cited = [...sentence.matchAll(/\((\d{1,2})\)/g)].map((c) => topEvents[Number(c[1]) - 1]).find(Boolean);
-    if (cited) events.push({ title: cited.title, words: eventWords(sentence.replace(/\(\d{1,2}\)/g, '')) });
+    const cited = [...sentence.matchAll(/\((\d{1,2})\)|\[(\d{1,2})\]/g)]
+      .map((c) => (c[1] ? topEvents[Number(c[1]) - 1] : topEventsByCitation.get(Number(c[2]))))
+      .find(Boolean);
+    if (cited) events.push({ title: cited.title, words: eventWords(sentence.replace(/\(\d{1,2}\)|\[\d{1,2}\]/g, '')) });
   }
   return events;
 }
