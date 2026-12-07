@@ -32,6 +32,8 @@ import {
   writeExtraKeyWithMeta,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { GDELT_COUNTRY_NAMES } from './_conflict-gdelt.mjs';
+import { countryMentionTerms, mentionsCountry } from './shared/country-mention.js';
 import {
   carriedOutletMatcher,
   extractGdeltBulkCsv,
@@ -327,6 +329,45 @@ export async function fetchGdeltBulkFiles({
     },
   );
   return downloaded;
+}
+
+// An export event carries a CAMEO code and a source URL, never a headline, so
+// its history record read "GDELT 190 — in Palestinian Territories" (#12015).
+// The GKG file of the same cohort usually holds that URL's page title. It is
+// attached only when it names the event's country: GDELT geocodes by the
+// places an article mentions, and a Springfield shooting filed under Pakistan
+// is worse with its headline than without. Attached once, before the event's
+// first history write, because the history store never updates a record.
+const MAX_CONFLICT_HEADLINE_CHARS = 200;
+const ISO2_BY_CONFLICT_COUNTRY = new Map(
+  Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
+);
+
+function conflictHeadlineFinder(gkgBatches) {
+  const titleByUrl = new Map();
+  for (const batch of gkgBatches) {
+    for (const record of batch.records) {
+      if (record?.url && record?.title && !titleByUrl.has(record.url)) titleByUrl.set(record.url, record.title);
+    }
+  }
+  const termsByIso2 = new Map();
+  return (event) => {
+    const title = titleByUrl.get(event?.url);
+    const iso2 = ISO2_BY_CONFLICT_COUNTRY.get(event?.country);
+    if (!title || !iso2) return '';
+    if (!termsByIso2.has(iso2)) termsByIso2.set(iso2, countryMentionTerms(iso2));
+    if (!mentionsCountry(title, termsByIso2.get(iso2))) return '';
+    return title.length > MAX_CONFLICT_HEADLINE_CHARS
+      ? `${title.slice(0, MAX_CONFLICT_HEADLINE_CHARS - 1).trimEnd()}…`
+      : title;
+  };
+}
+
+function withConflictHeadlines(events, headlineFor) {
+  return events.map((event) => {
+    const title = headlineFor(event);
+    return title ? { ...event, title } : event;
+  });
 }
 
 // Rebuild incomplete past days of an export-derived history, newest first.
@@ -650,11 +691,12 @@ export async function fetchMaterializedGdelt(deps = {}) {
     throw new Error('GDELT bulk materializer has no fresh GDELT topic matches');
   }
 
+  const conflictHeadline = conflictHeadlineFinder(currentGkgBatches);
   const exportBatches = downloaded
     .filter(({ descriptor }) => descriptor.kind === 'export')
     .map(({ descriptor, events, csv }) => ({
       timestamp: descriptor.timestamp,
-      events: events ?? mapGdeltExportToConflictEvents(csv),
+      events: withConflictHeadlines(events ?? mapGdeltExportToConflictEvents(csv), conflictHeadline),
     }));
   const latestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(-1);
   const oldestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(0);
