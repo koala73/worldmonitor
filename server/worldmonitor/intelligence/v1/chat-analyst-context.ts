@@ -48,6 +48,7 @@ import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoS
 import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { resolveRetrievalQueries } from './chat-analyst-query-translate';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -1958,6 +1959,10 @@ export interface AssembleAnalystContextOptions {
   intelHistoryFetcher?: IntelHistoryFetcher;
   /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
   priorUserTurns?: readonly string[];
+  /** Caller abort signal for request-scoped retrieval helpers (e.g. non-English query translation). */
+  signal?: AbortSignal;
+  /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
+  onProviderAccepted?: () => void;
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -2244,14 +2249,39 @@ export async function assembleAnalystContext(
   };
 
   const resolvedDomain = domainFocus ?? 'all';
-  const keywords = userQuery ? extractKeywords(userQuery) : [];
+  // Shares `searchDigest`'s read of the suppression set (it is memoized).
+  const revokedRead = readRevokedUrlSet().catch(() => null);
+  // Start unconditional Redis reads alongside non-English query translation
+  // (#12012) so a cache miss on translation overlaps with the core reads.
+  const coreReadsPromise = Promise.allSettled([
+    getCachedJson(keys.insights, true),
+    getCachedJson(keys.riskScores, true),
+    getCachedJson(keys.marketImplications, true),
+    getCachedJson(keys.forecasts, true),
+    getCachedJson(keys.stocks, true),
+    getCachedJson(keys.commodities, true),
+    getCachedJson(keys.macroSignals, true),
+    getCachedJson(keys.predictions, true),
+    readLiveHeadlinesPayload(),
+    getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
+  ]);
+
+  const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
+    userQuery,
+    currentTurn,
+    options?.routingDecisionPromise,
+    options?.priorUserTurns,
+    { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
+  );
+
+  const keywords = effectiveQuery ? extractKeywords(effectiveQuery) : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
-  const instrumentTerms = userQuery ? extractKeywords(userQuery, Number.POSITIVE_INFINITY) : [];
+  const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
 
   // Under All, only an energy question (this turn or the one before) gets the global energy blocks (#12021).
   const energyDomain = (domains: string[]) =>
-    domains.includes(resolvedDomain) && (resolvedDomain !== 'all' || asksAboutEnergy(userQuery ?? ''));
+    domains.includes(resolvedDomain) && (resolvedDomain !== 'all' || asksAboutEnergy(effectiveQuery ?? ''));
 
   const needsEnergyExposure = energyDomain(['geo', 'economic', 'all']);
   const needsSpotEnergy = energyDomain(['economic', 'geo', 'all']);
@@ -2265,9 +2295,9 @@ export async function assembleAnalystContext(
   // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
-  const question = userQuery ? resolveQuestionScope(userQuery, currentTurn) : undefined;
+  const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
-  const currentIso2 = currentTurn ? resolveQuestionScope(currentTurn).scope.countries.map((c) => c.code) : askedIso2;
+  const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
   const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
   const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
@@ -2279,72 +2309,68 @@ export async function assembleAnalystContext(
   const needsElectricityMix = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsSiteImagery = isOrbitalWatchEnabled() && new Set(['geo', 'military', 'all']).has(resolvedDomain);
 
-  // Shares `searchDigest`'s read of the suppression set (it is memoized).
-  const revokedRead = readRevokedUrlSet().catch(() => null);
   // One instant for the prompt's "as of", the quotes' session labels and the
   // news lines' ages and after-close tags.
   const nowMs = Date.now();
   // The current turn decides: after "Why is Brent down?", "Give me Japan's
   // risk picture" is not a market question, but "What drove that move?",
   // which names no place of its own, continues it (#12034 review).
-  const turn = currentTurn ?? userQuery ?? '';
-  const continuesMarketTurn = currentTurn !== undefined && userQuery !== undefined && userQuery !== currentTurn
-    && !hasGeoScope(resolveGeoScope(currentTurn)) && isMarketQuestion(userQuery);
+  const turn = effectiveCurrentTurn ?? effectiveQuery ?? '';
+  const continuesMarketTurn = effectiveCurrentTurn !== undefined && effectiveQuery !== undefined && effectiveQuery !== effectiveCurrentTurn
+    && !hasGeoScope(resolveGeoScope(effectiveCurrentTurn)) && isMarketQuestion(effectiveQuery);
   const lastCloseMs = isMarketQuestion(turn) || continuesMarketTurn ? lastUsCloseMs(nowMs) : null;
+
   const [
-    insightsResult,
-    riskResult,
-    marketImplResult,
-    forecastsResult,
-    stocksResult,
-    commoditiesResult,
-    macroResult,
-    predResult,
-    energyExposureResult,
-    headlinesResult,
-    relevantArticlesResult,
-    gasStorageResult,
-    electricityResult,
-    energyIntelResult,
-    sprResult,
-    refineryResult,
-    productSupplyResult,
-    gasFlowsResult,
-    oilStocksCoverResult,
-    electricityMixResult,
-    siteImageryResult,
-    intelHistoryResult,
-    investigationsResult,
-    datasetBlocksResult,
-  ] = await Promise.allSettled([
-    getCachedJson(keys.insights, true),
-    getCachedJson(keys.riskScores, true),
-    getCachedJson(keys.marketImplications, true),
-    getCachedJson(keys.forecasts, true),
-    getCachedJson(keys.stocks, true),
-    getCachedJson(keys.commodities, true),
-    getCachedJson(keys.macroSignals, true),
-    getCachedJson(keys.predictions, true),
-    needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-    readLiveHeadlinesPayload(),
-    userQuery ? searchDigest(userQuery, currentTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
-    needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
-    needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
-    needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
-    needsSpr ? buildSprLevel() : Promise.resolve(undefined),
-    needsRefinery ? buildRefineryUtil() : Promise.resolve(undefined),
-    needsProductSupply ? buildProductSupply(iso2!) : Promise.resolve(undefined),
-    needsGasFlows ? buildGasFlows(iso2!) : Promise.resolve(undefined),
-    needsOilStocksCover ? buildOilStocksCover(iso2!) : Promise.resolve(undefined),
-    needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
-    needsSiteImagery ? buildWatchedSiteImagery(iso2, userQuery ?? '') : Promise.resolve(undefined),
-    retrieveIntelHistory(iso2, resolvedDomain, userQuery, currentTurn, options),
-    getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
-    loadAnalystDatasetBlocks({
-      ids: resolveDatasetIntents(userQuery, currentTurn, resolvedDomain, options?.priorUserTurns),
-      scope: question?.scope ?? null,
-      question: currentTurn ?? userQuery ?? '',
-    }),
+    [
+      insightsResult,
+      riskResult,
+      marketImplResult,
+      forecastsResult,
+      stocksResult,
+      commoditiesResult,
+      macroResult,
+      predResult,
+      headlinesResult,
+      investigationsResult,
+    ],
+    [
+      energyExposureResult,
+      relevantArticlesResult,
+      gasStorageResult,
+      electricityResult,
+      energyIntelResult,
+      sprResult,
+      refineryResult,
+      productSupplyResult,
+      gasFlowsResult,
+      oilStocksCoverResult,
+      electricityMixResult,
+      siteImageryResult,
+      intelHistoryResult,
+      datasetBlocksResult,
+    ],
+  ] = await Promise.all([
+    coreReadsPromise,
+    Promise.allSettled([
+      needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
+      effectiveQuery ? searchDigest(effectiveQuery, effectiveCurrentTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
+      needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
+      needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
+      needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
+      needsSpr ? buildSprLevel() : Promise.resolve(undefined),
+      needsRefinery ? buildRefineryUtil() : Promise.resolve(undefined),
+      needsProductSupply ? buildProductSupply(iso2!) : Promise.resolve(undefined),
+      needsGasFlows ? buildGasFlows(iso2!) : Promise.resolve(undefined),
+      needsOilStocksCover ? buildOilStocksCover(iso2!) : Promise.resolve(undefined),
+      needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
+      needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
+      retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
+      loadAnalystDatasetBlocks({
+        ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
+        scope: question?.scope ?? null,
+        question: effectiveCurrentTurn ?? effectiveQuery ?? '',
+      }),
+    ]),
   ]);
 
   const get = (r: PromiseSettledResult<unknown>) =>
