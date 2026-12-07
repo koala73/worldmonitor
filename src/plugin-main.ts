@@ -599,7 +599,12 @@ function mountPlugin(): void {
   }
 
   function reportSize(): void {
-    if (!layoutFlags(host).fillContainer) send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } });
+    if (!layoutFlags(host).fillContainer) {
+      const height = document.body.classList.contains('wm-refusal-only')
+        ? Math.ceil(document.body.getBoundingClientRect().height)
+        : document.documentElement.scrollHeight;
+      send({ method: 'ui/notifications/size-changed', params: { height } });
+    }
   }
 
   function relayout(): void {

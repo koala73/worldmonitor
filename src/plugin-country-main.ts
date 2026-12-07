@@ -378,7 +378,14 @@ async function mountPlugin(): Promise<void> {
   whenReady.catch(() => {});
   let hostResultSeen = false;
   let host: PluginHostContext = hostContextFromInitialize(undefined);
-  const reportSize = () => { if (!layoutFlags(host).fillContainer) send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } }); };
+  const reportSize = () => {
+    if (!layoutFlags(host).fillContainer) {
+      const height = document.body.classList.contains('wm-refusal-only')
+        ? Math.ceil(document.body.getBoundingClientRect().height)
+        : document.documentElement.scrollHeight;
+      send({ method: 'ui/notifications/size-changed', params: { height } });
+    }
+  };
   const expandButton = createExpandButton({
     className: 'country-expand-btn',
     request,

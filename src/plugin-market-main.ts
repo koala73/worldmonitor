@@ -28,10 +28,15 @@ function mount(): void {
   const usage = document.getElementById('marketUsage')!;
   const snapshot = document.getElementById('marketSnapshot')!;
   const send = (message: object) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
-  const reportSize = () => send({
-    method: 'ui/notifications/size-changed',
-    params: { height: document.documentElement.scrollHeight },
-  });
+  const reportSize = () => {
+    const height = document.body.classList.contains('wm-market-refusal-only')
+      ? Math.ceil(document.body.getBoundingClientRect().height)
+      : document.documentElement.scrollHeight;
+    send({
+      method: 'ui/notifications/size-changed',
+      params: { height },
+    });
+  };
   let openLinks = false;
   let hasLoadedData = false;
   let nextId = 2;

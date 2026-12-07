@@ -77,7 +77,7 @@ async function mountPluginInHost(
   await page.route('**/mcp-ui-refusal-host', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP App Refusal Host</title><body style="margin:0;padding:16px;background:#0b1220;color:#e5e7eb;font-family:system-ui"><iframe title="WorldMonitor MCP App" sandbox="allow-scripts" style="width:100%;height:520px;border:1px solid #1e293b;border-radius:12px"></iframe></body>',
+      body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP App Refusal Host</title><body style="margin:0;padding:16px;background:#0a0a0a;color:#e8e8e8;font-family:system-ui"><iframe title="WorldMonitor MCP App" sandbox="allow-scripts" style="width:100%;height:260px;border:1px solid #262626;display:block"></iframe></body>',
     }),
   );
 
@@ -119,7 +119,7 @@ async function mountPluginInHost(
     window.addEventListener('message', async (event) => {
       if (event.source !== frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
       if (event.data.method === 'ui/notifications/size-changed' && typeof event.data.params?.height === 'number') {
-        frame.style.height = `${Math.max(180, Math.min(720, event.data.params.height + 16))}px`;
+        frame.style.height = `${Math.max(120, Math.min(720, event.data.params.height))}px`;
         return;
       }
       if (!event.data.id || !event.data.method) return;
@@ -260,7 +260,7 @@ test('inline country-risk and shared-shell views render refusal cards and handle
     await page.route(`**/inline-refusal-${name}`, (route) =>
       route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><meta charset="utf-8"><body style="margin:0;padding:16px;background:#0b1220"><iframe sandbox="allow-scripts" style="width:100%;height:320px;border:1px solid #1e293b;border-radius:12px"></iframe></body>',
+        body: '<!doctype html><meta charset="utf-8"><body style="margin:0;padding:16px;background:#0a0a0a"><iframe sandbox="allow-scripts" style="width:100%;height:260px;border:1px solid #262626;display:block"></iframe></body>',
       }),
     );
     await page.goto(`/inline-refusal-${name}`);
@@ -269,6 +269,10 @@ test('inline country-risk and shared-shell views render refusal cards and handle
       (window as unknown as { __opened: string[] }).__opened = [];
       window.addEventListener('message', (event) => {
         if (event.source !== frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
+        if (event.data.method === 'ui/notifications/size-changed' && typeof event.data.params?.height === 'number') {
+          frame.style.height = `${Math.max(120, Math.min(500, event.data.params.height))}px`;
+          return;
+        }
         if (event.data.method === 'ui/initialize') {
           frame.contentWindow!.postMessage(
             { jsonrpc: '2.0', id: event.data.id, result: { hostCapabilities: { openLinks: {} }, hostContext: { theme: 'dark' } } },

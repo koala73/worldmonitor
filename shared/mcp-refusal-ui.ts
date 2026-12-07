@@ -273,6 +273,24 @@ function formatResetTimestamp(resetsAt: string): string {
   return `Resets ${date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
 }
 
+function eyebrowForReason(reason: string): { label: string; tone: 'warn' | 'alert' | 'neutral' } {
+  switch (reason) {
+    case 'upgrade-required':
+      return { label: 'Plan Access Required', tone: 'warn' };
+    case 'allowance-exhausted':
+    case 'quota-exceeded':
+      return { label: 'Daily Allowance Reached', tone: 'warn' };
+    case 'payment-failed':
+      return { label: 'Billing Action Required', tone: 'alert' };
+    case 'lapsed-subscription':
+      return { label: 'Subscription Inactive', tone: 'alert' };
+    case 'no-account':
+      return { label: 'Account Required', tone: 'neutral' };
+    default:
+      return { label: 'Access Notice', tone: 'neutral' };
+  }
+}
+
 export interface RenderMcpRefusalCardOptions {
   openLinks: boolean;
   requestOpenLink: (url: string) => Promise<void>;
@@ -285,10 +303,22 @@ export function renderMcpRefusalCard(
   model: McpRefusalUiModel,
   opts: RenderMcpRefusalCardOptions,
 ): HTMLElement {
+  const eyebrow = eyebrowForReason(model.reason);
   const card = document.createElement('div');
   card.className = opts.asBanner ? 'wm-refusal-card wm-refusal-card--banner' : 'wm-refusal-card';
   card.setAttribute('role', 'alert');
   card.dataset.refusalReason = model.reason;
+  card.dataset.refusalTone = eyebrow.tone;
+
+  const badge = document.createElement('div');
+  badge.className = 'wm-refusal-eyebrow';
+  const dot = document.createElement('span');
+  dot.className = 'wm-refusal-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  label.textContent = eyebrow.label;
+  badge.append(dot, label);
+  card.appendChild(badge);
 
   const msg = document.createElement('p');
   msg.className = 'wm-refusal-msg';
@@ -359,6 +389,8 @@ export function renderMcpRefusalCard(
     };
 
     if (opts.openLinks) {
+      const ctaRow = document.createElement('div');
+      ctaRow.className = 'wm-refusal-cta-row';
       const cta = document.createElement('button');
       cta.type = 'button';
       cta.className = 'wm-refusal-cta';
@@ -383,7 +415,8 @@ export function renderMcpRefusalCard(
           },
         );
       });
-      actions.append(cta, live);
+      ctaRow.append(cta, live);
+      actions.append(ctaRow);
     } else {
       const hint = document.createElement('p');
       hint.className = 'wm-refusal-hint';
@@ -398,81 +431,172 @@ export function renderMcpRefusalCard(
 }
 
 export const MCP_REFUSAL_CARD_STYLES = `
-  .wm-refusal-card {
-    margin: 10px 0 0;
-    padding: 14px 16px;
-    border-radius: 10px;
-    border: 1px solid var(--border, #334155);
-    background: var(--card, #131c2e);
-    color: var(--fg, #e5e7eb);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  :root {
+    --wm-refusal-bg: #f8faf9;
+    --wm-refusal-border: #d4dcd8;
+    --wm-refusal-divider: #e2e8e5;
+    --wm-refusal-fg: #111815;
+    --wm-refusal-muted: #52605a;
+    --wm-refusal-eyebrow: #b45309;
+    --wm-refusal-dot: #d97706;
+    --wm-refusal-accent-bg: #1d6f57;
+    --wm-refusal-accent-hover: #165945;
+    --wm-refusal-accent-border: #1d6f57;
+    --wm-refusal-accent-ring: #2d8a6e;
+    --wm-refusal-input-bg: #ffffff;
+    --wm-refusal-btn-bg: #ffffff;
+    --wm-refusal-btn-hover: #f0f4f2;
   }
-  .wm-refusal-card--banner {
-    margin: 8px 12px;
+  [data-theme="dark"] {
+    --wm-refusal-bg: #111111;
+    --wm-refusal-border: #262626;
+    --wm-refusal-divider: #1e1e1e;
+    --wm-refusal-fg: #f4f4f5;
+    --wm-refusal-muted: #a3a3a3;
+    --wm-refusal-eyebrow: #d97706;
+    --wm-refusal-dot: #f59e0b;
+    --wm-refusal-accent-bg: #1d6f57;
+    --wm-refusal-accent-hover: #246d57;
+    --wm-refusal-accent-border: #2d8a6e;
+    --wm-refusal-accent-ring: #3fb894;
+    --wm-refusal-input-bg: #0a0a0a;
+    --wm-refusal-btn-bg: #181818;
+    --wm-refusal-btn-hover: #222222;
   }
-  .wm-refusal-msg {
-    margin: 0;
+  [data-theme="dark"] body:has(#root.wm-refusal-root) {
+    background: #0a0a0a;
+  }
+  #root.wm-refusal-root {
+    max-width: 100%;
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", monospace;
+  }
+  #root.wm-refusal-root #empty {
+    background: var(--wm-refusal-bg);
+    border: 1px solid var(--wm-refusal-border);
+    border-bottom: none;
+    padding: 18px 20px 6px;
+    color: var(--wm-refusal-fg);
     font-size: 14px;
     font-weight: 600;
-    line-height: 1.45;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+  }
+  #root.wm-refusal-root #empty[data-eyebrow]::before {
+    content: attr(data-eyebrow);
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--wm-refusal-eyebrow);
+    margin-bottom: 8px;
+  }
+  #root.wm-refusal-root.wm-refusal-root--no-actions #empty {
+    border-bottom: 1px solid var(--wm-refusal-border);
+    padding-bottom: 18px;
+  }
+  .wm-refusal-card {
+    margin: 0;
+    padding: 4px 20px 18px;
+    border-radius: 0;
+    border: 1px solid var(--wm-refusal-border);
+    border-top: none;
+    background: var(--wm-refusal-bg);
+    color: var(--wm-refusal-fg);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .wm-refusal-next, .wm-refusal-reset, .wm-refusal-hint {
     margin: 0;
     font-size: 12px;
-    line-height: 1.45;
-    color: var(--muted, #94a3b8);
+    line-height: 1.55;
+    color: var(--wm-refusal-muted);
+  }
+  .wm-refusal-reset {
+    font-variant-numeric: tabular-nums;
   }
   .wm-refusal-actions {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     margin-top: 4px;
+    padding-top: 14px;
+    border-top: 1px solid var(--wm-refusal-divider);
+  }
+  .wm-refusal-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
   }
   .wm-refusal-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     align-self: flex-start;
-    padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid #2563eb;
-    background: #2563eb;
+    padding: 9px 16px;
+    border-radius: 0;
+    border: 1px solid var(--wm-refusal-accent-border);
+    background: var(--wm-refusal-accent-bg);
     color: #ffffff;
-    font: 600 13px/1.2 inherit;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
     cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
   }
-  .wm-refusal-cta:disabled { opacity: 0.65; cursor: wait; }
+  .wm-refusal-cta::after {
+    content: "\\2192";
+    font-weight: 400;
+  }
+  .wm-refusal-cta:hover {
+    background: var(--wm-refusal-accent-hover);
+  }
+  .wm-refusal-cta:disabled { opacity: 0.6; cursor: wait; }
   .wm-refusal-cta:focus-visible, .wm-refusal-copy:focus-visible, .wm-refusal-url:focus-visible {
-    outline: 2px solid var(--accent, #60a5fa);
+    outline: 2px solid var(--wm-refusal-accent-ring);
     outline-offset: 2px;
   }
   .wm-refusal-copy-row {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    align-items: center;
+    align-items: stretch;
   }
   .wm-refusal-url {
     flex: 1 1 220px;
     min-width: 0;
-    padding: 6px 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border, #334155);
-    background: var(--bg, #0b1220);
-    color: var(--fg, #e5e7eb);
-    font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 7px 10px;
+    border-radius: 0;
+    border: 1px solid var(--wm-refusal-border);
+    background: var(--wm-refusal-input-bg);
+    color: var(--wm-refusal-fg);
+    font: 11.5px/1.35 ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
   }
   .wm-refusal-copy {
-    padding: 6px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border, #334155);
-    background: var(--bg, #0b1220);
-    color: var(--fg, #e5e7eb);
-    font: 600 12px/1.2 inherit;
+    padding: 7px 12px;
+    border-radius: 0;
+    border: 1px solid var(--wm-refusal-border);
+    background: var(--wm-refusal-btn-bg);
+    color: var(--wm-refusal-fg);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
     cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .wm-refusal-copy:hover {
+    background: var(--wm-refusal-btn-hover);
+    border-color: var(--wm-refusal-accent-border);
   }
   .wm-refusal-live {
-    font-size: 12px;
-    color: var(--muted, #94a3b8);
+    font-size: 11.5px;
+    color: var(--wm-refusal-muted);
     min-height: 1em;
   }
 `;
@@ -590,18 +714,39 @@ export const INLINE_MCP_REFUSAL_UI_SCRIPT = String.raw`
     var upgradeUrl = allowCta ? wmValidateRefusalUrl(meta.upgradeUrl) : "";
     return { reason: reason, message: message, nextStep: nextStep, resetsAt: resetsAt, ctaLabel: ctaLabel, upgradeUrl: upgradeUrl };
   }
+  function wmRefusalEyebrow(reason) {
+    if (reason === "upgrade-required") return "PLAN ACCESS REQUIRED";
+    if (reason === "allowance-exhausted" || reason === "quota-exceeded") return "DAILY ALLOWANCE REACHED";
+    if (reason === "payment-failed") return "BILLING ACTION REQUIRED";
+    if (reason === "lapsed-subscription") return "SUBSCRIPTION INACTIVE";
+    if (reason === "no-account") return "ACCOUNT REQUIRED";
+    return "ACCESS NOTICE";
+  }
   function wmClearRefusalActions() {
     var existing = document.getElementById("refusal-actions");
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    var root = document.getElementById("root");
+    if (root) {
+      root.classList.remove("wm-refusal-root");
+      root.classList.remove("wm-refusal-root--no-actions");
+    }
+    var empty = document.getElementById("empty");
+    if (empty) empty.removeAttribute("data-eyebrow");
   }
   function wmRenderRefusalActions(refusal, opts) {
     wmClearRefusalActions();
     if (!refusal) return;
     var allowCta = document.documentElement.getAttribute("data-wm-inform-only") !== "true";
     var safeUrl = allowCta ? wmValidateRefusalUrl(refusal.upgradeUrl) : "";
-    if (!refusal.nextStep && !refusal.resetsAt && !safeUrl) return;
     var root = document.getElementById("root");
+    var empty = document.getElementById("empty");
     if (!root) return;
+    root.classList.add("wm-refusal-root");
+    if (empty) empty.setAttribute("data-eyebrow", wmRefusalEyebrow(refusal.reason));
+    if (!refusal.nextStep && !refusal.resetsAt && !safeUrl) {
+      root.classList.add("wm-refusal-root--no-actions");
+      return;
+    }
     var box = document.createElement("div");
     box.id = "refusal-actions";
     box.className = "wm-refusal-card";
@@ -662,6 +807,8 @@ export const INLINE_MCP_REFUSAL_UI_SCRIPT = String.raw`
       }
       var hasOpenLinks = opts && opts.hasOpenLinks && opts.hasOpenLinks();
       if (hasOpenLinks && opts && typeof opts.openLink === "function") {
+        var ctaRow = document.createElement("div");
+        ctaRow.className = "wm-refusal-cta-row";
         var cta = document.createElement("button");
         cta.type = "button";
         cta.className = "wm-refusal-cta";
@@ -684,8 +831,9 @@ export const INLINE_MCP_REFUSAL_UI_SCRIPT = String.raw`
             }
           });
         });
-        actions.appendChild(cta);
-        actions.appendChild(live);
+        ctaRow.appendChild(cta);
+        ctaRow.appendChild(live);
+        actions.appendChild(ctaRow);
       } else {
         var hint = document.createElement("p");
         hint.className = "wm-refusal-hint";
