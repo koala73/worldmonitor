@@ -307,7 +307,7 @@ export default async function handler(req: Request): Promise<Response> {
     // "Germany" in "What about Germany?" are never crowded out by a long
     // previous question. Prior turn backfills remaining slots for topic continuity.
     const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
-    const prevUserTurn = priorUserTurns.slice(-1)[0] ?? '';
+    const prevUserTurn = priorUserTurns[priorUserTurns.length - 1] ?? '';
     const earlierUserTurns = priorUserTurns.slice(0, -1);
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
@@ -326,7 +326,7 @@ export default async function handler(req: Request): Promise<Response> {
     // adding its round trip before the first streamed token.
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
-      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise, priorUserTurns }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
         ? getEntitlements(premiumIdentity.userId).catch(() => null)
@@ -389,12 +389,24 @@ export default async function handler(req: Request): Promise<Response> {
         rollbackUnservedQuota,
       ),
       groundText,
-      (prices) => {
-        console.warn(`[chat-analyst] answer stated prices absent from the live context: ${prices.join(', ')}`);
-        void captureSilentError(new Error(`chat-analyst answer stated unsupported price(s): ${prices.join(', ')}`), {
-          tags: { route: 'api/chat-analyst', step: 'price-grounding' },
-          fingerprint: ['api/chat-analyst', 'price-grounding'],
-        });
+      // One Sentry fingerprint per kind, so each miss rate is measured on its
+      // own (#12023): prices, instability scores, forecast probabilities, and
+      // post-close news given as a cause of the closed session (#12035).
+      (figures) => {
+        const kinds = [
+          { step: 'price-grounding', what: 'stated unsupported price(s)', items: figures.prices },
+          { step: 'score-grounding', what: 'stated unsupported instability score(s)', items: figures.scores },
+          { step: 'probability-grounding', what: 'stated unsupported probabilit(ies)', items: figures.probabilities },
+          { step: 'post-close-attribution', what: 'gave news from after the last US close as a cause of that session', items: figures.postCloseCauses },
+        ] as const;
+        for (const { step, what, items } of kinds) {
+          if (items.length === 0) continue;
+          console.warn(`[chat-analyst] answer ${what}: ${items.join(', ')}`);
+          void captureSilentError(new Error(`chat-analyst answer ${what}: ${items.join(', ')}`), {
+            tags: { route: 'api/chat-analyst', step },
+            fingerprint: ['api/chat-analyst', step],
+          });
+        }
       },
       // An answer in another language than the question, or with stray
       // Chinese, Japanese or Korean characters (#12016). The text is already

@@ -1,8 +1,12 @@
 import { CURATED_COUNTRIES } from '@/config/countries';
+import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowMutationResult } from '@/services/followed-countries';
-import type {
-  LifecycleD0Action,
-  StartDigestTrialResult,
+import {
+  digestTrialNoticeFromResult,
+  type DigestTrialNotice,
+  type LifecycleD0Action,
+  type StartDigestTrialResult,
 } from '@/services/signup-lifecycle';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
@@ -23,6 +27,8 @@ export interface SignupLifecycleOverlayDeps {
 export interface SignupLifecycleOverlayOptions {
   mode: SignupLifecycleOverlayMode;
   emailVerified: boolean;
+  /** The account cannot start a trial: show this instead of the offer. */
+  notice?: DigestTrialNotice | null;
   deps: SignupLifecycleOverlayDeps;
   onClose?: () => void;
 }
@@ -100,6 +106,9 @@ const OVERLAY_CSS = `
   border-color: #4b5a6e;
   outline: none;
 }
+.wm-lifecycle-subtitle:focus {
+  outline: none;
+}
 .wm-lifecycle-subtitle {
   font-size: 13px;
   line-height: 1.5;
@@ -130,6 +139,12 @@ const OVERLAY_CSS = `
 }
 .wm-lifecycle-facts li {
   margin-bottom: 4px;
+}
+a.wm-lifecycle-primary {
+  display: block;
+  box-sizing: border-box;
+  text-align: center;
+  text-decoration: none;
 }
 .wm-lifecycle-primary {
   width: 100%;
@@ -265,6 +280,31 @@ function formatExpiryDate(ms: number): string {
   return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+function noticeCopy(notice: DigestTrialNotice): { title: string; body: string } {
+  switch (notice.state) {
+    case 'active':
+      return {
+        title: 'Your Pro digest trial is already active',
+        body: `Daily briefs go to your verified account email until ${formatExpiryDate(notice.endsAt)}.`,
+      };
+    case 'ended':
+      return {
+        title: 'Your Pro digest trial has ended',
+        body: `It ended on ${formatExpiryDate(notice.endsAt)}. Each account gets one trial. Upgrade to Pro to keep the daily brief.`,
+      };
+    case 'used':
+      return {
+        title: 'You have already used your Pro digest trial',
+        body: 'Each account gets one 7-day trial.',
+      };
+    case 'ineligible':
+      return {
+        title: 'The Pro digest trial is not available for this account',
+        body: notice.message,
+      };
+  }
+}
+
 let activeOverlayHandle: SignupLifecycleOverlayHandle | null = null;
 
 export function mountSignupLifecycleOverlay(
@@ -313,7 +353,10 @@ export function mountSignupLifecycleOverlay(
   header.append(headingWrap, closeBtn);
 
   const subtitle = doc.createElement('p');
+  subtitle.id = 'wm-lifecycle-subtitle';
   subtitle.className = 'wm-lifecycle-subtitle';
+  subtitle.tabIndex = -1;
+  overlay.setAttribute('aria-describedby', subtitle.id);
   subtitle.textContent = isD0
     ? 'Daily AI intelligence brief emailed every morning. No card required — it stops cleanly after day 7.'
     : 'Start one free 7-day trial of the daily Pro intelligence brief. No payment method is required and nothing bills after day 7.';
@@ -359,6 +402,37 @@ export function mountSignupLifecycleOverlay(
 
   trialSection.append(trialLabel, facts, startBtn, trialStatus);
   card.append(header, subtitle, trialSection);
+
+  // Replaces the offer with the account's trial state. Used when the account
+  // is known to be ineligible before the overlay opens, and when a start is
+  // refused, so the user never sees an offer followed by an error.
+  const showNotice = (notice: DigestTrialNotice, moveFocus: boolean): void => {
+    const copy = noticeCopy(notice);
+    overlay.setAttribute('data-lifecycle-notice', notice.state);
+    title.textContent = copy.title;
+    subtitle.textContent = copy.body;
+    if (notice.state === 'ended') {
+      const proLink = doc.createElement('a');
+      proLink.className = 'wm-lifecycle-primary';
+      // Absolute, and opened like the other upgrade links, so the desktop
+      // app (tauri://localhost) reaches the public plans page.
+      proLink.href = `${WEB_APP_ORIGIN}/pro#pricing`;
+      proLink.addEventListener('click', (event) => {
+        event.preventDefault();
+        void openExternalUrl(proLink.href);
+      });
+      proLink.setAttribute('data-lifecycle-pro-plans', '');
+      proLink.setAttribute('data-umami-event', `${umamiPrefix}-trial-ended-pro`);
+      proLink.textContent = 'See Pro plans';
+      trialSection.replaceWith(proLink);
+    } else {
+      trialSection.remove();
+    }
+    // After a refused start the clicked button is gone (and a disabled button
+    // may already have dropped focus): move focus to the explanation so a
+    // screen reader says why the offer went away.
+    if (moveFocus) subtitle.focus();
+  };
 
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
@@ -527,6 +601,11 @@ export function mountSignupLifecycleOverlay(
       return;
     }
 
+    const notice = digestTrialNoticeFromResult(result);
+    if (notice) {
+      showNotice(notice, true);
+      return;
+    }
     trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
     trialStatus.textContent = result.message;
     if (result.terminal) {
@@ -539,9 +618,10 @@ export function mountSignupLifecycleOverlay(
   });
 
   let closed = false;
+  if (options.notice) showNotice(options.notice, false);
   const focusTrap = createFocusTrap(overlay, {
     onEscape: () => dismiss(),
-    initialFocus: startBtn.disabled ? dismissBtn : startBtn,
+    initialFocus: options.notice || startBtn.disabled ? dismissBtn : startBtn,
   });
 
   let handle!: SignupLifecycleOverlayHandle;

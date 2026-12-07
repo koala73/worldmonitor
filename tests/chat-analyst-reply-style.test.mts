@@ -622,11 +622,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   });
 
   // The system prompt and the notes beside the question are sent on every
-  // turn. Measured 2026-12-06 on main at 3009f59b60 for this context: 2,423
-  // characters of system prompt and 79 of notes.
+  // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
+  // aaae01eff7 (~4,080 chars of system prompt; 79 of notes).
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
-    assert.ok(system.length < 2423 + 500, `system prompt grew to ${system.length} characters`);
+    assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
     assert.ok(between.length < 79 + 400, `notes beside the question grew to ${between.length} characters`);
   });

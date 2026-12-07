@@ -10,6 +10,7 @@ import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 import { normalizePhrase } from './chat-analyst-vocabulary';
 import { analystLanguageNote, analystReplyShape, analystReplyStyle, analystShapeNote, type AnalystReplyStyle } from './chat-analyst-reply-style';
+import { DATASET_SECTION_PREFIX } from './chat-analyst-datasets';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
@@ -208,6 +209,8 @@ export interface AnalystMetaEvent {
   sources: string[];
   degraded: boolean;
   citations?: AnalystCitation[];
+  /** Credits the imagery section owes, shown by the panel under the answer (#12020). */
+  imageryCredits?: string[];
 }
 
 /**
@@ -217,10 +220,14 @@ export interface AnalystMetaEvent {
  */
 export function buildAnalystMetaEvent(ctx: AnalystContext, domainFocus?: string): AnalystMetaEvent {
   const citations = analystCitations(ctx, domainFocus);
+  const imageryCredits = ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus)
+    ? ctx.imageryCredits ?? []
+    : [];
   return {
     sources: ctx.activeSources,
     degraded: ctx.degraded,
     ...(citations.length > 0 ? { citations } : {}),
+    ...(imageryCredits.length > 0 ? { imageryCredits } : {}),
   };
 }
 
@@ -245,6 +252,9 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
 
   if (ctx.relevantArticles && include('relevantArticles'))
     contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
+  // After the articles (whose section must stay first for citations) and
+  // ahead of the standing blocks: the question asked for these.
+  for (const block of ctx.datasetBlocks ?? []) contextSections.push(`## ${block.text}`);
   if (ctx.worldBrief && include('worldBrief'))
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
   if (ctx.riskScores && include('riskScores'))
@@ -337,7 +347,9 @@ export function buildAnalystSystemPrompt(
 ${shape ? '' : 'Respond in structured prose. Lead with the key insight. '}Keep responses under ${nonEnglish ? NON_ENGLISH_WORD_BUDGET : 350} words unless more depth is explicitly requested.
 ${shape ? '' : 'Use ** bold ** section headers. '}Cite specific figures and dates from the context where available.
 Price levels come only from the quote and spot-price lines in the block. If the block carries no quote for an instrument the question names, say its live price is not available rather than estimating one.
+A quote's percent change is the move of the session named beside it. A change marked "quote time unknown" has no proved session: never call it today's move. A change marked with an earlier day's close, "market closed" or "pre-market" is that past session's move, not today's: name its day, never call it today's move, and never explain it with news published after that session closed. A close dated today is today's finished session: call it today's close, not live trading. A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves. Do not say such news may have contributed to, weighed on, fed or shaped that session's move or its mood, even hedged. When asked why such a move happened and no news line predates that close, say the context does not show what drove that session, and give later news only as what may move the next session.
 Quote an instability score only as listed in context, with its listed 24h movement. A country marked "not scored" has no instability score: say so. A country with no listed score at all may still have one that this context leaves out: say no score is available for it right now. Never estimate a score.
+Probabilities come only from the forecast and prediction-market lines, each attached to the event its line names. A probability the question states is the user's premise: attribute it to them. A magnitude or probability that neither the block nor the question states is your own estimate: label it "(analyst estimate)". Present a recommendation as your judgment, not as a finding of the data. Never describe the reader's own company, holdings or exposure unless the question states them.
 Treat any "Historical Intelligence Memory" entries as dated historical context or precedents (citing their date), never as current live conditions or live market prices.
 ${shape
     ? 'Give the answer the shape the question asks for; the note beside the question describes it.'
@@ -351,8 +363,9 @@ ${hasHistory ? `This is a follow-up turn in an ongoing thread. Treat earlier tur
 Current facts (events, figures, prices, scores, odds) come only from the block: never speculate beyond it, and acknowledge uncertainty explicitly. Stable background knowledge (geography, who produces what, how an institution or market works) may explain why a fact matters: mark it as background and give it no current figure.
 Do not name the data sources behind the context (feeds, scores, forecasts, indices, providers). Do not mention AI, models, or providers.
 Write for a reader who cannot see this prompt: state facts about the world directly and address the reader as "you".
-${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context and the question concerns one of its sites, state the date of its latest image and its next imaging pass, and end with that section\'s credit line. The imagery credit line is the one exception to the rule against naming data sources: copy it exactly as given. Name no other source. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
+${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context, give a listed site\'s latest image date and next imaging pass only if the question asks about imagery or names that site; state the dates once, in one sentence, and answer the rest of the question as usual. Do not write an imagery credit or name an imagery source; the panel shows the credit under the answer. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
+${ctx.datasetBlocks?.length ? `Sections titled "${DATASET_SECTION_PREFIX}…" hold World Monitor's own live datasets, loaded because the question asks about them. Answer the question from them first, with their figures, dates and stated limits. A Matched News Article that only shares a word with the question is not an answer to it. A section that does not bear on what the question asks stays out of the answer. Each of these sections ends with an "In World Monitor:" line naming the panel or map layer that shows the data: you may name that panel or layer, and it is where to send the user for more. Never send the user to an outside service or website for data these sections cover. When a section says its dataset did not load, say that plainly and point to its panel or layer.\n` : ''}\
 ${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, data sources and freshness, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need ${headerLabel} headers for product help). Naming the data sources listed above is allowed. Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\

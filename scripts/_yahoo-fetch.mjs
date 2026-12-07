@@ -236,10 +236,14 @@ export function createSparklineHistoryCache(command, keyPrefix) {
  * Cash equity indexes use the shared exchange-session basis, even when trading.
  * `sparklineWindow` adds the 24-hour sparkline. Its history chart costs one
  * more request unless `historyCache` already holds it for this session.
+ * `stampPriceAt` adds the last trade time as `priceAt` (epoch ms) on any
+ * symbol; the stock seed asks for it (#12039). Without it only Brent, WTI and
+ * natural gas carry one, the shape the commodity seed publishes.
  */
 export async function fetchYahooQuoteChart(symbol, {
   delayMs = 150,
   sparklineWindow = false,
+  stampPriceAt = false,
   historyCache = null,
   resolveIndexClose = resolveIndexCloseInProcess,
   fetchJson = (url, options) => fetchYahooJson(url, { label: symbol, ...options }),
@@ -277,5 +281,6 @@ export async function fetchYahooQuoteChart(symbol, {
     const { sparkline: values, ...labels } = buildQuoteSparkline(chart, history);
     sparkline = { sparkline: roundSparkline(values), ...labels };
   }
-  return { ...quote, ...sparkline, ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', lastTradeAt * 1000) };
+  const observed = stampPriceAt && Number.isFinite(lastTradeAt) && lastTradeAt > 0 ? { priceAt: lastTradeAt * 1000 } : null;
+  return { ...quote, ...sparkline, ...observed, ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', lastTradeAt * 1000) };
 }
