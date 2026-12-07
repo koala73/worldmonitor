@@ -440,8 +440,11 @@ function freightReading(idx: Row): FreightReading {
   const value = num(idx.currentValue) ?? (latest ? num(latest.value) : null);
   if (value === null) return { name, line: `- ${name}: no current reading`, monthPct: null };
   const parts = [`${int(value)}${latest ? ` on ${clean(latest.date, 10)}` : ''}`];
-  if (prior && num(prior.value)) {
-    parts.push(`${signed((value - num(prior.value)!) / Math.abs(num(prior.value)!) * 100)}% from ${int(num(prior.value)!)} on ${clean(prior.date, 10)}`);
+  // A first seed holds one history point; the payload's own prior reading then stands in, undated unless the payload dates it.
+  const before = prior && num(prior.value) ? { value: num(prior.value)!, date: clean(prior.date, 10) }
+    : num(idx.previousValue) ? { value: num(idx.previousValue)!, date: clean(idx.priorPeriodDate, 10) } : null;
+  if (before) {
+    parts.push(`${signed((value - before.value) / Math.abs(before.value) * 100)}% from ${int(before.value)}${before.date ? ` on ${before.date}` : ', the reading before it'}`);
   }
   // A weekly or daily series also gets the reading closest to a month back.
   let monthPct: number | null = null;
@@ -538,25 +541,64 @@ function usdBn(n: number | null): string {
   return n === null ? 'not reported' : `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(Math.abs(n) >= 100 ? 0 : 1)} bn`;
 }
 
-function flowLine(r: FlowRow, detail: boolean): string {
+function flowLine(r: FlowRow): string {
   const episodes = [r.inflowState && `inflow ${r.inflowState}`, r.outflowState && `outflow ${r.outflowState}`].filter(Boolean).join(', ');
   const span = r.yearly ? `the year ${r.period || 'not given'}, yearly data` : `four quarters to ${r.period || 'a period not given'}`;
-  let line = `- ${countryName(r.code)} (${span}): foreign inflows ${usdBn(r.inflows)}`
+  return `- ${countryName(r.code)} (${span}): foreign inflows ${usdBn(r.inflows)}`
     + `${r.inflowsPctGdp !== null ? ` (${r.inflowsPctGdp.toFixed(1)}% of GDP)` : ''}, residents' outflows ${usdBn(r.outflows)}, net ${usdBn(r.net)}`
     + `${r.inflowZ !== null ? `; inflow z ${signed(r.inflowZ, 2)}` : ''}${r.outflowZ !== null ? `, outflow z ${signed(r.outflowZ, 2)}` : ''}`
     + `; episode: ${r.yearly ? 'not assessed for a country that reports yearly' : episodes || 'none'}`;
-  if (!detail) return line;
+}
+
+/** "Foreign holdings of its securities: +5.4% in 2025", or nothing when the entry has no holdings reading. */
+function holdingsLine(entry: Row): string {
+  const portfolio = isRow(entry.portfolio) ? entry.portfolio : {};
+  const change = num(portfolio.changePct);
+  return change === null ? '' : `Foreign holdings of its securities: ${signed(change)}% in ${num(portfolio.year) ?? 'the latest year'}`;
+}
+
+/** The lines under a country's totals: its latest period's inflows by type, and foreign holdings of its securities. */
+function flowDetail(r: FlowRow): string[] {
   const bop = isRow(r.entry.bop) ? r.entry.bop : {};
   const series = rows(bop.series);
   const quarter = series[series.length - 1];
   const inflows = quarter && isRow(quarter.inflows) ? quarter.inflows : null;
-  if (quarter && inflows) {
-    line += `\n  ${r.yearly ? 'The year' : 'Latest quarter'} ${clean(quarter.period, 10)}, foreign inflows by type: direct investment ${usdBn(num(inflows.fdi))}, portfolio (stocks and bonds) ${usdBn(num(inflows.portfolio))}, loans and deposits ${usdBn(num(inflows.other))}`;
-  }
-  const portfolio = isRow(r.entry.portfolio) ? r.entry.portfolio : {};
-  const change = num(portfolio.changePct);
-  if (change !== null) line += `\n  Foreign holdings of its securities: ${signed(change)}% in ${num(portfolio.year) ?? 'the latest year'}`;
-  return line;
+  const byType = quarter && inflows
+    ? `${r.yearly ? 'The year' : 'Latest quarter'} ${clean(quarter.period, 10)}, foreign inflows by type: direct investment ${usdBn(num(inflows.fdi))}, portfolio (stocks and bonds) ${usdBn(num(inflows.portfolio))}, loans and deposits ${usdBn(num(inflows.other))}`
+    : '';
+  return [byType, holdingsLine(r.entry)].filter(Boolean).map((line) => `  ${line}`);
+}
+
+/**
+ * The block for a question that names up to four countries: every country's
+ * totals, then each one's detail lines while they fit. The loader cuts a block
+ * at the cap, and a country cut there would be lost without a word.
+ */
+function scopedFlowLines(head: readonly string[], pool: readonly FlowRow[], holdingsOnly: readonly string[]): string[] {
+  const totals = pool.map(flowLine);
+  const details = pool.map(flowDetail);
+  const withDetail = details.filter((d) => d.length > 0).length;
+  const left = (shown: number) => `The inflows by type and the foreign holdings are given for ${shown} of the ${withDetail} countries.`;
+  const fixed = [...head, ...totals, ...holdingsOnly].join('\n').length;
+  const fit = (reserve: number) => {
+    let room = MAX_DATASET_BLOCK_CHARS - fixed - reserve;
+    return details.map((d) => {
+      const cost = d.reduce((sum, line) => sum + line.length + 1, 0);
+      if (d.length === 0 || cost > room) return false;
+      room -= cost;
+      return true;
+    });
+  };
+  // Room for the closing line is taken only when some detail has to go.
+  let shown = fit(0);
+  if (shown.filter(Boolean).length < withDetail) shown = fit(left(0).length + 1);
+  const count = shown.filter(Boolean).length;
+  return [
+    ...head,
+    ...pool.flatMap((_, i) => [totals[i]!, ...(shown[i] ? details[i]! : [])]),
+    ...holdingsOnly,
+    ...(count < withDetail ? [left(count)] : []),
+  ];
 }
 
 export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): string | null {
@@ -567,16 +609,21 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   const codes = input.scope ? scopeCodes(input.scope) : null;
   const pool = codes ? all.filter((r) => codes.has(r.code)) : all;
   const where = codes ? ` in ${scopeLabel(input.scope!)}` : '';
+  // A named country the dataset holds only foreign holdings for: it has no flows, and it is not absent.
+  const holdingsOnly = codes ? Object.entries(data.countries).flatMap(([code, entry]) => {
+    const holdings = isRow(entry) && !isRow(entry.bop) && codes.has(iso2(code)) ? holdingsLine(entry) : '';
+    return holdings ? [`- ${countryName(iso2(code))}: no balance-of-payments flows in this dataset. ${holdings}`] : [];
+  }).slice(0, 4) : [];
 
   const lines = [
     `Gross cross-border capital flows, excluding central-bank reserves, from IMF balance-of-payments data for ${all.length} countries. Latest quarter with wide coverage: ${clean(latest.bopQuarter, 10) || 'not given'}. Inflows are foreign money entering; a negative figure means foreigners took money out. Outflows are residents sending money abroad. ${snapshotLine(input.fetchedAt)}`.trim(),
     'An episode flags a year-on-year change in the four-quarter sum that is large against the country\'s own past five years (z is that change in standard deviations): inflows falling = "stop", inflows rising = "surge", outflows rising = "flight", outflows falling = "retrenchment". The data does not group countries as emerging or developed.',
   ];
   if (pool.length === 0) {
-    lines.push(`No country${where} is in the dataset.`);
+    lines.push(...(holdingsOnly.length ? holdingsOnly : [`No country${where} is in the dataset.`]));
     return lines.join('\n');
   }
-  if (pool.length <= 4) return [...lines, ...pool.map((r) => flowLine(r, true))].join('\n');
+  if (pool.length <= 4) return scopedFlowLines(lines, pool, holdingsOnly).join('\n');
 
   const named = (list: FlowRow[], z: (r: FlowRow) => number | null, cap: number) =>
     `${list.slice(0, cap).map((r) => `${countryName(r.code)} (z ${signed(z(r) ?? 0, 2)})`).join(', ') || 'none'}${list.length > cap ? `, and ${list.length - cap} more` : ''}`;
@@ -599,7 +646,7 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   // The rows behind the lists: the countries in a stop or a flight, then the largest by inflows.
   const flagged = [...stops, ...flights.filter((r) => !stops.includes(r))];
   const rest = pool.filter((r) => !flagged.includes(r)).sort((a, b) => Math.abs(b.inflows ?? 0) - Math.abs(a.inflows ?? 0));
-  return fitRows(lines, [...flagged, ...rest].map((r) => flowLine(r, false)), `countries${where} in detail. The lists above, not these rows, name every flagged country`, 5).join('\n');
+  return fitRows(lines, [...flagged, ...rest].map(flowLine), `countries${where} in detail. The lists above, not these rows, name every flagged country`, 5).join('\n');
 }
 
 // ── Central-bank policy rates ────────────────────────────────────────────────

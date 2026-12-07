@@ -384,6 +384,8 @@ function withStubbedRetrievalEnv(
   digestItems: ReturnType<typeof item>[],
   translateResponse: (userMessage: string) => { status?: number; content?: string } | Error,
   extraKeys: Record<string, unknown> = {},
+  /** The data router's reply to a routed question. It picks nothing by default. */
+  routeResponse: (routedQuestion: string) => string = () => '{"tools":[]}',
 ) {
   const originalFetch = globalThis.fetch;
   const originalEnv = {
@@ -410,6 +412,7 @@ function withStubbedRetrievalEnv(
   }
 
   const llmCalls: string[] = [];
+  const routerCalls: string[] = [];
   const llmModels: string[] = [];
   const writtenKeys: string[] = [];
 
@@ -422,8 +425,9 @@ function withStubbedRetrievalEnv(
       // The data router (#12102) asks the same provider beside the translator. These
       // tests count translator calls, so its call is answered ("no data tool") and not counted.
       if (body.messages?.some((m) => m.role === 'system' && m.content === DATA_ROUTE_SYSTEM_PROMPT)) {
+        routerCalls.push(userMsg);
         return new Response(JSON.stringify({
-          choices: [{ message: { content: '{"tools":[]}' }, finish_reason: 'stop' }],
+          choices: [{ message: { content: routeResponse(userMsg) }, finish_reason: 'stop' }],
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       llmCalls.push(userMsg);
@@ -480,6 +484,7 @@ function withStubbedRetrievalEnv(
 
   return {
     llmCalls,
+    routerCalls,
     llmModels,
     writtenKeys,
     restore() {
@@ -703,6 +708,57 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       assert.match(keys[1]!, /^chat-analyst:translate-en:v1:[0-9a-f]{64}:ai=openrouter$/);
     } finally {
       policyEnv.restore();
+    }
+  });
+
+  it('routes a place-only follow-up in another language again once it is translated, with the subject it continues (#12102)', async () => {
+    const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
+    const frJapan = 'Et au Japon ?';
+    const reservoirPick = '{"tools":[{"name":"get_reservoir_levels","datasets":[]}]}';
+    const env = withStubbedRetrievalEnv(
+      DIGEST,
+      (q) => ({ content: q === frReservoirs ? 'What is the reservoir level in Spain?' : q === frJapan ? 'And in Japan?' : '' }),
+      {},
+      (routed) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'),
+    );
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${frJapan} ${frReservoirs}`,
+        frJapan,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
+      );
+      assert.deepEqual(env.routerCalls, [frJapan, 'What is the reservoir level in Spain? And in Japan?']);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+      assert.ok(ctx.datasetBlocks?.some((b) => b.id === 'reservoirLevels'), `got ${JSON.stringify(ctx.datasetBlocks?.map((b) => b.id))}`);
+    } finally {
+      env.restore();
+    }
+
+    // An English follow-up already carries its subject to the router: one routing call, not two.
+    const enEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: '' }), {}, (routed) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        'And in Japan? What is the reservoir level in Spain?',
+        'And in Japan?',
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: ['What is the reservoir level in Spain?'] },
+      );
+      assert.deepEqual(enEnv.routerCalls, ['What is the reservoir level in Spain? And in Japan?']);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      enEnv.restore();
+    }
+
+    // A full question in another language is routed once, as typed.
+    const fullEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What is the reservoir level in Spain?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frReservoirs, frReservoirs, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.deepEqual(fullEnv.routerCalls, [frReservoirs]);
+    } finally {
+      fullEnv.restore();
     }
   });
 

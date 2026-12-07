@@ -54,6 +54,8 @@ export interface DataRoute {
 export interface DataRouteCallOptions {
   signal?: AbortSignal;
   onProviderAccepted?: () => void;
+  /** The routing call's time budget. Defaults to 2.5 seconds. */
+  timeoutMs?: number;
 }
 
 const NO_ROUTE: DataRoute = { status: 'skipped', picks: [] };
@@ -114,23 +116,33 @@ export async function routeDataTools(
     // A failed cache read costs one model call, not the answer.
   }
 
+  const timeoutMs = callOptions?.timeoutMs ?? ROUTE_TIMEOUT_MS;
+  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const result = await callLlm({
-      messages: [
-        { role: 'system', content: DATA_ROUTE_SYSTEM_PROMPT },
-        { role: 'user', content: normalized },
-      ],
-      temperature: 0,
-      maxTokens: 300,
-      timeoutMs: ROUTE_TIMEOUT_MS,
-      enableReasoning: false,
-      stage: 'chat-analyst-data-route',
-      providerOrder: USER_TEXT_ROUTE_PROVIDER_ORDER,
-      routingPolicy: toLlmRoutingPolicy(routingDecision),
-      signal: callOptions?.signal,
-      onProviderAccepted: callOptions?.onProviderAccepted,
-      validate: (content) => parseDataToolPicks(content) !== null,
-    });
+    // `callLlm` checks its budget only once a provider passes its reachability
+    // probe, and probing a cold origin can take two seconds. The budget is
+    // held here as well, so a slow probe never holds the answer back.
+    const result = await Promise.race([
+      callLlm({
+        messages: [
+          { role: 'system', content: DATA_ROUTE_SYSTEM_PROMPT },
+          { role: 'user', content: normalized },
+        ],
+        temperature: 0,
+        maxTokens: 300,
+        timeoutMs,
+        enableReasoning: false,
+        stage: 'chat-analyst-data-route',
+        providerOrder: USER_TEXT_ROUTE_PROVIDER_ORDER,
+        routingPolicy: toLlmRoutingPolicy(routingDecision),
+        signal: callOptions?.signal,
+        onProviderAccepted: callOptions?.onProviderAccepted,
+        validate: (content) => parseDataToolPicks(content) !== null,
+      }),
+      new Promise<null>((resolve) => {
+        budgetTimer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
     const picks = result?.content ? parseDataToolPicks(result.content) : null;
     if (!picks) return { status: 'failed', picks: [] };
     // A stalled Redis SET must not hold the picks back.
@@ -148,6 +160,8 @@ export async function routeDataTools(
     return { status: 'picked', picks };
   } catch {
     return { status: 'failed', picks: [] };
+  } finally {
+    if (budgetTimer !== undefined) clearTimeout(budgetTimer);
   }
 }
 

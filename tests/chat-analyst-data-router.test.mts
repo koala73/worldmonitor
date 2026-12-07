@@ -85,6 +85,8 @@ function withStubs(options: {
   /** The routing model's reply, or a function of the question. A thrown error is a provider failure. */
   reply?: string | ((question: string) => string);
   redis?: Record<string, unknown>;
+  /** How long the provider's reachability probe takes to answer. */
+  probeDelayMs?: number;
 }): Harness {
   const originalFetch = globalThis.fetch;
   const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY'];
@@ -123,7 +125,10 @@ function withStubs(options: {
     }
     if (url.includes('openrouter.ai')) {
       // The provider client probes the host before its first completion.
-      if (init?.method !== 'POST') return new Response('ok', { status: 200 });
+      if (init?.method !== 'POST') {
+        if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
+        return new Response('ok', { status: 200 });
+      }
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
       const system = body.messages.find((m) => m.role === 'system')?.content ?? '';
       const user = body.messages.find((m) => m.role === 'user')?.content ?? '';
@@ -369,6 +374,18 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     } finally {
       restoreConsole();
     }
+  });
+
+  it('returns no picks at its time budget when a provider probe is still out', async () => {
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 300 });
+    const started = Date.now();
+    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+    const elapsed = Date.now() - started;
+    assert.deepEqual(route, { status: 'failed', picks: [] });
+    assert.ok(elapsed < 200, `the route held the answer for ${elapsed} ms against a 40 ms budget`);
+    // The probe finishes before the stubs come down.
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
   });
 
   it('does not run without a routing decision, with AI unavailable, when aborted or for an empty question', async () => {
@@ -653,6 +670,12 @@ describe('router-only blocks from a production snapshot', () => {
     const boxes = buildFreightRates(payload('supply_chain:shipping:v2'), payload('supply_chain:shipping_stress:v1'), input('Have container shipping rates gone up this month?'))!;
     assert.match(boxes.split('\n')[1]!, /^- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; \+1\.0% from 3,570 on 2026-11-27; -0\.7% from 3,633 on 2026-11-06$/);
     assert.match(boxes.split('\n')[2]!, /^- CCFI - China Container Freight: /);
+    // A first seed holds one history point: the payload's own prior reading is the comparison.
+    const firstSeed = payload('supply_chain:shipping:v2');
+    for (const idx of firstSeed.indices) idx.history = idx.history.slice(-1);
+    const first = buildFreightRates(firstSeed, null, input('Have container shipping rates gone up this month?'))!;
+    assert.match(first.split('\n')[1]!, /^- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; \+1\.0% from 3,570 on 2026-11-27$/);
+    assert.match(first, /\n- BDI - Baltic Dry Index: 3,298 on 2026-12-04; \+2\.1% from 3,229, the reading before it\n/);
     // The carriers payload alone still renders, and says nothing about indices it does not have.
     const carriersOnly = buildFreightRates(null, payload('supply_chain:shipping_stress:v1'), input('shipping stocks'))!;
     assert.match(carriersOnly, /^Listed shipping equities, shipping stress score 39 of 100 \(moderate\): BDRY /);
@@ -700,6 +723,32 @@ describe('router-only blocks from a production snapshot', () => {
 
     const absent = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Capital flight from Argentina?'))!;
     assert.match(absent, /No country in Argentina is in the dataset\.$/);
+  });
+
+  it('capital flows: every named country keeps its totals under the cap, and the detail left out is counted', () => {
+    const four = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Compare capital flows for Papua New Guinea, Spain, Costa Rica and the United States'))!;
+    assert.ok(four.length <= MAX_DATASET_BLOCK_CHARS, `${four.length} chars`);
+    for (const name of ['Papua New Guinea', 'Spain', 'Costa Rica', 'United States']) {
+      assert.match(four, new RegExp(`\\n- ${name} \\(four quarters to 2026-Q[12]\\): foreign inflows `), name);
+    }
+    assert.match(four, /\nThe inflows by type and the foreign holdings are given for [0-3] of the 4 countries\.$/);
+    // Two countries fit whole, so nothing is said to be left out.
+    const two = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Compare capital flows for Spain and Costa Rica'))!;
+    assert.equal(two.match(/\n {2}Latest quarter /g)?.length, 2);
+    assert.equal(two.match(/\n {2}Foreign holdings of its securities: /g)?.length, 2);
+    assert.doesNotMatch(two, /are given for/);
+  });
+
+  it('capital flows: a country with holdings data and no balance of payments keeps its holdings line', () => {
+    const data = payload('economic:capital-flows:v1');
+    data.countries.MC = { gdpUsdBn: 11.13, bop: null, bank: null, portfolio: { year: 2025, foreignHoldingsUsdBn: 0.1, changePct: 100.73 }, fdi: null };
+    const monaco = buildCapitalFlows(data, input('Are foreign investors buying Monaco securities?'))!;
+    assert.match(monaco, /\n- Monaco: no balance-of-payments flows in this dataset\. Foreign holdings of its securities: \+100\.7% in 2025$/);
+    assert.doesNotMatch(monaco, /No country in Monaco/);
+    assert.match(monaco, /from IMF balance-of-payments data for 16 countries\./, 'a holdings-only country is not counted as a balance-of-payments reporter');
+    const both = buildCapitalFlows(data, input('Compare capital flows for Monaco and Spain'))!;
+    assert.match(both, /\n- Spain \(four quarters to 2026-Q2\): /);
+    assert.match(both, /\n- Monaco: no balance-of-payments flows in this dataset\. /);
   });
 
   it('policy rates: the bank the question names first, and no rate the dataset does not carry', () => {

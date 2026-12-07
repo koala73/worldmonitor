@@ -47,7 +47,7 @@ import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-s
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { isPlaceOnlyFollowUp, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -2503,10 +2503,11 @@ export async function assembleAnalystContext(
 
   // The data router reads the turn as typed and runs beside the core reads
   // and the translation (#12102). It resolves to no picks on any failure.
-  const dataRoutePromise = routeDataTools(
+  const routeOptions = { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted };
+  const typedRoutePromise = routeDataTools(
     routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
     options?.routingDecisionPromise,
-    { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
+    routeOptions,
   );
 
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
@@ -2516,6 +2517,16 @@ export async function assembleAnalystContext(
     options?.priorUserTurns,
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
+
+  // "Et au Japon ?" reads as a turn that names only a place once it is
+  // translated. The typed turn went to the router without the subject it
+  // continues, so it is routed again with that subject. An English turn, and
+  // a full question in any language, keep the one call made above.
+  const translatedFollowUp = currentTurn !== undefined && effectiveCurrentTurn !== undefined && effectiveCurrentTurn !== currentTurn
+    && isPlaceOnlyFollowUp(effectiveCurrentTurn) && !isPlaceOnlyFollowUp(currentTurn);
+  const dataRoutePromise = translatedFollowUp
+    ? routeDataTools(routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns), options?.routingDecisionPromise, routeOptions)
+    : typedRoutePromise;
 
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
