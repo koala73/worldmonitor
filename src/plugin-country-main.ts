@@ -946,12 +946,12 @@ async function mountPlugin(): Promise<void> {
   async function start(): Promise<void> {
     form.appendChild(expandButton);
     // Handshake before translations and section data: Claude drops views that report initialized late.
-    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor country brief', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } };
+    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor country brief', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } } | null | undefined;
     if (!channel) send({ method: 'ui/notifications/initialized' });
     host = hostContextFromInitialize(initialized);
-    toolsAvailable = Boolean(initialized.hostCapabilities?.serverTools);
-    linksAvailable = Boolean(initialized.hostCapabilities?.openLinks);
-    modelContext = Boolean(initialized.hostCapabilities?.updateModelContext);
+    toolsAvailable = Boolean(initialized?.hostCapabilities?.serverTools);
+    linksAvailable = Boolean(initialized?.hostCapabilities?.openLinks);
+    modelContext = Boolean(initialized?.hostCapabilities?.updateModelContext);
     relayout();
     channel?.adopt(onHostMessage);
     await initI18n({ waitForFullTranslation: true });

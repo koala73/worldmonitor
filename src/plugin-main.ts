@@ -615,10 +615,10 @@ function mountPlugin(): void {
     const channel = loaderHostChannel();
     if (!channel) window.addEventListener('message', onHostMessage);
     // Handshake before the map: Claude drops views that report initialized late.
-    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } };
-    serverTools = Boolean(initialized.hostCapabilities?.serverTools);
-    modelContext = Boolean(initialized.hostCapabilities?.updateModelContext);
-    openLinks = Boolean(initialized.hostCapabilities?.openLinks);
+    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } } | null | undefined;
+    serverTools = Boolean(initialized?.hostCapabilities?.serverTools);
+    modelContext = Boolean(initialized?.hostCapabilities?.updateModelContext);
+    openLinks = Boolean(initialized?.hostCapabilities?.openLinks);
     host = hostContextFromInitialize(initialized);
     relayout();
     if (channel) channel.adopt(onHostMessage);

@@ -434,7 +434,15 @@ describe('CIMD — Pro grant path', () => {
       resolveUserId: async () => 'user_pro', rateLimit: async () => null, redisGet, getEntitlements: async () => PRO_ENT, now: () => NOW,
     });
     assert.equal(ctxRes.status, 200, await ctxRes.clone().text());
-    assert.deepEqual(await ctxRes.json(), { client_name: 'ChatGPT', redirect_host: 'chatgpt.com', client_host: 'chatgpt.com', localhost_redirect: false });
+    assert.deepEqual(await ctxRes.json(), {
+      client_name: 'ChatGPT',
+      redirect_host: 'chatgpt.com',
+      client_host: 'chatgpt.com',
+      localhost_redirect: false,
+      account_tier: 'paid',
+      mcp_offer_eligible: false,
+      is_chatgpt_surface: true,
+    });
 
     const mintRes = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
