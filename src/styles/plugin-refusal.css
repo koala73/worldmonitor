@@ -1,0 +1,135 @@
+.wm-refusal-card {
+  margin: 10px 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #383838);
+  background: var(--panel-bg, var(--card, #1a1f2b));
+  color: var(--text, var(--fg, #eeeeee));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 560px;
+}
+
+.wm-refusal-card--banner {
+  margin: 8px 12px;
+  max-width: none;
+}
+
+.wm-refusal-msg {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.wm-refusal-next,
+.wm-refusal-reset,
+.wm-refusal-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary, var(--muted, #a3a3a3));
+}
+
+.wm-refusal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wm-refusal-cta {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font: 600 13px/1.2 inherit;
+  cursor: pointer;
+}
+
+.wm-refusal-cta:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.wm-refusal-cta:focus-visible,
+.wm-refusal-copy:focus-visible,
+.wm-refusal-url:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.wm-refusal-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.wm-refusal-url {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #383838);
+  background: var(--bg, #111622);
+  color: var(--text, var(--fg, #eeeeee));
+  font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.wm-refusal-copy {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #383838);
+  background: var(--bg, #111622);
+  color: var(--text, var(--fg, #eeeeee));
+  font: 600 12px/1.2 inherit;
+  cursor: pointer;
+}
+
+.wm-refusal-live {
+  font-size: 12px;
+  color: var(--text-secondary, var(--muted, #a3a3a3));
+  min-height: 1em;
+}
+
+/* Compact opening-refusal mode: hide empty map/panel shells and drop 720px minimums. */
+@layer base {
+  body.plugin-body.wm-refusal-only #pluginRoot,
+  body.plugin-body.wm-refusal-only #pluginActions,
+  body.plugin-body.wm-refusal-only #pluginActions > *,
+  body.plugin-body.wm-refusal-only #pluginCategoryNotice,
+  body.country-plugin-body.wm-refusal-only #countryControls,
+  body.country-plugin-body.wm-refusal-only #countryConnection,
+  body.country-plugin-body.wm-refusal-only #country-deep-dive-panel {
+    display: none !important;
+  }
+}
+
+body.plugin-body.wm-refusal-only {
+  min-height: 0;
+  height: auto;
+}
+body.plugin-body.wm-refusal-only #pluginRoot,
+body.plugin-body.wm-refusal-only #pluginActions,
+body.plugin-body.wm-refusal-only #pluginCategoryNotice {
+  display: none !important;
+}
+
+body.country-plugin-body.wm-refusal-only {
+  min-height: 0;
+  height: auto;
+}
+body.country-plugin-body.wm-refusal-only #countryControls,
+body.country-plugin-body.wm-refusal-only #countryConnection,
+body.country-plugin-body.wm-refusal-only #country-deep-dive-panel {
+  display: none !important;
+}
+
+body.wm-market-refusal-only #marketContent,
+body.wm-market-refusal-only #marketSnapshot {
+  display: none !important;
+}
