@@ -22,6 +22,7 @@ import {
   MARKET_DEVICE_WATCHLIST_KEY,
   MARKET_WATCHLIST_STORAGE_KEY,
   localPrefsBelongToAccount,
+  parsePersistedDirtyKeys,
   resolveCloudBlobKeyAction,
   type CloudBlobKeyAction,
   type CloudSyncKey,
@@ -56,7 +57,6 @@ import {
   buildMigrations,
   isRegionalFeedRolloutMigrationAmbiguous,
   mergeCloudWithLocalDirty,
-  parsePersistedDirtyKeys,
   settledDirtyKeys,
   unionPersistedDirtyKeys,
   withoutPersistedDirtyKeys,
@@ -629,7 +629,7 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   if (lastSignedInAs === null) {
     const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
     if (!dirty.ok) return false;
-    const owned = new Set(parsePersistedDirtyKeys(dirty.value, CLOUD_SYNC_KEYS, userId));
+    const owned = new Set(parsePersistedDirtyKeys(dirty.value, accountKeys, userId));
     accountKeys = accountKeys.filter((key) => !owned.has(key));
     const catalog = owned.has(MARKET_CATALOG_SELECTION_STORAGE_KEY)
       ? { ok: true, value: null } : safeStorageGetChecked(MARKET_CATALOG_SELECTION_STORAGE_KEY);

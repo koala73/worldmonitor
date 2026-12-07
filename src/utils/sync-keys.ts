@@ -18,6 +18,33 @@ export function localPrefsBelongToAccount(userId: string): boolean {
   return safeStorageGet(LAST_SIGNED_IN_AS_KEY) === userId;
 }
 
+/** Read account-owned preference edits during handoff, even with cloud sync disabled. */
+export function parsePersistedDirtyKeys(
+  raw: string | null,
+  allowedKeys: Iterable<string>,
+  expectedUserId: string,
+): string[] {
+  if (!raw) return [];
+
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return []; }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    (parsed as { userId?: unknown }).userId !== expectedUserId ||
+    !Array.isArray((parsed as { keys?: unknown }).keys)
+  ) {
+    return [];
+  }
+
+  const allowed = new Set(allowedKeys);
+  const keys = new Set<string>();
+  for (const key of (parsed as { keys: unknown[] }).keys) {
+    if (typeof key === 'string' && allowed.has(key)) keys.add(key);
+  }
+  return [...keys];
+}
+
 export const CLOUD_SYNC_KEYS = [
   'worldmonitor-panels',
   'worldmonitor-monitors',
