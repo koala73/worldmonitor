@@ -1239,6 +1239,34 @@ test.describe('MCP Grant Consent — single consent screen', () => {
     await expect(page.locator('#keyAlt')).toBeHidden();
   });
 
+  test('a sign-in outage keeps the API-key path', async ({ page }) => {
+    // A blocked Clerk script must not strand API-key users: the authorization
+    // request is still valid, only sign-in is down.
+    await page.route('**/services/clerk*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/javascript',
+        body: `
+          export async function initClerk() { throw new Error('clerk blocked'); }
+          export function getClerkToken() { return Promise.resolve(null); }
+          export async function getClerkSessionToken() { return null; }
+          export function getCurrentClerkUser() { return null; }
+          export function isClerkSignInOpen() { return false; }
+          export function openSignIn() {}
+          export function subscribeClerk() { return () => {}; }
+          export function signOut() { return Promise.resolve(); }
+        `,
+      });
+    });
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#errorTitle')).toHaveText('Sign-in unavailable');
+    await expect(page.locator('#keyAlt')).toBeVisible();
+    await expect(page.locator('#keyAltLink')).toHaveAttribute(
+      'href',
+      'https://api.worldmonitor.app/oauth/authorize?nonce=test-nonce-e2e',
+    );
+  });
+
   test('Enterprise Managed Auth setup offers no API-key path', async ({ page }) => {
     await stubClerkModule(page);
     await page.route('**/api/internal/mcp-grant-context*', async (route) => {

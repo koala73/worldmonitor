@@ -605,6 +605,9 @@ async function bootstrap(): Promise<void> {
     await initClerk();
   } catch {
     showErrorView('Sign-in is unavailable. Please try again later.', 'Sign-in unavailable');
+    // Only sign-in is down; the authorization request itself is still valid,
+    // so the API-key form (served by api.worldmonitor.app, no Clerk) still works.
+    show('keyAlt');
     return;
   }
 
