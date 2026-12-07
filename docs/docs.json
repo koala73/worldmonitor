@@ -1407,6 +1407,14 @@
     {
       "source": "/oauth-server",
       "destination": "/api-oauth"
+    },
+    {
+      "source": "/wm-analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/zh/docs/getting-started",
+      "destination": "/zh/getting-started"
     }
   ]
 }
