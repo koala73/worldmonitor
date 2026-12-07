@@ -142,7 +142,15 @@ export type RequestReason =
   | 'mcp_refusal_payment_failed'
   | 'mcp_refusal_quota_exceeded'
   | 'mcp_refusal_lapsed_subscription'
-  | 'mcp_refusal_start_upgrade';
+  | 'mcp_refusal_start_upgrade'
+  // First-party /mcp-upgrade context verdicts (api/internal/mcp-upgrade-context.ts).
+  | 'mcp_upgrade_eligible'
+  | 'mcp_upgrade_already_active'
+  | 'mcp_upgrade_payment_failed'
+  | 'mcp_upgrade_ineligible_chatgpt'
+  | 'mcp_upgrade_ineligible_no_mcp'
+  | 'mcp_upgrade_ineligible_billing'
+  | 'mcp_upgrade_service_unavailable';
 
 export interface RequestEvent {
   _time: string;

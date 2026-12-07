@@ -244,6 +244,9 @@ export const API_PLAN_REQUIRED_MESSAGE =
 export const API_PLAN_REQUIRED_NEXT_STEP =
   'Your Pro subscription already includes MCP access via OAuth — reconnect using OAuth instead of a wm_ API key. '
   + 'If you need MCP access with a wm_ API key, upgrade to API Starter (api_starter) at the upgrade URL.';
+export const API_PLAN_REQUIRED_NO_PRO_NEXT_STEP =
+  'Upgrade to API Starter (api_starter) at the upgrade URL for MCP access with a wm_ API key, '
+  + 'or connect via OAuth to use MCP with a WorldMonitor account.';
 export const API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP =
   'MCP with an API key requires an active API plan. If this account has a Pro plan, connect via OAuth instead of a desktop API key.';
 export const START_UPGRADE_NO_ACCOUNT_NEXT_STEP =
@@ -472,7 +475,11 @@ export function buildMcpToolResultRefusal(
       : input.hasProMcpAccess
         ? 'API access subscription required for wm_ API keys. Your Pro subscription already includes MCP access via OAuth.'
         : 'API access subscription required. MCP with a wm_ API key needs an active API plan (such as API Starter).';
-    const nextStep = informOnly ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP : API_PLAN_REQUIRED_NEXT_STEP;
+    const nextStep = informOnly
+      ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+      : input.hasProMcpAccess
+        ? API_PLAN_REQUIRED_NEXT_STEP
+        : API_PLAN_REQUIRED_NO_PRO_NEXT_STEP;
     const text = informOnly
       ? `${message} ${nextStep} Do not retry with this API key.`
       : `${message}\n${nextStep}\nPlans: ${MCP_UPGRADE_URL}\nDo not retry with this API key.`;

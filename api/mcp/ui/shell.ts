@@ -401,7 +401,8 @@ export const PANEL_USAGE_BRIDGE = `
   function showPanelUsage(result) {
     var usage = result && result._meta && result._meta["worldmonitor/usage"];
     var notice = document.getElementById("panel-usage");
-    if (!usage || usage.unit !== "requests" || typeof usage.resetsAt !== "string" ||
+    var unitOk = usage && (usage.unit === "requests" || usage.unit === "calls");
+    if (!unitOk || typeof usage.resetsAt !== "string" ||
         (usage.remaining !== null && (typeof usage.remaining !== "number" || !Number.isFinite(usage.remaining) || usage.remaining < 0))) {
       if (notice) notice.hidden = true;
       return;
@@ -420,8 +421,11 @@ export const PANEL_USAGE_BRIDGE = `
     var finalWindow = typeof usage.windowsRemaining === "number" && usage.windowsRemaining === 0 && typeof usage.remaining === "number" && usage.remaining > 0
       ? " (final session window today)"
       : "";
-    notice.textContent = (usage.remaining === null ? "Unlimited requests" : usage.remaining + " of " + usage.limit + " requests remaining") +
-      finalWindow + resetText + ". Opening this panel uses 1 request.";
+    var isCalls = usage.unit === "calls";
+    var unitLabel = isCalls ? "calls" : "requests";
+    var suffix = isCalls ? ". Free cached-data allowance." : ". Opening this panel uses 1 request.";
+    notice.textContent = (usage.remaining === null ? "Unlimited " + unitLabel : usage.remaining + " of " + usage.limit + " " + unitLabel + " remaining") +
+      finalWindow + resetText + suffix;
   }
 `;
 

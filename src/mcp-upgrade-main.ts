@@ -238,15 +238,37 @@ function parseRetryAfterSeconds(res: Response, fallback: number): number {
   return fallback;
 }
 
-async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = await getClerkSessionToken();
+async function fetchWithSessionToken(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ kind: 'no_token' } | { kind: 'response'; response: Response }> {
+  let token = await getClerkSessionToken();
+  if (!token && getCurrentClerkUser()) {
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
+    token = await getClerkSessionToken();
+  }
+  if (!token) return { kind: 'no_token' };
   const headers = new Headers(init.headers);
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  return fetch(path, {
+  headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(path, {
     ...init,
     signal: createRequestTimeoutSignal(path, init, 20_000),
     headers,
   });
+  return { kind: 'response', response };
+}
+
+async function recoverExpiredSession(message: string): Promise<void> {
+  if (getCurrentClerkUser()) {
+    lastUserId = null;
+    signInPrompted = true;
+    try {
+      await signOut({ stayOnPage: true });
+    } catch {
+      // Show sign-in view even if signOut reports already signed out.
+    }
+  }
+  showSignInView(message);
 }
 
 function buildContextPath(opts: { fresh?: boolean } = {}): string {
@@ -321,7 +343,12 @@ function renderEligibleView(payload: Extract<UpgradeContextPayload, { status: 'e
 
 function renderActiveView(
   payload: Extract<UpgradeContextPayload, { status: 'already_active' }>,
-  opts: { fromCheckoutReturn: boolean; hadStoredNonce: boolean; unmatchedCheckoutAccount?: boolean },
+  opts: {
+    fromCheckoutReturn: boolean;
+    hadStoredNonce: boolean;
+    unmatchedCheckoutAccount?: boolean;
+    unattributedCheckoutReturn?: boolean;
+  },
 ): void {
   stopPollTimer();
   if (!opts.unmatchedCheckoutAccount) {
@@ -329,7 +356,11 @@ function renderActiveView(
   }
   setText(
     'activeTitle',
-    opts.fromCheckoutReturn ? 'WorldMonitor Pro is unlocked' : 'Your account already has paid access',
+    opts.fromCheckoutReturn
+      ? 'WorldMonitor Pro is unlocked'
+      : opts.unattributedCheckoutReturn
+        ? 'WorldMonitor Pro is active'
+        : 'Your account already has paid access',
   );
   setText(
     'activeBody',
@@ -337,7 +368,9 @@ function renderActiveView(
       ? 'Your upgrade is confirmed. Return to your MCP client and retry your request — no reconnect or re-authorization is needed.'
       : opts.unmatchedCheckoutAccount
         ? 'This account already has an active paid plan. If you completed checkout under a different account, click Switch account below to check activation on that account.'
-        : 'This account already has an active paid plan with MCP access. No additional subscription is needed.',
+        : opts.unattributedCheckoutReturn
+          ? 'Your paid access is active. Return to your MCP client and retry your request — no reconnect or re-authorization is needed.'
+          : 'This account already has an active paid plan with MCP access. No additional subscription is needed.',
   );
 
   const finishBtn = $('finishConnectBtn') as HTMLAnchorElement;
@@ -442,49 +475,65 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
   const isStale = (): boolean => generation !== activeGeneration || (getCurrentClerkUser()?.id ?? null) !== expectedUserId;
   const hadStoredNonce = getStoredNonce() !== null;
   const deadline = Date.now() + POLL_DEADLINE_MS;
+  let sawPendingPoll = false;
   showOnly('pollingView');
 
   const tick = async (): Promise<void> => {
     if (isStale()) return;
     let nextDelayMs = POLL_INTERVAL_MS;
     try {
-      const res = await authedFetch(buildContextPath({ fresh: true }));
+      const fetched = await fetchWithSessionToken(buildContextPath({ fresh: true }));
       if (isStale()) return;
-      if (res.status === 401) {
-        showSignInView('Your session expired. Sign in to check your activation status.');
-        return;
-      }
-      if (res.status === 429) {
-        nextDelayMs = parseRetryAfterSeconds(res, 4) * 1_000;
-      } else if (res.ok) {
-        const payload = (await res.json()) as UpgradeContextPayload;
-        if (isStale()) return;
-        if (payload.status === 'already_active') {
-          const checkoutUserId = getStoredCheckoutUserId();
-          const matchedCheckoutAccount = checkoutUserId !== null
-            && expectedUserId !== null
-            && checkoutUserId === expectedUserId;
-          if (matchedCheckoutAccount) {
-            clearStoredCheckoutUserId();
-          }
-          renderActiveView(payload, {
-            fromCheckoutReturn: matchedCheckoutAccount,
-            hadStoredNonce,
-            unmatchedCheckoutAccount: !matchedCheckoutAccount,
-          });
+      if (fetched.kind === 'no_token') {
+        if (!getCurrentClerkUser()) {
+          showSignInView('Your session expired. Sign in to check your activation status.');
           return;
         }
-        if (payload.status === 'payment_failed' || payload.status === 'ineligible_billing_state') {
-          const checkoutUserId = getStoredCheckoutUserId();
-          if (checkoutUserId !== null && expectedUserId !== null && checkoutUserId === expectedUserId) {
-            clearStoredCheckoutUserId();
-          }
-          applyContextVerdict(payload, { fromCheckoutReturn: true, hadStoredNonce });
+        sawPendingPoll = true;
+      } else {
+        const res = fetched.response;
+        if (res.status === 401) {
+          await recoverExpiredSession('Your session expired. Sign in to check your activation status.');
           return;
         }
+        if (res.status === 429) {
+          sawPendingPoll = true;
+          nextDelayMs = parseRetryAfterSeconds(res, 4) * 1_000;
+        } else if (res.ok) {
+          const payload = (await res.json()) as UpgradeContextPayload;
+          if (isStale()) return;
+          if (payload.status === 'already_active') {
+            const checkoutUserId = getStoredCheckoutUserId();
+            const explicitMismatch = checkoutUserId !== null
+              && (expectedUserId === null || checkoutUserId !== expectedUserId);
+            const confirmedUpgrade = !explicitMismatch && (checkoutUserId !== null || sawPendingPoll);
+            if (checkoutUserId !== null && !explicitMismatch) {
+              clearStoredCheckoutUserId();
+            }
+            renderActiveView(payload, {
+              fromCheckoutReturn: confirmedUpgrade,
+              hadStoredNonce,
+              unmatchedCheckoutAccount: explicitMismatch,
+              unattributedCheckoutReturn: !explicitMismatch && !confirmedUpgrade,
+            });
+            return;
+          }
+          if (payload.status === 'payment_failed' || payload.status === 'ineligible_billing_state') {
+            const checkoutUserId = getStoredCheckoutUserId();
+            if (checkoutUserId !== null && expectedUserId !== null && checkoutUserId === expectedUserId) {
+              clearStoredCheckoutUserId();
+            }
+            applyContextVerdict(payload, { fromCheckoutReturn: true, hadStoredNonce });
+            return;
+          }
+          sawPendingPoll = true;
+        } else {
+          sawPendingPoll = true;
+        }
       }
-      // Transient 503 or still-free while webhook settles: keep polling until deadline.
+      // Transient 503, missing token while hydrating, or still-free while webhook settles: keep polling until deadline.
     } catch {
+      sawPendingPoll = true;
       // Transient network error during post-payment polling: keep polling until deadline.
     }
 
@@ -506,10 +555,22 @@ async function loadUpgradeContext(generation: number, opts: { fresh?: boolean } 
   setText('loadingText', 'Checking your MCP account…');
   showOnly('loadingView');
   try {
-    const res = await authedFetch(buildContextPath(opts));
+    const fetched = await fetchWithSessionToken(buildContextPath(opts));
     if (isStale()) return;
+    if (fetched.kind === 'no_token') {
+      if (getCurrentClerkUser()) {
+        showErrorView(
+          'Session verification failed',
+          'Could not verify your sign-in session right now. Try again or switch accounts.',
+        );
+      } else {
+        showSignInView('Sign in with your World Monitor account to continue.');
+      }
+      return;
+    }
+    const res = fetched.response;
     if (res.status === 401) {
-      showSignInView('Sign in with your World Monitor account to continue.');
+      await recoverExpiredSession('Sign in with your World Monitor account to continue.');
       return;
     }
     if (res.status === 429) {
@@ -589,7 +650,7 @@ async function startCheckout(): Promise<void> {
 
   try {
     const nonce = getStoredNonce();
-    const res = await authedFetch('/api/internal/mcp-upgrade-checkout', {
+    const fetched = await fetchWithSessionToken('/api/internal/mcp-upgrade-checkout', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -600,6 +661,18 @@ async function startCheckout(): Promise<void> {
 
     if (isStale()) return;
 
+    if (fetched.kind === 'no_token') {
+      if (getCurrentClerkUser()) {
+        showCheckoutAlert('Could not verify your sign-in session. Please try again or switch accounts.');
+        btn.disabled = false;
+        btn.textContent = defaultLabel;
+      } else {
+        showSignInView('Your session expired. Sign in again to start checkout.');
+      }
+      return;
+    }
+
+    const res = fetched.response;
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (isStale()) return;
 
@@ -621,7 +694,7 @@ async function startCheckout(): Promise<void> {
     }
 
     if (res.status === 401) {
-      showSignInView('Your session expired. Sign in again to start checkout.');
+      await recoverExpiredSession('Your session expired. Sign in again to start checkout.');
       return;
     }
     if (res.status === 429) {

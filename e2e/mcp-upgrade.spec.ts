@@ -32,6 +32,7 @@ async function stubClerkModule(page: Page, opts: { signedOut?: boolean } = {}): 
       body: `
         let user = ${initialUser};
         let cb = null;
+        if (window.__stubToken === undefined) window.__stubToken = 'stub-clerk-jwt';
         window.__signOutCount = 0;
         window.__signOutOptions = [];
         window.__openSignInCount = 0;
@@ -42,7 +43,7 @@ async function stubClerkModule(page: Page, opts: { signedOut?: boolean } = {}): 
         };
         export async function initClerk() {}
         export function getCurrentClerkUser() { return user; }
-        export async function getClerkSessionToken() { return user ? 'stub-clerk-jwt' : null; }
+        export async function getClerkSessionToken() { return user ? window.__stubToken : null; }
         export function isClerkSignInOpen() { return !!document.querySelector('.cl-modalBackdrop'); }
         export function openSignIn() {
           window.__openSignInCount += 1;
@@ -405,5 +406,74 @@ test.describe('/mcp-upgrade page', () => {
     await expect(page.locator('#activeTitle')).toHaveText('WorldMonitor Pro is unlocked');
     await expect(page.locator('#activeEmail')).toHaveText('switched@worldmonitor.app');
     expect(pollCalls).toBe(2);
+  });
+
+  test('confirms start_upgrade returns without sessionStorage attribution and recovers from a transient null session token', async ({ page }) => {
+    await stubClerkModule(page);
+    let pollCalls = 0;
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      pollCalls += 1;
+      if (pollCalls === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            status: 'eligible',
+            proof: 'redis_marker',
+            offer: {
+              planKey: 'pro_monthly_mcp',
+              displayName: 'Pro Monthly (MCP)',
+              priceCents: 1499,
+              priceUsd: 14.99,
+              priceFormatted: '14.99',
+              billingPeriod: 'monthly',
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'already_active',
+          planKey: 'pro_monthly_mcp',
+          tier: 1,
+        }),
+      });
+    });
+
+    // No wm_mcp_upgrade_checkout_user set (simulates start_upgrade checkout from MCP client)
+    await page.goto('/mcp-upgrade?checkout=success');
+    await expect(page.locator('#activeView')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#activeTitle')).toHaveText('WorldMonitor Pro is unlocked');
+    expect(pollCalls).toBe(2);
+
+    // Transient null session token while Clerk user is signed in must NOT trap on #signInView
+    let contextCalls = 0;
+    await page.unroute('**/api/internal/mcp-upgrade-context*');
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      contextCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'ineligible_no_mcp_connection' }),
+      });
+    });
+    await page.addInitScript(() => {
+      (window as unknown as { __stubToken: string | null }).__stubToken = null;
+    });
+    await page.goto('/mcp-upgrade');
+    await expect(page.locator('#errorView')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('#signInView')).toBeHidden();
+    expect(contextCalls).toBe(0);
+
+    // Restoring token and clicking Try again recovers cleanly
+    await page.evaluate(() => {
+      (window as unknown as { __stubToken: string | null }).__stubToken = 'stub-clerk-jwt';
+    });
+    await page.locator('#retryBtn').click();
+    await expect(page.locator('#ineligibleView')).toBeVisible({ timeout: 5_000 });
+    expect(contextCalls).toBe(1);
   });
 });

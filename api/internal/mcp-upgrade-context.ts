@@ -100,6 +100,29 @@ export interface UpgradeContextDeps extends McpUpgradeEligibilityDeps {
   }) => void;
 }
 
+function upgradeContextReason(
+  verdictStatus: McpUpgradeEligibilityVerdict['status'],
+):
+  | 'mcp_upgrade_eligible'
+  | 'mcp_upgrade_already_active'
+  | 'mcp_upgrade_payment_failed'
+  | 'mcp_upgrade_ineligible_chatgpt'
+  | 'mcp_upgrade_ineligible_no_mcp'
+  | 'mcp_upgrade_ineligible_billing'
+  | 'billing_verification_503'
+  | 'mcp_upgrade_service_unavailable' {
+  switch (verdictStatus) {
+    case 'eligible': return 'mcp_upgrade_eligible';
+    case 'already_active': return 'mcp_upgrade_already_active';
+    case 'payment_failed': return 'mcp_upgrade_payment_failed';
+    case 'ineligible_chatgpt': return 'mcp_upgrade_ineligible_chatgpt';
+    case 'ineligible_no_mcp_connection': return 'mcp_upgrade_ineligible_no_mcp';
+    case 'ineligible_billing_state': return 'mcp_upgrade_ineligible_billing';
+    case 'billing_verification': return 'billing_verification_503';
+    case 'service_unavailable': return 'mcp_upgrade_service_unavailable';
+  }
+}
+
 function jsonResponse(body: unknown, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -257,16 +280,18 @@ export async function mcpUpgradeContextHandler(
         acceptLanguage: deriveAcceptLanguage(req),
         host: deriveHost(req),
         sentryTraceId: deriveSentryTraceId(req),
-        reason: status === 503 ? 'billing_verification_503' : 'ok',
+        reason: upgradeContextReason(verdict.status),
         rpcMethod: null,
         toolName: null,
-        requestedTool: `${verdict.status}:${surface}`,
+        requestedTool: null,
         toolErrorKind: null,
         toolResultBytes: null,
         toolJmespath: null,
         mcpProtocolVersion: null,
         mcpEra: null,
-        mcpClientName: proof ?? null,
+        mcpClientName: (verdict.status === 'eligible' || verdict.status === 'already_active')
+          ? (verdict.clientName ?? null)
+          : null,
         accountId: null,
         overage: null,
       });

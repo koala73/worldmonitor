@@ -134,7 +134,10 @@ export async function readAccountAllowance(
   const remaining = Math.max(0, limit - used);
 
   let upgradeOffer: McpAllowanceUpgradeOffer | undefined;
-  if (opts?.paymentFailed !== true && opts?.informOnly !== true) {
+  // Only offer the MCP Pro plan to OAuth (`pro`) free callers: a `wm_` API key
+  // (`user_key`) requires `apiAccess`, so buying `pro_monthly_mcp` would lock
+  // that key out on its next request.
+  if (context.kind === 'pro' && opts?.paymentFailed !== true && opts?.informOnly !== true) {
     const offer = mcpOfferPlan(recommendedPlanFor('free'));
     if (offer) {
       upgradeOffer = {

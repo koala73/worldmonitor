@@ -58,15 +58,15 @@ import {
   proMcpGateDenialResponse,
   type ProMcpEntitlement,
 } from '../../server/_shared/pro-mcp-gate';
-// @ts-expect-error — JS module, no declaration file
-import { redirectDisplayHost } from '../oauth/_redirect-uri.js';
 import { getEmaSetupContext } from '../../server/_shared/ema-convex';
 import { EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
-// @ts-expect-error — JS module, no declaration file
-import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
-// @ts-expect-error — JS module, no declaration file
-import { clientDisplayInfo, resolveOAuthClient } from '../oauth/_client-metadata.js';
-import { getMcpProOfferPlan, isChatGptOAuthGrant } from './_mcp-oauth-nonce';
+import {
+  getMcpProOfferPlan,
+  isChatGptOAuthGrant,
+  readBoundOAuthClient,
+  type BoundOAuthClientDisplay,
+  type OAuthNonceData,
+} from './_mcp-oauth-nonce';
 import { mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
 
 const NO_STORE_JSON: Record<string, string> = {
@@ -76,19 +76,6 @@ const NO_STORE_JSON: Record<string, string> = {
 
 function jsonError(error: string, error_description: string, status: number): Response {
   return new Response(JSON.stringify({ error, error_description }), { status, headers: NO_STORE_JSON });
-}
-
-interface NonceData {
-  client_id: string;
-  redirect_uri: string;
-  bind_hash?: string;
-  requested_scope?: string;
-}
-
-interface ClientData {
-  client_name?: string;
-  redirect_uris?: unknown;
-  cimd?: boolean;
 }
 
 async function rawRedisGet(key: string): Promise<unknown | null> {
@@ -257,13 +244,6 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
   });
 }
 
-interface ClientDisplay {
-  client_name: string;
-  redirect_host: string;
-  client_host?: string;
-  localhost_redirect?: boolean;
-}
-
 /**
  * The nonce, checked against this browser's binding cookie, and the client's
  * display fields. Binding comes before the client lookup, so a forwarded link
@@ -273,60 +253,27 @@ async function readBoundClient(
   req: Request,
   nonce: string,
   deps: ContextDeps,
-): Promise<Response | { nonceData: NonceData; display: ClientDisplay }> {
-  let nonceData: NonceData | null;
-  try {
-    nonceData = (await deps.redisGet(`oauth:nonce:${nonce}`)) as NonceData | null;
-  } catch {
-    return jsonError('SERVICE_UNAVAILABLE', 'Authorization storage is temporarily unavailable.', 503);
-  }
-  if (!nonceData || typeof nonceData.client_id !== 'string' || typeof nonceData.redirect_uri !== 'string') {
-    return jsonError('INVALID_NONCE', 'The authorization nonce is missing or expired.', 400);
-  }
-  // Refuse before rendering consent UI for a link forwarded from another
-  // browser; the mint enforces the same binding.
-  if (!(await requestMatchesOAuthBinding(req, nonceData))) {
-    return jsonError('BROWSER_MISMATCH', 'This authorization was started in a different browser. Start over from your MCP client in this browser.', 403);
-  }
-
-  // Read-only here: no cache write, so this endpoint never stores anything.
-  const resolved = await resolveOAuthClient(nonceData.client_id, {
+): Promise<Response | { nonceData: OAuthNonceData; display: BoundOAuthClientDisplay }> {
+  const bound = await readBoundOAuthClient(req, nonce, {
     redisGet: deps.redisGet,
-    fetch: deps.fetchClientMetadata,
+    fetchClientMetadata: deps.fetchClientMetadata,
   });
-  if (!resolved.ok) {
-    if (resolved.transient) {
-      return jsonError('SERVICE_UNAVAILABLE', 'Authorization storage is temporarily unavailable.', 503);
+  if (!bound.ok) {
+    switch (bound.reason) {
+      case 'service_unavailable':
+        return jsonError('SERVICE_UNAVAILABLE', 'Authorization storage is temporarily unavailable.', 503);
+      case 'browser_mismatch':
+        return jsonError('BROWSER_MISMATCH', 'This authorization was started in a different browser. Start over from your MCP client in this browser.', 403);
+      case 'unknown_client':
+        return jsonError('UNKNOWN_CLIENT', 'The OAuth client is not registered.', 400);
+      case 'invalid_redirect_uri':
+        return jsonError('INVALID_REDIRECT_URI', 'The registered redirect URI is malformed.', 400);
+      case 'invalid_nonce':
+      default:
+        return jsonError('INVALID_NONCE', 'The authorization nonce is missing or expired.', 400);
     }
-    return jsonError('UNKNOWN_CLIENT', 'The OAuth client is not registered.', 400);
   }
-  const clientData = resolved.client as ClientData;
-
-  let redirectHost = '';
-  try {
-    redirectHost = redirectDisplayHost(nonceData.redirect_uri);
-  } catch {
-    // Already validated at registration time; defense-in-depth catch.
-    return jsonError('INVALID_REDIRECT_URI', 'The registered redirect URI is malformed.', 400);
-  }
-
-  const client_name = typeof clientData.client_name === 'string' && clientData.client_name.length > 0
-    ? clientData.client_name
-    : 'Unknown Client';
-
-  // CIMD clients add the host that published their document, and whether
-  // this authorization goes to localhost (the consent page warns on that).
-  const display = clientDisplayInfo(clientData, nonceData.redirect_uri);
-  return {
-    nonceData,
-    display: {
-      client_name,
-      redirect_host: redirectHost,
-      ...(clientData.cimd
-        ? { client_host: display.client_host, localhost_redirect: display.localhost_redirect }
-        : {}),
-    },
-  };
+  return { nonceData: bound.nonceData, display: bound.display };
 }
 
 async function previewContext(req: Request, nonce: string, deps: ContextDeps): Promise<Response> {

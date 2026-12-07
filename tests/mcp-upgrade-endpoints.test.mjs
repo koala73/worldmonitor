@@ -216,6 +216,42 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
       cg.deps,
     )).json();
     assert.equal(cgBody.status, 'ineligible_chatgpt');
+
+    // CIMD client with non-allowlisted custom redirect URI matches mint's `!clientData.cimd` exemption
+    const cimdNonce = 'nonce_cimd_client_12345';
+    const cimdClientId = 'https://cursor.com/oauth/mcp-client.json';
+    const cimdRedirect = 'cursor://anysphere.cursor-retrieval/oauth/callback';
+    const cimd = makeContextDeps({
+      redisEntries: [
+        [`oauth:nonce:${cimdNonce}`, { client_id: cimdClientId, redirect_uri: cimdRedirect, bind_hash: BIND_HASH }],
+        [`oauth:cimd:${cimdClientId}`, { client_id: cimdClientId, client_name: 'Cursor', redirect_uris: [cimdRedirect], cimd: true }],
+      ],
+    });
+    const cimdBody = await (await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${cimdNonce}`, {
+        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
+      }),
+      cimd.deps,
+    )).json();
+    assert.equal(cimdBody.status, 'eligible');
+    assert.equal(cimdBody.proof, 'oauth_nonce');
+    assert.equal(cimdBody.clientName, 'Cursor');
+
+    // Non-CIMD client with non-allowlisted redirect URI is still rejected
+    const badDcrNonce = 'nonce_bad_dcr_12345';
+    const badDcr = makeContextDeps({
+      redisEntries: [
+        [`oauth:nonce:${badDcrNonce}`, { client_id: 'cid_evil', redirect_uri: 'https://evil.example/callback', bind_hash: BIND_HASH }],
+        ['oauth:client:cid_evil', { client_name: 'Evil DCR', redirect_uris: ['https://evil.example/callback'] }],
+      ],
+    });
+    const badDcrBody = await (await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${badDcrNonce}`, {
+        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
+      }),
+      badDcr.deps,
+    )).json();
+    assert.equal(badDcrBody.status, 'ineligible_no_mcp_connection');
   });
 
   it('blocks paid tiers, payment_failed, and billing_verification, and evicts Redis cache on ?fresh=1 activation', async () => {
@@ -366,6 +402,121 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     );
     assert.equal(r429.status, 429);
     assert.equal(r429.headers.get('Retry-After'), '30');
+
+    // Server-side paid-user rejection (never reaches Convex relay)
+    const paidUser = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 1, mcpAccess: true, apiAccess: false },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const rPaid = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      paidUser.deps,
+    );
+    assert.equal(rPaid.status, 409);
+    assert.equal((await rPaid.json()).error, 'ACTIVE_SUBSCRIPTION_EXISTS');
+    assert.equal(paidUser.relayCalls.length, 0);
+
+    // Server-side payment_failed rejection (returns billing portal URL without calling Convex relay)
+    const failedPay = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: 0,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    const rFailedPay = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      failedPay.deps,
+    );
+    assert.equal(rFailedPay.status, 409);
+    const failedPayBody = await rFailedPay.json();
+    assert.equal(failedPayBody.error, 'PAYMENT_FAILED');
+    assert.match(failedPayBody.billingPortalUrl, /billing=portal/);
+    assert.equal(failedPay.relayCalls.length, 0);
+  });
+
+  it('enforces Idempotency-Key replay, in-flight conflict, and completion storage', async () => {
+    // 1. Replay short-circuits before rate limit and Convex relay
+    let rateLimitCalled = 0;
+    const replayed = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      checkRateLimit: async () => { rateLimitCalled += 1; return null; },
+      peekIdempotency: async (opts) => {
+        assert.equal(opts.idempotencyKey, 'idem-replay-1');
+        assert.equal(opts.scope, `user:${USER_ID}`);
+        return {
+          kind: 'replay',
+          response: Response.json({ checkout_url: 'https://checkout.dodopayments.com/session/replayed', planKey: 'pro_monthly_mcp' }),
+        };
+      },
+    });
+    const rReplay = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Idempotency-Key': 'idem-replay-1' },
+      }),
+      replayed.deps,
+    );
+    assert.equal(rReplay.status, 200);
+    assert.equal((await rReplay.json()).checkout_url, 'https://checkout.dodopayments.com/session/replayed');
+    assert.equal(rateLimitCalled, 0);
+    assert.equal(replayed.relayCalls.length, 0);
+
+    // 2. In-flight conflict returns 409 without calling Convex relay
+    const conflicted = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      peekIdempotency: async () => ({ kind: 'miss' }),
+      beginIdempotency: async () => ({
+        kind: 'conflict',
+        response: Response.json({ error: 'idempotency_conflict' }, { status: 409, headers: { 'Retry-After': '2' } }),
+      }),
+    });
+    const rConflict = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Idempotency-Key': 'idem-conflict-1' },
+      }),
+      conflicted.deps,
+    );
+    assert.equal(rConflict.status, 409);
+    assert.equal((await rConflict.json()).error, 'idempotency_conflict');
+    assert.equal(conflicted.relayCalls.length, 0);
+
+    // 3. Normal idempotent creation calls completeIdempotency with the handle and response
+    const completed = [];
+    const created = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      peekIdempotency: async () => ({ kind: 'miss' }),
+      beginIdempotency: async () => ({ kind: 'proceed', key: 'idem-create-1' }),
+      completeIdempotency: async (handle, res) => {
+        completed.push({ handle, status: res.status });
+        return res;
+      },
+    });
+    const rCreated = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Idempotency-Key': 'idem-create-1' },
+      }),
+      created.deps,
+    );
+    assert.equal(rCreated.status, 200);
+    assert.equal(created.relayCalls.length, 1);
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].handle.key, 'idem-create-1');
+    assert.equal(completed[0].status, 200);
   });
 });
 

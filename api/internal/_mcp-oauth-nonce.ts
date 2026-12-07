@@ -173,30 +173,20 @@ export interface ValidateBoundNonceDeps {
 }
 
 /**
- * Validate an OAuth consent nonce for a signed-in Clerk user:
- *  - checks `mcp-grant:<nonce>` ownership (anti-hijack),
- *  - reads `oauth:nonce:<nonce>`,
- *  - enforces `requestMatchesOAuthBinding`,
- *  - checks `isAllowedRedirectUri`,
- *  - resolves registered/CIMD client metadata and classifies ChatGPT.
+ * Shared bound OAuth client reader used by both `/api/internal/mcp-grant-context`
+ * and `/api/internal/mcp-upgrade-context` / `/api/internal/mcp-upgrade-checkout`.
+ *
+ * Enforces browser binding before resolving client metadata and aligns redirect
+ * URI validation with `api/internal/mcp-grant-mint.ts` (`!clientData.cimd &&
+ * !isAllowedRedirectUri(redirect_uri)`).
  */
-export async function validateBoundOAuthNonce(
+export async function readBoundOAuthClient(
   req: Request,
   nonce: string,
-  userId: string,
   deps: ValidateBoundNonceDeps,
 ): Promise<BoundOAuthNonceResult> {
   if (!nonce || !NONCE_PATTERN.test(nonce)) {
     return { ok: false, reason: 'invalid_nonce' };
-  }
-  let claim: { userId?: unknown } | null;
-  try {
-    claim = (await deps.redisGet(`mcp-grant:${nonce}`)) as { userId?: unknown } | null;
-  } catch {
-    return { ok: false, reason: 'service_unavailable' };
-  }
-  if (claim && typeof claim === 'object' && typeof claim.userId === 'string' && claim.userId !== userId) {
-    return { ok: false, reason: 'claimed_by_other_user' };
   }
 
   let nonceData: OAuthNonceData | null;
@@ -211,9 +201,6 @@ export async function validateBoundOAuthNonce(
   if (!(await requestMatchesOAuthBinding(req, nonceData))) {
     return { ok: false, reason: 'browser_mismatch' };
   }
-  if (!isAllowedRedirectUri(nonceData.redirect_uri)) {
-    return { ok: false, reason: 'invalid_redirect_uri' };
-  }
 
   const resolved = await resolveOAuthClient(nonceData.client_id, {
     redisGet: deps.redisGet,
@@ -223,6 +210,9 @@ export async function validateBoundOAuthNonce(
     return { ok: false, reason: resolved.transient ? 'service_unavailable' : 'unknown_client' };
   }
   const clientData = resolved.client as OAuthClientData;
+  if (!clientData.cimd && !isAllowedRedirectUri(nonceData.redirect_uri)) {
+    return { ok: false, reason: 'invalid_redirect_uri' };
+  }
 
   let redirectHost = '';
   try {
@@ -253,6 +243,34 @@ export async function validateBoundOAuthNonce(
     },
     isChatGpt,
   };
+}
+
+/**
+ * Validate an OAuth consent nonce for a signed-in Clerk user:
+ *  - checks `mcp-grant:<nonce>` ownership (anti-hijack),
+ *  - delegates nonce lookup, browser binding, client resolution, redirect
+ *    validation (with CIMD parity), and ChatGPT classification to
+ *    `readBoundOAuthClient`.
+ */
+export async function validateBoundOAuthNonce(
+  req: Request,
+  nonce: string,
+  userId: string,
+  deps: ValidateBoundNonceDeps,
+): Promise<BoundOAuthNonceResult> {
+  if (!nonce || !NONCE_PATTERN.test(nonce)) {
+    return { ok: false, reason: 'invalid_nonce' };
+  }
+  let claim: { userId?: unknown } | null;
+  try {
+    claim = (await deps.redisGet(`mcp-grant:${nonce}`)) as { userId?: unknown } | null;
+  } catch {
+    return { ok: false, reason: 'service_unavailable' };
+  }
+  if (claim && typeof claim === 'object' && typeof claim.userId === 'string' && claim.userId !== userId) {
+    return { ok: false, reason: 'claimed_by_other_user' };
+  }
+  return readBoundOAuthClient(req, nonce, deps);
 }
 
 export type ConvexMcpGrantStatusResult =

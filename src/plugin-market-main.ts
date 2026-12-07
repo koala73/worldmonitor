@@ -110,9 +110,12 @@ function mount(): void {
     const finalWindow = windowsRemaining === 0 && remaining != null && remaining > 0
       ? ' (final session window today)'
       : '';
-    usage.hidden = allocation.unit !== 'requests' || !text(allocation.resetsAt) ||
+    const isCalls = allocation.unit === 'calls';
+    const unitOk = allocation.unit === 'requests' || isCalls;
+    usage.hidden = !unitOk || !text(allocation.resetsAt) ||
       (allocation.remaining !== null && (remaining == null || remaining < 0));
-    usage.textContent = usage.hidden ? '' : (remaining == null ? 'Unlimited panel requests.' : remaining + ' panel requests remaining' + finalWindow + '.') +
+    const unitLabel = isCalls ? 'cached-data calls' : 'panel requests';
+    usage.textContent = usage.hidden ? '' : (remaining == null ? `Unlimited ${unitLabel}.` : `${remaining} ${unitLabel} remaining${finalWindow}.`) +
       ' Resets ' + text(allocation.resetsAt) + '. Navigation and chart expansion reuse loaded data.';
     if (result.isError === true) {
       const refusal = parseMcpToolRefusal(result, { fallbackMessage: 'Market data unavailable.' })!;

@@ -49,6 +49,7 @@ import { FREE_ACCOUNT_CALLS_PER_DAY } from './upgrade-constants';
 import {
   API_PLAN_REQUIRED_MESSAGE,
   API_PLAN_REQUIRED_NEXT_STEP,
+  API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
   HANDSHAKE_NO_ACCOUNT_NEXT_STEP,
   MCP_ELIGIBLE_USER_TTL_SECONDS,
   PAYMENT_FAILED_MCP_MESSAGE,
@@ -857,7 +858,7 @@ async function checkMcpEntitlementGate(
         code: -32002,
         status: 403,
         message: API_PLAN_REQUIRED_MESSAGE,
-        nextStep: API_PLAN_REQUIRED_NEXT_STEP,
+        nextStep: !gate ? API_PLAN_REQUIRED_NEXT_STEP : API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
         extraData: { recommendedPlan: 'api_starter' },
       }),
     };

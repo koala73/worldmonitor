@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { Window } from 'happy-dom';
 
 import {
+  INLINE_MCP_REFUSAL_UI_SCRIPT,
   sha256AsciiHex,
   validateMcpRefusalUpgradeUrl,
   parseMcpToolRefusal,
@@ -298,5 +299,80 @@ describe('inline MCP App shells — refusal cards, ui/open-link, fallback, ChatG
       },
     });
     assert.doesNotMatch(doc.getElementById('panel-usage').textContent, /final session window today/);
+
+    // Free-account calls unit (`unit: 'calls'`) also renders and surfaces the final-window notice
+    sendFromParent({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: {
+        structuredContent: { countryCode: 'US', countryName: 'United States', cii: { combinedScore: 30 } },
+        _meta: {
+          'worldmonitor/usage': {
+            used: 3,
+            limit: 5,
+            remaining: 2,
+            windowsUsed: 3,
+            windowsLimit: 3,
+            windowsRemaining: 0,
+            resetsAt: '2026-12-08T00:00:00.000Z',
+            unit: 'calls',
+          },
+        },
+      },
+    });
+    assert.equal(doc.getElementById('panel-usage').hidden, false);
+    assert.match(doc.getElementById('panel-usage').textContent, /2 of 5 calls remaining \(final session window today\)/);
+  });
+
+  it('inline minified wmValidateRefusalUrl matches TypeScript validator against valid and hostile URLs', () => {
+    const win = new Window({ url: 'https://sandbox.invalid/' });
+    win.eval(INLINE_MCP_REFUSAL_UI_SCRIPT);
+
+    for (const sample of ['/', '/mcp-upgrade', '/pro', '/dashboard', '/other-path']) {
+      assert.equal(win.wmSha256AsciiHex(sample), sha256AsciiHex(sample));
+    }
+    assert.equal(win.wmSha256AsciiHex('/caf\u00e9'), '');
+
+    const valid = [
+      'https://www.worldmonitor.app/mcp-upgrade?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel&utm_content=refusal',
+      'https://worldmonitor.app/pro?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel',
+      'https://worldmonitor.app/pro?utm_source=mcp&utm_medium=agent&utm_campaign=mcp-paid-funnel#plan-proBusiness',
+      'https://www.worldmonitor.app/dashboard?billing=portal',
+      'https://www.worldmonitor.app/dashboard?billing=portal&utm_source=mcp',
+    ];
+    for (const url of valid) {
+      assert.equal(win.wmValidateRefusalUrl(url), validateMcpRefusalUpgradeUrl(url));
+      assert.equal(win.wmValidateRefusalUrl(url), url);
+    }
+
+    const hostile = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'https://evil.example/mcp-upgrade?utm_source=mcp',
+      'https://www.worldmonitor.app.evil.com/mcp-upgrade',
+      'http://www.worldmonitor.app/mcp-upgrade',
+      'https://user:pass@www.worldmonitor.app/mcp-upgrade',
+      'https://www.worldmonitor.app:8443/mcp-upgrade',
+      'https://www.worldmonitor.app/dashboard',
+      'https://www.worldmonitor.app/dashboard?billing=other',
+      'https://www.worldmonitor.app/dashboard?billing=portal#frag',
+      'https://www.worldmonitor.app/dashboard?billing=portal&next=https://evil.example',
+      'https://www.worldmonitor.app/mcp-upgrade?next=https://evil.example',
+      'https://www.worldmonitor.app/mcp-upgrade#bad<script>',
+      'https://www.worldmonitor.app/admin',
+      'https://www.worldmonitor.app//mcp-upgrade',
+      'https://www.worldmonitor.app/pro/../admin',
+      'https://www.worldmonitor.app/mcp-upgrade?utm_source=' + 'a'.repeat(500),
+      'https://www.worldmonitor.app/mcp-upgrade\r\nX-Injected: 1',
+      'https://www.worldmonitor.app/pro\u0000',
+      '',
+      null,
+      undefined,
+      123,
+    ];
+    for (const url of hostile) {
+      assert.equal(win.wmValidateRefusalUrl(url), '', `inline validator must reject ${String(url)}`);
+      assert.equal(validateMcpRefusalUpgradeUrl(url), null, `TS validator must reject ${String(url)}`);
+    }
   });
 });

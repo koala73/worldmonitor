@@ -907,4 +907,42 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('omits pro_monthly_mcp upgradeOffer for free user_key (wm_) callers in get_mcp_allowance', async () => {
+    const { deps } = fixture({ planKey: 'free', kind: 'user_key' });
+    const called = await invoke(deps, callBody('get_mcp_allowance', {}));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.body.result.structuredContent.access, 'free-account');
+    assert.equal(called.body.result.structuredContent.upgradeOffer, undefined);
+  });
+
+  it('does not tell a non-Pro wm_ key caller its Pro plan includes OAuth MCP', async () => {
+    const nonProKey = makeProDeps({
+      resolveBearerToContext: async () => ({ kind: 'user_key', userId: PRO_USER_ID }),
+      getEntitlements: async () => ({
+        planKey: 'desktop_legacy',
+        features: { tier: 1, mcpAccess: false, apiAccess: false, desktopKeyAccess: true },
+        validUntil: Date.now() + 60_000,
+      }),
+    });
+    const keyRes = await mcpHandler(
+      new Request(BASE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer wm_test_key',
+          'MCP-Protocol-Version': '2025-11-25',
+          'User-Agent': 'Claude-User',
+        },
+        body: JSON.stringify(callBody(SUBSCRIPTION_TOOL.name, {})),
+      }),
+      nonProKey.deps,
+    );
+    assert.equal(keyRes.status, 200);
+    const keyBody = await keyRes.json();
+    assert.equal(keyBody.result.isError, true);
+    assert.equal(keyBody.result._meta['worldmonitor/refusal'].reason, 'upgrade-required');
+    assert.doesNotMatch(keyBody.result._meta['worldmonitor/refusal'].nextStep, /Your Pro subscription already includes/i);
+    assert.doesNotMatch(keyBody.result.content[0].text, /Your Pro subscription already includes/i);
+  });
 });

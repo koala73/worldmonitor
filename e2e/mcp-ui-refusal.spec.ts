@@ -305,3 +305,24 @@ test('inline country-risk and shared-shell views render refusal cards and handle
     }
   }
 });
+
+test('country-view keeps country picker visible on non-terminal initial tool-result refusal', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const country = await mountPluginInHost(page, 'country.html', 'countryRoot', {
+    initialResult: {
+      isError: true,
+      content: [{ type: 'text', text: 'Country data is temporarily unavailable.' }],
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: 'service-unavailable',
+          message: 'Country data is temporarily unavailable.',
+          nextStep: 'Pick another country or retry shortly.',
+        },
+      },
+    },
+  });
+
+  await expect(country.frame.locator('.wm-refusal-card')).toBeVisible();
+  await expect(country.frame.locator('#countryControls')).toBeVisible();
+  await expect(country.frame.locator('body')).not.toHaveClass(/wm-refusal-only/);
+});

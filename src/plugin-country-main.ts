@@ -851,7 +851,7 @@ async function mountPlugin(): Promise<void> {
         hostResultSeen = true;
         hostInput = undefined;
         const refusal = parseMcpToolRefusal(result, { fallbackMessage: 'WorldMonitor could not open this country brief.' })!;
-        renderCountryRefusal(refusal, { hidePickerWhenEmpty: !panel.isVisible() });
+        renderCountryRefusal(refusal, { hidePickerWhenEmpty: refusal.terminal && !panel.isVisible() });
         return;
       }
       const data = result?.structuredContent;
