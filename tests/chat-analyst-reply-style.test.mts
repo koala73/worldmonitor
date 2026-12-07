@@ -608,6 +608,41 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
   });
 
+  // After #12040 the residue copied words the prompt still handed over: "The
+  // context does not show what drove that Friday decline" (the post-close
+  // rule's own wording), "the AI Market Signals in the context", "in the
+  // available data", "provided in the live data", "the current context shows"
+  // (13 of 72 battery answers on main, 2026-12-07).
+  it('never tells the model to say "the context" or names a block heading', () => {
+    const full: AnalystContext = {
+      ...ctx(),
+      relevantArticles: '[1] Hezbollah fires rockets at northern Israel',
+      articleCitations: [{ n: 1, title: 'Hezbollah fires rockets at northern Israel', url: 'https://www.reuters.com/a', source: 'Reuters' }],
+      datasetBlocks: [{ id: 'earthquakes', label: 'Earthquakes', loaded: true, text: 'World Monitor Data: Earthquakes\n- M5.1 Japan' } as never],
+      watchedSiteImagery: 'Watched-Site Imagery:\n- Site A: imaged 2026-12-01',
+      intelHistory: '- 2026-11-01: precedent',
+    };
+    for (const system of [buildAnalystSystemPrompt(full, 'all'), buildAnalystSystemPrompt(ctx(), 'all')]) {
+      for (const heading of ['Matched News Article', 'Top Events', 'Latest Headlines', 'Watched-Site Imagery', 'Historical Intelligence Memory']) {
+        assert.ok(!system.includes(heading), `system prompt names the "${heading}" heading`);
+      }
+      assert.doesNotMatch(system, /say (that )?the (context|data|block)\b/i);
+      assert.doesNotMatch(system, /acknowledge this limitation/i);
+    }
+  });
+
+  // Told only to "say so", the model wrote "Sudan is not scored on the Top
+  // Risk Countries list" (3 of 8 Sudan answers, 2026-12-07).
+  it('hands the model the sentence for an unscored country', () => {
+    assert.match(buildAnalystSystemPrompt(ctx(), 'all'), /"not scored" has no instability score: write "<country> has no instability score"/);
+  });
+
+  it('names the substitutes the model reached for after #12040', () => {
+    for (const phrase of ['"the available data"', '"the live data"', '"the available reporting"', '"listed"', '"provided"']) {
+      assert.ok(VOICE_REMINDER.includes(phrase), phrase);
+    }
+  });
+
   it('puts the voice reminder beside the question on every turn', () => {
     const history = [{ role: 'user' as const, content: "What's happening in Taiwan?" }, { role: 'assistant' as const, content: 'Quiet.' }];
     for (const user of [turn('How is Japan doing?').user, turn(TABLE_Q).user, turn(ARABIC_Q).user, turn('Why does that matter for semiconductors?', history).user]) {
@@ -624,12 +659,14 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
 
   // The system prompt and the notes beside the question are sent on every
   // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
-  // aaae01eff7 (~4,080 chars of system prompt; 79 of notes).
+  // aaae01eff7 (~4,080 chars of system prompt; 79 of notes). The notes grew
+  // by about 120 characters when the voice reminder named the substitutes
+  // the model used after #12040 (#12029).
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
-    assert.ok(between.length < 79 + 400, `notes beside the question grew to ${between.length} characters`);
+    assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
   });
 });
 

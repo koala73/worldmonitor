@@ -571,7 +571,7 @@ describe('#12013 — the prompt and the panel list agree on what is citable', ()
     );
     const ctx = ctxWith({ worldBrief: only.text, briefCitations: only.citations, articleCitations: [] });
     assert.deepEqual(analystCitations(ctx, 'all').map((c) => c.n), [1]);
-    assert.match(buildAnalystSystemPrompt(ctx, 'all'), /CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines/);
+    assert.match(buildAnalystSystemPrompt(ctx, 'all'), /CITATIONS: A line in the block that begins with/);
     assert.match(buildAnalystLiveContext(ctx, 'all'), /^\[1\] Drone strike hits Riyadh tower/m);
   });
 

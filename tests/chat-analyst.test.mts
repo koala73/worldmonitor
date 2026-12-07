@@ -166,7 +166,7 @@ describe('buildAnalystLiveContext — domain filtering', () => {
   it('empty context produces no-live-data fallback', () => {
     assert.equal(buildAnalystLiveContext(emptyCtx(), 'all'), NO_LIVE_CONTEXT);
     const system = buildAnalystSystemPrompt(emptyCtx(), 'all');
-    assert.ok(system.includes(NO_LIVE_CONTEXT) && /acknowledge this limitation/i.test(system),
+    assert.ok(system.includes(NO_LIVE_CONTEXT) && /no current reporting is available right now/i.test(system),
       'the system prompt must tell the model how to treat the fallback marker');
   });
 
@@ -2284,7 +2284,7 @@ describe('Issue #11244 — ChatAnalyst intelHistory prompt & formatting', () => 
 
     const system = buildAnalystSystemPrompt(ctx, 'all');
     assert.ok(!system.includes('Black Sea port strike'), 'historical record text must never enter the system prompt');
-    assert.match(system, /Historical Intelligence Memory/i, 'system prompt must instruct how to treat Historical Intelligence Memory');
+    assert.match(system, /dated past records/i, 'system prompt must instruct how to treat the dated past records');
     assert.match(system, /dated historical|precedent/i, 'system prompt must frame history as dated historical context/precedents');
 
     for (const domain of ['all', 'geo', 'market', 'military', 'economic'] as const) {
@@ -2795,7 +2795,7 @@ function citedCtx(): AnalystContext {
 describe('#11958 — the prompt asks for [n] citations without contradicting itself', () => {
   it('carries the cite rule when numbered articles are in context', () => {
     const prompt = buildAnalystSystemPrompt(citedCtx(), 'all');
-    assert.match(prompt, /CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines that begins with a number in square brackets/);
+    assert.match(prompt, /CITATIONS: A line in the block that begins with a number in square brackets/);
     assert.match(prompt, /end the sentence with its number in square brackets/);
     assert.match(prompt, /a fact from an unnumbered line or from any other section takes no number/);
     assert.match(prompt, /never takes the number of a headline about another/);
@@ -3803,7 +3803,7 @@ describe('buildMarketData — each change names its session (#12014)', () => {
   it('the prompt says a closed session\'s change is not today\'s and is not explained by later news', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
     assert.match(prompt, /A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves/);
-    assert.match(prompt, /no news line predates that close, say the context does not show what drove that session/);
+    assert.match(prompt, /no news line predates that close, say that no reporting available right now explains that session's move/);
     assert.match(prompt, /A quote's percent change is the move of the session named beside it/);
     assert.match(prompt, /never call it today's move, and never explain it with news published after that session closed/);
   });
