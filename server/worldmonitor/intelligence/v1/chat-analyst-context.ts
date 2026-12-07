@@ -2005,6 +2005,7 @@ export interface IntelHistoryFetcher {
     from?: number;
     to?: number;
     limit: number;
+    cursor?: string;
   }) => Promise<{ records: IntelHistoryRecordView[]; partial: boolean; nextCursor?: string } | null>;
 }
 
@@ -2076,15 +2077,19 @@ const TIMELINE_DEFAULT_DAYS = 7;
 const TIMELINE_MAX_DAYS = 30;
 const TIMELINE_MAX_SLICES = 10;
 const TIMELINE_PAGE_LIMIT = 40;
+const TIMELINE_PAGES_PER_SLICE = 2;
 const TIMELINE_EVENTS_PER_SLICE = 3;
 const TIMELINE_MAX_LINES = TIMELINE_MAX_SLICES * TIMELINE_EVENTS_PER_SLICE;
 
 const NUMBER_WORDS: Readonly<Record<string, number>> = {
-  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
-  nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, thirty: 30,
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+  nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
 const UNIT_DAYS: Readonly<Record<string, number>> = { hour: 1 / 24, day: 1, week: 7, fortnight: 14, month: 30 };
-const COUNTED_WINDOW_RE = /\b(?:past|last|previous|recent|over the|in the|for the)\s+(?:few\s+)?(\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|thirty)\s+(hour|day|week|fortnight|month)s?\b/;
+const COUNTED_WINDOW_RE = new RegExp(
+  String.raw`\b(?:past|last|previous|recent|over the|in the|for the)\s+(?:few\s+)?(\d{1,3}|${Object.keys(NUMBER_WORDS).join('|')})\s+(hour|day|week|fortnight|month)s?\b`,
+);
 const BARE_WINDOW_RE = /\b(?:past|last|previous|this)\s+(day|week|fortnight|month)\b/;
 
 function timelineWindowDays(question: string): number {
@@ -2094,18 +2099,21 @@ function timelineWindowDays(question: string): number {
   let days = TIMELINE_DEFAULT_DAYS;
   if (counted) {
     const count = /^\d+$/.test(counted[1]!) ? Number(counted[1]) : NUMBER_WORDS[counted[1]!]!;
-    days = Math.ceil(count * UNIT_DAYS[counted[2]!]!);
+    days = count * UNIT_DAYS[counted[2]!]!;
   } else if (bare) {
     days = UNIT_DAYS[bare[1]!]!;
   }
-  return Math.min(TIMELINE_MAX_DAYS, Math.max(1, days));
+  return Math.min(TIMELINE_MAX_DAYS, Math.max(UNIT_DAYS.hour!, days));
 }
 
+// Whole UTC days keep the read cache keys stable; the oldest one is partial,
+// so a "past 48 hours" read at 01:00 UTC still reaches 48 hours back.
 function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: number }> {
-  const sliceDays = Math.ceil(days / TIMELINE_MAX_SLICES);
-  const slices = Math.ceil(days / sliceDays);
   const end = Math.floor(nowMs / DAY_MS) * DAY_MS + DAY_MS - 1;
-  const windowStart = end + 1 - days * DAY_MS;
+  const windowStart = Math.floor((nowMs - days * DAY_MS) / DAY_MS) * DAY_MS;
+  const spanDays = (end + 1 - windowStart) / DAY_MS;
+  const sliceDays = Math.ceil(spanDays / TIMELINE_MAX_SLICES);
+  const slices = Math.ceil(spanDays / sliceDays);
   return Array.from({ length: slices }, (_, i) => ({
     from: Math.max(windowStart, end + 1 - (i + 1) * sliceDays * DAY_MS),
     to: end - i * sliceDays * DAY_MS,
@@ -2114,24 +2122,41 @@ function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: 
 
 const CODE_ONLY_TITLE_RE = /^GDELT \d+(?:\s|$)/;
 
+function isTitledEvent(rec: IntelHistoryRecordView | null | undefined): boolean {
+  const title = safeStr(rec?.title).trim();
+  return Boolean(title) && !CODE_ONLY_TITLE_RE.test(title);
+}
+
 function distinctTimelineEvents(
   records: readonly IntelHistoryRecordView[],
   seenUrls: Set<string>,
 ): IntelHistoryRecordView[] {
+  const firstReport = new Map<string, IntelHistoryRecordView>();
+  for (const rec of records) {
+    const url = safeStr(rec?.sourceUrl);
+    const earlier = firstReport.get(url);
+    if (url && (!earlier || safeNum(rec.occurredAt) < safeNum(earlier.occurredAt))) firstReport.set(url, rec);
+  }
+  const candidates = records.filter((rec) => {
+    if (!isTitledEvent(rec)) return false;
+    const url = safeStr(rec.sourceUrl);
+    return !url || (!seenUrls.has(url) && firstReport.get(url) === rec);
+  });
+
   const kept: IntelHistoryRecordView[] = [];
   const seenStories: Story[] = [];
-  const sliceUrls = new Set<string>();
-  for (const rec of records) {
-    if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
-    const title = safeStr(rec?.title).trim();
-    if (!title || CODE_ONLY_TITLE_RE.test(title)) continue;
-    const url = safeStr(rec.sourceUrl);
-    if (url && (seenUrls.has(url) || sliceUrls.has(url))) continue;
-    const story = toStory(stripSourceSuffix(title));
-    if (seenStories.some((seen) => seen.title === story.title || isSameStory(seen, story))) continue;
-    if (url) sliceUrls.add(url);
-    seenStories.push(story);
-    kept.push(rec);
+  const keptDays = new Set<number>();
+  for (const newDaysOnly of [true, false]) {
+    for (const rec of candidates) {
+      if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
+      const day = Math.floor(safeNum(rec.occurredAt) / DAY_MS);
+      if (kept.includes(rec) || (newDaysOnly && keptDays.has(day))) continue;
+      const story = toStory(stripSourceSuffix(safeStr(rec.title).trim()));
+      if (seenStories.some((seen) => seen.title === story.title || isSameStory(seen, story))) continue;
+      seenStories.push(story);
+      keptDays.add(day);
+      kept.push(rec);
+    }
   }
   for (const rec of records) {
     const url = safeStr(rec?.sourceUrl);
@@ -2140,25 +2165,44 @@ function distinctTimelineEvents(
   return kept;
 }
 
+async function readTimelineSlice(
+  iso2: string,
+  from: number,
+  to: number,
+  fetcher: IntelHistoryFetcher | undefined,
+): Promise<IntelHistoryRecordView[]> {
+  const readPage = (cursor: string) => (
+    fetcher
+      ? (fetcher.timeline ?? intelHistoryTimeline)({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, ...(cursor ? { cursor } : {}) })
+      : cacheSuccessfulHistoryRead(
+          'timeline-page',
+          { domain: '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor },
+          () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor }),
+        )
+  );
+  const records: IntelHistoryRecordView[] = [];
+  let cursor = '';
+  for (let page = 0; page < TIMELINE_PAGES_PER_SLICE; page += 1) {
+    const result = await readPage(cursor);
+    if (!result) break;
+    records.push(...result.records);
+    if (!result.nextCursor || records.filter(isTitledEvent).length >= TIMELINE_EVENTS_PER_SLICE) break;
+    cursor = result.nextCursor;
+  }
+  return records;
+}
+
 async function retrieveTimelineHistory(
   iso2: string,
   question: string,
   fetcher: IntelHistoryFetcher | undefined,
 ): Promise<string | undefined> {
   const slices = timelineSlices(timelineWindowDays(question), Date.now());
-  const pages = await Promise.allSettled(slices.map(({ from, to }) => (
-    fetcher
-      ? (fetcher.timeline ?? intelHistoryTimeline)({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT })
-      : cacheSuccessfulHistoryRead(
-          'timeline-page',
-          { domain: '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' },
-          () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' }),
-        )
-  )));
+  const pages = await Promise.allSettled(slices.map(({ from, to }) => readTimelineSlice(iso2, from, to, fetcher)));
   const seenUrls = new Set<string>();
   const oldestFirst = [...pages].reverse();
   const events = oldestFirst.flatMap((page) => (
-    page.status === 'fulfilled' && page.value ? distinctTimelineEvents(page.value.records, seenUrls) : []
+    page.status === 'fulfilled' ? distinctTimelineEvents(page.value, seenUrls) : []
   ));
   if (events.length === 0) return undefined;
   events.sort((a, b) => safeNum(a.occurredAt) - safeNum(b.occurredAt));

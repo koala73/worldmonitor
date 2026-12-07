@@ -2485,7 +2485,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
-  it('gives a timeline question one history read per day of its window, oldest first, without code-only rows (#12015)', async () => {
+  it('gives a timeline question one history read per UTC day its window touches, oldest first, without code-only rows (#12015)', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     const DAY = 86_400_000;
     const calls: Array<{ domain?: string; country?: string; from?: number; to?: number; limit: number }> = [];
@@ -2502,7 +2502,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
             timeline: async (params) => {
               calls.push(params);
               const day = new Date(params.from!).toISOString().slice(0, 10);
-              const place = ['Rafah', 'Khan Younis', 'Deir al-Balah', 'Jabalia', 'Beit Hanoun', 'Nuseirat', 'Gaza City'][Math.floor(params.from! / DAY) % 7]!;
+              const place = ['Rafah', 'Khan Younis', 'Deir al-Balah', 'Jabalia', 'Beit Hanoun', 'Nuseirat', 'Gaza City', 'Al-Mawasi'][Math.floor(params.from! / DAY) % 8]!;
               const at = (hours: number) => params.from! + hours * 3_600_000;
               const rec = (id: string, title: string, url: string, hours: number) =>
                 historyRecord({ id: `${day}-${id}`, country: 'PS', title, summary: '', sourceUrl: `https://example.com/${day}/${url}`, occurredAt: at(hours) });
@@ -2525,7 +2525,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
         });
 
       assert.equal(embedCalls, 0, 'a timeline reads the dated window, not a 5-record semantic match');
-      assert.equal(calls.length, 7, `one read per day of a 7-day window; got ${calls.length}`);
+      assert.equal(calls.length, 8, `a 7-day window touches eight UTC days; got ${calls.length}`);
       const sorted = [...calls].sort((a, b) => a.from! - b.from!);
       for (const [i, call] of sorted.entries()) {
         assert.equal(call.country, 'PS');
@@ -2537,12 +2537,12 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
 
       const lines = ctx.intelHistory!.split('\n');
       assert.ok(!ctx.intelHistory!.includes('GDELT 190'), `code-only rows are dropped; got:\n${ctx.intelHistory}`);
-      assert.equal(lines.length, 21, `three distinct events per day; got:\n${ctx.intelHistory}`);
-      assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 21, 'one line per source article');
+      assert.equal(lines.length, 24, `three distinct events per day; got:\n${ctx.intelHistory}`);
+      assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 24, 'one line per source article');
       assert.ok(!ctx.intelHistory!.includes('hits'), `a reworded copy of a kept story is dropped; got:\n${ctx.intelHistory}`);
       const dates = lines.map((line) => line.slice(3, 13));
       assert.deepEqual(dates, [...dates].sort(), 'oldest first');
-      assert.equal(new Set(dates).size, 7, 'every day of the window is represented');
+      assert.equal(new Set(dates).size, 8, 'every day of the window is represented');
       const again = lines.filter((line) => line.includes('despite deal'));
       assert.equal(again.length, 1, 'an article filed on several days appears once');
       assert.equal(again[0]!.slice(3, 13), dates[0], 'on the day it was first reported');
@@ -2574,8 +2574,9 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
           },
         });
 
-      assert.equal(calls.length, 2, `a 48-hour window is two days; got ${calls.length}`);
-      assert.deepEqual(calls.map((c) => c.to! - c.from! + 1), [86_400_000, 86_400_000]);
+      assert.equal(calls.length, 3, `48 hours back from now touches three UTC days; got ${calls.length}`);
+      assert.deepEqual(calls.map((c) => c.to! - c.from! + 1), [86_400_000, 86_400_000, 86_400_000]);
+      assert.ok(Math.min(...calls.map((c) => c.from!)) <= Date.now() - 48 * 3_600_000, 'the window reaches 48 hours back');
       assert.equal(searchCalls, 0, 'an undated precedent search cannot supply the events of a window');
       assert.equal(ctx.intelHistory, undefined);
     } finally {
@@ -2645,7 +2646,95 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
-  it('splits a month-long timeline into ten three-day reads and caps any longer window at a month (#12015)', async () => {
+  it('spreads a multi-day slice over its days, and keeps the earliest copy of an article inside it (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const DAY = 86_400_000;
+    let n = 0;
+    const word = () => `q${(n++).toString(26).split('').map((c) => String.fromCharCode(97 + Number.parseInt(c, 26))).join('')}x`;
+    const headline = () => `${word()} ${word()} ${word()} ${word()}`;
+    try {
+      const question = 'Give me a timeline of Sudan over the past three weeks';
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => null,
+          timeline: async (params) => {
+            const records = [];
+            for (let dayStart = Math.floor(params.to! / DAY) * DAY; dayStart >= params.from!; dayStart -= DAY) {
+              const perDay = dayStart + DAY > params.to! ? 3 : 1;
+              for (let i = 0; i < perDay; i += 1) {
+                const id = `${dayStart}-${i}`;
+                records.push(historyRecord({ id, country: 'SD', title: headline(), summary: '', sourceUrl: `https://example.com/${id}`, occurredAt: dayStart + (20 - i) * 3_600_000 }));
+              }
+            }
+            return { partial: false, nextCursor: '', records };
+          },
+        },
+      });
+      const lines = ctx.intelHistory!.split('\n');
+      assert.equal(new Set(lines.map((line) => line.slice(3, 13))).size, 22, `every day of a 22-day read is represented; got:\n${ctx.intelHistory}`);
+    } finally {
+      harness.restore();
+    }
+
+    const harness2 = withStubbedRedis(poisonedPayloads());
+    try {
+      const question = 'Give me a timeline of Sudan over the past 11 days';
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => null,
+          timeline: async (params) => {
+            if (params.to! < Date.now()) return { partial: false, nextCursor: '', records: [] };
+            const copy = (id: string, at: number) => historyRecord({ id, country: 'SD', title: 'RSF shells El Fasher market', summary: '', sourceUrl: 'https://example.com/fasher', occurredAt: at });
+            return { partial: false, nextCursor: '', records: [copy('later', params.from! + DAY + 60_000), copy('first', params.from! + 60_000)] };
+          },
+        },
+      });
+      const lines = ctx.intelHistory!.split('\n');
+      assert.equal(lines.length, 1);
+      const yesterday = new Date(Math.floor(Date.now() / DAY) * DAY - DAY).toISOString().slice(0, 10);
+      assert.equal(lines[0]!.slice(3, 13), yesterday, `an article is dated by its first report; got:\n${ctx.intelHistory}`);
+    } finally {
+      harness2.restore();
+    }
+  });
+
+  it('reads one more page of a day whose first page has too few titled events (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const cursors: string[] = [];
+    try {
+      const question = 'Sudan timeline, past 24 hours';
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => null,
+          timeline: async (params) => {
+            cursors.push(params.cursor ?? '');
+            if (!params.cursor) {
+              return {
+                partial: true,
+                nextCursor: `p2-${params.from}`,
+                records: Array.from({ length: 40 }, (_, i) => historyRecord({ id: `code-${params.from}-${i}`, country: 'SD', title: 'GDELT 190 — in Sudan', summary: '', occurredAt: params.to! - i * 60_000 })),
+              };
+            }
+            const id = params.cursor.startsWith('p2-') ? params.cursor : 'too-far';
+            return {
+              partial: true,
+              nextCursor: `p3-${params.from}`,
+              records: [historyRecord({ id, country: 'SD', title: `Older titled event ${id}`, summary: '', sourceUrl: `https://example.com/${id}`, occurredAt: params.from! + 60_000 })],
+            };
+          },
+        },
+      });
+      assert.equal(ctx.intelHistory!.split('\n').length, 2, `each day's second page supplies its event; got:\n${ctx.intelHistory}`);
+      assert.ok(!cursors.some((c) => c.startsWith('p3-')), 'at most two pages per slice');
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('splits a long timeline into at most ten reads and caps any window at a month (#12015)', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     const spans = async (question: string) => {
       const calls: Array<{ from?: number; to?: number }> = [];
@@ -2663,11 +2752,13 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     };
 
     try {
-      assert.deepEqual(await spans('Timeline of Sudan over the last month'), Array(10).fill(3));
-      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 90 days'), Array(10).fill(3));
-      assert.deepEqual(await spans('Give me a timeline of Sudan over the past three weeks'), Array(7).fill(3));
-      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 11 days'), [2, 2, 2, 2, 2, 1]);
-      assert.deepEqual(await spans('Sudan timeline'), Array(7).fill(1));
+      assert.deepEqual(await spans('Timeline of Sudan over the last month'), [4, 4, 4, 4, 4, 4, 4, 3]);
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 90 days'), [4, 4, 4, 4, 4, 4, 4, 3]);
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past three weeks'), [3, 3, 3, 3, 3, 3, 3, 1]);
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 11 days'), Array(6).fill(2));
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past twenty days'), Array(7).fill(3));
+      assert.deepEqual(await spans('Sudan timeline, past 24 hours'), [1, 1]);
+      assert.deepEqual(await spans('Sudan timeline'), Array(8).fill(1));
     } finally {
       harness.restore();
     }
