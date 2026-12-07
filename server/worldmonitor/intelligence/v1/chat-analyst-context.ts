@@ -43,8 +43,9 @@ import {
   CII_RISK_SCORE_CACHE_KEYS,
 } from '../../../_shared/cache-keys';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
-import { buildWatchedSiteImagery } from './chat-analyst-site-imagery';
+import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -93,6 +94,8 @@ export interface AnalystContext {
   oilStocksCover?: string;
   electricityMix?: string;
   watchedSiteImagery?: string;
+  /** Credits the imagery section owes; shown by the panel, never written into the prompt (#12020). */
+  imageryCredits?: string[];
   intelHistory?: string;
   activeInvestigations?: string;
   /**
@@ -100,6 +103,12 @@ export interface AnalystContext {
    * Empty or absent when no matched article carries a usable URL (#11958).
    */
   articleCitations?: AnalystCitation[];
+  /**
+   * World Monitor datasets the question asks for (#12011): earthquakes,
+   * chokepoints, sanctions and the rest of chat-analyst-datasets.ts. Empty
+   * for a question that names none of them.
+   */
+  datasetBlocks?: AnalystDatasetBlock[];
 }
 
 function safeStr(v: unknown): string {
@@ -483,7 +492,9 @@ function quoteCurrencySign(rawSymbol: string): string {
 // and the system prompt said "as of Sun, 06 Dec". Each quote now names the
 // session its change belongs to, as far as that can be proved:
 // - US listings follow the NYSE calendar (getUsEquitySessionAt), holidays
-//   included, so the close date is exact.
+//   included, so the close date is exact. A stock row carries its provider
+//   observation time (`priceAt`, #12039), and its label names the session
+//   that observation belongs to: a row kept from last-good is not today's.
 // - Futures and FX: every venue the seed reads is shut from Friday 17:00 ET
 //   to Sunday 17:00 ET. Only that weekend window is labelled; the last
 //   session is the last NYSE trading day, which also skips Good Friday. A
@@ -491,7 +502,9 @@ function quoteCurrencySign(rawSymbol: string): string {
 // - Other listings are labelled only on their local weekend, with no date:
 //   their holidays are not tracked, and Tadawul trades on Sunday.
 // The stock payload's `asOf` is not used: it stops advancing whenever one
-// quote is retained from last-good (market-quote-refresh.cjs).
+// quote is retained from last-good (market-quote-refresh.cjs). A stock row
+// with no `priceAt` (written before #12039, or by a provider that reports no
+// time) makes no "today" claim during a session: it may be a kept row.
 
 const US_INDEX_SYMBOLS = new Set(['^GSPC', '^DJI', '^IXIC', '^NDX', '^RUT', '^VIX', '^NYA', '^SOX']);
 
@@ -588,12 +601,43 @@ function lastUsCloseDate(nowMs: number): string | null {
   return closedToday ? date : lastUsTradingDateOnOrBefore(shiftIsoDate(date, -1));
 }
 
-function usListingLabel(nowMs: number): string {
-  const closeDate = lastUsCloseDate(nowMs);
-  if (closeDate === null) return ' today; market open';
+function usMarketState(nowMs: number): string {
   const session = getUsEquitySessionAt(new Date(nowMs));
-  const state = session === 'pre' ? 'pre-market' : session === 'post' ? 'after hours' : 'market closed';
-  return `, ${sessionDay(closeDate)} close; ${state}`;
+  return session === 'regular' ? 'market open' : session === 'pre' ? 'pre-market' : session === 'post' ? 'after hours' : 'market closed';
+}
+
+/**
+ * The NYSE trading date whose session an observation belongs to. A trade
+ * stamped after the bell, even a few seconds after, is that day's close; one
+ * stamped before the open, or on a closed day, belongs to the previous session.
+ */
+function usSessionDateOf(observedMs: number): string {
+  const { date, minutes } = etClock(observedMs);
+  if (isUsEquityTradingDate(date) && minutes >= 9 * 60 + 30) return date;
+  return lastUsTradingDateOnOrBefore(shiftIsoDate(date, -1));
+}
+
+/** A trade this close to the bell is the session's close. */
+const CLOSE_TOLERANCE_MS = 5 * 60_000;
+
+/**
+ * The label for a US listing. With an observation time it names the session
+ * the quote was observed in (#12039). Without one it follows the clock, except
+ * that a row which may have been kept from last-good is never called today's.
+ */
+function usListingLabel(nowMs: number, priceAt: number | null, mayBeKept: boolean): string {
+  const state = usMarketState(nowMs);
+  const liveDate = lastUsCloseDate(nowMs) === null ? etClock(nowMs).date : null;
+  if (priceAt === null) {
+    if (liveDate === null) return `, ${sessionDay(lastUsCloseDate(nowMs) as string)} close; ${state}`;
+    return mayBeKept ? `, quote time unknown; ${state}` : ' today; market open';
+  }
+  const observedDate = usSessionDateOf(priceAt);
+  if (observedDate === liveDate) return ' today; market open';
+  if (priceAt < usCloseInstant(observedDate) - CLOSE_TOLERANCE_MS) {
+    return `, ${sessionDay(observedDate)} session as of ${new Date(priceAt).toISOString().slice(11, 16)} UTC; ${state}`;
+  }
+  return `, ${sessionDay(observedDate)} close; ${state}`;
 }
 
 /** 16:00 ET on `isoDate`, or 13:00 ET on an early-close day, as epoch ms. */
@@ -684,7 +728,8 @@ function isUsListing(rawSymbol: string): boolean {
 }
 
 /** The session note rendered after a quote's change, or '' when none can be proved. */
-function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | null, spotDate: string | null): string {
+function quoteSessionLabel(row: QuoteRow, nowMs: number): string {
+  const { rawSymbol, priceAt, spotDate } = row;
   if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X')) {
     const weekend = futuresWeekendLabel(rawSymbol, nowMs, priceAt, spotDate);
     if (weekend) return weekend;
@@ -696,7 +741,7 @@ function quoteSessionLabel(rawSymbol: string, nowMs: number, priceAt: number | n
     const weekday = new Date(nowMs).toLocaleDateString('en-US', { weekday: 'short', timeZone: local.timeZone });
     return local.weekend.includes(weekday) ? ', last session; market closed for the weekend' : '';
   }
-  return isUsListing(rawSymbol) ? usListingLabel(nowMs) : '';
+  return isUsListing(rawSymbol) ? usListingLabel(nowMs, priceAt, row.mayBeKept) : '';
 }
 
 interface QuoteRow {
@@ -707,8 +752,10 @@ interface QuoteRow {
   sign: string;
   price: number;
   change: number;
-  /** Provider observation time, when the seed records one (commodity `priceAt`). */
+  /** Provider observation time, when the seed records one (`priceAt`). */
   priceAt: number | null;
+  /** The stock payload keeps a missed symbol's last-good row (market-quote-refresh.cjs); the commodity payload does not. */
+  mayBeKept: boolean;
   /**
    * A daily spot observation's date (`priceBasis: 'spot'`). Alpha Vantage
    * stores the date as UTC midnight, which in New York is the evening before.
@@ -718,7 +765,7 @@ interface QuoteRow {
   searchText: string;
 }
 
-function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null): QuoteRow[] {
+function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null, mayBeKept: boolean): QuoteRow[] {
   if (!payload || typeof payload !== 'object') return [];
   const quotes = (payload as Record<string, unknown>).quotes;
   if (!Array.isArray(quotes)) return [];
@@ -740,7 +787,7 @@ function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null)
     const observedAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
     const spotDate = observedAt !== null && quote.priceBasis === 'spot' ? new Date(observedAt).toISOString().slice(0, 10) : null;
     const priceAt = spotDate === null ? observedAt : null;
-    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, spotDate, searchText: `${symbol} ${label} ${aliases}` });
+    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label} ${aliases}` });
   }
   return rows;
 }
@@ -756,7 +803,7 @@ function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number
 
 function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
   const name = row.label ? `${row.label} (${row.symbol})` : row.symbol;
-  const session = nowMs === undefined ? '' : quoteSessionLabel(row.rawSymbol, nowMs, row.priceAt, row.spotDate);
+  const session = nowMs === undefined ? '' : quoteSessionLabel(row, nowMs);
   return `${name} ${row.sign}${row.price.toFixed(2)} (${formatChange(row.change)}${session})`;
 }
 
@@ -769,10 +816,10 @@ export function buildMarketData(stocks: unknown, commodities: unknown, keywords:
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
 
-  const stockLines = selectQuotes(quoteRows(stocks, null), keywords, DEFAULT_EQUITY_QUOTES).map(format);
+  const stockLines = selectQuotes(quoteRows(stocks, null, true), keywords, DEFAULT_EQUITY_QUOTES).map(format);
   if (stockLines.length) parts.push(`Equities: ${stockLines.join(', ')}`);
 
-  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
+  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS, false), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
 
   if (!parts.length) return '';
@@ -1708,6 +1755,8 @@ export interface AssembleAnalystContextOptions {
   routingDecisionPromise?: Promise<AiRoutingDecision>;
   /** Injectable test hook to bypass live OpenRouter/Convex/Redis calls. */
   intelHistoryFetcher?: IntelHistoryFetcher;
+  /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
+  priorUserTurns?: readonly string[];
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -1919,9 +1968,58 @@ export function isDomainSectionIncluded(field: AnalystContextSourceField, domain
 }
 
 export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): string[] {
-  return SOURCE_LABELS
+  const labels = SOURCE_LABELS
     .filter(([field]) => Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus))
     .map(([, label]) => label);
+  // The question chose these, so no focus hides them. A block that failed to
+  // load is in the prompt as a notice, not as a source.
+  for (const block of ctx.datasetBlocks ?? []) if (block.loaded) labels.push(block.label);
+  return labels;
+}
+
+// ── Energy questions (#12021) ────────────────────────────────────────────────
+//
+// Under the All focus the global energy blocks (generation mix, coal and TTF
+// spot, gas storage, electricity prices, energy news, SPR, refinery runs) load
+// only for a question about energy, as buildMarketData quotes only the
+// instruments a question names: loaded for every question, TTF gas and German
+// storage turned up in Japan risk and internet-outage answers. Whole words, so "turmoil" is not "oil"; "power" and
+// "gas" count only in an energy phrase ("power grid", not "power struggle";
+// not "tear gas"). Some French, Spanish, German and Arabic words too, since the
+// panel takes questions in any language. An explicit focus keeps its own sets.
+
+const ENERGY_WORDS = new Set([
+  'energy', 'oil', 'crude', 'brent', 'wti', 'petroleum', 'petrol', 'gasoline', 'diesel', 'fuel', 'fuels',
+  'natgas', 'lng', 'lpg', 'ttf', 'coal', 'electricity', 'grid', 'grids', 'blackout', 'blackouts',
+  'refinery', 'refineries', 'refining', 'spr', 'opec', 'hormuz', 'tanker', 'tankers', 'pipeline', 'pipelines',
+  'commodity', 'commodities', 'kerosene', 'renewable', 'renewables', 'solar', 'hydropower', 'hydroelectric', 'geothermal',
+  // French, Spanish, Portuguese, German
+  'petrole', 'gaz', 'energie', 'energetique', 'electricite', 'carburant', 'carburants', 'charbon', 'raffinerie',
+  'petroleo', 'energia', 'electricidad', 'eletricidade', 'combustible', 'combustibles', 'erdol', 'erdgas', 'strom', 'kohle',
+  'renouvelable', 'renouvelables', 'renovable', 'renovables', 'renovavel', 'renovaveis', 'erneuerbare',
+]);
+const POWER_NOUNS = new Set(['plant', 'plants', 'grid', 'grids', 'outage', 'outages', 'cut', 'cuts', 'station', 'stations', 'price', 'prices', 'supply', 'sector', 'generation', 'shortage', 'shortages']);
+// "wind" alone is weather or politics; before these it is power.
+const WIND_NOUNS = new Set(['power', 'farm', 'farms', 'turbine', 'turbines', 'generation']);
+const NOT_FUEL_GAS = new Set(['tear', 'nerve', 'poison', 'mustard', 'chlorine', 'sarin', 'toxic', 'greenhouse']);
+// Arabic attaches articles and prefixes, so these match inside a word.
+const ENERGY_FRAGMENTS = ['نفط', 'بترول', 'غاز', 'طاقة', 'كهرباء', 'وقود'];
+
+export function asksAboutEnergy(question: string): boolean {
+  const tokens = question
+    .normalize('NFKD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const word = tokens[i]!;
+    if (ENERGY_WORDS.has(word)) return true;
+    if (word === 'power' && POWER_NOUNS.has(tokens[i + 1] ?? '')) return true;
+    if (word === 'wind' && WIND_NOUNS.has(tokens[i + 1] ?? '')) return true;
+    if ((word === 'gas' || word === 'gases') && !NOT_FUEL_GAS.has(tokens[i - 1] ?? '')) return true;
+  }
+  return ENERGY_FRAGMENTS.some((fragment) => question.includes(fragment));
 }
 
 export async function assembleAnalystContext(
@@ -1950,17 +2048,17 @@ export async function assembleAnalystContext(
   // may sit past its eighth content word.
   const instrumentTerms = userQuery ? extractKeywords(userQuery, Number.POSITIVE_INFINITY) : [];
 
-  const ENERGY_EXPOSURE_DOMAINS = new Set(['geo', 'economic', 'all']);
-  const needsEnergyExposure = ENERGY_EXPOSURE_DOMAINS.has(resolvedDomain);
+  // Under All, only an energy question (this turn or the one before) gets the global energy blocks (#12021).
+  const energyDomain = (domains: string[]) =>
+    domains.includes(resolvedDomain) && (resolvedDomain !== 'all' || asksAboutEnergy(userQuery ?? ''));
 
-  const SPOT_ENERGY_DOMAINS = new Set(['economic', 'geo', 'all']);
-  const needsSpotEnergy = SPOT_ENERGY_DOMAINS.has(resolvedDomain);
-
-  const needsGasStorage = new Set(['geo', 'economic', 'all']).has(resolvedDomain);
-  const needsElectricity = new Set(['economic', 'all']).has(resolvedDomain);
-  const needsEnergyIntel = new Set(['economic', 'geo', 'all']).has(resolvedDomain);
-  const needsSpr = new Set(['economic', 'all']).has(resolvedDomain);
-  const needsRefinery = new Set(['economic', 'all']).has(resolvedDomain);
+  const needsEnergyExposure = energyDomain(['geo', 'economic', 'all']);
+  const needsSpotEnergy = energyDomain(['economic', 'geo', 'all']);
+  const needsGasStorage = energyDomain(['geo', 'economic', 'all']);
+  const needsElectricity = energyDomain(['economic', 'all']);
+  const needsEnergyIntel = energyDomain(['economic', 'geo', 'all']);
+  const needsSpr = energyDomain(['economic', 'all']);
+  const needsRefinery = energyDomain(['economic', 'all']);
 
   // The focus country (#12010), in order: the one this turn names ("How is
   // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
@@ -1972,6 +2070,8 @@ export async function assembleAnalystContext(
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
   const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
   const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
+  // The focus country's own energy data stays with any question about it (#12010):
+  // it describes that country, unlike the global blocks above.
   const needsProductSupply = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
@@ -2012,6 +2112,7 @@ export async function assembleAnalystContext(
     siteImageryResult,
     intelHistoryResult,
     investigationsResult,
+    datasetBlocksResult,
   ] = await Promise.allSettled([
     getCachedJson(keys.insights, true),
     getCachedJson(keys.riskScores, true),
@@ -2033,9 +2134,14 @@ export async function assembleAnalystContext(
     needsGasFlows ? buildGasFlows(iso2!) : Promise.resolve(undefined),
     needsOilStocksCover ? buildOilStocksCover(iso2!) : Promise.resolve(undefined),
     needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
-    needsSiteImagery ? buildWatchedSiteImagery(iso2, userQuery ?? '', instrumentTerms) : Promise.resolve(undefined),
+    needsSiteImagery ? buildWatchedSiteImagery(iso2, userQuery ?? '') : Promise.resolve(undefined),
     retrieveIntelHistory(iso2, resolvedDomain, userQuery, currentTurn, options),
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
+    loadAnalystDatasetBlocks({
+      ids: resolveDatasetIntents(userQuery, currentTurn, resolvedDomain, options?.priorUserTurns),
+      scope: question?.scope ?? null,
+      question: currentTurn ?? userQuery ?? '',
+    }),
   ]);
 
   const get = (r: PromiseSettledResult<unknown>) =>
@@ -2057,6 +2163,9 @@ export async function assembleAnalystContext(
   const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
 
   const commoditiesData = get(commoditiesResult);
+  const siteImagery = siteImageryResult.status === 'fulfilled'
+    ? siteImageryResult.value as SiteImageryBlock | undefined
+    : undefined;
   const relevantArticles = relevantArticlesResult.status === 'fulfilled'
     ? relevantArticlesResult.value as RelevantArticles
     : noRelevantArticles();
@@ -2087,9 +2196,11 @@ export async function assembleAnalystContext(
     gasFlows: getOptStr(gasFlowsResult),
     oilStocksCover: getOptStr(oilStocksCoverResult),
     electricityMix: getOptStr(electricityMixResult),
-    watchedSiteImagery: getOptStr(siteImageryResult),
+    watchedSiteImagery: siteImagery?.text,
+    imageryCredits: siteImagery?.credits,
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
+    datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
   };
 
   ctx.activeSources = buildActiveSources(ctx, resolvedDomain);

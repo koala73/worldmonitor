@@ -37,7 +37,7 @@ import {
 } from '../../../../shared/alert-capabilities';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
 
-export type ProductHelpTopic = 'billing' | 'settings' | 'panels';
+export type ProductHelpTopic = 'billing' | 'settings' | 'panels' | 'sources';
 
 export interface PublicProductPlan {
   planKey: string;
@@ -60,6 +60,7 @@ export interface PublicProductFactsShape {
     pricingUrl: string;
   };
   plans: readonly PublicProductPlan[];
+  heroProofStats?: { feeds: number; providers: number };
 }
 
 // A World Monitor plan named as the subject of a price question. The trailing
@@ -184,6 +185,23 @@ export function isAlertSetupRequest(query: string): boolean {
 const PANELS_TOPIC_RE =
   /\b((?:add|enable|turn\s+on|restore|hide|disable|remove|customi[sz]e|configure|manage)\s+(?:a\s+|the\s+|my\s+)?(?:\w+\s+){0,2}panels?|dashboard\s+layout|missing\s+panel|panel\s+settings?)\b/i;
 
+// The analyst's own sourcing (#12018): "what data sources do you use", "where
+// does your data come from", "how fresh is your data". The sources must be
+// World Monitor's ("you", "your", "this data"), so "what are the main sources
+// of instability in Sudan?" and "what do sources say about the strike?" stay
+// analysis.
+const WM_SUBJECT = String.raw`(?:you|world\s*monitor|wm\s+analyst|this\s+(?:dashboard|app|tool|site|analyst|platform))`;
+const WM_OWNED = String.raw`(?:your|this|the|that|world\s*monitor(?:'s)?)`;
+const WM_DATA = '(?:data|information|info|intel(?:ligence)?|numbers|figures|feeds?|news)';
+const SOURCES_TOPIC_RE = new RegExp([
+  String.raw`\b(?:your|world\s*monitor(?:'s)?|wm\s+analyst(?:'s)?)\s+(?:(?:data|news|intel(?:ligence)?|information)\s+)?(?:sources?|sourcing|providers?|feeds?)\b(?!\s+settings?\b)`,
+  String.raw`\b(?:sources?|providers?|feeds?|datasets?)\s+(?:do|does|did|are|is)\s+${WM_SUBJECT}\s+(?:use|using|rely|draw|pull|read|have|track|monitor|based|built)\b`,
+  String.raw`\bwhere\s+(?:do|does|did)\s+${WM_SUBJECT}\s+get\s+(?:(?:your|its|the|this|that|all\s+(?:this|that))\s+)?${WM_DATA}\b`,
+  String.raw`\bwhere\s+(?:does|do|is|are)\s+${WM_OWNED}\s+${WM_DATA}\s+(?:come|coming|from|sourced)\b`,
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live)\s+(?:is|are)\s+${WM_OWNED}\s+${WM_DATA}\b`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+(?:${WM_OWNED}\s+(?:${WM_DATA}|scores?)|${WM_SUBJECT})\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+].join('|'), 'i');
+
 export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
@@ -197,11 +215,53 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   if (SETTINGS_TOPIC_RE.test(trimmed) || isAlertSetupRequest(trimmed)) {
     return 'settings';
   }
+  if (SOURCES_TOPIC_RE.test(trimmed)) {
+    return 'sources';
+  }
   return null;
 }
 
 const PRODUCT_HELP_FOLLOWUP_RE =
   /\b(how\s+much|what\s+does\s+(?:it|that)\s+cost|cost|per\s+(?:month|year)|monthly|annual|yearly|included|include|quota|limit|calls?\s*(?:\/|\s*per)\s*day|seats?|licen[cs]e|where\s+(?:do|can)\s+i\s+(?:click|find|change|open|go)|how\s+do\s+i\s+(?:switch|cancel|change|enable|turn\s+it|do\s+that))\b/i;
+
+// Price follow-ups belong to billing: the sources list states no price.
+const PRICE_FOLLOWUP_RE = /\b(how\s+much|cost|per\s+(?:month|year)|seats?|licen[cs]e)\b/i;
+
+// Follow-ups about the sources list just given: "How fresh is it?", "How often
+// is that updated?". The subject must be a pronoun, so "How fresh is the Sudan
+// ceasefire news?" after a sources question stays analysis.
+const SOURCES_ANAPHOR = String.raw`(?:it|that|this|they|those|these|all\s+of\s+(?:it|that|them|those))`;
+// In "how fresh is …" nothing after the subject pins it down, and "this" or
+// "that" can open a noun phrase ("this Sudan ceasefire news"). There they
+// count only before a preposition, an adverb or the end ("that in practice",
+// not "that on-the-ground reporting").
+const FRESHNESS_SUBJECT = String.raw`(?:(?:it|they|all\s+of\s+(?:it|that|them|those))\b|(?:that|this|those|these)(?=\s*(?:[?.!,;:]|$)|\s+(?:in|for|on|at|right|now|today|usually|typically|exactly|generally|really|then|though|overall)(?![\w-])))`;
+const SOURCES_FOLLOWUP_RE = new RegExp([
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${FRESHNESS_SUBJECT}`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+${SOURCES_ANAPHOR}\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+  String.raw`\b(?:is|are)\s+${SOURCES_ANAPHOR}\s+(?:real[- ]?time|live|delayed|up[- ]to[- ]date)\b`,
+  String.raw`\bwhere\s+(?:does|do)\s+${SOURCES_ANAPHOR}\s+come\s+from\b`,
+].join('|'), 'i');
+
+function isSourcesFollowUp(query: string): boolean {
+  // "Is Reuters included?" and "Where can I find the full list?" carry the
+  // list on; "How much is that per month?" is not about it.
+  return SOURCES_FOLLOWUP_RE.test(query) || (PRODUCT_HELP_FOLLOWUP_RE.test(query) && !PRICE_FOLLOWUP_RE.test(query));
+}
+
+// True while the thread is still on the sources list: walks back over
+// follow-ups about it to the question that opened it ("What are your
+// sources?" -> "How fresh is it?" -> "Is Reuters included?"). Any other turn
+// ends the chain.
+function sourcesThreadOpen(priorUserTurns: readonly string[]): boolean {
+  for (let i = priorUserTurns.length - 1; i >= 0; i--) {
+    const turn = priorUserTurns[i] ?? '';
+    const topic = detectProductHelpTopic(turn);
+    if (topic) return topic === 'sources';
+    if (!isSourcesFollowUp(turn)) return false;
+  }
+  return false;
+}
 
 /**
  * Resolve product-help topic across the current user turn and — only when the
@@ -213,6 +273,8 @@ const PRODUCT_HELP_FOLLOWUP_RE =
 export function resolveProductHelpTopic(
   query: string,
   prevUserTurn?: string,
+  /** User turns before `prevUserTurn`, oldest first. */
+  earlierUserTurns: readonly string[] = [],
 ): ProductHelpTopic | null {
   const direct = detectProductHelpTopic(query);
   if (
@@ -226,8 +288,11 @@ export function resolveProductHelpTopic(
     return null;
   }
   if (direct) return direct;
-  if (!prevUserTurn || !PRODUCT_HELP_FOLLOWUP_RE.test(query)) return null;
-  return detectProductHelpTopic(prevUserTurn);
+  if (!prevUserTurn) return null;
+  if (sourcesThreadOpen([...earlierUserTurns, prevUserTurn])) return isSourcesFollowUp(query) ? 'sources' : null;
+  // A freshness follow-up ("How fresh is it?") does not carry a billing or
+  // settings topic on.
+  return PRODUCT_HELP_FOLLOWUP_RE.test(query) ? detectProductHelpTopic(prevUserTurn) : null;
 }
 
 function formatPlanPrice(plan: PublicProductPlan): string {
@@ -267,6 +332,66 @@ function planComparisonLines(plans: readonly PublicProductPlan[]): string[] {
   return lines;
 }
 
+/**
+ * What the analyst reads for an answer, grouped by how often it refreshes.
+ * `maxStaleMin` is the largest health budget (`SEED_META` in api/health.js)
+ * among `healthKeys`, the keys behind the datasets named; a test holds the two
+ * together, so a changed seeder cadence fails there instead of leaving this
+ * wording stale.
+ */
+export const ANALYST_SOURCE_TIERS: readonly {
+  refresh: string;
+  maxStaleMin: number;
+  healthKeys: readonly string[];
+  datasets: string;
+}[] = [
+  {
+    refresh: 'within about an hour',
+    maxStaleMin: 64,
+    healthKeys: ['newsInsights', 'newsDigestWarmRelayHeartbeat', 'gdeltIntel', 'riskScores', 'marketQuotes', 'commodityQuotes'],
+    datasets: "news headlines and articles from the monitored feeds, the GDELT global news-event index, World Monitor's own Country Instability Index scores, and market and commodity quotes (Yahoo Finance, Finnhub)",
+  },
+  {
+    refresh: 'within three hours',
+    maxStaleMin: 150,
+    healthKeys: ['predictionMarkets', 'forecasts', 'marketImplications', 'macroSignals'],
+    datasets: "prediction-market odds (Polymarket, Kalshi), and World Monitor's own forecasts, market signals and macro signals",
+  },
+  {
+    refresh: 'daily',
+    maxStaleMin: 3000,
+    healthKeys: ['energyIntelligence', 'gasStorageCountries', 'electricityPrices'],
+    datasets: 'energy-sector news, European gas storage (GIE AGSI+) and wholesale electricity prices (ENTSO-E, US EIA)',
+  },
+  {
+    refresh: 'weekly',
+    maxStaleMin: 20160,
+    healthKeys: ['spr', 'refineryInputs'],
+    datasets: 'the US Strategic Petroleum Reserve and refinery runs (US EIA)',
+  },
+  {
+    refresh: 'monthly or annual statistics',
+    maxStaleMin: 72000,
+    healthKeys: ['energyExposure', 'jodiOil', 'jodiGas', 'oilStocksAnalysis'],
+    datasets: 'national electricity mix and oil and gas supply and stock figures (Our World in Data, Ember, JODI, IEA)',
+  },
+];
+
+// Sources and freshness are published (dashboard footer, Settings -> Sources,
+// the docs, the MCP get_sources tool), so the analyst answers the question
+// instead of refusing it (#12018).
+function buildSourcesHelp(facts: PublicProductFactsShape): string {
+  const stats = facts.heroProofStats;
+  return [
+    'WORLD MONITOR DATA SOURCES & FRESHNESS (published product facts):',
+    ...(stats ? [`- World Monitor reads ${stats.feeds} news and OSINT feed hosts from ${stats.providers} attributed providers, plus the structured datasets below.`] : []),
+    '- What WM Analyst reads for an answer, and how often each refreshes:',
+    ...ANALYST_SOURCE_TIERS.map((tier) => `  - Refreshed ${tier.refresh}: ${tier.datasets}.`),
+    '- Each answer uses the data as read at the moment of the question. Cited articles carry their own publication dates, and slower statistics carry the period they cover.',
+    `- The full source list is published at ${new URL('/docs/data-sources', facts.product.pricingUrl).href}, and news sources can be reviewed and switched on or off in Settings -> Sources.`,
+  ].join('\n');
+}
+
 const ALERT_CHANNEL_NAMES: Record<(typeof ALL_ALERT_CHANNELS)[number], string> = {
   web_push: 'browser push',
   email: 'email',
@@ -294,7 +419,6 @@ const ALERT_GUIDE_LINES: readonly string[] = [
   `- Free plan: Critical alerts for up to ${FREE_ALERT_MAX_COUNTRIES} countries over ${channelList(FREE_ALERT_CHANNELS)}. Pro adds the other channels, all sensitivities, digests and worldwide scope.`,
   '- Alerts on a keyword or free-text topic (such as "anything mentioning a company or a person") are not available yet. Scope an alert by country, chokepoint, watchlist company, watched site or reservoir instead. For an alert about a country ("anything about Taiwan"), lead with its country scope and what that covers.',
 ];
-
 export function buildProductHelpContext(
   topic: ProductHelpTopic,
   facts: PublicProductFactsShape = PUBLIC_PRODUCT_FACTS as PublicProductFactsShape,
@@ -329,6 +453,8 @@ export function buildProductHelpContext(
       `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (World Monitor gives at least 30 days' notice, and you can choose a refund of the unused prepaid period), when you object to a material change to the Terms and cancel before it takes effect (World Monitor gives at least 30 days' notice; pro-rata refund of the remaining prepaid term), or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. A signed Enterprise agreement controls over these rules for that customer. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
     ].join('\n');
   }
+
+  if (topic === 'sources') return buildSourcesHelp(facts);
 
   if (topic === 'panels') {
     return [
