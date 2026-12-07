@@ -81,6 +81,12 @@ describe('extractDescription: escaped markup survives the tag strip', () => {
     const numericNbspBlock = `<item><description>&lt;p&gt;Officials met in Geneva&amp;#160;today to discuss the new trade agreement and tariff schedule.&lt;/p&gt;</description></item>`;
     const numericDesc = extractDescription(numericNbspBlock, false, 'Unrelated headline');
     assert.equal(numericDesc, 'Officials met in Geneva today to discuss the new trade agreement and tariff schedule.');
+
+    const dupBlock = `<item><description>&lt;p&gt;Officials met in Geneva&amp;nbsp;today to discuss the new trade agreement.&lt;/p&gt;</description></item>`;
+    assert.equal(
+      extractDescription(dupBlock, false, 'Officials met in Geneva&nbsp;today to discuss the new trade agreement.'),
+      '',
+    );
   });
 });
 

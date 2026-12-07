@@ -1972,8 +1972,10 @@ function replaceBeforeLast(s: string, terminator: string, re: RegExp, replacemen
   return s.slice(0, cut).replace(re, replacement) + s.slice(cut);
 }
 
+const NBSP_ENTITY_RE = /&(?:nbsp|#0*160|#x0*a0);/gi;
+
 function normalizeForDescriptionEquality(s: string): string {
-  return s.toLowerCase().replace(/\s+/g, ' ').trim();
+  return s.replace(NBSP_ENTITY_RE, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -2002,7 +2004,7 @@ function extractDescription(
     // stripping; otherwise `<...>` removal consumes the wrapper and its text.
     const unwrapped = replaceBeforeLast(raw, ']]>', /<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
     const cleaned = replaceBeforeLast(decodeXmlEntities(unwrapped), '>', /<[^>]+>/g, ' ')
-      .replace(/&(?:nbsp|#0*160|#x0*a0);/gi, ' ')
+      .replace(NBSP_ENTITY_RE, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length > best.length) best = cleaned;
