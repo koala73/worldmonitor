@@ -70,12 +70,14 @@ function shownOf(shown: number, total: number, what: string): string[] {
  * then the line that says how many were left out. The loader cuts a block at
  * the cap, and a list cut there loses that line: this one never reaches it.
  */
-function fitRows(head: readonly string[], rowLines: readonly string[], what: string, max = rowLines.length): string[] {
+export function fitRows(head: readonly string[], rowLines: readonly string[], what: string, max = rowLines.length): string[] {
   const out = [...head];
-  let used = head.reduce((sum, line) => sum + line.length + 1, 0);
+  // Room is kept for the closing line at its longest, so it is never the part that gets cut.
+  const closing = shownOf(0, rowLines.length, what)[0]?.length ?? 0;
+  let used = head.reduce((sum, line) => sum + line.length + 1, 0) + closing + int(rowLines.length).length;
   let shown = 0;
   for (const line of rowLines.slice(0, max)) {
-    if (used + line.length + 1 > MAX_DATASET_BLOCK_CHARS - 80) break;
+    if (used + line.length + 1 > MAX_DATASET_BLOCK_CHARS) break;
     out.push(line);
     used += line.length + 1;
     shown += 1;
@@ -190,8 +192,10 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
   if (codes) {
     lines.push(`In ${scopeLabel(input.scope!)}: ${int(listed.length)} stations (${tally(countBy(listed, risk), 5)}). Highest readings:`);
   } else {
+    const hazardous = all.filter((s) => risk(s) === 'hazardous');
     const worst = all.filter((s) => risk(s) === 'hazardous' || risk(s) === 'unhealthy');
-    if (worst.length) lines.push(`Stations at unhealthy or hazardous level, by country: ${tally(countBy(worst, (s) => countryName(s.country_code)), 8)}.`);
+    if (worst.length) lines.push(`${int(worst.length)} stations read unhealthy or hazardous. By country: ${tally(countBy(worst, (s) => countryName(s.country_code)), 8)}.`);
+    if (hazardous.length) lines.push(`The ${int(hazardous.length)} hazardous stations, by country: ${tally(countBy(hazardous, (s) => countryName(s.country_code)), 8)}.`);
     lines.push('Highest readings worldwide:');
   }
   return fitRows(lines, listed.map(stationLine), 'stations, highest first', 10).join('\n');
@@ -288,14 +292,14 @@ export function buildCycloneBulletins(data: unknown, input: DatasetBuildInput): 
     const warned = areas.filter((b) => b.hasTttWarning === true && imdText(b.tttWarning, 200));
     const first = areas[0]!;
     lines.push(`${seaName(page)}, ${areas.length} sea areas, issued ${utcMinute(num(first.issuedAt))} by ${clean(first.issuedBy, 30) || 'IMD'}: `
-      + (warned.length ? `${warned.length} under warning. Warning text: ${imdText(warned[0]!.tttWarning, 200)}` : 'no warning in force.'));
+      + (warned.length ? `${warned.length === areas.length ? `all ${areas.length}` : `${warned.length} of ${areas.length}`} under warning. Warning text: ${imdText(warned[0]!.tttWarning, 200)}` : 'no warning in force.'));
     if (warned.length) {
       const outlook = imdOutlook(warned[0]!.synopticSituation, 560);
       if (outlook) lines.push(`Outlook: ${outlook}`);
       for (const b of warned.slice(0, 2)) {
         lines.push(`- ${clean(b.area, 40)}: wind ${imdText(b.wind, 60) || 'not given'}; sea ${imdText(b.seaCondition, 50) || 'not given'}`);
       }
-      lines.push(...shownOf(Math.min(warned.length, 2), warned.length, 'sea areas under warning'));
+      if (warned.length > 2) lines.push(`Wind and sea state are listed for 2 of the ${warned.length} areas under warning.`);
     }
   }
   if (coastal.length === 0) return lines.join('\n');
@@ -318,17 +322,21 @@ export function buildCycloneBulletins(data: unknown, input: DatasetBuildInput): 
 
 const FREIGHT_MONTH_MS = 30 * 86_400_000;
 
-function freightLine(idx: Row): string {
+interface FreightReading { name: string; line: string; monthPct: number | null }
+
+function freightReading(idx: Row): FreightReading {
+  const name = clean(idx.name, 60);
   const history = rows(idx.history).filter((p) => typeof p.date === 'string' && num(p.value) !== null);
   const latest = history[history.length - 1];
   const prior = history[history.length - 2];
   const value = num(idx.currentValue) ?? (latest ? num(latest.value) : null);
-  if (value === null) return `- ${clean(idx.name, 60)}: no current reading`;
+  if (value === null) return { name, line: `- ${name}: no current reading`, monthPct: null };
   const parts = [`${int(value)}${latest ? ` on ${clean(latest.date, 10)}` : ''}`];
   if (prior && num(prior.value)) {
     parts.push(`${signed((value - num(prior.value)!) / Math.abs(num(prior.value)!) * 100)}% from ${int(num(prior.value)!)} on ${clean(prior.date, 10)}`);
   }
   // A weekly or daily series also gets the reading closest to a month back.
+  let monthPct: number | null = null;
   const latestMs = latest ? Date.parse(String(latest.date)) : Number.NaN;
   const priorMs = prior ? Date.parse(String(prior.date)) : Number.NaN;
   if (Number.isFinite(latestMs) && Number.isFinite(priorMs) && latestMs - priorMs < FREIGHT_MONTH_MS / 2) {
@@ -337,10 +345,11 @@ function freightLine(idx: Row): string {
       .filter((p) => Math.abs(Date.parse(String(p.date)) - target) <= 10 * 86_400_000)
       .sort((a, b) => Math.abs(Date.parse(String(a.date)) - target) - Math.abs(Date.parse(String(b.date)) - target))[0];
     if (monthAgo && monthAgo !== prior && num(monthAgo.value)) {
-      parts.push(`${signed((value - num(monthAgo.value)!) / Math.abs(num(monthAgo.value)!) * 100)}% from ${int(num(monthAgo.value)!)} on ${clean(monthAgo.date, 10)}`);
+      monthPct = (value - num(monthAgo.value)!) / Math.abs(num(monthAgo.value)!) * 100;
+      parts.push(`${signed(monthPct)}% from ${int(num(monthAgo.value)!)} on ${clean(monthAgo.date, 10)}`);
     }
   }
-  return `- ${clean(idx.name, 60)}: ${parts.join('; ')}`;
+  return { name, line: `- ${name}: ${parts.join('; ')}`, monthPct };
 }
 
 /** `rates` is the freight-index payload; `stress` the listed-carrier payload. Either may be missing. */
@@ -354,14 +363,24 @@ export function buildFreightRates(rates: unknown, stress: unknown, input: Datase
   const { ordered } = namedFirst(indices, input.question, aliases);
 
   const lines = [
-    `Freight-rate indices: the Baltic dry-bulk family (BDI and its ship-size indices, daily), the Shanghai container indices (SCFI and CCFI, weekly) and two US freight series (monthly). Each line gives the latest reading, the change from the reading before it and, for a daily or weekly index, from about a month earlier. ${snapshotLine(input.fetchedAt)}`.trim(),
-    ...ordered.map(freightLine),
+    `Freight-rate indices: the Baltic dry-bulk family (daily), the Shanghai container indices (SCFI and CCFI, weekly) and two US freight series (monthly). Each line gives the latest reading, the change from the reading before it and, for a daily or weekly index, from about a month earlier. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
+  const readings = ordered.map(freightReading);
+  lines.push(...readings.map((r) => r.line));
+  // The rows lead with the index the question names, so the largest move is stated, not left to be read off.
+  const moved = readings.filter((r): r is FreightReading & { monthPct: number } => r.monthPct !== null).sort((a, b) => b.monthPct - a.monthPct);
+  if (moved.length >= 2) {
+    const [top, bottom] = [moved[0]!, moved[moved.length - 1]!];
+    lines.push(`Over about a month the largest rise is ${top.monthPct > 0 ? `${top.name} (${signed(top.monthPct)}%)` : 'none'}`
+      + ` and the largest fall is ${bottom.monthPct < 0 ? `${bottom.name} (${signed(bottom.monthPct)}%)` : 'none'}.`);
+  }
   if (carriers.length && isRow(stress)) {
     const score = num(stress.stressScore);
-    lines.push(`Listed shipping equities${score !== null ? `, shipping stress score ${Math.round(score)} of 100 (${clean(stress.stressLevel, 20) || 'unrated'})` : ''}: `
-      + carriers.slice(0, 5).map((c) => `${clean(c.symbol, 8)} ${clean(c.name, 30)} ${num(c.price) ?? '?'} (${signed(num(c.changePct) ?? 0, 2)}% today)`).join(', ')
-      + '. BDRY is a dry-bulk freight futures fund, not the Baltic Dry Index itself.');
+    const equities = `Listed shipping equities${score !== null ? `, shipping stress score ${Math.round(score)} of 100 (${clean(stress.stressLevel, 20) || 'unrated'})` : ''}: `
+      + carriers.slice(0, 5).map((c) => `${clean(c.symbol, 8)} ${num(c.price) ?? '?'} (${signed(num(c.changePct) ?? 0, 2)}% today)`).join(', ')
+      + '. BDRY is a dry-bulk freight futures fund, not the Baltic Dry Index itself.';
+    // The indices are the block; the equities line joins only while it fits whole.
+    if (indices.length === 0 || lines.join('\n').length + equities.length + 1 <= MAX_DATASET_BLOCK_CHARS) lines.push(equities);
   }
   return lines.join('\n');
 }
@@ -461,7 +480,7 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   // The rows behind the lists: the countries in a stop or a flight, then the largest by inflows.
   const flagged = [...stops, ...flights.filter((r) => !stops.includes(r))];
   const rest = pool.filter((r) => !flagged.includes(r)).sort((a, b) => Math.abs(b.inflows ?? 0) - Math.abs(a.inflows ?? 0));
-  return fitRows(lines, [...flagged, ...rest].map((r) => flowLine(r, false)), `countries${where}, those in a stop or a flight first, then the largest inflows`, 5).join('\n');
+  return fitRows(lines, [...flagged, ...rest].map((r) => flowLine(r, false)), `countries${where} in detail. The lists above, not these rows, name every flagged country`, 5).join('\n');
 }
 
 // ── Central-bank policy rates ────────────────────────────────────────────────
@@ -499,13 +518,13 @@ export function buildFearGreed(data: unknown, input: DatasetBuildInput): string 
   const header = isRow(data.headerMetrics) ? data.headerMetrics : {};
   const metric = (key: string) => (isRow(header[key]) ? header[key] as Row : {});
   const lines = [
-    `World Monitor's Fear & Greed composite for US markets: ${Math.round(num(composite.score)!)} of 100, "${clean(composite.label, 20) || 'unlabelled'}"${previous !== null ? ` (previous reading ${Math.round(previous)})` : ''}. 0 is extreme fear, 100 extreme greed. It blends ten categories and is not the CNN index. Computed ${clean(data.timestamp, 16).replace('T', ' ') || utcDay(input.fetchedAt)} UTC.`,
+    `World Monitor's Fear & Greed composite for US markets: ${Math.round(num(composite.score)!)} of 100, "${clean(composite.label, 20) || 'unlabelled'}"${/neutral/i.test(clean(composite.label, 20)) ? ', neither fear nor greed' : ''}${previous !== null ? ` (previous reading ${Math.round(previous)})` : ''}. 0 is extreme fear, 100 extreme greed. It blends ten categories and is not the CNN index. Computed ${clean(data.timestamp, 16).replace('T', ' ') || utcDay(input.fetchedAt)} UTC.`,
   ];
   const cnn = metric('cnnFearGreed');
-  if (num(cnn.value) !== null) lines.push(`CNN Fear & Greed, one of its inputs: ${Math.round(num(cnn.value)!)}${clean(cnn.label, 20) ? `, "${clean(cnn.label, 20)}"` : ''}.`);
+  if (num(cnn.value) !== null) lines.push(`CNN Fear & Greed, a separate index that is one of its inputs: ${Math.round(num(cnn.value)!)}${clean(cnn.label, 20) ? `, "${clean(cnn.label, 20)}"` : ''}.`);
   const categories = isRow(data.categories) ? Object.entries(data.categories).filter((e): e is [string, Row] => isRow(e[1]) && num(e[1].score) !== null) : [];
   if (categories.length) {
-    lines.push(`Category scores (0 fear to 100 greed): ${categories
+    lines.push(`Category scores that make up the composite (0 fear to 100 greed): ${categories
       .sort((a, b) => num(a[1].score)! - num(b[1].score)!)
       .map(([name, c]) => `${clean(name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), 20)} ${Math.round(num(c.score)!)}`).join(', ')}.`);
   }

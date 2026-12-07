@@ -19,6 +19,7 @@ import {
   buildReservoirLevels,
   buildWeatherAlerts,
   dataToolCatalog,
+  fitRows,
   parseDataToolPicks,
   pickedBlockDefinitions,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-data-tools.ts';
@@ -505,7 +506,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(india, /^PM2\.5 readings from \d+ monitoring stations in \d+ countries, as US AQI \(capped at 500\)\. Each row is one station, named as its operator names it, not a city average\./);
     assert.match(india, /\nIn India: 6 stations \(unhealthy 5, hazardous 1\)\. Highest readings:\n- Araria: AQI 497, PM2\.5 495\.8 µg\/m³, hazardous\n/);
     const world = buildAirQuality(payload('health:air-quality:v1'), input('Which cities have the worst air quality right now?'))!;
-    assert.match(world, /\nHighest readings worldwide:\n- Janakpurdham Sub-metropolitian City Office, Nepal: AQI 500, PM2\.5 524\.7 µg\/m³, hazardous\n/);
+    assert.match(world, /\n\d+ stations read unhealthy or hazardous\. By country: [^\n]+\.\nThe \d+ hazardous stations, by country: Nepal \d+, [^\n]+\.\nHighest readings worldwide:\n- Janakpurdham Sub-metropolitian City Office, Nepal: AQI 500, PM2\.5 524\.7 µg\/m³, hazardous\n/);
     assert.match(world, /\nShows 10 of \d+ stations, highest first\.$/);
     const none = buildAirQuality(payload('health:air-quality:v1'), input('Air quality in Iceland?'))!;
     assert.match(none, /No station in the feed is in Iceland\.$/);
@@ -528,10 +529,11 @@ describe('router-only blocks from a production snapshot', () => {
     const text = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input('Any cyclone warnings in the Bay of Bengal?'))!;
     assert.match(text, /Named cyclone tracks are in the Natural Events dataset, not this one\./);
     assert.match(text, /\nNot fully refreshed in this snapshot: coastal bulletins\./);
-    assert.match(text, /\nBay of Bengal, 3 sea areas, issued 2026-12-07 15:31 UTC by ACWC KOLKATA: 3 under warning\. Warning text: Depression over East Equatorial Indian Ocean & adjoining Southwest Bay of Bengal\.\n/);
+    assert.match(text, /\nBay of Bengal, 3 sea areas, issued 2026-12-07 15:31 UTC by ACWC KOLKATA: all 3 under warning\. Warning text: Depression over East Equatorial Indian Ocean & adjoining Southwest Bay of Bengal\.\n/);
     assert.match(text, /\nOutlook: The depression .* near Latitude 3\.9°N and Longitude 82\.7°E\. It is very likely to move west-southwestwards and intensify further into a Deep Depression during next 12 hours\. Thereafter, .* cyclonic storm around 9th December\.\n/);
     assert.doesNotMatch(text, /Hambantota/, 'the list of distances to ports is dropped');
     assert.match(text, /\n- South West Bay: wind Northeast to Easterly, 20 - 25 kts gusting 30 kts; sea Moderate to Rough ocassionally Very Rough\n/);
+    assert.match(text, /\n- South East Bay: [^\n]*\nWind and sea state are listed for 2 of the 3 areas under warning\.\n/);
     assert.match(text, /\nArabian Sea, 2 sea areas, issued [^\n]*: no warning in force\.\n/);
     assert.match(text, /\nPort warning signals are hoisted on 5 of 6 Indian coastal stretches: Andaman area, West Bengal coast, /);
     const arabian = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input('What is the sea state in the Arabian Sea?'))!;
@@ -541,6 +543,7 @@ describe('router-only blocks from a production snapshot', () => {
   it('freight rates: each index with its date and both comparisons, the named family first', () => {
     const bdi = buildFreightRates(payload('supply_chain:shipping:v2'), payload('supply_chain:shipping_stress:v1'), input('What is the Baltic Dry Index doing?'))!;
     assert.match(bdi.split('\n')[1]!, /^- BDI - Baltic Dry Index: 3,298 on 2026-12-04; \+2\.1% from 3,229 on 2026-12-03; \+22\.4% from 2,694 on 2026-11-04$/);
+    assert.match(bdi, /\nOver about a month the largest rise is BPI - Baltic Panamax Index \(\+31\.2%\) and the largest fall is CCFI - China Container Freight \(-2\.0%\)\.\nListed shipping equities, shipping stress score 39 of 100 \(moderate\): BDRY 14\.195 \(\+1\.90% today\), /);
     assert.match(bdi, /BDRY is a dry-bulk freight futures fund, not the Baltic Dry Index itself\.$/);
     const boxes = buildFreightRates(payload('supply_chain:shipping:v2'), payload('supply_chain:shipping_stress:v1'), input('Have container shipping rates gone up this month?'))!;
     assert.match(boxes.split('\n')[1]!, /^- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; \+1\.0% from 3,570 on 2026-11-27; -0\.7% from 3,633 on 2026-11-06$/);
@@ -559,7 +562,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nOutflow flight \(residents moving money out\): Solomon Islands \(z \+2\.21\), Lithuania \(z \+2\.20\), Spain \(z \+1\.92\), Costa Rica \(z \+1\.62\)\.\n/);
     assert.match(world, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\n/);
     assert.match(world, /\n- Papua New Guinea \(four quarters to 2026-Q1\): foreign inflows -\$4\.3 bn \(-13\.3% of GDP\), residents' outflows \$2\.4 bn, net -\$6\.7 bn; inflow z -2\.70, outflow z -1\.05; episode: inflow stop\n/);
-    assert.match(world, /\nShows \d of 16 countries, those in a stop or a flight first, then the largest inflows\.$/);
+    assert.match(world, /\nShows \d of 16 countries in detail\. The lists above, not these rows, name every flagged country\.$/);
 
     const turkey = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Are foreign investors pulling money out of Turkey?'))!;
     assert.match(turkey, /\n- Türkiye \(four quarters to 2026-Q2\): foreign inflows \$87\.3 bn \(5\.5% of GDP\), residents' outflows \$49\.6 bn, net \$37\.7 bn; inflow z \+1\.53, outflow z \+0\.62; episode: none\n {2}Latest quarter 2026-Q2, foreign inflows by type: direct investment \$1\.6 bn, portfolio \(stocks and bonds\) \$9\.3 bn, loans and deposits \$18\.4 bn\n {2}Foreign holdings of its securities: \+5\.4% in 2025$/);
@@ -581,8 +584,11 @@ describe('router-only blocks from a production snapshot', () => {
 
   it('fear and greed: the composite, and the CNN reading kept apart from it', () => {
     const text = buildFearGreed(payload('market:fear-greed:v1'), input('What does the Fear and Greed index say?'))!;
-    assert.match(text, /^World Monitor's Fear & Greed composite for US markets: 51 of 100, "Neutral" \(previous reading 55\)\. 0 is extreme fear, 100 extreme greed\. It blends ten categories and is not the CNN index\. Computed 2026-12-07 18:03 UTC\.\nCNN Fear & Greed, one of its inputs: 32, "Fear"\.\n/);
-    assert.match(text, /\nCategory scores \(0 fear to 100 greed\): trend 19, momentum 36, .* breadth 77\.\n/);
+    assert.match(text, /^World Monitor's Fear & Greed composite for US markets: 51 of 100, "Neutral", neither fear nor greed \(previous reading 55\)\. 0 is extreme fear, 100 extreme greed\. It blends ten categories and is not the CNN index\. Computed 2026-12-07 18:03 UTC\.\nCNN Fear & Greed, a separate index that is one of its inputs: 32, "Fear"\.\n/);
+    assert.match(text, /\nCategory scores that make up the composite \(0 fear to 100 greed\): trend 19, momentum 36, .* breadth 77\.\n/);
+    const fearful = payload('market:fear-greed:v1');
+    Object.assign(fearful.composite, { score: 22, label: 'Extreme Fear' });
+    assert.match(buildFearGreed(fearful, input('How is sentiment?'))!, /: 22 of 100, "Extreme Fear" \(previous reading 55\)\./);
     assert.match(text, /\nInputs: VIX 24\.58; high-yield credit spread 3\.55 percentage points; 60\.48% of S&P 500 stocks above their 200-day average; AAII survey 42\.7% bullish, 34\.7% bearish\.$/);
   });
 
@@ -621,6 +627,17 @@ describe('router-only blocks: size and sanitizing', () => {
         assert.doesNotMatch(body, /\bundefined\b|\bNaN\b|\[object Object\]|\bnull\b/, `${def.id} for "${question}"`);
       }
     }
+  });
+
+  it('gives rows up before the line that says how many were left out', () => {
+    const what = `rows in detail. ${'A longer note about the list, '.repeat(5)}and its end`;
+    for (let rowLength = 40; rowLength < 60; rowLength += 1) {
+      const text = fitRows(['head'], Array.from({ length: 1200 }, () => '-'.repeat(rowLength)), what).join('\n');
+      assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars with rows of ${rowLength}`);
+      assert.match(text, /\nShows \d+ of 1,200 rows in detail\. .* and its end\.$/);
+    }
+    assert.deepEqual(fitRows(['head'], ['- a', '- b'], 'rows'), ['head', '- a', '- b']);
+    assert.deepEqual(fitRows(['head'], ['- a', '- b'], 'rows', 1), ['head', '- a', 'Shows 1 of 2 rows.']);
   });
 
   it('keeps feed text on one line and out of the prompt\'s structure', () => {
