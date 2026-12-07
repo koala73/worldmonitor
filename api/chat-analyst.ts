@@ -387,12 +387,24 @@ export default async function handler(req: Request): Promise<Response> {
         rollbackUnservedQuota,
       ),
       groundText,
-      (prices) => {
-        console.warn(`[chat-analyst] answer stated prices absent from the live context: ${prices.join(', ')}`);
-        void captureSilentError(new Error(`chat-analyst answer stated unsupported price(s): ${prices.join(', ')}`), {
-          tags: { route: 'api/chat-analyst', step: 'price-grounding' },
-          fingerprint: ['api/chat-analyst', 'price-grounding'],
-        });
+      // One Sentry fingerprint per kind, so each miss rate is measured on its
+      // own (#12023): prices, instability scores, forecast probabilities, and
+      // post-close news given as a cause of the closed session (#12035).
+      (figures) => {
+        const kinds = [
+          { step: 'price-grounding', what: 'stated unsupported price(s)', items: figures.prices },
+          { step: 'score-grounding', what: 'stated unsupported instability score(s)', items: figures.scores },
+          { step: 'probability-grounding', what: 'stated unsupported probabilit(ies)', items: figures.probabilities },
+          { step: 'post-close-attribution', what: 'gave news from after the last US close as a cause of that session', items: figures.postCloseCauses },
+        ] as const;
+        for (const { step, what, items } of kinds) {
+          if (items.length === 0) continue;
+          console.warn(`[chat-analyst] answer ${what}: ${items.join(', ')}`);
+          void captureSilentError(new Error(`chat-analyst answer ${what}: ${items.join(', ')}`), {
+            tags: { route: 'api/chat-analyst', step },
+            fingerprint: ['api/chat-analyst', step],
+          });
+        }
       },
     );
 

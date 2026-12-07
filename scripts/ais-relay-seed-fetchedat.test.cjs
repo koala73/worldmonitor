@@ -290,3 +290,48 @@ test('seedMarketQuotes: publishes 1-minute stock sparklines capped to the dashbo
   assert.equal(quote.sparkline[0], minuteCloses[0]);
   assert.equal(quote.sparkline.at(-1), minuteCloses.at(-1));
 });
+
+// #12039: a stock row kept from last-good kept its old change but no time, so
+// the analyst labelled a Friday move kept into Tuesday's session as today's.
+test('seedMarketQuotes: each fresh row carries its provider trade time, and a kept row keeps its own', async () => {
+  const { seedMarketQuotes } = loadFunctions(['seedMarketQuotes']);
+  const friday = Date.parse('2026-12-04T21:00:00Z');
+  const tuesdayFinnhub = 1796742000; // seconds, as Finnhub's `t`
+  const tuesdayYahoo = 1796742060; // seconds, as Yahoo's regularMarketTime
+
+  globalThis.seedMarketQuotes = seedMarketQuotes;
+  globalThis.MARKET_SYMBOLS = ['AAPL', 'MSFT', '^GSPC'];
+  globalThis.MARKET_AUXILIARY_SYMBOLS = [];
+  globalThis.YAHOO_ONLY = new Set(['^GSPC']);
+  globalThis.MARKET_META = new Map(globalThis.MARKET_SYMBOLS.map((symbol) => [symbol, { name: symbol, display: symbol }]));
+  globalThis.FINNHUB_API_KEY = 'test-key';
+  // MSFT misses this refresh: its row is kept from the previous payload.
+  globalThis.fetchFinnhubQuoteDirect = async (symbol) => (symbol === 'AAPL' ? { price: 350, changePercent: 1.2, lastTradeAt: tuesdayFinnhub } : null);
+  globalThis.envelopeRead = async () => ({
+    quotes: [{ symbol: 'MSFT', name: 'MSFT', display: 'MSFT', price: 450, change: -3.66, sparkline: [], priceAt: friday }],
+    asOf: new Date(friday).toISOString(),
+  });
+  globalThis.planYahooRefresh = planYahooRefresh;
+  globalThis.mergeLastGoodQuotes = mergeLastGoodQuotes;
+  globalThis.resolveMergedQuotesAsOf = resolveMergedQuotesAsOf;
+  globalThis._lastYahooMarketRefreshAt = 0; // due: Yahoo also retries the Finnhub miss, and misses it too
+  globalThis.MARKET_YAHOO_REFRESH_INTERVAL_MS = 300_000;
+  globalThis.fetchYahooChartDirect = async (symbol) => (symbol === '^GSPC' ? { price: 7300, change: 0.1, sparkline: [], lastTradeAt: tuesdayYahoo } : null);
+  globalThis.sleep = async () => {};
+  globalThis.MARKET_SEED_TTL = 7200;
+  globalThis.CHINA_COUNTRY_STOCK_SYMBOL = '000001.SS';
+  globalThis.writeChinaCountryStockIndex = async () => {};
+  globalThis._lastEquityQuoteCount = 0;
+  globalThis.publishNotificationEvent = async () => {};
+  globalThis.marketAlertCoalesceKey = () => 'coalesce-key';
+  const { calls, upstashSet } = captureUpstashSet();
+  globalThis.upstashSet = upstashSet;
+
+  assert.equal(await seedMarketQuotes(), 3);
+
+  const bootstrap = calls.find((c) => c.key === 'market:stocks-bootstrap:v1');
+  const bySymbol = new Map(bootstrap.value.data.quotes.map((q) => [q.symbol, q]));
+  assert.equal(bySymbol.get('AAPL').priceAt, tuesdayFinnhub * 1000, 'Finnhub row');
+  assert.equal(bySymbol.get('^GSPC').priceAt, tuesdayYahoo * 1000, 'Yahoo row');
+  assert.equal(bySymbol.get('MSFT').priceAt, friday, 'the kept row keeps the time it was observed');
+});

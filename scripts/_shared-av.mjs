@@ -144,18 +144,25 @@ export async function fetchAvBulkQuotes(symbols, apiKey) {
         console.warn(`  [AV] Rate limit hit${remaining > 0 ? ` — dropping ${remaining} remaining symbols` : ''}: ${String(json.Information).slice(0, 80)}`);
         break;
       }
+      // A key without the realtime premium plan gets a fixed illustration
+      // payload (MSFT/AAPL/IBM from 2024) with this notice, not real quotes.
+      if (/premium endpoint|illustration purposes/i.test(String(json.message || ''))) {
+        console.warn('  [AV] REALTIME_BULK_QUOTES needs a realtime premium plan; this key gets sample data only — skipping AV bulk quotes');
+        break;
+      }
       if (!Array.isArray(json.data)) {
         console.warn('  [AV] Unexpected response:', JSON.stringify(json).slice(0, 200));
         continue;
       }
       for (const item of json.data) {
-        const price = parseFloat(item.price);
-        const prevClose = parseFloat(item['previous close']);
+        // Rows carry `close`, `previous_close` and `change_percent` (#12048).
+        const price = parseFloat(item.close);
+        const prevClose = parseFloat(item.previous_close);
         const volume = parseInt(item.volume || '0', 10);
         if (!Number.isFinite(price) || price <= 0) continue;
         const changePct = (Number.isFinite(prevClose) && prevClose > 0)
           ? ((price - prevClose) / prevClose) * 100
-          : parseFloat((item['change percent'] || '0').replace('%', ''));
+          : parseFloat(String(item.change_percent || '0').replace('%', ''));
         results.set(item.symbol, {
           price,
           change: Number.isFinite(changePct) ? changePct : 0,

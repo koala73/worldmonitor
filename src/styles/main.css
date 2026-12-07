@@ -2967,7 +2967,7 @@ body.panel-resize-active iframe {
   padding: 12px 16px;
   gap: 8px;
   border-width: 1px;
-  border-color: var(--border-strong, var(--border));
+  border-color: var(--border-strong);
   background: var(--surface, transparent);
   color: var(--text);
 }
@@ -27827,20 +27827,43 @@ body.map-width-resizing {
 .chat-msg-body ul,
 .chat-msg-body ol {
   margin: 3px 0 5px;
-  padding-left: 14px;
+  padding-inline-start: 14px;
 }
 /* Room for an outside "10." marker; without it the panel clips the digits. */
-.chat-msg-body ol { padding-left: 2em; }
+.chat-msg-body ol { padding-inline-start: 2em; }
 .chat-msg-body li { margin-bottom: 3px; line-height: 1.5; }
+/* A table wider than the bubble scrolls sideways instead of clipping (#12024).
+   markTableOverflow marks the side with more columns past the edge, and that
+   edge fades out. A mask works on the translucent bubble, where a cover
+   gradient would need an opaque color to match. A mask reads only alpha, so
+   black here is "shown", not a color. */
+.chat-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 6px 0;
+}
+.chat-table-scroll.more-right {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+.chat-table-scroll.more-left {
+  -webkit-mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
+}
+.chat-table-scroll.more-left.more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent);
+}
 .chat-msg-body table {
   border-collapse: collapse;
   width: 100%;
-  margin: 6px 0;
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 .chat-msg-body th,
 .chat-msg-body td {
-  text-align: left;
+  text-align: start;
+  /* A narrow column scrolls the table instead of wrapping one word per line. */
+  min-width: 9ch;
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
 }
@@ -28021,21 +28044,40 @@ body.map-width-resizing {
   gap: 4px;
   padding: 4px 8px 2px;
 }
+/* Readable names in sentence case (#12021); the panel fits one line and puts the rest behind "+N". */
 .chat-source-chip {
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
   color: var(--text-dim);
   background: var(--overlay-light);
   border: 1px solid var(--border, rgba(255,255,255,0.1));
   border-radius: var(--radius-sm);
   padding: 1px 5px;
   line-height: 1.6;
+  white-space: nowrap;
+}
+.chat-source-chips [hidden] {
+  display: none;
+}
+.chat-source-more {
+  font-family: inherit;
+  cursor: pointer;
+}
+.chat-source-more:hover,
+.chat-source-more:focus-visible {
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 .chat-source-chip--warn {
   color: var(--yellow, #eab308);
   border-color: var(--yellow, #eab308);
+}
+.chat-imagery-credit {
+  margin: 4px 0 0;
+  padding: 0 9px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.5;
+  color: var(--text-dim);
 }
 .chat-cite {
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
@@ -29972,7 +30014,7 @@ body.map-width-resizing {
 
 .wm-follow-btn--at-cap {
   /* Subtle: slightly stronger border to hint at the upgrade nudge. */
-  border-color: var(--border-strong, var(--border));
+  border-color: var(--border-strong);
 }
 
 .wm-follow-btn--loading {
@@ -32805,7 +32847,7 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   .analyst-hud-tuck:hover,
   .analyst-floating-close:hover {
     color: var(--text);
-    border-color: var(--border-strong, var(--border));
+    border-color: var(--border-strong);
     background: var(--overlay-light);
   }
 }

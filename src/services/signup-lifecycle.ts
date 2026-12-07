@@ -42,7 +42,19 @@ export type StartDigestTrialResult =
       code: DigestTrialErrorCode;
       message: string;
       terminal: boolean;
+      /** The existing trial's end, sent with TRIAL_ALREADY_USED. */
+      endsAt?: number;
     };
+
+/**
+ * Shown in place of the trial offer when the account cannot start one. It is
+ * a statement of the account's state, not an error.
+ */
+export type DigestTrialNotice =
+  | { state: 'active' | 'ended'; endsAt: number }
+  // Already used, end date unknown (a Convex deployment that does not send it).
+  | { state: 'used' }
+  | { state: 'ineligible'; message: string };
 
 const TERMINAL_TRIAL_CODES: ReadonlySet<DigestTrialErrorCode> = new Set([
   'TRIAL_ALREADY_USED',
@@ -131,13 +143,16 @@ function defaultMessageForCode(code: DigestTrialErrorCode): string {
   }
 }
 
-function parseConvexError(err: unknown): { code: DigestTrialErrorCode; message: string } {
+function parseConvexError(
+  err: unknown,
+): { code: DigestTrialErrorCode; message: string; endsAt?: number } {
   const data = (err as { data?: unknown } | null)?.data;
   if (data && typeof data === 'object') {
     const rawCode =
       (data as { code?: unknown; kind?: unknown }).code ??
       (data as { kind?: unknown }).kind;
     const rawMessage = (data as { message?: unknown }).message;
+    const rawEndsAt = (data as { endsAt?: unknown }).endsAt;
     const code = (typeof rawCode === 'string' && ERROR_CODE_MAP.get(rawCode)) || 'UNKNOWN';
     return {
       code,
@@ -145,6 +160,7 @@ function parseConvexError(err: unknown): { code: DigestTrialErrorCode; message: 
         typeof rawMessage === 'string' && rawMessage.length > 0
           ? rawMessage
           : defaultMessageForCode(code),
+      ...(typeof rawEndsAt === 'number' && Number.isFinite(rawEndsAt) ? { endsAt: rawEndsAt } : {}),
     };
   }
   const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -178,13 +194,87 @@ export async function startDigestTrialForUser(
       pausedRealtimeAlerts: res.pausedRealtimeAlerts,
     };
   } catch (err) {
-    const { code, message } = parseConvexError(err);
+    const { code, message, endsAt } = parseConvexError(err);
     return {
       ok: false,
       code,
       message,
       terminal: TERMINAL_TRIAL_CODES.has(code),
+      ...(endsAt !== undefined ? { endsAt } : {}),
     };
+  }
+}
+
+const INELIGIBLE_NOTICE_MESSAGES: Partial<Record<DigestTrialErrorCode, string>> = {
+  PRO_OR_LAPSED_PRO: 'The trial is only for accounts that have never had Pro.',
+  ACCOUNT_PRE_LAUNCH: 'The trial is only for accounts created after it launched.',
+  ACCOUNT_DELETING: 'This account is scheduled for deletion.',
+};
+
+/**
+ * The notice a refused start should show instead of an error, or null when the
+ * refusal is something the user can fix (unverified email, a transient failure).
+ */
+export function digestTrialNoticeFromResult(
+  result: StartDigestTrialResult,
+  now = Date.now(),
+): DigestTrialNotice | null {
+  if (result.ok) return null;
+  if (result.code === 'TRIAL_ALREADY_USED') {
+    return result.endsAt === undefined
+      ? { state: 'used' }
+      : { state: now < result.endsAt ? 'active' : 'ended', endsAt: result.endsAt };
+  }
+  const message = INELIGIBLE_NOTICE_MESSAGES[result.code];
+  return message ? { state: 'ineligible', message } : null;
+}
+
+// One deadline for the whole optional load (Convex sign-in, the users row,
+// the query), so the S0 screen never waits longer than this to open.
+const TRIAL_STATUS_TIMEOUT_MS = 6_000;
+
+/**
+ * Before the S0 email link offers the trial, ask Convex whether this account
+ * can still start one. Null means "offer it": the account is eligible, or the
+ * status is unknown (offline, timed out, or a Convex deployment that predates
+ * the query), and `startDigestTrial` still guards the start.
+ */
+export async function loadDigestTrialNotice(userId: string): Promise<DigestTrialNotice | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const load = async () => {
+    // Like loadD0LifecycleState: a new account's users row may not exist yet.
+    const [, bound] = await Promise.all([
+      waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS),
+      boundClient(userId),
+    ]);
+    if (!bound || expired) return null;
+    return bound.client.query(bound.api.digestTrials.getMyDigestTrialStatus, {});
+  };
+  try {
+    const status = await Promise.race([
+      load(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          expired = true;
+          resolve(null);
+        }, TRIAL_STATUS_TIMEOUT_MS);
+      }),
+    ]);
+    if (!status) return null;
+    if (status.state === 'active' || status.state === 'ended') {
+      return { state: status.state, endsAt: status.endsAt };
+    }
+    if (status.state === 'ineligible') {
+      const message = INELIGIBLE_NOTICE_MESSAGES[ERROR_CODE_MAP.get(status.reason) ?? 'UNKNOWN'];
+      return message ? { state: 'ineligible', message } : null;
+    }
+    return null;
+  } catch (error) {
+    console.warn('[signup-lifecycle] failed to load digest trial status', error);
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
