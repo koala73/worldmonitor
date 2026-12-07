@@ -3836,3 +3836,21 @@ describe('evidence uploads never decide a test verdict', () => {
     }
   });
 });
+
+describe('desktop release build heap', () => {
+  // Run 47837818509 (v2.11.11): `vite build` inside `npm run build:desktop`
+  // died at Node's default ~1.7 GB heap on the macOS-ARM64 runner, twice,
+  // while the other four legs built. Every Tauri build step must raise it.
+  it('raises the Node heap on every Tauri build step', () => {
+    const workflow = YAML.parse(desktopBuildWorkflow);
+    const steps = Object.values(workflow.jobs as Record<string, { steps?: Array<Record<string, any>> }>)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => String(step.uses ?? '').startsWith('tauri-apps/tauri-action'));
+    assert.ok(steps.length >= 2, 'expected the signed and unsigned Tauri build steps');
+    for (const step of steps) {
+      const heap = /--max-old-space-size=(\d+)/.exec(String(step.env?.NODE_OPTIONS ?? ''));
+      assert.ok(heap, `${step.name} must set NODE_OPTIONS=--max-old-space-size`);
+      assert.ok(Number(heap[1]) >= 4096, `${step.name} heap must be at least 4096 MB`);
+    }
+  });
+});

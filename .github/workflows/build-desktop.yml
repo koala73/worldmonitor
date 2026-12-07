@@ -341,6 +341,9 @@ jobs:
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
+          # on the macOS-ARM64 runner (run 47837818509, v2.11.11).
+          NODE_OPTIONS: --max-old-space-size=4096
           VITE_VARIANT: full
           VITE_DESKTOP_RUNTIME: '1'
           VITE_WS_API_URL: https://worldmonitor.app
@@ -381,6 +384,9 @@ jobs:
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
+          # on the macOS-ARM64 runner (run 47837818509, v2.11.11).
+          NODE_OPTIONS: --max-old-space-size=4096
           VITE_VARIANT: full
           VITE_DESKTOP_RUNTIME: '1'
           VITE_WS_API_URL: https://worldmonitor.app
