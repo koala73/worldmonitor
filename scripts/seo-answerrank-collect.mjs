@@ -523,7 +523,7 @@ export function renderMarkdown(snapshot, comparison, earlier) {
       '',
       '| Question | Answers | Named | Top pick |',
       '|---|---:|---:|---:|',
-      ...snapshot.byQuestion.map((q) => `| ${q.id}: ${q.query.replace(/\|/g, '\\|')} | ${q.answers} | ${q.mentions} | ${q.topPicks} |`),
+      ...snapshot.byQuestion.map((q) => `| ${q.id}: ${q.query.replace(/\\/g, '\\\\').replace(/\|/g, '\\|')} | ${q.answers} | ${q.mentions} | ${q.topPicks} |`),
     );
   }
   if (snapshot.answers.unscored > 0) {

@@ -866,7 +866,7 @@ export function buildFanoutSnapshot({
 }
 
 const pct = (count, total) => (total > 0 ? `${((count / total) * 100).toFixed(1)}%` : 'n/a');
-const mdCell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+const mdCell = (text) => String(text ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
 export function renderFanoutMarkdown(snapshot) {
   const { overall } = snapshot;

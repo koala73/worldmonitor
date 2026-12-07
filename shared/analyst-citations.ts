@@ -63,17 +63,15 @@ const LOOSE_PAD = `(?:[\\s~*_${FORMAT_CONTROLS}]|<(?:[A-Za-z/][^<>]{0,200}|!--[^
 const LOOSE_OPEN = String.raw`(?:\\?\[|\uff3b|\u3010|&#0*91;|&#[xX]0*5[bB];|&lbrack;|&lsqb;)`;
 const LOOSE_CLOSE = String.raw`(?:\\?\]|\uff3d|\u3011|&#0*93;|&#[xX]0*5[dD];|&rbrack;|&rsqb;)`;
 const LOOSE_DIGITS = '[0-9\\uff10-\\uff19]{1,2}';
-const LOOSE_MARKER_RE = new RegExp(`${LOOSE_OPEN}${LOOSE_PAD}${LOOSE_DIGITS}${LOOSE_PAD}${LOOSE_CLOSE}`, 'g');
+/** Group 1 holds the marker's digits; padding and brackets never hold a digit. */
+const LOOSE_MARKER_RE = new RegExp(`${LOOSE_OPEN}${LOOSE_PAD}(${LOOSE_DIGITS})${LOOSE_PAD}${LOOSE_CLOSE}`, 'g');
 
-/** The number a loose marker holds, in ASCII digits. */
-function markerNumber(marker: string): string {
-  return Array.from(marker.replace(/&[^;]*;|<[^<>]*>/g, ''))
-    .map((ch) => {
-      const code = ch.charCodeAt(0);
-      if (code >= 0xff10 && code <= 0xff19) return String(code - 0xff10);
-      return ch >= '0' && ch <= '9' ? ch : '';
-    })
-    .join('');
+/** A loose marker's digit group in ASCII digits. */
+function markerNumber(digits: string): string {
+  return Array.from(digits, (ch) => {
+    const code = ch.charCodeAt(0);
+    return code >= 0xff10 && code <= 0xff19 ? String(code - 0xff10) : ch;
+  }).join('');
 }
 
 /** Longest tail after `[` that can still become a marker: two digits. */
@@ -200,7 +198,7 @@ export function stripFormatControls(text: string): string {
  * `stripFormatControls` before sanitizing.
  */
 export function neutralizeCitationMarkers(text: string): string {
-  return text.replace(LOOSE_MARKER_RE, (marker) => `(${markerNumber(marker)})`);
+  return text.replace(LOOSE_MARKER_RE, (_marker, digits: string) => `(${markerNumber(digits)})`);
 }
 
 /**
