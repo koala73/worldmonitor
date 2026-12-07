@@ -1239,6 +1239,9 @@ export function followUpSubjectIndex(priorUserTurns: readonly string[] | undefin
   return -1;
 }
 
+/** The most the data router reads of one turn. */
+export const ROUTING_QUESTION_MAX_CHARS = 600;
+
 /**
  * The text the data router reads for a turn: the turn itself, or for a turn
  * that names only a place ("What about Japan?") the turn that set the subject
@@ -1257,7 +1260,10 @@ export function routingQuestion(
   } else if (query && query.startsWith(currentTurn)) {
     subject = query.slice(currentTurn.length).trim();
   }
-  return subject ? `${subject} ${current}` : current;
+  if (!subject) return current;
+  // The subject gives up its end, never the current turn: two follow-ups on one long question must not route as the same text.
+  const room = ROUTING_QUESTION_MAX_CHARS - current.length - 1;
+  return room > 0 ? `${subject.replace(/\s+/g, ' ').slice(0, room).trim()} ${current}` : current;
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -1302,6 +1308,11 @@ export interface LoadDatasetBlocksInput {
   read?: DatasetReader;
 }
 
+/** False for a dataset the question's places rule out: the United States series under a question about Canada. */
+export function datasetApplies(def: { applies?: (scope: GeoScope | null) => boolean }, scope: GeoScope | null | undefined): boolean {
+  return !def.applies || def.applies(scope && hasGeoScope(scope) ? scope : null);
+}
+
 /**
  * One block per requested dataset. A payload that cannot be read yields a
  * block that says the data did not load: silence would let the model report
@@ -1314,7 +1325,7 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
   const question = ` ${normalizePhrase(input.question)} `;
 
   const requested = [...(input.ids ?? []).flatMap((id) => DATASET_BY_ID.get(id) ?? []), ...(input.defs ?? [])];
-  const defs = [...new Map(requested.map((def) => [def.id, def])).values()].filter((def) => !def.applies || def.applies(scope));
+  const defs = [...new Map(requested.map((def) => [def.id, def])).values()].filter((def) => datasetApplies(def, scope));
   return Promise.all(defs.map(async (def): Promise<AnalystDatasetBlock> => {
     let body: string | null = null;
     try {

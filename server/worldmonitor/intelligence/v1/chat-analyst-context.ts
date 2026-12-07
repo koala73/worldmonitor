@@ -2504,10 +2504,12 @@ export async function assembleAnalystContext(
   // The data router reads the turn as typed and runs beside the core reads
   // and the translation (#12102). It resolves to no picks on any failure.
   const routeOptions = { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted };
+  // The typed route has its own abort beside the caller's: a route the translation replaces below asks the model nothing more.
+  const typedRouteAbort = new AbortController();
   const typedRoutePromise = routeDataTools(
     routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
     options?.routingDecisionPromise,
-    routeOptions,
+    { ...routeOptions, signal: options?.signal ? AbortSignal.any([options.signal, typedRouteAbort.signal]) : typedRouteAbort.signal },
   );
 
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
@@ -2526,6 +2528,7 @@ export async function assembleAnalystContext(
   // readings, and a full question in any language, keep the one call above.
   const translatedFollowUp = currentTurn !== undefined && effectiveCurrentTurn !== undefined && isPlaceOnlyFollowUp(effectiveCurrentTurn)
     && (!isPlaceOnlyFollowUp(currentTurn) || followUpSubjectIndex(effectivePriorUserTurns) !== followUpSubjectIndex(options?.priorUserTurns));
+  if (translatedFollowUp) typedRouteAbort.abort();
   const dataRoutePromise = translatedFollowUp
     ? routeDataTools(routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns), options?.routingDecisionPromise, routeOptions)
     : typedRoutePromise;

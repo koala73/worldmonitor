@@ -386,6 +386,8 @@ function withStubbedRetrievalEnv(
   extraKeys: Record<string, unknown> = {},
   /** The data router's reply to a routed question. It picks nothing by default. */
   routeResponse: (routedQuestion: string) => string = () => '{"tools":[]}',
+  /** Hold the first read of the data router's cache until a routing call reaches the model. */
+  holdFirstRouteCacheRead = false,
 ) {
   const originalFetch = globalThis.fetch;
   const originalEnv = {
@@ -415,6 +417,14 @@ function withStubbedRetrievalEnv(
   const routerCalls: string[] = [];
   const llmModels: string[] = [];
   const writtenKeys: string[] = [];
+  let releaseRouteRead = () => {};
+  let routeReadHeld: Promise<void> | null = holdFirstRouteCacheRead ? new Promise((resolve) => { releaseRouteRead = resolve; }) : null;
+  const routeCacheRead = async (key: string) => {
+    if (!routeReadHeld || !key.includes('chat-analyst:data-route:')) return;
+    const held = routeReadHeld;
+    routeReadHeld = null;
+    await held;
+  };
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -426,6 +436,7 @@ function withStubbedRetrievalEnv(
       // tests count translator calls, so its call is answered ("no data tool") and not counted.
       if (body.messages?.some((m) => m.role === 'system' && m.content === DATA_ROUTE_SYSTEM_PROMPT)) {
         routerCalls.push(userMsg);
+        releaseRouteRead();
         return new Response(JSON.stringify({
           choices: [{ message: { content: routeResponse(userMsg) }, finish_reason: 'stop' }],
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -443,6 +454,7 @@ function withStubbedRetrievalEnv(
 
     if (url.includes('redis.test/pipeline')) {
       const cmds = JSON.parse(String(init?.body ?? '[]')) as unknown[][];
+      for (const cmd of cmds) if (String(cmd[0] ?? '').toUpperCase() === 'GET') await routeCacheRead(String(cmd[1] ?? ''));
       const results = cmds.map((cmd) => {
         const op = String(cmd[0] ?? '').toUpperCase();
         if (op === 'SMEMBERS') return { result: [] };
@@ -473,6 +485,7 @@ function withStubbedRetrievalEnv(
 
     if (url.includes('redis.test/get/')) {
       const key = decodeURIComponent(url.split('/get/')[1] ?? '');
+      await routeCacheRead(key);
       return new Response(JSON.stringify({ result: redisStore.get(key) ?? null }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -800,6 +813,23 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
     } finally {
       sameEnv.restore();
+    }
+
+    // The typed route can still be on its cache read when the translation replaces it. It then asks the model nothing.
+    const slowEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, route, true);
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${enCanada} ${frJapan}`,
+        enCanada,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs, frJapan] },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(slowEnv.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      slowEnv.restore();
     }
   });
 

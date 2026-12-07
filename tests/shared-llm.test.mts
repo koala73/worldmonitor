@@ -709,6 +709,52 @@ describe('callLlm', () => {
     ]);
   });
 
+  it('leaves the first provider half of a budget shorter than twice the fallback reserve', async () => {
+    // The analyst's translation and data-routing calls run on 2.5 s. A fixed five-second reserve left OpenRouter 1 ms.
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    let now = 1_000;
+    Date.now = () => now;
+    const timeoutBySignal = new Map<AbortSignal, number>();
+    AbortSignal.timeout = ((delay: number) => {
+      const signal = new AbortController().signal;
+      timeoutBySignal.set(signal, delay);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const attempted: Array<{ model: string; timeout: number }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const timeout = timeoutBySignal.get(init?.signal as AbortSignal) ?? -1;
+      attempted.push({ model: body.model || '', timeout });
+      if (url.includes('llm.example.test')) {
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'generic answer' } }],
+          usage: { total_tokens: 5 },
+        }), { status: 200 });
+      }
+      now += timeout;
+      throw Object.assign(new Error('paid model timed out'), { name: 'TimeoutError' });
+    }) as typeof fetch;
+
+    const result = await callLlm({
+      messages: [{ role: 'user', content: 'Answer briefly.' }],
+      timeoutMs: 2_500,
+    });
+
+    assert.equal(result?.provider, 'generic');
+    assert.deepEqual(attempted, [
+      { model: 'deepseek/deepseek-v4-flash', timeout: 1_250 },
+      { model: GENERIC_MODEL, timeout: 1_250 },
+    ]);
+  });
+
   it('supports explicitly bypassing the generic fallback with a stronger model override', async () => {
     process.env.LLM_API_URL = GENERIC_URL;
     process.env.LLM_API_KEY = 'generic-test-key';

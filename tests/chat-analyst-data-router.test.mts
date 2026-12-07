@@ -34,6 +34,7 @@ import {
   ANALYST_DATASETS,
   DATASET_SECTION_PREFIX,
   MAX_DATASET_BLOCK_CHARS,
+  ROUTING_QUESTION_MAX_CHARS,
   datasetLocation,
   routingQuestion,
   type DatasetBuildInput,
@@ -332,6 +333,17 @@ describe('routingQuestion', () => {
     assert.equal(routingQuestion('What about Syria? What about Iraq?', 'What about Syria?', prior), 'Are reservoirs low in Egypt? What about Syria?');
     assert.equal(routingQuestion('What about Syria? Are reservoirs low in Egypt?', 'What about Syria?'), 'Are reservoirs low in Egypt? What about Syria?');
   });
+
+  it('gives up the end of a long subject turn, never the place the current turn names', () => {
+    const subject = `Are reservoirs low in Egypt? ${'and the delta '.repeat(80)}`.trim();
+    const japan = routingQuestion(undefined, 'What about Japan?', [subject]);
+    const canada = routingQuestion(`What about Canada? ${subject}`, 'What about Canada?');
+    for (const [routed, turn] of [[japan, 'What about Japan?'], [canada, 'What about Canada?']] as const) {
+      assert.equal(routed.length, ROUTING_QUESTION_MAX_CHARS);
+      assert.ok(routed.startsWith('Are reservoirs low in Egypt? and the delta'));
+      assert.ok(routed.endsWith(` ${turn}`), `the routed text ends with "${turn}"`);
+    }
+  });
 });
 
 // ── The routing call ─────────────────────────────────────────────────────────
@@ -478,6 +490,23 @@ describe('loadDatasetBlocksWithRoute', () => {
     assert.equal(blocks.length, MAX_ROUTED_BLOCKS);
     const full = await load(['earthquakes', 'wildfires', 'naturalEvents', 'sanctions'], picked(['get_climate_data'], ['get_capital_flows']));
     assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'sanctions', 'weatherAlerts', 'climateAnomalies']);
+  });
+
+  it('gives no slot to a pick the question\'s place rules out', async () => {
+    // The US macro block is not built for a question about Canada. It took one of the three slots and reservoirs lost theirs.
+    const question = 'Is Canada short of water?';
+    const canada = resolveQuestionScope(question, question).scope;
+    const route = picked(['get_fred_series'], ['get_climate_data'], ['get_reservoir_levels']);
+    const blocks = await loadDatasetBlocksWithRoute({ ids: [], route, scope: canada, question, nowMs: snapshot.capturedAt, read: snapshotRead });
+    assert.deepEqual(blocks.map((b) => b.id), ['weatherAlerts', 'climateAnomalies', 'reservoirLevels']);
+    // With no place named the US block is eligible and the cap is unchanged.
+    assert.deepEqual((await load([], route)).map((b) => b.id), ['macroSeries', 'weatherAlerts', 'climateAnomalies']);
+    // A phrase-routed dataset the place rules out builds no block, so it holds no slot either.
+    const full = await loadDatasetBlocksWithRoute({
+      ids: ['earthquakes', 'wildfires', 'naturalEvents', 'macroSeries'], route: picked(['get_climate_data'], ['get_reservoir_levels']),
+      scope: canada, question, nowMs: snapshot.capturedAt, read: snapshotRead,
+    });
+    assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'weatherAlerts', 'climateAnomalies', 'reservoirLevels']);
   });
 
   it('keeps the phrase-routed blocks when the route fails, is skipped or rejects', async () => {
@@ -762,6 +791,21 @@ describe('router-only blocks from a production snapshot', () => {
       '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04', 'a prior level the exchange did not date is not a comparison');
     assert.equal(scfi((idx) => Object.assign(idx, { previousValue: idx.currentValue, changePct: 0, periodChangePct: 0, priorPeriodValue: idx.currentValue })),
       '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; 0.0% from 3,606 on 2026-11-27', 'a week the exchange published as unchanged');
+    // The line states the exchange's own percentage, not one worked out from the two levels.
+    assert.equal(scfi((idx) => Object.assign(idx, { periodChangePct: 1.3 })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; +1.3% from 3,570 on 2026-11-27');
+    // The exchange can publish its percentage with no prior level. The figure is still the exchange's own.
+    assert.equal(scfi((idx) => Object.assign(idx, { periodChangePct: 1.2, priorPeriodValue: null, priorPeriodDate: '2026-11-27' })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; +1.2% from the reading on 2026-11-27, as the exchange published it');
+    assert.equal(scfi((idx) => Object.assign(idx, { periodChangePct: -0.4, priorPeriodValue: null, priorPeriodDate: null })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; -0.4% from the reading before it, as the exchange published it');
+    // With stored history too, the exchange's own period is the comparison, not the stored point before it.
+    const skipped = payload('supply_chain:shipping:v2');
+    const row = skipped.indices.find((idx: any) => idx.indexId === 'SCFI');
+    row.history = [{ date: '2026-11-13', value: 3400 }, { date: '2026-12-04', value: 3606 }];
+    Object.assign(row, { periodChangePct: 1.2, priorPeriodValue: null, priorPeriodDate: '2026-11-27' });
+    assert.equal(buildFreightRates(skipped, null, input('Have container shipping rates gone up this month?'))!.split('\n')[1],
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; +1.2% from the reading on 2026-11-27, as the exchange published it');
     // A Baltic article that states no point change leaves `previousValue` at the current level.
     const noDelta = payload('supply_chain:shipping:v2');
     for (const idx of noDelta.indices) idx.history = idx.history.slice(-1);
@@ -783,7 +827,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nOutflow flight \(residents moving money out\): Solomon Islands \(z \+2\.21\), Lithuania \(z \+2\.20\), Spain \(z \+1\.92\), Costa Rica \(z \+1\.62\)\.\n/);
     assert.match(world, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\n/);
     assert.match(world, /\n- Papua New Guinea \(four quarters to 2026-Q1\): foreign inflows -\$4\.3 bn \(-13\.3% of GDP\), residents' outflows \$2\.4 bn, net -\$6\.7 bn; inflow z -2\.70, outflow z -1\.05; episode: inflow stop, outflow none\n/);
-    assert.match(world, /\nOutflow retrenchment \(residents bringing money home\): Iceland \(z -2\.02\)\.\n/);
+    assert.match(world, /\nOutflow retrenchment \(residents sending less money abroad\): Iceland \(z -2\.02\)\.\n/);
     assert.match(world, /\nShows \d of 16 countries in detail\. The lists above, not these rows, count every country in an episode\.$/);
     // A list names eight countries and counts the rest, so the notice does not say every country is named.
     const crowded = payload('economic:capital-flows:v1');
@@ -803,7 +847,7 @@ describe('router-only blocks from a production snapshot', () => {
     const packed = buildCapitalFlows(full, input('Where is foreign capital flowing out of emerging markets?'))!;
     assert.ok(packed.length <= MAX_DATASET_BLOCK_CHARS, `${packed.length} chars`);
     assert.match(packed, /\nInflow stop \(foreign capital pulling back\): [^\n]*, and \d+ more\.\n/);
-    assert.match(packed, /\nOutflow retrenchment \(residents bringing money home\): [^\n]*, and \d+ more\.\n/);
+    assert.match(packed, /\nOutflow retrenchment \(residents sending less money abroad\): [^\n]*, and \d+ more\.\n/);
     assert.match(packed, /\nShows 0 of 40 countries in detail\. The lists above, not these rows, count every country in an episode\.$/);
 
     const turkey = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Are foreign investors pulling money out of Turkey?'))!;
@@ -829,7 +873,12 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(kenya, /\n- Kenya \(the year 2025, yearly data\): foreign inflows -\$4\.7 bn \(-3\.5% of GDP\), residents' outflows \$0\.8 bn, net -\$5\.5 bn; episode: not assessed for a country that reports yearly\n {2}The year 2025, foreign inflows by type: direct investment \$1\.1 bn, portfolio \(stocks and bonds\) \$1\.9 bn, loans and deposits -\$7\.7 bn$/);
     assert.doesNotMatch(kenya, /four quarters to 2025|Latest quarter 2025|episode: none/);
     const mixed = buildCapitalFlows(withAnnual, input('Where is foreign capital flowing out of emerging markets?'))!;
-    assert.match(mixed, /\nOf 17 countries, 16 report quarterly and are checked for an episode\. 1 reports yearly and is not\.\n/);
+    // One yearly reporter is named. Counted only, it was taken for the country the question asked about.
+    assert.match(mixed, /\nOf 17 countries, 16 report quarterly and are checked for an episode\. Kenya reports yearly and is not\.\n/);
+    const manyYearly = structuredClone(withAnnual);
+    for (const code of Object.keys(manyYearly.countries).slice(0, 5)) manyYearly.countries[code].bop = structuredClone(withAnnual.countries.KE.bop);
+    assert.match(buildCapitalFlows(manyYearly, input('Where is foreign capital flowing out of emerging markets?'))!,
+      /\nOf 17 countries, 1[12] report quarterly and are checked for an episode\. [56] report yearly and are not\.\n/);
     assert.match(mixed, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\nForeign inflows negative over the latest year, yearly reporters: Kenya -\$4\.7 bn\.\n/);
     assert.match(world, /\nOf 16 countries:\n/, 'no yearly line when every country reports quarterly');
 
@@ -871,7 +920,10 @@ describe('router-only blocks from a production snapshot', () => {
     }
     const region = buildCapitalFlows(wide, input('Compare capital flows into Monaco with the rest of Europe and Asia'))!;
     assert.ok(region.length <= MAX_DATASET_BLOCK_CHARS, `${region.length} chars`);
-    assert.match(region, /\nOf \d+ countries in Monaco, Europe, Asia/);
+    // Monaco has no flows row, so it is not one of the countries counted: the count is labelled with the regions alone.
+    assert.match(region, /\nOf \d+ countries in Europe, Asia[,:]/);
+    assert.match(region, /\nShows \d+ of \d+ countries in Europe, Asia in detail\. /);
+    assert.doesNotMatch(region, /countries in Monaco/);
     assert.match(region, /\n- Monaco: no balance-of-payments flows in this dataset\. Foreign holdings of its securities: \+100\.7% in 2025\n/);
     assert.doesNotMatch(region, /Faroe|Guernsey|Gibraltar|Isle of Man|Jersey/, 'a region\'s holdings-only members are not listed beside its flows');
     const few = buildCapitalFlows(wide, input('Capital flows for Monaco, Jersey, Guernsey, Gibraltar and the Isle of Man'))!;

@@ -452,17 +452,24 @@ function freightReading(idx: Row): FreightReading {
   const value = num(idx.currentValue) ?? (latest ? num(latest.value) : null);
   if (value === null) return { name, line: `- ${name}: no current reading`, monthPct: null };
   const parts = [`${int(value)}${latest ? ` on ${clean(latest.date, 10)}` : ''}`];
-  // A first seed holds one history point, and the payload's own prior reading then stands in. A Shanghai exchange row
-  // carries `priorPeriodValue`, null unless the exchange published a dated comparison. `previousValue` is a display
-  // field the seeder fills with the current level when the source gave no prior, so an equal value is not a reading.
+  // A Shanghai exchange row carries the exchange's own comparison: `periodChangePct`, with `priorPeriodValue` and its date
+  // when the exchange published the level too. That period is the comparison, ahead of the stored point before the latest,
+  // which can be more than one period back. All three are null unless the exchange published a dated change.
+  // Other rows compare against the stored point before the latest. On a first seed there is none, and `previousValue`
+  // stands in: a display field the seeder fills with the current level when the source gave no prior, so an equal value
+  // is not a reading.
+  const exchange = 'priorPeriodValue' in idx || 'periodChangePct' in idx;
+  const published = exchange ? { pct: num(idx.periodChangePct), level: num(idx.priorPeriodValue), date: clean(idx.priorPeriodDate, 10) } : null;
   const shown = num(idx.previousValue);
-  const payloadPrior = 'priorPeriodValue' in idx
-    ? { value: num(idx.priorPeriodValue), date: clean(idx.priorPeriodDate, 10) }
-    : { value: shown === value ? null : shown, date: '' };
-  const before = prior && num(prior.value) ? { value: num(prior.value)!, date: clean(prior.date, 10) }
-    : payloadPrior.value ? { value: payloadPrior.value, date: payloadPrior.date } : null;
+  const before = published?.level ? { value: published.level, date: published.date }
+    : published?.pct !== null && published?.pct !== undefined ? null
+    : prior && num(prior.value) ? { value: num(prior.value)!, date: clean(prior.date, 10) }
+    : !exchange && shown && shown !== value ? { value: shown, date: '' } : null;
   if (before) {
-    parts.push(`${signed((value - before.value) / Math.abs(before.value) * 100)}% from ${int(before.value)}${before.date ? ` on ${before.date}` : ', the reading before it'}`);
+    // Beside a level the exchange published, the percentage is the exchange's own too.
+    parts.push(`${signed(published?.level && published.pct !== null ? published.pct : (value - before.value) / Math.abs(before.value) * 100)}% from ${int(before.value)}${before.date ? ` on ${before.date}` : ', the reading before it'}`);
+  } else if (published && published.pct !== null) {
+    parts.push(`${signed(published.pct)}% from the reading ${published.date ? `on ${published.date}` : 'before it'}, as the exchange published it`);
   }
   // A weekly or daily series also gets the reading closest to a month back.
   let monthPct: number | null = null;
@@ -657,19 +664,23 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   const yearly = pool.filter((r) => r.yearly);
   const negative = (list: FlowRow[], cap: number) => list.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!)
     .slice(0, cap).map((r) => `${countryName(r.code)} ${usdBn(r.inflows)}`).join(', ');
+  // A named country with no flows row has its own line and is not one of the countries counted, so the count's label leaves it out.
+  const countedPlaces = codes ? scopeLabel({ ...input.scope!, countries: input.scope!.countries.filter((c) => pool.some((r) => r.code === c.code)) }) : '';
+  const counted = countedPlaces ? ` in ${countedPlaces}` : '';
   const lists = (cap: number) => [
     yearly.length
-      ? `Of ${pool.length} countries${where}, ${pool.length - yearly.length} report quarterly and are checked for an episode. ${yearly.length} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not.`
-      : `Of ${pool.length} countries${where}:`,
+      // Up to three yearly reporters are named: counted only, "1 reports yearly" was taken for the country the question asked about.
+      ? `Of ${pool.length} countries${counted}, ${pool.length - yearly.length} report quarterly and are checked for an episode. ${yearly.length <= 3 ? yearly.map((r) => countryName(r.code)).join(', ') : yearly.length} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not.`
+      : `Of ${pool.length} countries${counted}:`,
     `Inflow stop (foreign capital pulling back): ${named(stops, (r) => r.inflowZ, cap)}.`,
     `Outflow flight (residents moving money out): ${named(flights, (r) => r.outflowZ, cap)}.`,
     `Inflow surge: ${named(surges, (r) => r.inflowZ, cap)}.`,
-    `Outflow retrenchment (residents bringing money home): ${named(retrenchments, (r) => r.outflowZ, cap)}.`,
+    `Outflow retrenchment (residents sending less money abroad): ${named(retrenchments, (r) => r.outflowZ, cap)}.`,
     `Foreign inflows negative over the four quarters: ${negative(pool.filter((r) => !r.yearly), Math.min(6, cap)) || 'none'}.`,
     ...(negative(yearly, 4) ? [`Foreign inflows negative over the latest year, yearly reporters: ${negative(yearly, Math.min(4, cap))}.`] : []),
     ...namedHoldings,
   ];
-  const closing = `countries${where} in detail. The lists above, not these rows, count every country in an episode`;
+  const closing = `countries${counted} in detail. The lists above, not these rows, count every country in an episode`;
   // Each list names eight countries and counts the rest. With every list full they name fewer, so the closing line stays inside the cap.
   let cap = 8;
   const overCap = () => [...lines, ...lists(cap), ...shownOf(0, pool.length, closing)].join('\n').length > MAX_DATASET_BLOCK_CHARS;

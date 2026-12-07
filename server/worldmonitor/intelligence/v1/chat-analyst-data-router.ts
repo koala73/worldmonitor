@@ -19,6 +19,8 @@ import { callLlm } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, toLlmRoutingPolicy, type AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
   DATASET_BY_ID,
+  ROUTING_QUESTION_MAX_CHARS,
+  datasetApplies,
   loadAnalystDatasetBlocks,
   type AnalystDatasetBlock,
   type AnalystDatasetId,
@@ -36,7 +38,6 @@ const ROUTE_CACHE_PREFIX = 'chat-analyst:data-route:v1:';
 const ROUTE_CACHE_TTL_SECONDS = 6 * 60 * 60;
 const ROUTE_TIMEOUT_MS = 2_500;
 const CACHE_WRITE_BUDGET_MS = 250;
-const ROUTE_MAX_INPUT_CHARS = 600;
 // User text must never fall back to `openrouter-free-backup` (#8570), the
 // rule chat-analyst-query-translate.ts sets for the same reason.
 const USER_TEXT_ROUTE_PROVIDER_ORDER = ['ollama', 'openrouter', 'openrouter-free', 'generic'];
@@ -91,7 +92,7 @@ export async function routeDataTools(
   callOptions?: DataRouteCallOptions,
 ): Promise<DataRoute> {
   if (!routingDecisionPromise || callOptions?.signal?.aborted) return NO_ROUTE;
-  const normalized = question.trim().replace(/\s+/g, ' ').slice(0, ROUTE_MAX_INPUT_CHARS);
+  const normalized = question.trim().replace(/\s+/g, ' ').slice(0, ROUTING_QUESTION_MAX_CHARS);
   if (!normalized) return NO_ROUTE;
 
   let routingDecision: AiRoutingDecision | null = null;
@@ -193,9 +194,13 @@ export async function loadDatasetBlocksWithRoute(
   const { ids, route, ...rest } = input;
   const phraseBlocks = loadAnalystDatasetBlocks({ ...rest, ids });
   const routedBlocks = route.then((r) => {
-    const loaded = new Set(ids.map((id) => DATASET_BY_ID.get(id)?.id));
-    const room = Math.min(MAX_ROUTED_BLOCKS, MAX_TOTAL_DATASET_BLOCKS - loaded.size);
-    const defs = pickedBlockDefinitions(r.picks).filter((def) => !loaded.has(def.id)).slice(0, Math.max(0, room));
+    // A dataset the question's places rule out builds no block, so it holds no slot: not among the phrase-routed, not among the picks.
+    const phraseDefs = ids.flatMap((id) => DATASET_BY_ID.get(id) ?? []);
+    const loaded = new Set(phraseDefs.map((def) => def.id));
+    const room = Math.min(MAX_ROUTED_BLOCKS, MAX_TOTAL_DATASET_BLOCKS - new Set(phraseDefs.filter((def) => datasetApplies(def, rest.scope)).map((def) => def.id)).size);
+    const defs = pickedBlockDefinitions(r.picks)
+      .filter((def) => !loaded.has(def.id) && datasetApplies(def, rest.scope))
+      .slice(0, Math.max(0, room));
     return defs.length ? loadAnalystDatasetBlocks({ ...rest, defs }) : [];
   }).catch((): AnalystDatasetBlock[] => []);
   const [phrase, routed] = await Promise.all([phraseBlocks, routedBlocks]);
