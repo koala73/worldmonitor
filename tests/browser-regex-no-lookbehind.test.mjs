@@ -1,0 +1,80 @@
+// Safari before 16.4 (iOS 15 and 16.0-16.3) has no regex lookbehind. A
+// lookbehind literal fails the whole module at parse time, and a lookbehind
+// built with `new RegExp` throws where it runs, so one pattern can take down a
+// lazy chunk (WORLDMONITOR-1HP: breaking-news alerts; WORLDMONITOR-1JE: the
+// orbital imagery viewer). Browser code must not use lookbehind at all.
+//
+// Coverage is the browser's real reach: every source file under src/, plus
+// every shared/ file that src/ imports, directly or through other shared/
+// files. Server-only shared/ modules are left alone.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SRC = join(ROOT, 'src');
+const SHARED = join(ROOT, 'shared');
+const SOURCE_EXT = /\.(?:ts|tsx|mts|js|mjs)$/;
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const LOOKBEHIND = /\(\?<[=!]/;
+const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g;
+
+function walk(dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...walk(path));
+    else if (SOURCE_EXT.test(name) && !TEST_FILE.test(name) && !name.endsWith('.d.ts')) out.push(path);
+  }
+  return out;
+}
+
+function resolveImport(fromFile, specifier) {
+  let base;
+  if (specifier.startsWith('@/')) base = join(SRC, specifier.slice(2));
+  else if (specifier.startsWith('.')) base = resolve(dirname(fromFile), specifier);
+  else return null;
+  const stem = base.replace(/\.(?:js|mjs|ts|mts)$/, '');
+  for (const candidate of [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.js`, `${stem}.mjs`, join(base, 'index.ts'), join(base, 'index.js')]) {
+    if (existsSync(candidate) && statSync(candidate).isFile() && !candidate.endsWith('.d.ts')) return candidate;
+  }
+  return null;
+}
+
+function browserReachableFiles() {
+  const seen = new Set(walk(SRC));
+  const queue = [...seen];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    for (const [, specifier] of readFileSync(file, 'utf8').matchAll(IMPORT_SPECIFIER)) {
+      const target = resolveImport(file, specifier);
+      if (!target || seen.has(target)) continue;
+      if (!target.startsWith(`${SRC}/`) && !target.startsWith(`${SHARED}/`)) continue;
+      seen.add(target);
+      queue.push(target);
+    }
+  }
+  return [...seen].sort();
+}
+
+describe('browser regexes', () => {
+  const files = browserReachableFiles();
+
+  it('reaches the shared modules the dashboard imports', () => {
+    const reached = new Set(files.map((file) => relative(ROOT, file)));
+    assert.ok(reached.has('shared/running-tally.js'), 'the import walk no longer follows src/ into shared/');
+    assert.ok(reached.has('src/services/orbital/place-search.ts'));
+  });
+
+  it('use no lookbehind, which Safari before 16.4 rejects', () => {
+    const offenders = [];
+    for (const file of files) {
+      readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+        if (LOOKBEHIND.test(line)) offenders.push(`${relative(ROOT, file)}:${index + 1}`);
+      });
+    }
+    assert.deepEqual(offenders, [], `lookbehind in browser code (rewrite without (?<= or (?<!):\n${offenders.join('\n')}`);
+  });
+});
