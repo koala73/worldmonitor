@@ -232,6 +232,72 @@ describe("createApiKey", () => {
     ).rejects.toThrow(/DUPLICATE_KEY/);
   });
 
+  test("replays matching same-user API key metadata after a lost response even at the 5-key cap", async () => {
+    const t = convexTest(schema, modules);
+    await seedApiEntitlement(t, "user-api");
+    await seedApiEntitlement(t, "user-other");
+    await seedActiveApiKeys(t, "user-api", 4);
+
+    // 5th key fills the cap.
+    const fifthArgs = makeKeyArgs(5);
+    const created = await t.mutation(internal.apiKeys.createApiKeyForUser, {
+      userId: API_USER.subject,
+      ...fifthArgs,
+    });
+
+    // Identical retry recovers metadata instead of hitting KEY_LIMIT_REACHED or DUPLICATE_KEY.
+    const replayed = await t.mutation(internal.apiKeys.createApiKeyForUser, {
+      userId: API_USER.subject,
+      ...fifthArgs,
+    });
+    expect(replayed).toEqual(created);
+
+    // Still exactly 5 rows (no duplicate inserted).
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("userApiKeys").withIndex("by_userId", (q) => q.eq("userId", API_USER.subject)).collect(),
+    );
+    expect(rows).toHaveLength(5);
+
+    // Cross-user replay of the same hash is still rejected.
+    await expect(
+      t.mutation(internal.apiKeys.createApiKeyForUser, {
+        userId: OTHER_USER.subject,
+        ...fifthArgs,
+      }),
+    ).rejects.toThrow(/DUPLICATE_KEY/);
+
+    // Revoked key is never replayed.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(created.id, { revokedAt: Date.now() });
+    });
+    await expect(
+      t.mutation(internal.apiKeys.createApiKeyForUser, {
+        userId: API_USER.subject,
+        ...fifthArgs,
+      }),
+    ).rejects.toThrow(/DUPLICATE_KEY/);
+  });
+
+  test("does not replay an API key after the replay window expires", async () => {
+    const t = convexTest(schema, modules);
+    await seedApiEntitlement(t, "user-api");
+    const args = makeKeyArgs(1);
+    const created = await t.mutation(internal.apiKeys.createApiKeyForUser, {
+      userId: API_USER.subject,
+      ...args,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(created.id, { createdAt: Date.now() - 10 * 60 * 1000 });
+    });
+
+    await expect(
+      t.mutation(internal.apiKeys.createApiKeyForUser, {
+        userId: API_USER.subject,
+        ...args,
+      }),
+    ).rejects.toThrow(/DUPLICATE_KEY/);
+  });
+
   test("rejects invalid keyPrefix format", async () => {
     const t = convexTest(schema, modules);
     await seedApiEntitlement(t, "user-api");
@@ -807,6 +873,23 @@ describe("desktop keys", () => {
     await expect(
       t.mutation(internal.apiKeys.createApiKeyForUser, { userId: PRO_USER.subject, ...desktopArgs(1), name: "other" }),
     ).rejects.toThrow(/DUPLICATE_KEY/);
+  });
+
+  test("replays matching same-user desktop key metadata after a lost response even at maxDesktopKeys", async () => {
+    const t = convexTest(schema, modules);
+    await seedProEntitlement(t, "user-pro");
+
+    // Pro cap is 2 desktop keys.
+    await t.mutation(internal.apiKeys.createApiKeyForUser, { userId: PRO_USER.subject, ...desktopArgs(1) });
+    const second = await t.mutation(internal.apiKeys.createApiKeyForUser, { userId: PRO_USER.subject, ...desktopArgs(2) });
+
+    const replayed = await t.mutation(internal.apiKeys.createApiKeyForUser, { userId: PRO_USER.subject, ...desktopArgs(2) });
+    expect(replayed).toEqual(second);
+
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("userApiKeys").withIndex("by_userId", (q) => q.eq("userId", PRO_USER.subject)).collect(),
+    );
+    expect(rows).toHaveLength(2);
   });
 
   test("flag off: desktop creation is refused for everyone", async () => {
