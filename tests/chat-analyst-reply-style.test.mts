@@ -744,6 +744,30 @@ describe('counted list requests and company-beneficiary guidance', () => {
   });
 });
 
+// The model copies a sentence it is handed. Handed "say once that no current
+// reporting on it is available right now", 112 of 150 battery answers carried
+// it, most of them after answering the question (2026-12-07).
+describe('#12103 — the prompt hands the model no stock gap sentence', () => {
+  const STOCK_GAP = /no current reporting/i;
+  const stockCtx: AnalystContext = { ...ctx(), stockTechnicals: '## World Monitor Data: Stock Technicals\n- AAPL close $190.00 (2026-12-04)' } as AnalystContext;
+  const empty: AnalystContext = { ...ctx(), worldBrief: '', riskScores: '', forecasts: '', marketData: '', liveHeadlines: '', activeSources: [] };
+  const history = [{ role: 'user' as const, content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' }, { role: 'assistant' as const, content: '1. CrowdStrike\n2. Palo Alto Networks' }];
+
+  for (const [name, context, query, hist] of [
+    ['a plain question', ctx(), 'Any cyclone warnings in the Bay of Bengal?', []],
+    ['an empty block', empty, 'Is Iran\'s internet down right now?', []],
+    ['a ticker follow-up', ctx(), 'Tickers?', history],
+    ['a stock technicals question', stockCtx, 'What is Apple\'s RSI?', []],
+  ] as const) {
+    it(`for ${name}`, () => {
+      const messages = buildAnalystMessages({ context, domainFocus: 'all', history: [...hist], query });
+      for (const m of [messages[0]!, messages[messages.length - 1]!]) {
+        assert.doesNotMatch(m.content, STOCK_GAP, `${m.role} message`);
+      }
+    });
+  }
+});
+
 describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {
   it('places a ticker reference note beside the question for bare and compound ticker requests', () => {
     for (const query of [
