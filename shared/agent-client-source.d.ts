@@ -1,4 +1,4 @@
-export type AgentClientSource = 'claude' | 'chatgpt' | 'cursor' | 'gemini' | 'grok-bot' | 'other';
+export type AgentClientSource = 'claude' | 'codex' | 'chatgpt' | 'cursor' | 'gemini' | 'grok-bot' | 'other';
 
 export interface AgentRefStorage {
   getItem(key: string): string | null;

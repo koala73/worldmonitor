@@ -45,6 +45,8 @@ export const issueProMcpToken = internalMutation({
     userId: v.string(),
     clientId: v.optional(v.string()),
     name: v.optional(v.string()),
+    redirectHost: v.optional(v.string()),
+    isChatGpt: v.optional(v.boolean()),
   },
   handler: (ctx, args) => issueProMcpTokenRow(ctx, args),
 });
@@ -56,7 +58,14 @@ export const issueProMcpToken = internalMutation({
  */
 export async function issueProMcpTokenRow(
   ctx: MutationCtx,
-  args: { userId: string; clientId?: string; name?: string; emaAccountId?: Id<"enterpriseAccounts"> },
+  args: {
+    userId: string;
+    clientId?: string;
+    name?: string;
+    redirectHost?: string;
+    isChatGpt?: boolean;
+    emaAccountId?: Id<"enterpriseAccounts">;
+  },
 ): Promise<{ tokenId: Id<"mcpProTokens"> }> {
   if (!args.userId) {
     throw new ConvexError("INVALID_USER_ID");
@@ -157,11 +166,16 @@ export async function issueProMcpTokenRow(
   // The edge names the row with mcpGrantName(client_name), so the bucket is
   // read back from that name rather than from a second edge field.
   const clientSource = mcpGrantClientSource(args.name);
+  const redirectHost = typeof args.redirectHost === "string"
+    ? args.redirectHost.trim().toLowerCase().slice(0, 255)
+    : "";
   const tokenId = await ctx.db.insert("mcpProTokens", {
     userId: args.userId,
     clientId: args.clientId,
     name: args.name,
     ...(clientSource ? { clientSource } : {}),
+    ...(redirectHost ? { redirectHost } : {}),
+    ...(typeof args.isChatGpt === "boolean" ? { isChatGpt: args.isChatGpt } : {}),
     ...(args.emaAccountId ? { emaAccountId: args.emaAccountId } : {}),
     createdAt: Date.now(),
   });

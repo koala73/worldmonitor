@@ -20,6 +20,7 @@
 /** Buckets reported in counts. Order is display order. */
 export const AGENT_CLIENT_SOURCES = Object.freeze([
   'claude',
+  'codex',
   'chatgpt',
   'cursor',
   'gemini',
@@ -30,10 +31,12 @@ export const AGENT_CLIENT_SOURCES = Object.freeze([
 /**
  * Matchers, checked in order against a lowercased client name, User-Agent or
  * ref. First match wins, so the more specific product names come first.
+ * Codex must precede ChatGPT because Codex clients often include "openai".
  * Grok Bot and grok.com connectors both land in `grok-bot`.
  */
 const CLIENT_MATCHERS = Object.freeze([
   ['claude', /claude|anthropic/],
+  ['codex', /codex/],
   ['chatgpt', /chatgpt|openai/],
   ['cursor', /cursor/],
   ['gemini', /gemini/],

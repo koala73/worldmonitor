@@ -2235,6 +2235,8 @@ http.route({
       userId?: unknown;
       clientId?: unknown;
       name?: unknown;
+      redirectHost?: unknown;
+      isChatGpt?: unknown;
     }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
@@ -2257,6 +2259,8 @@ http.route({
           userId: body.userId,
           clientId: typeof body.clientId === "string" ? body.clientId : undefined,
           name: typeof body.name === "string" ? body.name : undefined,
+          redirectHost: typeof body.redirectHost === "string" ? body.redirectHost : undefined,
+          isChatGpt: typeof body.isChatGpt === "boolean" ? body.isChatGpt : undefined,
         },
       );
       return new Response(JSON.stringify(result), {

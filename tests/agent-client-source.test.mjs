@@ -61,7 +61,11 @@ describe('classifyAgentClient', () => {
       ['claude-code', 'claude'],
       ['Anthropic/ClaudeBot', 'claude'],
       ['ChatGPT', 'chatgpt'],
+      ['OpenAI ChatGPT', 'chatgpt'],
       ['openai-mcp', 'chatgpt'],
+      ['OpenAI Codex CLI', 'codex'],
+      ['openai-mcp (Codex)', 'codex'],
+      ['codex-mcp-client', 'codex'],
       ['cursor-vscode', 'cursor'],
       ['Cursor/2.4 (darwin arm64)', 'cursor'],
       ['gemini-cli-mcp-client', 'gemini'],
@@ -78,9 +82,10 @@ describe('classifyAgentClient', () => {
   });
 
   it('only ever returns a declared bucket', () => {
-    for (const hint of ['claude', 'x', 'Gemini', 'GROK', 'unknown-client']) {
+    for (const hint of ['claude', 'codex', 'x', 'Gemini', 'GROK', 'unknown-client']) {
       assert.ok(AGENT_CLIENT_SOURCES.includes(classifyAgentClient(hint)));
     }
+    assert.ok(AGENT_CLIENT_SOURCES.includes('codex'));
   });
 
   it('prefers a branded hint over a generic one, in either order', () => {
@@ -104,6 +109,7 @@ describe('agent refs', () => {
 
   it('maps a ref to its bucket', () => {
     assert.equal(agentSourceFromRef('agent-claude'), 'claude');
+    assert.equal(agentSourceFromRef('agent-codex'), 'codex');
     assert.equal(agentSourceFromRef('agent-chatgpt'), 'chatgpt');
     assert.equal(agentSourceFromRef('agent-cursor'), 'cursor');
     assert.equal(agentSourceFromRef('agent-gemini'), 'gemini');
@@ -232,7 +238,10 @@ describe('stored fields', () => {
   it('classifies the OAuth grant name an MCP token is issued with', () => {
     assert.equal(mcpGrantName('Claude'), 'Connected via Claude');
     assert.equal(mcpGrantClientSource(mcpGrantName('Claude')), 'claude');
+    assert.equal(mcpGrantClientSource(mcpGrantName('OpenAI Codex CLI')), 'codex');
+    assert.equal(mcpGrantClientSource('openai-mcp (Codex)'), 'codex');
     assert.equal(mcpGrantClientSource(mcpGrantName('ChatGPT')), 'chatgpt');
+    assert.equal(mcpGrantClientSource(mcpGrantName('OpenAI ChatGPT')), 'chatgpt');
     assert.equal(mcpGrantClientSource(mcpGrantName('Cursor')), 'cursor');
     assert.equal(mcpGrantClientSource(mcpGrantName('my-tool')), 'other');
     assert.equal(mcpGrantClientSource('Connected via '), null);

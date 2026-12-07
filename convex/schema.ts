@@ -2379,6 +2379,13 @@ export default defineSchema({
     // from its registered client_name (shared/agent-client-source.js). Set on
     // insert. OPTIONAL and not backfilled.
     clientSource: v.optional(v.string()),
+    // Verified redirect_uri host recorded when the grant was issued. OPTIONAL
+    // and not backfilled.
+    redirectHost: v.optional(v.string()),
+    // Authoritative ChatGPT classification derived from redirect_uri at grant
+    // issuance so downstream MCP upgrade eligibility excludes ChatGPT grants
+    // without misclassifying Codex. OPTIONAL and not backfilled.
+    isChatGpt: v.optional(v.boolean()),
     // Set on the one grant Enterprise Managed Auth reuses for a member of this
     // account (convex/enterpriseSeats.ts issueOrReuseEmaMcpToken).
     emaAccountId: v.optional(v.id("enterpriseAccounts")),

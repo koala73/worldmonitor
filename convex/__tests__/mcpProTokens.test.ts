@@ -80,6 +80,37 @@ describe("issueProMcpToken", () => {
     expect(row?.createdAt).toBeGreaterThan(0);
   });
 
+  test("persists redirectHost, isChatGpt, and codex clientSource when issued", async () => {
+    const t = convexTest(schema, modules);
+    const chatgpt = await t.mutation(internal.mcpProTokens.issueProMcpToken, {
+      userId: "user-free",
+      clientId: "https://chatgpt.com/oauth/client.json",
+      name: "Connected via ChatGPT",
+      redirectHost: "chatgpt.com",
+      isChatGpt: true,
+    });
+    const codex = await t.mutation(internal.mcpProTokens.issueProMcpToken, {
+      userId: "user-free",
+      clientId: "https://chatgpt.com/oauth/codex/client.json",
+      name: "Connected via OpenAI Codex CLI",
+      redirectHost: "localhost",
+      isChatGpt: false,
+    });
+
+    const chatgptRow = await t.run((ctx) => ctx.db.get(chatgpt.tokenId));
+    const codexRow = await t.run((ctx) => ctx.db.get(codex.tokenId));
+    expect(chatgptRow).toMatchObject({
+      clientSource: "chatgpt",
+      redirectHost: "chatgpt.com",
+      isChatGpt: true,
+    });
+    expect(codexRow).toMatchObject({
+      clientSource: "codex",
+      redirectHost: "localhost",
+      isChatGpt: false,
+    });
+  });
+
   test("succeeds for tier-2 (API) user — Pro is the floor not exclusive", async () => {
     const t = convexTest(schema, modules);
     await seedApiEntitlement(t, "user-api");
@@ -683,6 +714,33 @@ describe("HTTP route /api/internal-issue-pro-mcp-token", () => {
     const body = (await res.json()) as { tokenId?: string; error?: string };
     expect(body.error).toBeUndefined();
     expect(body.tokenId).toBeTruthy();
+  });
+
+  test("forwards redirectHost and isChatGpt to the stored token row", async () => {
+    const t = convexTest(schema, modules);
+    const res = await t.fetch("/api/internal-issue-pro-mcp-token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-convex-shared-secret": SHARED_SECRET,
+      },
+      body: JSON.stringify({
+        userId: "user-free",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        name: "Connected via ChatGPT",
+        redirectHost: "chatgpt.com",
+        isChatGpt: true,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { tokenId?: string };
+    expect(body.tokenId).toBeTruthy();
+    const row = await t.run((ctx) => ctx.db.get(body.tokenId as any));
+    expect(row).toMatchObject({
+      redirectHost: "chatgpt.com",
+      isChatGpt: true,
+      clientSource: "chatgpt",
+    });
   });
 
   test("the route refuses without the shared secret", async () => {
