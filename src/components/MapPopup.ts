@@ -779,6 +779,7 @@ export class MapPopup {
     // Sub-pixel and single-line differences are not worth a visible move.
     if (positionedWith !== null && Math.abs(measured - positionedWith) > MapPopup.HEIGHT_DRIFT_PX) {
       this.applyDesktopPosition(data, containerRect, measured);
+      this.clampPopupToViewport();
       return;
     }
     this.clampPopupToViewport();
@@ -788,20 +789,27 @@ export class MapPopup {
     if (!this.popup) return;
     this.lastPositionedHeight = popupHeight;
 
-    const popupWidth = 380;
     const bottomBuffer = 50; // Buffer from viewport bottom
-    const topBuffer = 60; // Header height
+    const preferredTopBuffer = Math.max(60, Math.round(containerRect.top) + 8); // Keep clear of app & map header
+    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
+    const topBuffer = maxTop >= preferredTopBuffer ? preferredTopBuffer : Math.max(60, maxTop);
 
     // Convert container-relative coords to viewport coords
     const viewportX = containerRect.left + data.x;
     const viewportY = containerRect.top + data.y;
 
-    // Horizontal positioning (viewport-relative)
-    const maxX = window.innerWidth - popupWidth - 20;
+    // Horizontal positioning — stay inside the map container when it can fit the popup
+    const effectivePopupWidth = this.popup?.offsetWidth || 360;
+    const fitsContainer = containerRect.width >= effectivePopupWidth + 20;
+    const rightBound = fitsContainer
+      ? Math.min(window.innerWidth - 20, containerRect.right - 10)
+      : window.innerWidth - 20;
+    const maxX = rightBound - effectivePopupWidth;
     let left = viewportX + 20;
     if (left > maxX) {
       // Position to the left of click if it would overflow right
-      left = Math.max(10, viewportX - popupWidth - 20);
+      const minX = fitsContainer ? Math.max(10, containerRect.left + 10) : 10;
+      left = Math.max(minX, Math.min(maxX, viewportX - effectivePopupWidth - 20));
     }
 
     // Vertical positioning - prefer below click, but flip above if needed
@@ -822,7 +830,6 @@ export class MapPopup {
 
     // CRITICAL: Ensure popup stays within viewport vertically
     top = Math.max(topBuffer, top);
-    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
     if (maxTop > topBuffer) {
       top = Math.min(top, maxTop);
     }

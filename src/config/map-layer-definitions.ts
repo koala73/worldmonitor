@@ -151,6 +151,7 @@ export const V1_LAYER_EXPLANATION_KEYS = [
   'hotspots',
   'no2Activity',
   'reservoirLevels',
+  'fires',
 ] as const satisfies readonly (keyof MapLayers)[];
 
 export const LAYER_EXPLANATIONS: Partial<Record<keyof MapLayers, LayerExplanation>> = {
@@ -170,6 +171,7 @@ export const LAYER_EXPLANATIONS: Partial<Record<keyof MapLayers, LayerExplanatio
   hotspots: { key: 'hotspots', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'docs/architecture.mdx', 'src/config/geo.ts', 'src/services/hotspot-escalation.ts'] },
   no2Activity: { key: 'no2Activity', coverage: 'curated', evidence: ['scripts/seed-no2-activity.mjs', 'scripts/shared/no2-activity.mjs', 'api/health.js', 'server/worldmonitor/economic/v1/get-no2-activity.ts'] },
   reservoirLevels: { key: 'reservoirLevels', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'scripts/_reservoir-levels.mjs', 'scripts/seed-reservoir-levels.mjs', 'tests/reservoir-levels-validation.test.mjs', 'server/worldmonitor/climate/v1/list-reservoir-levels.ts'] },
+  fires: { key: 'fires', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'scripts/seed-fire-detections.mjs', 'server/worldmonitor/wildfire/v1/list-fire-detections.ts'] },
 };
 
 const VARIANT_LAYER_ORDER: Record<MapVariant, Array<keyof MapLayers>> = {

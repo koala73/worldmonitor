@@ -5374,6 +5374,22 @@
           "2": "Data Freshness",
           "3": "Inlichtingenoverzicht"
         }
+      },
+      "fires": {
+        "category": "Natuurverschijnselen",
+        "purpose": "Toont actieve satelliet-warmteanomalieën en branddetecties om grote branden, industriële fakkels en branden nabij conflicten te signaleren.",
+        "source": "NASA FIRMS satelliet-warmtedetecties gecombineerd met Canadese CWFIS- en BC-natuurbrandfeeds via de seed-fire-detections-service.",
+        "freshness": "Elke 10 minuten bijgewerkt vanuit NASA FIRMS en brandweerinstanties; afzonderlijke satellietpassages lopen minuten tot enkele uren achter.",
+        "confidence": "Detecties met hoge FRP zijn betrouwbare warmtesignalen, maar satellieten onderscheiden zonder lokale context geen natuurbrand van landbouwverbranding of industriële fakkel.",
+        "limitations": {
+          "0": "De kaart beperkt weergegeven detecties tot 500 per vernieuwing; bij beperking toont de laagrij getoond/totaal.",
+          "1": "Dichte bewolking, rook of tijd tussen satellietpassages kunnen actieve branden vertragen of verbergen."
+        },
+        "related": {
+          "0": "Natuurlijke gebeurtenissen",
+          "1": "Weerwaarschuwingen",
+          "2": "Klimaatafwijkingen"
+        }
       }
     },
     "fallback": {

@@ -5434,6 +5434,22 @@
           "2": "Status aktualności danych",
           "3": "Raport wywiadowczy"
         }
+      },
+      "fires": {
+        "category": "Zjawiska naturalne",
+        "purpose": "Wyświetla aktywne satelitarne anomalie termiczne i wykrycia pożarów, umożliwiając identyfikację dużych pożarów, pochodni przemysłowych oraz pożarów w pobliżu konfliktów.",
+        "source": "Satelitarne detekcje termiczne NASA FIRMS połączone z kanadyjskimi danymi pożarowymi CWFIS i BC poprzez usługę seed-fire-detections.",
+        "freshness": "Aktualizowane co 10 minut z NASA FIRMS i agencji pożarowych; poszczególne przeloty satelitów mają opóźnienie od minut do kilku godzin.",
+        "confidence": "Detekcje o wysokim FRP są wiarygodnymi sygnałami termicznymi, ale bez lokalnego kontekstu satelity nie odróżniają pożaru lasu od wypalania rolnego czy pochodni przemysłowej.",
+        "limitations": {
+          "0": "Mapa ogranicza liczbę wyświetlanych wykryć do 500 na odświeżenie; przy przycięciu wiersz warstwy pokazuje wyświetlone/łączne.",
+          "1": "Gęste zachmurzenie, dym lub przerwy między przelotami satelitów mogą opóźnić lub ukryć aktywne pożary."
+        },
+        "related": {
+          "0": "Zdarzenia naturalne",
+          "1": "Ostrzeżenia pogodowe",
+          "2": "Anomalie klimatyczne"
+        }
       }
     },
     "fallback": {

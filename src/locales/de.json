@@ -5374,6 +5374,22 @@
           "2": "Status der Datenaktualität",
           "3": "Länderbrief"
         }
+      },
+      "fires": {
+        "category": "Naturereignisse",
+        "purpose": "Zeigt aktive satellitengestützte Wärmeanomalien und Branddetektionen, um Großbrände, Industrieabfackelungen und konfliktnahe Brände zu erkennen.",
+        "source": "NASA-FIRMS-Satelliten-Wärmedetektionen kombiniert mit kanadischen CWFIS- und BC-Waldbranddaten über den Dienst seed-fire-detections.",
+        "freshness": "Alle 10 Minuten aus NASA FIRMS und Waldbrandbehörden aktualisiert; einzelne Satellitenüberflüge liegen Minuten bis wenige Stunden hinter Echtzeit.",
+        "confidence": "Detektionen mit hoher Strahlungsleistung sind verlässliche Wärmesignale, doch Satelliten unterscheiden ohne Kontext nicht zwischen Waldbränden, Agrarbränden oder Industriefackeln.",
+        "limitations": {
+          "0": "Die Karte begrenzt gerenderte Detektionen auf 500 pro Aktualisierung; bei Kürzung zeigt die Ebenenzeile angezeigt/gesamt.",
+          "1": "Dichte Bewölkung, Rauch oder Lücken zwischen Satellitenüberflügen können aktive Brände verzögern oder verdecken."
+        },
+        "related": {
+          "0": "Ebene Naturereignisse",
+          "1": "Ebene Wetterwarnungen",
+          "2": "Ebene Klimaanomalien"
+        }
       }
     },
     "fallback": {
