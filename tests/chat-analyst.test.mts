@@ -3025,7 +3025,14 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
 
     assert.match(system, /follow-up/i, 'system prompt must mark follow-up turns explicitly');
     assert.match(system, /never repeat|do not repeat/i, 'system prompt must forbid repeating the previous answer');
-    assert.match(system, /omit\s+SIGNAL\/THESIS\/RISK headers/i,
+    // "one line each" names a shape, so this turn carries no brief headers at
+    // all (#12015) and the shape note beside the question decides its sections;
+    // a follow-up that names no shape is covered just below.
+    assert.doesNotMatch(system, /omit [\w/ ]*headers/i,
+      'a shaped follow-up is not told to omit the sections it may ask for');
+    assert.doesNotMatch(system, /SIGNAL|THESIS/, 'a shaped turn offers no brief header to copy');
+    const plain = buildAnalystMessages({ context: fullCtx(), domainFocus: 'market', history, query: 'And what about gold?' })[0]!.content;
+    assert.match(plain, /omit\s+SIGNAL\/THESIS\/RISK headers/i,
       'system prompt must lift the mandatory 3-section brief headers on follow-ups');
     assert.equal(lines[close + 1], CONTEXT_REMINDER, 'data-boundary reminder stays immediately after END CONTEXT');
     assert.equal(lines[close + 2], FOLLOWUP_REMINDER, 'follow-up reminder sits right after CONTEXT_REMINDER before QUESTION');
@@ -3048,7 +3055,8 @@ describe('Issue #11950 — follow-up turns instruct the model not to repeat the 
 
   it('tells the model to honor a user-requested output format instead of forcing section headers', () => {
     const system = buildAnalystSystemPrompt(fullCtx(), 'market');
-    assert.match(system, /specific format/i, 'system prompt should allow user-requested formats like one-line lists');
+    assert.match(system, /asks for another shape \(a table, a timeline, a list, a memo, one-liners\), give that shape instead of these headers/,
+      'system prompt should allow user-requested formats like one-line lists');
   });
 
   it('preserves a full ~2000-char prior assistant brief in history without chopping it mid-sentence', () => {
@@ -3490,7 +3498,8 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   it('keeps a score left out of the context distinct from a country marked "not scored"', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
     assert.match(prompt, /marked "not scored" has no instability score/);
-    assert.match(prompt, /no listed score at all[^.]*not in the current data/);
+    // Worded as a fact about the score, not about "the current data" (#12029).
+    assert.match(prompt, /no listed score at all[^.]*say no score is available for it right now/);
     assert.ok(!/no listed score or is marked "not scored", say it has no instability score/.test(prompt));
   });
 });

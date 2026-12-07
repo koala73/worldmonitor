@@ -652,6 +652,8 @@ export function withPriceGrounding(
   stream: ReadableStream<Uint8Array>,
   groundText: string,
   onUnsupported?: (figures: UnsupportedFigures, answer: string) => void,
+  /** Called once with the finished answer, before the terminal event is forwarded. */
+  onAnswer?: (answer: string) => void,
 ): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -673,6 +675,7 @@ export function withPriceGrounding(
       if (event && typeof event.delta === 'string') {
         answer += event.delta;
       } else if (event && event.done === true) {
+        onAnswer?.(answer);
         const figures = findUnsupportedFigures(answer, groundText);
         const unsupported = allFigures(figures);
         // Post-close news given as a cause is reported, never captioned (#12035):

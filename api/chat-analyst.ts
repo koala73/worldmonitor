@@ -34,6 +34,7 @@ import { buildAnalystMessages, buildAnalystMetaEvent, buildAnalystPriceGroundTex
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
 import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
 import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
+import { analystMaxTokens, findLanguageDrift } from '../server/worldmonitor/intelligence/v1/chat-analyst-reply-style';
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
 import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
@@ -307,6 +308,7 @@ export default async function handler(req: Request): Promise<Response> {
     // previous question. Prior turn backfills remaining slots for topic continuity.
     const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
     const prevUserTurn = priorUserTurns[priorUserTurns.length - 1] ?? '';
+    const earlierUserTurns = priorUserTurns.slice(0, -1);
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
     // Canonical World Monitor product/plan/settings help is derived strictly
@@ -316,7 +318,7 @@ export default async function handler(req: Request): Promise<Response> {
     // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
     // without weakening the frontier-LLM gate for unauthenticated/Free callers.
     // Billing answers start from the caller's own plan, read alongside the context.
-    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn, earlierUserTurns);
 
     // Chat turns are the caller's own text: a restricted account streams only
     // from its allowed providers (ai-routing-policy.ts). The routing lookup
@@ -350,7 +352,7 @@ export default async function handler(req: Request): Promise<Response> {
     const llmStream = callLlmReasoningStream({
       messages,
       routingPolicy,
-      maxTokens: 600,
+      maxTokens: analystMaxTokens(query),
       // 600 tokens cannot carry DeepSeek V4 Flash's hidden reasoning: with it
       // on, the model returned empty or cut answers (eval 2026-10-26; #9195
       // measured the same for deduct-situation). Reasoning off answers in ~5s.
@@ -405,6 +407,18 @@ export default async function handler(req: Request): Promise<Response> {
             fingerprint: ['api/chat-analyst', step],
           });
         }
+      },
+      // An answer in another language than the question, or with stray
+      // Chinese, Japanese or Korean characters (#12016). The text is already
+      // streamed, so the miss is counted rather than corrected.
+      (answer) => {
+        const drift = findLanguageDrift(query, answer);
+        if (!drift) return;
+        console.warn(`[chat-analyst] answer language drift: ${drift}`);
+        void captureSilentError(new Error(`chat-analyst answer language drift: ${drift}`), {
+          tags: { route: 'api/chat-analyst', step: 'language-drift', drift },
+          fingerprint: ['api/chat-analyst', 'language-drift', drift],
+        });
       },
     );
 
