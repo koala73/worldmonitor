@@ -10,6 +10,9 @@
 //                         answer: also ask the answer model, --n times.
 //   --n <count>           answers per question in answer mode (default 2).
 //   --filter <regex>      only questions whose id matches.
+//   --battery <file>      read the questions from this file instead of the
+//                         committed battery, to judge a block on a question
+//                         the battery does not hold.
 //   --root <dir>          the checkout to measure (default: this one). Point
 //                         it at an origin/main worktree for the other arm.
 //   --baseline-root <dir> a second checkout. Each question is assembled in
@@ -62,6 +65,7 @@ const { values } = parseArgs({
     mode: { type: 'string', default: 'route' },
     n: { type: 'string', default: '2' },
     filter: { type: 'string', default: '' },
+    battery: { type: 'string' },
     root: { type: 'string', default: resolve(import.meta.dirname, '..') },
     'baseline-root': { type: 'string' },
     'answer-model': { type: 'string' },
@@ -165,7 +169,8 @@ interface Question {
   keys: string[];
 }
 
-const battery: Question[] = JSON.parse(readFileSync(new URL('../tests/fixtures/analyst-battery.json', import.meta.url), 'utf8')).questions;
+const batteryFile = values.battery ? resolve(values.battery) : new URL('../tests/fixtures/analyst-battery.json', import.meta.url);
+const battery: Question[] = JSON.parse(readFileSync(batteryFile, 'utf8')).questions;
 const questions = battery.filter((item) => !values.filter || new RegExp(values.filter).test(item.id));
 if (questions.length === 0) throw new Error('--filter matched no question');
 
