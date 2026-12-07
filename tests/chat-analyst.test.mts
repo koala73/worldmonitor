@@ -3918,6 +3918,46 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     }
   });
 
+  // #12105: "Which country has the highest instability score?" then "Why?".
+  // The country is named only in the answer, so "Why?" had no country scope.
+  const LED_WITH_UKRAINE = 'Ukraine has the highest instability score at 90.0, ahead of Russia at 89.0 and Israel at 88.0.';
+  const PRIOR_QUESTION = 'Which country has the highest instability score right now?';
+
+  for (const followUp of ['Why?', 'How many people have been displaced there?', 'Is that country getting worse?', 'Why is it so high?']) {
+    it(`"${followUp}" after an answer that leads with Ukraine is scoped to Ukraine, not every country the answer names`, async () => {
+      const harness = withStubbedRedis({
+        [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+        'energy:spine:v1:UA': { electricity: { fossilShare: 51 } },
+      });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `${followUp} ${PRIOR_QUESTION}`, followUp, {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: LED_WITH_UKRAINE,
+        });
+        assert.match(ctx.riskScores, /^- Ukraine: 90\.0 .*; drivers: /m, `got:\n${ctx.riskScores}`);
+        assert.match(ctx.riskScores, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the answer only mentions stays unscoped');
+        assert.match(ctx.electricityMix ?? '', /fossil 51%/, `Ukraine is the focus country; got:\n${ctx.electricityMix}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  for (const followUp of ['What about Japan?', 'Are there other countries rising this fast?', 'Which countries have the most active forecasts this week and what drives them?']) {
+    it(`"${followUp}" takes no country from the previous answer`, async () => {
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `${followUp} ${PRIOR_QUESTION}`, followUp, {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: LED_WITH_UKRAINE,
+        });
+        assert.match(ctx.riskScores, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
   it('an explicit geoContext country gets its score row even when the question names no country', async () => {
     const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
     try {
