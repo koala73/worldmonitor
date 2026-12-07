@@ -48,7 +48,8 @@
 // Reported: data reach (the data a question needs was in the prompt), router
 // status counts, pick accuracy per class, false picks on controls, the routing
 // model's response time, and prompt size. The run fails when the router ran
-// for no question at all: a harness that never calls it measures nothing.
+// for no question at all: a harness that never calls it measures nothing. It
+// also fails when any answer came back empty.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -343,6 +344,13 @@ if (dropKeys) console.log(`Redis reads answered as a miss by --drop-keys: ${drop
 
 if (values.out) writeFileSync(values.out, `${JSON.stringify(out, null, 2)}\n`);
 
+// A provider the health probe marks unreachable is skipped for a minute, and a
+// skipped answer returns at once, so one failed probe can empty the rest of a run.
+const emptyAnswers = out.reduce((sum, r) => sum + ((r.answers as string[] | undefined) ?? []).filter((a) => !a.trim()).length, 0);
+if (emptyAnswers > 0) {
+  console.error(`${emptyAnswers} answers came back empty. The answer model was unreachable for part of this run: rerun before scoring it.`);
+  process.exit(1);
+}
 const routerRan = out.some((r) => r.routerStatus === 'picked' || r.routerStatus === 'cached');
 const routerPresent = out.some((r) => r.routerStatus !== 'absent');
 if (routerPresent && !routerRan) {
