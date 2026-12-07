@@ -4008,6 +4008,13 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.match(prompt, /Never estimate a score/);
   });
 
+  // #12105: with the drivers in the block, "Why?" still answered "No current
+  // reporting explains…", applying the quotes' after-close rule to the score.
+  it('the system prompt says a score is explained from its drivers, and the after-close rule is for quotes', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /Asked why a score is high or moving, name its largest drivers with their values; each runs 0 to 100, and they do not sum to the score\. Close-time rules are for quotes\./);
+  });
+
   // A market-focus question drops the score block, and a failed read leaves
   // it empty: neither proves a country is unscored (review on #12025).
   it('keeps a score left out of the context distinct from a country marked "not scored"', () => {

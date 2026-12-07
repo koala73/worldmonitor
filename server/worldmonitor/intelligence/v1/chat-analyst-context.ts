@@ -1868,6 +1868,24 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
+// "Why?", "there", "that country", "it", but not the "there" of "Are there
+// other countries…", which asks beyond the answer.
+const REFERS_BACK = /^(?:and |so |but )?(?:why|how come)\b|(?<!\b(?:is|are|was|were) )\bthere\b|\b(?:that|this|the same) (?:country|place|nation)\b|\bits?\b/i;
+const MAX_REFER_BACK_WORDS = 12;
+
+/**
+ * "Which country has the highest instability score?" then "Why?": the
+ * country is named only in the answer (#12105). A short follow-up that refers
+ * back, in a conversation whose own turns name no place, takes the first
+ * country that answer names, never every country it mentions.
+ */
+function countryAnswerLedWith(currentTurn: string, query: string, prevAssistantTurn: string | undefined): string | null {
+  if (!prevAssistantTurn) return null;
+  if (currentTurn.trim().split(/\s+/).length > MAX_REFER_BACK_WORDS || !REFERS_BACK.test(currentTurn)) return null;
+  if (hasGeoScope(resolveGeoScope(query))) return null;
+  return resolveGeoScope(prevAssistantTurn).countries[0]?.label ?? null;
+}
+
 export function selectRelevantArticles(
   items: DigestItem[],
   query: string,
@@ -2526,11 +2544,17 @@ export async function assembleAnalystContext(
   // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
-  const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  // A refer-back follow-up reads as if it named the country its previous answer led with (#12105).
+  const answerCountry = effectiveQuery && effectiveCurrentTurn
+    ? countryAnswerLedWith(effectiveCurrentTurn, effectiveQuery, options?.prevAssistantTurn)
+    : null;
+  const scopeQuery = answerCountry ? `${effectiveQuery} ${answerCountry}` : effectiveQuery;
+  const scopeTurn = answerCountry ? `${effectiveCurrentTurn} ${answerCountry}` : effectiveCurrentTurn;
+  const question = scopeQuery ? resolveQuestionScope(scopeQuery, scopeTurn) : undefined;
   const headlineKeywords = question?.keywords ?? [];
   const headlineScope = question?.scoped ? question.scope : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
-  const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
+  const currentIso2 = scopeTurn ? resolveQuestionScope(scopeTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
   const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
   const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
@@ -2587,7 +2611,7 @@ export async function assembleAnalystContext(
     coreReadsPromise,
     Promise.allSettled([
       needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-      effectiveQuery ? searchDigest(effectiveQuery, effectiveCurrentTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
+      scopeQuery ? searchDigest(scopeQuery, scopeTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
       needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
       needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
       needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
