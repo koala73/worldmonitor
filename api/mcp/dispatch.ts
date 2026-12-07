@@ -59,7 +59,7 @@ import {
   principalIdForLog,
   telemetryEnabled,
 } from './telemetry';
-import { recordToolCall, setUsageDescribeMiss, type McpUsage } from './usage';
+import { recordToolCall, setUsageDescribeMiss, setUsageRefusal, type McpUsage } from './usage';
 import type {
   CacheToolDef,
   ConflictSourceObservation,
@@ -649,6 +649,17 @@ export async function dispatchToolsCall(
     opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
   ): Promise<Response> => {
     await markEligibleIfFreeNonChatGpt();
+    const builtDenial = buildMcpStructuredDenial(denial);
+    const offerPlan = chatGptHost
+      ? null
+      : ('recommendedPlan' in builtDenial.data && typeof builtDenial.data.recommendedPlan === 'string'
+        ? builtDenial.data.recommendedPlan
+        : null);
+    setUsageRefusal(usage, {
+      denialReason: denial.reason,
+      offerPlan,
+      ...(inputErrorsAsToolResults ? { phase: 'refusal' } : {}),
+    });
     if (inputErrorsAsToolResults) {
       if (usage) usage.noReplay = true;
       return rpcOk(
@@ -741,6 +752,7 @@ export async function dispatchToolsCall(
         return emitToolRefusal({ reason: 'payment-failed' }, -32002, 403);
       }
       if (!freeAccountAllowance) {
+        setUsageRefusal(usage, { denialReason: 'already-subscribed', offerPlan: null, phase: 'refusal' });
         return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
       }
       plan = recommendedPlanFor(upgradeFrom) ?? '';
@@ -759,6 +771,13 @@ export async function dispatchToolsCall(
     const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
       previewSwitch: deps.previewApiStarterSwitch,
       callerPlanKey: planKey,
+      onRefusal: (reason) => {
+        setUsageRefusal(usage, {
+          denialReason: reason,
+          offerPlan: null,
+          ...(reason === 'checkout-rate-limited' ? {} : { phase: 'refusal' }),
+        });
+      },
     });
     if (upgrade instanceof Response) return upgrade;
     startUpgradeResult = upgrade;
@@ -1097,7 +1116,13 @@ export async function dispatchToolsCall(
       const limited = await enforceDeferredBurst();
       if (limited) return limited;
     }
-    if (error.code === 'quota') return mcpDenialResponse({ reason: 'quota-exceeded', limit: error.limit ?? 0, sharedWithRestApi: false, upgradeFrom }, -32029, 429, id, corsHeaders, { retryAfter: String(secondsUntilUtcMidnight()) });
+    if (error.code === 'quota') {
+      setUsageRefusal(usage, {
+        denialReason: 'quota-exceeded',
+        offerPlan: chatGptHost ? null : (recommendedPlanFor(upgradeFrom) ?? null),
+      });
+      return mcpDenialResponse({ reason: 'quota-exceeded', limit: error.limit ?? 0, sharedWithRestApi: false, upgradeFrom }, -32029, 429, id, corsHeaders, { retryAfter: String(secondsUntilUtcMidnight()) });
+    }
     if (error.code === 'backend') return quotaBackendUnavailableResponse(id, corsHeaders);
     // Only `reads` carries retryAfter; `invalid` is a panel argument rejection.
     if (error.code === 'invalid') return invalidArguments(error.message);
@@ -1178,20 +1203,30 @@ export async function dispatchToolsCall(
           // A contract account's pool rejects only at its safety limit, and
           // the denial says so with the contract allowance beside it, as the
           // REST 429 does (server/_shared/account-rate-limit.ts).
-          return mcpDenialResponse(
-            budget?.account && budget.displayAllowance !== undefined
-              ? {
-                reason: 'quota-exceeded',
+          const quotaDenial = budget?.account && budget.displayAllowance !== undefined
+            ? {
+                reason: 'quota-exceeded' as const,
                 limit: reservation.floor,
                 allowance: budget.displayAllowance,
                 sharedWithRestApi: true,
               }
-              : {
-                reason: 'quota-exceeded',
+            : {
+                reason: 'quota-exceeded' as const,
                 limit: reservation.floor,
                 sharedWithRestApi: isSharedRestCounter(budget),
                 upgradeFrom,
-              },
+              };
+          const quotaBuilt = buildMcpStructuredDenial(quotaDenial);
+          setUsageRefusal(usage, {
+            denialReason: 'quota-exceeded',
+            offerPlan: chatGptHost
+              ? null
+              : ('recommendedPlan' in quotaBuilt.data && typeof quotaBuilt.data.recommendedPlan === 'string'
+                ? quotaBuilt.data.recommendedPlan
+                : null),
+          });
+          return mcpDenialResponse(
+            quotaDenial,
             -32029,
             429,
             id,

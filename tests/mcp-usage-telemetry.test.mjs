@@ -858,9 +858,102 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
       executionPlane: 'vercel-edge', originKind: null, cacheTier: null, ip: null, userAgent: null,
       uaHash: null, referer: null, acceptLanguage: null, host: null, sentryTraceId: null, reason: 'ok',
     });
-    for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath']) {
+    for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath', 'denial_reason', 'offer_plan']) {
       assert.ok(key in ev, `${key} is present on every row`);
       assert.equal(ev[key], null);
     }
+  });
+
+  it('records tier, plan_key, denial_reason, offer_plan, and non-ok reason on HTTP 200 isError refusals (and null offer_plan on ChatGPT)', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'free',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const events = captureAxiom();
+    const { ctx, settle } = makeCtx();
+
+    // Non-ChatGPT 2025-11-25 live-tool refusal
+    const freeReq = new Request(BASE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${PRO_BEARER}`,
+        'MCP-Protocol-Version': '2025-11-25',
+      },
+      body: JSON.stringify(callBody('get_country_risk', { country_code: 'US' })),
+    });
+    const res = await mcpHandler(freeReq, deps, ctx);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+
+    // ChatGPT 2025-11-25 live-tool refusal
+    const chatGptReq = new Request(BASE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${PRO_BEARER}`,
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'openai-mcp/1.0',
+      },
+      body: JSON.stringify(callBody('get_country_risk', { country_code: 'US' })),
+    });
+    const cgRes = await mcpHandler(chatGptReq, deps, ctx);
+    assert.equal(cgRes.status, 200);
+    await settle();
+
+    assert.equal(events.length, 2);
+    assert.equal(events[0].tier, 0);
+    assert.equal(events[0].plan_key, 'free');
+    assert.equal(events[0].denial_reason, 'upgrade-required');
+    assert.equal(events[0].offer_plan, 'pro_monthly_mcp');
+    assert.equal(events[0].reason, 'mcp_refusal_upgrade_required');
+    assert.equal(events[0].tool_error_kind, 'refusal');
+
+    assert.equal(events[1].tier, 0);
+    assert.equal(events[1].plan_key, 'free');
+    assert.equal(events[1].denial_reason, 'upgrade-required');
+    assert.equal(events[1].offer_plan, null);
+    assert.equal(events[1].reason, 'mcp_refusal_upgrade_required');
+  });
+
+  it('records real tier and plan_key on paid tool calls and classifies start_upgrade -32002 refusals', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly_mcp',
+        features: { tier: 1, mcpAccess: true, planLimits: { mcpCallsPerDay: 50 } },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const events = captureAxiom();
+    const { ctx, settle } = makeCtx();
+
+    // Paid tool call (get_mcp_allowance)
+    const okRes = await mcpHandler(proReq('POST', callBody('get_mcp_allowance', {})), deps, ctx);
+    assert.equal(okRes.status, 200);
+
+    // Paid account calling start_upgrade without plan -> HTTP 200 -32002 already-subscribed
+    const suRes = await mcpHandler(proReq('POST', callBody('start_upgrade', {})), deps, ctx);
+    assert.equal(suRes.status, 200);
+    const suBody = await suRes.json();
+    assert.equal(suBody.error?.code, -32002);
+    assert.equal(suBody.error?.data?.reason, 'already-subscribed');
+    await settle();
+
+    assert.equal(events.length, 2);
+    assert.equal(events[0].tier, 1);
+    assert.equal(events[0].plan_key, 'pro_monthly_mcp');
+    assert.equal(events[0].denial_reason, null);
+    assert.equal(events[0].offer_plan, null);
+    assert.equal(events[0].reason, 'ok');
+
+    assert.equal(events[1].tier, 1);
+    assert.equal(events[1].plan_key, 'pro_monthly_mcp');
+    assert.equal(events[1].denial_reason, 'already-subscribed');
+    assert.equal(events[1].offer_plan, null);
+    assert.equal(events[1].reason, 'mcp_refusal_start_upgrade');
   });
 });

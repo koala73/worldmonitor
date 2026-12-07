@@ -375,6 +375,7 @@ async function apiStarterSwitchRefusal(
   id: unknown,
   corsHeaders: Record<string, string>,
   ctx?: { waitUntil: (p: Promise<unknown>) => void },
+  onRefusal?: (reason: string) => void,
 ): Promise<Response | null> {
   let verdict: McpApiStarterSwitchVerdict;
   try {
@@ -384,6 +385,7 @@ async function apiStarterSwitchRefusal(
   }
   switch (verdict.kind) {
     case 'switch-in-place':
+      onRefusal?.('switch-in-place');
       return rpcError(id, -32002, 'This account has a Pro subscription, which moves to API Starter in place.', corsHeaders, {
         reason: 'switch-in-place',
         switchUrl: SWITCH_URL,
@@ -391,6 +393,7 @@ async function apiStarterSwitchRefusal(
           + `Ask the user to open ${SWITCH_URL}, which opens Settings, Account, and choose Switch to API Starter; they confirm the prorated charge there.`,
       });
     case 'resume-first':
+      onRefusal?.('pro-cancel-scheduled');
       return rpcError(id, -32002, 'This account has a Pro subscription that is set to cancel.', corsHeaders, {
         reason: 'pro-cancel-scheduled',
         switchUrl: SWITCH_URL,
@@ -462,11 +465,12 @@ export async function startUpgradeCheckout(
     previewSwitch?: McpPreviewApiStarterSwitch;
     /** The caller's entitlement plan key; not proof of an own subscription. */
     callerPlanKey?: string;
+    onRefusal?: (reason: string) => void;
   } = {},
 ): Promise<StartUpgradeResult | Response> {
   if (API_STARTER_SWITCH_PLANS.has(plan)) {
     const refusal = await apiStarterSwitchRefusal(
-      apiStarterSwitch.previewSwitch, userId, apiStarterSwitch.callerPlanKey, id, corsHeaders, ctx,
+      apiStarterSwitch.previewSwitch, userId, apiStarterSwitch.callerPlanKey, id, corsHeaders, ctx, apiStarterSwitch.onRefusal,
     );
     if (refusal) return refusal;
   }
@@ -485,6 +489,7 @@ export async function startUpgradeCheckout(
           + 'Once the payment is confirmed, get_mcp_allowance reports the paid limit with no re-authorization.',
       };
     case 'already-subscribed':
+      apiStarterSwitch.onRefusal?.('already-subscribed');
       return rpcError(id, -32002, outcome.message, corsHeaders, {
         reason: 'already-subscribed',
         subscription: outcome.subscription,
@@ -493,17 +498,20 @@ export async function startUpgradeCheckout(
         nextStep: alreadySubscribedNextStep(outcome.subscription, plan, outcome.hasBillingPortal),
       });
     case 'payment-in-progress':
+      apiStarterSwitch.onRefusal?.('payment-in-progress');
       return rpcError(id, -32002, outcome.message, corsHeaders, {
         reason: 'payment-in-progress',
         nextStep: 'Finish the checkout already open in the browser, or call start_upgrade again later; '
           + 'a pending payment stops blocking new checkouts 15 minutes after it started.',
       });
     case 'account-deletion-in-progress':
+      apiStarterSwitch.onRefusal?.('account-deletion-in-progress');
       return rpcError(id, -32002, outcome.message, corsHeaders, {
         reason: 'account-deletion-in-progress',
         nextStep: 'This account is scheduled for deletion and cannot start a new checkout.',
       });
     case 'rate-limited':
+      apiStarterSwitch.onRefusal?.('checkout-rate-limited');
       return rpcError(
         id,
         -32029,

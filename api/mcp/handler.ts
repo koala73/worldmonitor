@@ -68,7 +68,9 @@ import {
   createMcpUsage,
   emitMcpRequestEvent,
   setUsageContext,
+  setUsageEntitlement,
   setUsageProtocolVersion,
+  setUsageRefusal,
   setUsageRpc,
   type McpUsage,
 } from './usage';
@@ -676,6 +678,7 @@ async function handleAuthenticatedSseReplay(
   }
   setUsageContext(usage, auth.context);
   const getPreCheck = await runContextPreChecks(auth.context, deps, resourceMetadataUrl, corsHeaders, ctx);
+  setUsageEntitlement(usage, getPreCheck);
   if (!getPreCheck.ok) {
     usage.phase = getPreCheck.response.headers.get('X-Billing-Verification') ? 'billing' : 'precheck';
     return getPreCheck.response;
@@ -1336,8 +1339,16 @@ async function mcpHandlerInner(
       context, deps, resourceMetadataUrl, corsHeaders, ctx, id,
       requireTravelRiskShape ? { requireTravelRiskShape } : {},
     );
+    setUsageEntitlement(usage, preCheck);
     if (!preCheck.ok) {
       usage.phase = preCheck.response.headers.get('X-Billing-Verification') ? 'billing' : 'precheck';
+      if (preCheck.apiPlanRequired) {
+        setUsageRefusal(usage, {
+          denialReason: 'upgrade-required',
+          offerPlan: isChatGptHost(req) ? null : 'api_starter',
+          ...(method === 'tools/call' && inputErrorsAsToolResults ? { phase: 'refusal' } : {}),
+        });
+      }
       if (method === 'tools/call' && preCheck.apiPlanRequired && inputErrorsAsToolResults) {
         usage.noReplay = true;
         let refusalRes = rpcOk(
