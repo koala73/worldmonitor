@@ -4540,6 +4540,7 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
 
   let localApi;
   let app;
+  let started = false;
   try {
     localApi = await setupApiDir({});
     app = await createLocalApiServer({
@@ -4548,6 +4549,7 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
       logger: { log() { }, warn() { }, error() { } },
     });
     const { port } = await app.start();
+    started = true;
     assert.notEqual(port, occupiedPort);
 
     const response = await authFetch(`http://127.0.0.1:${port}/api/service-status`);
@@ -4558,11 +4560,13 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
     const localService = body.services.find((service) => service.id === 'local-api');
     assert.equal(localService.description, `Running on 127.0.0.1:${port}`);
   } finally {
-    await app?.close();
-    await localApi?.cleanup();
-    await new Promise((resolve, reject) => {
-      blocker.close((error) => (error ? reject(error) : resolve()));
-    });
+    await Promise.allSettled([
+      started ? app.close() : Promise.resolve(),
+      localApi ? localApi.cleanup() : Promise.resolve(),
+      new Promise((resolve, reject) => {
+        blocker.close((error) => (error ? reject(error) : resolve()));
+      }),
+    ]);
   }
 });
 
