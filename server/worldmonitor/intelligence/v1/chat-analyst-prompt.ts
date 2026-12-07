@@ -273,6 +273,14 @@ function withNote(section: string, note: string): string {
 }
 
 /**
+ * The model copies a row, not its heading: a forecast figure quoted on its own
+ * was still called a market price, so each one carries its label.
+ */
+function labelForecastRows(section: string): string {
+  return section.replace(/ — (\d+(?:\.\d+)?%)$/gm, ' — World Monitor forecast $1');
+}
+
+/**
  * The feed-derived data block. Rendered into the user turn, never the system
  * prompt: the system prompt holds instructions only, so untrusted third-party
  * text cannot sit in the highest-trust message of the conversation (#3724
@@ -308,7 +316,7 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   if (ctx.marketImplications && include('marketImplications'))
     contextSections.push(`## ${ctx.marketImplications}`);
   if (ctx.forecasts && include('forecasts'))
-    contextSections.push(`## ${withNote(ctx.forecasts, FORECASTS_NOTE)}`);
+    contextSections.push(`## ${withNote(labelForecastRows(ctx.forecasts), FORECASTS_NOTE)}`);
   if (ctx.marketData && include('marketData'))
     contextSections.push(`## ${ctx.marketData}`);
   if (ctx.macroSignals && include('macroSignals'))

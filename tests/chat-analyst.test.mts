@@ -114,7 +114,8 @@ function fullCtx(): AnalystContext {
 describe('buildAnalystLiveContext — forecasts and prediction markets say what they are (#12104)', () => {
   it('labels forecasts as World Monitor estimates and market lines as contract prices', () => {
     const prompt = buildAnalystLiveContext(fullCtx(), 'all');
-    const forecasts = /## Active Forecasts:\n([^\n]+)\n- \[Geopolitics\] Ukraine ceasefire — 22%/.exec(prompt);
+    // The model copies the row, not the heading: each figure carries its own label.
+    const forecasts = /## Active Forecasts:\n([^\n]+)\n- \[Geopolitics\] Ukraine ceasefire — World Monitor forecast 22%\n/.exec(prompt);
     const markets = /## Prediction Markets:\n([^\n]+)\n- "Taiwan invasion" Yes: 12%/.exec(prompt);
     assert.ok(forecasts && markets, prompt);
     assert.match(forecasts[1]!, /World Monitor's own forecasts/);
