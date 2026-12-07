@@ -1187,7 +1187,7 @@ export class MapComponent {
         items.push(`<div class="map-legend-item"><span class="map-legend-icon">📢</span>${escapeHtml(t('components.deckgl.layers.protests'))}</div>`);
       }
       if (this.state.layers.fires) {
-        items.push(`<div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
+        items.push(`<div class="map-legend-item"><span class="legend-dot fire"></span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
       }
       if (this.state.layers.cyberThreats) {
         items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>`);
@@ -1683,8 +1683,20 @@ export class MapComponent {
   }
 
   private appendOverlay(node: Node): void {
-    if (node instanceof HTMLElement && !node.hasAttribute('aria-label') && node.title) {
-      node.setAttribute('aria-label', node.title);
+    if (node instanceof HTMLElement) {
+      if (!node.hasAttribute('aria-label') && node.title) {
+        node.setAttribute('aria-label', node.title);
+      }
+      if (node.tabIndex === 0) {
+        const { width, height } = this.getKnownContainerSize();
+        const x = Number.parseFloat(node.style.left);
+        const y = Number.parseFloat(node.style.top);
+        if (width > 0 && height > 0 && Number.isFinite(x) && Number.isFinite(y)) {
+          if (x < 0 || x > width || y < 0 || y > height) {
+            node.tabIndex = -1;
+          }
+        }
+      }
     }
     (this.overlayAppendTarget ?? this.overlays).appendChild(node);
   }
@@ -3137,7 +3149,9 @@ export class MapComponent {
         const div = document.createElement('div');
         div.className = `weather-marker ${alert.severity.toLowerCase()}`;
         const weatherLabel = alert.areaDesc ? `${alert.event} - ${alert.areaDesc}` : alert.event;
-        this.makeInteractiveMarker(div, weatherLabel, `weather:${alert.id}`);
+        const [wLon, wLat] = alert.centroid as [number, number];
+        const weatherKey = `weather:${wLon.toFixed(3)},${wLat.toFixed(3)}`;
+        this.makeInteractiveMarker(div, weatherLabel, weatherKey);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.borderColor = getSeverityColor(alert.severity);
@@ -4209,8 +4223,7 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = `nat-event-marker ${event.category}`;
-        div.setAttribute('aria-label', event.title);
-        div.title = event.title;
+        this.makeInteractiveMarker(div, event.title, `nat:${event.id}`);
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 

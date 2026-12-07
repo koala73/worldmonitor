@@ -11651,6 +11651,12 @@ button.popup-link {
   background: var(--status-live);
 }
 
+.legend-dot.fire {
+  background: #ff5722;
+  box-shadow: 0 0 4px #ff5722;
+  border: 1px solid #ffcc80;
+}
+
 .conflict-click-area {
   position: absolute;
   z-index: 50;

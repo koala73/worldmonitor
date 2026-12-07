@@ -789,7 +789,6 @@ export class MapPopup {
     if (!this.popup) return;
     this.lastPositionedHeight = popupHeight;
 
-    const popupWidth = 380;
     const bottomBuffer = 50; // Buffer from viewport bottom
     const preferredTopBuffer = Math.max(60, Math.round(containerRect.top) + 8); // Keep clear of app & map header
     const maxTop = window.innerHeight - popupHeight - bottomBuffer;
@@ -800,16 +799,17 @@ export class MapPopup {
     const viewportY = containerRect.top + data.y;
 
     // Horizontal positioning — stay inside the map container when it can fit the popup
-    const fitsContainer = containerRect.width >= popupWidth + 30;
+    const effectivePopupWidth = this.popup?.offsetWidth || 360;
+    const fitsContainer = containerRect.width >= effectivePopupWidth + 20;
     const rightBound = fitsContainer
       ? Math.min(window.innerWidth - 20, containerRect.right - 10)
       : window.innerWidth - 20;
-    const maxX = rightBound - popupWidth;
+    const maxX = rightBound - effectivePopupWidth;
     let left = viewportX + 20;
     if (left > maxX) {
       // Position to the left of click if it would overflow right
       const minX = fitsContainer ? Math.max(10, containerRect.left + 10) : 10;
-      left = Math.max(minX, Math.min(maxX, viewportX - popupWidth - 20));
+      left = Math.max(minX, Math.min(maxX, viewportX - effectivePopupWidth - 20));
     }
 
     // Vertical positioning - prefer below click, but flip above if needed
