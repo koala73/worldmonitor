@@ -31,6 +31,7 @@ import { tokenizeForMatch, findMatchingKeywords } from '../../../../src/utils/ke
 // this module runs under tsx, vitest or the edge bundler, which all resolve a
 // bare JSON import.
 import commodityConfig from '../../../../scripts/shared/commodities.json';
+import cryptoConfig from '../../../../scripts/shared/crypto.json';
 import {
   GAS_STORAGE_COUNTRIES_KEY,
   GAS_STORAGE_KEY_PREFIX,
@@ -568,14 +569,60 @@ const COMMODITY_LABELS: ReadonlyMap<string, string> = new Map(
 // carry. "oil" must reach Brent, not only "Crude Oil WTI". A Map, like the
 // labels: the symbol is payload text, and a plain-object lookup would walk the
 // prototype chain for a symbol spelled "constructor" (#9780 review).
-const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
+const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
   ['CL=F', ['oil', 'crude', 'petroleum']],
   ['BZ=F', ['oil', 'crude', 'petroleum']],
   ['NG=F', ['natgas', 'lng']],
   ['TTF=F', ['natgas', 'lng']],
   ['HO=F', ['diesel', 'distillate']],
   ['^VIX', ['volatility']],
+  ...['^FTSE', '^GDAXI', '^FCHI', '^SSMI', '^AEX', '^IBEX', 'FTSEMIB.MI'].map((s): [string, string[]] => [s, ['europe', 'european']]),
 ]);
+
+// ── Named-only quotes: crypto and the dollar index (#12106) ─────────────────
+//
+// Read and listed only when the question names them. A coin is matched by its
+// name, never its ticker: "link", "sol" and "ada" are words. Each coin's
+// change is CoinGecko's 24h move (seed-crypto-quotes.mjs), not a session's.
+const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
+  Object.values(cryptoConfig.meta).map((c) => [c.symbol, c.name] as const),
+);
+const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([['BTC', 'btc'], ['ETH', 'eth ether']]);
+const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
+const CRYPTO_CUES = tokenizeForMatch(`${[...CRYPTO_LABELS.values()].join(' ')} ${[...CRYPTO_ALIASES.values()].join(' ')} ${CRYPTO_WORDS}`);
+
+// The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
+const DXY_SYMBOL = 'DX-Y.NYB';
+const DXY_WORDS = 'dxy dollar greenback';
+const DXY_CUES = tokenizeForMatch(DXY_WORDS);
+
+function namesCrypto(keywords: string[]): boolean {
+  return findMatchingKeywords(CRYPTO_CUES, keywords).length > 0;
+}
+
+function namesDollarIndex(keywords: string[]): boolean {
+  return findMatchingKeywords(DXY_CUES, keywords).length > 0;
+}
+
+function cryptoRows(payload: unknown): QuoteRow[] {
+  return quoteRows(payload, CRYPTO_LABELS, false).map((row) => ({
+    ...row,
+    session: ', 24h change',
+    searchText: `${row.label} ${CRYPTO_ALIASES.get(row.rawSymbol) ?? ''} ${CRYPTO_WORDS}`,
+  }));
+}
+
+function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
+  const drivers = goldExtended && typeof goldExtended === 'object' ? (goldExtended as Record<string, unknown>).drivers : null;
+  if (!Array.isArray(drivers)) return [];
+  const dxy = drivers.find((d): d is Record<string, unknown> => !!d && typeof d === 'object' && (d as Record<string, unknown>).symbol === DXY_SYMBOL);
+  const price = safeNum(dxy?.value);
+  if (!dxy || !price) return [];
+  return [{
+    symbol: DXY_SYMBOL, rawSymbol: DXY_SYMBOL, label: 'US Dollar Index', sign: '', price, change: safeNum(dxy.changePct),
+    priceAt: null, mayBeKept: false, spotDate: null, searchText: DXY_WORDS,
+  }];
+}
 
 // ── Quote currency ───────────────────────────────────────────────────────────
 //
@@ -859,7 +906,7 @@ function isUsListing(rawSymbol: string): boolean {
 /** The session note rendered after a quote's change, or '' when none can be proved. */
 function quoteSessionLabel(row: QuoteRow, nowMs: number): string {
   const { rawSymbol, priceAt, spotDate } = row;
-  if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X')) {
+  if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X') || rawSymbol === DXY_SYMBOL) {
     const weekend = futuresWeekendLabel(rawSymbol, nowMs, priceAt, spotDate);
     if (weekend) return weekend;
     if (spotDate !== null) return `, daily spot for ${sessionDay(spotDate)}`;
@@ -892,6 +939,8 @@ interface QuoteRow {
   spotDate: string | null;
   /** Symbol, label and aliases: what a question may call this instrument. */
   searchText: string;
+  /** A fixed note on what the change covers, in place of a session label. */
+  session?: string;
 }
 
 function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null, mayBeKept: boolean): QuoteRow[] {
@@ -932,7 +981,7 @@ function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number
 
 function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
   const name = row.label ? `${row.label} (${row.symbol})` : row.symbol;
-  const session = nowMs === undefined ? '' : quoteSessionLabel(row, nowMs);
+  const session = row.session ?? (nowMs === undefined ? '' : quoteSessionLabel(row, nowMs));
   return `${name} ${row.sign}${row.price.toFixed(2)} (${formatChange(row.change)}${session})`;
 }
 
@@ -941,15 +990,26 @@ function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
  * With it, the block opens with that time and each quote names the session its
  * change belongs to (#12014); without it the block is unlabelled.
  */
-export function buildMarketData(stocks: unknown, commodities: unknown, keywords: string[] = [], nowMs?: number): string {
+export function buildMarketData(
+  stocks: unknown,
+  commodities: unknown,
+  keywords: string[] = [],
+  nowMs?: number,
+  { crypto, goldExtended }: { crypto?: unknown; goldExtended?: unknown } = {},
+): string {
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
 
   const stockLines = selectQuotes(quoteRows(stocks, null, true), keywords, DEFAULT_EQUITY_QUOTES).map(format);
   if (stockLines.length) parts.push(`Equities: ${stockLines.join(', ')}`);
 
-  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS, false), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
+  // DXY sits after every commodity, so it is never one of the default quotes.
+  const commRows = [...quoteRows(commodities, COMMODITY_LABELS, false), ...dollarIndexRows(goldExtended)];
+  const commLines = selectQuotes(commRows, keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
+
+  const cryptoLines = selectQuotes(cryptoRows(crypto), keywords, 0).map(format);
+  if (cryptoLines.length) parts.push(`Crypto: ${cryptoLines.join(', ')}`);
 
   if (!parts.length) return '';
   if (nowMs !== undefined) {
@@ -2475,6 +2535,8 @@ export async function assembleAnalystContext(
     forecasts: 'forecast:predictions:v2',
     stocks: 'market:stocks-bootstrap:v1',
     commodities: 'market:commodities-bootstrap:v1',
+    crypto: 'market:crypto:v1',
+    goldExtended: 'market:gold-extended:v1',
     macroSignals: 'economic:macro-signals:v1',
     predictions: 'prediction:markets-bootstrap:v1',
     energyExposure: 'energy:exposure:v1:index',
@@ -2582,6 +2644,8 @@ export async function assembleAnalystContext(
       intelHistoryResult,
       datasetBlocksResult,
       stockTechnicalsResult,
+      cryptoResult,
+      goldExtendedResult,
     ],
   ] = await Promise.all([
     coreReadsPromise,
@@ -2614,6 +2678,8 @@ export async function assembleAnalystContext(
         quotaUserId: options?.stockTechnicalsQuotaUserId,
         fetchHistory: options?.stockHistoryFetcher,
       }),
+      namesCrypto(instrumentTerms) ? getCachedJson(keys.crypto, true) : Promise.resolve(null),
+      namesDollarIndex(instrumentTerms) ? getCachedJson(keys.goldExtended, true) : Promise.resolve(null),
     ]),
   ]);
 
@@ -2674,7 +2740,10 @@ export async function assembleAnalystContext(
     riskScores: buildRiskScores(get(riskResult), geoIso2 ? [...askedIso2, geoIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
-    marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms, nowMs),
+    marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms, nowMs, {
+      crypto: get(cryptoResult),
+      goldExtended: get(goldExtendedResult),
+    }),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
