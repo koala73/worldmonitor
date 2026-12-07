@@ -256,7 +256,6 @@ test('inline country-risk and shared-shell views render refusal cards and handle
     ['country-risk', COUNTRY_RISK_APP_HTML],
     ['country-brief', briefHtml],
   ] as const) {
-    const opened: string[] = [];
     await page.route(`**/inline-refusal-${name}`, (route) =>
       route.fulfill({
         contentType: 'text/html',
