@@ -956,7 +956,15 @@ export async function fetchExtendedHoursQuote(
 }
 
 export type YahooHistoryOutcome =
-  | { status: 'success'; history: { candles: Candle[]; currency: string } }
+  | {
+      status: 'success';
+      history: {
+        candles: Candle[];
+        currency: string;
+        regularSessionStartMs?: number;
+        regularSessionEndMs?: number;
+      };
+    }
   | { status: 'invalid-symbol' }
   | { status: 'unavailable' }
   /** The request itself rejected (timeout, network). Transient, so never negatively cached as absence. */
@@ -979,19 +987,34 @@ function isDefinitiveYahooInvalidSymbol(status: number, data: YahooChartResponse
     || description.includes('symbol may be delisted');
 }
 
-export async function fetchYahooHistoryOutcome(symbol: string): Promise<YahooHistoryOutcome> {
-  await yahooGate();
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=6mo&interval=1d&includePrePost=true&events=div,splits`;
+export async function fetchYahooHistoryOutcome(
+  symbol: string,
+  range: '6mo' | '1y' | '2y' = '6mo',
+  signal?: AbortSignal,
+): Promise<YahooHistoryOutcome> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d&includePrePost=true&events=div,splits`;
   let response: Response;
   try {
+    await yahooGate(signal);
+    const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
     response = await fetch(url, {
       headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
     return { status: 'request-failed' };
   }
-  const data = await response.json().catch(() => null) as YahooChartResponse | null;
+  if (response.status === 429 || response.status >= 500) return { status: 'request-failed' };
+  let data: YahooChartResponse | null;
+  try {
+    data = await response.json() as YahooChartResponse;
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (signal?.aborted || name === 'AbortError' || name === 'TimeoutError') {
+      return { status: 'request-failed' };
+    }
+    data = null;
+  }
   if (isDefinitiveYahooInvalidSymbol(response.status, data)) return { status: 'invalid-symbol' };
   if (!response.ok || !data) return { status: 'unavailable' };
 
@@ -1026,9 +1049,21 @@ export async function fetchYahooHistoryOutcome(symbol: string): Promise<YahooHis
   }
 
   if (candles.length < 30) return { status: 'unavailable' };
+  const regular = result?.meta?.currentTradingPeriod?.regular;
+  const regularSessionStartMs = typeof regular?.start === 'number' && Number.isFinite(regular.start)
+    ? regular.start * 1000
+    : undefined;
+  const regularSessionEndMs = typeof regular?.end === 'number' && Number.isFinite(regular.end)
+    ? regular.end * 1000
+    : undefined;
   return {
     status: 'success',
-    history: { candles, currency: result?.meta?.currency || 'USD' },
+    history: {
+      candles,
+      currency: result?.meta?.currency || 'USD',
+      ...(regularSessionStartMs !== undefined ? { regularSessionStartMs } : {}),
+      ...(regularSessionEndMs !== undefined ? { regularSessionEndMs } : {}),
+    },
   };
 }
 

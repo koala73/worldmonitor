@@ -48,6 +48,7 @@ import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoS
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
 import { asksForTimeline } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
@@ -123,6 +124,10 @@ export interface AnalystContext {
    * for a question that names none of them.
    */
   datasetBlocks?: AnalystDatasetBlock[];
+  /** Per-stock technicals and derived indicators loaded when the question asks for them (#12097). */
+  stockTechnicals?: string;
+  /** True when at least one requested ticker's daily history loaded. */
+  stockTechnicalsLoaded?: boolean;
 }
 
 function safeStr(v: unknown): string {
@@ -2017,8 +2022,14 @@ export interface AssembleAnalystContextOptions {
   routingDecisionPromise?: Promise<AiRoutingDecision>;
   /** Injectable test hook to bypass live OpenRouter/Convex/Redis calls. */
   intelHistoryFetcher?: IntelHistoryFetcher;
+  /** Injectable test hook to bypass live Yahoo/Redis daily-candle calls (#12097). */
+  stockHistoryFetcher?: StockHistoryFetcher;
+  /** Caller principal for the per-user daily Yahoo provider-work quota (#12097). */
+  stockTechnicalsQuotaUserId?: string | null;
   /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
   priorUserTurns?: readonly string[];
+  /** The most recent assistant answer, used to resolve tickers on follow-up technical questions (#12097). */
+  prevAssistantTurn?: string;
   /** Caller abort signal for request-scoped retrieval helpers (e.g. non-English query translation). */
   signal?: AbortSignal;
   /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
@@ -2400,6 +2411,7 @@ export function buildActiveSources(ctx: AnalystContext, domainFocus?: string): s
   // The question chose these, so no focus hides them. A block that failed to
   // load is in the prompt as a notice, not as a source.
   for (const block of ctx.datasetBlocks ?? []) if (block.loaded) labels.push(block.label);
+  if (ctx.stockTechnicalsLoaded) labels.push('StockAnalysis');
   return labels;
 }
 
@@ -2569,6 +2581,7 @@ export async function assembleAnalystContext(
       siteImageryResult,
       intelHistoryResult,
       datasetBlocksResult,
+      stockTechnicalsResult,
     ],
   ] = await Promise.all([
     coreReadsPromise,
@@ -2590,6 +2603,16 @@ export async function assembleAnalystContext(
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         scope: question?.scope ?? null,
         question: effectiveCurrentTurn ?? effectiveQuery ?? '',
+      }),
+      loadAnalystStockTechnicals({
+        currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',
+        prevAssistantTurn: options?.prevAssistantTurn,
+        prevUserTurn: effectivePriorUserTurns?.[effectivePriorUserTurns.length - 1],
+        priorUserTurns: effectivePriorUserTurns,
+        nowMs,
+        signal: options?.signal,
+        quotaUserId: options?.stockTechnicalsQuotaUserId,
+        fetchHistory: options?.stockHistoryFetcher,
       }),
     ]),
   ]);
@@ -2679,6 +2702,8 @@ export async function assembleAnalystContext(
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
     datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
+    stockTechnicals: stockTechnicalsResult.status === 'fulfilled' ? stockTechnicalsResult.value?.text : undefined,
+    stockTechnicalsLoaded: stockTechnicalsResult.status === 'fulfilled' ? Boolean(stockTechnicalsResult.value?.loaded) : false,
   };
 
   ctx.activeSources = buildActiveSources(ctx, resolvedDomain);

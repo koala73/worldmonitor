@@ -129,6 +129,24 @@ const COMPANY_IMPACT_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|w
 const COMPANY_ENUMERATE_RE = /\b(?:(?:give|name|list|suggest|recommend|pick|find|identify)\b(?: me| us)? (?:at least |about |around |up to |the |top )?(?:\d{1,2}\s+|(?:two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\s+)?(?:[\w-]+\s+){0,2}|which\s+(?:are\s+(?:the\s+)?)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:(?!(?:is|are|was|were|did|does|do|has|have|had|will|would|can|could|moving|driving|happening)\b)[\w-]+\s+){0,2}|what\s+are\s+(?:the\s+)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)|best|leading|biggest|largest|top|main|key)\s+(?:[\w-]+\s+){0,2})(?:compan(?:y|ies)|stocks?|firms?|vendors?|contractors?|tickers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
 const BENEFICIARY_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winners?|beneficiar(?:y|ies)|upside|tailwinds?|outperform)\b/i;
 const DOWNSIDE_CUE_RE = /\b(?:hurt|lose|losers?|vulnerable|at risk|harmed|damaged|victims?|downside|headwinds?|underperform)\b/i;
+const TICKER_REQUEST_RE = /\b(?:tickers?(?:\s+symbols?)?|stock\s+symbols?|share\s+symbols?|trading\s+symbols?)\b/i;
+const BARE_SYMBOL_FOLLOWUP_RE = /^\s*(?:what(?:'s|’s| is| are)\s+(?:the(?:ir)?\s+)?)?symbols?\??\s*$/i;
+const COMPANY_SYMBOL_FOLLOWUP_RE = /\bsymbols?\s+(?:for|of)\s+(?:those|these|the(?:\s+(?:listed|named|mentioned|above|earlier))?)\s+(?:compan(?:y|ies)|firms?|stocks?|names?|winners?|beneficiar(?:y|ies)|vendors?|contractors?)\b/i;
+
+export function asksForTickers(query: string): boolean {
+  return TICKER_REQUEST_RE.test(query) || BARE_SYMBOL_FOLLOWUP_RE.test(query) || COMPANY_SYMBOL_FOLLOWUP_RE.test(query);
+}
+
+/**
+ * Guidance placed beside a question that asks for stock tickers (#12097).
+ * Without it beside the question, VOICE_REMINDER's no-current-reporting rule
+ * caused the model to refuse bare "Tickers?" follow-ups even for companies it
+ * had just named in the prior turn.
+ */
+export function analystTickerNote(query: string): string {
+  if (!asksForTickers(query)) return '';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+}
 
 /**
  * Guidance placed beside a question that asks for specific companies or stocks
@@ -139,12 +157,13 @@ const DOWNSIDE_CUE_RE = /\b(?:hurt|lose|losers?|vulnerable|at risk|harmed|damage
  */
 export function analystCompanyNote(query: string): string {
   if (!COMPANY_ENTITY_RE.test(query)) return '';
+  if (asksForTickers(query) && !COMPANY_IMPACT_CUE_RE.test(query)) return '';
   if (!COMPANY_IMPACT_CUE_RE.test(query) && !COMPANY_ENUMERATE_RE.test(query)) return '';
   const asksBeneficiaries = BENEFICIARY_CUE_RE.test(query) && !DOWNSIDE_CUE_RE.test(query);
   if (asksBeneficiaries) {
-    return 'Name distinct, real, specific companies that directly serve or gain from the demand created by the developments above (using your sector background when they are not named above) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), never victims, malware families, companies exiting the sector, or companies mentioned only for layoffs, setbacks, or unrelated news, and never default to unrelated tickers from the market quotes. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
+    return 'Name distinct, real, specific companies that directly serve or gain from the demand created by the developments above (using your sector background when they are not named above, and including each public company\'s stock ticker in parentheses) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), never victims, malware families, companies exiting the sector, or companies mentioned only for layoffs, setbacks, or unrelated news, and never default to unrelated tickers from the market quotes. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
   }
-  return 'Name distinct, real, specific companies directly affected by or exposed to the developments above (using your sector background when they are not named above) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), and never default to unrelated big-tech or index tickers from the market quotes unless the question is about that sector. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
+  return 'Name distinct, real, specific companies directly affected by or exposed to the developments above (using your sector background when they are not named above, and including each public company\'s stock ticker in parentheses) — never repeat the same company under two names, never generic categories (such as "US-based firms" or "vendors"), and never default to unrelated big-tech or index tickers from the market quotes unless the question is about that sector. Tie each company to a concrete live development above, never say "not named in context", and invent no share prices, revenues, or contracts.';
 }
 
 // ── Reply language ───────────────────────────────────────────────────────────

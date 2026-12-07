@@ -34,6 +34,7 @@ const SOURCE_CHIP_LABELS: Readonly<Record<string, string>> = {
   Imagery: 'Satellite imagery',
   History: 'Past records',
   Investigations: 'Investigations',
+  StockAnalysis: 'Stock analysis',
 };
 
 export function sourceChipLabel(id: string): string {

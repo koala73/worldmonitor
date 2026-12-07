@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
+  analystBriefFormat,
   CONTEXT_REMINDER,
   FOLLOWUP_REMINDER,
   LIVE_CONTEXT_CLOSE,
@@ -26,6 +27,7 @@ import {
   analystMaxTokens,
   analystReplyShape,
   analystShapeNote,
+  analystTickerNote,
   findLanguageDrift,
   isNonEnglishQuestion,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-reply-style.ts';
@@ -739,5 +741,65 @@ describe('counted list requests and company-beneficiary guidance', () => {
     const userNotes = notes(turn('Give me 10 companies that will benefit from what is happening with cyber.').user);
     assert.ok(userNotes.includes(ben));
     assert.equal(userNotes.at(-1), analystLanguageNote('Give me 10 companies that will benefit from what is happening with cyber.'));
+  });
+});
+
+describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {
+  it('places a ticker reference note beside the question for bare and compound ticker requests', () => {
+    for (const query of [
+      'Tickers?',
+      'What are their tickers?',
+      'Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days',
+      'What are the stock symbols for those companies?',
+      'What are the symbols for those companies?',
+      'Symbols?',
+      'What is CrowdStrike ticker symbol?',
+    ]) {
+      const note = analystTickerNote(query);
+      assert.match(note, /stable reference identifiers/i, query);
+      assert.match(note, /never reply "no current reporting"/i, query);
+      const userNotes = notes(turn(query, [
+        { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
+        { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
+      ]).user);
+      assert.ok(userNotes.includes(note), query);
+      assert.equal(userNotes.at(-1), analystLanguageNote(query), 'language note stays last');
+    }
+
+    for (const nonTicker of [
+      'How is Japan doing right now? Give me the risk picture.',
+      'Why is Brent up today?',
+      'What is moving stocks today?',
+      'Give me 5 cybersecurity companies benefiting from this.',
+    ]) {
+      assert.equal(analystTickerNote(nonTicker), '', nonTicker);
+    }
+  });
+
+  it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
+    const system = buildAnalystSystemPrompt(ctx(), 'all');
+    assert.match(system, /Stable background knowledge[^.]*tickers/i);
+    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
+  });
+
+  it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {
+    const ben = analystCompanyNote('Give me 5 cybersecurity companies benefiting from this.');
+    assert.match(ben, /ticker/i);
+    assert.equal(analystCompanyNote('Tickers?'), '');
+    assert.equal(
+      analystCompanyNote('Give me their tickers and z-score of their percentage distance from 200d EMA with a z-score lookback of 21 days'),
+      '',
+    );
+  });
+
+  it('routes technical indicator and ticker questions to the market brief format under All', () => {
+    for (const query of [
+      'What are NVDA technicals right now?',
+      'Give me AAPL RSI and MACD',
+      'What is the z-score of distance from 200d EMA for MSFT?',
+      'Tickers?',
+    ]) {
+      assert.equal(analystBriefFormat('all', query), 'market', query);
+    }
   });
 });
