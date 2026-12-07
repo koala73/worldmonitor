@@ -11,6 +11,7 @@ import {
   subscribeClerk,
 } from '@/services/clerk';
 import { watchSignInDismissal, type SignInDismissalWatch } from '@/services/sign-in-dismissal';
+import { createCheckoutConsentElement } from '@/utils/legal-links';
 
 /**
  * First-party `/mcp-upgrade` page controller.
@@ -641,6 +642,9 @@ async function handleSwitchAccount(): Promise<void> {
 
 async function boot(): Promise<void> {
   captureIncomingNonce();
+  $('checkoutConsentSlot').replaceChildren(
+    createCheckoutConsentElement('https://www.worldmonitor.app'),
+  );
 
   $('signInBtn').addEventListener('click', () => { promptSignIn(); });
   $('checkoutBtn').addEventListener('click', () => { void startCheckout(); });

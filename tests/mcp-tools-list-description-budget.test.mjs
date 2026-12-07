@@ -176,20 +176,25 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.deepEqual(cacheTool.inputSchema.properties.summary, SUMMARY_SCHEMA);
     });
 
-    it('EVERY tool has the JMESPath schema — the projection is universal', async () => {
+    it('EVERY data tool has the JMESPath schema (only start_upgrade omits it because checkout responses cannot be projected)', async () => {
       const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath expression run server-side on this result to keep only the fields you select; omit for the full result. See initialize.instructions.' };
+      const NON_PROJECTABLE_TOOLS = new Set(['start_upgrade']);
       const tools = await getRegistry();
       for (const t of tools) {
+        if (NON_PROJECTABLE_TOOLS.has(t.name)) {
+          assert.equal(t.inputSchema?.properties?.jmespath, undefined, `tool "${t.name}" must omit jmespath schema`);
+          continue;
+        }
         assert.ok(t.inputSchema?.properties?.jmespath, `tool "${t.name}" missing jmespath schema`);
         assert.deepEqual(t.inputSchema.properties.jmespath, JMESPATH_SCHEMA, `tool "${t.name}" jmespath shape differs`);
       }
-      // No roster of tools that omit it. A licence-bearing tool declares an
-      // `_attribution` extraction instead and the dispatcher re-attaches its
-      // sources after the projection runs — see shared/attribution-rider.ts
-      // and the gate in tests/mcp-attribution-rider.test.mjs.
+      // Every data tool carries JMESPath (licence-bearing tools declare an
+      // `_attribution` extraction and the dispatcher re-attaches sources after
+      // projection — see shared/attribution-rider.ts). Only `start_upgrade`
+      // opts out via `_noJmespath: true` so checkout URLs cannot be dropped.
       assert.deepEqual(
         tools.filter((t) => !('jmespath' in (t.inputSchema?.properties ?? {}))).map((t) => t.name),
-        [],
+        ['start_upgrade'],
       );
     });
 

@@ -39,9 +39,11 @@
       .secondary-btn{width:100%;margin-top:.75rem;padding:.72rem 1rem;background:#1a1a1a;color:#e8e8e8;border:1px solid #3a3a3a;font-family:inherit;font-size:.84rem;cursor:pointer;font-weight:500;text-align:center;text-decoration:none;display:inline-block}
       .secondary-btn:hover{background:#222;border-color:#525252}
       .secondary-btn:focus-visible{outline:2px solid #6ee7b7;outline-offset:3px}
-      .terms{font-size:.72rem;color:#a3a3a3;margin-top:.75rem;line-height:1.5}
-      .terms a{color:#6ee7b7;text-decoration:underline}
-      .terms a:focus-visible{outline:2px solid #3fb894;outline-offset:2px}
+      .checkout-consent{font-size:.72rem;color:#a3a3a3;margin-top:1.1rem;line-height:1.5}
+      .checkout-consent-link{color:#6ee7b7;text-decoration:underline}
+      .checkout-consent-link:hover{color:#a7f3d0}
+      .checkout-consent-link:focus-visible{outline:2px solid #3fb894;outline-offset:2px}
+      #checkoutConsentSlot + .primary-btn{margin-top:.75rem}
       .alert{margin-top:.85rem;padding:.75rem;background:#241212;border:1px solid #7f1d1d;color:#fecaca;font-size:.78rem;line-height:1.5}
       .alert a{color:#fca5a5;text-decoration:underline}
       .notice{margin-top:.85rem;padding:.75rem;background:#1d190e;border:1px solid #78350f;color:#fde68a;font-size:.78rem;line-height:1.5}
@@ -98,8 +100,8 @@
           <span>Signed in as <strong class="account-email" id="eligibleEmail"></strong></span>
           <button type="button" class="link-btn" data-switch-account>Switch account</button>
         </div>
+        <div id="checkoutConsentSlot"></div>
         <button type="button" class="primary-btn" id="checkoutBtn">Continue to checkout</button>
-        <p class="terms">By continuing to checkout, you accept the WorldMonitor <a href="https://www.worldmonitor.app/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="https://www.worldmonitor.app/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
         <div class="alert" id="checkoutError" role="alert" hidden></div>
       </div>
 
