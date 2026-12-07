@@ -582,6 +582,24 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
     assert.ok(dailyLogRetBlock);
     assert.match(dailyLogRetBlock.text, /Requested: 21d log-return z-score = /);
 
+    // Uppercase semantic modifiers like LOG / EXCESS must not be stripped as tickers.
+    const upperLogRetBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of LOG returns",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(upperLogRetBlock);
+    assert.match(upperLogRetBlock.text, /Requested: 21d log-return z-score = /);
+
+    const excessRetBlock = await loadAnalystStockTechnicals({
+      currentTurn: "Give me AAPL's 21-day z-score of EXCESS returns",
+      nowMs: latestTs + 86_400_000,
+      fetchHistory: async () => ({ candles, currency: 'USD' }),
+    });
+    assert.ok(excessRetBlock);
+    assert.match(excessRetBlock.text, /21d z-score of EXCESS returns: unavailable/i);
+    assert.doesNotMatch(excessRetBlock.text, /daily-return z-score = /);
+
     // 3b. "price distance from its 200-day EMA" stays on MA-distance path, and "AAPL closing price" stays on price path.
     const priceDistBlock = await loadAnalystStockTechnicals({
       currentTurn: "Give me AAPL's 21-day z-score of price distance from its 200-day EMA",

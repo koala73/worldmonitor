@@ -372,7 +372,22 @@ const Z_OPERAND_LOG_RETURNS_RE = /^(?:daily\s+log(?:arithmic)?|log(?:arithmic)?(
 const Z_OPERAND_RETURNS_RE = /^(?:daily\s+|simple\s+)?returns?\b/i;
 const Z_OPERAND_DISTANCE_RE = /^(?:(?:percentage|pct|%|closing[\s-]+price|close[\s-]+price|price)\s+)?(?:distance|deviation|spread|gap|bias)\b|^that\s+(?:distance|deviation)\b/i;
 const Z_OPERAND_PRICE_RE = /^(?:closing[\s-]+|close[\s-]+)?prices?\b/i;
-const Z_LEADING_TICKER_PREFIX_RE = /^(\$?[A-Z0-9^][A-Z0-9.&-]{0,12})(?:'s|’s)?\s+(.+)$/;
+const Z_LEADING_TICKER_PREFIX_RE = /^(\$[A-Z][A-Z0-9&.-]{0,11}|[A-Z0-9][A-Z0-9&]{0,11}\.[A-Z]{1,3}|[A-Z]{2,5}(?:-[A-Z])?)(?:'s|’s)?\s+(.+)$/;
+// Common uppercase financial/statistical modifiers that must never be stripped
+// as a leading ticker prefix in phrases like "z-score of EXCESS returns".
+const Z_SERIES_MODIFIER_WORDS = new Set([
+  'LOG', 'EXCESS', 'NET', 'RAW', 'GROSS', 'TOTAL', 'REAL', 'ACTIVE', 'ALPHA', 'BETA',
+  'DAILY', 'WEEK', 'MONTH', 'YEAR', 'EXTRA', 'MEAN', 'MED', 'STD', 'VAR', 'VOL',
+  'HIGH', 'LOW', 'OPEN', 'CLOSE', 'PRICE', 'SPOT', 'FWD', 'TRAIL', 'CORE',
+]);
+
+function classifyKnownZOperand(operand: string): ZScoreSeries | null {
+  if (Z_OPERAND_LOG_RETURNS_RE.test(operand)) return 'log_returns';
+  if (Z_OPERAND_RETURNS_RE.test(operand)) return 'returns';
+  if (Z_OPERAND_DISTANCE_RE.test(operand)) return 'ma_distance';
+  if (Z_OPERAND_PRICE_RE.test(operand)) return 'price';
+  return null;
+}
 const Z_UNSUPPORTED_SERIES_RE = /\bz[\s-]?scores?\s+of\s+(?:(?:its|their|the|a|an)\s+)?([a-z][a-z0-9\s/-]{1,48}?)(?:\s+(?:with|over|for|using|on|in|instead)\b|[?.!,;]|$)/i;
 const Z_LOOKBACK_RES: readonly RegExp[] = [
   /\b(?:z[\s-]?score\s+)?(?:lookback|window)\s+(?:of\s+)?(\d{1,4})\s*(?:trading\s+)?(?:d|days?)?\b/i,
@@ -427,29 +442,41 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
     // cues like "z-score of volatility of daily returns" classify by their
     // head operand ("volatility" -> unsupported) rather than the nested cue.
     if (seriesMatch) {
-      // Strip a leading ticker prefix such as "AAPL closing price" before
-      // classifying the operand, while leaving indicator acronyms like "ATR" intact.
-      let operand = seriesMatch;
-      const tickerPrefix = Z_LEADING_TICKER_PREFIX_RE.exec(operand);
-      if (tickerPrefix && !Z_INDICATOR_OPERAND_RE.test(tickerPrefix[1]!)) {
-        const bareToken = tickerPrefix[1]!.replace(/^\$/, '');
-        if (!NON_TICKER_TOKENS.has(bareToken)) {
-          operand = tickerPrefix[2]!.trim();
+      // Classify recognized semantic operands first ("LOG returns", "price
+      // distance", etc.) before attempting to strip a leading ticker prefix.
+      const direct = classifyKnownZOperand(seriesMatch);
+      if (direct) {
+        zSeries = direct;
+      } else {
+        let operand = seriesMatch;
+        const tickerPrefix = Z_LEADING_TICKER_PREFIX_RE.exec(seriesMatch);
+        if (tickerPrefix) {
+          const rawPrefix = tickerPrefix[1]!;
+          const bareToken = rawPrefix.replace(/^\$/, '');
+          const isExplicitTicker = rawPrefix.startsWith('$') || bareToken.includes('.');
+          const allowedPrefix = isExplicitTicker || (
+            !Z_INDICATOR_OPERAND_RE.test(bareToken)
+            && !NON_TICKER_TOKENS.has(bareToken)
+            && !Z_SERIES_MODIFIER_WORDS.has(bareToken)
+          );
+          if (allowedPrefix) {
+            const stripped = tickerPrefix[2]!.trim();
+            const afterTicker = classifyKnownZOperand(stripped);
+            if (afterTicker) {
+              zSeries = afterTicker;
+            } else {
+              operand = stripped;
+            }
+          }
         }
-      }
-      const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(operand);
-      const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(operand);
-      if (Z_OPERAND_LOG_RETURNS_RE.test(operand)) {
-        zSeries = 'log_returns';
-      } else if (Z_OPERAND_RETURNS_RE.test(operand)) {
-        zSeries = 'returns';
-      } else if (Z_OPERAND_DISTANCE_RE.test(operand)) {
-        zSeries = 'ma_distance';
-      } else if (Z_OPERAND_PRICE_RE.test(operand)) {
-        zSeries = 'price';
-      } else if (isIndicatorOperand || !looksLikeSymbolTarget) {
-        zSeries = 'unsupported';
-        unsupportedSeries = sanitizeForPromptLine(operand).slice(0, 40);
+        if (zSeries === null) {
+          const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(operand);
+          const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(operand);
+          if (isIndicatorOperand || !looksLikeSymbolTarget) {
+            zSeries = 'unsupported';
+            unsupportedSeries = sanitizeForPromptLine(operand).slice(0, 40);
+          }
+        }
       }
     }
 
