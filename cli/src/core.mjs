@@ -306,8 +306,7 @@ export function planRequest(parsed, config = {}) {
 
   if (Object.hasOwn(CURATED_COMMANDS, command)) {
     const spec = CURATED_COMMANDS[command];
-    const args = {};
-    for (const [k, v] of Object.entries(params)) args[k] = v === true ? true : String(v);
+    const args = collectArgs(parsed);
     spec.args.forEach((a, idx) => {
       if (positionals[idx] !== undefined) args[a.name] = positionals[idx];
     });

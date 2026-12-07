@@ -98,6 +98,11 @@ describe('planRequest — MCP curated commands', () => {
     assert.deepEqual(rpcOf(plan).params.arguments, { country: 'IR', limit: '5' });
   });
 
+  it('accepts a typed --args JSON object', () => {
+    const plan = planRequest(parseArgs(['markets', '--args', '{"symbols":["AAPL","MSFT"]}']));
+    assert.deepEqual(rpcOf(plan).params.arguments, { symbols: ['AAPL', 'MSFT'] });
+  });
+
   it('sets the User-Agent and (when present) the API key header', () => {
     const plan = planRequest(parseArgs(['world', '--api-key', 'wm_key']));
     assert.equal(plan.headers['user-agent'], USER_AGENT);
