@@ -589,6 +589,7 @@ const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
 );
 const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([['BTC', 'btc'], ['ETH', 'eth ether']]);
 const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
+const CRYPTO_WORD_TOKENS = tokenizeForMatch(CRYPTO_WORDS);
 const CRYPTO_CUES = tokenizeForMatch(`${[...CRYPTO_LABELS.values()].join(' ')} ${[...CRYPTO_ALIASES.values()].join(' ')} ${CRYPTO_WORDS}`);
 
 // The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
@@ -608,8 +609,16 @@ function cryptoRows(payload: unknown): QuoteRow[] {
   return quoteRows(payload, CRYPTO_LABELS, false).map((row) => ({
     ...row,
     session: ', 24h change',
-    searchText: `${row.label} ${CRYPTO_ALIASES.get(row.rawSymbol) ?? ''} ${CRYPTO_WORDS}`,
+    searchText: `${row.label} ${CRYPTO_ALIASES.get(row.rawSymbol) ?? ''}`,
   }));
+}
+
+/** The coins a question names; "crypto" alone lists the seed's leading coins. */
+function selectCrypto(payload: unknown, keywords: string[]): QuoteRow[] {
+  const rows = cryptoRows(payload);
+  const named = selectQuotes(rows, keywords, 0);
+  if (named.length) return named;
+  return findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length ? rows.slice(0, MAX_NAMED_QUOTES) : [];
 }
 
 function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
@@ -1008,7 +1017,7 @@ export function buildMarketData(
   const commLines = selectQuotes(commRows, keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
 
-  const cryptoLines = selectQuotes(cryptoRows(crypto), keywords, 0).map(format);
+  const cryptoLines = selectCrypto(crypto, keywords).map(format);
   if (cryptoLines.length) parts.push(`Crypto: ${cryptoLines.join(', ')}`);
 
   if (!parts.length) return '';
