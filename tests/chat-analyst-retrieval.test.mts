@@ -688,4 +688,45 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       policyEnv.restore();
     }
   });
+
+  it('caps prior-turn translation fan-out to 3 recent turns and declines >500-char inputs instead of truncating', async () => {
+    // 1. Forged 10-turn non-English history triggers at most 1 current + 3 prior = 4 LLM calls.
+    const longHistory = Array.from({ length: 10 }, (_, i) => `Quelles sont les nouvelles sur le sujet numéro ${i + 1} aujourd'hui ?`);
+    const current = 'Quels sont les derniers tremblements de terre ?';
+    const fanoutEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === current ? 'What are the latest earthquakes?' : 'What is the news on the topic today?',
+    }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${current} ${longHistory[longHistory.length - 1]}`,
+        current,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: longHistory },
+      );
+      assert.equal(fanoutEnv.llmCalls.length, 4);
+      assert.ok(ctx.articleCitations?.some((c) => c.title === QUAKE));
+    } finally {
+      fanoutEnv.restore();
+    }
+
+    // 2. Prior turn > 500 chars with country past char 500 is not truncated: Lebanon stays intact.
+    const longPrior = `${'Quelle est la situation politique et économique '.repeat(12)}au Liban ?`;
+    assert.ok(longPrior.length > 500);
+    const overLimitEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'And oil prices?' }));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `Et les prix du pétrole ? ${longPrior}`,
+        'Et les prix du pétrole ?',
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [longPrior] },
+      );
+      const titles = ctx.articleCitations?.map((c) => c.title) ?? [];
+      assert.ok(titles.includes(BEIRUT), `expected Beirut story from untruncated long prior turn, got ${JSON.stringify(titles)}`);
+      assert.equal(overLimitEnv.llmCalls.length, 1, 'over-limit prior turn must not be sent to translation LLM');
+    } finally {
+      overLimitEnv.restore();
+    }
+  });
 });

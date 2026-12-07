@@ -25,8 +25,12 @@ import { resolveGeoScope } from './chat-analyst-geo-scope';
 const TRANSLATE_CACHE_PREFIX = 'chat-analyst:translate-en:v1:';
 const TRANSLATE_CACHE_TTL_SECONDS = 6 * 60 * 60;
 const TRANSLATE_TIMEOUT_MS = 2_500;
+const CACHE_WRITE_BUDGET_MS = 250;
 const TRANSLATE_MAX_INPUT_CHARS = 500;
 const TRANSLATE_MAX_OUTPUT_CHARS = 600;
+// Cap how many client-supplied prior user turns may trigger translation calls
+// per request so a forged history cannot multiply billable LLM work (CWE-770).
+const MAX_PRIOR_TRANSLATIONS = 3;
 
 const TRANSLATE_SYSTEM_PROMPT =
   'Translate the user question into concise English for news search retrieval. ' +
@@ -66,7 +70,7 @@ async function hashCacheInput(input: string): Promise<string> {
 }
 
 function normalizeInput(text: string): string {
-  return text.trim().replace(/\s+/g, ' ').slice(0, TRANSLATE_MAX_INPUT_CHARS);
+  return text.trim().replace(/\s+/g, ' ');
 }
 
 /**
@@ -111,7 +115,8 @@ export async function translateQueryForRetrieval(
 ): Promise<string | null> {
   if (!routingDecisionPromise) return null;
   const normalized = normalizeInput(query);
-  if (!normalized || (!assumeNonEnglish && !isNonEnglishQuestion(normalized))) return null;
+  if (!normalized || normalized.length > TRANSLATE_MAX_INPUT_CHARS) return null;
+  if (!assumeNonEnglish && !isNonEnglishQuestion(normalized)) return null;
 
   let routingDecision: AiRoutingDecision | null = null;
   try {
@@ -148,7 +153,19 @@ export async function translateQueryForRetrieval(
     });
     const cleaned = result?.content ? cleanTranslatedQuery(result.content) : null;
     if (!cleaned) return null;
-    await setCachedJson(cacheKey, cleaned, TRANSLATE_CACHE_TTL_SECONDS).catch(() => {});
+    // Cap optional cache persistence so a stalled Redis SET never delays
+    // returning an already-available translation by the full pipeline timeout.
+    let writeTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        setCachedJson(cacheKey, cleaned, TRANSLATE_CACHE_TTL_SECONDS).catch(() => {}),
+        new Promise<void>((resolve) => {
+          writeTimer = setTimeout(resolve, CACHE_WRITE_BUDGET_MS);
+        }),
+      ]);
+    } finally {
+      if (writeTimer !== undefined) clearTimeout(writeTimer);
+    }
     return preserveLocalizedCountries(normalized, cleaned);
   } catch {
     return null;
@@ -210,10 +227,19 @@ export async function resolveRetrievalQueries(
     };
   }
 
+  const cappedPriorIndexes = new Set(
+    priorPlan
+      .map((p, i) => (p.translate ? i : -1))
+      .filter((i) => i >= 0)
+      .slice(-MAX_PRIOR_TRANSLATIONS),
+  );
+
   const [translatedCurr, translatedFallbackPrev, ...translatedPriors] = await Promise.all([
     currNeedsTranslate ? translateQueryForRetrieval(curr, routingDecisionPromise, !currIsNonEn) : Promise.resolve(null),
     !hasPriorArray && prevWasNonEn ? translateQueryForRetrieval(fallbackPrev, routingDecisionPromise) : Promise.resolve(null),
-    ...priorPlan.map((p) => (p.translate ? translateQueryForRetrieval(p.text, routingDecisionPromise, !p.isNonEn) : Promise.resolve(null))),
+    ...priorPlan.map((p, i) => (p.translate && cappedPriorIndexes.has(i)
+      ? translateQueryForRetrieval(p.text, routingDecisionPromise, !p.isNonEn)
+      : Promise.resolve(null))),
   ]);
 
   const anyTranslated = Boolean(translatedCurr || translatedFallbackPrev || translatedPriors.some(Boolean));
