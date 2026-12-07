@@ -294,6 +294,8 @@ export async function mcpUpgradeContextHandler(
           : null,
         accountId: null,
         overage: null,
+        offerPlan: verdict.status === 'eligible' ? verdict.offer.planKey : null,
+        upgradeSurface: surface,
       });
       emitUsageEvents(ctx, [event]);
     } catch {

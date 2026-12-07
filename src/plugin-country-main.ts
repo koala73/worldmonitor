@@ -868,6 +868,7 @@ async function mountPlugin(): Promise<void> {
         revision++;
         openRequest?.abort();
         queuedView = undefined;
+        document.body.classList.remove('wm-refusal-only');
       }
     }
     if (message.method === 'tools/list') send({ id: message.id, result: { tools: [

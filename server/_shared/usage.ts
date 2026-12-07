@@ -225,6 +225,9 @@ export interface RequestEvent {
   // Bounded upgrade plan offered on a non-ChatGPT MCP refusal (e.g.
   // 'pro_monthly_mcp'); null on REST, non-refusal, and inform-only ChatGPT rows.
   offer_plan: string | null;
+  // Bounded upgrade entry surface (e.g. 'refusal', 'allowance', 'mcp-grant',
+  // 'direct') on /api/internal/mcp-upgrade-context rows; null elsewhere.
+  upgrade_surface: string | null;
 }
 
 export interface UpstreamEvent {
@@ -363,6 +366,8 @@ export function buildRequestEvent(p: {
   denialReason?: string | null;
   /** Bounded upgrade plan offered on a non-ChatGPT MCP refusal; null otherwise. */
   offerPlan?: string | null;
+  /** Bounded upgrade entry surface on /api/internal/mcp-upgrade-context; null otherwise. */
+  upgradeSurface?: string | null;
 }): RequestEvent {
   return {
     _time: new Date().toISOString(),
@@ -408,6 +413,7 @@ export function buildRequestEvent(p: {
     overage: p.overage ?? null,
     denial_reason: p.denialReason ?? null,
     offer_plan: p.offerPlan ?? null,
+    upgrade_surface: p.upgradeSurface ?? null,
   };
 }
 

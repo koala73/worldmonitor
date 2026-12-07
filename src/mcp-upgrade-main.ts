@@ -241,11 +241,16 @@ function parseRetryAfterSeconds(res: Response, fallback: number): number {
 async function fetchWithSessionToken(
   path: string,
   init: RequestInit = {},
-): Promise<{ kind: 'no_token' } | { kind: 'response'; response: Response }> {
+  isStale: () => boolean = () => false,
+): Promise<{ kind: 'no_token' } | { kind: 'stale' } | { kind: 'response'; response: Response }> {
+  if (isStale()) return { kind: 'stale' };
   let token = await getClerkSessionToken();
+  if (isStale()) return { kind: 'stale' };
   if (!token && getCurrentClerkUser()) {
     await new Promise((resolve) => window.setTimeout(resolve, 300));
+    if (isStale()) return { kind: 'stale' };
     token = await getClerkSessionToken();
+    if (isStale()) return { kind: 'stale' };
   }
   if (!token) return { kind: 'no_token' };
   const headers = new Headers(init.headers);
@@ -259,7 +264,8 @@ async function fetchWithSessionToken(
 }
 
 async function recoverExpiredSession(message: string): Promise<void> {
-  if (getCurrentClerkUser()) {
+  const expiredUserId = getCurrentClerkUser()?.id ?? null;
+  if (expiredUserId) {
     lastUserId = null;
     signInPrompted = true;
     try {
@@ -268,6 +274,8 @@ async function recoverExpiredSession(message: string): Promise<void> {
       // Show sign-in view even if signOut reports already signed out.
     }
   }
+  const current = getCurrentClerkUser();
+  if (current && current.id !== expiredUserId) return;
   showSignInView(message);
 }
 
@@ -482,8 +490,8 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
     if (isStale()) return;
     let nextDelayMs = POLL_INTERVAL_MS;
     try {
-      const fetched = await fetchWithSessionToken(buildContextPath({ fresh: true }));
-      if (isStale()) return;
+      const fetched = await fetchWithSessionToken(buildContextPath({ fresh: true }), {}, isStale);
+      if (isStale() || fetched.kind === 'stale') return;
       if (fetched.kind === 'no_token') {
         if (!getCurrentClerkUser()) {
           showSignInView('Your session expired. Sign in to check your activation status.');
@@ -555,8 +563,8 @@ async function loadUpgradeContext(generation: number, opts: { fresh?: boolean } 
   setText('loadingText', 'Checking your MCP account…');
   showOnly('loadingView');
   try {
-    const fetched = await fetchWithSessionToken(buildContextPath(opts));
-    if (isStale()) return;
+    const fetched = await fetchWithSessionToken(buildContextPath(opts), {}, isStale);
+    if (isStale() || fetched.kind === 'stale') return;
     if (fetched.kind === 'no_token') {
       if (getCurrentClerkUser()) {
         showErrorView(
@@ -657,9 +665,9 @@ async function startCheckout(): Promise<void> {
         'Idempotency-Key': currentIdempotencyKey,
       },
       body: JSON.stringify(nonce ? { nonce } : {}),
-    });
+    }, isStale);
 
-    if (isStale()) return;
+    if (isStale() || fetched.kind === 'stale') return;
 
     if (fetched.kind === 'no_token') {
       if (getCurrentClerkUser()) {
