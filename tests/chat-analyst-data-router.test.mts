@@ -78,6 +78,8 @@ interface Harness {
   llmCalls: Array<{ system: string; user: string }>;
   redisSets: Array<{ key: string; value: string }>;
   redisGets: string[];
+  /** Reachability probes the provider stub has answered. */
+  probesAnswered: number;
   restore: () => void;
 }
 
@@ -99,6 +101,7 @@ function withStubs(options: {
     llmCalls: [],
     redisSets: [],
     redisGets: [],
+    probesAnswered: 0,
     restore() {
       globalThis.fetch = originalFetch;
       for (const [name, value] of saved) {
@@ -127,6 +130,7 @@ function withStubs(options: {
       // The provider client probes the host before its first completion.
       if (init?.method !== 'POST') {
         if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
+        harness.probesAnswered += 1;
         return new Response('ok', { status: 200 });
       }
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
@@ -378,13 +382,13 @@ describe('routeDataTools', { concurrency: 1 }, () => {
 
   it('returns no picks at its time budget when a provider probe is still out', async () => {
     harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 300 });
-    const started = Date.now();
     const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
-    const elapsed = Date.now() - started;
     assert.deepEqual(route, { status: 'failed', picks: [] });
-    assert.ok(elapsed < 200, `the route held the answer for ${elapsed} ms against a 40 ms budget`);
+    // Order, not elapsed time: the 40 ms budget timer is due before the 300 ms probe on any machine.
+    assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
     // The probe finishes before the stubs come down.
     await new Promise((resolve) => setTimeout(resolve, 320));
+    assert.equal(harness.probesAnswered, 1);
     assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
   });
 
