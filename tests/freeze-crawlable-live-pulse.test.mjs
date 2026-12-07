@@ -34,6 +34,7 @@ import { GDELT_COUNTRY_INDEX_WINDOW_MS } from '../scripts/_gdelt-bulk-materializ
 import { briefGroundingGap, COUNTRY_INDEX_ORIGIN, developmentsHasDatedItem } from '../scripts/crawlable-developments.mjs';
 import { SCORECARD_DECLARED_FIELDS, classifyAccuracyState } from '../scripts/build-accuracy-page.mjs';
 import { MCP_CANONICAL_ENDPOINT, isMcpAliasRequest } from '../shared/mcp-host-policy.ts';
+import { assertPulseFixtureShape } from './helpers/crawlable-live-pulse-shape.mjs';
 
 // The freeze sleeps requestGapMs after every upstream request. The suites pass
 // requestGapMs: 0, but Node runs setTimeout(fn, 0) after at least 1ms, and a
@@ -177,7 +178,7 @@ function countryPayload() {
   };
 }
 
-  function chokepointPayload(ids, descriptions = {}) {
+  function chokepointPayload(ids, descriptions = {}, liveMonitors = {}) {
     return {
       fetchedAt: Date.now(),
       chokepoints: ids.map((id) => ({
@@ -202,6 +203,7 @@ function countryPayload() {
           baselineFrom: '2024-10-22',
           baselineTo: '2025-10-21',
         },
+        ...(liveMonitors[id] ? { liveMonitor: liveMonitors[id] } : {}),
       })),
     };
   }
@@ -364,6 +366,7 @@ function countryPayload() {
     dropCountriesAfter = Infinity,
     chokepointIds = null,
     chokepointDescriptions = {},
+    chokepointLiveMonitors = {},
     digestItems = [
       digestItem({ title: 'Headline one', importanceScore: 90 }),
       digestItem({ title: 'Headline two', importanceScore: 80 }),
@@ -432,6 +435,7 @@ function countryPayload() {
             'korea_strait', 'dover_strait', 'kerch_strait', 'lombok_strait',
           ],
           chokepointDescriptions,
+          chokepointLiveMonitors,
         ));
       }
       if (href.includes('list-ucdp-events')) {
@@ -802,6 +806,29 @@ describe('freeze crawlable live pulse coverage gates', () => {
     assert.deepEqual(snapshot.errors.activeWars, []);
     assert.equal(snapshot.crisisMaps['ukraine-war'].eventCount, 2, 'the Ukraine map reads the same release (#11513)');
     assert.equal(snapshot.crisisMaps['ukraine-war'].candidateVersion, '26.0.9');
+  });
+
+  it('produces a snapshot matching the corpus fixture shape contract, including chokepoint liveMonitor (#12056)', async () => {
+    // A field added to freezeCrawlableLivePulse or chokepointPulseRecord must
+    // match assertPulseFixtureShape on the PR that adds it, rather than failing
+    // the next weekly refresh PR after the committed capture picks it up.
+    stubFetch({
+      chokepointLiveMonitors: {
+        hormuz_strait: { in24h: 32, out24h: 22, oil7d: 0.49, bypass7d: 4.97, darkOut: 20 },
+        bab_el_mandeb: { in24h: 31, out24h: 19, oil7d: 11.26, bypass7d: 0, darkOut: 0 },
+      },
+    });
+    const { snapshot } = await runFreeze({ serviceKey: 'test-key' });
+    assert.deepEqual(snapshot.chokepoints.hormuz_strait.liveMonitor, {
+      in24h: 32, out24h: 22, oil7d: 0.49, bypass7d: 4.97, darkOut: 20,
+    });
+    assert.deepEqual(snapshot.chokepoints.bab_el_mandeb.liveMonitor, {
+      in24h: 31, out24h: 19, oil7d: 11.26, bypass7d: 0, darkOut: 0,
+    });
+    assert.equal(Object.hasOwn(snapshot.chokepoints.suez, 'liveMonitor'), false);
+    const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const fixture = JSON.parse(await readFile(join(repoRoot, 'tests', 'fixtures', 'crawlable-live-pulse-fixture.json'), 'utf8'));
+    assertPulseFixtureShape(fixture, snapshot, { repoRoot });
   });
 
   for (const [ucdpStatus, reason, message] of [
