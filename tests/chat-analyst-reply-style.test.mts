@@ -783,7 +783,8 @@ describe('#12097 — ticker questions are answered as stable reference identifie
     ]) {
       const note = analystTickerNote(query);
       assert.match(note, /stable reference identifiers/i, query);
-      assert.match(note, /never say a ticker or exchange symbol is unavailable/i, query);
+      assert.match(note, /never (?:say|treat) a ticker[^.]*(?:unavailable|gap)/i, query);
+      assert.match(note, /do not know[^.]*say so[^.]*never guess/i, query);
       const userNotes = notes(turn(query, [
         { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
         { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
