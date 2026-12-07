@@ -2002,6 +2002,7 @@ function extractDescription(
     // stripping; otherwise `<...>` removal consumes the wrapper and its text.
     const unwrapped = replaceBeforeLast(raw, ']]>', /<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
     const cleaned = replaceBeforeLast(decodeXmlEntities(unwrapped), '>', /<[^>]+>/g, ' ')
+      .replace(/&(?:nbsp|#0*160|#x0*a0);/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length > best.length) best = cleaned;
@@ -2227,6 +2228,7 @@ function decodeXmlEntities(s: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/gi, ' ')
     .replace(/&#(\d+);/g, (_, n) => decodeNumericReference(Number(n)))
     .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => decodeNumericReference(parseInt(n, 16)))
     // `&amp;` MUST be decoded last. Decoding it first turns the escaped

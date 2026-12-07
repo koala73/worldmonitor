@@ -5537,6 +5537,13 @@ a.item-title:hover {
   color: var(--accent);
 }
 
+.item-snippet {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+  margin-top: 3px;
+}
+
 .item-time {
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
