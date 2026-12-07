@@ -963,3 +963,106 @@ describe("integration: userApiKeys table untouched", () => {
     expect(apiKeys).toEqual([]);
   });
 });
+
+describe("HTTP route /relay/mcp-grant-status", () => {
+  const RELAY_SECRET = "test-tenant-relay-secret";
+
+  beforeEach(() => {
+    process.env.CONVEX_TENANT_RELAY_SECRET = RELAY_SECRET;
+  });
+
+  afterEach(() => {
+    delete process.env.CONVEX_TENANT_RELAY_SECRET;
+  });
+
+  test("rejects unauthenticated or invalid bearer with 401", async () => {
+    const t = convexTest(schema, modules);
+    for (const headers of [
+      { "Content-Type": "application/json" },
+      { "Content-Type": "application/json", Authorization: "Bearer wrong-secret" },
+    ]) {
+      const res = await t.fetch("/relay/mcp-grant-status", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ userId: "user-free" }),
+      });
+      expect(res.status).toBe(401);
+    }
+  });
+
+  test("returns true for active non-ChatGPT grant and false for ChatGPT-only or unknown legacy grants", async () => {
+    const t = convexTest(schema, modules);
+    // Active non-ChatGPT grant (explicit isChatGpt: false)
+    await t.mutation(internal.mcpProTokens.issueProMcpToken, {
+      userId: "user-codex",
+      clientId: "https://chatgpt.com/oauth/codex/client.json",
+      name: "Connected via OpenAI Codex CLI",
+      redirectHost: "localhost",
+      isChatGpt: false,
+    });
+    // Active ChatGPT-only grant
+    await t.mutation(internal.mcpProTokens.issueProMcpToken, {
+      userId: "user-chatgpt",
+      clientId: "https://chatgpt.com/oauth/client.json",
+      name: "Connected via ChatGPT",
+      redirectHost: "chatgpt.com",
+      isChatGpt: true,
+    });
+    // Legacy rows without isChatGpt flag
+    await t.run(async (ctx) => {
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-claude",
+        name: "Connected via Claude Desktop",
+        clientSource: "claude",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-codex",
+        name: "Connected via OpenAI Codex CLI",
+        clientSource: "chatgpt",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-chatgpt",
+        name: "Connected via ChatGPT",
+        clientSource: "chatgpt",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-unknown",
+        name: "Connected via Unknown Client",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-revoked-only",
+        name: "Connected via Claude Desktop",
+        clientSource: "claude",
+        isChatGpt: false,
+        createdAt: NOW - 10_000,
+        revokedAt: NOW - 1_000,
+      });
+    });
+
+    const queryStatus = async (userId: string) => {
+      const res = await t.fetch("/relay/mcp-grant-status", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${RELAY_SECRET}`,
+        },
+        body: JSON.stringify({ userId }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { hasNonChatGptMcpGrant: boolean };
+    };
+
+    expect(await queryStatus("user-codex")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-legacy-claude")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-legacy-codex")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-chatgpt")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-chatgpt")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-unknown")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-revoked-only")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-none")).toEqual({ hasNonChatGptMcpGrant: false });
+  });
+});

@@ -245,6 +245,54 @@ export const touchProMcpTokenLastUsed = internalMutation({
   },
 });
 
+const CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
+
+function isChatGptHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const normalized = host.trim().toLowerCase();
+  return (
+    normalized === "chatgpt.com"
+    || normalized.endsWith(".chatgpt.com")
+    || normalized === "chat.openai.com"
+    || normalized.endsWith(".chat.openai.com")
+  );
+}
+
+function isNonChatGptGrantRow(row: {
+  isChatGpt?: boolean;
+  redirectHost?: string;
+  clientId?: string;
+  name?: string;
+  clientSource?: string;
+}): boolean {
+  if (row.isChatGpt === true) return false;
+  if (row.isChatGpt === false) return true;
+  if (row.redirectHost) return !isChatGptHost(row.redirectHost);
+  if (row.clientId === CHATGPT_CLIENT_ID) return false;
+  // Legacy rows written before redirectHost/isChatGpt existed: re-classify
+  // `name` first so historical Codex rows previously bucketed under `chatgpt`
+  // resolve to `codex`, while unknown or unattributed rows stay excluded.
+  const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
+  return source !== null && source !== "chatgpt";
+}
+
+/**
+ * Returns whether the user has at least one active (non-revoked) MCP OAuth
+ * grant issued to a non-ChatGPT client. Bounded to the active set (cap 5).
+ */
+export const hasNonChatGptMcpGrant = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args) => {
+    const active = await ctx.db
+      .query("mcpProTokens")
+      .withIndex("by_userId_revokedAt_createdAt", (q) => q
+        .eq("userId", args.userId)
+        .eq("revokedAt", undefined))
+      .collect();
+    return { hasNonChatGptMcpGrant: active.some(isNonChatGptGrantRow) };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Public — require Clerk JWT via ctx.auth (settings UI, U9)
 // ---------------------------------------------------------------------------

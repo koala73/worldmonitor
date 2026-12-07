@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import { LEGACY_PRODUCT_ALIASES, PRODUCT_CATALOG } from "../config/productCatalog";
 import { createDodoCheckoutSession } from "../lib/dodo";
+import { getFeaturesForPlan } from "../lib/entitlements";
 import schema from "../schema";
 
 // Mock only the provider transport; checkout, guards and persistence are real.
@@ -109,4 +110,183 @@ test.each(["currentForCheckout", "selfServe"] as const)("requires %s independent
   } finally {
     plan[flag] = original;
   }
+});
+
+const PRO_MONTHLY_MCP_PRODUCT_ID = PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId!;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+test.each([
+  ["active pro_business_monthly", "pro_business_monthly", "active"],
+  ["active api_starter", "api_starter", "active"],
+  ["on_hold api_business", "api_business", "on_hold"],
+  ["cancelled-but-paid-through pro_monthly", "pro_monthly", "cancelled"],
+] as const)(
+  "blocks pro_monthly_mcp checkout for %s subscription across all plan families",
+  async (_label, existingPlanKey, status) => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: buyer.subject,
+        dodoSubscriptionId: `sub_${existingPlanKey}_${status}`,
+        dodoProductId: PRODUCT_CATALOG[existingPlanKey]!.dodoProductId!,
+        planKey: existingPlanKey,
+        status,
+        currentPeriodStart: now - DAY_MS,
+        currentPeriodEnd: now + 14 * DAY_MS,
+        rawPayload: {},
+        updatedAt: now,
+      });
+    });
+
+    const result = await invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    });
+
+    expect(result).toMatchObject({
+      blocked: true,
+      code: "ACTIVE_SUBSCRIPTION_EXISTS",
+      subscription: {
+        planKey: existingPlanKey,
+        status,
+      },
+    });
+    expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["pro_pass_30d", "enterprise", "pro_monthly"] as const)(
+  "blocks pro_monthly_mcp checkout for subscription-less active %s entitlement with subscription: null and hasBillingPortal: false",
+  async (planKey) => {
+    vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: buyer.subject,
+        planKey,
+        features: getFeaturesForPlan(planKey),
+        validUntil: now + 15 * DAY_MS,
+        updatedAt: now,
+      });
+    });
+
+    const response = await t.fetch("/relay/create-checkout", {
+      method: "POST",
+      headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: buyer.subject,
+        productId: PRO_MONTHLY_MCP_PRODUCT_ID,
+        checkoutChannel: "mcp",
+        attributionSource: "mcp-upgrade-web",
+      }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "ACTIVE_SUBSCRIPTION_EXISTS",
+      subscription: null,
+      entitlementPlanKey: planKey,
+      hasBillingPortal: false,
+    });
+    expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+  },
+);
+
+test("blocks pro_monthly_mcp checkout for cross-family non-expired pending payment", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("paymentEvents", {
+      userId: buyer.subject,
+      dodoPaymentId: "pay_pending_api_starter",
+      type: "charge",
+      amount: 19900,
+      currency: "USD",
+      status: "processing",
+      planKey: "api_starter",
+      rawPayload: {},
+      occurredAt: now - 60_000,
+    });
+  });
+
+  const result = await invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+    checkoutChannel: "mcp",
+    attributionSource: "mcp-upgrade-web",
+  });
+
+  expect(result).toMatchObject({
+    blocked: true,
+    code: "PAYMENT_IN_PROGRESS",
+    pendingPayment: {
+      planKey: "api_starter",
+    },
+  });
+  expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+});
+
+test("allows pro_monthly_mcp checkout for confirmed-lapsed account with expired subscription and entitlement", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("subscriptions", {
+      userId: buyer.subject,
+      dodoSubscriptionId: "sub_expired_pro",
+      dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+      planKey: "pro_monthly",
+      status: "cancelled",
+      currentPeriodStart: now - 40 * DAY_MS,
+      currentPeriodEnd: now - 10 * DAY_MS,
+      rawPayload: {},
+      updatedAt: now - 10 * DAY_MS,
+    });
+    await ctx.db.insert("entitlements", {
+      userId: buyer.subject,
+      planKey: "pro_monthly",
+      features: getFeaturesForPlan("pro_monthly"),
+      validUntil: now - 10 * DAY_MS,
+      updatedAt: now - 10 * DAY_MS,
+    });
+  });
+  vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/lapsed" });
+
+  await expect(
+    invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    }),
+  ).resolves.toEqual({ checkout_url: "https://checkout.example/lapsed" });
+});
+
+test("relay /relay/create-checkout maps ACCOUNT_DELETION_IN_PROGRESS to HTTP 409", async () => {
+  vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("accountDeletions", {
+      userId: buyer.subject,
+      userIdHash: "f".repeat(64),
+      source: "self",
+      status: "pending",
+      step: "personal",
+      dodoSubscriptionIds: [],
+      cancelledDodoSubscriptionIds: [],
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  });
+
+  const response = await t.fetch("/relay/create-checkout", {
+    method: "POST",
+    headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: buyer.subject,
+      productId: PRO_MONTHLY_MCP_PRODUCT_ID,
+      checkoutChannel: "mcp",
+    }),
+  });
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "ACCOUNT_DELETION_IN_PROGRESS" });
+  expect(createDodoCheckoutSession).not.toHaveBeenCalled();
 });

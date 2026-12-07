@@ -1777,6 +1777,10 @@ export default defineSchema({
     productId: v.string(),
     // Dodo session id; joins to a payment's `checkout_session_id`.
     sessionId: v.optional(v.string()),
+    // Checkout channel set by trusted server relays (e.g., "mcp").
+    checkoutChannel: v.optional(v.string()),
+    // Normalized funnel attribution marker (e.g., "mcp-paid-funnel", "mcp-upgrade-web").
+    attributionSource: v.optional(v.string()),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   })

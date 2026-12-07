@@ -66,8 +66,9 @@ describe('MCP upgrade attribution constants', () => {
     assert.match(MCP_UPGRADE_URL, /utm_campaign=mcp-paid-funnel/);
   });
 
-  it('normalizeCheckoutAttributionSource allowlists only the MCP marker', () => {
+  it('normalizeCheckoutAttributionSource allowlists only the MCP markers', () => {
     assert.equal(normalizeCheckoutAttributionSource(MCP_ATTRIBUTION_SOURCE), MCP_ATTRIBUTION_SOURCE);
+    assert.equal(normalizeCheckoutAttributionSource('mcp-upgrade-web'), 'mcp-upgrade-web');
     assert.equal(normalizeCheckoutAttributionSource('welcome-hero'), undefined);
     assert.equal(normalizeCheckoutAttributionSource('seo-country'), undefined);
   });

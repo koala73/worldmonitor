@@ -26,6 +26,7 @@ const guardedPaths = [
   '/api/internal-validate-pro-mcp-token',
   '/api/internal-revoke-pro-mcp-token',
   '/relay/create-checkout',
+  '/relay/mcp-grant-status',
   '/relay/customer-portal',
   '/relay/pro-business-upgrade',
   '/relay/pro-annual-switch',

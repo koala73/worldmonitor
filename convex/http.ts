@@ -150,13 +150,21 @@ async function parseJsonObjectBody<T extends object>(request: Request): Promise<
  *   - `throw new ConvexError({code: "X", ...})` → data = '{"code":"X",…}'  → "X"
  */
 function parseConvexErrorData(err: unknown): unknown {
-  const raw = (err as { data?: unknown } | undefined)?.data;
-  if (typeof raw !== "string") return raw ?? null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
+  let current: unknown = (err as { data?: unknown } | undefined)?.data;
+  if (typeof current !== "string") return current ?? null;
+  // Unwrap up to two JSON-encoded layers: a ConvexError re-thrown across two
+  // function boundaries (e.g. internalMutation -> internalAction -> httpAction)
+  // is serialized once per hop.
+  for (let depth = 0; depth < 2 && typeof current === "string"; depth++) {
+    try {
+      const parsed = JSON.parse(current);
+      if (parsed === current) break;
+      current = parsed;
+    } catch {
+      break;
+    }
   }
+  return current;
 }
 
 /**
@@ -2529,6 +2537,8 @@ http.route({
           message: result.message,
         };
         if ("subscription" in result) blockedBody.subscription = result.subscription;
+        if ("entitlementPlanKey" in result) blockedBody.entitlementPlanKey = result.entitlementPlanKey;
+        if ("hasBillingPortal" in result) blockedBody.hasBillingPortal = result.hasBillingPortal;
         if ("pendingPayment" in result) blockedBody.pendingPayment = result.pendingPayment;
         return new Response(JSON.stringify(blockedBody), {
           status: 409,
@@ -2540,8 +2550,12 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     } catch (err) {
-      if (extractConvexErrorCode(err) === "INVALID_CHECKOUT_PRODUCT") {
+      const errorCode = extractConvexErrorCode(err);
+      if (errorCode === "INVALID_CHECKOUT_PRODUCT") {
         return Response.json({ error: "INVALID_CHECKOUT_PRODUCT" }, { status: 400 });
+      }
+      if (errorCode === "ACCOUNT_DELETION_IN_PROGRESS") {
+        return Response.json({ error: "ACCOUNT_DELETION_IN_PROGRESS" }, { status: 409 });
       }
       console.error("[create-checkout] Operation failed", err);
       return new Response(JSON.stringify({ error: "Operation failed" }), {
@@ -2549,6 +2563,41 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
+  }),
+});
+
+// Service-to-service: Vercel edge gateway checks whether a user holds an active
+// non-ChatGPT MCP OAuth grant (without duplicating billing classification).
+http.route({
+  path: "/relay/mcp-grant-status",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["gateway"]);
+    if (unauthorized) return unauthorized;
+
+    const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+    if (!body) {
+      return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (typeof body.userId !== "string" || body.userId.length === 0) {
+      return new Response(
+        JSON.stringify({ error: "MISSING_FIELDS", required: ["userId"] }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    const result = await ctx.runQuery(
+      internal.mcpProTokens.hasNonChatGptMcpGrant,
+      { userId: body.userId },
+    );
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }),
 });
 

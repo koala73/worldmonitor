@@ -214,6 +214,8 @@ interface CheckoutArgs {
   referralCode?: string;
   /** MCP paid-funnel attribution (#6716). Parallel to referralCode. */
   attributionSource?: string;
+  /** Trusted server-side checkout channel (e.g., "mcp"). */
+  checkoutChannel?: "mcp";
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
 }
@@ -255,6 +257,33 @@ function buildBlockedCheckoutResponse(
     blocked: true,
     ...buildBlockedCheckoutPayload(subscription),
   };
+}
+
+interface BlockingPaidEntitlementInfo {
+  planKey: string;
+  displayName: string;
+  validUntil: number;
+}
+
+function buildBlockedPaidEntitlementResponse(entitlement: BlockingPaidEntitlementInfo) {
+  return {
+    blocked: true,
+    code: ACTIVE_SUBSCRIPTION_EXISTS,
+    message: `This account already has active ${entitlement.displayName} access. A separate MCP Pro subscription is not needed.`,
+    subscription: null,
+    entitlementPlanKey: entitlement.planKey,
+    hasBillingPortal: false,
+  };
+}
+
+async function getCheckoutBlockingPaidEntitlement(
+  ctx: ActionCtx,
+  userId: string,
+): Promise<BlockingPaidEntitlementInfo | null> {
+  return await ctx.runQuery(
+    internal.payments.billing.getCheckoutBlockingPaidEntitlement,
+    { userId },
+  );
 }
 
 async function getCheckoutBlockingSubscription(
@@ -572,6 +601,8 @@ async function _createCheckoutSession(
       userId: user.userId,
       productId: args.productId,
       ...(sessionId ? { sessionId } : {}),
+      ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
+      ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
     });
     return anonymousClaimToken
@@ -626,8 +657,8 @@ export const internalCreateCheckout = internalAction({
     requireCheckoutProduct(args.productId, args.checkoutChannel);
     // A pass is access recorded against the paying account, and an anonymous
     // buyer's claim moves subscriptions only. Passes are sold signed in.
-    const passPlanKey = resolveProductToPlan(args.productId);
-    if (passPlanKey && PRODUCT_CATALOG[passPlanKey]?.pass && ANON_ID_V4_REGEX.test(args.userId)) {
+    const targetPlanKey = resolveProductToPlan(args.productId);
+    if (targetPlanKey && PRODUCT_CATALOG[targetPlanKey]?.pass && ANON_ID_V4_REGEX.test(args.userId)) {
       throw new ConvexError({
         code: "INVALID_CHECKOUT_PRODUCT",
         message: "Sign in to buy this product.",
@@ -640,16 +671,23 @@ export const internalCreateCheckout = internalAction({
       // incident was undetected stacked payments).
       console.info(`[checkout] pending-payment guard bypassed user=${args.userId} product=${args.productId}`);
     }
-    // Both guards concurrently (no shared data); subscription block still wins,
-    // bypass skips the pending query (#4438 review).
-    const [blocking, pending] = await Promise.all([
+    // Run guards concurrently (no shared data); subscription block wins, then
+    // subscription-less paid entitlement for MCP-exclusive Pro, then pending
+    // payment (bypass skips only the pending query).
+    const [blocking, blockingEntitlement, pending] = await Promise.all([
       getCheckoutBlockingSubscription(ctx, args.userId, args.productId),
+      targetPlanKey === "pro_monthly_mcp"
+        ? getCheckoutBlockingPaidEntitlement(ctx, args.userId)
+        : Promise.resolve(null),
       args.bypassPendingGuard
         ? Promise.resolve(null)
         : getCheckoutBlockingPendingPayment(ctx, args.userId, args.productId),
     ]);
     if (blocking) {
       return buildBlockedCheckoutResponse(blocking);
+    }
+    if (blockingEntitlement) {
+      return buildBlockedPaidEntitlementResponse(blockingEntitlement);
     }
     if (pending) {
       return buildPendingBlockedResponse(pending);
@@ -662,6 +700,7 @@ export const internalCreateCheckout = internalAction({
         discountCode: args.discountCode,
         referralCode: args.referralCode,
         attributionSource: args.attributionSource,
+        checkoutChannel: args.checkoutChannel,
         acquisition: args.acquisition,
       },
       {

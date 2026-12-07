@@ -29,6 +29,8 @@ export const recordCheckoutSessionCreated = internalMutation({
     userId: v.string(),
     productId: v.string(),
     sessionId: v.optional(v.string()),
+    checkoutChannel: v.optional(v.string()),
+    attributionSource: v.optional(v.string()),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   },
@@ -49,7 +51,14 @@ export const recordCheckoutSessionCreated = internalMutation({
 /** Never fails the checkout: the buyer already has a live session to pay on. */
 export async function recordCreatedCheckoutSession(
   ctx: ActionCtx,
-  args: { userId: string; productId: string; sessionId?: string; anonymous: boolean },
+  args: {
+    userId: string;
+    productId: string;
+    sessionId?: string;
+    checkoutChannel?: string;
+    attributionSource?: string;
+    anonymous: boolean;
+  },
 ): Promise<void> {
   try {
     await ctx.runMutation(
