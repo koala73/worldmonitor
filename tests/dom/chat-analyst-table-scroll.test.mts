@@ -55,10 +55,27 @@ beforeAll(initTestI18n);
 
 afterEach(() => {
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
   document.body.replaceChildren();
 });
 
 describe('ChatAnalystPanel wide tables (#12024)', () => {
+  it('schedules no frame after destroy, even when the frame cannot be cancelled', () => {
+    let frames = 0;
+    // Like jsdom with a setTimeout stub: cancelAnimationFrame cannot cancel these ids.
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames += 1; return setTimeout(() => cb(0), 0); });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const panel = new ChatAnalystPanel();
+    document.body.append(panel.getElement());
+    panel.destroy();
+    document.body.replaceChildren();
+    const before = frames;
+    return new Promise<void>((resolve) => setTimeout(() => {
+      expect(frames - before).toBe(0);
+      resolve();
+    }, 20));
+  });
+
   it('wraps a rendered answer table in its scroll box', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(JSON.stringify({ delta: WIDE_TABLE }), '{"done":true}'));
     const panel = new ChatAnalystPanel();
