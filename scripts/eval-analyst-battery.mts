@@ -18,6 +18,10 @@
 //   --answer-model <id>   sets LLM_REASONING_MODEL for answer mode.
 //   --out <file>          write one JSON row per question.
 //   --pool <count>        questions in flight at once (default 4).
+//   --drop-keys <regex>   answer a single-key Redis read of a matching key as
+//                         a miss. A dataset block then takes its "did not
+//                         load" path (every key dropped) or its partial path
+//                         (one key of several), so those can be judged too.
 //
 // Production Redis is read-only here. Every Upstash request passes a guard
 // that forwards read commands and answers a write locally without sending it.
@@ -62,6 +66,7 @@ const { values } = parseArgs({
     'answer-model': { type: 'string' },
     out: { type: 'string' },
     pool: { type: 'string', default: '4' },
+    'drop-keys': { type: 'string' },
   },
 });
 if (values.mode !== 'route' && values.mode !== 'answer') throw new Error('--mode must be route or answer');
@@ -80,6 +85,8 @@ if (!redisUrl || !redisToken) throw new Error('UPSTASH_REDIS_REST_URL and UPSTAS
 const READ_COMMANDS = new Set(['GET', 'MGET', 'SMEMBERS', 'SISMEMBER', 'ZRANGE', 'ZREVRANGE', 'ZRANGEBYSCORE', 'ZREVRANGEBYSCORE', 'ZSCORE', 'ZCARD', 'HGET', 'HGETALL', 'HMGET', 'EXISTS', 'TTL', 'PTTL', 'LRANGE', 'LLEN', 'SCARD', 'STRLEN', 'TYPE']);
 const ROUTE_CACHE_MARK = 'chat-analyst:data-route:';
 const ROUTER_PROMPT_MARK = 'You route a question to World Monitor data tools';
+const dropKeys = values['drop-keys'] ? new RegExp(values['drop-keys']) : null;
+let droppedReads = 0;
 const realFetch = globalThis.fetch;
 let blockedWrites = 0;
 const routerCallMs: number[] = [];
@@ -94,7 +101,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.startsWith(redisUrl)) {
     const path = url.slice(redisUrl.length);
     if (path.startsWith('/get/')) {
-      return decodeURIComponent(path).includes(ROUTE_CACHE_MARK) ? localReply({ result: null }) : realFetch(input, init);
+      const key = decodeURIComponent(path.slice('/get/'.length));
+      if (dropKeys?.test(key)) {
+        droppedReads += 1;
+        return localReply({ result: null });
+      }
+      return key.includes(ROUTE_CACHE_MARK) ? localReply({ result: null }) : realFetch(input, init);
     }
     if (path === '' || path === '/' || path.startsWith('/pipeline')) {
       const parsed = JSON.parse((await bodyText()) || '[]');
@@ -327,6 +339,7 @@ if (baseline) {
 const promptChars = out.map((r) => r.promptChars as number);
 console.log(`Prompt size: p50 ${quantile(promptChars, 0.5)} chars, max ${Math.max(...promptChars)} chars`);
 console.log(`Redis writes answered locally and not sent: ${blockedWrites}`);
+if (dropKeys) console.log(`Redis reads answered as a miss by --drop-keys: ${droppedReads}`);
 
 if (values.out) writeFileSync(values.out, `${JSON.stringify(out, null, 2)}\n`);
 
