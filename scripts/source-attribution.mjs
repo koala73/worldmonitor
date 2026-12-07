@@ -206,6 +206,12 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'sliderule.slideruleearth.io is the processing API documented by the SlideRule Earth site at slideruleearth.io.',
     reviewReference: 'Strategic Water Levels (ICESat-2 ATL13) provider identity, issue #10490',
   }),
+  'us-restricted-parties': Object.freeze({
+    provider: 'US Restricted Parties feed (Tensorust LLC)',
+    memberHosts: Object.freeze(['feed.tensorust.com', 'release-assets.githubusercontent.com']),
+    reason: 'The GitHub release asset host serves the free build of the feed; feed.tensorust.com serves its optional premium build (same files, read only with US_RESTRICTED_PARTIES_KEY).',
+    reviewReference: 'PR #10998 restricted-party feed; PR #12095 optional premium build',
+  }),
   nvd: Object.freeze({
     provider: 'NVD (NIST)',
     memberHosts: Object.freeze(['nvd.nist.gov', 'services.nvd.nist.gov']),
@@ -369,9 +375,16 @@ const PROVIDER_OVERRIDES = {
     status: 'reviewed',
   },
   'release-assets.githubusercontent.com': {
-    provider: 'US Restricted Parties feed (Tensorust LLC)',
+    provider: 'US Restricted Parties feed (Tensorust LLC)', identityGroup: 'us-restricted-parties',
     license: 'CC BY 4.0 (Creative Commons Attribution 4.0 International)',
     attribution: 'US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0.',
+    status: 'reviewed',
+  },
+  // The feed's optional premium build, read only when US_RESTRICTED_PARTIES_KEY is set.
+  'feed.tensorust.com': {
+    provider: 'US Restricted Parties feed (Tensorust LLC)', identityGroup: 'us-restricted-parties',
+    license: 'Free-feed rows and fields CC BY 4.0; premium rows and fields licensed to the key holder under the Tensorust premium feed terms',
+    attribution: 'US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0; premium rows and fields under the key holder\'s Tensorust premium feed terms.',
     status: 'reviewed',
   },
   'massoutage.com': {
@@ -1375,8 +1388,10 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // apex Google News host with its direct www. feed host for Arab News, Citi
   // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
   // review unchanged).
+  // PR #12095: group the feed's optional premium build host with its release
+  // asset host as one restricted-party feed identity.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: 'e9487370d77918e4fcb17948ffd5c54afdf7fb0bbf324e4c2a3b47da417f45fd',
+  sha256: 'b7028d883fc858a740653726ef7a9ee2dadab219b49152002a4fe26475092873',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

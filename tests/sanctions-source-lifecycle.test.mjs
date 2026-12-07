@@ -907,6 +907,41 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
     assert.match(event.url, /^https:\/\/www\.federalregister\.gov\//);
   });
 
+  it('screens premium rows for companies under a listed party without logging them as list changes', async () => {
+    const parent = urpLists['US-889'][0];
+    const under = { ...urpRow('US-889', 'under-1'), sourceLists: [], _identifiers: ['uei:ABCDEFGH1234'], _listedParents: [parent.id] };
+    const premiumRun = related => ({
+      ingestUsRestrictedEntries: async () => ({
+        lists: Object.fromEntries(URP_SOURCES.map(source => [source, {
+          records: urpLists[source], related: source === 'US-889' ? related : [], publishedAt: now - 86400000, error: null,
+        }])),
+        error: null,
+        premium: true,
+      }),
+    });
+    const free = await publish();
+    const premium = await publish({ stored: await save(free), history: normalize(free.data._changes),
+      clock: now + 6 * 3600000, io: premiumRun([under]) });
+    assert.equal(premium.data._sourceHealth['US-889'].status, 'ok');
+    assert.equal(premium.data._sourceHealth['US-889'].recordCount, urpLists['US-889'].length, 'health counts listings only');
+    assert.deepEqual(premium.data._changes.events, [], 'a company under a listed party is not a list addition');
+    const row = premium.data._entityIndex.find(entry => entry.id === under.id);
+    assert.deepEqual({ sl: row.sl, lp: row.lp, ids: row.ids }, { sl: [], lp: [parent.id], ids: ['uei:ABCDEFGH1234'] });
+    assert.equal(premium.data._entityIndex.find(entry => entry.id === parent.id).lp, undefined);
+
+    // The next run reads the free release: the row leaves the index with no removal event and no held gap.
+    const back = await publish({ stored: await save(premium), history: normalize(premium.data._changes), clock: now + 12 * 3600000 });
+    assert.deepEqual(back.data._changes.events, []);
+    assert.ok(!back.data._changes.gaps.some(gap => gap.list === 'US-889' && gap.to === now + 12 * 3600000));
+    assert.ok(!back.data._entityIndex.some(entry => entry.id === under.id));
+
+    // A related row must point at a listing of its own list, and must not claim a list.
+    for (const bad of [{ ...under, _listedParents: ['US-889:us_list-missing'] }, { ...under, sourceLists: ['US-889'] }, { ...under, _listedParents: [] }]) {
+      const rejected = await publish({ io: premiumRun([bad]) });
+      assert.equal(rejected.data._sourceHealth['US-889'].status, 'unavailable');
+    }
+  });
+
   it('runs the download alongside SEMA with a deadline that leaves the CSL its budget', async () => {
     let seen;
     const { options } = await publish({ io: { ingestUsRestrictedEntries: async args => { seen = args; return { lists: {}, error: 'URP_FETCH_DEADLINE' }; } } });

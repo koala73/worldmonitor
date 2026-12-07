@@ -109,9 +109,11 @@ function sanctionsChangesCursor(value: unknown): { fetchedAt?: number; offset: n
 }
 
 function sanctionsArguments(params: Record<string, unknown>) {
+  // Names need two characters; a single digit can only be a one-digit CIK.
+  const screen = typeof params.screen === 'string' ? params.screen.trim() : '';
   if (params.screen !== undefined && (typeof params.screen !== 'string'
-    || params.screen.trim().length < 2 || params.screen.trim().length > 200)) {
-    throw new RpcValidationError('get_sanctions_data', [{ field: 'screen', description: 'Expected 2-200 characters.' }]);
+    || (screen.length < 2 && !/^\d$/.test(screen)) || screen.length > 200)) {
+    throw new RpcValidationError('get_sanctions_data', [{ field: 'screen', description: 'Expected 2-200 characters, or a one-digit CIK.' }]);
   }
   if (params.min_score !== undefined && (typeof params.min_score !== 'number'
     || !Number.isFinite(params.min_score) || params.min_score < 0 || params.min_score > 100)) {
@@ -2404,7 +2406,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         country: { type: 'string', description: 'Country to filter sanctioned entities and pressure scores to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params. Omit this filter to allow entries without a country code to match, including entries from the four US restricted-party lists.' },
         entity_type: { type: 'string', description: 'Entity type to keep, matched as a case-insensitive substring: "vessel", "aircraft", "individual" or "entity". Consolidated Screening List rows are typed "unspecified".' },
         query: { type: 'string', description: 'Keep only sanctioned entities whose name contains this text (case-insensitive).' },
-        screen: { type: 'string', minLength: 2, maxLength: 200, description: 'Name, alias or IMO number to screen against the seeded lists. Names are fuzzy-matched by tokens; an IMO number must match exactly. Cannot be combined with changes_since_days.' },
+        screen: { type: 'string', minLength: 1, maxLength: 200, description: 'Name, alias, IMO number, or LEI, UEI, EIN or CIK (bare or prefixed, e.g. "LEI 5493001NTNQJDH60PM02") to screen against the seeded lists. Names are fuzzy-matched by tokens; identifiers must match exactly. Cannot be combined with changes_since_days.' },
         min_score: { type: 'number', minimum: 0, maximum: 100, default: 70, description: 'Lowest match score to return with screen. 100 is an exact identifier or name match; lower scores are partial token overlaps. Ignored without screen.' },
         changes_since_days: { type: 'integer', minimum: 1, maximum: 90, description: 'Look-back window in days for designation and removal history. Returns history instead of entities; country, entity_type and query filter its events, and gaps remain visible on every page.' },
         changes_cursor: { type: 'string', maxLength: 64, description: 'changes.nextCursor from the previous history page; resend the same filters with it. If the seeded history has changed, the cursor is rejected; restart without it.' },
@@ -2424,6 +2426,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           id: { type: 'string' }, pr: { type: 'array', items: { type: 'string' } },
           al: { type: 'array', maxItems: 20, items: { type: 'string' } },
           ids: { type: 'array', items: { type: 'string' } }, sl: { type: 'array', items: { type: 'string' } },
+          lp: { type: 'array', items: { type: 'string' }, description: 'Set only on a company that is not listed itself (sl is empty): ids of the listed parties it is owned or controlled by, or is the US entity of.' },
           score: { type: 'number', minimum: 0, maximum: 100 },
           matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: { type: 'string' },
         } },

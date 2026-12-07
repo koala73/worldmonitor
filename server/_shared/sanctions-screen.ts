@@ -7,6 +7,8 @@ export interface SanctionsIndexRecord {
   al?: string[];
   ids?: string[];
   sl?: string[];
+  // Not listed itself (sl is empty): ids of the listed parties it is under.
+  lp?: string[];
 }
 
 export interface SanctionsScreenMatch extends SanctionsIndexRecord {
@@ -30,7 +32,7 @@ export function sanctionsIndexRecords(raw: unknown): SanctionsIndexRecord[] {
   return raw.filter((row): row is SanctionsIndexRecord => row !== null && typeof row === 'object'
     && ['id', 'name', 'et'].every(key => typeof row[key] === 'string')
     && ['cc', 'pr'].every(key => Array.isArray(row[key]) && row[key].every((v: unknown) => typeof v === 'string'))
-    && ['al', 'ids', 'sl'].every(key => row[key] === undefined
+    && ['al', 'ids', 'sl', 'lp'].every(key => row[key] === undefined
       || Array.isArray(row[key]) && row[key].every((v: unknown) => typeof v === 'string')));
 }
 
@@ -74,17 +76,62 @@ function tokenSetScore(a: string, b: string): number {
     common ? jaroWinkler(common, leftText) : 0, common ? jaroWinkler(common, rightText) : 0));
 }
 
+// Registry ids on the US restricted-party rows: id prefix and value shape.
+const REGISTRY_IDS: ReadonlyArray<readonly [string, RegExp]> = [
+  ['lei', /^[A-Z0-9]{18}\d{2}$/],
+  ['uei', /^[A-Z0-9]{12}$/],
+  ['ein', /^\d{9}$/],
+  ['cik', /^\d{1,10}$/],
+];
+
+// A type prefix, a separator and one token: `LEI 5493…`, `cik:1577552`, `EIN-123456789`.
+const PREFIXED_ID = /^(lei|uei|ein|cik)(?:\s*[:-]\s*|\s+)([a-z0-9-]+)$/i;
+
+/** Ids `raw` can be: of `type` only, or of every type whose shape it fits. */
+function registryIds(raw: string, type?: string): string[] {
+  const value = raw.replace(/-/g, '').toUpperCase();
+  const ids: string[] = [];
+  for (const [prefix, shape] of REGISTRY_IDS) {
+    if ((type ?? prefix) !== prefix || !shape.test(value)) continue;
+    // SEC zero-pads CIKs to ten digits; the index keeps the bare number.
+    ids.push(`${prefix}:${prefix === 'cik' ? value.replace(/^0+(?=\d)/, '') : value}`);
+  }
+  return ids;
+}
+
+/**
+ * Index ids a query names. A prefixed query is read only as its own type and is
+ * an identifier lookup, even when a token with a digit fits no id; a bare value
+ * is read as every type whose shape it fits.
+ */
+function registryIdentifiers(query: string): { ids: string[]; prefixed: boolean } {
+  const typed = PREFIXED_ID.exec(query);
+  if (typed?.[1] && typed[2]) {
+    const ids = registryIds(typed[2], typed[1].toLowerCase());
+    // A token that fits its type (an all-letter UEI) or has a digit is an id; `Lei Jun` is a name.
+    if (ids.length || /\d/.test(typed[2])) return { ids, prefixed: true };
+  }
+  return { ids: registryIds(query), prefixed: false };
+}
+
 export function screenSanctions(raw: unknown, query: string, minScore = 70): SanctionsScreenMatch[] {
-  const identifier = /^(?:imo[\s:-]*)?(\d{7})$/i.exec(query.trim());
+  const imo = /^(?:imo[\s:-]*)?(\d{7})$/i.exec(query.trim());
+  const registry = registryIdentifiers(query.trim());
+  const identifiers = new Set(registry.ids);
+  if (imo) identifiers.add(`imo:${imo[1]}`);
   const needle = normalizeSanctionsName(query);
   if (!needle) return [];
+  // An IMO number, a prefixed registry id and a one-character query (a one-digit
+  // CIK) match identifiers only; a bare registry-shaped value can also be a name token.
+  const identifierOnly = Boolean(imo) || registry.prefixed || query.trim().length < 2;
   const matches: SanctionsScreenMatch[] = [];
   for (const entry of sanctionsIndexRecords(raw)) {
-    if (identifier) {
-      const id = (entry.ids ?? []).find(value => value === `imo:${identifier[1]}`);
-      if (id) matches.push({ ...entry, score: 100, matched_on: 'identifier', matched_text: id });
+    const id = (entry.ids ?? []).find(value => identifiers.has(value));
+    if (id) {
+      matches.push({ ...entry, score: 100, matched_on: 'identifier', matched_text: id });
       continue;
     }
+    if (identifierOnly) continue;
     let score = tokenSetScore(needle, normalizeSanctionsName(entry.name));
     let exact = needle === normalizeSanctionsName(entry.name);
     let matched_on: SanctionsScreenMatch['matched_on'] = 'name';

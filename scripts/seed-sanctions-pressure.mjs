@@ -93,14 +93,18 @@ function validSourceId(source, id) {
   return new RegExp(`^${source}:\\d+$`).test(id);
 }
 
-function validSourceRecords(source, records) {
+// `related` holds premium US restricted-party rows for companies under a listed
+// party: on no list themselves, each tied to a listing of the same source. The
+// change feed diffs `records` only, so these never read as list additions.
+function validSourceRecords(source, records, related) {
   if (!Array.isArray(records) || records.length === 0) return false;
   const ids = new Set();
-  return records.every(entry => {
+  const valid = (entry, lists) => {
     const validId = validSourceId(source, entry?.id);
     if (!validId || ids.has(entry.id) || typeof entry.name !== 'string' || !entry.name.trim()
       || !Object.hasOwn(ET_CODE, entry.entityType)
-      || !Array.isArray(entry.sourceLists) || entry.sourceLists.length !== 1 || entry.sourceLists[0] !== source
+      || !Array.isArray(entry.sourceLists) || entry.sourceLists.length !== lists.length
+      || entry.sourceLists.some((list, index) => list !== lists[index])
       || !['countryCodes', 'countryNames', 'programs'].every(field => Array.isArray(entry[field]) && entry[field].every(v => typeof v === 'string'))
       || !['_aliases', '_identifiers', 'parentCountryCodes', 'parentCountryNames'].every(field => entry[field] === undefined || (Array.isArray(entry[field]) && entry[field].every(v => typeof v === 'string')))
       || !(entry._aircraftHasCurrentTail === undefined || typeof entry._aircraftHasCurrentTail === 'boolean')
@@ -108,7 +112,13 @@ function validSourceRecords(source, records) {
       || typeof entry.effectiveAt !== 'string' || !/^\d+$/.test(entry.effectiveAt)) return false;
     ids.add(entry.id);
     return true;
-  });
+  };
+  if (!records.every(entry => valid(entry, [source]))) return false;
+  if (related === undefined) return true;
+  const listed = new Set(ids);
+  return URP_SOURCES.includes(source) && Array.isArray(related) && related.every(entry => valid(entry, [])
+    && Array.isArray(entry._listedParents) && entry._listedParents.length > 0
+    && entry._listedParents.every(id => listed.has(id)));
 }
 
 function decodeSourceSnapshots(stored) {
@@ -136,7 +146,7 @@ function encodeSourceSnapshots(snapshots) {
 function selectSanctionsSourceSnapshot(source, result, previous, now) {
   const retainMs = source === 'US-1260H' || source === 'US-UFLPA'
     ? EXTENDED_SCREENING_RETAIN_MS : SOURCE_RETAIN_MS;
-  const valid = !result.error && validSourceRecords(source, result.records)
+  const valid = !result.error && validSourceRecords(source, result.records, result.related)
     && Number.isSafeInteger(result.publishedAt) && result.publishedAt >= 0 && result.publishedAt <= now;
   const retained = previous?.version === 1
     && Number.isSafeInteger(previous.fetchedAt) && previous.fetchedAt > 0 && previous.fetchedAt <= now
@@ -147,10 +157,11 @@ function selectSanctionsSourceSnapshot(source, result, previous, now) {
     && Number.isSafeInteger(previous.publishedAt) && previous.publishedAt >= 0 && previous.publishedAt <= previous.fetchedAt
     && (previous.quarantinedCount === undefined
       || (Number.isSafeInteger(previous.quarantinedCount) && previous.quarantinedCount >= 0))
-    && validSourceRecords(source, previous.records);
+    && validSourceRecords(source, previous.records, previous.related);
   const snapshot = valid
     ? { version: 1, fetchedAt: now, retainedUntil: now + retainMs, publishedAt: result.publishedAt,
-      quarantinedCount: result.quarantinedCount, records: result.records }
+      quarantinedCount: result.quarantinedCount, records: result.records,
+      ...(result.related?.length ? { related: result.related } : {}) }
     : retained ? { ...previous, retainedUntil: previous.fetchedAt + retainMs } : null;
   return {
     snapshot,
@@ -940,7 +951,7 @@ async function fetchSanctionsPressure() {
   if (urp.error) console.warn(`  US restricted-party lists fetch failed: ${urp.error}`);
   for (const source of URP_SOURCES) {
     const list = urp.lists[source];
-    outcomes[source] = { records: list?.records ?? [], publishedAt: list?.publishedAt ?? 0, quarantinedCount: 0,
+    outcomes[source] = { records: list?.records ?? [], related: list?.related, publishedAt: list?.publishedAt ?? 0, quarantinedCount: 0,
       error: urp.error || (list ? list.error : 'URP_LIST_MISSING') };
     if (!urp.error && list?.error) console.warn(`  ${source} unavailable: ${list.error}`);
   }
@@ -979,7 +990,9 @@ async function fetchSanctionsPressure() {
   const ofacEntries = OFAC_SOURCES.flatMap(({ label }) => _sourceSnapshots[label]?.records ?? []);
   const entries = mergeSanctionEntries({ ofac: ofacEntries, sema: semaEntries });
   const datasetDate = Math.max(0, ...PRESSURE_SOURCES.map(source => _sourceSnapshots[source]?.publishedAt ?? 0));
-  const screeningEntries = SCREENING_SOURCES.flatMap(source => _sourceSnapshots[source]?.records ?? []);
+  const screeningEntries = SCREENING_SOURCES.flatMap(source => [
+    ...(_sourceSnapshots[source]?.records ?? []), ...(_sourceSnapshots[source]?.related ?? []),
+  ]);
 
   if (hasPrevious) {
     for (const entry of entries) {
@@ -1030,8 +1043,9 @@ async function fetchSanctionsPressure() {
     al: (e._aliases ?? []).slice(0, 20),
     ids: e._identifiers ?? [],
     sl: e.sourceLists,
+    ...(e._listedParents ? { lp: e._listedParents } : {}),
   }));
-  const legacyIndexBytes = Buffer.byteLength(JSON.stringify(_entityIndex.map(({ al, ids, sl, ...record }) => record)), 'utf8');
+  const legacyIndexBytes = Buffer.byteLength(JSON.stringify(_entityIndex.map(({ al, ids, sl, lp, ...record }) => record)), 'utf8');
   const indexBytes = Buffer.byteLength(JSON.stringify(_entityIndex), 'utf8');
   console.log(`  Entity index: ${_entityIndex.length} records, ${legacyIndexBytes} -> ${indexBytes} bytes with screening identities`);
 

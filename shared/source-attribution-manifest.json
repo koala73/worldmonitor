@@ -5884,6 +5884,20 @@
       ]
     },
     {
+      "host": "feed.tensorust.com",
+      "provider": "US Restricted Parties feed (Tensorust LLC)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Free-feed rows and fields CC BY 4.0; premium rows and fields licensed to the key holder under the Tensorust premium feed terms",
+      "attribution": "US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0; premium rows and fields under the key holder's Tensorust premium feed terms.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "feeds.abcnews.com",
       "provider": "feeds.abcnews.com",
       "kind": "feed",
