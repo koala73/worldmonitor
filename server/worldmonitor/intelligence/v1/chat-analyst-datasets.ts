@@ -106,6 +106,11 @@ function plural(n: number, noun: string, many = `${noun}s`): string {
   return `${int(n)} ${Math.round(n) === 1 ? noun : many}`;
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function andList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /** The text cut at a line end, so a block never stops mid-figure. */
 function capLines(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -139,6 +144,22 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * The heading of a list cut to its first rows. The model read a missing row
+ * as a missing thing (#12104), so the heading says the rest exist.
+ */
+function cappedList(order: string, shown: number, total: number): string {
+  return shown < total
+    ? `${order}, ${shown} of ${total} (the other ${total - shown} are not itemized: a missing one is not evidence of absence):`
+    : `${order}:`;
+}
+
+/** `10% above`, `98% below`, `level with`: the model misjudged the direction itself (#12104). */
+function againstBaseline(value: number, baseline: number): string {
+  const pct = Math.round(((value - baseline) / baseline) * 100);
+  return pct === 0 ? 'level with' : `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}`;
 }
 
 function snapshotLine(fetchedAt: number | null): string {
@@ -195,19 +216,19 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
   const lines = [
     `The feed holds magnitude 4.5 and larger earthquakes worldwide for the past 7 days (${quakes.length} in total). ${snapshotLine(input.fetchedAt)}`.trim(),
     last24.length
-      ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger. Largest:`
+      ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger. ${cappedList('Largest first', Math.min(6, last24.length), last24.length)}`
       : 'Last 24 hours: no earthquake of magnitude 4.5 or larger.',
     ...last24.slice(0, 6).map(quakeLine),
   ];
   if (input.scope) {
     const inScope = quakes.filter((q) => textInScope(input.scope!, clean(q.place, 120))).sort(byMagnitude);
     lines.push(inScope.length
-      ? `Past 7 days naming ${scopeLabel(input.scope)}:`
+      ? `Past 7 days naming ${scopeLabel(input.scope)}: ${inScope.length}. ${cappedList('Largest first', Math.min(5, inScope.length), inScope.length)}`
       : `Past 7 days: no M4.5+ earthquake in the feed names ${scopeLabel(input.scope)}.`);
     lines.push(...inScope.slice(0, 5).map(quakeLine));
   } else {
     const week = [...quakes].sort(byMagnitude).slice(0, 3);
-    if (week.length) lines.push('Largest in the past 7 days:', ...week.map(quakeLine));
+    if (week.length) lines.push(cappedList('Largest in the past 7 days', week.length, quakes.length), ...week.map(quakeLine));
   }
   return lines.join('\n');
 }
@@ -240,7 +261,6 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
   }
   const newest = Math.max(0, ...satellite.map((d) => num(d.detectedAt) ?? 0));
   if (satellite.length > 0) {
-    lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. By region (detections, strongest fire radiative power):`);
     const byRegion = new Map<string, { count: number; maxFrp: number }>();
     for (const d of satellite) {
       const region = clean(d.region, 40) || 'Unnamed region';
@@ -249,6 +269,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
       entry.maxFrp = Math.max(entry.maxFrp, num(d.frp) ?? 0);
       byRegion.set(region, entry);
     }
+    lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. ${cappedList('By region (detections, strongest fire radiative power), most detections first', Math.min(8, byRegion.size), byRegion.size)}`);
     for (const [region, { count, maxFrp }] of [...byRegion.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8)) {
       lines.push(`- ${region}: ${int(count)}, max ${maxFrp.toFixed(0)} MW`);
     }
@@ -256,7 +277,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     lines.push(`0 satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}.`);
   }
   if (agency.length) {
-    lines.push('Canada, agency-reported active wildfires, largest by area:');
+    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length));
     const largest = [...agency].sort((a, b) => (num(b.fireSize) ?? 0) - (num(a.fireSize) ?? 0)).slice(0, 5);
     for (const fire of largest) {
       const stage = CONTROL_STAGES[clean(fire.stageOfControl, 4)] ?? '';
@@ -270,6 +291,12 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
 
 const ALERT_RANK: Record<string, number> = { red: 3, orange: 2, green: 1 };
 
+/** "severeStorms" reads as "severe storms". */
+function hazardCategory(e: Row): string {
+  const raw = clean(e.category, 24);
+  return raw === 'seaLakeIce' ? 'sea and lake ice' : raw.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() || 'event';
+}
+
 export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.events)) return null;
   const open = rows(data.events).filter((e) => e.closed !== true);
@@ -280,12 +307,21 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
       || Number(a.category === 'seaLakeIce') - Number(b.category === 'seaLakeIce')
       || (num(b.date) ?? 0) - (num(a.date) ?? 0));
 
-  const lines = [`Open natural events (storms, volcanoes, floods, droughts): ${open.length}. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trim()];
-  if (input.scope && selected.length === 0) lines.push(`None of them names ${scopeLabel(input.scope)}.`);
+  // A US weather question met no US row and was answered "no alerts" (#12104):
+  // the block says these events are not national weather warnings.
+  const lines = [
+    `Open natural hazard events tracked worldwide: ${open.length}${open.length ? ` (${countBy(open, hazardCategory).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}.`
+    + ` These are major hazards such as tropical cyclones, eruptions, floods and droughts. They are not weather alerts: no warning or watch a national weather service issues is among them. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trimEnd(),
+  ];
+  if (input.scope && selected.length === 0) {
+    const where = scopeLabel(input.scope);
+    lines.push(`None of them names ${where}. Whether any weather warning or watch is in force in ${where} is unknown from these events.`);
+  }
+  if (selected.length) lines.push(cappedList('Highest alert level first', Math.min(8, selected.length), selected.length));
   for (const e of selected.slice(0, 8)) {
     const alert = clean(e.alertLevel, 10);
-    // "severeStorms" reads as "severe storms"; a title's leading alert emoji repeats the alert level.
-    const category = clean(e.category, 24).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() || 'event';
+    const category = hazardCategory(e);
+    // A title's leading alert emoji repeats the alert level.
     const title = clean(e.title, 120).replace(/^[^\p{L}\p{N}]+/u, '');
     lines.push(`- ${category}: ${title}${alert ? `, ${alert.toLowerCase()} alert` : ''}, since ${utcDay(num(e.date))}`);
   }
@@ -393,31 +429,43 @@ export const CHOKEPOINTS: readonly ChokepointName[] = [
   { id: 'lombok_strait', name: 'Lombok Strait', aliases: ['lombok'] },
 ];
 
-function chokepointLine(name: string, summary: Row | undefined, flow: Row | undefined): string {
+/**
+ * One line for the transit counts and one for the oil-flow estimate: the two
+ * payloads have their own dates, and "disrupted" oil flow beside above-baseline
+ * transits was read as traffic below normal (#12104). Each line states its own
+ * direction against baseline. Only a chokepoint the question names gets the
+ * week-on-week trend: the block must fit under its cap.
+ */
+function chokepointLines(name: string, summary: Row | undefined, flow: Row | undefined, named: boolean): string[] {
   const parts: string[] = [];
   if (summary) {
     const latest = num(summary.officialLatestTotal);
     const avg = num(summary.officialAvg7d);
     const baseline = num(summary.baselineAvgDaily);
+    // The seeder writes 0 when it has under two weeks of history.
     const wow = num(summary.wowChangePct);
     if (latest !== null) {
-      parts.push(`${plural(latest, 'transit')} on ${clean(summary.officialLatestDate, 10) || 'the latest counted day'}`
-        + `${avg !== null && baseline !== null ? ` (7-day average ${avg.toFixed(1)}/day, one-year baseline ${baseline.toFixed(1)}/day)` : ''}`
-        + `${wow !== null ? `, ${wow > 0 ? '+' : ''}${wow.toFixed(1)}% week on week` : ''}`);
+      parts.push(`${plural(latest, 'transit')} on ${clean(summary.officialLatestDate, 10) || 'the latest counted day'}`);
+      if (avg !== null) {
+        parts.push(`7-day average ${avg.toFixed(1)}/day${baseline ? `, ${againstBaseline(avg, baseline)} the one-year baseline of ${baseline.toFixed(1)}/day` : ''}`);
+      }
+      // "Down", not "below": "below" is the word for the baseline comparison.
+      if (wow && named) parts.push(`last 7 days ${wow > 0 ? 'up' : 'down'} ${Math.abs(wow).toFixed(1)}% on the 7 days before`);
     }
     const risk = clean(summary.riskLevel, 12);
     const incidents = num(summary.incidentCount7d);
     if (risk) parts.push(`risk ${risk}${incidents ? `, ${plural(incidents, 'incident')} in 7 days` : ''}`);
   }
-  if (flow) {
-    const current = num(flow.currentMbd);
-    const baseline = num(flow.baselineMbd);
-    if (current !== null && baseline !== null) {
-      const hazard = clean(flow.hazardAlertLevel, 10);
-      parts.push(`oil flow ${current} mb/d, baseline ${baseline} mb/d, ${flow.disrupted === true ? 'disrupted' : 'not disrupted'}${hazard ? `, hazard alert ${hazard.toLowerCase()}` : ''}`);
-    }
+  const lines = parts.length ? [`- ${name}: ${parts.join('; ')}`] : [];
+  const current = num(flow?.currentMbd);
+  const baseline = num(flow?.baselineMbd);
+  if (flow && current !== null && baseline !== null) {
+    const date = clean(flow.latestDate, 10);
+    const hazard = clean(flow.hazardAlertLevel, 10);
+    lines.push(`- ${name} oil flow${date ? ` on ${date}` : ''}: ${current} mb/d, ${baseline ? `${againstBaseline(current, baseline)} its ${baseline} mb/d baseline` : `baseline ${baseline} mb/d`}`
+      + `, ${flow.disrupted === true ? 'disrupted' : 'not disrupted'}${hazard ? `, hazard alert ${hazard.toLowerCase()}` : ''}`);
   }
-  return `- ${name}: ${parts.length ? parts.join('; ') : 'no current reading'}`;
+  return lines.length ? lines : [`- ${name}: no current reading`];
 }
 
 /** `summaries` is the transit-summaries payload; `flows` the oil-flow estimates. Either may be missing. */
@@ -441,8 +489,8 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   if (measured.length) {
     lines.push(`Oil-flow estimates mark ${disrupted.length} of ${measured.length} measured chokepoints disrupted${disrupted.length ? `: ${disrupted.map((c) => c.name).join(', ')}` : ''}.`);
   }
-  if (named.length) lines.push('Chokepoints the question names:', ...named.map((c) => chokepointLine(c.name, summaryOf(c.id), flowOf(c.id))));
-  if (flagged.length) lines.push(named.length ? 'Other chokepoints disrupted or at critical risk:' : 'Disrupted or at critical risk:', ...flagged.slice(0, named.length ? 4 : 8).map((c) => chokepointLine(c.name, summaryOf(c.id), flowOf(c.id))));
+  if (named.length) lines.push('Chokepoints the question names:', ...named.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), true)));
+  if (flagged.length) lines.push(named.length ? 'Other chokepoints disrupted or at critical risk:' : 'Disrupted or at critical risk:', ...flagged.slice(0, named.length ? 4 : 8).flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), false)));
   if (quiet.length) lines.push(`Neither disrupted nor at critical risk: ${quiet.map((c) => c.name).join(', ')}.`);
   return lines.join('\n');
 }
@@ -689,10 +737,20 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     || (num(b.delayedFlightsPct) ?? 0) - (num(a.delayedFlightsPct) ?? 0)
     || (num(b.avgDelayMinutes) ?? 0) - (num(a.avgDelayMinutes) ?? 0));
   const updatedAt = Math.max(0, ...all.map((a) => num(a.updatedAt) ?? 0)) || input.fetchedAt;
+  const tiers = (list: Row[]) => countBy(list, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!);
+  const shown = listed.slice(0, 10);
+  // The model counted the rows ("ten major" for 12): the line says how many
+  // of each tier the rows hold and what the rest are (#12104).
+  const coverage = () => {
+    const total = new Map(tiers(listed));
+    const rest = listed.slice(shown.length);
+    return `Worst first, ${shown.length} of ${listed.length}: ${andList(tiers(shown).map(([k, n]) => `${n} of the ${total.get(k)} ${k}`))}.`
+      + ` The other ${rest.length} ${rest.length === 1 ? 'is' : 'are'} ${andList(tiers(rest).map(([k, n]) => `${n} ${k}`))}.`;
+  };
 
   const lines = [
     `Airports monitored: ${all.length}; disrupted now: ${disrupted.length}`
-    + `${disrupted.length ? ` (${countBy(disrupted, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`
+    + `${disrupted.length ? ` (${tiers(disrupted).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`
     + `${!input.scope && uncovered.length ? `; delay coverage unavailable for ${uncovered.length}` : ''}. Updated ${utcMinute(updatedAt)}.`,
   ];
   if (input.scope) {
@@ -704,10 +762,11 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     else if (uncovered.length === monitored.length) lines.push(`Delay coverage is unavailable for the ${plural(monitored.length, 'monitored airport')} in ${where} (${codes}): ${monitored.length === 1 ? 'its' : 'their'} status is unknown, not normal.`);
     else if (uncovered.length) lines.push(`No covered airport in ${where} is disrupted. Delay coverage is unavailable for ${uncovered.length} of the ${monitored.length} monitored there (${codes}).`);
     else lines.push(`No monitored airport in ${where} is disrupted.`);
+    if (listed.length > shown.length) lines.push(coverage());
   } else if (listed.length) {
-    lines.push('Worst first:');
+    lines.push(listed.length > shown.length ? coverage() : 'Worst first:');
   }
-  for (const a of listed.slice(0, 10)) {
+  for (const a of shown) {
     const pct = num(a.delayedFlightsPct) ?? 0;
     const minutes = num(a.avgDelayMinutes) ?? 0;
     const cancelled = num(a.cancelledFlights) ?? 0;
@@ -876,23 +935,53 @@ export function buildMacroSeries(payloads: readonly unknown[], _input: DatasetBu
 
 const OUTBREAK_RANK: Record<string, number> = { alert: 3, warning: 2, watch: 1 };
 
+/** Diseases a question can name that may have no report at all. */
+const DISEASE_TERMS = ['cholera', 'measles', 'ebola', 'mpox', 'dengue', 'polio', 'marburg', 'avian flu'];
+const DISEASE_ALIASES: Record<string, string> = { 'bird flu': 'avian flu', h5n1: 'avian flu', monkeypox: 'mpox' };
+
+/** A report's diseases: "Measles, Cholera" is two. */
+function diseasesOf(o: Row): string[] {
+  return clean(o.disease, 50).split(',').map((d) => normalizePhrase(d)).filter(Boolean);
+}
+
 export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.outbreaks)) return null;
   const all = rows(data.outbreaks);
   const codes = input.scope ? scopeCodes(input.scope) : null;
   const level = (o: Row) => clean(o.alertLevel, 12).toLowerCase();
-  const listed = (codes ? all.filter((o) => codes.has(clean(o.countryCode, 2).toUpperCase())) : all)
-    .sort((a, b) => (OUTBREAK_RANK[level(b)] ?? 0) - (OUTBREAK_RANK[level(a)] ?? 0) || (num(b.publishedAt) ?? 0) - (num(a.publishedAt) ?? 0));
+  const byRank = (a: Row, b: Row) => (OUTBREAK_RANK[level(b)] ?? 0) - (OUTBREAK_RANK[level(a)] ?? 0) || (num(b.publishedAt) ?? 0) - (num(a.publishedAt) ?? 0);
+  const pool = (codes ? all.filter((o) => codes.has(clean(o.countryCode, 2).toUpperCase())) : all).sort(byRank);
+  // A disease the question names is counted across every report: "no cholera"
+  // was read off 8 rows of 106 while a ninth named it (#12104).
+  const terms = [...new Set([...DISEASE_TERMS, ...Object.keys(DISEASE_ALIASES), ...all.flatMap(diseasesOf)])]
+    .filter((t) => input.question.includes(` ${t} `))
+    .sort((a, b) => input.question.indexOf(` ${a} `) - input.question.indexOf(` ${b} `));
+  const named = [...new Set(terms.map((t) => DISEASE_ALIASES[t] ?? t))]
+    .map((disease) => ({ disease, reports: pool.filter((o) => diseasesOf(o).includes(disease)) }));
+  const lead = new Set(named.flatMap((n) => n.reports));
+  const shown = [...pool.filter((o) => lead.has(o)), ...pool.filter((o) => !lead.has(o))].slice(0, 8);
 
   const lines = [
     `Disease outbreak reports tracked: ${all.length}${all.length ? ` (${countBy(all, level).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trim(),
   ];
-  if (codes && listed.length === 0) lines.push(`None is in ${scopeLabel(input.scope!)}.`);
-  for (const o of listed.slice(0, 8)) {
+  if (codes && pool.length === 0) lines.push(`None is in ${scopeLabel(input.scope!)}.`);
+  for (const { disease, reports } of named) {
+    lines.push(reports.length
+      ? `Reports naming ${disease}${codes ? ` in ${scopeLabel(input.scope!)}` : ''}: ${reports.length} (${countBy(reports, level).map(([k, n]) => `${n} ${k}`).join(', ')}).`
+      : `No tracked report${codes ? ` in ${scopeLabel(input.scope!)}` : ''} names ${disease}.`);
+  }
+  const rowLines = shown.map((o) => {
     const cases = num(o.cases) ?? 0;
-    lines.push(`- ${clean(o.disease, 50) || 'Unnamed disease'}, ${clean(o.location, 50) || countryName(o.countryCode)}: ${level(o) || 'unrated'}`
+    return `- ${clean(o.disease, 50) || 'Unnamed disease'}, ${clean(o.location, 50) || countryName(o.countryCode)}: ${level(o) || 'unrated'}`
       + `${cases > 0 ? `, ${int(cases)} cases` : ''}, reported ${utcDay(num(o.publishedAt))}`
-      + `${clean(o.summary, 130) ? `. ${clean(o.summary, 130)}` : ''}`);
+      + `${clean(o.summary, 100) ? `. ${clean(o.summary, 100)}` : ''}`;
+  });
+  // Only as many rows as fit under the block cap, so the count in the heading
+  // is the count of rows the model reads.
+  const order = lead.size ? 'Reports naming those diseases first, then highest alert level and newest' : 'Highest alert level and newest first';
+  for (let k = rowLines.length; k > 0; k -= 1) {
+    const body = [...lines, cappedList(order, k, pool.length), ...rowLines.slice(0, k)].join('\n');
+    if (body.length <= MAX_DATASET_BLOCK_CHARS || k === 1) return body;
   }
   return lines.join('\n');
 }
