@@ -362,7 +362,8 @@ export function buildFreightRates(rates: unknown, stress: unknown, input: Datase
     + `${/SCFI|CCFI/.test(clean(idx.indexId, 20)) ? ' container containers' : ''}${/^B[A-Z]{2,3}$/.test(clean(idx.indexId, 20)) ? ' dry bulk baltic' : ''}`;
   const { ordered } = namedFirst(indices, input.question, aliases);
 
-  const lines = [
+  // The index payload can fail to load on its own. Its heading over no rows would read as "no index moved".
+  const lines = indices.length === 0 ? [] : [
     `Freight-rate indices: the Baltic dry-bulk family (daily), the Shanghai container indices (SCFI and CCFI, weekly) and two US freight series (monthly). Each line gives the latest reading, the change from the reading before it and, for a daily or weekly index, from about a month earlier. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
   const readings = ordered.map(freightReading);
@@ -380,9 +381,10 @@ export function buildFreightRates(rates: unknown, stress: unknown, input: Datase
       + carriers.slice(0, 5).map((c) => `${clean(c.symbol, 8)} ${num(c.price) ?? '?'} (${signed(num(c.changePct) ?? 0, 2)}% today)`).join(', ')
       + '. BDRY is a dry-bulk freight futures fund, not the Baltic Dry Index itself.';
     // The indices are the block; the equities line joins only while it fits whole.
-    if (indices.length === 0 || lines.join('\n').length + equities.length + 1 <= MAX_DATASET_BLOCK_CHARS) lines.push(equities);
+    if (indices.length === 0) lines.push(equities, snapshotLine(input.fetchedAt));
+    else if (lines.join('\n').length + equities.length + 1 <= MAX_DATASET_BLOCK_CHARS) lines.push(equities);
   }
-  return lines.join('\n');
+  return lines.filter(Boolean).join('\n');
 }
 
 // ── Capital flows ────────────────────────────────────────────────────────────

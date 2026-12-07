@@ -550,7 +550,9 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(boxes.split('\n')[2]!, /^- CCFI - China Container Freight: /);
     // The carriers payload alone still renders, and says nothing about indices it does not have.
     const carriersOnly = buildFreightRates(null, payload('supply_chain:shipping_stress:v1'), input('shipping stocks'))!;
-    assert.match(carriersOnly, /Listed shipping equities, shipping stress score 39 of 100 \(moderate\)/);
+    assert.match(carriersOnly, /^Listed shipping equities, shipping stress score 39 of 100 \(moderate\): BDRY /);
+    assert.doesNotMatch(carriersOnly, /Freight-rate indices|Each line gives/, 'no index heading over a block that holds no index');
+    assert.match(carriersOnly, /\nSnapshot /, 'the carriers-only block still dates itself');
     assert.equal(buildFreightRates(null, null, input('freight')), null);
   });
 
