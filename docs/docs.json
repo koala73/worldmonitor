@@ -1413,8 +1413,12 @@
       "destination": "/panels/chat-analyst"
     },
     {
-      "source": "/zh/docs/getting-started",
-      "destination": "/zh/getting-started"
+      "source": "/zh/docs/:slug*",
+      "destination": "/zh/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/:slug*",
+      "destination": "/api-reference/:slug*"
     }
   ]
 }
