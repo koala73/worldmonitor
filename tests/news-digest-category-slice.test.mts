@@ -47,6 +47,22 @@ describe('sliceDigestCategory', () => {
     assert.deepEqual(sliceDigestCategory(digest, 'sports').coverage, { state: 'complete', itemsServed: 0, publisherCount: 0, feedsOk: 9 });
     assert.deepEqual(digest.coverage, { state: 'complete', itemsServed: 3, publisherCount: 2, feedsOk: 9 });
     const bare = { ...digest, coverage: undefined } as ListFeedDigestResponse;
+    // An aggregator feed carries several publishers under one feed label; the
+    // whole digest counts them by the trusted publisher name, and so must a slice.
+    const aggregated = {
+      ...digest,
+      categories: {
+        energy: {
+          items: [
+            { title: 'a', source: 'Oil & Gas', publisherName: 'Reuters' },
+            { title: 'b', source: 'Oil & Gas', publisherName: 'Al Jazeera' },
+            { title: 'c', source: 'Oil & Gas', publisherName: '' },
+            { title: 'd', source: 'Oil & Gas' },
+          ],
+        },
+      },
+    } as unknown as ListFeedDigestResponse;
+    assert.equal(sliceDigestCategory(aggregated, 'energy').coverage?.publisherCount, 3);
     assert.equal(sliceDigestCategory(bare, 'politics').coverage, undefined);
   });
 

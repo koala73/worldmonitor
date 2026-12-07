@@ -2912,7 +2912,9 @@ export function sliceDigestCategory(digest: ListFeedDigestResponse, category: st
       coverage: {
         ...digest.coverage,
         itemsServed: items.length,
-        publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.source ?? ''))).size,
+        // The served item's publisherName is the trusted origin publisher of an
+        // aggregator feed, which is what the whole digest counts by.
+        publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.publisherName || i?.source || ''))).size,
       },
     } : {}),
   };
