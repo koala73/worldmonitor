@@ -40,8 +40,9 @@ const MAX_REGISTRATION_EMAIL_LENGTH = 254;
 const _originalFetch = globalThis.fetch;
 const ALLOW_PRIVATE_NETWORK_FETCH = Symbol('worldmonitor.allowPrivateNetworkFetch');
 // Resolve at response headers with a streaming body instead of buffering the
-// whole response. Only the self-host relay asks for it: /api/chat-analyst
-// answers text/event-stream, which a buffered fetch would hold until the end.
+// whole response. Used by the self-host relay and desktop SSE cloud routes
+// (/api/chat-analyst, /api/widget-agent): text/event-stream responses would
+// otherwise buffer inside the short headers timeout until the stream closes.
 const STREAM_RESPONSE_FETCH = Symbol('worldmonitor.streamResponseFetch');
 // Socket inactivity bound for a streamed body. An SSE answer can pause while
 // the model thinks; this matches nginx's 120s proxy_read_timeout on /api/.
@@ -1616,11 +1617,32 @@ const cloudPreferredExact = new Set([
   '/api/v2/shipping/route-intelligence',
   '/api/webcam/v1/list-webcams',
 ]);
-// Cloud-preferred routes whose server handler budget exceeds the default 3s proxy deadline.
-// Keep literal 13_000 (3s CLOUD_PROXY_TIMEOUT_MS cold session minting headroom + 10s proxy budget)
-// because tests evaluate the cloudPreferred slice standalone via vm.runInNewContext.
+// Cloud routes whose server handler budget exceeds the default 3s proxy deadline
+// (SSE streams, LLM completions, and remote proxy/multi-source routes).
+// Keep numeric literals because tests evaluate the cloudPreferred slice standalone
+// via vm.runInNewContext.
 const cloudPreferredTimeoutMs = new Map([
+  ['/api/chat-analyst', 30_000],
+  ['/api/widget-agent', 30_000],
+  ['/api/mcp-proxy', 30_000],
+  ['/api/travel-risk-assessment', 30_000],
   ['/api/news/v1/verify-claim-physical', 13_000],
+  ['/api/intelligence/v1/deduct-situation', 35_000],
+  ['/api/intelligence/v1/get-country-intel-brief', 30_000],
+  ['/api/intelligence/v1/get-regional-brief', 30_000],
+  ['/api/intelligence/v1/classify-event', 15_000],
+  ['/api/market/v1/analyze-stock', 30_000],
+  ['/api/market/v1/backtest-stock', 30_000],
+  ['/api/news/v1/summarize-article', 30_000],
+  ['/api/scenario/v1/run-scenario', 30_000],
+  ['/api/forecast/v1/trigger-simulation', 30_000],
+]);
+// Cloud routes that answer text/event-stream SSE. Their timeout bounds only
+// time to response headers; once headers arrive, the body streams under
+// STREAM_BODY_IDLE_TIMEOUT_MS instead of buffering inside the headers budget.
+const cloudStreamedRoutes = new Set([
+  '/api/chat-analyst',
+  '/api/widget-agent',
 ]);
 // Route families whose EVERY handler only reads seed-owned Redis (#5906). The
 // sidecar never holds Upstash credentials (UPSTASH_* is not in
@@ -1657,11 +1679,15 @@ const cloudPreferredAlwaysPrefixes = ['/api/scorecard/v1/'];
 const cloudPreferredServerStateRoutes = new Set([
   '/api/cyber/v1/get-network-info',
   '/api/analytics-health',
+  '/api/chat-analyst',
+  '/api/mcp-proxy',
   '/api/notification-suppressions',
   '/api/oauth/authorize',
   '/api/oauth/register',
   '/api/reverse-geocode',
   '/api/security/report',
+  '/api/travel-risk-assessment',
+  '/api/widget-agent',
   '/api/wm-session',
 ]);
 
@@ -1850,7 +1876,9 @@ function startCloudRequestLog() {
   };
 }
 
-async function tryCloudFallback(requestUrl, req, context, reason) {
+let _cloudFallbackTimeoutOverrideMs = null;
+
+async function tryCloudFallback(requestUrl, req, context, reason, failureOut = null) {
   const { prefix, timing } = startCloudRequestLog();
   if (reason) {
     const route = requestUrl.pathname;
@@ -1865,19 +1893,28 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
       context.logger.warn(`${prefix} ${route} → cloud x${count}`);
     }
   }
+  const streamResponse = cloudStreamedRoutes.has(requestUrl.pathname);
+  const timeoutMs = _cloudFallbackTimeoutOverrideMs
+    ?? cloudPreferredTimeoutMs.get(requestUrl.pathname)
+    ?? (streamResponse ? DEFAULT_SELFHOST_RELAY_TIMEOUT_MS : CLOUD_PROXY_TIMEOUT_MS);
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
   try {
-    const timeoutMs = cloudPreferredTimeoutMs.get(requestUrl.pathname);
     const resp = await proxyToCloud(
       requestUrl,
       req,
       context,
-      timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined,
+      { signal: deadline.signal, ...(streamResponse ? { streamResponse: true } : {}) },
     );
     if (!resp.ok) {
       context.logger.warn(`${prefix} cloud returned ${resp.status} for ${requestUrl.pathname} ${timing()}`);
     }
+    if (streamResponse) streamedResponses.add(resp);
     return resp;
   } catch (error) {
+    if (failureOut) {
+      failureOut.timedOut = deadline.signal.aborted;
+    }
     if (error?.code === 'ERR_SSRF_BLOCKED') {
       // error.message already carries "SSRF blocked: <reason> (url=<redacted>)".
       // Surface the actionable remediation so a misconfigured LOCAL_API_REMOTE_BASE
@@ -1890,6 +1927,8 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
       context.logger.error(`${prefix} cloud fallback failed for ${requestUrl.pathname} ${timing()}`, error);
     }
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -2838,10 +2877,12 @@ async function dispatch(requestUrl, req, routes, context) {
     }
   }
 
+  const cloudFailure = { attempted: false, timedOut: false };
   const localOnly = await isLocalOnlyRequest(req, requestUrl.pathname);
   const cloudPreferredAttempted = !localOnly && context.cloudFallback && isCloudPreferred(requestUrl.pathname);
   if (cloudPreferredAttempted) {
-    const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'cloud-preferred');
+    cloudFailure.attempted = true;
+    const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'cloud-preferred', cloudFailure);
     if (cloudResponse) return cloudResponse;
   }
   const allowCloudFallback = !localOnly && context.cloudFallback && !cloudPreferredAttempted;
@@ -2849,8 +2890,14 @@ async function dispatch(requestUrl, req, routes, context) {
   const modulePath = pickModule(requestUrl.pathname, routes);
   if (!modulePath || !existsSync(modulePath)) {
     if (allowCloudFallback) {
-      const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'handler missing');
+      cloudFailure.attempted = true;
+      const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'handler missing', cloudFailure);
       if (cloudResponse) return cloudResponse;
+    }
+    if (cloudFailure.attempted) {
+      const status = cloudFailure.timedOut ? 504 : 502;
+      const error = cloudFailure.timedOut ? 'Cloud upstream timed out' : 'Cloud upstream unavailable';
+      return json({ error, endpoint: requestUrl.pathname }, status, { 'Cache-Control': 'no-store' });
     }
     logOnce(context.logger, requestUrl.pathname, 'no local handler');
     return json({ error: 'No local handler for this endpoint', endpoint: requestUrl.pathname }, 404);
@@ -2945,9 +2992,16 @@ export const __testing__ = {
   setSelfHostRelayTimeoutMs(ms) {
     selfHostRelayTimeoutMs = ms;
   },
+  setCloudFallbackTimeoutOverrideMs(ms) {
+    _cloudFallbackTimeoutOverrideMs = ms;
+  },
+  getCloudPreferredTimeoutMs(pathname) {
+    return cloudPreferredTimeoutMs.get(pathname) ?? null;
+  },
   resetSelfHostTimings() {
     selfHostVerdictTtlMs = DEFAULT_SELFHOST_VERDICT_TTL_MS;
     selfHostRelayTimeoutMs = DEFAULT_SELFHOST_RELAY_TIMEOUT_MS;
+    _cloudFallbackTimeoutOverrideMs = null;
   },
 };
 
