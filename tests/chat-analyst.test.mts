@@ -2044,6 +2044,15 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     assert.equal(buildMarketData(null, null, extractKeywords('Is there a link between oil and inflation?'), undefined, { crypto: LIVE_CRYPTO }), '');
   });
 
+  // Review on #12108: every coin matched "crypto", and the six-quote cap kept
+  // the first six in seed order, so a named tenth coin was crowded out.
+  it('a coin named alongside "crypto" is listed even when it is last in the seed', () => {
+    const coins = ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; });
+    const out = buildMarketData(null, null, extractKeywords('How is Chainlink doing in crypto today?'), undefined, { crypto: { quotes: coins } });
+    assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
+  });
+
   it('"European stocks" selects the European indices', () => {
     const out = buildMarketData(europeanEquitiesFixture(), null, extractKeywords('How are European stocks doing today?'));
     for (const index of [/FTSE 100 \(\^FTSE\) 9650\.10 \(\+0\.31%\)/, /DAX \(\^GDAXI\) 23950\.40 \(-0\.42%\)/, /CAC 40 \(\^FCHI\) 8010\.70 \(\+0\.12%\)/]) {
