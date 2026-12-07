@@ -286,7 +286,8 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(text, /Canada, agency-reported active wildfires, largest by area first, 5 of 12 \(the other 7 are not itemized: a missing one is not evidence of absence\):\n- British Columbia: 165,909 ha, under control/);
     assert.match(buildWildfires(data, input('wildfires in Japan'))!, /None of the strongest detections is filed under Japan\./);
     // Canadian agency fires are filed by province.
-    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /0 satellite fire detections in Canada\.\nCanada, agency-reported active wildfires, largest by area first, 5 of 12 [^\n]+\n- British Columbia: 165,909 ha/);
+    // Only the strongest detections are held, so none in Canada is not zero fires in Canada.
+    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /None of the 60 strongest detections is a satellite detection in Canada; weaker detections are not listed\.\nCanada, agency-reported active wildfires, largest by area first, 5 of 12 [^\n]+\n- British Columbia: 165,909 ha/);
     assert.match(buildWildfires({ fireDetections: [{ source: 'cwfis', kind: 'prescribed', region: 'Alberta', fireSize: 900 }] }, input('wildfires'))!, /Active detections tracked: 1\.\n0 satellite fire detections/);
   });
 
@@ -639,7 +640,11 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     const text = buildNaturalEvents(hazards(), input('Are there any severe weather alerts in the US right now?'))!;
     assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as severe storms \(tropical cyclones count as severe storms\), volcanoes, floods and droughts\. They are not weather alerts: no warning or watch a national weather service issues is among them\./);
     assert.match(text, /\nNone of them names United States\. Whether any weather warning or watch is in force in United States is unknown from these events\./);
-    assert.match(buildNaturalEvents(hazards(), input('any natural disasters?'))!, /\nHighest alert level first, 8 of 14 \(the other 6 are not itemized: a missing one is not evidence of absence\):\n- drought: Drought in Brazil, orange alert/);
+    // The category counts cover every event, so the unlisted ones are not unknown:
+    // "a missing one is not evidence of absence" had the model hedge that a volcano might hide there.
+    const world = buildNaturalEvents(hazards(), input('any natural disasters?'))!;
+    assert.match(world, /\nHighest alert level first, 8 of 14 \(the counts by category above cover all 14\):\n- drought: Drought in Brazil, orange alert/);
+    assert.doesNotMatch(world, /evidence of absence/);
   });
 
   it('earthquakes and fires: a capped list says how many of how many it holds', () => {
@@ -654,7 +659,13 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
 
     const fire = (region: string, fireSize: number) => ({ source: 'cwfis', kind: 'active', region, fireSize, stageOfControl: 'OC', detectedAt: now });
     const fires = { fireDetections: Array.from({ length: 7 }, (_, i) => fire(i % 2 ? 'Quebec' : 'Alberta', 1000 * (i + 1))) };
-    assert.match(buildWildfires(fires, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of 7 \(the other 2 are not itemized: a missing one is not evidence of absence\):\n- Alberta: 7,000 ha/);
+    const canada = buildWildfires(fires, input('wildfires in Canada'))!;
+    assert.match(canada, /\nCanada, agency-reported active wildfires, largest by area first, 5 of 7 \(the other 2 are not itemized: a missing one is not evidence of absence\):\n- Alberta: 7,000 ha/);
+    // Months-old status dates were read as "the fires are out".
+    assert.match(canada, /\nA status date is when the agency last updated that fire: an old date alone does not mean the fire is out\.$/);
+    // The dashboard key keeps at most 50 agency fires, so a full 50 is a floor, not a total.
+    const full = { fireDetections: Array.from({ length: 50 }, (_, i) => fire('Quebec', 100 + i)) };
+    assert.match(buildWildfires(full, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 50 \(the others are not itemized: a missing one is not evidence of absence\):\n/);
   });
 });
 

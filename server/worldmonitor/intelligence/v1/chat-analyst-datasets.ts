@@ -150,7 +150,8 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
  * The heading of a list cut to its first rows. The model read a missing row
  * as a missing thing (#12104), so the heading says the rest exist.
  */
-function cappedList(order: string, shown: number, total: number): string {
+function cappedList(order: string, shown: number, total: number, totalIsFloor = false): string {
+  if (totalIsFloor) return `${order}, ${shown} of at least ${total} (the others are not itemized: a missing one is not evidence of absence):`;
   return shown < total
     ? `${order}, ${shown} of ${total} (the other ${total - shown} are not itemized: a missing one is not evidence of absence):`
     : `${order}:`;
@@ -236,6 +237,9 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
 // ── Fire detections ──────────────────────────────────────────────────────────
 
 const CONTROL_STAGES: Record<string, string> = { OC: 'out of control', BH: 'being held', UC: 'under control', EX: 'extinguished' };
+// The dashboard key keeps at most this many agency fires
+// (WILDFIRE_BOOTSTRAP_CWFIS_RESERVED in scripts/_wildfire-dashboard.mjs).
+const AGENCY_FIRE_SLOTS = 50;
 
 export function buildWildfires(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.fireDetections)) return null;
@@ -273,16 +277,21 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     for (const [region, { count, maxFrp }] of [...byRegion.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8)) {
       lines.push(`- ${region}: ${int(count)}, max ${maxFrp.toFixed(0)} MW`);
     }
+  } else if (total > all.length && input.scope) {
+    // Zero among the strongest was read as zero fires (#12104).
+    lines.push(`None of the ${int(all.length)} strongest detections is a satellite detection in ${scopeLabel(input.scope)}; weaker detections are not listed.`);
   } else {
     lines.push(`0 satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}.`);
   }
   if (agency.length) {
-    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length));
+    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, agency.length >= AGENCY_FIRE_SLOTS));
     const largest = [...agency].sort((a, b) => (num(b.fireSize) ?? 0) - (num(a.fireSize) ?? 0)).slice(0, 5);
     for (const fire of largest) {
       const stage = CONTROL_STAGES[clean(fire.stageOfControl, 4)] ?? '';
       lines.push(`- ${clean(fire.region, 40) || 'Canada'}: ${int(num(fire.fireSize) ?? 0)} ha${stage ? `, ${stage}` : ''}, status dated ${utcDay(num(fire.detectedAt))}`);
     }
+    // Months-old status dates were read as "the fires are out" (#12104).
+    lines.push('A status date is when the agency last updated that fire: an old date alone does not mean the fire is out.');
   }
   return lines.join('\n');
 }
@@ -317,7 +326,12 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
     const where = scopeLabel(input.scope);
     lines.push(`None of them names ${where}. Whether any weather warning or watch is in force in ${where} is unknown from these events.`);
   }
-  if (selected.length) lines.push(cappedList('Highest alert level first', Math.min(8, selected.length), selected.length));
+  if (selected.length > 8 && !input.scope) {
+    // Unscoped, the category counts above cover every event: the unlisted ones are not unknown.
+    lines.push(`Highest alert level first, 8 of ${selected.length} (the counts by category above cover all ${selected.length}):`);
+  } else if (selected.length) {
+    lines.push(cappedList('Highest alert level first', Math.min(8, selected.length), selected.length));
+  }
   for (const e of selected.slice(0, 8)) {
     const alert = clean(e.alertLevel, 10);
     const category = hazardCategory(e);
