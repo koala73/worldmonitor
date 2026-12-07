@@ -29,6 +29,7 @@ import { createCheckoutConsentElement } from '@/utils/legal-links';
  */
 
 const NONCE_STORAGE_KEY = 'wm_mcp_upgrade_nonce';
+const CHECKOUT_USER_STORAGE_KEY = 'wm_mcp_upgrade_checkout_user';
 const APEX_MCP_GRANT_PREFIX = 'https://worldmonitor.app/mcp-grant?nonce=';
 const POLL_INTERVAL_MS = 2_000;
 const POLL_DEADLINE_MS = 30_000;
@@ -124,26 +125,60 @@ function stopCooldownTimer(): void {
   }
 }
 
+let inMemoryNonce: string | null = null;
+
 function getStoredNonce(): string | null {
+  if (inMemoryNonce && inMemoryNonce.length > 0) return inMemoryNonce;
   try {
     const value = window.sessionStorage.getItem(NONCE_STORAGE_KEY);
-    return value && value.length > 0 ? value : null;
+    if (value && value.length > 0) {
+      inMemoryNonce = value;
+      return value;
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
 function setStoredNonce(nonce: string): void {
+  inMemoryNonce = nonce;
   try {
     window.sessionStorage.setItem(NONCE_STORAGE_KEY, nonce);
+  } catch {
+    // Private browsing / restricted storage — in-memory nonce still covers this page session.
+  }
+}
+
+function clearStoredNonce(): void {
+  inMemoryNonce = null;
+  try {
+    window.sessionStorage.removeItem(NONCE_STORAGE_KEY);
+  } catch {
+    // Non-fatal.
+  }
+}
+
+function getStoredCheckoutUserId(): string | null {
+  try {
+    const value = window.sessionStorage.getItem(CHECKOUT_USER_STORAGE_KEY);
+    return value && value.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredCheckoutUserId(userId: string): void {
+  try {
+    window.sessionStorage.setItem(CHECKOUT_USER_STORAGE_KEY, userId);
   } catch {
     // Private browsing / restricted storage — non-fatal.
   }
 }
 
-function clearStoredNonce(): void {
+function clearStoredCheckoutUserId(): void {
   try {
-    window.sessionStorage.removeItem(NONCE_STORAGE_KEY);
+    window.sessionStorage.removeItem(CHECKOUT_USER_STORAGE_KEY);
   } catch {
     // Non-fatal.
   }
@@ -286,10 +321,12 @@ function renderEligibleView(payload: Extract<UpgradeContextPayload, { status: 'e
 
 function renderActiveView(
   payload: Extract<UpgradeContextPayload, { status: 'already_active' }>,
-  opts: { fromCheckoutReturn: boolean; hadStoredNonce: boolean },
+  opts: { fromCheckoutReturn: boolean; hadStoredNonce: boolean; unmatchedCheckoutAccount?: boolean },
 ): void {
   stopPollTimer();
-  clearStoredNonce();
+  if (!opts.unmatchedCheckoutAccount) {
+    clearStoredNonce();
+  }
   setText(
     'activeTitle',
     opts.fromCheckoutReturn ? 'WorldMonitor Pro is unlocked' : 'Your account already has paid access',
@@ -298,7 +335,9 @@ function renderActiveView(
     'activeBody',
     opts.fromCheckoutReturn
       ? 'Your upgrade is confirmed. Return to your MCP client and retry your request — no reconnect or re-authorization is needed.'
-      : 'This account already has an active paid plan with MCP access. No additional subscription is needed.',
+      : opts.unmatchedCheckoutAccount
+        ? 'This account already has an active paid plan. If you completed checkout under a different account, click Switch account below to check activation on that account.'
+        : 'This account already has an active paid plan with MCP access. No additional subscription is needed.',
   );
 
   const finishBtn = $('finishConnectBtn') as HTMLAnchorElement;
@@ -312,7 +351,7 @@ function renderActiveView(
     expiredNotice.hidden = true;
   } else {
     finishBtn.hidden = true;
-    expiredNotice.hidden = !opts.hadStoredNonce;
+    expiredNotice.hidden = !opts.hadStoredNonce || Boolean(opts.unmatchedCheckoutAccount);
   }
   showOnly('activeView');
 }
@@ -399,16 +438,18 @@ function applyContextVerdict(
 
 async function pollPostPaymentActivation(generation: number): Promise<void> {
   stopPollTimer();
+  const expectedUserId = getCurrentClerkUser()?.id ?? null;
+  const isStale = (): boolean => generation !== activeGeneration || (getCurrentClerkUser()?.id ?? null) !== expectedUserId;
   const hadStoredNonce = getStoredNonce() !== null;
   const deadline = Date.now() + POLL_DEADLINE_MS;
   showOnly('pollingView');
 
   const tick = async (): Promise<void> => {
-    if (generation !== activeGeneration) return;
+    if (isStale()) return;
     let nextDelayMs = POLL_INTERVAL_MS;
     try {
       const res = await authedFetch(buildContextPath({ fresh: true }));
-      if (generation !== activeGeneration) return;
+      if (isStale()) return;
       if (res.status === 401) {
         showSignInView('Your session expired. Sign in to check your activation status.');
         return;
@@ -417,8 +458,20 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
         nextDelayMs = parseRetryAfterSeconds(res, 4) * 1_000;
       } else if (res.ok) {
         const payload = (await res.json()) as UpgradeContextPayload;
+        if (isStale()) return;
         if (payload.status === 'already_active') {
-          renderActiveView(payload, { fromCheckoutReturn: true, hadStoredNonce });
+          const checkoutUserId = getStoredCheckoutUserId();
+          const matchedCheckoutAccount = checkoutUserId !== null
+            && expectedUserId !== null
+            && checkoutUserId === expectedUserId;
+          if (matchedCheckoutAccount) {
+            clearStoredCheckoutUserId();
+          }
+          renderActiveView(payload, {
+            fromCheckoutReturn: matchedCheckoutAccount,
+            hadStoredNonce,
+            unmatchedCheckoutAccount: !matchedCheckoutAccount,
+          });
           return;
         }
       }
@@ -427,7 +480,7 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
       // Transient network error during post-payment polling: keep polling until deadline.
     }
 
-    if (generation !== activeGeneration) return;
+    if (isStale()) return;
     if (Date.now() + nextDelayMs > deadline) {
       showOnly('timeoutView');
       return;
@@ -439,12 +492,14 @@ async function pollPostPaymentActivation(generation: number): Promise<void> {
 }
 
 async function loadUpgradeContext(generation: number, opts: { fresh?: boolean } = {}): Promise<void> {
+  const expectedUserId = getCurrentClerkUser()?.id ?? null;
+  const isStale = (): boolean => generation !== activeGeneration || (getCurrentClerkUser()?.id ?? null) !== expectedUserId;
   const hadStoredNonce = getStoredNonce() !== null;
   setText('loadingText', 'Checking your MCP account…');
   showOnly('loadingView');
   try {
     const res = await authedFetch(buildContextPath(opts));
-    if (generation !== activeGeneration) return;
+    if (isStale()) return;
     if (res.status === 401) {
       showSignInView('Sign in with your World Monitor account to continue.');
       return;
@@ -455,13 +510,14 @@ async function loadUpgradeContext(generation: number, opts: { fresh?: boolean } 
       return;
     }
     const payload = (await res.json().catch(() => null)) as UpgradeContextPayload | null;
+    if (isStale()) return;
     if (!payload || typeof payload.status !== 'string') {
       showErrorView('Temporarily unavailable', 'Received an unexpected response. Please try again.');
       return;
     }
-    applyContextVerdict(payload, { fromCheckoutReturn: opts.fresh === true, hadStoredNonce });
+    applyContextVerdict(payload, { fromCheckoutReturn: false, hadStoredNonce });
   } catch {
-    if (generation !== activeGeneration) return;
+    if (isStale()) return;
     showErrorView('Connection error', 'Could not reach WorldMonitor right now. Check your connection and try again.');
   }
 }
@@ -540,14 +596,19 @@ async function startCheckout(): Promise<void> {
     if (isStale()) return;
 
     if (res.ok && isSafeHttpsUrl(data.checkout_url)) {
+      if (expectedUserId) setStoredCheckoutUserId(expectedUserId);
       window.location.assign(data.checkout_url);
       return;
     }
 
+    const code = typeof data.error === 'string' ? data.error : '';
+    const isIdempotencyInFlight = res.status === 409 && code === 'idempotency_conflict';
+
     // Rotate idempotency key only on definitive client/business rejections (4xx).
-    // Keep the key intact on 5xx / uncertain outcomes so retries recover the
-    // existing checkout session instead of consuming another attempt.
-    if (res.status >= 400 && res.status < 500) {
+    // Keep the key intact on 409 idempotency_conflict (original request still
+    // processing) and 5xx / uncertain outcomes so retries recover the first
+    // checkout session instead of consuming another attempt.
+    if (res.status >= 400 && res.status < 500 && !isIdempotencyInFlight) {
       currentIdempotencyKey = null;
     }
 
@@ -562,7 +623,12 @@ async function startCheckout(): Promise<void> {
       return;
     }
     if (res.status === 409) {
-      const code = typeof data.error === 'string' ? data.error : '';
+      if (isIdempotencyInFlight) {
+        const wait = parseRetryAfterSeconds(res, 2);
+        showCheckoutAlert('Your checkout request is still being finalized. Please wait a moment and try again.');
+        startCheckoutCooldown(wait, defaultLabel, generation);
+        return;
+      }
       if (code === 'PAYMENT_FAILED') {
         const portal = typeof data.billingPortalUrl === 'string'
           ? data.billingPortalUrl
@@ -588,6 +654,7 @@ async function startCheckout(): Promise<void> {
       return;
     }
     if (res.status === 403) {
+      checkoutInFlight = false;
       void loadUpgradeContext(++activeGeneration);
       return;
     }

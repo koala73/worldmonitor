@@ -164,6 +164,7 @@ test.describe('/mcp-upgrade page', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.addInitScript(() => {
       window.sessionStorage.setItem('wm_mcp_upgrade_nonce', 'stored-nonce-e2e');
+      window.sessionStorage.setItem('wm_mcp_upgrade_checkout_user', 'user-e2e');
     });
     await page.goto('/mcp-upgrade?checkout=success');
 
@@ -218,5 +219,111 @@ test.describe('/mcp-upgrade page', () => {
     await expect(page.locator('#checkoutError')).toBeVisible();
     await expect(page.locator('#checkoutError')).toContainText('without a self-serve billing portal');
     await expect(page.locator('#checkoutError a')).toHaveCount(0);
+  });
+
+  test('hides secondary plans link on ineligible_chatgpt and hides finishConnectBtn without live nonce', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'ineligible_chatgpt' }),
+      });
+    });
+    await page.goto('/mcp-upgrade');
+    await expect(page.locator('#ineligibleView')).toBeVisible();
+    await expect(page.locator('#ineligibleSecondaryLink')).toBeHidden();
+    await expect(page.locator('body')).not.toContainText('14.99');
+  });
+
+  test('does not claim upgrade confirmed on ?checkout=success for an unrelated already-paid account', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'already_active', planKey: 'pro_monthly', tier: 1 }),
+      });
+    });
+    await page.addInitScript(() => {
+      window.sessionStorage.setItem('wm_mcp_upgrade_checkout_user', 'other-account-id');
+    });
+    await page.goto('/mcp-upgrade?checkout=success');
+    await expect(page.locator('#activeView')).toBeVisible();
+    await expect(page.locator('#activeTitle')).toHaveText('Your account already has paid access');
+    await expect(page.locator('#activeBody')).not.toContainText('Your upgrade is confirmed');
+    await expect(page.locator('#finishConnectBtn')).toBeHidden();
+  });
+
+  test('preserves Idempotency-Key across 409 idempotency_conflict, unlocks after 403 refresh, and forwards URL nonce when sessionStorage is blocked', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'sessionStorage', {
+        configurable: true,
+        get() { throw new DOMException('Blocked', 'SecurityError'); },
+      });
+    });
+    await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'eligible',
+          proof: 'oauth_nonce',
+          offer: {
+            planKey: 'pro_monthly_mcp',
+            displayName: 'Pro Monthly (MCP)',
+            priceCents: 1499,
+            priceUsd: 14.99,
+            priceFormatted: '14.99',
+            billingPeriod: 'monthly',
+          },
+        }),
+      });
+    });
+    const keys: string[] = [];
+    const nonces: Array<string | undefined> = [];
+    let attempt = 0;
+    await page.route('**/api/internal/mcp-upgrade-checkout', async (route) => {
+      attempt += 1;
+      keys.push(route.request().headers()['idempotency-key'] ?? '');
+      const body = route.request().postDataJSON() as { nonce?: string };
+      nonces.push(body?.nonce);
+      if (attempt === 1) {
+        await route.fulfill({
+          status: 409,
+          headers: { 'Retry-After': '1' },
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'idempotency_conflict', message: 'In progress' }),
+        });
+        return;
+      }
+      if (attempt === 2) {
+        await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'ineligible' }) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ checkout_url: DODO_CHECKOUT_URL }) });
+    });
+    await page.route(DODO_CHECKOUT_URL, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Dodo</body></html>' });
+    });
+
+    await page.goto('/mcp-upgrade?nonce=in-memory-nonce');
+    await expect(page.locator('#checkoutBtn')).toBeEnabled();
+    await page.locator('#checkoutBtn').click();
+    await expect(page.locator('#checkoutError')).toContainText('still being finalized');
+    // Wait for the 1s Retry-After cooldown to finish and re-enable button.
+    await expect(page.locator('#checkoutBtn')).toBeEnabled({ timeout: 5_000 });
+    await page.locator('#checkoutBtn').click();
+    // 403 refreshes context back to eligible and releases checkoutInFlight so the third click works.
+    await expect(page.locator('#checkoutBtn')).toBeEnabled({ timeout: 5_000 });
+    await page.locator('#checkoutBtn').click();
+    await page.waitForURL(DODO_CHECKOUT_URL);
+
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(nonces).toEqual(['in-memory-nonce', 'in-memory-nonce', 'in-memory-nonce']);
   });
 });
