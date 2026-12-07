@@ -44,7 +44,7 @@ const resolveIndexClose = createRedisIndexBasisResolver();
 
 async function fetchYahooQuote(symbol) {
   try {
-    return await fetchYahooQuoteChart(symbol, { delayMs: YAHOO_DELAY_MS, resolveIndexClose });
+    return await fetchYahooQuoteChart(symbol, { delayMs: YAHOO_DELAY_MS, resolveIndexClose, stampPriceAt: true });
   } catch (err) {
     console.warn(`  [Yahoo] ${symbol} error: ${err.message}`);
     return null;

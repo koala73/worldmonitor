@@ -753,4 +753,79 @@ describe("7-day Pro digest trial (#11548)", () => {
     await t.withIdentity(VERIFIED_USER).mutation(api.digestTrials.startDigestTrial, { source: "d0" });
     expect((await fullRule(t))?.countries).toEqual(["CN"]);
   });
+  test("getMyDigestTrialStatus reports eligible, active, ended and ineligible accounts so the S0 link never offers a second trial", async () => {
+    const t = convexTest(schema, modules);
+    expect(await t.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({ state: "signed_out" });
+    // A brand-new account whose users row is not written yet is not pre-launch.
+    expect(
+      await t.withIdentity(VERIFIED_USER).query(api.digestTrials.getMyDigestTrialStatus, {}),
+    ).toEqual({ state: "unknown" });
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("users", {
+        userId: "user-pre-launch",
+        email: "old@example.org",
+        normalizedEmail: "old@example.org",
+        firstSeenAt: PRE_LAUNCH_TS,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+    });
+    const authed = t.withIdentity(VERIFIED_USER);
+    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({ state: "eligible" });
+
+    await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    const endsAt = POST_LAUNCH_NOW + DIGEST_TRIAL_DURATION_MS;
+    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "active",
+      endsAt,
+    });
+
+    vi.setSystemTime(endsAt);
+    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "ended",
+      endsAt,
+    });
+
+    const preLaunch = t.withIdentity({
+      subject: "user-pre-launch",
+      email: "old@example.org",
+      emailVerified: true,
+    });
+    expect(await preLaunch.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "ineligible",
+      reason: "ACCOUNT_PRE_LAUNCH",
+    });
+  });
+
+  test("a second start reports the existing trial's end date so the client can show it instead of an error", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+    });
+    const authed = t.withIdentity(VERIFIED_USER);
+    const first = await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    const refusal = await authed
+      .mutation(api.digestTrials.startDigestTrial, { source: "s0" })
+      .then(() => null, (err: unknown) => err as { data?: unknown });
+    // convex-test hands the data back serialized; the browser client parses it.
+    const data = typeof refusal?.data === "string" ? JSON.parse(refusal.data) : refusal?.data;
+    expect(data).toEqual({
+      code: "TRIAL_ALREADY_USED",
+      message: "This account has already used its 7-day Pro digest trial.",
+      endsAt: first.endsAt,
+    });
+  });
 });

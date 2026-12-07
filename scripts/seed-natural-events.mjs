@@ -467,6 +467,17 @@ async function fetchGdacsType(eventtype, fetchFn, now) {
   return points;
 }
 
+// GDACS leaves empty slots in some multi-country names and descriptions:
+// "Drought in Aruba, , Brazil, …", "Drought in , Brazil", "… Ukraine, "
+// (#12045). Only empty slots go; a comma inside "1,200" has no space and stays.
+function withoutEmptyListSlots(text) {
+  return String(text || '')
+    .replace(/,\s*(?=,)/g, '')
+    .replace(/\b(in|of|for)\s*,\s*/gi, '$1 ')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
+    .trim();
+}
+
 const GDACS_ALERT_RANK = { Red: 0, Orange: 1 };
 
 export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources = null, now = Date.now() } = {}) {
@@ -510,14 +521,14 @@ export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources =
 
     const category = GDACS_TO_CATEGORY[props.eventtype] || 'manmade';
     const alertPrefix = props.alertlevel === 'Red' ? '\u{1F534} ' : props.alertlevel === 'Orange' ? '\u{1F7E0} ' : '';
-    const description = props.description || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
+    const description = withoutEmptyListSlots(props.description) || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
     const severity = props.severitydata?.severitytext || '';
 
     const tcFields = props.eventtype === 'TC' ? parseGdacsTcFields(props) : {};
 
     events.push({
       id: `gdacs-${props.eventtype}-${props.eventid}`,
-      title: `${alertPrefix}${props.name || ''}`,
+      title: `${alertPrefix}${withoutEmptyListSlots(props.name)}`,
       description: `${description}${severity ? ` - ${severity}` : ''}`,
       category,
       categoryTitle: description,

@@ -802,6 +802,44 @@ describe('agent bus applier', () => {
     assert.equal(closeCalls, 1);
   });
 
+  it('opens Notification settings on the web on desktop, where the section does not exist (#12019)', async () => {
+    const openedSections: Array<string | undefined> = [];
+    const openedUrls: string[] = [];
+    const ctx = makeCtx({
+      isDesktopApp: true,
+      unifiedSettings: {
+        open: (section) => { openedSections.push(section); },
+        close: () => {},
+      } as never,
+    });
+
+    const result = await applyAgentBusAction(ctx, { type: 'open_settings', section: 'notifications' }, {
+      openExternalUrl: async (url) => { openedUrls.push(url); return 'native'; },
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(openedSections, []);
+    assert.deepEqual(openedUrls, ['https://worldmonitor.app/dashboard?settings=notifications']);
+
+    const failed = await applyAgentBusAction(ctx, { type: 'open_settings', section: 'notifications' }, {
+      openExternalUrl: async () => 'failed',
+    });
+    assert.equal(failed.ok, false);
+  });
+
+  it('keeps other settings sections in the desktop settings overlay', async () => {
+    const openedSections: Array<string | undefined> = [];
+    const ctx = makeCtx({
+      isDesktopApp: true,
+      unifiedSettings: { open: (section) => { openedSections.push(section); }, close: () => {} } as never,
+    });
+    const result = await applyAgentBusAction(ctx, { type: 'open_settings', section: 'display' }, {
+      openExternalUrl: async () => { throw new Error('must not open the web'); },
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(openedSections, ['display']);
+  });
+
   it('routes open_billing to Account & Plans settings without mutating billing state', async () => {
     const openedSections: Array<string | undefined> = [];
     const ctx = makeCtx({

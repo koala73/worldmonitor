@@ -1,7 +1,8 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
-import { balanceStreamingMarkdown } from '@/utils/analyst-markdown';
+import { balanceStreamingMarkdown, textDirection } from '@/utils/analyst-markdown';
+import { markTableOverflow, restoreTableScroll, tableScrollOffsets } from '@/utils/analyst-table-scroll';
 import { buildCitationList, linkCitationMarkers, renderAnalystMarkdown } from '@/utils/analyst-answer';
 import { exportAnswerMarkdown, exportPlainText } from '@/utils/analyst-export';
 import { chipsOnOneLine, parseImageryCredits, sourceChipLabel } from '@/utils/analyst-sources';
@@ -548,6 +549,7 @@ export class ChatAnalystPanel extends Panel {
       this.renderMarkdownDeferred(body, content);
     } else {
       body.textContent = content;
+      body.dir = textDirection(content);
     }
     const bubble = h('div', { className: `chat-msg chat-msg-${role}` },
       h('div', { className: 'chat-msg-label' }, label),
@@ -1205,8 +1207,14 @@ export class ChatAnalystPanel extends Panel {
   private renderStreamingMarkdown(bodyEl: HTMLElement, text: string): void {
     // An unfinished trailing marker ("[1") is held back until it closes, so
     // the frame never shows a half-written citation.
+    const offsets = tableScrollOffsets(bodyEl);
     setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
+    bodyEl.dir = textDirection(bodyEl.textContent ?? '');
+    // Each frame replaces the table boxes, so link citations first, then
+    // restore the reader's scroll place and measure overflow on the final DOM.
     linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
+    restoreTableScroll(bodyEl, offsets);
+    markTableOverflow(bodyEl);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
@@ -1218,8 +1226,12 @@ export class ChatAnalystPanel extends Panel {
   private renderMarkdownDeferred(el: HTMLElement, content: string): void {
     void yieldToMain().then(() => {
       if (!el.isConnected) return;
+      const offsets = tableScrollOffsets(el);
       setTrustedHtml(el, renderAnalystMarkdown(content));
+      el.dir = textDirection(el.textContent ?? '');
       this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
+      restoreTableScroll(el, offsets);
+      markTableOverflow(el);
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
       // fences, lists) is taller than the raw streaming text, so scrolling before
       // this undershoots the true bottom on every completion (#4537 follow-up).
