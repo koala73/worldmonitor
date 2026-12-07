@@ -299,7 +299,7 @@ export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/services/i18n.ts :: localStorage.<member> x3',
   'src/services/live-stream-settings.ts :: localStorage.<member> x2',
   'src/services/map-mode-preference.ts :: localStorage.<member> x1',
-  'src/services/market-watchlist.ts :: localStorage.<member> x6',
+  'src/services/market-watchlist.ts :: localStorage.<member> x4',
   'src/services/mission-presets.ts :: localStorage.<member> x7',
   'src/services/persistent-cache.ts :: localStorage.<member> x3',
   'src/services/referral-capture.ts :: localStorage.<member> x7',

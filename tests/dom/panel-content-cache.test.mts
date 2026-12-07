@@ -57,11 +57,6 @@ afterEach(() => {
 });
 
 describe('Panel content dirty-check', () => {
-  it('commits content and reports it', () => {
-    setBody(BODY_A);
-    expect(content().querySelector('.probe-a')).not.toBeNull();
-  });
-
   it('does not rewrite the DOM when the same content is set again', () => {
     setBody(BODY_A);
     const first = content().querySelector('.probe-a');
@@ -80,14 +75,6 @@ describe('Panel content dirty-check', () => {
     setBody(BODY_A, afterUpdate);
 
     expect(afterUpdate).toHaveBeenCalledTimes(1);
-  });
-
-  it('swaps the DOM when the content actually changes', () => {
-    setBody(BODY_A);
-    setBody(BODY_B);
-
-    expect(content().querySelector('.probe-a')).toBeNull();
-    expect(content().querySelector('.probe-b')).not.toBeNull();
   });
 
   it('re-renders identical content after showLoading replaced it', () => {

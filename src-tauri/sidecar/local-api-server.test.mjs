@@ -639,7 +639,7 @@ for (const localFailure of ['missing', 'error-response', 'throw']) {
           deadline = setTimeout(() => reject(new Error('cloud-preferred POST was retried after its deadline')), 4000);
         }),
       ]);
-      assert.equal(response.status, { missing: 404, 'error-response': 503, throw: 502 }[localFailure]);
+      assert.equal(response.status, { missing: 504, 'error-response': 503, throw: 502 }[localFailure]);
       assert.equal(cloudCalls, 1, 'a POST may already have applied its side effect before the cloud response stalls');
     } finally {
       clearTimeout(deadline);
@@ -4533,18 +4533,25 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('occupied');
   });
-  await listen(blocker, '127.0.0.1', 46123);
+  // Bind an OS-assigned port instead of a hardcoded one in the ephemeral range
+  // so a concurrent test's listen(0) cannot collide with the blocker (#12067).
+  await listen(blocker, '127.0.0.1', 0);
+  const occupiedPort = blocker.address().port;
 
-  const localApi = await setupApiDir({});
-  const app = await createLocalApiServer({
-    port: 46123,
-    apiDir: localApi.apiDir,
-    logger: { log() { }, warn() { }, error() { } },
-  });
-  const { port } = await app.start();
-
+  let localApi;
+  let app;
+  let started = false;
+  let testError;
   try {
-    assert.notEqual(port, 46123);
+    localApi = await setupApiDir({});
+    app = await createLocalApiServer({
+      port: occupiedPort,
+      apiDir: localApi.apiDir,
+      logger: { log() { }, warn() { }, error() { } },
+    });
+    const { port } = await app.start();
+    started = true;
+    assert.notEqual(port, occupiedPort);
 
     const response = await authFetch(`http://127.0.0.1:${port}/api/service-status`);
     assert.equal(response.status, 200);
@@ -4553,12 +4560,21 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
     assert.equal(body.local.port, port);
     const localService = body.services.find((service) => service.id === 'local-api');
     assert.equal(localService.description, `Running on 127.0.0.1:${port}`);
+  } catch (error) {
+    testError = error;
+    throw error;
   } finally {
-    await app.close();
-    await localApi.cleanup();
-    await new Promise((resolve, reject) => {
-      blocker.close((error) => (error ? reject(error) : resolve()));
-    });
+    const results = await Promise.allSettled([
+      started ? app.close() : Promise.resolve(),
+      localApi ? localApi.cleanup() : Promise.resolve(),
+      new Promise((resolve, reject) => {
+        blocker.close((error) => (error ? reject(error) : resolve()));
+      }),
+    ]);
+    const cleanupFailure = results.find((result) => result.status === 'rejected');
+    if (!testError && cleanupFailure) {
+      throw cleanupFailure.reason;
+    }
   }
 });
 
@@ -6036,6 +6052,212 @@ test('cloud fallback logs a timestamp, duration and upstream load for each faile
     assert.ok(lines.some(line => new RegExp(`^\\[local-api\\] ${timed} cloud returned 502 for /api/test/v1/unavailable ${load}$`).test(line)), lines.join('\n'));
     assert.ok(lines.some(line => new RegExp(`^\\[local-api\\] ${timed} cloud fallback failed for /api/test/v1/dropped ${load} `).test(line)), lines.join('\n'));
   } finally {
+    remote.closeAllConnections();
+    await new Promise(resolve => remote.close(resolve));
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
+test('desktop cloud fallback streams /api/chat-analyst SSE past the headers deadline and forwards user bearer', async () => {
+  assert.ok(
+    __testing__.getCloudPreferredTimeoutMs('/api/chat-analyst') >= 30_000,
+    '/api/chat-analyst must have a >=30s headers timeout instead of the 3s default',
+  );
+  assert.ok(
+    __testing__.getCloudPreferredTimeoutMs('/api/widget-agent') >= 30_000,
+    '/api/widget-agent must have a >=30s headers timeout instead of the 3s default',
+  );
+  assert.equal(__testing__.isCloudPreferred('/api/chat-analyst'), true);
+
+  let releaseSecond;
+  const secondReleased = new Promise((resolve) => { releaseSecond = resolve; });
+  let capturedAuth = null;
+  let capturedBody = '';
+  const remote = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    capturedAuth = req.headers.authorization;
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', async () => {
+      capturedBody = Buffer.concat(chunks).toString('utf8');
+      res.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-store',
+        'x-accel-buffering': 'no',
+      });
+      res.write('data: {"meta":{"sources":["Brief"],"degraded":false}}\n\n');
+      await secondReleased;
+      await sleep(250);
+      res.write('data: {"delta":"Cyber answer"}\n\ndata: {"done":true}\n\n');
+      res.end();
+    });
+  });
+  const remotePort = await listen(remote);
+  const localApi = await setupApiDir({});
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `http://127.0.0.1:${remotePort}`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    logger: { log() {}, warn() {}, error() {} },
+  });
+  const { port } = await app.start();
+  __testing__.setCloudFallbackTimeoutOverrideMs(150);
+  try {
+    const payload = JSON.stringify({ query: 'Give me 10 companies that will benefit from cyber' });
+    const result = await new Promise((resolve, reject) => {
+      const req = httpRequest({
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/chat-analyst',
+        method: 'POST',
+        headers: {
+          'X-WorldMonitor-Local-Token': TEST_LOCAL_API_TOKEN,
+          'X-WorldMonitor-User-Authorization': 'Bearer desktop.pro.jwt',
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(payload)),
+        },
+      }, (res) => {
+        let text = '';
+        let sawFirstBeforeRelease = false;
+        const guard = setTimeout(() => reject(new Error('first SSE chunk never arrived before timeout')), 3000);
+        res.on('data', (chunk) => {
+          text += chunk.toString('utf8');
+          if (text.includes('"meta"') && !text.includes('"done"') && !sawFirstBeforeRelease) {
+            sawFirstBeforeRelease = true;
+            clearTimeout(guard);
+            releaseSecond();
+          }
+        });
+        res.on('end', () => {
+          clearTimeout(guard);
+          resolve({ status: res.statusCode, headers: res.headers, text, sawFirstBeforeRelease });
+        });
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+      req.write(payload);
+      req.end();
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.sawFirstBeforeRelease, true, 'SSE must stream incrementally instead of buffering');
+    assert.equal(result.headers['content-type'], 'text/event-stream');
+    assert.match(result.text, /"delta":"Cyber answer"/);
+    assert.match(result.text, /"done":true/);
+    assert.equal(capturedAuth, 'Bearer desktop.pro.jwt');
+    assert.equal(capturedBody, payload);
+  } finally {
+    __testing__.resetSelfHostTimings();
+    remote.closeAllConnections();
+    await new Promise(resolve => remote.close(resolve));
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
+test('desktop cloud fallback returns 504 on timeout and 502 on disconnect for cloud-only routes instead of 404', async () => {
+  for (const mode of ['timeout', 'disconnect']) {
+    const remote = createServer((req, res) => {
+      if (answerSessionMint(req, res)) return;
+      if (mode === 'disconnect') req.socket.destroy();
+      // mode === 'timeout': intentionally never answer
+    });
+    const remotePort = await listen(remote);
+    const localApi = await setupApiDir({});
+    const app = await createLocalApiServer({
+      port: 0,
+      apiDir: localApi.apiDir,
+      remoteBase: `http://127.0.0.1:${remotePort}`,
+      cloudFallback: 'true',
+      allowPrivateRemoteBase: true,
+      logger: { log() {}, warn() {}, error() {} },
+    });
+    const { port } = await app.start();
+    __testing__.setCloudFallbackTimeoutOverrideMs(120);
+    try {
+      const response = await authFetch(`http://127.0.0.1:${port}/api/chat-analyst`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: 'test' }),
+      });
+      assert.equal(response.status, mode === 'timeout' ? 504 : 502, `mode=${mode} must not return bogus 404`);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+    } finally {
+      __testing__.resetSelfHostTimings();
+      remote.closeAllConnections();
+      await new Promise(resolve => remote.close(resolve));
+      await app.close();
+      await localApi.cleanup();
+    }
+  }
+});
+
+test('desktop buffered slow cloud routes raise the socket idle timeout alongside their outer deadline', async () => {
+  let delayMs = 160;
+  const remote = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    const timer = setTimeout(() => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, waitedMs: delayMs }));
+    }, delayMs);
+    req.on('close', () => clearTimeout(timer));
+  });
+  const remotePort = await listen(remote);
+  const localApi = await setupApiDir({});
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `http://127.0.0.1:${remotePort}`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    logger: { log() {}, warn() {}, error() {} },
+  });
+  const { port } = await app.start();
+  __testing__.setUpstreamIdleTimeoutMs(60);
+  __testing__.setCloudFallbackTimeoutOverrideMs(350);
+  const postMcpProxy = () => new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ jsonrpc: '2.0', method: 'ping' });
+    const req = httpRequest({
+      hostname: '127.0.0.1',
+      port,
+      path: '/api/mcp-proxy',
+      method: 'POST',
+      headers: {
+        'X-WorldMonitor-Local-Token': TEST_LOCAL_API_TOKEN,
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(payload)),
+      },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ status: res.statusCode, headers: res.headers, json: JSON.parse(text) });
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+  try {
+    // 160ms exceeds the 60ms generic socket idle timeout, but is within the
+    // 350ms per-route outer deadline -> must succeed rather than aborting at 60ms.
+    const okRes = await postMcpProxy();
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(okRes.json, { ok: true, waitedMs: 160 });
+
+    // 600ms exceeds the 350ms outer deadline -> must time out with 504.
+    delayMs = 600;
+    const timedOutRes = await postMcpProxy();
+    assert.equal(timedOutRes.status, 504);
+    assert.equal(timedOutRes.headers['cache-control'], 'no-store');
+  } finally {
+    __testing__.setUpstreamIdleTimeoutMs(12000);
+    __testing__.resetSelfHostTimings();
     remote.closeAllConnections();
     await new Promise(resolve => remote.close(resolve));
     await app.close();

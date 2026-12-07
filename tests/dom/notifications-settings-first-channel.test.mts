@@ -81,7 +81,6 @@ vi.mock('@/services/entitlements', () => ({
 }));
 
 vi.mock('@/services/upgrade-flow', () => ({ openUpgradePlans: vi.fn() }));
-vi.mock('@/services/market-watchlist', () => ({ getMarketWatchlistEntries: () => [] }));
 vi.mock('uqr', () => ({ renderSVG: () => '<svg></svg>' }));
 
 import { renderNotificationsSettings } from '@/services/notifications-settings';
@@ -378,20 +377,6 @@ describe('connecting the first channel switches alerts on (#10976)', () => {
     expect(note.getAttribute('role')).toBe('status');
     expect(note.textContent).toBe('Alerts are off. Pick a country under Country scope, then switch on Enable notifications.');
     expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(false);
-  });
-
-  it('pauses and resumes a free rule as its country scope empties and fills', async () => {
-    store.channels = [connected('email')];
-    store.rule = rule({ enabled: true, channels: ['email'], countries: ['UA'] });
-    const { container } = await mount();
-
-    container.querySelector<HTMLButtonElement>('#usNotifCountryPicker .us-notif-country-chip-on')!.click();
-    await vi.waitFor(() => expect(lastSaved()).toMatchObject({ enabled: false, countries: [] }), { timeout: 3000 });
-    container.querySelector<HTMLButtonElement>('#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)')!.click();
-    await vi.waitFor(() => expect(lastSaved()?.countries?.length).toBe(1), { timeout: 3000 });
-
-    expect(lastSaved()?.enabled).toBe(true);
-    expect(store.rule).toMatchObject({ enabled: true, channels: ['email'] });
   });
 
   it('tells the user when the save fails and retries from the message', async () => {

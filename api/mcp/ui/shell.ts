@@ -29,6 +29,8 @@
 // `${` sequences; per-widget `renderBody` strings must likewise avoid backticks
 // and `${` so the outer TS template literal stays un-escaped.
 
+import { INLINE_MCP_REFUSAL_UI_SCRIPT, MCP_REFUSAL_CARD_STYLES } from '../../../shared/mcp-refusal-ui';
+
 export const UI_PROTOCOL_VERSION = '2026-01-26';
 
 // The MCP-Apps UI resource mimeType is EXACTLY `text/html;profile=mcp-app` (the
@@ -130,6 +132,7 @@ const SHARED_STYLE_TOKENS = `
   a { color: var(--accent); text-decoration: none; }
   .pbar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 5px; }
   .pbar > span { display: block; height: 100%; width: 0%; background: var(--accent); }
+${MCP_REFUSAL_CARD_STYLES}
 `;
 
 // The shared bridge + helper library. Injected once per shell. It exposes a
@@ -143,12 +146,36 @@ const SHARED_BRIDGE_HEAD = `
   var hostCapabilities = {};
   var sourceLinkRequest = null;
   var sourceLinkSerial = 0;
+  var refusalLinkRequest = null;
+  var refusalLinkSerial = 0;
 
   function post(msg) {
     try { parentWin.postMessage(msg, "*"); } catch (e) { /* host gone */ }
   }
   function notify(method, params) {
     post({ jsonrpc: "2.0", method: method, params: params || {} });
+  }
+  function hasOpenLinksCapability() {
+    return Boolean(hostCapabilities.openLinks && typeof hostCapabilities.openLinks === "object" && !Array.isArray(hostCapabilities.openLinks));
+  }
+  function finishRefusalLink(id, ok) {
+    if (!refusalLinkRequest || refusalLinkRequest.id !== id) return;
+    clearTimeout(refusalLinkRequest.timer);
+    var done = refusalLinkRequest.done;
+    refusalLinkRequest = null;
+    if (typeof done === "function") done(ok);
+  }
+  function openRefusalLink(url, done) {
+    if (refusalLinkRequest) return;
+    if (!hasOpenLinksCapability()) { done(false); return; }
+    var id = "refusal-link-" + ++refusalLinkSerial;
+    refusalLinkRequest = { id: id, done: done, timer: null };
+    refusalLinkRequest.timer = setTimeout(function () { finishRefusalLink(id, false); }, 30000);
+    try {
+      parentWin.postMessage({ jsonrpc: "2.0", id: id, method: "ui/open-link", params: { url: url } }, "*");
+    } catch (e) {
+      finishRefusalLink(id, false);
+    }
   }
 
   function showSourceLinkStatus(text) {
@@ -194,6 +221,7 @@ const SHARED_BRIDGE_HEAD = `
   });
   window.addEventListener("pagehide", function () {
     if (sourceLinkRequest) finishSourceLink(sourceLinkRequest.id, "");
+    if (refusalLinkRequest) finishRefusalLink(refusalLinkRequest.id, false);
   });
 
   // ---- shared render helpers (widget renderBody uses these) ----
@@ -355,11 +383,13 @@ const SHARED_BRIDGE_HEAD = `
   }
 
   function safeRender(data, renderContext) {
+    wmClearRefusalActions();
     var errMsg = softError(data);
     if (errMsg) { showError(errMsg); reportSize(); return; }
     try { renderData(data, renderContext); } catch (e) { /* never break the host on a bad payload */ }
     reportSize();
   }
+${INLINE_MCP_REFUSAL_UI_SCRIPT}
 `;
 
 // The bridge tail interpolates the per-widget appInfo.name directly (no
@@ -371,7 +401,8 @@ export const PANEL_USAGE_BRIDGE = `
   function showPanelUsage(result) {
     var usage = result && result._meta && result._meta["worldmonitor/usage"];
     var notice = document.getElementById("panel-usage");
-    if (!usage || usage.unit !== "requests" || typeof usage.resetsAt !== "string" ||
+    var unitOk = usage && (usage.unit === "requests" || usage.unit === "calls");
+    if (!unitOk || typeof usage.resetsAt !== "string" ||
         (usage.remaining !== null && (typeof usage.remaining !== "number" || !Number.isFinite(usage.remaining) || usage.remaining < 0))) {
       if (notice) notice.hidden = true;
       return;
@@ -387,8 +418,14 @@ export const PANEL_USAGE_BRIDGE = `
     var resetText = Number.isFinite(resets.getTime())
       ? " · resets " + resets.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
       : "";
-    notice.textContent = (usage.remaining === null ? "Unlimited requests" : usage.remaining + " of " + usage.limit + " requests remaining") +
-      resetText + ". Opening this panel uses 1 request.";
+    var finalWindow = typeof usage.windowsRemaining === "number" && usage.windowsRemaining === 0 && typeof usage.remaining === "number" && usage.remaining > 0
+      ? " (final session window today)"
+      : "";
+    var isCalls = usage.unit === "calls";
+    var unitLabel = isCalls ? "calls" : "requests";
+    var suffix = isCalls ? ". Free cached-data allowance." : ". Opening this panel uses 1 request.";
+    notice.textContent = (usage.remaining === null ? "Unlimited " + unitLabel : usage.remaining + " of " + usage.limit + " " + unitLabel + " remaining") +
+      finalWindow + resetText + suffix;
   }
 `;
 
@@ -407,6 +444,13 @@ function renderBridgeTail(appName: string): string {
       finishSourceLink(msg.id, failed ? "The host could not open this source link." : "");
       return;
     }
+    if (refusalLinkRequest && msg.id === refusalLinkRequest.id) {
+      if (msg.method && !("result" in msg) && !("error" in msg)) return;
+      var rResult = msg.result;
+      var rFailed = Boolean(msg.error || (rResult && typeof rResult === "object" && !Array.isArray(rResult) && rResult.isError === true));
+      finishRefusalLink(msg.id, !rFailed);
+      return;
+    }
 
     if (msg.id === 1 && msg.result) {
       hostCapabilities = msg.result.hostCapabilities && typeof msg.result.hostCapabilities === "object" ? msg.result.hostCapabilities : {};
@@ -420,6 +464,17 @@ function renderBridgeTail(appName: string): string {
       case "ui/notifications/tool-result": {
         var result = msg.params && msg.params.result ? msg.params.result : msg.params;
         showPanelUsage(result);
+        var refusal = wmReadRefusalMeta(result);
+        if (refusal) {
+          showError(refusal.message || "Tool request failed.");
+          wmRenderRefusalActions(refusal, {
+            hasOpenLinks: hasOpenLinksCapability,
+            openLink: openRefusalLink,
+            reportSize: reportSize
+          });
+          reportSize();
+          break;
+        }
         var extracted = extractToolResult(result);
         if (result && result.isError === true) {
           var message = softError(extracted.data);

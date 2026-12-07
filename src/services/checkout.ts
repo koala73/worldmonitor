@@ -925,6 +925,7 @@ const INFO_LEVEL_CODES: ReadonlySet<CheckoutErrorCode> = new Set([
   'unauthorized',
   'session_expired',
   'duplicate_subscription',
+  'account_deletion_in_progress',
   'rate_limited',
 ]);
 

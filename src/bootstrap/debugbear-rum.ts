@@ -58,6 +58,11 @@ export function isDebugBearRumScriptFrame(filename: string): boolean {
   return DEBUGBEAR_RUM_SCRIPT_PATHNAMES.some((path) => filename.endsWith(path)) || /debugbear/i.test(filename);
 }
 
+/** WebDriver and CDP-driven browsers expose navigator.webdriver === true. */
+export function isAutomatedBrowser(): boolean {
+  return typeof navigator !== 'undefined' && navigator.webdriver === true;
+}
+
 function loadDebugBearRumScript(): void {
   if (typeof document === 'undefined') return;
   if (document.querySelector<HTMLScriptElement>(`script[src="${DEBUGBEAR_RUM_SCRIPT_SRC}"]`)) return;
@@ -92,6 +97,10 @@ function abandonDebugBearRum(): void {
 export function initDebugBearRum(): void {
   if (debugBearRumStarted || typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!shouldEnableDebugBearRum(window.location.hostname)) return;
+  // Email link scanners open campaign links in automated Chrome and click
+  // every price and toggle; their software-rendered 1920x1080 views raised
+  // RUM alerts on /, /pro and /dashboard (2026-12-07) that no visitor saw.
+  if (isAutomatedBrowser()) return;
   if (Math.random() * 100 >= DEBUGBEAR_RUM_SAMPLE_RATE) return;
 
   debugBearRumStarted = true;
@@ -180,7 +189,7 @@ export function reportBootstrapTransferRum(sample: BootstrapTransferRumSample): 
 /**
  * The north-star timing from first-data-mark.ts: `metric4` is ms from
  * navigation start to the first real data painted, `tag5` names what painted
- * it (`shell-brief` or a panel id).
+ * it (`shell-brief`, `shell-headlines` or a panel id).
  */
 export function reportFirstDataRum(ms: number, source: string): void {
   if (!debugBearRumStarted || typeof window === 'undefined' || !window.dbbRum) return;

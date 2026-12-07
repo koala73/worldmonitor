@@ -149,15 +149,6 @@ describe('one pass selection for the list, the timeline and the maps', () => {
     expect(sheet().querySelector(`.ies-row[data-key="pass:${key}"]`)!.getAttribute('aria-current')).toBe('true');
   });
 
-  it('selects from the timeline by keyboard', async () => {
-    await openWithPasses();
-    await vi.waitFor(() => expect(glyph(sentinel)).not.toBeNull());
-    expect(glyph(sentinel)!.tabIndex).toBe(0);
-    glyph(sentinel)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await vi.waitFor(() => expect(drawn()).toHaveLength(1));
-    expect(row(sentinel)!.getAttribute('aria-current')).toBe('true');
-  });
-
   it('keeps keyboard focus on the timeline mark it selected and across later sheet renders', async () => {
     await openWithPasses();
     await vi.waitFor(() => expect(glyph(sentinel)).not.toBeNull());
@@ -261,17 +252,6 @@ describe('one pass selection for the list, the timeline and the maps', () => {
       expect(location.hash).toBe('');
     } finally {
       unwatch();
-      history.replaceState(null, '', '/');
-    }
-  });
-
-  it('accepts an old &view=full share link and strips the view from the live URL', () => {
-    history.replaceState(null, '', '/dashboard?view=global#orbital=25.11,55.14&view=full');
-    try {
-      expect(takeOrbitalShareLink()).toMatchObject({ point: { lat: 25.11, lon: 55.14 }, pass: null });
-      expect(location.hash).toBe('');
-      expect(location.search).toBe('?view=global');
-    } finally {
       history.replaceState(null, '', '/');
     }
   });

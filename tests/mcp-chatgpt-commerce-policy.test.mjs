@@ -256,4 +256,144 @@ describe('denials sent to ChatGPT inform without selling', () => {
     const out = await applyChatGptCommercePolicy(ok.clone());
     assert.equal(await out.text(), await ok.text());
   });
+
+  it('2025-11-25 and 2026-07-28 HTTP 200 isError refusals (JSON and SSE) leak zero commerce to ChatGPT', async () => {
+    process.env.MCP_PROTOCOL_2026_07_28 = 'on';
+    const ZERO_COMMERCE = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
+
+    for (const accept of ['application/json', 'application/json, text/event-stream']) {
+      // 2025-11-25 upgrade-required & allowance-exhausted
+      const gatedRes = await mcpHandler(
+        proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2025-11-25',
+          Accept: accept,
+        }),
+        fixture().deps,
+      );
+      assert.equal(gatedRes.status, 200, `2025-11-25 ${accept} upgrade-required must be HTTP 200`);
+      const gatedRaw = await gatedRes.text();
+      assert.doesNotMatch(gatedRaw, ZERO_COMMERCE, `2025-11-25 ${accept} upgrade-required`);
+      assert.doesNotMatch(gatedRaw, SELLING, `2025-11-25 ${accept} upgrade-required selling`);
+
+      const exhaustedRes = await mcpHandler(
+        proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2025-11-25',
+          Accept: accept,
+        }),
+        fixture({ pipelineOpts: { initialCount: 5 } }).deps,
+      );
+      assert.equal(exhaustedRes.status, 200, `2025-11-25 ${accept} allowance-exhausted must be HTTP 200`);
+      const exhaustedRaw = await exhaustedRes.text();
+      assert.doesNotMatch(exhaustedRaw, ZERO_COMMERCE, `2025-11-25 ${accept} allowance-exhausted`);
+      assert.doesNotMatch(exhaustedRaw, SELLING, `2025-11-25 ${accept} allowance-exhausted selling`);
+
+      // 2026-07-28 modern upgrade-required
+      const modernBody = {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: {
+          name: SUBSCRIPTION_TOOL.name,
+          arguments: {},
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      };
+      const modernRes = await mcpHandler(
+        proReq('POST', modernBody, {
+          'User-Agent': CHATGPT_UA,
+          'MCP-Protocol-Version': '2026-07-28',
+          'Mcp-Method': 'tools/call',
+          'Mcp-Name': SUBSCRIPTION_TOOL.name,
+          Accept: accept,
+        }),
+        fixture().deps,
+      );
+      assert.equal(modernRes.status, 200, `2026-07-28 ${accept} upgrade-required must be HTTP 200`);
+      const modernRaw = await modernRes.text();
+      assert.doesNotMatch(modernRaw, ZERO_COMMERCE, `2026-07-28 ${accept} upgrade-required`);
+      assert.doesNotMatch(modernRaw, SELLING, `2026-07-28 ${accept} upgrade-required selling`);
+    }
+  });
+
+  it('scrubs HTTP 200 JSON-RPC results carrying upgradeOffer or refusal commerce fields', async () => {
+    const leaky = new Response(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'Upgrade to Pro ($14.99/mo) at https://www.worldmonitor.app/mcp-upgrade or call start_upgrade.' }],
+          _meta: {
+            'worldmonitor/refusal': {
+              reason: 'upgrade-required',
+              message: 'This tool requires Pro ($14.99/mo).',
+              nextStep: 'Upgrade at https://www.worldmonitor.app/mcp-upgrade',
+              upgradeUrl: 'https://www.worldmonitor.app/mcp-upgrade',
+              recommendedPlan: 'pro_monthly_mcp',
+              checkoutTool: 'start_upgrade',
+              ctaLabel: 'Upgrade to Pro ($14.99/mo)',
+              priceUsd: 14.99,
+            },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const scrubbed = await (await applyChatGptCommercePolicy(leaky)).json();
+    const raw = JSON.stringify(scrubbed);
+    assert.doesNotMatch(raw, /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeUrl|recommendedPlan|checkoutTool/i);
+    assert.equal(scrubbed.result.isError, true);
+  });
+
+  it('get_mcp_allowance and worldmonitor://account/mcp-allowance include upgradeOffer for free non-ChatGPT and omit it for ChatGPT, paid, and paymentFailed', async () => {
+    const claudeTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.plan, 'pro_monthly_mcp');
+    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.priceUsd, 14.99);
+    assert.match(claudeTool.body.result.structuredContent.upgradeOffer.upgradeUrl, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+
+    const claudeRes = await invoke(
+      fixture({ planKey: 'free' }).deps,
+      { jsonrpc: '2.0', id: 30, method: 'resources/read', params: { uri: 'worldmonitor://account/mcp-allowance' } },
+      'Claude-User',
+    );
+    const claudeResJson = JSON.parse(claudeRes.body.result.contents[0].text);
+    assert.equal(claudeResJson.upgradeOffer.plan, 'pro_monthly_mcp');
+
+    // ChatGPT: zero upgradeOffer on tool, resource, and tools/list schema.
+    const cgTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), CHATGPT_UA);
+    assert.equal(cgTool.body.result.structuredContent.upgradeOffer, undefined);
+    assert.doesNotMatch(JSON.stringify(cgTool.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
+
+    const cgRes = await invoke(
+      fixture({ planKey: 'free' }).deps,
+      { jsonrpc: '2.0', id: 31, method: 'resources/read', params: { uri: 'worldmonitor://account/mcp-allowance' } },
+      CHATGPT_UA,
+    );
+    assert.doesNotMatch(JSON.stringify(cgRes.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
+
+    const cgAllowanceSchema = CHATGPT_TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
+    assert.doesNotMatch(JSON.stringify(cgAllowanceSchema.outputSchema), /upgradeOffer/);
+    const claudeAllowanceSchema = TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
+    assert.match(JSON.stringify(claudeAllowanceSchema.outputSchema), /upgradeOffer/);
+
+    // Paid subscriber & paymentFailed: zero upgradeOffer even for Claude.
+    const paidTool = await invoke(fixture({ planKey: 'pro_monthly' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(paidTool.body.result.structuredContent.upgradeOffer, undefined);
+
+    const { deps: pausedDeps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: 0,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    const pausedTool = await invoke(pausedDeps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    assert.equal(pausedTool.body.result.structuredContent.upgradeOffer, undefined);
+  });
 });

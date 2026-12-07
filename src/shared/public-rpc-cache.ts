@@ -81,7 +81,12 @@ export const NEWS_LANGUAGES = new Set([
   'tk',
   'uz',
 ]);
-const NEWS_QUERY_KEYS = new Set(['variant', 'lang', 'public']);
+const NEWS_QUERY_KEYS = new Set(['variant', 'lang', 'public', 'category']);
+// One-category digests the dashboard asks for before its app loads
+// (first-headlines-prefetch.ts): World News, its first panel. Only these are
+// public, so the anonymous CDN key space grows by one entry per variant and
+// language, not by one per category a caller can name.
+const NEWS_PUBLIC_CATEGORIES = new Set(['politics']);
 const SOURCE_ITEMS_QUERY_KEYS = new Set(['editions', 'category', 'sources', 'lang', 'public']);
 const SOURCE_ITEMS_MAX_SOURCES = 24;
 const SOURCE_ITEMS_MAX_SOURCE_LENGTH = 120;
@@ -162,7 +167,9 @@ function isNewsDigestShape(params: URLSearchParams): boolean {
     && hasSingleValue(params, 'variant')
     && hasSingleValue(params, 'lang')
     && NEWS_VARIANTS.has(params.get('variant') ?? '')
-    && NEWS_LANGUAGES.has(params.get('lang') ?? '');
+    && NEWS_LANGUAGES.has(params.get('lang') ?? '')
+    && (!params.has('category')
+      || (hasSingleValue(params, 'category') && NEWS_PUBLIC_CATEGORIES.has(params.get('category') ?? '')));
 }
 
 /**

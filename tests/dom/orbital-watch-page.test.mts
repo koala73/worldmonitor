@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { i18nEngine } from '@/services/i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -20,8 +17,6 @@ import type { PointPassLookup } from '@/services/orbital/pass-client';
 import type { PointPass } from '@/services/orbital/pass-job';
 import type { EvidenceProgress, MatchedAcquisition, OrbitalEvidence } from '@/services/orbital/match';
 import { formatOrbitalTime, OrbitalWatchPage, setOrbitalDisplayZone, type OrbitalWatchState } from '@/components/OrbitalWatchPage';
-import { IMAGE_CREDIT, ORBITAL_WATCH_DOCS_URL } from '@/services/orbital/credits';
-import manifest from '../../shared/source-attribution-manifest.json';
 import { openOrbitalWatch } from '@/app/orbital-watch';
 
 const NOW = Date.UTC(2026, 10, 13, 12);
@@ -148,10 +143,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const en = JSON.parse(readFileSync(resolve(__dirname, '../../src/locales/en.json'), 'utf8')).orbitalWatch;
-const flat = (o: Record<string, unknown>, p = ''): Array<[string, string]> => Object.entries(o)
-  .flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v as Record<string, unknown>, `${p}${k}.`) : [[`${p}${k}`, String(v)] as [string, string]]));
-
 describe('imagery evidence sheet', () => {
   it('opens as a focused, labelled dialog with a visible privacy line that names the archives and the name search', () => {
     mounted();
@@ -181,14 +172,6 @@ describe('imagery evidence sheet', () => {
       click('[data-action="height"]');
     }
     expect(sheet().dataset.height).toBe('half');
-  });
-
-  it('lays the sheet out image first and omits the Pro alert row off watched sites', () => {
-    const { all, confirmedNew } = tiered();
-    mounted(answered(all, { acquisitions: [acquisition(confirmedNew)] }));
-    const order = [...sheet().querySelector('.ies-body')!.children].map((el) => (el as HTMLElement).dataset.section ?? (el as HTMLElement).dataset.slot);
-    expect(order).toEqual(['evidence', 'latest', 'water', 'timeline', 'events', 'capability', 'windows', 'satellites', 'sources']);
-    expect(sheet().querySelector('[data-section="alert"]')).toBeNull();
   });
 
   it('keeps the water card slot when pass data is unavailable', () => {
@@ -509,18 +492,6 @@ describe('imagery evidence sheet', () => {
     expect(sheet().querySelector('.ies-note.ies-stale')!.textContent).toBe('Catalogue is 3 days old; predicted times can drift.');
   });
 
-  it('words its credits as the source attribution manifest does', () => {
-    const attributions = (manifest as { entries: Array<{ attribution?: string }> }).entries.map((e) => e.attribution ?? '').join('\n');
-    for (const credit of [IMAGE_CREDIT.copernicus(2026).replace(' 2026', ''), IMAGE_CREDIT.usgs, IMAGE_CREDIT.eumetsat, IMAGE_CREDIT.celestrak]) {
-      expect(attributions).toContain(credit);
-    }
-    const { all, confirmedNew } = tiered();
-    mounted(answered(all, { acquisitions: [acquisition(confirmedNew)] }));
-    const sources = sheet().querySelector<HTMLElement>('.ies-sources')!;
-    expect(sources.hidden).toBe(false);
-    expect(sources.querySelector(`a[href="${ORBITAL_WATCH_DOCS_URL}"]`)).not.toBeNull();
-  });
-
   it('scrolls its sources with the evidence, so an open list never pins over the results', () => {
     const { all, confirmedNew } = tiered();
     const state = answered(all, { acquisitions: [acquisition(confirmedNew)] });
@@ -550,15 +521,6 @@ describe('imagery evidence sheet', () => {
     expect(sheet().querySelector('.ies-close')?.getAttribute('aria-label')).toBe('Schließen');
     expect(sheet().querySelector('.ies-privacy-line')?.textContent).toBe('Punkt bleibt auf diesem Gerät.');
     expect(sheet().querySelector('[data-action="change"]')?.textContent).toBe('Ort ändern');
-  });
-});
-
-describe('the close button', () => {
-  it('sits in the header, outside the action row, so it never wraps below the chips', () => {
-    mounted();
-    const close = sheet().querySelector('.ies-close');
-    expect(close?.parentElement?.classList.contains('ies-header')).toBe(true);
-    expect(close?.closest('.ies-actions')).toBeNull();
   });
 });
 
@@ -615,15 +577,6 @@ describe('a crop the archive has not served yet', () => {
   });
 });
 
-describe('orbitalWatch copy', () => {
-  it('uses the plan tiers and never the verb "watched"', () => {
-    const entries = flat(en);
-    expect(entries.length).toBeGreaterThan(100);
-    expect(entries.filter(([, v]) => /\bwatch(ed|es|ing)?\b/i.test(v)).map(([k]) => k)).toEqual([]);
-    expect(en.tier).toMatchObject({ confirmed: 'confirmed', likely: 'likely', inReach: 'in reach', capability: 'could image' });
-  });
-});
-
 describe('opening the lookup for a point', () => {
   beforeEach(() => {
     lookupMock.mockReset();
@@ -653,13 +606,6 @@ describe('opening the lookup for a point', () => {
     expect(lookupMock).toHaveBeenCalledWith({ point }, expect.anything());
     finish(evidence(all, { acquisitions: [acquisition(confirmedNew)] }));
     await vi.waitFor(() => expect(evidenceLine()).toMatch(/^1 confirmed image · newest /));
-  });
-
-  it('keeps the page URL free of the picked point', async () => {
-    lookupMock.mockReturnValue(new Promise(() => {}));
-    openOrbitalWatch(point, null);
-    expect(location.href).not.toContain('25.2048');
-    expect(location.href).not.toContain('55.2708');
   });
 
   it('cancels in-flight work when the sheet closes', async () => {

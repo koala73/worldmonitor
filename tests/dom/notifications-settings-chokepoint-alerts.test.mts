@@ -58,10 +58,6 @@ vi.mock('@/services/entitlements', () => ({
   },
 }));
 
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [],
-}));
-
 vi.mock('@/utils/country-chip-picker', () => ({
   loadFollowedCountriesSafe: () => [],
   mountCountryChipPicker: () => ({

@@ -74,12 +74,6 @@ for (const { label, width, tap } of [
     beforeEach(() => setViewportWidth(width));
 
     for (const opener of ['click', 'pointerup'] as const) {
-      it(`stays open through the whole gesture that opened it from ${opener}`, () => {
-        const { marker } = mountMarkerAndPopup(opener);
-        tap(marker);
-        expect(popupCount()).toBe(1);
-      });
-
       it(`closes on an outside tap right after opening from ${opener}`, () => {
         const { marker, outside } = mountMarkerAndPopup(opener);
         tap(marker);

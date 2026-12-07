@@ -1,5 +1,4 @@
 // Base configuration shared across all variants
-import type { PanelConfig, MapLayers } from '@/types';
 
 // Shared exports (re-exported by all variants)
 export { SECTORS, COMMODITIES, MARKET_SYMBOLS } from '../markets';
@@ -132,12 +131,3 @@ export const STORAGE_KEYS = {
 
 export type MapModePreference = 'flat' | 'globe';
 export const DEFAULT_MAP_MODE: MapModePreference = 'flat';
-
-// Type definitions for variant configs
-export interface VariantConfig {
-  name: string;
-  description: string;
-  panels: Record<string, PanelConfig>;
-  mapLayers: MapLayers;
-  mobileMapLayers: MapLayers;
-}

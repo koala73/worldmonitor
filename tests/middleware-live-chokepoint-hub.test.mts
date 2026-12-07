@@ -32,12 +32,12 @@ after(() => {
 
 afterEach(() => mock.restoreAll());
 
-function statusPayload({ hormuz = 85, fetchedAt = new Date(Date.now() - 60_000).toISOString(), drop = '' } = {}) {
+function statusPayload({ hormuz = 85, other = 15, fetchedAt = new Date(Date.now() - 60_000).toISOString(), drop = '' } = {}) {
   return {
     fetchedAt,
     upstreamUnavailable: false,
     chokepoints: CHOKEPOINT_REGISTRY.filter((entry) => entry.id !== drop).map((entry) => {
-      const score = entry.id === 'hormuz_strait' ? hormuz : 15;
+      const score = entry.id === 'hormuz_strait' ? hormuz : other;
       return {
         id: entry.id,
         disruptionScore: score,
@@ -102,9 +102,7 @@ function hubHead(html: string) {
 
 describe('live chokepoint hub', () => {
   it('the built hub states its weekly pulse in every place the swap covers', () => {
-    // Guards the premise: if the committed pulse ever scores Hormuz 85 this
-    // test cannot tell a swap from a no-op.
-    assert.notEqual(hormuzCells(builtHub).score, '85');
+    assert.match(hormuzCells(builtHub).score ?? '', /^\d+$/, 'built hub must render a numeric Hormuz score');
     assert.match(builtHub, /<!--wm-live:chokepoint-hub-->/);
     assert.match(builtHub, /<!--wm-live:chokepoint-hub-source-->/);
     assert.equal((builtHub.match(/<tr data-hub-row>/g) ?? []).length, CHOKEPOINT_REGISTRY.length);
@@ -122,8 +120,13 @@ describe('live chokepoint hub', () => {
 
   it('serves the current reading in the table, FAQ answers, source line and JSON-LD', async () => {
     const builtScore = hormuzCells(builtHub).score!;
+    // Pick live scores distinct from the committed capture's Hormuz score so
+    // the swap is always observable regardless of what weekly pulse is committed.
+    const liveHormuzScore = builtScore === '85' ? 80 : 85;
+    const otherScore = builtScore === '15' ? 10 : 15;
+    assert.notEqual(builtScore, String(liveHormuzScore));
     const fetchedAt = new Date(Date.now() - 60_000).toISOString();
-    stubFetch(() => Response.json(statusPayload({ fetchedAt })));
+    stubFetch(() => Response.json(statusPayload({ hormuz: liveHormuzScore, other: otherScore, fetchedAt })));
     const response = await middleware(hubRequest());
     assert.ok(response instanceof Response);
     const html = await response.text();
@@ -142,9 +145,9 @@ describe('live chokepoint hub', () => {
     assert.equal(head.twitterDescription, head.description);
     assert.equal(head.lede, head.description);
 
-    assert.deepEqual(hormuzCells(html), { score: '85', status: 'Red', congestion: 'Low' });
+    assert.deepEqual(hormuzCells(html), { score: String(liveHormuzScore), status: 'Red', congestion: 'Low' });
     assert.match(html, /<caption>Live chokepoint status reading updated /);
-    assert.match(html, /<p>The live [^<]+ reading gives the highest disruption score to Strait of Hormuz, at 85\/100\./);
+    assert.match(html, new RegExp(`<p>The live [^<]+ reading gives the highest disruption score to Strait of Hormuz, at ${liveHormuzScore}\\/100\\.`));
     assert.match(html, /in this reading all 13 waterways publish an AIS congestion reading/);
     assert.match(html, /Sources: World Monitor live chokepoint status reading \(/);
     assert.doesNotMatch(html, /weekly pulse snapshot and World Monitor chokepoint registry\. Published/);
@@ -152,12 +155,12 @@ describe('live chokepoint hub', () => {
 
     const nodes = ldNodes(html);
     const faq = nodes.find((node) => node['@type'] === 'FAQPage');
-    assert.match(faq.mainEntity[0].acceptedAnswer.text, /Strait of Hormuz, at 85\/100/);
+    assert.match(faq.mainEntity[0].acceptedAnswer.text, new RegExp(`Strait of Hormuz, at ${liveHormuzScore}\\/100`));
     const list = nodes.find((node) => String(node['@id']).endsWith('#status-list'));
     assert.equal(list.name, 'Live maritime chokepoint status');
     const hormuz = list.itemListElement.find((element: { name: string }) => element.name === 'Strait of Hormuz');
     const properties = Object.fromEntries(hormuz.item.additionalProperty.map((property: { name: string; value: unknown }) => [property.name, property.value]));
-    assert.deepEqual(properties, { 'Disruption score': 85, Status: 'Red', 'AIS congestion': 'Low' });
+    assert.deepEqual(properties, { 'Disruption score': liveHormuzScore, Status: 'Red', 'AIS congestion': 'Low' });
     assert.equal(list.itemListElement.length, CHOKEPOINT_REGISTRY.length);
 
     const collection = nodes.find((node) => node['@type'] === 'CollectionPage');

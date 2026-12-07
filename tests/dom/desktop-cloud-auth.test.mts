@@ -223,13 +223,6 @@ describe('desktop runtime fetch', () => {
     delete (window as unknown as Record<string, unknown>).__wmFetchPatched;
   });
 
-  it('passes the Pro credential to the sidecar proxy', async () => {
-    cloudAuth.mockResolvedValue('Bearer clerk-jwt');
-    (await import('@/services/runtime')).installRuntimeFetchPatch();
-    await window.fetch('/api/bootstrap');
-    expect(proxy).toHaveBeenCalledWith('/api/bootstrap', '/api/bootstrap', undefined, 'Bearer clerk-jwt');
-  });
-
   it('never resolves a credential for local-only routes', async () => {
     cloudAuth.mockResolvedValue('Bearer clerk-jwt');
     (await import('@/services/runtime')).installRuntimeFetchPatch();

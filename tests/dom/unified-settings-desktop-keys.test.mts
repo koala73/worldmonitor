@@ -416,7 +416,11 @@ describe('Settings -> API Keys: desktop key lifecycle', () => {
     ['DESKTOP_KEYS_DISABLED', "Desktop keys aren't available yet"],
     ['DESKTOP_KEY_ACCESS_REQUIRED', 'Desktop keys need an active Pro or Pro Business plan'],
     ['INVALID_API_KEY_SCOPES', 'Desktop keys cannot have API scopes'],
-  ])('maps %s to a clear message', async (code, message) => {
+    ['service_unavailable', 'Key creation is temporarily unavailable'],
+    ['unauthenticated', 'Your session expired'],
+    ['Too many requests', 'Too many key creation attempts'],
+    ['ACCOUNT_DELETION_IN_PROGRESS', 'account deletion is in progress'],
+  ])('maps %s to a clear message in desktop mode', async (code, message) => {
     createApiKey.mockImplementationOnce(async () => {
       throw new Error(code);
     });
@@ -424,6 +428,28 @@ describe('Settings -> API Keys: desktop key lifecycle', () => {
     await keysLoaded();
 
     nameInput()!.value = 'laptop';
+    createButton()!.click();
+    const error = internal.overlay.querySelector<HTMLElement>('#usApiKeysError')!;
+    await vi.waitFor(() => expect(error.textContent).toContain(message));
+    expect(error.textContent).not.toContain(code);
+  });
+
+  it.each([
+    ['service_unavailable', 'Key creation is temporarily unavailable'],
+    ['unauthenticated', 'Your session expired'],
+    ['Too many requests', 'Too many key creation attempts'],
+    ['ACCOUNT_DELETION_IN_PROGRESS', 'account deletion is in progress'],
+    ['KEY_LIMIT_REACHED', 'Maximum of 5 active keys reached'],
+    ['API_ACCESS_REQUIRED', 'API keys require an API access subscription'],
+  ])('maps %s to a clear message in API key mode', async (code, message) => {
+    entitlementState = apiStarterState();
+    createApiKey.mockImplementationOnce(async () => {
+      throw new Error(code);
+    });
+    openApiKeysPage();
+    await keysLoaded();
+
+    nameInput()!.value = 'prod-bot';
     createButton()!.click();
     const error = internal.overlay.querySelector<HTMLElement>('#usApiKeysError')!;
     await vi.waitFor(() => expect(error.textContent).toContain(message));

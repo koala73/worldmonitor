@@ -426,6 +426,12 @@ export class Panel {
     }
 
     const tryReconcile = (remaining: number) => {
+      // A frame can still arrive after destroy() when it could not be
+      // cancelled (a test's requestAnimationFrame stub, for one).
+      if (this.destroyed) {
+        this.colSpanReconcileRaf = null;
+        return;
+      }
       if (!this.element.isConnected || !this.element.parentElement || !isPanelGridColumnCountReady(this.element)) {
         if (remaining <= 0) {
           this.colSpanReconcileRaf = null;

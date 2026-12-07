@@ -163,11 +163,3 @@ export async function fetchGdeltTensions(): Promise<GdeltTensionPair[]> {
     return resp.tensionPairs.map(toTensionPair);
   }, [], { shouldCache: () => false });
 }
-
-export function getPizzIntStatus(): string {
-  return pizzintBreaker.getStatus();
-}
-
-export function getGdeltStatus(): string {
-  return gdeltBreaker.getStatus();
-}

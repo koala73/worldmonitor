@@ -86,21 +86,6 @@ export const POSTURE_THEATERS: TheaterDef[] = [
   { id: 'yemen-redsea-theater', name: 'Yemen/Red Sea', bounds: { north: 22, south: 11, east: 54, west: 32 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
 ];
 
-// ========================================================================
-// Raw flight type (used by theater posture)
-// ========================================================================
-
-export interface RawFlight {
-  id: string;
-  callsign: string;
-  lat: number;
-  lon: number;
-  altitude: number;
-  heading: number;
-  speed: number;
-  aircraftType: string;
-}
-
 export const UPSTREAM_TIMEOUT_MS = 20_000;
 
 // ========================================================================

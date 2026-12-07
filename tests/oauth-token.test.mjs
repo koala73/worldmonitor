@@ -2821,7 +2821,7 @@ describe('Vercel Connect public client, end to end', () => {
         state: 'vercel_state',
       }).toString();
       const consentPage = await authorizeHandler(new Request(authorizeUrl, { headers: { host } }));
-      assert.equal(consentPage.status, 200, 'consent page renders for the Vercel Connect callback');
+      assert.equal(consentPage.status, 302, 'authorize hands the Vercel Connect callback to the grant page');
       const cookie = (consentPage.headers.get('Set-Cookie') ?? '').split(';')[0];
       const nonceKey = [...redis.store.keys()].find((k) => k.startsWith('oauth:nonce:'));
       assert.ok(nonceKey, 'GET stores the nonce');

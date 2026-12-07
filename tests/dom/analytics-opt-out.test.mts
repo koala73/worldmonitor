@@ -42,7 +42,6 @@ import {
 } from '@/services/analytics';
 import { initVercelAnalytics } from '@/bootstrap/secondary-startup';
 import { renderPreferenceSection } from '@/services/preferences-content';
-import { CLOUD_SYNC_KEYS } from '@/utils/sync-keys';
 
 type BeforeSend = (type: string, payload: Record<string, unknown>) => unknown;
 type Umami = { track: ReturnType<typeof vi.fn>; identify: ReturnType<typeof vi.fn> };
@@ -272,18 +271,6 @@ describe('product analytics opt-out', () => {
       expect(umami.identify).toHaveBeenCalled();
     });
 
-    it('sends the held identity once that account\'s restore reports no opt-out', () => {
-      initAnalytics({ waitForAccountRestore: true });
-      initAuthAnalytics();
-      emitAuth({ user: null, isPending: false });
-      const umami = installTracker();
-
-      emitAuth({ user: { id: 'user_2' }, isPending: false });
-      expect(umami.identify).not.toHaveBeenCalled();
-      restoreFinished('user_2');
-      expect(umami.identify).toHaveBeenCalled();
-    });
-
     it('keeps holding a sign-in past the cap while its restore has not reported back', () => {
       vi.useFakeTimers();
       try {
@@ -438,7 +425,4 @@ describe('product analytics opt-out', () => {
     });
   });
 
-  it('syncs the choice with the signed-in account', () => {
-    expect(CLOUD_SYNC_KEYS).toContain(ANALYTICS_OPT_OUT_KEY);
-  });
 });

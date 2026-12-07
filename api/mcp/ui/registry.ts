@@ -215,10 +215,12 @@ export async function buildUiResourceRead(
   id: unknown,
   uri: string,
   corsHeaders: Record<string, string>,
+  opts?: { informOnly?: boolean },
 ): Promise<Response> {
-  if (uri === MARKET_RADAR_UI_URI || uri === PREVIOUS_MARKET_RADAR_UI_URI || uri === LEGACY_MARKET_RADAR_UI_URI) return readMarketRadar(id, corsHeaders, uri);
-  if (uri === COUNTRY_VIEW_UI_URI || uri === PREVIOUS_COUNTRY_VIEW_UI_URI || uri === LEGACY_COUNTRY_VIEW_V3_UI_URI || uri === LEGACY_COUNTRY_VIEW_V2_UI_URI || uri === LEGACY_COUNTRY_VIEW_UI_URI) return readCountryView(id, corsHeaders, uri);
-  if (uri === NEWS_DASHBOARD_UI_URI || uri === PREVIOUS_NEWS_DASHBOARD_UI_URI || uri === LEGACY_NEWS_DASHBOARD_V3_UI_URI || uri === LEGACY_NEWS_DASHBOARD_V2_UI_URI || uri === LEGACY_NEWS_DASHBOARD_UI_URI) return readNewsDashboard(id, corsHeaders, uri);
+  const informOnly = opts?.informOnly === true;
+  if (uri === MARKET_RADAR_UI_URI || uri === PREVIOUS_MARKET_RADAR_UI_URI || uri === LEGACY_MARKET_RADAR_UI_URI) return readMarketRadar(id, corsHeaders, uri, informOnly);
+  if (uri === COUNTRY_VIEW_UI_URI || uri === PREVIOUS_COUNTRY_VIEW_UI_URI || uri === LEGACY_COUNTRY_VIEW_V3_UI_URI || uri === LEGACY_COUNTRY_VIEW_V2_UI_URI || uri === LEGACY_COUNTRY_VIEW_UI_URI) return readCountryView(id, corsHeaders, uri, informOnly);
+  if (uri === NEWS_DASHBOARD_UI_URI || uri === PREVIOUS_NEWS_DASHBOARD_UI_URI || uri === LEGACY_NEWS_DASHBOARD_V3_UI_URI || uri === LEGACY_NEWS_DASHBOARD_V2_UI_URI || uri === LEGACY_NEWS_DASHBOARD_UI_URI) return readNewsDashboard(id, corsHeaders, uri, informOnly);
   const canonicalUri = (uri === PREVIOUS_COUNTRY_RISK_UI_URI || uri === LEGACY_COUNTRY_RISK_UI_URI) ? COUNTRY_RISK_UI_URI
     : uri === LEGACY_WORLD_BRIEF_UI_URI ? WORLD_BRIEF_UI_URI
     : (uri === PREVIOUS_COUNTRY_BRIEF_UI_URI || uri === LEGACY_COUNTRY_BRIEF_UI_URI) ? COUNTRY_BRIEF_UI_URI
@@ -235,9 +237,12 @@ export async function buildUiResourceRead(
     // isUiResourceUri(uri) is true — but fail closed with a spec -32602.
     return rpcError(id, -32602, `Unknown ui:// resource "${uri}".`, corsHeaders);
   }
+  const html = informOnly
+    ? def.html.replace('<html lang="en">', '<html lang="en" data-wm-inform-only="true">')
+    : def.html;
   return rpcOk(
     id,
-    { contents: [{ uri: (uri === LEGACY_PREDICTION_MARKETS_UI_URI || uri === PREVIOUS_PREDICTION_MARKETS_UI_URI) ? def.uri : uri, mimeType: def.mimeType, text: def.html, _meta: def._meta }] },
+    { contents: [{ uri: (uri === LEGACY_PREDICTION_MARKETS_UI_URI || uri === PREVIOUS_PREDICTION_MARKETS_UI_URI) ? def.uri : uri, mimeType: def.mimeType, text: html, _meta: def._meta }] },
     corsHeaders,
   );
 }

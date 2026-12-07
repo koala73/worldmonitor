@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  SIGN_IN_CODE_CARD_SELECTOR,
   installSignInSignUpEscape,
   installSignUpSignInEscape,
 } from '../../shared/clerk-sign-up-escape';
@@ -40,10 +39,6 @@ afterEach(() => {
 });
 
 describe('sign-in code card escape to sign-up', () => {
-  it('targets Clerk\'s sign-in email-code card', () => {
-    expect(SIGN_IN_CODE_CARD_SELECTOR).toBe('.cl-signIn-emailCode');
-  });
-
   it('adds one Create an account action to a sign-in code card, and clicking it hands over', async () => {
     let calls = 0;
     disposers.push(installSignInSignUpEscape(document, () => { calls += 1; }));
@@ -110,17 +105,6 @@ describe('sign-in code card escape to sign-up', () => {
     expect(events).toEqual(['sign-up-escape-shown']);
   });
 
-  it('dispose removes the action and stops watching', async () => {
-    const dispose = installSignInSignUpEscape(document, () => {});
-    const card = clerkCard('cl-signIn-emailCode');
-    await flush();
-    expect(signUpAction(card)).not.toBeNull();
-    dispose();
-    expect(signUpAction(card)).toBeNull();
-    const later = clerkCard('cl-signIn-emailCode');
-    await flush();
-    expect(signUpAction(later)).toBeNull();
-  });
 });
 
 describe('switching from sign-in to sign-up', () => {

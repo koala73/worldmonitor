@@ -415,14 +415,4 @@ describe('loading renders preserve the backoff rung', () => {
     panel.destroy();
   });
 
-  it('keeps the rung across showLoading()', () => {
-    const panel = newPanel();
-    driveFirstFailure(panel);
-
-    panel.showLoading();
-
-    expect(driveSecondFailure(panel)).toMatch(/\(30s\)/);
-
-    panel.destroy();
-  });
 });

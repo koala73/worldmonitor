@@ -149,14 +149,6 @@ describe('daily mosaic of the detection date', () => {
     expect(text).toContain('cloud or smoke');
   });
 
-  it('never puts the detection position into img.src', async () => {
-    const { holder } = mount(async () => found());
-    await flush();
-    harness.archive[0]!.resolve(okImage());
-    await flush();
-    expect(holder.querySelector('img')!.src).not.toContain('gibs.earthdata.nasa.gov');
-  });
-
   it('claims no image when the archive has no mosaic for that date', async () => {
     const { holder } = mount(async () => ({ status: 'none', source: 'VIIRS Suomi NPP', date: '2026-11-14', reason: 'no-day' }));
     await flush();

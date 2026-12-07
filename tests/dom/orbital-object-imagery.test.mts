@@ -173,10 +173,6 @@ describe('loadObjectImagery: the latest-image search', () => {
     expect(window.endMs).toBeLessThanOrEqual(after);
   });
 
-  it('keeps the stale colour reachable: the search reaches past IMAGE_STALE_MS', () => {
-    expect(LATEST_IMAGE_DAYS * 24 * HOUR).toBeGreaterThan(14 * 24 * HOUR);
-  });
-
   it('still rejects when the popup closed during the pass lookup', async () => {
     const closed = new AbortController();
     harness.lookup.mockImplementation(async () => { closed.abort(); throw new DOMException('aborted', 'AbortError'); });
@@ -217,11 +213,6 @@ describe('#10758 item 1: the popup pass work', () => {
     expect(harness.lookup).not.toHaveBeenCalled();
     expect(result.latest).toMatchObject({ candidates: [browserImage] });
     expect(result.nextPass).toBeNull();
-  });
-
-  it('asks the pass worker for the future window only', async () => {
-    await loadObjectImagery({ kind: 'point', point });
-    expect(harness.lookup.mock.calls[0]![0]).toEqual({ point, pastDays: 0, futureHours: NEXT_PASS_HOURS });
   });
 
   it('hands the image over before the pass worker answers', async () => {

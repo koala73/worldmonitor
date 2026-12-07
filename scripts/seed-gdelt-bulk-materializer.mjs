@@ -23,6 +23,7 @@ import {
 
 import {
   loadEnvFile,
+  loadSharedConfig,
   markPreservableFetchFailure,
   readExistingSeedMetaStrict,
   readSeedSnapshot,
@@ -31,7 +32,10 @@ import {
   writeExtraKeyWithMeta,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { GDELT_COUNTRY_NAMES } from './_conflict-gdelt.mjs';
+import { countryMentionTerms, mentionsCountry } from './shared/country-mention.js';
 import {
+  carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_BULK_TOPICS,
   isGdeltGeoMaterializationRecord,
@@ -327,6 +331,53 @@ export async function fetchGdeltBulkFiles({
   return downloaded;
 }
 
+// GDELT geocodes by the places an article mentions, so a headline is attached
+// only when it names the event's country.
+const MAX_CONFLICT_HEADLINE_CHARS = 200;
+const ISO2_BY_CONFLICT_COUNTRY = new Map(
+  Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
+);
+
+// The GKG parser stores article URLs in WHATWG form without a fragment; an
+// export row keeps the URL as GDELT wrote it.
+function articleUrlKey(value) {
+  try {
+    const url = new URL(String(value || ''));
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function conflictHeadlineFinder(gkgBatches) {
+  const titleByUrl = new Map();
+  for (const batch of gkgBatches) {
+    for (const record of batch.records) {
+      const key = articleUrlKey(record?.url);
+      if (key && record?.title && !titleByUrl.has(key)) titleByUrl.set(key, record.title);
+    }
+  }
+  const termsByIso2 = new Map();
+  return (event) => {
+    const title = titleByUrl.get(articleUrlKey(event?.url));
+    const iso2 = ISO2_BY_CONFLICT_COUNTRY.get(event?.country);
+    if (!title || !iso2) return '';
+    if (!termsByIso2.has(iso2)) termsByIso2.set(iso2, countryMentionTerms(iso2));
+    if (!mentionsCountry(title, termsByIso2.get(iso2))) return '';
+    return title.length > MAX_CONFLICT_HEADLINE_CHARS
+      ? `${title.slice(0, MAX_CONFLICT_HEADLINE_CHARS - 1).trimEnd()}…`
+      : title;
+  };
+}
+
+function withConflictHeadlines(events, headlineFor) {
+  return events.map((event) => {
+    const title = headlineFor(event);
+    return title ? { ...event, title } : event;
+  });
+}
+
 // Rebuild incomplete past days of an export-derived history, newest first.
 // Days a run skips without downloading (an upstream gap, or a manifest tail
 // that does not reach them) do not use the download budget. A day whose
@@ -570,6 +621,14 @@ function feedCoverage({
   };
 }
 
+// Topic lists rank outlets the dashboard already carries first (#12042).
+function loadCarriedOutletMatcher() {
+  return carriedOutletMatcher({
+    allowedDomains: loadSharedConfig('rss-allowed-domains.json'),
+    newsCatalog: loadSharedConfig('news-catalog.json'),
+  });
+}
+
 export async function fetchMaterializedGdelt(deps = {}) {
   const {
     _now = () => Date.now(),
@@ -578,6 +637,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
     _repairDyadHistory = repairDyadHistory,
     _repairCountryEventsHistory = repairCountryEventsHistory,
     _dyadRepairBudgetMs = DYAD_REPAIR_BUDGET_MS,
+    _loadCarriedOutletMatcher = loadCarriedOutletMatcher,
   } = deps;
   const nowMs = _now();
   // The country index is read back from its own key rather than carried in
@@ -630,18 +690,21 @@ export async function fetchMaterializedGdelt(deps = {}) {
       timelines: previousTimelines,
       reference: previousState?.reference,
       countryIndex: previousCountryIndex,
+      topicGate: previousState?.topicGate,
     },
     nowMs,
+    isCarriedOutlet: _loadCarriedOutletMatcher(),
   });
   if (materialized.freshTopicCount === 0) {
     throw new Error('GDELT bulk materializer has no fresh GDELT topic matches');
   }
 
+  const conflictHeadline = conflictHeadlineFinder(currentGkgBatches);
   const exportBatches = downloaded
     .filter(({ descriptor }) => descriptor.kind === 'export')
     .map(({ descriptor, events, csv }) => ({
       timestamp: descriptor.timestamp,
-      events: events ?? mapGdeltExportToConflictEvents(csv),
+      events: withConflictHeadlines(events ?? mapGdeltExportToConflictEvents(csv), conflictHeadline),
     }));
   const latestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(-1);
   const oldestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(0);
@@ -785,6 +848,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
           .at(-1) || previousState?.cursor?.export || '',
       },
       recentGkgBatches: compactedGeoBatches,
+      topicGate: materialized.topicGate,
       timelines: materialized.timelines,
       reference: materialized.reference,
       conflict: conflictPayload,

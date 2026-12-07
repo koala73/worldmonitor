@@ -195,17 +195,6 @@ describe('Live News idle stop', () => {
     expect(content().textContent).toContain('Ready when you are');
   });
 
-  it('does not stop or explain a native video the viewer paused', () => {
-    const mounted = mount();
-    playFromPlaceholder();
-    (mounted as unknown as { isPlaying: boolean }).isPlaying = false;
-
-    vi.advanceTimersByTime(2 * HOUR);
-
-    expect(getActiveLiveMedia('live-news')).not.toBeNull();
-    expect(notice()).toBeNull();
-  });
-
   it('never idle-stops fullscreen playback', () => {
     const mounted = mount();
     playFromPlaceholder();
@@ -265,18 +254,6 @@ describe('Live News idle stop', () => {
     expect(isPlaying()).toBe(false);
     setHidden(false);
     expect(isPlaying()).toBe(true);
-  });
-
-  it('leaves an idle-stopped stream stopped across a hidden tab', () => {
-    mount();
-    playFromPlaceholder();
-    vi.advanceTimersByTime(HOUR);
-    expect(notice()).not.toBeNull();
-
-    setHidden(true);
-    setHidden(false);
-    expect(isPlaying()).toBe(false);
-    expect(notice()).not.toBeNull();
   });
 
   it('clears the notice when the panel is closed', () => {

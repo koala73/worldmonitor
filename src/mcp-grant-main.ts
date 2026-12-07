@@ -4,12 +4,14 @@ import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 /**
  * Apex `/mcp-grant` page bootstrap.
  *
- * Clerk-protected consent screen for the cross-subdomain Pro MCP flow.
- * The user lands here from the api-subdomain consent page (U4 will add
- * a "Sign in to World Monitor" CTA on `api/oauth/authorize.js`).
+ * Clerk-protected consent screen for the MCP OAuth flow. `GET
+ * /oauth/authorize` redirects here directly, so this is the only screen a
+ * browser sees unless it takes "Use API key instead", which goes back to
+ * `/oauth/authorize?nonce=<n>` (the API-key view).
  *
  * Flow on this page:
- *   1. Boot Clerk; if signed-out, show the sign-in view and open the modal.
+ *   1. Boot Clerk; if signed-out, name the client from the signed-out
+ *      preview, show the sign-in view and open the modal.
  *      On sign-in, the modal closes and we re-enter via subscribeClerk(). A
  *      modal dismissed without a session leaves the sign-in view up with a
  *      "Sign in" button (watchSignInDismissal).
@@ -43,6 +45,7 @@ import {
 } from '@/services/mcp-grant-denial';
 import { watchSignInDismissal, type SignInDismissalWatch } from '@/services/sign-in-dismissal';
 import type { McpAboutYouSection } from '@/services/mcp-grant-about-you';
+import { sha256AsciiHex } from '../shared/mcp-refusal-ui';
 
 // Apply user's saved theme preference. Inlined here (not the index.html head)
 // because the page's global CSP is hash-allowlisted and adding per-page
@@ -56,6 +59,11 @@ try {
 }
 
 const API_BASE = ''; // same-origin (apex)
+
+/** The API-key form lives on the authorize endpoint, which owns the consent POST. */
+function apiKeyViewUrl(nonce: string): string {
+  return `https://api.worldmonitor.app/oauth/authorize?nonce=${encodeURIComponent(nonce)}`;
+}
 
 /** How long the optional About-you questions may take to appear (KTD7). */
 const ABOUT_YOU_STATUS_TIMEOUT_MS = 3_000;
@@ -140,6 +148,8 @@ function hide(id: string): void { $(id).hidden = true; }
 function showErrorView(message: string, title: string): void {
   resetMintPhase();
   stopSignInWatch();
+  // A terminal error (expired, another browser, claimed) ends the key path too.
+  hide('keyAlt');
   hide('loading');
   hide('consent');
   hide('signInView');
@@ -226,11 +236,63 @@ function promptSignIn(): void {
   openSignIn();
 }
 
+const PAID_SCOPE_ITEMS = [
+  'Intelligence data from 1366 attributed providers',
+  'Real-time news & events',
+  'Live flight tracking & AIS vessel positions',
+  'Weather alerts, earthquakes & natural disasters',
+  'Geopolitical risk indicators & conflict data',
+  'Markets: stocks, commodities, crypto & FX',
+] as const;
+
+const FREE_SCOPE_ITEMS_OFFER = [
+  'Cached intelligence snapshots (5 calls/day across 3 session windows)',
+  'Markets, news, disasters & maritime chokepoint summaries',
+  'Live-fetch & interactive tools unlock immediately on Pro',
+] as const;
+
+const FREE_SCOPE_ITEMS_INFORM_ONLY = [
+  'Cached intelligence snapshots (5 calls/day across 3 session windows)',
+  'Markets, news, disasters & maritime chokepoint summaries',
+  'Live-fetch & interactive tools require an active paid plan',
+] as const;
+
+const EXPECTED_MCP_OFFER_PATH_DIGEST = '0078077e5a5c7e72d782b80de36712f6e8a7fe6a590c54bf5fbd55c265ada700';
+
+function validateGrantOfferUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' || parsed.origin !== 'https://www.worldmonitor.app') return null;
+    if (sha256AsciiHex(parsed.pathname) !== EXPECTED_MCP_OFFER_PATH_DIGEST) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function setDataScopeItems(items: readonly string[]): void {
+  const list = $('dataScopeList');
+  list.replaceChildren(
+    ...items.map((text) => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      return li;
+    }),
+  );
+}
+
 // Plan offers start hidden and stay hidden for ChatGPT: OpenAI's app review
-// rejects them there (api/oauth/authorize.js adds surface=chatgpt).
+// rejects them there (api/oauth/authorize.js adds surface=chatgpt, and
+// mcp-grant-context enforces server-side ChatGPT classification even if the
+// query parameter is stripped).
 function revealPlanOffers(): void {
   if (new URLSearchParams(window.location.search).get('surface') === 'chatgpt') return;
   document.querySelectorAll<HTMLElement>('[data-plan-offer]').forEach((el) => { el.hidden = false; });
+}
+
+function hidePlanOffers(): void {
+  document.querySelectorAll<HTMLElement>('[data-plan-offer]').forEach((el) => { el.hidden = true; });
 }
 
 function getNonceFromQuery(): string | null {
@@ -391,25 +453,84 @@ async function loadContextAttempt(
   // names the workspace and what approval turns on. The context endpoint
   // refuses non-admins, so this card only ever renders for an admin.
   const emaSetup = ctx.requests_ema_setup === true;
+  const isFreeAccount = !emaSetup && ctx.account_tier === 'free';
+  const isChatGptQuery = new URLSearchParams(window.location.search).get('surface') === 'chatgpt';
+  const isChatGpt = ctx.is_chatgpt_surface === true || isChatGptQuery;
+  const safeOfferUrl = !isChatGpt && ctx.mcp_offer_eligible === true
+    ? validateGrantOfferUrl(ctx.mcp_offer?.url)
+    : null;
+  const offerEligible = Boolean(
+    isFreeAccount
+    && !isChatGpt
+    && ctx.mcp_offer_eligible === true
+    && safeOfferUrl
+    && typeof ctx.mcp_offer?.label === 'string'
+    && ctx.mcp_offer.label.trim().length > 0,
+  );
+  // Signed-in consent never shows the generic /pro footer link when the
+  // MCP-specific offer is shown, nor for paid or ChatGPT accounts.
+  hidePlanOffers();
+
   setText('consentAction', emaSetup ? ' wants to set up Enterprise Managed Auth' : ' wants access');
   setText('emaWorkspaceName', emaSetup ? ctx.workspace_name ?? 'your Enterprise account' : '');
+  const freeOfferLink = $('freeTierOfferLink') as HTMLAnchorElement;
   if (emaSetup) {
+    // An API key proves no admin role, so setup has no key path.
+    hide('keyAlt');
     setText('scopeLabel', 'Enterprise admin setup');
     hide('dataScopeList');
     show('emaSetupBlock');
     hide('writeScopeBlock');
+    hide('freeTierBox');
+    freeOfferLink.hidden = true;
+    freeOfferLink.href = '#';
     if (writeCheckbox) writeCheckbox.checked = false;
+  } else if (isFreeAccount) {
+    show('keyAlt');
+    show('dataScopeList');
+    hide('emaSetupBlock');
+    setText('scopeLabel', ctx.requests_write_scope === true ? 'Free account read access' : 'Free account read-only access');
+    setDataScopeItems(offerEligible ? FREE_SCOPE_ITEMS_OFFER : FREE_SCOPE_ITEMS_INFORM_ONLY);
+    if (ctx.requests_write_scope === true) show('writeScopeBlock');
+    else hide('writeScopeBlock');
+    if (writeCheckbox) writeCheckbox.checked = false;
+    setText(
+      'freeTierCopy',
+      offerEligible
+        ? 'Free account: 5 cached-data calls/day; live & interactive tools require Pro.'
+        : 'Free account: 5 cached-data calls/day; live & interactive tools require a paid plan.',
+    );
+    if (offerEligible && safeOfferUrl && ctx.mcp_offer?.label) {
+      freeOfferLink.href = safeOfferUrl;
+      freeOfferLink.textContent = ctx.mcp_offer.label;
+      freeOfferLink.hidden = false;
+    } else {
+      freeOfferLink.href = '#';
+      freeOfferLink.textContent = '';
+      freeOfferLink.hidden = true;
+    }
+    show('freeTierBox');
   } else if (ctx.requests_write_scope === true) {
+    show('keyAlt');
     show('dataScopeList');
     hide('emaSetupBlock');
     setText('scopeLabel', 'Read access to');
+    setDataScopeItems(PAID_SCOPE_ITEMS);
     show('writeScopeBlock');
+    hide('freeTierBox');
+    freeOfferLink.hidden = true;
+    freeOfferLink.href = '#';
     if (writeCheckbox) writeCheckbox.checked = false;
   } else {
+    show('keyAlt');
     show('dataScopeList');
     hide('emaSetupBlock');
     setText('scopeLabel', 'Read-only access to');
+    setDataScopeItems(PAID_SCOPE_ITEMS);
     hide('writeScopeBlock');
+    hide('freeTierBox');
+    freeOfferLink.hidden = true;
+    freeOfferLink.href = '#';
     if (writeCheckbox) writeCheckbox.checked = false;
   }
   const u = getCurrentClerkUser();
@@ -537,23 +658,73 @@ async function onAuthorizeClick(nonce: string): Promise<void> {
   window.location.assign(target.toString());
 }
 
+let previewRequested = false;
+let sawSignedInUser = false;
+
+/**
+ * Name the client on the sign-in view. The context endpoint answers this
+ * signed-out read only for the browser that started the flow; any failure just
+ * leaves the generic "Sign in to continue" heading.
+ */
+async function loadSignInPreview(nonce: string): Promise<void> {
+  if (previewRequested) return;
+  previewRequested = true;
+  try {
+    const path = `/api/internal/mcp-grant-context?nonce=${encodeURIComponent(nonce)}&preview=1`;
+    const resp = await fetch(`${API_BASE}${path}`, { signal: createRequestTimeoutSignal(path, {}, 10_000) });
+    if (!resp.ok) return;
+    const ctx = (await resp.json()) as GrantClientContext;
+    if (typeof ctx.client_name !== 'string' || typeof ctx.redirect_host !== 'string') return;
+    setText('signInClientName', ctx.client_name);
+    setText('signInClientHost', ctx.redirect_host);
+    const display = grantClientDisplay(ctx);
+    if (display.clientIdHost) {
+      setText('signInClientIdHost', display.clientIdHost);
+      show('signInClientIdHostLine');
+    }
+    if (display.showLocalhostWarning) show('signInLocalhostWarn');
+    hide('signInTitle');
+    show('signInClient');
+    if (ctx.is_chatgpt_surface === true) hidePlanOffers();
+    else revealPlanOffers();
+  } catch {
+    // The generic heading stays.
+  }
+}
+
 async function bootstrap(): Promise<void> {
-  revealPlanOffers();
   const nonce = getNonceFromQuery();
   if (!nonce) {
     showErrorView('Missing authorization parameter. Start over from your MCP client.', 'Missing authorization parameter');
     return;
   }
 
+  // Set before Clerk boots: the API-key path must work when sign-in cannot.
+  const keyUrl = apiKeyViewUrl(nonce);
+  ($('keyAltLink') as HTMLAnchorElement).href = keyUrl;
+  // `/oauth/authorize?…#api-key` bookmarks used to open the key form; the
+  // redirect carries the fragment here, so forward it.
+  if (window.location.hash === '#api-key') {
+    window.location.replace(keyUrl);
+    return;
+  }
+  show('keyAlt');
+
   try {
     await initClerk();
   } catch {
     showErrorView('Sign-in is unavailable. Please try again later.', 'Sign-in unavailable');
+    // Only sign-in is down; the authorization request itself is still valid,
+    // so the API-key form (served by api.worldmonitor.app, no Clerk) still works.
+    show('keyAlt');
     return;
   }
 
   const reactToAuth = async (): Promise<void> => {
     if (!getCurrentClerkUser()) {
+      // Only an arrival signed out needs the preview; after a sign-out the
+      // consent card already named the client.
+      if (!sawSignedInUser) void loadSignInPreview(nonce);
       if (!signInPrompted) {
         // On success subscribeClerk() fires reactToAuth again with a user.
         promptSignIn();
@@ -562,6 +733,7 @@ async function bootstrap(): Promise<void> {
       if ($('signInView').hidden) showSignInView(null);
       return;
     }
+    sawSignedInUser = true;
     stopSignInWatch();
     if (!$('signInView').hidden) showContextLoading();
     await loadContext(nonce);

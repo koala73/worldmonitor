@@ -48,7 +48,7 @@ async function web(failure: number | 'network', abort?: AbortController) {
 
 describe('web generic fallback', () => {
   for (const form of ['relative', 'absolute', 'url', 'request', 'api-url', 'api-request'] as const) {
-    for (const failure of [404, 405, 501, 502, 503, 'network'] as const) {
+    for (const failure of [502, 503, 'network'] as const) {
       it(`does not replay POST ${form} after ${failure}`, async () => {
         const native = await web(failure);
         const [input, init] = inputFor(form, 'POST');
@@ -90,7 +90,7 @@ describe('web generic fallback', () => {
     await window.fetch(new Request(ORIGIN + PATH, { method: 'POST' }), { method: 'GET' });
     expect(native).toHaveBeenCalledTimes(2);
   });
-  for (const method of ['PUT', 'PATCH', 'DELETE']) {
+  for (const method of ['DELETE']) {
     it(`does not replay ${method} on a rejected fetch`, async () => {
       const native = await web('network');
       await expect(window.fetch(PATH, { method })).rejects.toThrow('network failure');

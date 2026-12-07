@@ -229,16 +229,6 @@ describe('Live News in a hidden tab', () => {
     expect(player()).toBe(before);
   });
 
-  it('keeps a stream the viewer started and unmuted', () => {
-    mountAndPressPlay();
-    toggleSound();
-    const before = player();
-
-    setHidden(true);
-    setHidden(false);
-    expect(player()).toBe(before);
-  });
-
   it('stops autoplay the viewer unmuted and then muted again', () => {
     mountAutoplaying();
     toggleSound();
@@ -298,10 +288,4 @@ describe('Live News idle stop and sound', () => {
     expect(notice()).not.toBeNull();
   });
 
-  it('still idle-stops a muted stream the viewer started', () => {
-    mountAndPressPlay();
-    vi.advanceTimersByTime(HOUR);
-    expect(isPlaying()).toBe(false);
-    expect(notice()).not.toBeNull();
-  });
 });

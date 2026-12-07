@@ -21,6 +21,7 @@ import {
   type LayerName,
   type PanelName,
 } from './chat-analyst-vocabulary';
+import { isAlertSetupRequest } from './chat-analyst-product-help';
 
 export { ANALYST_PANEL_INTENTS } from './chat-analyst-vocabulary';
 
@@ -731,6 +732,19 @@ function buildOpenSettingsAction(query: string): AgentBusAction | null {
   });
 }
 
+// A request to be alerted is answered in Settings -> Notifications, so the
+// reply offers that section as a click-only button even when phrased as a
+// question, as the billing chip does (#12019).
+function buildAlertSetupAction(query: string): AgentBusAction | null {
+  if (!isAlertSetupRequest(query)) return null;
+  return validatedAction({
+    type: 'open_settings',
+    label: SETTINGS_SECTION_LABELS.notifications,
+    section: 'notifications',
+    reason: 'Click to set up alerts in Settings -> Notifications.',
+  });
+}
+
 function buildOpenBillingAction(query: string): AgentBusAction | null {
   // If user gave a direct imperative "open account/billing settings", let
   // open_settings handle it rather than emitting duplicate handoff chips.
@@ -833,7 +847,7 @@ export function buildActionEvents(query: string): AgentBusAction[] {
   // map" moves the map instead of also opening the panel named "Global Map".
   const panel = buildPanelAction(command);
   const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
-  const settings = buildOpenSettingsAction(gated);
+  const settings = buildOpenSettingsAction(gated) ?? buildAlertSetupAction(query);
   // The billing chip leads to Account settings, so one of the two is enough.
   const opensAccount = settings?.type === 'open_settings' && settings.section === 'account';
 

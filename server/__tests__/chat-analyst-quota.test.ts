@@ -464,4 +464,52 @@ describe("api/chat-analyst desktop-key meter", () => {
     const body = await response.text();
     expect(body).toContain(JSON.stringify({ action: emitted[0] }));
   });
+
+  test("forwards the most recent assistant turn as prevAssistantTurn into assembleAnalystContext", async () => {
+    assembleAnalystContext.mockClear();
+
+    const response = await handler(analystRequest(JSON.stringify({
+      query: "Give me their 200d EMA z-score",
+      history: [
+        { role: "user", content: "First question" },
+        { role: "assistant", content: "Older answer naming Exxon (XOM)." },
+        { role: "user", content: "Cyber beneficiaries?" },
+        { role: "assistant", content: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW)." },
+      ],
+    })));
+    expect(response.status).toBe(200);
+    expect(assembleAnalystContext).toHaveBeenCalledWith(
+      undefined,
+      "all",
+      expect.any(String),
+      "Give me their 200d EMA z-score",
+      expect.objectContaining({
+        prevAssistantTurn: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW).",
+        stockTechnicalsQuotaUserId: "user_pro",
+      }),
+    );
+
+    // Operator enterprise keys carry quotaUserId instead of userId; forward that principal too.
+    assembleAnalystContext.mockClear();
+    resolvePremiumCallerIdentity.mockResolvedValueOnce({
+      isPremium: true,
+      userId: null,
+      kind: "enterprise",
+      quotaExempt: false,
+      quotaUserId: "operator-key:abc123",
+      alarmPrincipal: "abc123",
+      directLlmDailyLimit: 5000,
+    });
+    const opResponse = await handler(analystRequest(JSON.stringify({ query: "Give me NVDA RSI" })));
+    expect(opResponse.status).toBe(200);
+    expect(assembleAnalystContext).toHaveBeenCalledWith(
+      undefined,
+      "all",
+      expect.any(String),
+      "Give me NVDA RSI",
+      expect.objectContaining({
+        stockTechnicalsQuotaUserId: "operator-key:abc123",
+      }),
+    );
+  });
 });

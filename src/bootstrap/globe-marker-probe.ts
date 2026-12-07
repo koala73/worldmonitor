@@ -79,8 +79,3 @@ export function getGlobeMarkerExtra(
     globeBudgetProfile: load.budgetProfile,
   };
 }
-
-/** Test hook: reset module state. */
-export function resetGlobeMarkerLoadForTesting(): void {
-  current = null;
-}

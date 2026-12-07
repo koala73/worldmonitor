@@ -82,11 +82,6 @@ const quake = (magnitude: number, ageMs = 0) => ({ magnitude, occurredAt: Date.n
 const iranEvent = (i: number) => ({ id: `ir-${i}`, occurredAt: Date.now() - i });
 
 describe('mobile feed caps are applied at runtime (#4546)', () => {
-  it('reads the real cap constants from shared config', () => {
-    expect(MIN_MAG).toBe(5);
-    expect(MAX_IRAN).toBe(50);
-  });
-
   it('drops earthquakes below the mobile magnitude floor, keeps the boundary, and leaves desktop uncapped', () => {
     const feed = [quake(MIN_MAG - 0.1), quake(MIN_MAG), quake(MIN_MAG + 1.5)];
 
@@ -143,11 +138,6 @@ describe('mobile feed caps are applied at runtime (#4546)', () => {
 });
 
 describe('mobile label thinning arms through the real methods (#4546 / #4541 follow-up)', () => {
-  it('is disarmed on mobile and armed on desktop before any interaction', () => {
-    expect(createMap(true).shouldUpdateLabelVisibility()).toBe(false);
-    expect(createMap(false).shouldUpdateLabelVisibility()).toBe(true);
-  });
-
   it('resumeMobileLabelVisibility arms once, measures once at the current zoom, and is idempotent', () => {
     const map = createMap(true);
     map.state.zoom = 3.5;

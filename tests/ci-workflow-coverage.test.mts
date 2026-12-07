@@ -469,6 +469,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/variant-live-smoke.spec.ts',
   'e2e/country-brief.spec.ts',
   'e2e/mcp-grant-consent.spec.ts',
+  'e2e/mcp-upgrade.spec.ts',
   'e2e/bootstrap-request-budget.spec.ts',
   'e2e/settings-panel-live-apply.spec.ts',
   'e2e/dashboard-lcp-attribution.spec.ts',
@@ -1452,7 +1453,7 @@ describe('CI workflow coverage', () => {
     assert.match(buildStep, /npm run build:crawlable-corpus/, 'the coverage floor that rejects a capture lives in the build step');
     const verifyStep = workflowStepBlock(pulseWorkflow, 'Verify published artifacts');
     assert.match(verifyStep, /^\s+id: verify$/m);
-    assert.match(verifyStep, /node --import tsx --test/);
+    assert.match(verifyStep, /node scripts\/run-data-tests\.mjs/);
     assert.doesNotMatch(
       verifyStep,
       /continue-on-error/,
@@ -1473,8 +1474,11 @@ describe('CI workflow coverage', () => {
       'verify the pruned snapshot set that the PR will publish',
     );
     assert.ok(pulseWorkflow.indexOf(openPrStep) > pulseWorkflow.indexOf(verifyStep));
-    assert.match(verifyStep, /tests\/brief-relevance\.test\.mjs/);
-    assert.match(verifyStep, /tests\/ci-workflow-coverage\.test\.mts/);
+    const pulseConsumers = verifyStep.match(/PULSE_CONSUMERS:\s*'([^']+)'/)?.[1];
+    assert.ok(pulseConsumers, 'Verify published artifacts must declare PULSE_CONSUMERS');
+    for (const suite of ['tests/brief-relevance.test.mjs', 'tests/ci-workflow-coverage.test.mts']) {
+      assert.match(read(resolve(root, suite)), new RegExp(pulseConsumers), `PULSE_CONSUMERS must select ${suite}`);
+    }
     assert.match(openPrStep, /VERIFY_OUTCOME: \$\{\{ steps\.verify\.outcome \}\}/);
     assert.match(openPrStep, /if \[ "\$VERIFY_OUTCOME" != "success" \]; then\n\s+draft=\(--draft\)/);
     assert.match(openPrStep, /gh pr create[\s\S]*"\$\{draft\[@\]\}"/);
@@ -3830,6 +3834,24 @@ describe('evidence uploads never decide a test verdict', () => {
     assert.equal(gallery.length, deliverables.size, 'the chrome-gallery job must still upload its gallery');
     for (const { id, step } of gallery) {
       assert.equal(step['continue-on-error'], undefined, `${id} is the job's product; losing it must fail the job`);
+    }
+  });
+});
+
+describe('desktop release build heap', () => {
+  // Run 47837818509 (v2.11.11): `vite build` inside `npm run build:desktop`
+  // died at Node's default ~1.7 GB heap on the macOS-ARM64 runner, twice,
+  // while the other four legs built. Every Tauri build step must raise it.
+  it('raises the Node heap on every Tauri build step', () => {
+    const workflow = YAML.parse(desktopBuildWorkflow);
+    const steps = Object.values(workflow.jobs as Record<string, { steps?: Array<Record<string, any>> }>)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => String(step.uses ?? '').startsWith('tauri-apps/tauri-action'));
+    assert.ok(steps.length >= 2, 'expected the signed and unsigned Tauri build steps');
+    for (const step of steps) {
+      const heap = /--max-old-space-size=(\d+)/.exec(String(step.env?.NODE_OPTIONS ?? ''));
+      assert.ok(heap, `${step.name} must set NODE_OPTIONS=--max-old-space-size`);
+      assert.ok(Number(heap[1]) >= 4096, `${step.name} heap must be at least 4096 MB`);
     }
   });
 });

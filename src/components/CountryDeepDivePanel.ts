@@ -4789,7 +4789,45 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.panel.classList.remove('active');
     this.panel.setAttribute('aria-hidden', 'true');
     document.removeEventListener('keydown', this.handleGlobalKeydown);
-    if (this.lastFocusedElement) this.lastFocusedElement.focus();
+    if (this.lastFocusedElement) {
+      const inView = this.isElementVisibleForFocus(this.lastFocusedElement);
+      // A map marker sits inside the clipped map container, which must never
+      // scroll: scrolling it shifts the map overlays (#12062). If the saved
+      // target is the map container itself or outside it, allow outer scrolling
+      // so off-screen focus stays visible.
+      const map = this.lastFocusedElement.parentElement?.closest<HTMLElement>('.map-container');
+      // A marker's map can itself be scrolled off the page. Scroll the page to
+      // the map (scrollIntoView moves the map's ancestors, not its content),
+      // then focus the marker without scrolling.
+      if (map && !this.isElementVisibleForFocus(map)) {
+        map.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      this.lastFocusedElement.focus({ preventScroll: inView || Boolean(map) });
+    }
+  }
+
+  private isElementVisibleForFocus(el: HTMLElement): boolean {
+    const rect = el.getBoundingClientRect();
+    let left = 0;
+    let top = 0;
+    let right = window.innerWidth;
+    let bottom = window.innerHeight;
+    for (
+      let parent = el.parentElement;
+      parent && parent !== document.body && parent !== document.documentElement;
+      parent = parent.parentElement
+    ) {
+      const style = getComputedStyle(parent);
+      const overflow = `${style.overflow}${style.overflowX}${style.overflowY}`;
+      if (/(auto|scroll|hidden|clip)/.test(overflow)) {
+        const pr = parent.getBoundingClientRect();
+        left = Math.max(left, pr.left);
+        top = Math.max(top, pr.top);
+        right = Math.min(right, pr.right);
+        bottom = Math.min(bottom, pr.bottom);
+      }
+    }
+    return rect.bottom > top && rect.top < bottom && rect.right > left && rect.left < right;
   }
 
   private getFocusableElements(): HTMLElement[] {

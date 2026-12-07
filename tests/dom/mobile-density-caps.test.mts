@@ -12,7 +12,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MOBILE_MAX_IRAN_EVENTS,
   MOBILE_MIN_EARTHQUAKE_MAGNITUDE,
-  capEarthquakesForMobile,
   capIranEventsForMobile,
 } from '@/config/map-density-caps';
 
@@ -45,12 +44,6 @@ async function containerOnGlobe({ isMobile }: { isMobile: boolean }) {
 
 describe('mobile overlay density caps (#4545)', () => {
   describe('the shared caps themselves', () => {
-    it('drop quakes below the magnitude floor and keep the rest', () => {
-      const capped = capEarthquakesForMobile(quakes(10));
-      expect(capped).toHaveLength(5);
-      expect(capped.every((q) => q.magnitude >= MOBILE_MIN_EARTHQUAKE_MAGNITUDE)).toBe(true);
-    });
-
     it('keep the newest Iran events up to the cap, in order', () => {
       const all = iranEvents(MOBILE_MAX_IRAN_EVENTS + 20);
       const capped = capIranEventsForMobile(all);
@@ -58,10 +51,6 @@ describe('mobile overlay density caps (#4545)', () => {
       expect(capped[0]).toBe(all[0]);
     });
 
-    it('leave a set already under the cap untouched', () => {
-      const few = iranEvents(3);
-      expect(capIranEventsForMobile(few)).toEqual(few);
-    });
   });
 
   describe('the globe path, which the SVG renderer never covered', () => {

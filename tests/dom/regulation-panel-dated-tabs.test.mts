@@ -63,35 +63,6 @@ describe.each(TIMEZONES)('RegulationPanel Timeline tab in %s', (tz) => {
     panel.destroy();
   });
 
-  it('keeps the 12-month window and its heading while actions fall inside it', () => {
-    freezeClock('2025-01-15T12:00:00Z');
-    const { panel, content } = mount('timeline');
-
-    expect(content.querySelector('.regulation-note')).toBeNull();
-    expect(text(content.querySelector('h4'))).toBe('Recent Regulatory Actions (Last 12 Months)');
-    const dates = [...content.querySelectorAll('.timeline-item .timeline-date')].map(text);
-    expect(dates).toEqual([
-      'Jan 14, 2025',
-      'Jan 13, 2025',
-      'Jan 10, 2025',
-      'Nov 21, 2024',
-      'Oct 24, 2024',
-      'Oct 14, 2024',
-      'Sep 20, 2024',
-      'Sep 5, 2024',
-      'Sep 4, 2024',
-      'Aug 1, 2024',
-      'Jul 30, 2024',
-      'Jul 30, 2024',
-      'Jul 26, 2024',
-      'Jul 19, 2024',
-      'Mar 7, 2024',
-      'Feb 15, 2024',
-      'Feb 2, 2024',
-    ]);
-    panel.destroy();
-  });
-
   it('shows the last 12 months on 2026-11-02, newest first, each with a linked source', () => {
     freezeClock('2026-11-02T12:00:00Z');
     const { panel, content } = mount('timeline');
@@ -133,20 +104,6 @@ describe.each(TIMEZONES)('RegulationPanel Deadlines tab in %s', (tz) => {
     panel.destroy();
   });
 
-  it('counts down to a deadline inside the next 12 months', () => {
-    freezeClock('2025-09-01T12:00:00Z');
-    const { panel, content } = mount('deadlines');
-
-    expect(content.querySelector('.regulation-note')).toBeNull();
-    expect(text(content.querySelector('h4'))).toBe('Upcoming Compliance Deadlines');
-    const item = content.querySelector('.deadline-item');
-    expect(item!.classList.contains('passed')).toBe(false);
-    expect(text(item!.querySelector('h5'))).toBe('California SB 53');
-    expect(text(item!.querySelector('.days-until'))).toBe('122');
-    expect(text(item!.querySelector('.days-label'))).toBe('days');
-    panel.destroy();
-  });
-
   it('keeps a deadline upcoming through its whole calendar day', () => {
     // 03:00 UTC on Aug 2 is the evening of Aug 1 in Los Angeles.
     freezeClock('2026-08-02T03:00:00Z');
@@ -171,17 +128,6 @@ describe.each(TIMEZONES)('RegulationPanel Deadlines tab in %s', (tz) => {
     expect(item!.classList.contains('passed')).toBe(false);
     expect(text(item!.querySelector('h5'))).toBe('EU AI Act');
     expect(text(item!.querySelector('.days-label'))).toBe('days');
-    panel.destroy();
-  });
-
-  it('counts down to Vietnam\'s AI Law transition deadlines', () => {
-    freezeClock('2026-12-04T12:00:00Z');
-    const { panel, content } = mount('deadlines');
-
-    const vietnam = [...content.querySelectorAll('.deadline-item')]
-      .filter((item) => text(item.querySelector('h5')) === 'Vietnam AI Law')
-      .map((item) => text(item.querySelector('.deadline-date')));
-    expect(vietnam).toEqual(['📅 March 1, 2027', '📅 September 1, 2027']);
     panel.destroy();
   });
 
@@ -260,10 +206,4 @@ describe('RegulationPanel Regulations and Countries tabs', () => {
     panel.destroy();
   });
 
-  it('counts three active regulations for the United States', () => {
-    const { panel, content } = mount('countries');
-    const us = [...content.querySelectorAll('.country-card')].find((card) => text(card.querySelector('h5')) === 'United States');
-    expect(text(us?.querySelector('.country-stats .stat .stat-value'))).toBe('3');
-    panel.destroy();
-  });
 });

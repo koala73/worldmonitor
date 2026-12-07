@@ -185,6 +185,25 @@ describe('coverage catalog page', () => {
     assert.ok(!panels['live-news'].variants.includes('happy'));
   });
 
+  // A panel's description can come from a locale key no component reads
+  // (components.<id>.infoTooltip), so deleting that key as unused blanks the
+  // row. The panels below have never had a description; the list may only shrink.
+  it('describes every panel except the known undescribed ones', () => {
+    const undescribed = new Set([
+      'investigation-war-room',
+      'media-perspective',
+      'ukmto-incidents',
+      'reservoir-levels',
+      'grid-disruption-clock',
+    ]);
+    const blank = dataset.panelGroups
+      .flatMap((group) => group.panels)
+      .filter((panel) => !panel.description)
+      .map((panel) => panel.id);
+    assert.deepEqual(blank.filter((id) => !undescribed.has(id)), [], 'panels lost their coverage-page description');
+    assert.deepEqual([...undescribed].filter((id) => !blank.includes(id)), [], 'described now: remove from the undescribed list');
+  });
+
   it('keeps written descriptions for panels that exist', () => {
     const written = JSON.parse(readFileSync(join(repoRoot, PANEL_DESCRIPTIONS_PATH), 'utf8'));
     assert.doesNotThrow(() => assertWrittenDescriptionsTargetPanels(written, ALL_PANELS));

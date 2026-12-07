@@ -30,6 +30,12 @@
       .footer a{color:#333;text-decoration:none}
       .footer a:hover{color:#555}
       .placeholder{color:#333}
+      .write-optin{display:flex;align-items:flex-start;gap:.5rem;margin-top:1rem;font-size:.75rem;color:#888;line-height:1.5;cursor:pointer}
+      .write-optin input{margin-top:.2rem;flex-shrink:0;accent-color:#2d8a6e;color-scheme:dark}
+      .write-optin strong{color:#e8e8e8;font-weight:500}
+      .key-alt{margin-top:1rem;text-align:center}
+      .key-alt a{font-size:.75rem;color:#555;text-decoration:none;letter-spacing:.02em}
+      .key-alt a:hover{color:#888;text-decoration:underline}
       .spinner{display:inline-block;width:.8em;height:.8em;border:2px solid #2a2a2a;border-top-color:#2d8a6e;border-radius:50%;animation:spin .9s linear infinite;vertical-align:-.05em;margin-right:.5em}
       @keyframes spin{to{transform:rotate(360deg)}}
       .about-you{margin-top:1.25rem;border-top:1px solid #1e1e1e;padding-top:1rem}
@@ -50,7 +56,16 @@
       .about-you .about-you-option:focus-visible,.about-you .about-you-not-now:focus-visible{outline:2px solid #2d8a6e;outline-offset:2px}
       .about-you .about-you-not-now{margin-top:16px;padding:0;min-height:24px;border-color:transparent;background:transparent;color:#666}
       .about-you .about-you-not-now:hover{background:transparent;color:#e8e8e8}
-      @media (pointer:coarse){.about-you .about-you-option{min-height:44px}}
+      .free-tier-box{margin-top:1rem;padding:.9rem 1rem;background:#161616;border:1px solid #262626}
+      .free-tier-hd{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.45rem}
+      .free-tier-badge{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.15rem .45rem}
+      .free-tier-limit{font-size:.72rem;color:#b5b5b5;font-variant-numeric:tabular-nums}
+      .free-tier-copy{font-size:.76rem;color:#d4d4d4;line-height:1.5}
+      .free-tier-offer{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.75rem;padding:.6rem .75rem;background:#0e241d;border:1px solid #2d8a6e;color:#6ee7b7;font-size:.78rem;font-weight:600;text-decoration:none;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+      .free-tier-offer[hidden]{display:none}
+      .free-tier-offer:hover{background:#14332a;border-color:#3fb894;color:#a7f3d0}
+      .free-tier-offer:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+      @media (pointer:coarse){.about-you .about-you-option{min-height:44px}.free-tier-offer{min-height:44px}}
     </style>
     <!-- No inline scripts — global CSP at vercel.json:92 is hash-based and we
          don't allowlist this page's hashes individually. The bundled module
@@ -91,16 +106,18 @@
           <p style="font-size:.72rem;color:#8a8a8a;line-height:1.5;margin-top:.6rem">Members get read-only access. You can turn this off or remove the issuer in Settings at any time.</p>
         </div>
         <div id="writeScopeBlock" hidden>
-          <p class="scope-label" style="margin-top:1rem;color:#d97706">Write access requested (mcp:write)</p>
-          <ul class="scope-list">
-            <li>Pin or unpin Living Investigations in your workspace</li>
-            <li>Follow or unfollow investigation tripwire alerts</li>
-            <li>Submit Signal vs. Slop investigation votes</li>
-          </ul>
-          <label for="approveWriteScope" style="display:flex;align-items:flex-start;gap:.5rem;margin-top:.85rem;font-size:.78rem;color:#e8e8e8;cursor:pointer">
-            <input type="checkbox" id="approveWriteScope" style="margin-top:.15rem" />
-            <span>Allow account write actions (<code>mcp:write</code>) for this client</span>
+          <label class="write-optin" for="approveWriteScope">
+            <input type="checkbox" id="approveWriteScope" />
+            <span><strong>Also allow actions (optional).</strong> Let this client pin investigations, follow their tripwire alerts, and vote Signal or Slop for you. Leave unticked for read-only access.</span>
           </label>
+        </div>
+        <div class="free-tier-box" id="freeTierBox" hidden>
+          <div class="free-tier-hd">
+            <span class="free-tier-badge">Free Account</span>
+            <span class="free-tier-limit">5 cached calls / day</span>
+          </div>
+          <p class="free-tier-copy" id="freeTierCopy">Free account: 5 cached-data calls/day; live &amp; interactive tools require a paid plan.</p>
+          <a class="free-tier-offer" id="freeTierOfferLink" href="#" target="_blank" rel="noopener" hidden></a>
         </div>
         <hr>
         <p style="font-size:.72rem;color:#444;line-height:1.5">Signed in as <span id="userEmail" style="color:#666"></span>. <a href="/settings" style="color:#2d8a6e;text-decoration:none">Manage connected MCP clients →</a></p>
@@ -109,8 +126,14 @@
         <p class="error" id="mintError" role="alert" hidden></p>
       </div>
       <div id="signInView" hidden>
-        <h1 class="client-name">Sign in to continue</h1>
-        <p style="font-size:.8rem;color:#666;line-height:1.5">Sign in with your World Monitor account. A free account works.<span data-plan-offer hidden> Pro unlocks the full toolset and allowance.</span></p>
+        <div class="client-hd" id="signInClient" hidden>
+          <h1 class="client-name"><span id="signInClientName"></span> wants access</h1>
+          <div class="client-host">via <span id="signInClientHost"></span></div>
+          <div class="client-host" id="signInClientIdHostLine" hidden>client ID from <span id="signInClientIdHost"></span></div>
+          <p class="client-warn" id="signInLocalhostWarn" hidden>This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>
+        </div>
+        <h1 class="client-name" id="signInTitle">Sign in to continue</h1>
+        <p style="font-size:.8rem;color:#666;line-height:1.5">Sign in with your World Monitor account, then approve the connection. A free account works.<span data-plan-offer hidden> Pro unlocks the full toolset and allowance.</span></p>
         <p class="client-warn" id="signInMessage" role="status" hidden></p>
         <button type="button" id="signInBtn">Sign in</button>
       </div>
@@ -119,6 +142,7 @@
         <p style="font-size:.8rem;color:#666;line-height:1.5" id="errorBody">This authorization request expired or is invalid. Start over from your MCP client (e.g. Claude Desktop).</p>
         <button type="button" id="retryContextBtn" hidden>Try again</button>
       </div>
+      <p class="key-alt" id="keyAlt" hidden><a id="keyAltLink" href="#">Use API key instead</a></p>
     </main>
     <p class="footer"><a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a><span data-plan-offer hidden> &middot; <a href="https://www.worldmonitor.app/pro" target="_blank" rel="noopener">Pro plan →</a></span></p>
     <script type="module" src="/src/mcp-grant-main.ts" nonce="wm-static-bootstrap"></script>

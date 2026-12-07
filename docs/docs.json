@@ -1407,6 +1407,190 @@
     {
       "source": "/oauth-server",
       "destination": "/api-oauth"
+    },
+    {
+      "source": "/wm-analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/zh/docs/getting-started",
+      "destination": "/zh/getting-started"
+    },
+    {
+      "source": "/zh/api-reference/aviationservice/:slug*",
+      "destination": "/api-reference/aviationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/batchservice/:slug*",
+      "destination": "/api-reference/batchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/climateservice/:slug*",
+      "destination": "/api-reference/climateservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/commerceservice/:slug*",
+      "destination": "/api-reference/commerceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/companymonitoringservice/:slug*",
+      "destination": "/api-reference/companymonitoringservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/conflictservice/:slug*",
+      "destination": "/api-reference/conflictservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/consumerpricesservice/:slug*",
+      "destination": "/api-reference/consumerpricesservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/cyberservice/:slug*",
+      "destination": "/api-reference/cyberservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/displacementservice/:slug*",
+      "destination": "/api-reference/displacementservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/economicservice/:slug*",
+      "destination": "/api-reference/economicservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/feedbackservice/:slug*",
+      "destination": "/api-reference/feedbackservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/forecastservice/:slug*",
+      "destination": "/api-reference/forecastservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/givingservice/:slug*",
+      "destination": "/api-reference/givingservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/healthservice/:slug*",
+      "destination": "/api-reference/healthservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/imageryservice/:slug*",
+      "destination": "/api-reference/imageryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/infrastructureservice/:slug*",
+      "destination": "/api-reference/infrastructureservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/intelligenceservice/:slug*",
+      "destination": "/api-reference/intelligenceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/investigationsservice/:slug*",
+      "destination": "/api-reference/investigationsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/leadsservice/:slug*",
+      "destination": "/api-reference/leadsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/maritimeservice/:slug*",
+      "destination": "/api-reference/maritimeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/marketservice/:slug*",
+      "destination": "/api-reference/marketservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/militaryservice/:slug*",
+      "destination": "/api-reference/militaryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/naturalservice/:slug*",
+      "destination": "/api-reference/naturalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/newsservice/:slug*",
+      "destination": "/api-reference/newsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/orbitalservice/:slug*",
+      "destination": "/api-reference/orbitalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/positiveeventsservice/:slug*",
+      "destination": "/api-reference/positiveeventsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/predictionservice/:slug*",
+      "destination": "/api-reference/predictionservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/radiationservice/:slug*",
+      "destination": "/api-reference/radiationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/researchservice/:slug*",
+      "destination": "/api-reference/researchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/resilienceservice/:slug*",
+      "destination": "/api-reference/resilienceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/safetyservice/:slug*",
+      "destination": "/api-reference/safetyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/sanctionsservice/:slug*",
+      "destination": "/api-reference/sanctionsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scenarioservice/:slug*",
+      "destination": "/api-reference/scenarioservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scorecardservice/:slug*",
+      "destination": "/api-reference/scorecardservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/seismologyservice/:slug*",
+      "destination": "/api-reference/seismologyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/listwebhooks",
+      "destination": "/api-reference/shippingv2service/listwebhooks"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/registerwebhook",
+      "destination": "/api-reference/shippingv2service/registerwebhook"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/routeintelligence",
+      "destination": "/api-reference/shippingv2service/routeintelligence"
+    },
+    {
+      "source": "/zh/api-reference/supplychainservice/:slug*",
+      "destination": "/api-reference/supplychainservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/thermalservice/:slug*",
+      "destination": "/api-reference/thermalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/tradeservice/:slug*",
+      "destination": "/api-reference/tradeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/unrestservice/:slug*",
+      "destination": "/api-reference/unrestservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/webcamservice/:slug*",
+      "destination": "/api-reference/webcamservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/wildfireservice/:slug*",
+      "destination": "/api-reference/wildfireservice/:slug*"
     }
   ]
 }

@@ -3792,6 +3792,18 @@ export const RPC_TOOLS: ToolDef[] = [
           required: ['used', 'limit', 'remaining', 'idleGapMs', 'active', 'expiresAt'],
         },
         sharedWithRestApi: { type: 'boolean', description: 'True when used also counts this account\'s REST API requests, which draw on the same daily budget.' },
+        upgradeOffer: {
+          type: 'object',
+          description: 'Present only for eligible signed-in free accounts on supported clients: current MCP Pro upgrade offer details.',
+          properties: {
+            plan: { type: 'string', description: 'Recommended MCP plan key.' },
+            priceUsd: { type: 'number', description: 'Monthly USD price for eligible MCP accounts.' },
+            upgradeUrl: { type: 'string', format: 'uri', description: 'First-party browser upgrade URL for this account.' },
+            checkoutTool: { type: 'string', description: 'Optional MCP tool name for generating a checkout link.' },
+            summary: { type: 'string', description: 'Plain-language summary of the upgrade offer.' },
+          },
+          required: ['plan', 'priceUsd', 'upgradeUrl', 'checkoutTool', 'summary'],
+        },
       },
       required: ['access', 'used', 'limit', 'remaining', 'resetsAt', 'requestWindows', 'sharedWithRestApi'],
     },
@@ -3809,18 +3821,19 @@ export const RPC_TOOLS: ToolDef[] = [
     // call it after the allowance is spent.
     name: START_UPGRADE_TOOL,
     title: 'Start a plan upgrade',
+    _noJmespath: true,
     _outputBudgetBytes: 2048,
-    description: 'Return a personal checkout link for a paid self-serve plan, bound to the signed-in account. The allowance-exhausted, upgrade-required and quota-exceeded denials name the plan one step up in recommendedPlan. The user pays in a browser: the tool never charges and spends no daily allowance. Each call opens a new checkout session, counts toward a limit of 5 per account per 10 minutes, and records the account\'s acceptance of the Terms of Service, as the pricing page does. Once payment is confirmed the account allowance reports the paid limit, with no re-authorization. An account already holding a plan in the same family, a payment pending for under 15 minutes, or the checkout limit returns an error instead of a link.',
+    description: 'Return a personal checkout link for a paid self-serve plan, bound to the signed-in account. Free accounts may omit plan to use the recommended Pro plan; paid accounts can pass a self-serve plan key or follow the returned plan-change guidance. The user pays in a browser: the tool never charges and spends no daily allowance. Each call opens a new checkout session, counts toward a limit of 5 per account per 10 minutes, and records the account\'s acceptance of the Terms of Service, as the pricing page does. Once payment is confirmed the account allowance reports the paid limit, with no re-authorization. An account already holding a plan in the same family, a payment pending for under 15 minutes, or the checkout limit returns an error instead of a link.',
     inputSchema: {
       type: 'object',
       properties: {
         plan: {
           type: 'string',
           enum: [...MCP_CHECKOUT_PLANS],
-          description: 'Self-serve plan to buy, usually the recommendedPlan from a denial. Monthly and annual variants are separate values.',
+          description: 'Optional for free accounts (defaults to the recommended Pro plan). Self-serve plan to buy, usually the recommendedPlan from a denial. Monthly and annual variants are separate values.',
         },
       },
-      required: ['plan'],
+      required: [],
     },
     outputSchema: {
       type: 'object',

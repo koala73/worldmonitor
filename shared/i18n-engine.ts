@@ -29,7 +29,6 @@ export interface I18nEngine {
   tRaw(key: string, options?: I18nTranslateOptions): unknown;
 }
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const INTERPOLATION_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
 const pluralRulesCache = new Map<string, Intl.PluralRules>();
 
@@ -48,7 +47,8 @@ function cloneValue(value: unknown): unknown {
   if (isPlainObject(value)) {
     const out: TranslationDictionary = {};
     for (const key of Object.keys(value)) {
-      if (FORBIDDEN_KEYS.has(key)) continue;
+      // Never copy a key that could reach or replace a prototype.
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
       out[key] = cloneValue(value[key]);
     }
     return out;
@@ -58,7 +58,8 @@ function cloneValue(value: unknown): unknown {
 
 function mergeInto(target: TranslationDictionary, source: TranslationDictionary, overwrite: boolean): void {
   for (const key of Object.keys(source)) {
-    if (FORBIDDEN_KEYS.has(key)) continue;
+    // Never copy a key that could reach or replace a prototype.
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const incoming = source[key];
     const existing = hasOwn(target, key) ? target[key] : undefined;
     if (isPlainObject(existing) && isPlainObject(incoming)) {

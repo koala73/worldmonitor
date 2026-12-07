@@ -19,8 +19,6 @@
 //
 // See docs/methodology/storage.mdx §"How public badges move".
 
-export const STORAGE_BADGE_DERIVER_VERSION = 'storage-badge-deriver-v1';
-
 export type StoragePublicBadge = 'operational' | 'reduced' | 'offline' | 'disputed';
 
 export interface StorageEvidenceInput {

@@ -49,7 +49,26 @@ async function expectPricingInView(page: Page) {
     })
     .toBeLessThanOrEqual(80);
   // Late layout above the section (images, fonts) must not push it away again.
-  await page.waitForLoadState('networkidle');
+  // Wait for fonts and non-lazy images instead of `networkidle`, which can hang
+  // for the full test timeout on background or aborted requests (#12068).
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const eagerImages = Array.from(document.images).filter((img) => img.loading !== 'lazy' && !img.complete);
+    if (eagerImages.length > 0) {
+      await Promise.race([
+        Promise.all(
+          eagerImages.map(
+            (img) =>
+              new Promise<void>((resolve) => {
+                img.addEventListener('load', () => resolve(), { once: true });
+                img.addEventListener('error', () => resolve(), { once: true });
+              }),
+          ),
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+      ]);
+    }
+  });
   await page.waitForTimeout(1_000);
   const top = await pricing.evaluate((el) => el.getBoundingClientRect().top);
   expect(top, '#pricing drifted after the page settled').toBeGreaterThanOrEqual(-80);

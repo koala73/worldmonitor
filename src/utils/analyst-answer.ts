@@ -14,7 +14,9 @@ import { postProcessAnalystHtml } from './analyst-markdown';
 import { h, trustedHtml, type TrustedHtml } from './dom-utils';
 import {
   CITATION_MARKER_RE,
+  citationSupported,
   formatCitationDate,
+  readsAsEnglish,
   type AnalystCitation,
 } from '../../shared/analyst-citations';
 
@@ -54,23 +56,60 @@ const analystMarked = new Marked({
 });
 
 export function renderAnalystMarkdown(raw: string): TrustedHtml {
-  const sanitized = DOMPurify.sanitize(analystMarked.parse(raw) as string, ANALYST_PURIFY_CONFIG);
-  return trustedHtml(
-    postProcessAnalystHtml(sanitized as string),
-    'Chat analyst markdown is sanitized by DOMPurify before insertion',
-  );
+  // Post-process before sanitizing, never after: a regex over serialized HTML
+  // can match text inside an attribute value (a browser that leaves `<`
+  // unescaped there serializes class="<table>" as is), and the tag it inserts
+  // ends the attribute. Sanitizing last means DOMPurify has the final say.
+  const sanitized = DOMPurify.sanitize(postProcessAnalystHtml(analystMarked.parse(raw) as string), ANALYST_PURIFY_CONFIG);
+  return trustedHtml(sanitized as string, 'Chat analyst markdown is sanitized by DOMPurify before insertion');
 }
 
 function externalLink(url: string, className: string, label: string): HTMLElement {
   return h('a', { className, href: url, target: '_blank', rel: 'noopener noreferrer' }, label);
 }
 
-const SKIP_TAGS = new Set(['CODE', 'PRE']);
+/**
+ * A stretch of an answer's text, in document order. Markers are linked in
+ * text nodes only; the other pieces give a marker's sentence the text the
+ * server audit reads in the raw Markdown (`citationClaim`): inline code names
+ * things ("The `DF-17` is deployed.[1]"), a `<br>` ends its line hard, and
+ * bold is marked, because a line that is all bold labels what follows.
+ */
+interface Piece {
+  node: Node;
+  text: string;
+  linkable: boolean;
+}
 
-function collectTextNodes(node: Node, out: Text[]): void {
+const BOLD_TAGS = new Set(['STRONG', 'B']);
+// The elements whose text is one unit of an answer: a marker is judged
+// against the text of its own paragraph, list item, heading or table row.
+const BLOCK_TAGS = new Set(['P', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'DIV']);
+const HARD_BREAK = '\n\n';
+
+function collectPieces(node: Node, out: Piece[]): void {
   for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 3) out.push(child as Text);
-    else if (child.nodeType === 1 && !SKIP_TAGS.has((child as Element).tagName)) collectTextNodes(child, out);
+    if (child.nodeType === 3) {
+      out.push({ node: child, text: child.nodeValue ?? '', linkable: true });
+      continue;
+    }
+    if (child.nodeType !== 1) continue;
+    const tag = (child as Element).tagName;
+    if (tag === 'BR' || tag === 'HR') out.push({ node: child, text: HARD_BREAK, linkable: false });
+    // A block inside the marker's block (raw HTML in an answer) is cut off from the text around it.
+    else if (BLOCK_TAGS.has(tag)) {
+      out.push({ node: child, text: HARD_BREAK, linkable: false });
+      collectPieces(child, out);
+      out.push({ node: child, text: HARD_BREAK, linkable: false });
+    }
+    else if (tag === 'CODE') out.push({ node: child, text: child.textContent ?? '', linkable: false });
+    else if (BOLD_TAGS.has(tag)) {
+      out.push({ node: child, text: '**', linkable: false });
+      collectPieces(child, out);
+      out.push({ node: child, text: '**', linkable: false });
+    }
+    // A code block is not prose: nothing in it is linked or read.
+    else if (tag !== 'PRE') collectPieces(child, out);
   }
 }
 
@@ -80,22 +119,54 @@ function trimTrailingBlanks(text: string): string {
   return text.slice(0, end);
 }
 
+const CELL_TAGS = new Set(['TD', 'TH']);
+
+interface MarkerContext {
+  /** The marker's block, or the answer root when it has none. */
+  block: Element;
+  /** The table cell holding the text, when the block is a table row. */
+  cell: Element | null;
+}
+
+function markerContext(node: Node, root: Element): MarkerContext {
+  let cell: Element | null = null;
+  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
+    if (CELL_TAGS.has(el.tagName)) cell = el;
+    else if (BLOCK_TAGS.has(el.tagName)) return { block: el, cell: el.tagName === 'TR' ? cell : null };
+  }
+  return { block: root, cell: null };
+}
+
 /**
  * Replace `[n]` markers in rendered answer text with superscript links to
- * the matching citations. A number with no entry is dropped (never linked),
- * with the space before it, so a turn with no list shows no numbers. Only a
- * single bracketed number is a marker: `[80, 90]` and `[2024]` stay as
- * written. Text inside code is left alone. Returns the cited numbers in
- * first-use order.
+ * the matching citations. Only a single bracketed number is a marker:
+ * `[80, 90]` and `[2024]` stay as written. Text inside code is left alone.
+ * Returns the cited numbers in first-use order.
+ *
+ * A marker is dropped (never linked), with the space before it, when its
+ * number has no entry, so a turn with no list shows no numbers, and when its
+ * sentence does not report what the article's title says (#12013): on
+ * 2026-12-06 seven of fifteen suggested-prompt answers linked a fact to an
+ * article about something else. That check reads English only, so an answer
+ * in another language keeps every listed marker.
  */
 export function linkCitationMarkers(root: Element, citations: readonly AnalystCitation[]): number[] {
   const byNumber = new Map(citations.map((c) => [c.n, c]));
   const cited: number[] = [];
-  const textNodes: Text[] = [];
-  collectTextNodes(root, textNodes);
+  const pieces: Piece[] = [];
+  collectPieces(root, pieces);
+  const checked = citations.length > 0 && readsAsEnglish(pieces.map((piece) => piece.text).join(' '));
+  // The text of each block before the piece being read, and the cell it ended in.
+  const read = new Map<Element, { text: string; cell: Element | null }>();
 
-  for (const node of textNodes) {
-    const value = node.nodeValue ?? '';
+  for (const { node, text: value, linkable } of pieces) {
+    const { block, cell } = markerContext(node, root);
+    const previous = read.get(block);
+    // Cells are joined with a space, or two cells' words would run together.
+    const prefix = previous ? `${previous.text}${previous.cell !== cell ? ' ' : ''}` : '';
+    read.set(block, { text: prefix + value, cell });
+    if (!linkable) continue;
+
     const re = new RegExp(CITATION_MARKER_RE.source, 'g');
     if (!re.test(value)) continue;
     re.lastIndex = 0;
@@ -104,7 +175,10 @@ export function linkCitationMarkers(root: Element, citations: readonly AnalystCi
     let last = 0;
     for (const match of value.matchAll(re)) {
       const start = match.index ?? 0;
-      const citation = byNumber.get(Number(match[1]));
+      const listed = byNumber.get(Number(match[1]));
+      const citation = listed && (!checked || citationSupported(prefix + value.slice(0, start), listed.title, block.tagName === 'TR'))
+        ? listed
+        : undefined;
       let before = value.slice(last, start);
       if (!citation) before = trimTrailingBlanks(before);
       if (before) frag.appendChild(document.createTextNode(before));
@@ -140,7 +214,8 @@ export function buildCitationList(citations: readonly AnalystCitation[], cited: 
         return h('li', { className: 'chat-citation' },
           h('span', { className: 'chat-citation-num' }, `${c.n}`),
           h('span', { className: 'chat-citation-body' },
-            externalLink(c.url, 'chat-citation-link', c.title),
+            // A title keeps its own script's direction inside the list (#12017).
+            Object.assign(externalLink(c.url, 'chat-citation-link', c.title), { dir: 'auto' }),
             meta ? h('span', { className: 'chat-citation-meta' }, meta) : null,
           ),
         );

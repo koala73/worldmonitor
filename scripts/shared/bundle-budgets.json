@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 160680
+    "raw": 166035
   },
   "chunks": {
     "agent-ref": {
@@ -15,7 +15,7 @@
       "files": 1
     },
     "bootstrap-prefetch": {
-      "raw": 9428,
+      "raw": 12382,
       "files": 1
     },
     "dashboard-tab-sync": {
@@ -39,11 +39,11 @@
       "files": 1
     },
     "landing-utm": {
-      "raw": 5289,
+      "raw": 5766,
       "files": 1
     },
     "main": {
-      "raw": 103163,
+      "raw": 104765,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 17880,
+      "raw": 18202,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1219084
+      "raw": 1235094
     },
     "chunks": {
       "App": {
-        "raw": 748328,
+        "raw": 753660,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 56761,
+        "raw": 58798,
         "files": 1
       },
       "audience-profile": {
@@ -105,7 +105,7 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 32741,
+        "raw": 32920,
         "files": 1
       },
       "breakpoints": {
@@ -113,11 +113,11 @@
         "files": 1
       },
       "clerk": {
-        "raw": 22788,
+        "raw": 23921,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 7743,
+        "raw": 14618,
         "files": 1
       },
       "convex-client": {
@@ -149,7 +149,7 @@
         "files": 1
       },
       "hydration-handoff": {
-        "raw": 31859,
+        "raw": 32097,
         "files": 1
       },
       "i18n": {
@@ -173,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 15366,
+        "raw": 15378,
         "files": 1
       },
       "markets": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panels": {
-        "raw": 39745,
+        "raw": 39723,
         "files": 1
       },
       "persistent-cache": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28287,
+        "raw": 28513,
         "files": 1
       }
     }

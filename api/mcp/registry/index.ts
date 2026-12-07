@@ -179,12 +179,14 @@ export function buildPublicTool(
   if (isCacheTool) {
     clonedProperties.summary = structuredClone(SUMMARY_SCHEMA);
   }
-  // Universal, with no roster: a licence-bearing tool declares `_attribution`
-  // instead, and the dispatcher re-attaches its sources to every projection
-  // (shared/attribution-rider.ts). Nothing here is allowed to gate it, because
-  // a tool advertising no `jmespath` is exactly the state that made the old
-  // roster's gaps invisible.
-  clonedProperties.jmespath = structuredClone(JMESPATH_SCHEMA);
+  // Universal, except tools that opt out via `_noJmespath` (currently only
+  // `start_upgrade`, where projecting away checkoutUrl would waste a checkout
+  // admission). A licence-bearing tool declares `_attribution` instead, and the
+  // dispatcher re-attaches its sources to every projection
+  // (shared/attribution-rider.ts).
+  if (!tool._noJmespath) {
+    clonedProperties.jmespath = structuredClone(JMESPATH_SCHEMA);
+  }
   // Spoken mode (#9722) is advertised only where a narrator exists; the
   // validator rejects it elsewhere rather than silently returning the full
   // payload to a voice agent that asked for sentences.
@@ -281,12 +283,15 @@ function rewriteSchemaDescriptions(node: unknown): void {
   const properties = record.properties as Record<string, { description?: unknown }> | undefined;
   if (properties && typeof properties === 'object') {
     delete properties.upgradeUrl;
+    delete properties.upgradeOffer;
     for (const [field, description] of Object.entries(INFORM_ONLY_SCHEMA_DESCRIPTIONS)) {
       const property = properties[field];
       if (property && typeof property === 'object' && typeof property.description === 'string') property.description = description;
     }
   }
-  if (Array.isArray(record.required)) record.required = record.required.filter((field) => field !== 'upgradeUrl');
+  if (Array.isArray(record.required)) {
+    record.required = record.required.filter((field) => field !== 'upgradeUrl' && field !== 'upgradeOffer');
+  }
   if (typeof record.description === 'string') {
     const description = stripBillingCopy(record.description);
     if (description) record.description = description;

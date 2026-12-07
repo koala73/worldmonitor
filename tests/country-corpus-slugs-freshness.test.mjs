@@ -90,7 +90,7 @@ test('every workflow that rebuilds the corpus stages and verifies the map', () =
       /git add --update/,
       `${name} rebuilds the slug map and then discards it`,
     );
-    const consumers = workflow.match(/SNAPSHOT_CONSUMERS: '([^']+)'/)?.[1];
+    const consumers = workflow.match(/(?:SNAPSHOT|PULSE)_CONSUMERS: '([^']+)'/)?.[1];
     assert.ok(
       /tests\/country-corpus-slugs-freshness\.test\.mjs/.test(workflow)
         || (consumers && new RegExp(consumers).test(readFileSync(fileURLToPath(import.meta.url), 'utf8'))),

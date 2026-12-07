@@ -78,7 +78,7 @@ const LITERAL_CORNER = {
   'src/styles/embed.css': 4,
   'src/styles/happy-theme.css': 23,
   'src/styles/header.css': 1,
-  'src/styles/main.css': 314,
+  'src/styles/main.css': 300,
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 2,
   'src/styles/orbital-watch.css': 9,
@@ -102,7 +102,7 @@ const WIDE_BAR = {
  * rule, or from an inline style attribute. Every remaining one is outside the panels.
  */
 const THIN_ROUNDED = {
-  'src/styles/main.css': 7, // map resize grip, panel drop indicator, loading skeleton, map playback slider, sheet handles, country brief bar
+  'src/styles/main.css': 6, // map resize grip, panel drop indicator, loading skeleton, map playback slider, sheet handles
   'src/styles/country-deep-dive.css': 7, // the country page
   'src/styles/orbital-image-viewer.css': 2,
   'src/styles/happy-theme.css': 1, // the Happy variant keeps its own theme

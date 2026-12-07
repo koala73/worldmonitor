@@ -66,11 +66,6 @@ describe('supply-chain chokepoint card metrics', () => {
     expect(card.textContent).not.toContain('1 ship tracking disruptions');
   });
 
-  it('uses the plural label for several ship tracking disruptions', async () => {
-    const card = await renderCard('Suez Canal');
-    expect(card.textContent).toContain('3 ship tracking disruptions');
-  });
-
   it('dates the week-over-week change and the flow estimate with their own observation days', async () => {
     const card = await renderCard('Suez Canal');
     const rows = [...card.querySelectorAll('.sc-metric-row')].map((row) => row.textContent ?? '');

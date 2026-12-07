@@ -1,9 +1,5 @@
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
-import {
-  collectInsightSources,
-  normalizeInsightSource,
-  normalizeInsightSourceUrl,
-} from '../../shared/insights-snapshot.js';
+import { collectInsightSources, normalizeInsightSource } from '../../shared/insights-snapshot.js';
 import { headlineWithoutPublisher } from '../../shared/headline-publisher.js';
 
 export interface BriefSource {
@@ -27,10 +23,6 @@ export interface BriefSourceCandidate {
 
 const DEFAULT_MAX_SOURCES = 6;
 const BRIEF_SOURCES_METHODOLOGY_HREF = '/docs/methodology/news-digest-and-briefing';
-
-export function normalizeBriefSourceUrl(value: unknown): string {
-  return normalizeInsightSourceUrl(value);
-}
 
 export function collectBriefSources(
   candidates: BriefSourceCandidate[],

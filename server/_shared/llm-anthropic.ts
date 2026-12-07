@@ -124,14 +124,23 @@ export async function anthropicComplete(opts: {
   maxTokens: number;
   effort: AnthropicEffort;
   timeoutMs: number;
+  signal?: AbortSignal;
+  onAccepted?: () => void;
 }): Promise<AnthropicCompletion> {
   const client = createClient(opts.apiKey);
+  const signal = opts.signal
+    ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), opts.signal])
+    : AbortSignal.timeout(opts.timeoutMs);
   // `fallbacks` is newer than the SDK's request type; the relay widget agent
   // sends it the same way (scripts/ais-relay.cjs WIDGET_SONNET_PARAMS).
-  const response = await client.messages.create(
+  // Use `.asResponse()` so acceptance is recorded as soon as 2xx headers
+  // arrive, before reading/parsing the body.
+  const rawResponse = await client.messages.create(
     buildParams(opts) as unknown as Anthropic.MessageCreateParamsNonStreaming,
-    { headers: { 'anthropic-beta': FALLBACK_BETA }, timeout: opts.timeoutMs, signal: AbortSignal.timeout(opts.timeoutMs) },
-  );
+    { headers: { 'anthropic-beta': FALLBACK_BETA }, timeout: opts.timeoutMs, signal },
+  ).asResponse();
+  opts.onAccepted?.();
+  const response = (await rawResponse.json()) as Anthropic.Message;
   const stopReason = response.stop_reason ?? null;
   return {
     content: stopReason === 'refusal' ? '' : textOf(response.content as Array<{ type: string; text?: string }>),

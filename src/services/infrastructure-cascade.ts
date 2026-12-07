@@ -87,11 +87,6 @@ export function calculateCascade(
   return calculateCascadeCore(resolveGraph(), sourceId, disruptionLevel);
 }
 
-export function getCableById(id: string): UnderseaCable | undefined {
-  ensureCables();
-  return cablesData.find(c => c.id === id);
-}
-
 export function getPipelineById(id: string): Pipeline | undefined {
   return getPipelineByIdCore(id);
 }

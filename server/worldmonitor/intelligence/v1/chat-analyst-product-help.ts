@@ -29,8 +29,15 @@
 // @ts-expect-error — JS generated module with @ts-check, no .d.ts file
 import { PUBLIC_PRODUCT_FACTS } from '../../../../api/_product-catalog.generated.js';
 import { TERMS_PATH } from '../../../../shared/legal';
+import {
+  ALL_ALERT_CHANNELS,
+  FREE_ALERT_CHANNELS,
+  FREE_ALERT_MAX_COUNTRIES,
+  PAID_ALERT_MAX_COUNTRIES,
+} from '../../../../shared/alert-capabilities';
+import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
 
-export type ProductHelpTopic = 'billing' | 'settings' | 'panels';
+export type ProductHelpTopic = 'billing' | 'settings' | 'panels' | 'sources';
 
 export interface PublicProductPlan {
   planKey: string;
@@ -53,6 +60,7 @@ export interface PublicProductFactsShape {
     pricingUrl: string;
   };
   plans: readonly PublicProductPlan[];
+  heroProofStats?: { feeds: number; providers: number };
 }
 
 // A World Monitor plan named as the subject of a price question. The trailing
@@ -118,8 +126,81 @@ const BILLING_TOPIC_RE = new RegExp(
 const SETTINGS_TOPIC_RE =
   /\b(settings?|preferences?|notifications?\s+settings?|alert\s+(?:settings?|preferences?|rules?)|dark\s+mode|light\s+mode|theme|display\s+settings?|api\s+keys?|news\s+sources?\s+settings?|mcp\s+clients?|ai\s+agents?\s+settings?)\b/i;
 
+// Asking to be alerted (#12019): "alert me", "how do I get notified", "set up
+// an alert for Taiwan". The setup must be the user's own request: a command
+// opening the sentence, "can you ...", "help me ...", or "I"/"we" bound to it
+// ("I want to", "how do I", "can we"). So "Did Israel get an alert?", "Will
+// Congress be notified?", "I think Japan will get an alert" and "Can we
+// confirm whether Israel did get an alert?" stay analysis. "Turn on the
+// Weather Alerts and Fires layers" names map layers, not an alert rule.
+// Creating a rule is a request whoever asks it; receiving one ("get alerts",
+// "get notified") is a request only after a request lead, since "Would I get
+// an alert before a strike?" asks about the event.
+const ACTIVE_VERB = String.raw`(?:set\s*up|setup|create|add|make|configure|turn\s+on|enable|subscribe\s+to)`;
+const RECEIVE_VERB = '(?:get|receive)';
+// A map layer, overlay or panel named after the alert word, possibly after a
+// list ("Weather Alerts, Fires and Earthquakes layers"), or put on the map
+// ("add Weather Alerts to the map"). A list word is never "and", "or" or
+// "the", and the list is capped, so the check cannot split one stretch of
+// text across items in many ways: it runs in linear time (ReDoS).
+const LIST_WORD = String.raw`(?!(?:and|or|the)\b)[\w-]+`;
+const NOT_A_LAYER = String.raw`(?!(?:\s*(?:,\s*(?:and|or)\b|,|\band\b|\bor\b|&)\s*(?:the\s+)?${LIST_WORD}(?:\s+${LIST_WORD}){0,2}?){0,8}\s+(?:(?:layers?|overlays?|panels?|feeds?|tabs?|widgets?)\b|(?:to|on|onto|from)\s+(?:the\s+)?(?:map|globe)\b))`;
+const alertObject = (verb: string): string =>
+  String.raw`${verb}\s+(?:an?\s+|my\s+|our\s+|some\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:alerts?|notifications?)\b${NOT_A_LAYER}`;
+const ACTIVE_OBJECT = `(?:${alertObject(ACTIVE_VERB)})`;
+const ANY_OBJECT = String.raw`(?:${alertObject(`(?:${ACTIVE_VERB}|${RECEIVE_VERB})`)}|(?:get|be|stay)\s+(?:notified|alerted)\b)`;
+const FIRST_PERSON = '(?:i|we)';
+/** Leads after which getting or creating alerts is a request: "how do I", "can I", "I want to", "help me". */
+const REQUEST_LEAD = [
+  String.raw`\b(?:how|where)\s+(?:do|can|could|should|would|may)\s+${FIRST_PERSON}`,
+  String.raw`\b(?:can|could|may)\s+${FIRST_PERSON}`,
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:want|need|wish|(?:would|['’]d)\s+(?:like|love)|(?:am|are)\s+trying)|['’](?:d\s+(?:like|love)|m\s+trying|re\s+trying))\s+to`,
+  String.raw`\b${FIRST_PERSON}\s+wanna`,
+  String.raw`\bhelp\s+(?:me|us)(?:\s+to)?`,
+].join('|');
+/** Leads after which only creating a rule is a request: "should I enable alerts", "can you set up". */
+const CREATE_LEAD = [
+  String.raw`\b(?:do|should|would)\s+${FIRST_PERSON}`,
+  String.raw`\b${FIRST_PERSON}(?:\s+(?:can|could|should|will|must)|['’]ll)`,
+  String.raw`\b(?:can|could|would|will)\s+you`,
+].join('|');
+/**
+ * "us" the pronoun, not "US" the country: the next word must be one that can
+ * follow a pronoun ("notify us when", "alert us about"), so "notify US
+ * officials" and "alert US forces" stay analysis.
+ */
+const US_PRONOUN = String.raw`us(?=\s*(?:$|[.,;:!?)])|\s+(?:when|whenever|if|once|as|about|of|on|for|before|after|by|via|in|at|to|the|any|and|or|too|also|please|immediately|right|asap)\b)`;
+const ALERT_SETUP_RE = new RegExp([
+  // "Alert me about Iran" is a request; "Did the embassy notify me?" is not.
+  String.raw`(?:^\s*|[.?!]\s+|(?:${REQUEST_LEAD}|${CREATE_LEAD})\s+)(?:please\s+)?(?:alert|notify|ping)\s+(?:me\b|${US_PRONOUN})`,
+  String.raw`(?:${REQUEST_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ANY_OBJECT}`,
+  String.raw`(?:${CREATE_LEAD})\s+(?:please\s+)?(?:also\s+|just\s+)?${ACTIVE_OBJECT}`,
+  String.raw`(?:^\s*|[.?!]\s+|\b(?:way|how)\s+to\s+)(?:please\s+)?${ANY_OBJECT}`,
+].join('|'), 'i');
+
+export function isAlertSetupRequest(query: string): boolean {
+  return ALERT_SETUP_RE.test(query);
+}
+
 const PANELS_TOPIC_RE =
   /\b((?:add|enable|turn\s+on|restore|hide|disable|remove|customi[sz]e|configure|manage)\s+(?:a\s+|the\s+|my\s+)?(?:\w+\s+){0,2}panels?|dashboard\s+layout|missing\s+panel|panel\s+settings?)\b/i;
+
+// The analyst's own sourcing (#12018): "what data sources do you use", "where
+// does your data come from", "how fresh is your data". The sources must be
+// World Monitor's ("you", "your", "this data"), so "what are the main sources
+// of instability in Sudan?" and "what do sources say about the strike?" stay
+// analysis.
+const WM_SUBJECT = String.raw`(?:you|world\s*monitor|wm\s+analyst|this\s+(?:dashboard|app|tool|site|analyst|platform))`;
+const WM_OWNED = String.raw`(?:your|this|the|that|world\s*monitor(?:'s)?)`;
+const WM_DATA = '(?:data|information|info|intel(?:ligence)?|numbers|figures|feeds?|news)';
+const SOURCES_TOPIC_RE = new RegExp([
+  String.raw`\b(?:your|world\s*monitor(?:'s)?|wm\s+analyst(?:'s)?)\s+(?:(?:data|news|intel(?:ligence)?|information)\s+)?(?:sources?|sourcing|providers?|feeds?)\b(?!\s+settings?\b)`,
+  String.raw`\b(?:sources?|providers?|feeds?|datasets?)\s+(?:do|does|did|are|is)\s+${WM_SUBJECT}\s+(?:use|using|rely|draw|pull|read|have|track|monitor|based|built)\b`,
+  String.raw`\bwhere\s+(?:do|does|did)\s+${WM_SUBJECT}\s+get\s+(?:(?:your|its|the|this|that|all\s+(?:this|that))\s+)?${WM_DATA}\b`,
+  String.raw`\bwhere\s+(?:does|do|is|are)\s+${WM_OWNED}\s+${WM_DATA}\s+(?:come|coming|from|sourced)\b`,
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live)\s+(?:is|are)\s+${WM_OWNED}\s+${WM_DATA}\b`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+(?:${WM_OWNED}\s+(?:${WM_DATA}|scores?)|${WM_SUBJECT})\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+].join('|'), 'i');
 
 export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   const trimmed = query.trim();
@@ -131,14 +212,56 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   if (PANELS_TOPIC_RE.test(trimmed)) {
     return 'panels';
   }
-  if (SETTINGS_TOPIC_RE.test(trimmed)) {
+  if (SETTINGS_TOPIC_RE.test(trimmed) || isAlertSetupRequest(trimmed)) {
     return 'settings';
+  }
+  if (SOURCES_TOPIC_RE.test(trimmed)) {
+    return 'sources';
   }
   return null;
 }
 
 const PRODUCT_HELP_FOLLOWUP_RE =
   /\b(how\s+much|what\s+does\s+(?:it|that)\s+cost|cost|per\s+(?:month|year)|monthly|annual|yearly|included|include|quota|limit|calls?\s*(?:\/|\s*per)\s*day|seats?|licen[cs]e|where\s+(?:do|can)\s+i\s+(?:click|find|change|open|go)|how\s+do\s+i\s+(?:switch|cancel|change|enable|turn\s+it|do\s+that))\b/i;
+
+// Price follow-ups belong to billing: the sources list states no price.
+const PRICE_FOLLOWUP_RE = /\b(how\s+much|cost|per\s+(?:month|year)|seats?|licen[cs]e)\b/i;
+
+// Follow-ups about the sources list just given: "How fresh is it?", "How often
+// is that updated?". The subject must be a pronoun, so "How fresh is the Sudan
+// ceasefire news?" after a sources question stays analysis.
+const SOURCES_ANAPHOR = String.raw`(?:it|that|this|they|those|these|all\s+of\s+(?:it|that|them|those))`;
+// In "how fresh is …" nothing after the subject pins it down, and "this" or
+// "that" can open a noun phrase ("this Sudan ceasefire news"). There they
+// count only before a preposition, an adverb or the end ("that in practice",
+// not "that on-the-ground reporting").
+const FRESHNESS_SUBJECT = String.raw`(?:(?:it|they|all\s+of\s+(?:it|that|them|those))\b|(?:that|this|those|these)(?=\s*(?:[?.!,;:]|$)|\s+(?:in|for|on|at|right|now|today|usually|typically|exactly|generally|really|then|though|overall)(?![\w-])))`;
+const SOURCES_FOLLOWUP_RE = new RegExp([
+  String.raw`\bhow\s+(?:fresh|current|recent|up[- ]to[- ]date|old|stale|real[- ]?time|live|delayed)\s+(?:is|are)\s+${FRESHNESS_SUBJECT}`,
+  String.raw`\bhow\s+often\s+(?:is|are|does|do)\s+${SOURCES_ANAPHOR}\s+(?:get\s+)?(?:updated?|refresh(?:ed)?)\b`,
+  String.raw`\b(?:is|are)\s+${SOURCES_ANAPHOR}\s+(?:real[- ]?time|live|delayed|up[- ]to[- ]date)\b`,
+  String.raw`\bwhere\s+(?:does|do)\s+${SOURCES_ANAPHOR}\s+come\s+from\b`,
+].join('|'), 'i');
+
+function isSourcesFollowUp(query: string): boolean {
+  // "Is Reuters included?" and "Where can I find the full list?" carry the
+  // list on; "How much is that per month?" is not about it.
+  return SOURCES_FOLLOWUP_RE.test(query) || (PRODUCT_HELP_FOLLOWUP_RE.test(query) && !PRICE_FOLLOWUP_RE.test(query));
+}
+
+// True while the thread is still on the sources list: walks back over
+// follow-ups about it to the question that opened it ("What are your
+// sources?" -> "How fresh is it?" -> "Is Reuters included?"). Any other turn
+// ends the chain.
+function sourcesThreadOpen(priorUserTurns: readonly string[]): boolean {
+  for (let i = priorUserTurns.length - 1; i >= 0; i--) {
+    const turn = priorUserTurns[i] ?? '';
+    const topic = detectProductHelpTopic(turn);
+    if (topic) return topic === 'sources';
+    if (!isSourcesFollowUp(turn)) return false;
+  }
+  return false;
+}
 
 /**
  * Resolve product-help topic across the current user turn and — only when the
@@ -150,6 +273,8 @@ const PRODUCT_HELP_FOLLOWUP_RE =
 export function resolveProductHelpTopic(
   query: string,
   prevUserTurn?: string,
+  /** User turns before `prevUserTurn`, oldest first. */
+  earlierUserTurns: readonly string[] = [],
 ): ProductHelpTopic | null {
   const direct = detectProductHelpTopic(query);
   if (
@@ -163,8 +288,11 @@ export function resolveProductHelpTopic(
     return null;
   }
   if (direct) return direct;
-  if (!prevUserTurn || !PRODUCT_HELP_FOLLOWUP_RE.test(query)) return null;
-  return detectProductHelpTopic(prevUserTurn);
+  if (!prevUserTurn) return null;
+  if (sourcesThreadOpen([...earlierUserTurns, prevUserTurn])) return isSourcesFollowUp(query) ? 'sources' : null;
+  // A freshness follow-up ("How fresh is it?") does not carry a billing or
+  // settings topic on.
+  return PRODUCT_HELP_FOLLOWUP_RE.test(query) ? detectProductHelpTopic(prevUserTurn) : null;
 }
 
 function formatPlanPrice(plan: PublicProductPlan): string {
@@ -204,6 +332,93 @@ function planComparisonLines(plans: readonly PublicProductPlan[]): string[] {
   return lines;
 }
 
+/**
+ * What the analyst reads for an answer, grouped by how often it refreshes.
+ * `maxStaleMin` is the largest health budget (`SEED_META` in api/health.js)
+ * among `healthKeys`, the keys behind the datasets named; a test holds the two
+ * together, so a changed seeder cadence fails there instead of leaving this
+ * wording stale.
+ */
+export const ANALYST_SOURCE_TIERS: readonly {
+  refresh: string;
+  maxStaleMin: number;
+  healthKeys: readonly string[];
+  datasets: string;
+}[] = [
+  {
+    refresh: 'within about an hour',
+    maxStaleMin: 64,
+    healthKeys: ['newsInsights', 'newsDigestWarmRelayHeartbeat', 'gdeltIntel', 'riskScores', 'marketQuotes', 'commodityQuotes'],
+    datasets: "news headlines and articles from the monitored feeds, the GDELT global news-event index, World Monitor's own Country Instability Index scores, and market and commodity quotes (Yahoo Finance, Finnhub)",
+  },
+  {
+    refresh: 'within three hours',
+    maxStaleMin: 150,
+    healthKeys: ['predictionMarkets', 'forecasts', 'marketImplications', 'macroSignals'],
+    datasets: "prediction-market odds (Polymarket, Kalshi), and World Monitor's own forecasts, market signals and macro signals",
+  },
+  {
+    refresh: 'daily',
+    maxStaleMin: 3000,
+    healthKeys: ['energyIntelligence', 'gasStorageCountries', 'electricityPrices'],
+    datasets: 'energy-sector news, European gas storage (GIE AGSI+) and wholesale electricity prices (ENTSO-E, US EIA)',
+  },
+  {
+    refresh: 'weekly',
+    maxStaleMin: 20160,
+    healthKeys: ['spr', 'refineryInputs'],
+    datasets: 'the US Strategic Petroleum Reserve and refinery runs (US EIA)',
+  },
+  {
+    refresh: 'monthly or annual statistics',
+    maxStaleMin: 72000,
+    healthKeys: ['energyExposure', 'jodiOil', 'jodiGas', 'oilStocksAnalysis'],
+    datasets: 'national electricity mix and oil and gas supply and stock figures (Our World in Data, Ember, JODI, IEA)',
+  },
+];
+
+// Sources and freshness are published (dashboard footer, Settings -> Sources,
+// the docs, the MCP get_sources tool), so the analyst answers the question
+// instead of refusing it (#12018).
+function buildSourcesHelp(facts: PublicProductFactsShape): string {
+  const stats = facts.heroProofStats;
+  return [
+    'WORLD MONITOR DATA SOURCES & FRESHNESS (published product facts):',
+    ...(stats ? [`- World Monitor reads ${stats.feeds} news and OSINT feed hosts from ${stats.providers} attributed providers, plus the structured datasets below.`] : []),
+    '- What WM Analyst reads for an answer, and how often each refreshes:',
+    ...ANALYST_SOURCE_TIERS.map((tier) => `  - Refreshed ${tier.refresh}: ${tier.datasets}.`),
+    '- Each answer uses the data as read at the moment of the question. Cited articles carry their own publication dates, and slower statistics carry the period they cover.',
+    `- The full source list is published at ${new URL('/docs/data-sources', facts.product.pricingUrl).href}, and news sources can be reviewed and switched on or off in Settings -> Sources.`,
+  ].join('\n');
+}
+
+const ALERT_CHANNEL_NAMES: Record<(typeof ALL_ALERT_CHANNELS)[number], string> = {
+  web_push: 'browser push',
+  email: 'email',
+  slack: 'Slack',
+  discord: 'Discord',
+  telegram: 'Telegram',
+  teams: 'Microsoft Teams',
+  webhook: 'webhooks',
+};
+
+function channelList(channels: readonly (typeof ALL_ALERT_CHANNELS)[number][]): string {
+  const names = channels.map((channel) => ALERT_CHANNEL_NAMES[channel]);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+}
+
+// What an alert rule can follow (alertRules in convex/schema.ts, set up in
+// src/services/notifications-settings.ts), so "set up an alert for Taiwan"
+// gets the country scope rather than "Taiwan cannot be tracked" (#12019).
+const ALERT_GUIDE_LINES: readonly string[] = [
+  'Alerts are set up in Settings -> Notifications (WM Analyst cannot create or change an alert rule itself):',
+  `- Country scope: pick up to ${PAID_ALERT_MAX_COUNTRIES} countries (Pro), and local events there (severe weather, airport disruption, sirens, conflict) reach you in real time. With no country picked, Pro real-time alerts still cover global critical events such as a market crash, a shipping shock or a national airspace shutdown.`,
+  '- Opt-in alert types: watchlist story alerts (high-importance stories about companies on your market watchlist), chokepoint disruption alerts (chosen shipping chokepoints, or all of them), satellite imaging windows at your watched sites, intelligence findings, and Strategic Water Levels for reservoirs you follow. Confirmed imagery-change alerts at watched sites are held while change detection is under review: say they are not sent yet.',
+  `- Chokepoints an alert can follow: ${CHOKEPOINT_REGISTRY.map((chokepoint) => chokepoint.displayName).join(', ')}.`,
+  `- Delivery: real time (Critical events only, except watched-site and reservoir alerts, and the notice that a country's air traffic recovered after a collapse, which arrive in real time at their own severity, still subject to quiet hours) or a daily, twice-daily or weekly digest (High & critical, or All events), with quiet hours. Channels: ${channelList(ALL_ALERT_CHANNELS)}.`,
+  `- Free plan: Critical alerts for up to ${FREE_ALERT_MAX_COUNTRIES} countries over ${channelList(FREE_ALERT_CHANNELS)}. Pro adds the other channels, all sensitivities, digests and worldwide scope.`,
+  '- Alerts on a keyword or free-text topic (such as "anything mentioning a company or a person") are not available yet. Scope an alert by country, chokepoint, watchlist company, watched site or reservoir instead. For an alert about a country ("anything about Taiwan"), lead with its country scope and what that covers.',
+];
 export function buildProductHelpContext(
   topic: ProductHelpTopic,
   facts: PublicProductFactsShape = PUBLIC_PRODUCT_FACTS as PublicProductFactsShape,
@@ -239,6 +454,8 @@ export function buildProductHelpContext(
     ].join('\n');
   }
 
+  if (topic === 'sources') return buildSourcesHelp(facts);
+
   if (topic === 'panels') {
     return [
       'WORLD MONITOR PANEL MANAGEMENT GUIDE:',
@@ -252,5 +469,6 @@ export function buildProductHelpContext(
     'WORLD MONITOR SETTINGS GUIDE:',
     '- Available Settings sections: Account (plan & billing), Panels, Sources, Notifications (alerts & digests), Display (theme & appearance), Map, AI, Video, API Keys, AI Agents (MCP clients), Sync, and About.',
     '- WM Analyst can offer a 1-click button below your reply that opens Settings to the relevant section; it never opens Settings on its own. Persistent preference changes are made inside Settings.',
+    ...ALERT_GUIDE_LINES,
   ].join('\n');
 }

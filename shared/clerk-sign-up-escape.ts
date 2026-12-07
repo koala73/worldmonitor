@@ -14,7 +14,6 @@
 
 /** Clerk's class for the card of flow `signUp`, part `emailCode`. */
 export const SIGN_UP_CODE_CARD_CLASS = 'cl-signUp-emailCode';
-export const SIGN_UP_CODE_CARD_SELECTOR = `.${SIGN_UP_CODE_CARD_CLASS}`;
 
 /** Clerk localization for that card's subtitle (`signUp.emailCode.subtitle`). */
 export const SIGN_UP_CODE_SUBTITLE =
@@ -22,7 +21,6 @@ export const SIGN_UP_CODE_SUBTITLE =
 
 /** Clerk's class for the card of flow `signIn`, part `emailCode`. */
 export const SIGN_IN_CODE_CARD_CLASS = 'cl-signIn-emailCode';
-export const SIGN_IN_CODE_CARD_SELECTOR = `.${SIGN_IN_CODE_CARD_CLASS}`;
 
 /** Clerk localization for that card's subtitle (`signIn.emailCode.subtitle`). */
 export const SIGN_IN_CODE_SUBTITLE =

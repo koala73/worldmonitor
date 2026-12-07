@@ -6,18 +6,27 @@
  * campaign marker itself is owned by `shared/mcp-attribution.ts`.
  */
 
-import { MCP_UPGRADE_URL } from '../../shared/mcp-attribution';
+import {
+  MCP_UPGRADE_URL,
+  mcpFreeUpgradeUrl,
+} from '../../shared/mcp-attribution';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
-import { mcpOfferSentence, recommendedPlanFor, recommendedPlanForFeature, START_UPGRADE_TOOL } from './checkout';
+import { mcpOfferPlan, mcpOfferSentence, recommendedPlanFor, recommendedPlanForFeature, START_UPGRADE_TOOL } from './checkout';
 import type { McpPlanFeature } from './types';
 
 export {
   MCP_ATTRIBUTION_SOURCE,
+  MCP_ELIGIBLE_USER_TTL_SECONDS,
+  MCP_FREE_UPGRADE_BASE_URL,
+  MCP_FREE_UPGRADE_RETURN_URL,
   MCP_UPGRADE_URL,
   MCP_UPGRADE_UTM_CAMPAIGN,
   MCP_UPGRADE_UTM_MEDIUM,
   MCP_UPGRADE_UTM_SOURCE,
+  MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
   isMcpAttributionSource,
+  mcpEligibleUserKey,
+  mcpFreeUpgradeUrl,
   normalizeCheckoutAttributionSource,
   readMcpAttributionFromSearch,
 } from '../../shared/mcp-attribution';
@@ -232,6 +241,17 @@ export const SUBSCRIPTION_LAPSED_MESSAGE =
   'Subscription lapsed. Re-authenticating will not help — resubscribe to restore access.';
 export const API_PLAN_REQUIRED_MESSAGE =
   'API access subscription required. MCP with an API key needs an active API plan; a desktop key or a Pro-only account cannot use it. Upgrade at https://worldmonitor.app/pricing.';
+export const API_PLAN_REQUIRED_NEXT_STEP =
+  'Your Pro subscription already includes MCP access via OAuth — reconnect using OAuth instead of a wm_ API key. '
+  + 'If you need MCP access with a wm_ API key, upgrade to API Starter (api_starter) at the upgrade URL.';
+export const API_PLAN_REQUIRED_NO_PRO_NEXT_STEP =
+  'Upgrade to API Starter (api_starter) at the upgrade URL for MCP access with a wm_ API key, '
+  + 'or connect via OAuth to use MCP with a WorldMonitor account.';
+export const API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP =
+  'MCP with an API key requires an active API plan. If this account has a Pro plan, connect via OAuth instead of a desktop API key.';
+export const START_UPGRADE_NO_ACCOUNT_NEXT_STEP =
+  'Connect via OAuth first (see the WWW-Authenticate header) so start_upgrade can create a personal checkout link for your signed-in World Monitor account. '
+  + `Once connected, call ${START_UPGRADE_TOOL} again or open ${mcpFreeUpgradeUrl('refusal')}.`;
 
 /**
  * Copy for hosts whose app rules forbid promoting an upgrade (ChatGPT, see
@@ -243,6 +263,37 @@ export const INFORM_ONLY_MESSAGES: ReadonlyMap<string, string> = new Map([
   [SUBSCRIPTION_LAPSED_MESSAGE, 'Subscription lapsed. Re-authenticating will not help.'],
   [API_PLAN_REQUIRED_MESSAGE, 'API access subscription required. MCP with an API key needs an active API plan; a desktop key or a Pro-only account cannot use it.'],
 ]);
+
+const INFORM_ONLY_MESSAGE_BY_REASON: Partial<Record<McpDenialReason, string>> = {
+  'allowance-exhausted': DENIAL_COPY['allowance-exhausted'].message,
+  'upgrade-required': DENIAL_COPY['upgrade-required'].message,
+  'lapsed-subscription': 'Subscription lapsed. Re-authenticating will not help.',
+  'payment-failed': PAYMENT_FAILED_MCP_MESSAGE,
+};
+
+/**
+ * Reason-keyed inform-only message fallback for ChatGPT (`host-policy.ts`).
+ * Keeps exact auth-layer and plan-feature factual messages intact while
+ * guaranteeing enriched legacy error messages (with pricing or `/mcp-upgrade`)
+ * can never slip past exact-string lookup.
+ */
+export function informOnlyMessageForDenial(
+  reason: McpDenialReason,
+  originalMessage: string,
+  extra?: { planFeature?: unknown },
+): string {
+  const exact = INFORM_ONLY_MESSAGES.get(originalMessage);
+  if (exact !== undefined) return exact;
+  if (reason === 'upgrade-required' && isPlanFeature(extra?.planFeature)) {
+    return PLAN_FEATURE_COPY[extra.planFeature].message;
+  }
+  if (reason === 'upgrade-required' && originalMessage === 'Subscription not active.') {
+    return originalMessage;
+  }
+  const byReason = INFORM_ONLY_MESSAGE_BY_REASON[reason];
+  if (byReason !== undefined) return byReason;
+  return originalMessage;
+}
 
 const INFORM_ONLY_NEXT_STEP: Record<McpStaticDenialReason, string> = {
   'no-account':
@@ -352,14 +403,244 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
   }
   const copy = DENIAL_COPY[denial.reason];
   const hint = checkoutHint(denial);
+  const offerPlan = mcpOfferPlan(hint.recommendedPlan);
   const offer = mcpOfferSentence(hint.recommendedPlan);
+  const isFreeMcpOffer = offerPlan !== undefined
+    && (denial.reason === 'upgrade-required' || denial.reason === 'allowance-exhausted');
+  const upgradeUrl = denial.reason === 'payment-failed'
+    ? BILLING_PORTAL_URL
+    : isFreeMcpOffer
+      ? mcpFreeUpgradeUrl('refusal')
+      : MCP_UPGRADE_URL;
+  const message = isFreeMcpOffer
+    ? `${copy.message} Upgrade at the $${offerPlan.priceFormatted}/mo MCP Pro rate: ${upgradeUrl}`
+    : copy.message;
   return {
-    message: copy.message,
+    message,
     data: {
       reason: denial.reason,
       nextStep: offer === undefined ? copy.nextStep : `${copy.nextStep} ${offer}`,
-      upgradeUrl: denial.reason === 'payment-failed' ? BILLING_PORTAL_URL : MCP_UPGRADE_URL,
+      upgradeUrl,
       ...hint,
+    },
+  };
+}
+
+export interface McpToolResultRefusalMeta {
+  reason: McpDenialReason;
+  message: string;
+  nextStep: string;
+  upgradeUrl?: string;
+  ctaLabel?: string;
+  recommendedPlan?: string;
+  checkoutTool?: typeof START_UPGRADE_TOOL;
+  planFeature?: McpPlanFeature;
+  paymentFailed?: true;
+  resetsAt?: string;
+  retryAfterSeconds?: number;
+  priceUsd?: number;
+}
+
+export interface McpToolResultRefusal {
+  content: Array<{ type: 'text'; text: string }>;
+  isError: true;
+  _meta: {
+    'worldmonitor/refusal': McpToolResultRefusalMeta;
+  };
+}
+
+export type McpToolResultRefusalInput =
+  | McpDenial
+  | { reason: 'upgrade-required'; apiPlanRequired: true; hasProMcpAccess?: boolean };
+
+/**
+ * Build a model-visible HTTP 200 `isError: true` tool result for 2025-11-25+
+ * and 2026-07-28 `tools/call` refusals. Deliberately omits `structuredContent`
+ * so strict MCP SDK clients never reject the error against `outputSchema`.
+ */
+export function buildMcpToolResultRefusal(
+  input: McpToolResultRefusalInput,
+  opts: {
+    informOnly?: boolean;
+    resetsAt?: string;
+    retryAfterSeconds?: number;
+    surface?: string;
+  } = {},
+): McpToolResultRefusal {
+  const informOnly = opts.informOnly === true;
+
+  if ('apiPlanRequired' in input) {
+    const message = informOnly
+      ? (INFORM_ONLY_MESSAGES.get(API_PLAN_REQUIRED_MESSAGE) ?? API_PLAN_REQUIRED_MESSAGE)
+      : input.hasProMcpAccess
+        ? 'API access subscription required for wm_ API keys. Your Pro subscription already includes MCP access via OAuth.'
+        : 'API access subscription required. MCP with a wm_ API key needs an active API plan (such as API Starter).';
+    const nextStep = informOnly
+      ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+      : input.hasProMcpAccess
+        ? API_PLAN_REQUIRED_NEXT_STEP
+        : API_PLAN_REQUIRED_NO_PRO_NEXT_STEP;
+    const text = informOnly
+      ? `${message} ${nextStep} Do not retry with this API key.`
+      : `${message}\n${nextStep}\nPlans: ${MCP_UPGRADE_URL}\nDo not retry with this API key.`;
+    return {
+      content: [{ type: 'text', text }],
+      isError: true,
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: 'upgrade-required',
+          message,
+          nextStep,
+          ...(informOnly ? {} : {
+            upgradeUrl: MCP_UPGRADE_URL,
+            ctaLabel: 'View API plans',
+            recommendedPlan: 'api_starter',
+          }),
+        },
+      },
+    };
+  }
+
+  const built = buildMcpStructuredDenial(input);
+  const { data } = built;
+
+  if (informOnly) {
+    const message = informOnlyMessageForDenial(data.reason, built.message, {
+      planFeature: 'planFeature' in data ? data.planFeature : undefined,
+    });
+    const nextStep = informOnlyNextStep({
+      reason: data.reason,
+      sharedWithRestApi: 'sharedWithRestApi' in data ? data.sharedWithRestApi : undefined,
+      allowance: 'allowance' in data ? data.allowance : undefined,
+      planFeature: 'planFeature' in data ? data.planFeature : undefined,
+      paymentFailed: 'paymentFailed' in data ? data.paymentFailed : undefined,
+    });
+    const resetClause = opts.resetsAt ? ` Resets at ${opts.resetsAt}.` : '';
+    const text = `${message} ${nextStep}${resetClause} Do not retry this tool until access is available.`;
+    return {
+      content: [{ type: 'text', text }],
+      isError: true,
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: data.reason,
+          message,
+          nextStep,
+          ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
+        },
+      },
+    };
+  }
+
+  const isPaused = data.reason === 'payment-failed' || ('paymentFailed' in data && data.paymentFailed === true);
+  if (isPaused) {
+    const baseMessage = data.reason === 'allowance-exhausted'
+      ? DENIAL_COPY['allowance-exhausted'].message
+      : PAYMENT_FAILED_MCP_MESSAGE;
+    const resetLine = opts.resetsAt
+      ? `\nFree allowance resets at ${opts.resetsAt}${opts.retryAfterSeconds !== undefined ? ` (in ${opts.retryAfterSeconds}s)` : ''}.`
+      : '';
+    const text = `${baseMessage}${resetLine}\n${data.nextStep}\nDo not start a new checkout or retry until the payment method is updated.`;
+    return {
+      content: [{ type: 'text', text }],
+      isError: true,
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: data.reason,
+          message: baseMessage,
+          nextStep: data.nextStep,
+          upgradeUrl: BILLING_PORTAL_URL,
+          ctaLabel: 'Update payment method',
+          paymentFailed: true,
+          ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
+          ...(opts.retryAfterSeconds !== undefined ? { retryAfterSeconds: opts.retryAfterSeconds } : {}),
+        },
+      },
+    };
+  }
+
+  if ('planFeature' in data) {
+    const text = [
+      built.message,
+      data.nextStep,
+      `Upgrade: ${data.upgradeUrl}`,
+      ...(data.checkoutTool && data.recommendedPlan
+        ? [`Optional tool: call ${data.checkoutTool} with plan "${data.recommendedPlan}".`]
+        : []),
+      'Do not retry this tool until the plan is upgraded.',
+    ].join('\n');
+    return {
+      content: [{ type: 'text', text }],
+      isError: true,
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: data.reason,
+          planFeature: data.planFeature,
+          message: built.message,
+          nextStep: data.nextStep,
+          upgradeUrl: data.upgradeUrl,
+          ctaLabel: 'Upgrade to Pro Business',
+          ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
+          ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
+        },
+      },
+    };
+  }
+
+  const offer = mcpOfferPlan(data.recommendedPlan);
+  if (offer && (data.reason === 'upgrade-required' || data.reason === 'allowance-exhausted')) {
+    const upgradeUrl = mcpFreeUpgradeUrl(opts.surface ?? 'refusal');
+    const baseMessage = DENIAL_COPY[data.reason].message;
+    const lines = data.reason === 'allowance-exhausted'
+      ? [
+          baseMessage,
+          ...(opts.resetsAt
+            ? [`Resets at ${opts.resetsAt}${opts.retryAfterSeconds !== undefined ? ` (retry after ${opts.retryAfterSeconds}s)` : ''}.`]
+            : []),
+          `Upgrade to WorldMonitor Pro at the MCP-exclusive $${offer.priceFormatted}/mo rate: ${upgradeUrl}`,
+          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") to generate a checkout link.`,
+          'Do not retry this tool until the allowance resets or the account is upgraded.',
+        ]
+      : [
+          `${baseMessage} The free allowance covers cached-data tools only (5 calls/day across 3 request windows/day).`,
+          `Upgrade to WorldMonitor Pro at the MCP-exclusive $${offer.priceFormatted}/mo rate: ${upgradeUrl}`,
+          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") to generate a checkout link.`,
+          'Do not retry this tool or re-authenticate until the account is upgraded.',
+        ];
+    return {
+      content: [{ type: 'text', text: lines.join('\n') }],
+      isError: true,
+      _meta: {
+        'worldmonitor/refusal': {
+          reason: data.reason,
+          message: baseMessage,
+          nextStep: data.nextStep,
+          upgradeUrl,
+          ctaLabel: `Upgrade to Pro ($${offer.priceFormatted}/mo)`,
+          recommendedPlan: offer.planKey,
+          checkoutTool: START_UPGRADE_TOOL,
+          priceUsd: offer.priceUsd,
+          ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
+          ...(opts.retryAfterSeconds !== undefined ? { retryAfterSeconds: opts.retryAfterSeconds } : {}),
+        },
+      },
+    };
+  }
+
+  const fallbackText = `${built.message}\n${data.nextStep}\nUpgrade: ${data.upgradeUrl}\nDo not retry until resolved.`;
+  return {
+    content: [{ type: 'text', text: fallbackText }],
+    isError: true,
+    _meta: {
+      'worldmonitor/refusal': {
+        reason: data.reason,
+        message: built.message,
+        nextStep: data.nextStep,
+        upgradeUrl: data.upgradeUrl,
+        ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
+        ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
+        ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
+        ...(opts.retryAfterSeconds !== undefined ? { retryAfterSeconds: opts.retryAfterSeconds } : {}),
+      },
     },
   };
 }

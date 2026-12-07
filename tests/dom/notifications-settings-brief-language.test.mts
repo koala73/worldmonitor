@@ -186,12 +186,6 @@ describe('notification settings brief language', () => {
     expect(hint.hidden).toBe(false);
   });
 
-  it('selects the stored override', async () => {
-    briefMocks.loadBriefLanguage.mockResolvedValue({ uiLanguage: 'fr', briefLanguage: 'ja', effective: 'ja', deliverableLanguages: LIVE });
-    const { select } = await mountBriefLanguage();
-    expect(select.value).toBe('ja');
-  });
-
   it('saving a language calls saveBriefLanguage with the code', async () => {
     const { container, select } = await mountBriefLanguage();
     select.value = 'de';

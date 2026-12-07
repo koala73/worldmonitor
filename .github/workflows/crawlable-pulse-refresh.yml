@@ -173,27 +173,26 @@ jobs:
         # freshness monitor reports, but the PR below opens anyway as a draft
         # carrying the capture, so the fix lands in that branch instead of
         # costing a re-freeze.
-        # llms-txt-mcp-tools holds the llms.txt this job rewrites to its
-        # Markdown contract: the first capture with a military air reading put
-        # a bare URL there, no listed test checked it, and the PR went red on
-        # unit-shards instead (#11545).
+        # Dynamic consumer discovery mirrors resilience-snapshot-refresh.yml:
+        # hand-kept verify lists missed llms-txt-mcp-tools (#11545) and
+        # middleware-live-chokepoint-hub (#12056), letting broken weekly PRs
+        # pass verify and fail unit-shards instead.
         if: steps.reconcile.outputs.skip != 'true'
+        env:
+          PULSE_CONSUMERS: 'crawlable-live-pulse|resolveLatestLivePulseSnapshotPath|livePulse|build-crawlable-corpus|buildCorpus\(|crawlable-corpus|crawlable-chokepoint-live|chokepoint-hub-live|crawlable-developments|crawlable-live-tools|country-mention|brief-relevance|answer-facts|crisis-map|llms-full|llms\.txt|sitemap|welcome-teasers|teasers\.json|public/home\.md|country-corpus-slugs'
         run: |
-          node --import tsx --test --test-concurrency=1 \
-            tests/accuracy-corpus.test.mjs \
-            tests/seo-geo-residue.test.mjs \
-            tests/crawlable-corpus.test.mjs \
-            tests/situation-page.test.mjs \
-            tests/crawlable-developments.test.mjs \
-            tests/crawlable-live-tools.test.mjs \
-            tests/country-mention.test.mjs \
-            tests/brief-relevance.test.mjs \
-            tests/ci-workflow-coverage.test.mts \
-            tests/freeze-crawlable-live-pulse.test.mjs \
-            tests/welcome-teasers.test.mjs \
-            tests/sitemap-generation.test.mjs \
-            tests/country-corpus-slugs-freshness.test.mjs \
-            tests/llms-txt-mcp-tools.test.mjs
+          # `npm ci --ignore-scripts` above skips the postinstall that writes
+          # the gitignored inventory-facts boot artifacts, and run-data-tests.mjs
+          # skips npm's pretest:data hook (docs:dates). Generate both explicitly.
+          npm run inventory:facts
+          npm run docs:dates
+          suites=()
+          while IFS= read -r suite; do
+            suites+=("$suite")
+          done < <(grep -lE "$PULSE_CONSUMERS" tests/*.test.mjs tests/*.test.mts)
+          # No built-output filter: it drops whole suites such as
+          # public-product-facts, which skip only their build-only cases here.
+          node scripts/run-data-tests.mjs "${suites[@]}"
       - name: Open the weekly pulse PR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

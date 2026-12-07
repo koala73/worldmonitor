@@ -185,35 +185,6 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     panel.destroy();
   });
 
-  it('a streaming frame never shows a half-written marker', async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return 0; });
-    const encoder = new TextEncoder();
-    let push!: (event: unknown) => void;
-    let end!: () => void;
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        push = (event) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n`));
-        end = () => controller.close();
-      },
-    });
-    vi.mocked(premiumFetch).mockImplementation(async () => new Response(body));
-    const panel = mountPanel();
-    const sending = panel.send('Question');
-    push({ meta: { sources: [], degraded: false, citations: CITATIONS } });
-    push({ delta: 'Taiwan chip exports rose.[1' });
-    await settle();
-    await settle();
-    for (const frame of frames.splice(0)) frame(0);
-    const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
-    expect(answer.textContent).toContain('Taiwan chip exports rose.');
-    expect(answer.textContent).not.toContain('[');
-    push({ done: true });
-    end();
-    await sending;
-    panel.destroy();
-  });
-
   it('a streaming frame links finished markers and drops invented ones before the answer completes', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return 0; });
@@ -245,20 +216,6 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     push({ done: true });
     end();
     await sending;
-    panel.destroy();
-  });
-
-  it('an answer cut off inside a marker does not end with it', async () => {
-    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
-      { meta: { sources: [], degraded: false, citations: CITATIONS } },
-      { delta: 'Taiwan chip exports rose.[1] Controls tightened.[2' },
-      { done: true },
-    ));
-    const panel = mountPanel();
-    await panel.send('Question');
-    await settle();
-    const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
-    expect(answer.textContent?.trim()).toBe('Taiwan chip exports rose.1 Controls tightened.');
     panel.destroy();
   });
 

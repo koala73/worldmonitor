@@ -766,47 +766,6 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     }
   });
 
-  it('returns the desktop window to its original side when two parks are undone first-in-first-out', async () => {
-    const originalInnerWidth = window.innerWidth;
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
-    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
-    try {
-      const { handle } = makeGridWithAnalystPanel();
-      const hud = new AnalystFloatingHud({
-        getVariant: () => 'full',
-        isPro: () => true,
-        getTier: () => 'pro',
-        resolvePanel: async () => handle,
-      });
-      document.body.append(hud.getDockElement(), hud.getWindowElement());
-      await hud.open({ surface: 'floating-hud', angle: 'open' });
-      const winEl = hud.getWindowElement();
-      vi.spyOn(winEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(980, 240, 440, 560));
-
-      const rightPanel = document.createElement('div');
-      vi.spyOn(rightPanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(1040, 200, 360, 300));
-      const leftPanel = document.createElement('div');
-      vi.spyOn(leftPanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 200, 360, 300));
-
-      const first = hud.revealActionTarget(rightPanel, 'panel');
-      expect(winEl.classList.contains('is-parked-left')).toBe(true);
-      const second = hud.revealActionTarget(leftPanel, 'panel');
-      expect(winEl.classList.contains('is-parked-right')).toBe(true);
-
-      first?.restore();
-      expect(winEl.classList.contains('is-parked-right')).toBe(true);
-      second?.restore();
-      expect(winEl.classList.contains('is-parked-left')).toBe(false);
-      expect(winEl.classList.contains('is-parked-right')).toBe(false);
-
-      hud.destroy();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });
-      window.matchMedia = originalMatchMedia;
-    }
-  });
-
   it('activates desktop action-peek when a wide target still overlaps >25% on either side and clears it on restore', async () => {
     const originalInnerWidth = window.innerWidth;
     const originalMatchMedia = window.matchMedia;

@@ -29,7 +29,7 @@ export function createHostCountryDownload(
     if (!hostSupportsCountryDownload(initialization())) return { state: 'unsupported' };
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,159}$/.test(artifact.filename)
       || !['text/markdown;charset=utf-8', 'text/html;charset=utf-8'].includes(artifact.mimeType)
-      || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(artifact.content)
+      || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(artifact.content)
       || new TextEncoder().encode(artifact.content).length > COUNTRY_EXPORT_TEXT_BYTES) return { state: 'error' };
     const params = { contents: [{ type: 'resource', resource: {
       uri: `file:///${artifact.filename}`, mimeType: artifact.mimeType, text: artifact.content,

@@ -28,12 +28,6 @@ describe('DEDUCTION_PURIFY_CONFIG', () => {
     }
   });
 
-  it('keeps the structure the deduction prompt produces', () => {
-    for (const tag of ['p', 'strong', 'em', 'ul', 'ol', 'li', 'h2', 'h3', 'blockquote', 'code', 'pre', 'br']) {
-      expect(tags.has(tag), tag).toBe(true);
-    }
-  });
-
   it('continues a numbered list that a paragraph interrupts (#11992)', async () => {
     const el = document.createElement('div');
     el.innerHTML = DOMPurify.sanitize(

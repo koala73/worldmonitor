@@ -1118,3 +1118,279 @@ test.describe('MCP grant consent page (#5654)', () => {
     );
   });
 });
+
+// GET /oauth/authorize now redirects straight here, so this page is the only
+// consent screen: it must name the client before sign-in, keep the API-key
+// path reachable without Clerk, and treat write access as an optional extra.
+test.describe('MCP Grant Consent — single consent screen', () => {
+  const KEY_VIEW = 'https://api.worldmonitor.app/oauth/authorize?nonce=test-nonce-e2e';
+
+  test('signed out: the sign-in view names the client from the preview read', async ({ page }, testInfo) => {
+    const previews: string[] = [];
+    await stubClerkModule(page, { signedOut: true });
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('preview')).toBe('1');
+      expect(route.request().headers().authorization).toBeUndefined();
+      previews.push(url.search);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', client_host: 'antigravity.google' }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await dismissClerkSignIn(page);
+
+    await expect(page.locator('#signInClient')).toBeVisible();
+    await expect(page.locator('#signInClientName')).toHaveText('Google Antigravity');
+    await expect(page.locator('#signInClientIdHost')).toHaveText('antigravity.google');
+    await expect(page.locator('#signInTitle')).toBeHidden();
+    await expect(page.locator('#keyAltLink')).toHaveAttribute('href', KEY_VIEW);
+    expect(previews).toHaveLength(1);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('grant-sign-in-preview.png') });
+  });
+
+  test('signed out: a refused preview keeps the generic heading', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    await stubContextError(page, 'BROWSER_MISMATCH', 403);
+
+    await page.goto(GRANT_PAGE);
+    await dismissClerkSignIn(page);
+
+    await expect(page.locator('#signInTitle')).toHaveText('Sign in to continue');
+    await expect(page.locator('#signInClient')).toBeHidden();
+    await expect(page.locator('#keyAlt')).toBeVisible();
+  });
+
+  test('an #api-key bookmark goes straight to the API-key view', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    const requested = await interceptGrantRedirect(page);
+
+    await page.goto(`${GRANT_PAGE}#api-key`);
+    await page.waitForURL(KEY_VIEW);
+    expect(requested()).toContain(KEY_VIEW);
+  });
+
+  test('write access is an unticked option, sent only when ticked', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await interceptGrantRedirect(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', requests_write_scope: true }),
+      });
+    });
+    const mintBodies: unknown[] = [];
+    await page.route('**/api/internal/mcp-grant-mint', async (route) => {
+      mintBodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ redirect: GRANT_REDIRECT }) });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#scopeLabel')).toHaveText('Read access to');
+    await expect(page.locator('#approveWriteScope')).not.toBeChecked();
+    await expect(page.locator('#writeScopeBlock')).toContainText('Also allow actions (optional).');
+    await expect(page.locator('#keyAltLink')).toHaveAttribute('href', KEY_VIEW);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('grant-consent-write-optional.png') });
+
+    await page.locator('#approveWriteScope').check();
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => mintBodies.length).toBe(1);
+    expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e', approve_write_scope: true });
+  });
+
+  test('an unticked write option submits a read-only grant', async ({ page }) => {
+    await stubClerkModule(page);
+    await interceptGrantRedirect(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', requests_write_scope: true }),
+      });
+    });
+    const mintBodies: unknown[] = [];
+    await page.route('**/api/internal/mcp-grant-mint', async (route) => {
+      mintBodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ redirect: GRANT_REDIRECT }) });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#approveWriteScope')).not.toBeChecked();
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => mintBodies.length).toBe(1);
+    expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e' });
+  });
+
+  test('API-key view: after a rejected key, "sign in instead" carries the fresh nonce', async ({ page }) => {
+    // @ts-expect-error -- plain-JS edge handler ships no declarations; the test renders its real markup.
+    const { consentPage } = await import('../api/oauth/authorize.js');
+    const html = await consentPage(
+      { client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback' },
+      'spent-nonce',
+      '',
+      { apiKeyMode: true },
+    ).text();
+    await page.route(`${KEY_VIEW}`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route('https://api.worldmonitor.app/oauth/authorize', async (route) => {
+      expect(route.request().method()).toBe('POST');
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'invalid_key', message: 'Invalid API key.', nonce: 'fresh-nonce' }),
+      });
+    });
+
+    await page.goto(KEY_VIEW);
+    await expect(page.locator('#pc')).toHaveAttribute('href', 'https://worldmonitor.app/mcp-grant?nonce=spent-nonce');
+    await page.locator('#api_key').fill('wm_wrong');
+    await page.locator('#ab').click();
+    await expect(page.locator('#ke')).toHaveText('Invalid API key.');
+    await expect(page.locator('#nn')).toHaveValue('fresh-nonce');
+    await expect(page.locator('#pc')).toHaveAttribute('href', 'https://worldmonitor.app/mcp-grant?nonce=fresh-nonce');
+  });
+
+  test('a terminal error hides the API-key path', async ({ page }) => {
+    await stubClerkModule(page);
+    await stubContextError(page, 'INVALID_NONCE', 400);
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#errorView')).toBeVisible();
+    await expect(page.locator('#keyAlt')).toBeHidden();
+  });
+
+  test('a sign-in outage keeps the API-key path', async ({ page }) => {
+    // A blocked Clerk script must not strand API-key users: the authorization
+    // request is still valid, only sign-in is down.
+    await page.route('**/services/clerk*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/javascript',
+        body: `
+          export async function initClerk() { throw new Error('clerk blocked'); }
+          export function getClerkToken() { return Promise.resolve(null); }
+          export async function getClerkSessionToken() { return null; }
+          export function getCurrentClerkUser() { return null; }
+          export function isClerkSignInOpen() { return false; }
+          export function openSignIn() {}
+          export function subscribeClerk() { return () => {}; }
+          export function signOut() { return Promise.resolve(); }
+        `,
+      });
+    });
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#errorTitle')).toHaveText('Sign-in unavailable');
+    await expect(page.locator('#keyAlt')).toBeVisible();
+    await expect(page.locator('#keyAltLink')).toHaveAttribute(
+      'href',
+      'https://api.worldmonitor.app/oauth/authorize?nonce=test-nonce-e2e',
+    );
+  });
+
+  test('Enterprise Managed Auth setup offers no API-key path', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Claude', redirect_host: 'claude.ai', requests_ema_setup: true, workspace_name: 'Acme' }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#keyAlt')).toBeHidden();
+  });
+
+  test('free non-ChatGPT account shows reconciled free-tier disclosure, secondary $14.99 offer link, hides footer /pro, and keeps Authorize primary', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await stubMintSuccess(page);
+    const requestedRedirects = await interceptGrantRedirect(page);
+    const offerUrl = 'https://www.worldmonitor.app/mcp-upgrade?nonce=test-nonce-e2e&utm_source=mcp&utm_medium=oauth&utm_campaign=mcp-paid-funnel&utm_content=mcp-grant';
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'Claude Desktop',
+          redirect_host: 'claude.ai',
+          account_tier: 'free',
+          mcp_offer_eligible: true,
+          mcp_offer: {
+            label: 'Unlock Pro at $14.99/mo MCP rate →',
+            url: offerUrl,
+          },
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeVisible();
+    await expect(page.locator('#freeTierCopy')).toContainText('Free account: 5 cached-data calls/day; live & interactive tools require Pro.');
+    const offerLink = page.locator('#freeTierOfferLink');
+    await expect(offerLink).toBeVisible();
+    await expect(offerLink).toHaveText('Unlock Pro at $14.99/mo MCP rate →');
+    await expect(offerLink).toHaveAttribute('href', offerUrl);
+    await expect(offerLink).toHaveAttribute('target', '_blank');
+    await expect(offerLink).toHaveAttribute('rel', 'noopener');
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+    await expect(page.locator('#authorizeBtn')).toBeVisible();
+    await evidenceScreenshot(page, { path: testInfo.outputPath('mcp-grant-free-non-chatgpt.png'), fullPage: true });
+
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => requestedRedirects()).toEqual([GRANT_REDIRECT]);
+  });
+
+  test('ChatGPT free account renders zero pricing or upgrade links even without ?surface=chatgpt', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'ChatGPT',
+          redirect_host: 'chatgpt.com',
+          account_tier: 'free',
+          mcp_offer_eligible: false,
+          is_chatgpt_surface: true,
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeVisible();
+    await expect(page.locator('#freeTierOfferLink')).toBeHidden();
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+    await expect(page.locator('a[href*="/mcp-upgrade"]:visible')).toHaveCount(0);
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\$14\.99|mcp-upgrade|\bPro\b/);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('mcp-grant-free-chatgpt.png'), fullPage: true });
+  });
+
+  test('paid Pro user and paymentFailed user see no upgrade offer', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          client_name: 'Claude Desktop',
+          redirect_host: 'claude.ai',
+          account_tier: 'paid',
+          mcp_offer_eligible: false,
+        }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#freeTierBox')).toBeHidden();
+    await expect(page.locator('#freeTierOfferLink')).toBeHidden();
+    await expect(page.locator('a[href*="/pro"]:visible')).toHaveCount(0);
+  });
+});

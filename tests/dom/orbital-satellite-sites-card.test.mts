@@ -32,8 +32,6 @@ const pass = (minutes: number, extra: Partial<{ edgeOfSwath: boolean }> = {}) =>
   timeMs: NOW + minutes * 60_000, groundDistanceKm: 41.6, edgeOfSwath: false, direction: 'ascending' as const, tier: 'opportunity' as const, ...extra,
 });
 
-const text = (nodes: HTMLElement[]) => nodes.map((n) => n.textContent).join(' | ');
-
 beforeAll(async () => {
   await initTestI18n();
 });
@@ -63,13 +61,6 @@ describe('coverageNodes', () => {
     expect(rows[0]!.querySelector('.osat-site-time')!.textContent).toBe('12:30 UTC');
     expect(rows[0]!.querySelector('.osat-site-detail')!.textContent).toBe('XX · in 30 min · 42 km off track · at swath edge');
     expect(rows[1]!.querySelector('.osat-site-detail')!.textContent).toBe('XX · in 2 h 30 min · 42 km off track · 2 passes');
-  });
-
-  it('says one site in the singular and names an empty window', () => {
-    const base = { status: 'ok' as const, sensor, windowStartMs: NOW, windowEndMs: NOW + 86_400_000, orbitAgeDays: 0.4 };
-    expect(coverageNodes({ ...base, sites: [{ site: site('a', 'Alpha'), passes: [pass(5)] }] }, NOW)[0]!.textContent)
-      .toBe('1 site inside the Sentinel-2 footprint');
-    expect(text(coverageNodes({ ...base, sites: [] }, NOW))).toBe('No monitored site inside its footprint within 24 h.');
   });
 
   it('gives each non-listing status its own note, amber only for stale orbit elements', () => {

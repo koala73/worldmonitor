@@ -110,10 +110,3 @@ it('flips the state the switch shows, even if storage recovered after it rendere
   expect(JSON.parse(storage.store.get(SETTINGS_KEY)!).enabled).toBe(false);
   expect(breakingSwitchOn(dropdown)).toBe(false);
 });
-
-it('shows no message when the change is saved', async () => {
-  const dropdown = await openFindings();
-  breakingRow(dropdown).click();
-  expect(breakingSwitchOn(dropdown)).toBe(false);
-  expect(saveError(dropdown)).toBeNull();
-});

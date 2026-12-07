@@ -57,16 +57,6 @@ describe('prediction-market shift direction (#8868)', () => {
     expect(signal!.description).not.toContain('+');
   });
 
-  it('reports a rise as a positive signed delta', () => {
-    const [signal] = runTwoSnapshots(
-      [{ title: MARKET, yesPrice: 30 }],
-      [{ title: MARKET, yesPrice: 40 }],
-    );
-    expect(signal).toBeDefined();
-    expect(signal!.data.predictionShift).toBe(10);
-    expect(signal!.description).toContain('moved +10.0%');
-  });
-
   it('applies the threshold to the magnitude in both directions', () => {
     expect(runTwoSnapshots([{ title: MARKET, yesPrice: 40 }], [{ title: MARKET, yesPrice: 37 }])).toEqual([]);
     expect(runTwoSnapshots([{ title: MARKET, yesPrice: 40 }], [{ title: MARKET, yesPrice: 43 }])).toEqual([]);

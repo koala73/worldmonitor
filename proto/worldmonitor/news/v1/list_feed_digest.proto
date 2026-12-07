@@ -10,6 +10,8 @@ message ListFeedDigestRequest {
   string variant = 1 [(sebuf.http.query) = { name: "variant" }];
   // ISO 639-1 language code of a supported digest language (en, fr, ar, etc.). Unsupported codes are rejected with 400.
   string lang = 2 [(sebuf.http.query) = { name: "lang" }];
+  // Optional; with credentials, an empty value is the same as leaving it out and returns the whole digest. Return this one category bucket only (e.g. politics), a few KB in place of the whole digest. The response then has an empty feedStatuses map, which here says nothing about feed health, coverage counts the items and publishers of that bucket, and an unknown category returns no buckets. A value that is not a category name (a letter, then letters, digits or hyphens, at most 40 characters) is rejected with 400. Requests without credentials (public=1) must also send a supported variant and lang, and may only leave category out or ask for politics; anything else there, an empty value included, returns 401.
+  string category = 3 [(sebuf.http.query) = { name: "category" }];
 }
 
 message ListFeedDigestResponse {

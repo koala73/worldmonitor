@@ -19,6 +19,7 @@ export type CheckoutErrorCode =
   | 'session_expired'
   | 'duplicate_subscription'
   | 'payment_in_progress'
+  | 'account_deletion_in_progress'
   | 'invalid_product'
   | 'rate_limited'
   | 'service_unavailable'
@@ -41,6 +42,7 @@ const USER_COPY: Record<CheckoutErrorCode, string> = {
   session_expired: 'Your session expired. Sign in again to continue.',
   duplicate_subscription: "You already have an active subscription. Let's open the billing portal instead.",
   payment_in_progress: 'You have a payment in progress. Finish it, or start a new checkout.',
+  account_deletion_in_progress: 'This account is scheduled for deletion and cannot start a new checkout.',
   invalid_product: "That product isn't available. Please refresh and try again.",
   rate_limited: 'Checkout is temporarily rate limited. Please wait a moment and try again.',
   service_unavailable: 'Checkout is temporarily unavailable. Please try again in a moment.',
@@ -54,6 +56,7 @@ const RETRYABLE: Record<CheckoutErrorCode, boolean> = {
   // The recovery is a dialog confirmation ("start a new checkout"), not a
   // network retry — so the generic retry affordance stays off (#4438).
   payment_in_progress: false,
+  account_deletion_in_progress: false,
   invalid_product: false,
   rate_limited: true,
   service_unavailable: true,
@@ -62,6 +65,7 @@ const RETRYABLE: Record<CheckoutErrorCode, boolean> = {
 
 const ACTIVE_SUBSCRIPTION_EXISTS = 'ACTIVE_SUBSCRIPTION_EXISTS';
 const PAYMENT_IN_PROGRESS = 'PAYMENT_IN_PROGRESS';
+const ACCOUNT_DELETION_IN_PROGRESS = 'ACCOUNT_DELETION_IN_PROGRESS';
 /**
  * The edge idempotency guard answers 409 with this envelope when a replay
  * arrives while the first attempt still holds the processing marker
@@ -111,6 +115,7 @@ function statusToCode(status: number, body: CheckoutErrorBody | undefined): Chec
   if (status === 401) return 'unauthorized';
   if (status === 409 && body?.error === ACTIVE_SUBSCRIPTION_EXISTS) return 'duplicate_subscription';
   if (status === 409 && body?.error === PAYMENT_IN_PROGRESS) return 'payment_in_progress';
+  if (status === 409 && body?.error === ACCOUNT_DELETION_IN_PROGRESS) return 'account_deletion_in_progress';
   // Our own retry caught the first attempt mid-flight. Transient by
   // construction: the edge is still producing the checkout session this very
   // key will replay. Falling through to the generic 4xx arm below would render

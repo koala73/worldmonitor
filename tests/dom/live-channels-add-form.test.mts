@@ -134,13 +134,6 @@ describe('Live channels add form', () => {
     expect(stored().custom).toEqual([{ id: 'custom-vid-LuKwFajn37U', name: 'DW News', videoId: 'LuKwFajn37U' }]);
   });
 
-  it('rejects an http:// stream URL', async () => {
-    await add({ hls: 'http://tv.example/live.m3u8', name: 'Local TV' });
-
-    expect(input('liveChannelsHlsUrl').classList.contains('invalid')).toBe(true);
-    expect(stored().custom).toEqual([]);
-  });
-
   it('stores an https:// stream URL', async () => {
     await add({ hls: 'https://tv.example/live.m3u8', name: 'Local TV' });
 

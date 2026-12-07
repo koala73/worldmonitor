@@ -478,6 +478,15 @@ function changeLine(label, change) {
   return `- ${label}: ${pct(change.before)} → ${pct(change.after)} (z = ${change.z}), ${change.verdict}.`;
 }
 
+/**
+ * Escape text for a Markdown table cell. Outside code spans a backslash or a
+ * pipe gets a backslash. Inside a code span Markdown shows backslashes as
+ * written, so only the pipe is escaped there: the table parser still reads
+ * `\|` as a literal pipe before the span is parsed.
+ */
+const MD_TABLE_TOKEN_RE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|[\\|]/g;
+const escapeTableText = (text) => text.replace(MD_TABLE_TOKEN_RE, (match, ticks) => (ticks ? match.split('|').join('\\|') : `\\${match}`));
+
 export function renderMarkdown(snapshot, comparison, earlier) {
   const { overall } = snapshot;
   const lines = [
@@ -523,7 +532,7 @@ export function renderMarkdown(snapshot, comparison, earlier) {
       '',
       '| Question | Answers | Named | Top pick |',
       '|---|---:|---:|---:|',
-      ...snapshot.byQuestion.map((q) => `| ${q.id}: ${q.query.replace(/\|/g, '\\|')} | ${q.answers} | ${q.mentions} | ${q.topPicks} |`),
+      ...snapshot.byQuestion.map((q) => `| ${q.id}: ${escapeTableText(q.query)} | ${q.answers} | ${q.mentions} | ${q.topPicks} |`),
     );
   }
   if (snapshot.answers.unscored > 0) {

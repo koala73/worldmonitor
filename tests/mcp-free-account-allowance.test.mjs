@@ -87,7 +87,7 @@ function memoryPipeline(store, opts = {}) {
     }
     const opensWindow = last === null || nowMs - last >= idleGapMs;
     if (calls >= callsLimit || opensWindow && requests >= requestsLimit) {
-      return [{ result: [0] }];
+      return [{ result: [0, calls, requests] }];
     }
 
     const nextCalls = calls + 1;
@@ -99,7 +99,7 @@ function memoryPipeline(store, opts = {}) {
     ttls.set(callsKey, clock.now + counterTtlSeconds * 1000);
     if (opensWindow) ttls.set(requestsKey, clock.now + counterTtlSeconds * 1000);
     ttls.set(lastKey, clock.now + idleGapMs);
-    return [{ result: [1] }];
+    return [{ result: [1, nextCalls, nextRequests] }];
   };
 }
 
@@ -112,14 +112,29 @@ afterEach(() => {
 });
 
 describe('free-account allowance — happy paths', () => {
-  it('allows the first call and opens exactly one request window', async () => {
+  it('allows the first call and opens exactly one request window with dual-counter telemetry', async () => {
     const store = new Map();
     const clock = { now: NOON };
     const result = await reserveFreeAccountAllowance('u1', memoryPipeline(store, { clock }), NOON);
     assert.equal(result.ok, true);
+    assert.equal(result.used, 1);
+    assert.equal(result.limit, FREE_ACCOUNT_CALLS_PER_DAY);
+    assert.equal(result.remaining, FREE_ACCOUNT_CALLS_PER_DAY - 1);
+    assert.equal(result.windowsUsed, 1);
+    assert.equal(result.windowsLimit, FREE_ACCOUNT_REQUESTS_PER_DAY);
+    assert.equal(result.windowsRemaining, FREE_ACCOUNT_REQUESTS_PER_DAY - 1);
+    assert.equal(typeof result.resetsAt, 'string');
     assert.equal(store.get(freeAccountCallsKey('u1', NOON)), 1);
     assert.equal(store.get(freeAccountRequestsKey('u1', NOON)), 1);
     assert.equal(store.get(freeAccountLastActivityKey('u1', NOON)), String(NOON));
+  });
+
+  it('accepts legacy 1-element [1] EVAL reply during rolling deploys', async () => {
+    const legacyPipe = async () => [{ result: [1] }];
+    const result = await reserveFreeAccountAllowance('u_legacy', legacyPipe, NOON);
+    assert.equal(result.ok, true);
+    assert.equal(result.used, undefined);
+    assert.equal(result.limit, FREE_ACCOUNT_CALLS_PER_DAY);
   });
 
   it('a second call inside the same window burns a call but not a window', async () => {

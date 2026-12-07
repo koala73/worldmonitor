@@ -319,6 +319,31 @@ describe('DebugBear RUM loader', () => {
     }
   });
 
+  // Email link scanners render campaign links in automated Chrome and click
+  // every price and toggle; their 1920x1080 software-rendered views raised
+  // 2026-12-07 RUM alerts on /, /pro and /dashboard that no user saw.
+  for (const [label, init] of [
+    ['dashboard', initDebugBearRum],
+    ['/pro', initMarketingDebugBearRum],
+  ] as const) {
+    it(`${label}: skips browsers driven by automation (navigator.webdriver)`, () => {
+      const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { webdriver: true } });
+      const h = installDebugBearHarness('www.worldmonitor.app');
+      try {
+        init();
+
+        assert.equal(h.appendedScripts.length, 0);
+        assert.equal(h.win.dbbRum, undefined);
+        assert.equal(h.listeners.size, 0);
+      } finally {
+        h.restore();
+        if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+        else delete (globalThis as Record<string, unknown>).navigator;
+      }
+    });
+  }
+
   it('does not append a duplicate script when one already exists', () => {
     const existing = { async: true, src: DEBUGBEAR_RUM_SCRIPT_SRC };
     const h = installDebugBearHarness('worldmonitor.app', existing);

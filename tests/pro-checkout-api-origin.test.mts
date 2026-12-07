@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import tiers from '../pro-test/src/generated/tiers.json' with { type: 'json' };
 import {
   CANONICAL_API_BASE,
+  resolveDashboardApiFallbackUrl,
   resolveDashboardCheckoutFallbackUrl,
   resolveProApiBase,
   resolveProCheckoutFallbackUrl,
@@ -76,6 +77,29 @@ describe('shared/checkout-api-origin', () => {
   it('disables dashboard same-origin fallback in desktop runtime', () => {
     assert.equal(
       resolveDashboardCheckoutFallbackUrl(true, 'https://www.worldmonitor.app/dashboard'),
+      undefined,
+    );
+  });
+
+  it('resolves dashboard same-origin fallback for arbitrary API paths like /user-api-keys', () => {
+    assert.equal(
+      resolveDashboardApiFallbackUrl('/user-api-keys', false, 'https://www.worldmonitor.app/'),
+      'https://www.worldmonitor.app/api/user-api-keys',
+    );
+    assert.equal(
+      resolveDashboardApiFallbackUrl('user-api-keys', false, 'https://finance.worldmonitor.app/'),
+      'https://finance.worldmonitor.app/api/user-api-keys',
+    );
+    assert.equal(
+      resolveDashboardApiFallbackUrl('/user-api-keys', true, 'https://www.worldmonitor.app/'),
+      undefined,
+    );
+    assert.equal(
+      resolveDashboardApiFallbackUrl('/user-api-keys', false, 'https://api.worldmonitor.app/'),
+      undefined,
+    );
+    assert.equal(
+      resolveDashboardApiFallbackUrl('/user-api-keys', false, 'https://worldmonitor.app/'),
       undefined,
     );
   });

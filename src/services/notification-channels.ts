@@ -1,9 +1,16 @@
 import { getClerkToken, getCurrentClerkUser } from '@/services/clerk';
 import {
+  getWatchlistAlertScope,
+  normalizeWatchlistAlertTickers,
+  sameWatchlistAlertTickers,
+  type MarketWatchlistPreferences,
+} from '@/services/market-watchlist';
+import {
   billingVerificationRetryDelayMs,
   readBillingVerificationCode,
 } from '@/services/billing-retry';
 import { SITE_VARIANT } from '@/config/variant';
+import { SerializedAsyncQueue } from '@/utils/serialized-async-queue';
 import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
 export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'webhook' | 'web_push';
@@ -416,65 +423,38 @@ export async function setDigestSettings(settings: {
   if (!res.ok) throw new Error(`set digest settings: ${res.status}`);
 }
 
-/**
- * Watchlist story alerts (#4922 U3): re-sync the alert rule's ticker-scope
- * after the user edits their market watchlist.
- *
- * No-ops (without any network write) unless the user's rule is enabled AND
- * has opted into 'watchlist_story_alert' — callers additionally gate on
- * PRO tier + signed-in state before invoking, so free/anon watchlist edits
- * never generate 4xx traffic against the PRO-gated endpoint.
- */
-const WATCHLIST_TICKERS_MAX = 50;
-const WATCHLIST_TICKER_RE = /^[A-Z][A-Z0-9&-]{0,11}(\.[A-Z]{1,3})?$/;
+const watchlistSyncQueue = new SerializedAsyncQueue();
 
-function normalizeWatchlistTickers(input: readonly string[] | undefined): string[] {
-  const cleaned: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of input ?? []) {
-    if (typeof raw !== 'string') continue;
-    const upper = raw.trim().toUpperCase();
-    if (!WATCHLIST_TICKER_RE.test(upper)) continue;
-    if (seen.has(upper)) continue;
-    seen.add(upper);
-    cleaned.push(upper);
-  }
-  return cleaned.slice(0, WATCHLIST_TICKERS_MAX);
-}
-
-function tickerSetsEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const bSet = new Set(b);
-  return a.every((ticker) => bSet.has(ticker));
-}
-
-export type WatchlistTickerSyncPayload = Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'sensitivity' | 'channels'> & {
-  tickers: string[];
-};
-
-export function buildWatchlistTickerSyncPayload(rule: AlertRule | undefined, symbols: string[]): WatchlistTickerSyncPayload | null {
-  if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return null;
-  const tickers = normalizeWatchlistTickers(symbols);
-  if (tickerSetsEqual(normalizeWatchlistTickers(rule.tickers), tickers)) return null;
-  return {
-    variant: rule.variant,
-    enabled: rule.enabled,
-    eventTypes: rule.eventTypes,
-    sensitivity: rule.sensitivity,
-    channels: rule.channels,
-    // countries / aiDigestEnabled omitted on purpose — preserve-on-omit.
-    tickers,
-  };
-}
-
-export async function syncWatchlistTickersToAlertRule(
-  symbols: string[],
+export async function saveWatchlistAlertScope(
+  scope: { variant: string; tickers: string[]; expectedWatchlistTickers?: string[] },
+  expectedUserId: string,
   signal?: AbortSignal,
+): Promise<string[] | null> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'sync-watchlist-tickers', ...scope }),
+  }, expectedUserId, signal);
+  if (!res.ok) throw new Error(`sync watchlist tickers: ${res.status}`);
+  // The rule's stored scope after the call, which a skipped compare-and-set
+  // leaves unchanged; null when no enabled rule is opted in.
+  const body = await res.json().catch(() => null) as { tickers?: unknown } | null;
+  return Array.isArray(body?.tickers) ? normalizeWatchlistAlertTickers(body.tickers as string[]) : null;
+}
+
+/** Re-sync the ticker scope of an enabled watchlist story alert after a watchlist edit. */
+export async function syncWatchlistTickersToAlertRule(
+  preferences: MarketWatchlistPreferences,
+  expectedUserId: string,
 ): Promise<void> {
-  const data = await getChannelsData(undefined, signal);
-  const payload = buildWatchlistTickerSyncPayload(data.alertRules?.[0], symbols);
-  if (!payload) return;
-  await saveAlertRules(payload, signal);
+  await watchlistSyncQueue.run(async () => {
+    const { alertRules } = await getChannelsData(expectedUserId);
+    const rule = alertRules.find((candidate) => candidate.variant === SITE_VARIANT);
+    if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return;
+    const { tickers } = getWatchlistAlertScope(preferences);
+    if (sameWatchlistAlertTickers(tickers, normalizeWatchlistAlertTickers(rule.tickers))) return;
+    await saveWatchlistAlertScope({ variant: rule.variant, tickers }, expectedUserId);
+  });
 }
 
 /**

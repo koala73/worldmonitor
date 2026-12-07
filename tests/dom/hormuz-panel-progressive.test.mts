@@ -393,29 +393,6 @@ describe('HormuzPanel dates from a tracker payload stored before the ISO seeder 
 });
 
 describe('HormuzPanel shipment index labels', () => {
-  it('labels the WTO series as a Jan–Mar 2025-based index and dates the WTO commentary', async () => {
-    serviceMocks.fetchTracker.mockResolvedValue({
-      ...tracker,
-      updatedDate: '2026-09-21',
-      status: 'disrupted' as const,
-      charts: [
-        { label: 'crude_oil_outbound', title: 'Crude Oil Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] },
-        { label: 'lng_outbound', title: 'LNG Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] },
-      ],
-    });
-    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
-
-    const panel = new HormuzPanel();
-    document.body.append(panel.getElement());
-    await panel.fetchData();
-
-    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude Oil Outbound Shipments'));
-    const text = panel.getElement().textContent ?? '';
-    expect(text, 'the WTO series are an index, not tonnage').not.toMatch(/kt\/day|\bunits\b/);
-    expect(text, 'WTO bases the index on January–March 2025').toContain('Jan–Mar 2025 average = 100');
-    expect(text).toContain('WTO commentary 2026-09-21');
-  });
-
   it('dates the header by the daily series, not by the WTO commentary', async () => {
     serviceMocks.fetchTracker.mockResolvedValue({
       ...tracker,

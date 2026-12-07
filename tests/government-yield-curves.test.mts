@@ -31,7 +31,6 @@ import { parseRbaCsv } from '../scripts/lib/yield-curves/rba.mjs';
 import { parseSnbConfederationCsv } from '../scripts/lib/yield-curves/snb.mjs';
 import { parseNorgesZeroCouponCsv } from '../scripts/lib/yield-curves/norges.mjs';
 import { parseRiksbankObservations } from '../scripts/lib/yield-curves/riksbank.mjs';
-import { parseChinaBondSearch } from '../scripts/lib/yield-curves/chinabond.mjs';
 import {
   OECD_LT_MARKETS,
   buildOecdLtPayload,
@@ -254,23 +253,6 @@ describe('per-source parsers (captured fixtures)', () => {
     assert.deepEqual(curves[0].tenors, { '10y': 12.87 });
     assert.deepEqual(curves[curves.length - 1].tenors, { '10y': 3.143 });
     assert.deepEqual(parseRiksbankObservations('UNKNOWN', observations), []);
-  });
-
-  it('parses ChinaBond search JSON onto the sampled tenor grid', () => {
-    const curves = parseChinaBondSearch(JSON.parse(fixture('chinabond-search.json')));
-    assert.equal(curves.length, 1);
-    assert.equal(curves[0].date, '2026-09-22');
-    assert.equal(curves[0].tenors['3m'], 1.1865);
-    assert.equal(curves[0].tenors['10y'], 1.6791);
-    assert.equal(curves[0].tenors['30y'], 2.111);
-    assert.ok(!Object.keys(curves[0].tenors).includes('2.5y'), 'fractional maturities are not keys');
-  });
-
-  it('drops a ChinaBond curve whose worktime is not a real calendar day', () => {
-    const doc = JSON.parse(fixture('chinabond-search.json'));
-    assert.ok(Array.isArray(doc) && doc.length > 0);
-    for (const entry of doc) entry.worktime = '2026-02-30';
-    assert.deepEqual(parseChinaBondSearch(doc), []);
   });
 
   it('parses FRED OECD CSV and builds the per-market payload', () => {

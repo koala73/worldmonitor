@@ -261,15 +261,19 @@ it('grants mcp:write on user_key OAuth only when requested and explicitly opted 
   assert.equal(JSON.parse(store.get(`oauth:code:${entCode}`)).scope, 'mcp');
 });
 
-it('consent GET page discloses write access and opt-in checkbox when scope includes mcp:write', async () => {
+it('API-key view discloses write access and opt-in checkbox when scope includes mcp:write', async () => {
   const challenge = Buffer.from(await sha256Hex('a'.repeat(64)), 'hex').toString('base64url');
   store.set('oauth:client:client', JSON.stringify({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }));
-  const res = await handler(new Request(
+  const started = await handler(new Request(
     `https://api.worldmonitor.app/oauth/authorize?client_id=client&redirect_uri=${encodeURIComponent('https://claude.ai/api/mcp/auth_callback')}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&scope=${encodeURIComponent('mcp mcp:write')}`,
   ));
+  assert.equal(started.status, 302);
+  const nonce = new URL(started.headers.get('Location')).searchParams.get('nonce');
+  const cookie = (started.headers.get('Set-Cookie') ?? '').split(';')[0];
+  const res = await handler(new Request(`https://api.worldmonitor.app/oauth/authorize?nonce=${nonce}`, { headers: { cookie } }));
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.ok(!html.includes('Read-only access to'), 'must not claim Read-only when mcp:write is requested');
-  assert.ok(html.includes('Write access requested (mcp:write)'));
+  assert.ok(html.includes('Also allow actions (optional).'));
   assert.ok(html.includes('name="approve_write"'));
 });

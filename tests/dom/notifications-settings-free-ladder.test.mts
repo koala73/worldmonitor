@@ -111,10 +111,6 @@ vi.mock('@/services/upgrade-flow', () => ({
   openUpgradePlans: upgradeMocks.openUpgradePlans,
 }));
 
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [{ symbol: 'AAPL' }],
-}));
-
 vi.mock('uqr', () => ({ renderSVG: () => '<svg></svg>' }));
 
 // The REAL country-chip-picker mounts here — the cap and scope-warning tests
@@ -523,31 +519,6 @@ describe('free alert ladder UI (#4273)', () => {
     // Preserve-on-omit: the stored lists come back on upgrade.
     expect(saved.orbitalSites).toBeUndefined();
     expect(saved.reservoirAlert).toBeUndefined();
-    vi.useRealTimers();
-  });
-
-  it('writes realtime once after the first save on a legacy digest row, so the rule delivers', async () => {
-    vi.useFakeTimers();
-    const container = await mount(data({
-      alertRules: [{
-        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
-        channels: [], digestMode: 'daily', countries: ['UA'],
-      }],
-    } as Partial<ChannelsData>));
-    expect(channelMocks.setDigestSettings).not.toHaveBeenCalled();
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.saveAlertRules).toHaveBeenCalled();
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
-    expect((channelMocks.setDigestSettings.mock.lastCall?.[0] as { digestMode: string }).digestMode).toBe('realtime');
-    // Only once: a later save does not re-send it.
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 

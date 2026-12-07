@@ -34,15 +34,20 @@ let yahooLastRequest = 0;
 const YAHOO_MIN_GAP_MS = process.env.NODE_TEST_CONTEXT ? 1 : 600;
 let yahooQueue: Promise<void> = Promise.resolve();
 
-export function yahooGate(): Promise<void> {
-  yahooQueue = yahooQueue.then(async () => {
+export function yahooGate(signal?: AbortSignal): Promise<void> {
+  const turn = yahooQueue.then(async () => {
+    if (signal?.aborted) throw abortReason(signal);
     const elapsed = Date.now() - yahooLastRequest;
     if (elapsed < YAHOO_MIN_GAP_MS) {
-      await new Promise<void>(r => setTimeout(r, YAHOO_MIN_GAP_MS - elapsed));
+      await waitForGate(YAHOO_MIN_GAP_MS - elapsed, signal);
     }
+    if (signal?.aborted) throw abortReason(signal);
     yahooLastRequest = Date.now();
   });
-  return yahooQueue;
+  // A canceled request must release its place without poisoning the shared
+  // queue for every later request.
+  yahooQueue = turn.catch(() => {});
+  return turn;
 }
 
 /**

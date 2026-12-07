@@ -33,7 +33,6 @@ function baseCtx(overrides: Partial<AnalystContext> = {}): AnalystContext {
     marketData: '',
     macroSignals: '',
     predictionMarkets: '',
-    countryBrief: '',
     liveHeadlines: '',
     relevantArticles: '',
     energyExposure: '',

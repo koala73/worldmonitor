@@ -320,6 +320,22 @@ describe('previousComparable', () => {
 });
 
 describe('renderMarkdown', () => {
+  it('escapes backslashes before pipes in question cells', () => {
+    const before = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10');
+    const after = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17');
+    after.byQuestion = [{ id: 't01', query: 'a\\|b', answers: 15, mentions: 0, topPicks: 0 }];
+    const markdown = renderMarkdown(after, compareSnapshots(before, after), [before]);
+    assert.ok(markdown.includes('| t01: a\\\\\\|b |'), 'the backslash and the pipe both stay escaped');
+  });
+
+  it('keeps backslashes inside a question code span, which Markdown shows literally', () => {
+    const before = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10');
+    const after = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17');
+    after.byQuestion = [{ id: 't01', query: 'Is `C:\\tools|x` safe? a\\b', answers: 15, mentions: 0, topPicks: 0 }];
+    const markdown = renderMarkdown(after, compareSnapshots(before, after), [before]);
+    assert.ok(markdown.includes('| t01: Is `C:\\tools\\|x` safe? a\\\\b |'));
+  });
+
   it('states the counts, the verdict and only the series with the same inputs', () => {
     const before = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10');
     const otherSeries = { ...snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-03'), inputsDigest: 'sha256:old' };

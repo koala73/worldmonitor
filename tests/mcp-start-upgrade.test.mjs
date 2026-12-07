@@ -20,7 +20,12 @@ import {
   relayMcpCheckout,
 } from '../api/mcp/checkout.ts';
 import { buildMcpStructuredDenial } from '../api/mcp/upgrade.ts';
-import { MCP_ATTRIBUTION_SOURCE, MCP_UPGRADE_URL } from '../shared/mcp-attribution.ts';
+import {
+  MCP_ATTRIBUTION_SOURCE,
+  MCP_FREE_UPGRADE_RETURN_URL,
+  MCP_UPGRADE_URL,
+  mcpFreeUpgradeUrl,
+} from '../shared/mcp-attribution.ts';
 import { TOOL_REGISTRY, isQuotaExemptMetadataTool, toolAccess } from '../api/mcp/registry/index.ts';
 import { PRODUCT_CATALOG } from '../convex/config/productCatalog.ts';
 import { BASE_URL, HMAC_SECRET, PRO_USER_ID, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
@@ -111,7 +116,11 @@ describe('denial checkout hints', () => {
       const { data } = buildMcpStructuredDenial({ reason, limit: 5, sharedWithRestApi: false, upgradeFrom: 'free' });
       assert.equal(data.recommendedPlan, 'pro_monthly_mcp', reason);
       assert.equal(data.checkoutTool, 'start_upgrade', reason);
-      assert.equal(data.upgradeUrl, MCP_UPGRADE_URL, 'the static link stays for clients that cannot call tools');
+      assert.equal(
+        data.upgradeUrl,
+        reason === 'quota-exceeded' ? MCP_UPGRADE_URL : mcpFreeUpgradeUrl('refusal'),
+        'free refusal denials point to /mcp-upgrade while quota-exceeded keeps /pro',
+      );
     }
   });
 
@@ -155,34 +164,44 @@ describe('denial checkout hints', () => {
     }
   });
 
-  it('keeps every published message byte-identical to the error catalog', () => {
+  it('keeps base messages byte-identical to the error catalog and enriches free-account messages', () => {
     const catalog = readFileSync(new URL('../docs/mcp-error-catalog.mdx', import.meta.url), 'utf8');
+    const price = (PRODUCT_CATALOG.pro_monthly_mcp.priceCents / 100).toFixed(2);
     for (const denial of [
       { reason: 'allowance-exhausted', upgradeFrom: 'free' },
       { reason: 'upgrade-required', upgradeFrom: 'free' },
       { reason: 'quota-exceeded', limit: 50, sharedWithRestApi: false, upgradeFrom: 'pro_monthly' },
     ]) {
+      const baseMessage = buildMcpStructuredDenial({ ...denial, upgradeFrom: undefined }).message;
+      assert.ok(catalog.includes(`"message": "${baseMessage}"`), baseMessage);
       const { message } = buildMcpStructuredDenial(denial);
-      assert.ok(catalog.includes(`"message": "${message}"`), message);
-      assert.equal(message, buildMcpStructuredDenial({ ...denial, upgradeFrom: undefined }).message);
+      if (denial.upgradeFrom === 'free') {
+        assert.ok(message.startsWith(baseMessage), message);
+        assert.ok(message.includes(`$${price}/mo`), message);
+        assert.ok(message.includes(mcpFreeUpgradeUrl('refusal')), message);
+      } else {
+        assert.equal(message, baseMessage);
+      }
     }
   });
 });
 
 describe('start_upgrade tool', () => {
-  it('is listed, user-bound, quota-exempt and not read-only', async () => {
+  it('is listed, user-bound, quota-exempt, omits jmespath, has optional plan and is not read-only', async () => {
     const tool = TOOL_REGISTRY.find((entry) => entry.name === 'start_upgrade');
     assert.ok(tool);
     assert.equal(isQuotaExemptMetadataTool(tool), true);
     assert.equal(toolAccess(tool), 'free-account');
-    assert.deepEqual(tool.inputSchema.required, ['plan']);
+    assert.deepEqual(tool.inputSchema.required, []);
     assert.deepEqual(tool.inputSchema.properties.plan.enum, [...MCP_CHECKOUT_PLANS]);
     assert.equal(tool.annotations.readOnlyHint, false);
     assert.equal(tool.annotations.idempotentHint, false);
+    assert.doesNotMatch(tool.description, /\$\d|mcp-upgrade|pro_monthly_mcp/i);
     const { deps } = fixture({ planKey: 'free' });
     const listed = await invoke(deps, { jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} });
     const advertised = listed.body.result.tools.find((entry) => entry.name === 'start_upgrade');
     assert.equal(advertised._meta['worldmonitor/access'], 'free-account');
+    assert.equal(advertised.inputSchema.properties.jmespath, undefined);
   });
 
   for (const kind of ['pro', 'user_key']) {
@@ -217,7 +236,7 @@ describe('start_upgrade tool', () => {
     assert.equal(pipe.count, 5);
   });
 
-  it('refuses anonymous callers with the existing no-account denial', async () => {
+  it('refuses anonymous callers with the existing no-account denial and OAuth hint for start_upgrade', async () => {
     const { deps, checkouts } = fixture();
     const response = await mcpHandler(new Request(BASE_URL, {
       method: 'POST',
@@ -225,10 +244,39 @@ describe('start_upgrade tool', () => {
       body: JSON.stringify(upgrade({ plan: 'pro_monthly' })),
     }), deps);
     assert.equal(response.status, 401);
+    assert.ok(response.headers.get('WWW-Authenticate'));
     const body = await response.json();
     assert.equal(body.error.code, -32001);
     assert.equal(body.error.data.reason, 'no-account');
+    assert.match(body.error.data.nextStep, /Connect via OAuth/i);
+    assert.match(body.error.data.nextStep, /start_upgrade/);
     assert.equal(checkouts.length, 0);
+
+    // ChatGPT anonymous 401 never mentions start_upgrade or /mcp-upgrade.
+    const cgRes = await mcpHandler(new Request(BASE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'openai-mcp/1.0.0' },
+      body: JSON.stringify(upgrade({ plan: 'pro_monthly' })),
+    }), deps);
+    assert.equal(cgRes.status, 401);
+    const cgRaw = await cgRes.text();
+    assert.doesNotMatch(cgRaw, /start_upgrade|mcp-upgrade|\$\d/i);
+  });
+
+  it('defaults omitted plan to pro_monthly_mcp for free accounts and routes paid accounts safely without checkout', async () => {
+    const free = fixture({ planKey: 'free' });
+    const created = await invoke(free.deps, upgrade({}));
+    assert.equal(created.body.error, undefined, JSON.stringify(created.body.error));
+    assert.equal(created.body.result.structuredContent.plan, 'pro_monthly_mcp');
+    assert.deepEqual(free.checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.pro_monthly_mcp.dodoProductId }]);
+
+    for (const planKey of ['pro_monthly', 'api_starter', 'pro_business_monthly']) {
+      const paid = fixture({ planKey });
+      const refused = await invoke(paid.deps, upgrade({}));
+      assert.equal(refused.body.error?.code, -32002, planKey);
+      assert.equal(refused.body.error?.data?.reason, 'already-subscribed', planKey);
+      assert.equal(paid.checkouts.length, 0, `${planKey} must not create a duplicate checkout`);
+    }
   });
 
   it('refuses an operator key, which has no account to bill', async () => {
@@ -240,7 +288,7 @@ describe('start_upgrade tool', () => {
   });
 
   it('rejects an unknown plan or extra argument before any checkout', async () => {
-    for (const args of [{}, { plan: 'enterprise' }, { plan: 'free' }, { plan: 7 }, { plan: 'pro_monthly', userId: 'someone-else' }, { plan: 'pro_monthly', panel_request: {} }]) {
+    for (const args of [{ plan: 'enterprise' }, { plan: 'free' }, { plan: 7 }, { plan: 'pro_monthly', userId: 'someone-else' }, { plan: 'pro_monthly', panel_request: {} }]) {
       const { deps, checkouts } = fixture();
       const called = await invoke(deps, upgrade(args));
       assert.equal(called.body.error?.code, -32602, JSON.stringify(args));
@@ -280,6 +328,19 @@ describe('start_upgrade tool', () => {
     const plain = await invoke(same.deps, upgrade({ plan: 'pro_monthly' }));
     assert.equal(plain.body.error.data.subscription, null);
     assert.match(plain.body.error.data.nextStep, /already has this subscription/);
+
+    const samePlan = fixture({ outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const repeat = await invoke(samePlan.deps, upgrade({ plan: 'pro_monthly' }));
+    assert.match(repeat.body.error.data.nextStep, /already has this subscription/);
+  });
+
+  it('names the covering plan when an MCP-only offer is refused across families', async () => {
+    const subscription = { planKey: 'api_starter', displayName: 'API Starter', status: 'active', currentPeriodEnd: 1_800_000_000_000 };
+    const { deps } = fixture({ planKey: 'free', outcome: { kind: 'already-subscribed', message: 'exists', subscription } });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.body.error.data.reason, 'already-subscribed');
+    assert.match(called.body.error.data.nextStep, /existing API Starter subscription already covers it/);
+    assert.doesNotMatch(called.body.error.data.nextStep, /already has this subscription/);
   });
 
   it('answers a product the relay no longer sells with the accepted plan list', async () => {
@@ -323,7 +384,8 @@ describe('denials raised by dispatch carry the hint', () => {
       const { deps } = fixture({ planKey: 'free', kind, pipelineOpts: { initialCount: 5 } });
       const exhausted = await invoke(deps, callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}));
       assert.equal(exhausted.body.error.data.reason, 'allowance-exhausted');
-      assert.equal(exhausted.body.error.message, 'Free-account MCP allowance exhausted for today.');
+      assert.ok(exhausted.body.error.message.startsWith('Free-account MCP allowance exhausted for today.'));
+      assert.ok(exhausted.body.error.message.includes(mcpFreeUpgradeUrl('refusal')));
       assert.equal(exhausted.body.error.data.recommendedPlan, 'pro_monthly_mcp');
       assert.equal(exhausted.body.error.data.checkoutTool, 'start_upgrade');
 
@@ -418,13 +480,16 @@ describe('production checkout relay', () => {
       productId: 'pdt_x',
       attributionSource: MCP_ATTRIBUTION_SOURCE,
       checkoutChannel: 'mcp',
+      returnUrl: MCP_FREE_UPGRADE_RETURN_URL,
     });
   });
 
   it('classifies every relay answer', async () => {
     const cases = [
       [Response.json({ error: 'ACTIVE_SUBSCRIPTION_EXISTS', message: 'exists', subscription: { planKey: 'pro_monthly', displayName: 'Pro Monthly', status: 'active', currentPeriodEnd: 1 } }, { status: 409 }), 'already-subscribed'],
+      [Response.json({ error: 'ACTIVE_SUBSCRIPTION_EXISTS', message: 'paid access', subscription: null, entitlementPlanKey: 'pro_pass_30d', hasBillingPortal: false }, { status: 409 }), 'already-subscribed'],
       [Response.json({ error: 'PAYMENT_IN_PROGRESS', message: 'pending' }, { status: 409 }), 'payment-in-progress'],
+      [Response.json({ error: 'ACCOUNT_DELETION_IN_PROGRESS', message: 'deleting' }, { status: 409 }), 'account-deletion-in-progress'],
       [Response.json({ error: 'CHECKOUT_RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': '42' } }), 'rate-limited'],
       [Response.json({ error: 'INVALID_CHECKOUT_PRODUCT' }, { status: 400 }), 'invalid-product'],
       [Response.json({ error: 'Operation failed' }, { status: 500 }), 'unavailable'],
@@ -439,8 +504,48 @@ describe('production checkout relay', () => {
       const outcome = await relayMcpCheckout({ userId: 'u', productId: 'p' }, fetchImpl);
       assert.equal(outcome.kind, kind, JSON.stringify(outcome));
       if (kind === 'rate-limited') assert.equal(outcome.retryAfterSeconds, 42);
-      if (kind === 'already-subscribed') assert.equal(outcome.subscription.planKey, 'pro_monthly');
+      if (kind === 'already-subscribed' && outcome.subscription) assert.equal(outcome.subscription.planKey, 'pro_monthly');
+      if (kind === 'already-subscribed' && outcome.subscription === null) {
+        assert.equal(outcome.entitlementPlanKey, 'pro_pass_30d');
+        assert.equal(outcome.hasBillingPortal, false);
+      }
     }
+  });
+
+  it('refuses subscription-less paid entitlements without pointing at a billing portal', async () => {
+    const { deps } = fixture({
+      planKey: 'free',
+      outcome: {
+        kind: 'already-subscribed',
+        message: 'This account already has active paid access.',
+        subscription: null,
+        entitlementPlanKey: 'pro_pass_30d',
+        hasBillingPortal: false,
+      },
+    });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.body.error.code, -32002);
+    assert.equal(called.body.error.data.reason, 'already-subscribed');
+    assert.equal(called.body.error.data.subscription, null);
+    assert.equal(called.body.error.data.entitlementPlanKey, 'pro_pass_30d');
+    assert.equal(called.body.error.data.hasBillingPortal, false);
+    assert.doesNotMatch(called.body.error.data.nextStep, /Manage Billing/i);
+  });
+
+  it('refuses account-deletion-in-progress as terminal -32002 rather than retryable 503', async () => {
+    const { deps } = fixture({
+      planKey: 'free',
+      outcome: {
+        kind: 'account-deletion-in-progress',
+        message: 'This account is scheduled for deletion and cannot start a new checkout.',
+      },
+    });
+    const called = await invoke(deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.response.headers.get('Retry-After'), null);
+    assert.equal(called.body.error.code, -32002);
+    assert.equal(called.body.error.data.reason, 'account-deletion-in-progress');
   });
 
   it('does not call out when the relay is unconfigured', async () => {
@@ -612,5 +717,232 @@ describe('production API Starter switch preview relay', () => {
     const { requests, fetchImpl } = relay(Response.json({}));
     assert.deepEqual(await relayApiStarterSwitchPreview({ userId: 'u' }, fetchImpl), { kind: 'unknown', cause: 'relay-unconfigured' });
     assert.equal(requests.length, 0);
+  });
+});
+
+describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
+  it('returns HTTP 200 isError without structuredContent for free non-ChatGPT upgrade-required and writes eligible marker', async () => {
+    process.env.MCP_PROTOCOL_2026_07_28 = 'on';
+    const marked = [];
+    const { deps } = fixture({ planKey: 'free' });
+    deps.markMcpEligibleUser = async (userId) => { marked.push(userId); };
+
+    // 2025-11-25
+    const res2025 = await mcpHandler(
+      proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'codex-mcp-client/1.0',
+      }),
+      deps,
+    );
+    assert.equal(res2025.status, 200);
+    const body2025 = await res2025.json();
+    assert.equal(body2025.error, undefined);
+    assert.equal(body2025.result.isError, true);
+    assert.equal(body2025.result.structuredContent, undefined);
+    assert.match(body2025.result.content[0].text, /\$14\.99\/mo/);
+    assert.match(body2025.result.content[0].text, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+    assert.equal(body2025.result._meta['worldmonitor/refusal'].reason, 'upgrade-required');
+    assert.equal(body2025.result._meta['worldmonitor/refusal'].recommendedPlan, 'pro_monthly_mcp');
+    assert.equal(body2025.result._meta['worldmonitor/refusal'].checkoutTool, 'start_upgrade');
+    assert.deepEqual(marked, [PRO_USER_ID]);
+
+    // 2026-07-28 modern era
+    const res2026 = await mcpHandler(
+      proReq('POST', {
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: {
+          name: SUBSCRIPTION_TOOL.name,
+          arguments: {},
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }, {
+        'MCP-Protocol-Version': '2026-07-28',
+        'Mcp-Method': 'tools/call',
+        'Mcp-Name': SUBSCRIPTION_TOOL.name,
+        'User-Agent': 'Claude-User',
+      }),
+      deps,
+    );
+    assert.equal(res2026.status, 200);
+    const body2026 = await res2026.json();
+    assert.equal(body2026.result.isError, true);
+    assert.equal(body2026.result.structuredContent, undefined);
+    assert.match(body2026.result.content[0].text, /\$14\.99\/mo/);
+    assert.match(body2026.result.content[0].text, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+  });
+
+  it('returns HTTP 200 isError with resetsAt, retryAfterSeconds and non-retry copy on allowance-exhausted', async () => {
+    const { deps } = fixture({ planKey: 'free', pipelineOpts: { initialCount: 5 } });
+    const res = await mcpHandler(
+      proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'Claude-User',
+      }),
+      deps,
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent, undefined);
+    const refusal = body.result._meta['worldmonitor/refusal'];
+    assert.equal(refusal.reason, 'allowance-exhausted');
+    assert.equal(typeof refusal.resetsAt, 'string');
+    assert.equal(typeof refusal.retryAfterSeconds, 'number');
+    assert.ok(refusal.retryAfterSeconds > 0);
+    assert.match(body.result.content[0].text, /Do not retry/i);
+    assert.match(body.result.content[0].text, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+  });
+
+  it('points paymentFailed free accounts to billing portal with zero $14.99 or /mcp-upgrade offer', async () => {
+    const marked = [];
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: 0,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    deps.markMcpEligibleUser = async (userId) => { marked.push(userId); };
+    const res = await mcpHandler(
+      proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'Claude-User',
+      }),
+      deps,
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent, undefined);
+    const raw = JSON.stringify(body);
+    assert.match(raw, /dashboard\?billing=portal/);
+    assert.doesNotMatch(raw, /\$14\.99|mcp-upgrade|pro_monthly_mcp|start_upgrade/i);
+    assert.deepEqual(marked, []);
+  });
+
+  it('tells Pro desktop wm_ API key holders their Pro plan includes OAuth MCP and names api_starter for wm_ keys', async () => {
+    const { deps } = makeProDeps({
+      validateUserApiKey: async () => ({ userId: PRO_USER_ID }),
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 1, mcpAccess: true, apiAccess: false, planLimits: { mcpCallsPerDay: 50 } },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const res = await mcpHandler(
+      new Request(BASE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-WorldMonitor-Key': 'wm_desktop_key_pro',
+          'MCP-Protocol-Version': '2025-11-25',
+          'User-Agent': 'Claude-User',
+        },
+        body: JSON.stringify(callBody(SUBSCRIPTION_TOOL.name, {})),
+      }),
+      deps,
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent, undefined);
+    assert.match(body.result.content[0].text, /already includes MCP access via OAuth/i);
+    assert.match(body.result.content[0].text, /api_starter/);
+    assert.doesNotMatch(body.result.content[0].text, /cached-data tools only/i);
+    assert.equal(body.result._meta['worldmonitor/refusal'].recommendedPlan, 'api_starter');
+  });
+
+  it('emits dual-counter _meta["worldmonitor/usage"] on free cache calls and routes locked cache upgradeUrl to /mcp-upgrade', async () => {
+    const origFetch = globalThis.fetch;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]'));
+        return Response.json(cmds.map((cmd) => {
+          if (cmd[0] === 'GET' && String(cmd[1]).startsWith('seed-meta:')) {
+            return { result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 }) };
+          }
+          if (cmd[0] === 'GET') {
+            return { result: JSON.stringify({ _seed: { fetchedAt: Date.now() }, data: { quotes: [{ symbol: 'SPY', price: 500 }] } }) };
+          }
+          if (cmd[0] === 'SET') return { result: 'OK' };
+          return { result: 1 };
+        }));
+      }
+      if (target.includes('/get/seed-meta')) {
+        return Response.json({ result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 }) });
+      }
+      if (target.includes('/get/')) {
+        return Response.json({ result: JSON.stringify({ _seed: { fetchedAt: Date.now() }, data: { quotes: [{ symbol: 'SPY', price: 500 }] } }) });
+      }
+      // Upstash ratelimit slidingWindow EVAL -> allow (remaining: 59)
+      return Response.json({ result: [1, 59] });
+    };
+    try {
+      const { deps } = fixture({ planKey: 'free', pipelineOpts: { initialCount: 1 } });
+      const res = await mcpHandler(
+        proReq('POST', callBody('get_market_data', {}), { 'User-Agent': 'Claude-User' }),
+        deps,
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      const usageMeta = body.result?._meta?.['worldmonitor/usage'];
+      assert.ok(usageMeta, JSON.stringify(body));
+      assert.equal(usageMeta.used, 2);
+      assert.equal(usageMeta.limit, 5);
+      assert.equal(usageMeta.remaining, 3);
+      assert.equal(usageMeta.windowsLimit, 3);
+      assert.equal(typeof usageMeta.windowsRemaining, 'number');
+      assert.equal(body.result.structuredContent.upgradeUrl, mcpFreeUpgradeUrl('locked-cache'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('omits pro_monthly_mcp upgradeOffer for free user_key (wm_) callers in get_mcp_allowance', async () => {
+    const { deps } = fixture({ planKey: 'free', kind: 'user_key' });
+    const called = await invoke(deps, callBody('get_mcp_allowance', {}));
+    assert.equal(called.response.status, 200);
+    assert.equal(called.body.result.structuredContent.access, 'free-account');
+    assert.equal(called.body.result.structuredContent.upgradeOffer, undefined);
+  });
+
+  it('does not tell a non-Pro wm_ key caller its Pro plan includes OAuth MCP', async () => {
+    const nonProKey = makeProDeps({
+      resolveBearerToContext: async () => ({ kind: 'user_key', userId: PRO_USER_ID }),
+      getEntitlements: async () => ({
+        planKey: 'desktop_legacy',
+        features: { tier: 1, mcpAccess: false, apiAccess: false, desktopKeyAccess: true },
+        validUntil: Date.now() + 60_000,
+      }),
+    });
+    const keyRes = await mcpHandler(
+      new Request(BASE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer wm_test_key',
+          'MCP-Protocol-Version': '2025-11-25',
+          'User-Agent': 'Claude-User',
+        },
+        body: JSON.stringify(callBody(SUBSCRIPTION_TOOL.name, {})),
+      }),
+      nonProKey.deps,
+    );
+    assert.equal(keyRes.status, 200);
+    const keyBody = await keyRes.json();
+    assert.equal(keyBody.result.isError, true);
+    assert.equal(keyBody.result._meta['worldmonitor/refusal'].reason, 'upgrade-required');
+    assert.doesNotMatch(keyBody.result._meta['worldmonitor/refusal'].nextStep, /Your Pro subscription already includes/i);
+    assert.doesNotMatch(keyBody.result.content[0].text, /Your Pro subscription already includes/i);
   });
 });

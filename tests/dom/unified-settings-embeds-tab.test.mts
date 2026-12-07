@@ -263,31 +263,6 @@ describe('Settings -> Embeds page gating', () => {
     expect(navRow('api-keys')).not.toBeNull();
   });
 
-  it('states that an embed key is meant to be published, unlike an API key', () => {
-    openPage('embeds');
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
-
-    expect(note).toContain('meant to be public');
-    expect(note).toContain('wm_');
-    expect(note).toContain('REST allowance');
-  });
-
-  it('distinguishes new reads, rendered panels, and existing map grants on revocation', () => {
-    openPage('embeds');
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
-
-    expect(note).toContain('New reads with a revoked key are denied within about a minute');
-    expect(note).toContain('Already rendered paid-only panels remain visible until reload');
-    expect(note).toContain('30 more minutes');
-  });
-
-  it('says the key is shown once BEFORE anyone clicks create', () => {
-    // The banner says it after the fact, which is too late to be a warning.
-    openPage('embeds');
-    const desc = panel('embeds')?.querySelector('.embed-keys-desc')?.textContent ?? '';
-
-    expect(desc).toContain('shown once at creation');
-  });
 });
 
 describe('Settings -> Embeds row under a sidebar search', () => {

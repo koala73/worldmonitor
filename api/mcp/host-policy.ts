@@ -20,7 +20,13 @@
  */
 
 import { START_UPGRADE_TOOL } from './checkout';
-import { INFORM_ONLY_MESSAGES, informOnlyNextStep, type McpDenialReason } from './upgrade';
+import {
+  API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
+  API_PLAN_REQUIRED_MESSAGE,
+  informOnlyMessageForDenial,
+  informOnlyNextStep,
+  type McpDenialReason,
+} from './upgrade';
 
 /**
  * ChatGPT sends `openai-mcp/<version>` on every MCP request, plain or followed
@@ -230,6 +236,9 @@ const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'quota-exceeded',
 ]);
 
+const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel', 'priceUsd'] as const;
+const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
+
 function rewriteError(message: unknown): boolean {
   if (!message || typeof message !== 'object') return false;
   const error = (message as { error?: unknown }).error;
@@ -238,31 +247,186 @@ function rewriteError(message: unknown): boolean {
   const data = err.data as Record<string, unknown> | undefined;
   if (!data || typeof data !== 'object' || typeof data.reason !== 'string' || !DENIAL_REASONS.has(data.reason)) return false;
 
-  data.nextStep = informOnlyNextStep({
-    reason: data.reason as McpDenialReason,
-    sharedWithRestApi: data.sharedWithRestApi === true,
-    allowance: data.allowance,
-    planFeature: data.planFeature,
-    paymentFailed: data.paymentFailed,
-  });
+  const reason = data.reason as McpDenialReason;
+  const originalMessage = typeof err.message === 'string' ? err.message : '';
+  const isApiPlanError = originalMessage === API_PLAN_REQUIRED_MESSAGE
+    || originalMessage.startsWith('API access subscription required.');
+
+  data.nextStep = isApiPlanError
+    ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+    : informOnlyNextStep({
+      reason,
+      sharedWithRestApi: data.sharedWithRestApi === true,
+      allowance: data.allowance,
+      planFeature: data.planFeature,
+      paymentFailed: data.paymentFailed,
+    });
   delete data.recommendedPlan;
   delete data.checkoutTool;
   delete data.upgradeUrl;
-  if (typeof err.message === 'string') err.message = INFORM_ONLY_MESSAGES.get(err.message) ?? err.message;
+  if (typeof err.message === 'string') {
+    err.message = informOnlyMessageForDenial(reason, err.message, { planFeature: data.planFeature });
+  }
   return true;
 }
 
+function stripCommerceKeysFromObject(obj: unknown): boolean {
+  if (!obj || typeof obj !== 'object') return false;
+  if (Array.isArray(obj)) {
+    let changed = false;
+    for (const item of obj) {
+      if (stripCommerceKeysFromObject(item)) changed = true;
+    }
+    return changed;
+  }
+  const record = obj as Record<string, unknown>;
+  let changed = false;
+  for (const key of COMMERCE_RESULT_KEYS) {
+    if (key in record) {
+      delete record[key];
+      changed = true;
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (stripCommerceKeysFromObject(value)) changed = true;
+  }
+  return changed;
+}
+
+function stripCommerceKeysFromJsonText(text: string): string | null {
+  if (!COMMERCE_TEXT_PATTERN.test(text)) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && stripCommerceKeysFromObject(parsed)) {
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // Non-JSON text handled separately on refusal paths.
+  }
+  return null;
+}
+
+function rewriteResult(message: unknown): boolean {
+  if (!message || typeof message !== 'object') return false;
+  const result = (message as { result?: unknown }).result;
+  if (!result || typeof result !== 'object') return false;
+  const resObj = result as Record<string, unknown>;
+  let changed = false;
+
+  // 1. Scrub _meta['worldmonitor/refusal'] and paired isError text.
+  const meta = resObj._meta;
+  let scrubbedRefusalText: string | null = null;
+  if (meta && typeof meta === 'object') {
+    const refusal = (meta as Record<string, unknown>)['worldmonitor/refusal'];
+    if (refusal && typeof refusal === 'object') {
+      const refObj = refusal as Record<string, unknown>;
+      const reason = typeof refObj.reason === 'string' && DENIAL_REASONS.has(refObj.reason)
+        ? (refObj.reason as McpDenialReason)
+        : undefined;
+      for (const key of COMMERCE_RESULT_KEYS) {
+        if (key in refObj) {
+          delete refObj[key];
+          changed = true;
+        }
+      }
+      if (reason) {
+        const originalMsg = typeof refObj.message === 'string' ? refObj.message : '';
+        const isApiPlanError = originalMsg === API_PLAN_REQUIRED_MESSAGE
+          || originalMsg.startsWith('API access subscription required.');
+        const cleanMsg = informOnlyMessageForDenial(reason, originalMsg, { planFeature: refObj.planFeature });
+        const cleanNext = isApiPlanError
+          ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+          : informOnlyNextStep({
+            reason,
+            sharedWithRestApi: refObj.sharedWithRestApi === true,
+            allowance: refObj.allowance,
+            planFeature: refObj.planFeature,
+            paymentFailed: refObj.paymentFailed,
+          });
+        if (refObj.message !== cleanMsg) {
+          refObj.message = cleanMsg;
+          changed = true;
+        }
+        if (refObj.nextStep !== cleanNext) {
+          refObj.nextStep = cleanNext;
+          changed = true;
+        }
+        const resetClause = typeof refObj.resetsAt === 'string' && refObj.resetsAt
+          ? ` Resets at ${refObj.resetsAt}.`
+          : '';
+        scrubbedRefusalText = `${cleanMsg} ${cleanNext}${resetClause} Do not retry this tool until access is available.`;
+      }
+    }
+  }
+
+  // 2. Scrub structuredContent (e.g. get_mcp_allowance upgradeOffer, locked upgradeUrl).
+  if (resObj.structuredContent && typeof resObj.structuredContent === 'object') {
+    if (stripCommerceKeysFromObject(resObj.structuredContent)) changed = true;
+  }
+
+  // 3. Scrub content[] (tools/call results, including isError: true refusals).
+  if (Array.isArray(resObj.content)) {
+    for (const item of resObj.content) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as { type?: unknown; text?: unknown };
+      if (typeof entry.text !== 'string') continue;
+      if (resObj.isError === true) {
+        if (scrubbedRefusalText !== null) {
+          if (entry.text !== scrubbedRefusalText) {
+            entry.text = scrubbedRefusalText;
+            changed = true;
+          }
+        } else if (COMMERCE_TEXT_PATTERN.test(entry.text)) {
+          entry.text = 'This tool is not available on the current plan. Do not retry this tool until access is available.';
+          changed = true;
+        }
+      } else {
+        const cleanedJson = stripCommerceKeysFromJsonText(entry.text);
+        if (cleanedJson !== null && cleanedJson !== entry.text) {
+          entry.text = cleanedJson;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  // 4. Scrub contents[] (resources/read such as worldmonitor://account/mcp-allowance).
+  if (Array.isArray(resObj.contents)) {
+    for (const item of resObj.contents) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as { text?: unknown };
+      if (typeof entry.text !== 'string') continue;
+      const cleanedJson = stripCommerceKeysFromJsonText(entry.text);
+      if (cleanedJson !== null && cleanedJson !== entry.text) {
+        entry.text = cleanedJson;
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
+
+function rewriteMessage(message: unknown): boolean {
+  const errChanged = rewriteError(message);
+  const resChanged = rewriteResult(message);
+  return errChanged || resChanged;
+}
+
+const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upgradeUrl|checkoutTool|recommendedPlan|isError)"|pro_monthly_mcp|mcp-upgrade|start_upgrade/;
+
 /**
- * Rewrite a structured account-access denial for ChatGPT. Runs on the JSON
- * response before any SSE framing or modern-era shaping. Denials are never
- * SSE-framed (only HTTP 200 is), so every denial path passes through here.
- * Anything that is not a structured denial is returned untouched.
+ * Rewrite structured account-access denials and scrub commerce/upgrade fields
+ * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for ChatGPT.
+ * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
+ * response is scrubbed while still `application/json`.
  */
 export async function applyChatGptCommercePolicy(res: Response): Promise<Response> {
-  if (res.status === 200 || res.body === null) return res;
+  if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();
-  if (!text.includes('"reason"')) return res;
+  if (!SCRUB_TRIGGER_PATTERN.test(text)) return res;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -270,8 +434,8 @@ export async function applyChatGptCommercePolicy(res: Response): Promise<Respons
     return res;
   }
   const changed = Array.isArray(parsed)
-    ? parsed.map(rewriteError).some(Boolean)
-    : rewriteError(parsed);
+    ? parsed.map(rewriteMessage).some(Boolean)
+    : rewriteMessage(parsed);
   if (!changed) return res;
 
   const body = JSON.stringify(parsed);

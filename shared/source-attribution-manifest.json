@@ -15789,6 +15789,9 @@
           "path": "api/ask.ts"
         },
         {
+          "path": "api/internal/_mcp-oauth-nonce.ts"
+        },
+        {
           "path": "api/mcp/skill-extension/generated.ts"
         },
         {
@@ -15940,6 +15943,9 @@
         },
         {
           "path": "src/config/web-origin.ts"
+        },
+        {
+          "path": "src/mcp-upgrade-main.ts"
         },
         {
           "path": "src/services/premium-fetch.ts"
@@ -23212,6 +23218,12 @@
         },
         {
           "path": "src/embed/embed-url.ts"
+        },
+        {
+          "path": "src/mcp-grant-main.ts"
+        },
+        {
+          "path": "src/mcp-upgrade-main.ts"
         },
         {
           "path": "src/plugin-country-main.ts"

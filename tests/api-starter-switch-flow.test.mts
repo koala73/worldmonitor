@@ -177,6 +177,7 @@ describe('runApiStarterSwitchFlow', () => {
       assert.equal(await runApiStarterSwitchFlow(h.options), 'shown');
       assert.equal(h.dialogs[0]?.title, 'Switch to API Starter');
       assert.match(h.dialogs[0]!.body, /^We could not price the switch right now\./);
+      assert.deepEqual(h.reported, kind === 'DODO_PLAN_CHANGE_ERROR' ? ['previewApiStarterSwitch'] : []);
     });
   }
 
@@ -217,6 +218,19 @@ describe('runApiStarterSwitchFlow', () => {
     await settle();
     assert.equal(h.calls.length, 4);
     assert.equal(h.dialogs[2]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, []);
+  });
+
+  it('reports DODO_PLAN_CHANGE_ERROR on confirm to Sentry', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Switch not confirmed');
+    assert.deepEqual(h.reported, ['applyApiStarterSwitch']);
   });
 
   it('ends with the failed dialog when the confirm fails or the reply is not an API Starter switch', async () => {
@@ -237,6 +251,24 @@ describe('runApiStarterSwitchFlow', () => {
     await settle();
     assert.equal(wrongPlan.dialogs[1]?.title, 'Switch not confirmed');
     assert.equal(wrongPlan.succeeded(), false);
+  });
+
+  it('says a declined payment left the plan unchanged and opens the billing portal', async () => {
+    const h = harness(async (call) => {
+      if (call.confirm) throw refusal('PLAN_CHANGE_PAYMENT_FAILED');
+      return QUOTE;
+    });
+    await runApiStarterSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.calls.length, 2, 'a declined payment is not re-quoted');
+    assert.equal(h.dialogs[1]?.title, 'Payment declined');
+    assert.match(h.dialogs[1]!.body, /plan has not changed/);
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(h.portal(), 1);
+    assert.deepEqual(h.reported, []);
+    assert.equal(h.succeeded(), false);
   });
 
   it('refuses to confirm from another account than the one that saw the quote', async () => {

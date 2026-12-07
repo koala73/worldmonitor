@@ -452,6 +452,22 @@ describe('seo-aeo-fanout-audit', () => {
     assert.ok(inputsDigest({ queriesRaw: '[]', profileRaw: '{}' }).startsWith('sha256:'));
   });
 
+  it('escapes backslashes before pipes in Markdown cells', () => {
+    const dir = join(REPO_ROOT, 'docs/research/seo-ai-visibility/fanout');
+    const file = readdirSync(dir).filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort()[0];
+    const snapshot = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    snapshot.byQuestion[0].intent = 'a\\|b';
+    assert.ok(renderFanoutMarkdown(snapshot).includes(`| ${snapshot.byQuestion[0].id} | a\\\\\\|b |`));
+  });
+
+  it('keeps backslashes inside a Markdown code span, which Markdown shows literally', () => {
+    const dir = join(REPO_ROOT, 'docs/research/seo-ai-visibility/fanout');
+    const file = readdirSync(dir).filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort()[0];
+    const snapshot = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    snapshot.byQuestion[0].intent = 'Is `C:\\tools|x` safe? a\\b';
+    assert.ok(renderFanoutMarkdown(snapshot).includes(`| ${snapshot.byQuestion[0].id} | Is \`C:\\tools\\|x\` safe? a\\\\b |`));
+  });
+
   it('keeps committed fanout snapshots classified, clean, unbiased, and synced with markdown', () => {
     const dir = join(REPO_ROOT, 'docs/research/seo-ai-visibility/fanout');
     if (!existsSync(dir)) return;

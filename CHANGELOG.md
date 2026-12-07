@@ -4,9 +4,15 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+## [2.11.11] - 2026-12-07
+
 ### Added
 
 - **Cross-Modal Physical Verification methodology and MCP `verify_claim` physical mode docs** (#11761, #11762, #11763, #11764, #11766, #11767, #11814): documents `POST /api/news/v1/verify-claim-physical` (`15` req/`60 s` per client) and `verify_claim` (`include_physical: true` with optional `lat`, `lon`, `claimed_at_ms`, `media_urls`) across orbital STAC passes, NASA FIRMS thermal detections, UKMTO/NGA maritime warnings, aviation NOTAM/delay feeds, Cloudflare Radar country outages, and USGS/NRCan `M4.5+` seismology; explains read-only live canonical URL sighting lookups (`media:sighting:v1:url:<sha256>`, exact URL/hash sighting attachment, no remote HTTP fetches) versus input-supplied perceptual `dHash` (`<= 6` Hamming distance) grouping and `>= 24 h` recycle detection in `media-provenance` / replay, plus fail-closed `0.75` pinning calibrated on the synthetic `18`/`12` uploader-disjoint fixture set (`tests/fixtures/physical-verify/uploader-holdout.json`), the three-way Read Outcome invariant, `VerdictTrace` audits, `/verify` and breaking-alert badges (`src/services/physical-verdict-badge.ts`), and `scripts/replay-physical-verdicts.mjs`. [Methodology](https://www.worldmonitor.app/docs/methodology/physical-verification).
+
+### Fixed
+
+- **Desktop WM Analyst no longer fails with Error 404** (#12079): the desktop app streams Analyst and Widget Builder answers from the cloud instead of timing out after 3 seconds, and reports a timeout as 504 instead of 404.
 
 ## [2.11.10] - 2026-12-05
 
