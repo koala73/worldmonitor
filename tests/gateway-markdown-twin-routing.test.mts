@@ -172,6 +172,7 @@ describe('dynamic API gateway markdown twins', () => {
 // and Origin and never a credential.
 describe('gateway markdown twins run every gate the direct route runs', () => {
   let upstreamSpend = 0;
+  const realDateNow = Date.now;
   let limiterKeys: string[] = [];
   let egressFetches = 0;
   let seenByHandler: Record<string, string>[] = [];
@@ -193,6 +194,9 @@ describe('gateway markdown twins run every gate the direct route runs', () => {
   ]);
 
   beforeEach(() => {
+    // Pin the wall clock mid-minute so the 20/min sliding-window burst cannot
+    // straddle a minute boundary and roll `keys[0]` to a fresh bucket (#12063).
+    Date.now = () => 1_700_000_010_000;
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
     delete process.env.VERCEL_ENV;
@@ -236,6 +240,7 @@ describe('gateway markdown twins run every gate the direct route runs', () => {
   });
 
   afterEach(() => {
+    Date.now = realDateNow;
     __resetRateLimitForTest();
   });
 

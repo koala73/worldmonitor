@@ -4533,18 +4533,22 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('occupied');
   });
-  await listen(blocker, '127.0.0.1', 46123);
+  // Bind an OS-assigned port instead of a hardcoded one in the ephemeral range
+  // so a concurrent test's listen(0) cannot collide with the blocker (#12067).
+  await listen(blocker, '127.0.0.1', 0);
+  const occupiedPort = blocker.address().port;
 
-  const localApi = await setupApiDir({});
-  const app = await createLocalApiServer({
-    port: 46123,
-    apiDir: localApi.apiDir,
-    logger: { log() { }, warn() { }, error() { } },
-  });
-  const { port } = await app.start();
-
+  let localApi;
+  let app;
   try {
-    assert.notEqual(port, 46123);
+    localApi = await setupApiDir({});
+    app = await createLocalApiServer({
+      port: occupiedPort,
+      apiDir: localApi.apiDir,
+      logger: { log() { }, warn() { }, error() { } },
+    });
+    const { port } = await app.start();
+    assert.notEqual(port, occupiedPort);
 
     const response = await authFetch(`http://127.0.0.1:${port}/api/service-status`);
     assert.equal(response.status, 200);
@@ -4554,8 +4558,8 @@ test('service-status reports bound fallback port after EADDRINUSE recovery', asy
     const localService = body.services.find((service) => service.id === 'local-api');
     assert.equal(localService.description, `Running on 127.0.0.1:${port}`);
   } finally {
-    await app.close();
-    await localApi.cleanup();
+    await app?.close();
+    await localApi?.cleanup();
     await new Promise((resolve, reject) => {
       blocker.close((error) => (error ? reject(error) : resolve()));
     });

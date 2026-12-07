@@ -43,15 +43,21 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(subtitle).toBeVisible();
     await expect(cta).toBeVisible();
 
-    const box = (selector: string) => page.evaluate((sel) => {
-      const { top, bottom } = document.querySelector(sel)!.getBoundingClientRect();
-      return { top, bottom };
-    }, selector);
-    const section = await box('main > section');
-    for (const sel of ['main > section h2 + p', 'main > section [data-umami-event-target="pro-enterprise-hero-talk"]']) {
-      const inner = await box(sel);
-      expect(inner.bottom, `${sel} must end inside the hero section`).toBeLessThanOrEqual(section.bottom);
-      expect(inner.top, `${sel} must start inside the hero section`).toBeGreaterThanOrEqual(section.top);
+    // Measure section and inner elements in one atomic evaluate so the 100ms
+    // smooth-scroll to #contact cannot fire between two IPC round-trips (#12068).
+    const { section, children } = await page.evaluate((selectors) => {
+      const rect = (sel: string) => {
+        const { top, bottom } = document.querySelector(sel)!.getBoundingClientRect();
+        return { top, bottom };
+      };
+      return {
+        section: rect('main > section'),
+        children: selectors.map((sel) => ({ sel, ...rect(sel) })),
+      };
+    }, ['main > section h2 + p', 'main > section [data-umami-event-target="pro-enterprise-hero-talk"]']);
+    for (const inner of children) {
+      expect(inner.bottom, `${inner.sel} must end inside the hero section`).toBeLessThanOrEqual(section.bottom);
+      expect(inner.top, `${inner.sel} must start inside the hero section`).toBeGreaterThanOrEqual(section.top);
     }
   });
 }
