@@ -594,6 +594,7 @@ export async function evictEntitlementCache(userId: string): Promise<void> {
   try {
     await deleteRedisKey(`entitlements:${ENV_PREFIX}:${userId}`, true);
   } catch (err) {
+    // sentry-coverage-ok: best-effort cache eviction after fresh Convex read; stale Redis entries expire via short TTL.
     console.warn('[entitlement-check] cache eviction failed (non-fatal):', err instanceof Error ? err.message : String(err));
   }
 }
