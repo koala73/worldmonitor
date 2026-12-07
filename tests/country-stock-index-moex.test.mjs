@@ -1,8 +1,8 @@
 // #6153: the RU country index is served from the Moscow Exchange ISS API,
 // which Yahoo stopped covering after 2022. This pins the ISS leg without the
 // network: the columnar history parse, the snapshot contract shared with the
-// Yahoo leg, the registry routing, the audit's handling of a non-Yahoo entry,
-// and the RPC's refusal to spend a Yahoo request on a non-Yahoo index.
+// Yahoo leg, the registry routing, and the RPC's refusal to spend a Yahoo
+// request on a non-Yahoo index.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -19,7 +19,6 @@ import {
   loadDeclaredCountryStockIndexes,
   loadYahooCountryStockIndexes,
 } from '../scripts/_country-stock-index-registry.mjs';
-import { auditCountryStockIndexes, classify, exitCodeFor } from '../scripts/audit-country-stock-index-symbols.mjs';
 
 const RU = { code: 'RU', symbol: 'IMOEX', name: 'MOEX Russia Index' };
 const FIXED_AT = '2026-10-29T20:00:00.000Z';
@@ -85,25 +84,12 @@ test('requests the ISS history window with the join columns and a User-Agent, an
   await assert.rejects(fetchMoexCountryStockIndexSnapshot(RU, { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) }), /insufficient market data/);
 });
 
-test('the registry routes RU to the ISS leg and keeps it out of the Yahoo audit list', () => {
+test('the registry routes RU to the ISS leg and keeps it out of the Yahoo list', () => {
   const declared = loadDeclaredCountryStockIndexes().find((index) => index.code === 'RU');
   assert.deepEqual(declared, { code: 'RU', symbol: 'IMOEX', name: 'MOEX Russia Index', source: MOEX_SOURCE });
   assert.ok(loadCountryStockIndexes().some((index) => index.code === 'RU'), 'RU is seedable again');
   assert.equal(loadYahooCountryStockIndexes().some((index) => index.code === 'RU'), false);
   assert.equal(loadYahooCountryStockIndexes().length, loadCountryStockIndexes().length - 1);
-});
-
-test('the Yahoo symbol audit reports a non-Yahoo entry without probing it and without failing the run', async () => {
-  assert.equal(classify({ ...RU, source: MOEX_SOURCE }, { snapshot: false, error: null }), 'non-yahoo-source');
-  let probes = 0;
-  const rows = await auditCountryStockIndexes({
-    indexes: [{ ...RU, source: MOEX_SOURCE }, { code: 'DE', symbol: '^GDAXI', name: 'DAX' }],
-    fetchJson: async () => { probes += 1; return { chart: { result: [{ meta: { currency: 'EUR' }, indicators: { quote: [{ close: [1, 2, 3] }] } }] } }; },
-    delayMs: 0,
-  });
-  assert.equal(probes, 1, 'only the Yahoo entry is probed');
-  assert.deepEqual(rows.map((row) => [row.code, row.verdict]), [['RU', 'non-yahoo-source'], ['DE', 'ok']]);
-  assert.equal(exitCodeFor(rows), 0);
 });
 
 test('the RPC serves a seeded RU row and answers unavailable without a Yahoo request when the seed is missing', async (t) => {

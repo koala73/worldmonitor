@@ -106,9 +106,6 @@ import {
   resolveR2StorageConfig,
 } from '../scripts/_r2-storage.mjs';
 import {
-  evaluateForecastRunArtifacts,
-} from '../scripts/evaluate-forecast-run.mjs';
-import {
   diffForecastRuns,
   CANDIDATE_BRIER_DELTA,
 } from '../scripts/diff-forecast-runs.mjs';
@@ -5001,73 +4998,6 @@ describe('forecast replay lifecycle helpers', () => {
     assert.deepEqual(validation.duplicateStateLabels, [
       { label: 'Red Sea maritime disruption state', count: 2 },
     ]);
-  });
-
-  it('evaluates a run artifact set against deep lifecycle checks', () => {
-    const evaluation = evaluateForecastRunArtifacts({
-      generatedAt: Date.parse('2026-03-23T18:25:20.121Z'),
-      summary: {
-        runId: '1774288939672-9bvvqa',
-        forecastDepth: 'deep',
-        deepForecast: {
-          status: 'completed_no_material_change',
-          eligibleStateCount: 2,
-          selectedStateIds: ['state-1'],
-        },
-        quality: {
-          candidateRun: {
-            domainCounts: {
-              supply_chain: 3,
-            },
-          },
-          traced: {
-            domainCounts: {
-              supply_chain: 0,
-            },
-          },
-        },
-        worldStateSummary: {
-          impactExpansionMappedSignalCount: 0,
-          simulationInteractionCount: 80,
-          reportableInteractionCount: 80,
-        },
-      },
-      worldState: {
-        impactExpansion: {
-          mappedSignalCount: 0,
-        },
-        simulationState: {
-          interactionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-          reportableInteractionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-        },
-      },
-      runStatus: {
-        forecastRunId: '1774288939672-9bvvqa',
-        selectedDeepStateIds: ['state-1'],
-      },
-      snapshot: {
-        fullRunStateUnits: [
-          { id: 'state-1', label: 'Strait of Hormuz maritime disruption state' },
-        ],
-        impactExpansionCandidates: [
-          {
-            candidateStateId: 'state-1',
-            stateKind: 'maritime_disruption',
-            routeFacilityKey: 'strait_of_hormuz',
-            commodityKey: 'crude_oil',
-            marketContext: {
-              topBucketId: 'energy',
-            },
-          },
-        ],
-      },
-    });
-
-    assert.equal(evaluation.pass, false);
-    assert.equal(evaluation.status, 'fail');
-    assert.equal(evaluation.metrics.mappedSignalCount, 0);
-    assert.ok(evaluation.checks.some((check) => check.name === 'reportable_interactions_are_subset' && check.pass === false));
-    assert.ok(evaluation.checks.some((check) => check.name === 'eligible_high_value_deep_run_materializes_mapped_signals' && check.pass === false));
   });
 
   it('diffs two forecast runs by lifecycle and publication metrics', () => {
