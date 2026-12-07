@@ -639,6 +639,7 @@ describe('counted list requests and company-beneficiary guidance', () => {
       'Give me 10 companies that will benefit from what is happening with cyber.',
       'Give me 5 companies that will benefit from what is happening in cyber security now.',
       'Name 5 defense stocks exposed to Middle East escalation',
+      'Give me 5 points on Iran',
       'What are 5 companies benefiting from rising oil prices?',
       'Suggest ten cybersecurity firms to watch',
     ]) assert.equal(analystReplyShape(query), 'list', query);
@@ -657,6 +658,7 @@ describe('counted list requests and company-beneficiary guidance', () => {
     assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
     assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
     assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
+    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 900);
     assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
     assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
     assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);

@@ -48,7 +48,7 @@ const TIMELINE_RE = new RegExp([
 const TOP_N = String.raw`top (?:\d{1,3}|three|five|ten|twenty)`;
 const RANK_REFERENCE = '(?:in|into|of|from|outside|inside|within|among|leave|leaves|left|leaving|enter|enters|entered|entering|join|joins|joined|make|makes|made|reach|reaches|reached|crack|cracks|cracked) the ';
 const LIST_COUNT = String.raw`(?:[2-9]|[1-9]\d|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)`;
-const NON_LIST_UNIT = String.raw`(?:sentences?|paragraphs?|words?|lines?|pages?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent|bps|basis|points?|dollars?|euros?|pounds?|million|billion|trillion)`;
+const NON_LIST_UNIT = String.raw`(?:sentences?|paragraphs?|words?|lines?|pages?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent|bps|basis|dollars?|euros?|pounds?|million|billion|trillion)`;
 const NON_LIST_PREFIX = String.raw`(?:(?:short|brief|quick|simple|concise|full|complete|more|extra|additional) )?${NON_LIST_UNIT}\b`;
 const COUNTED_LIST_RE = new RegExp([
   String.raw`\b(?:give|show|name|tell|provide|suggest|recommend|pick|find|identify|send|share|want|need)\b(?: me| us)? (?:at least |about |around |up to )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
